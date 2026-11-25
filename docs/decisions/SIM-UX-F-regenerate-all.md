@@ -42,14 +42,14 @@ Before this change, nothing in the program made an up-to-date operation again, e
 ## Consequences
 
 - `openchuck-app`: `Application::start_regenerate_all`; the pipeline takes a `force` flag that skips cache hits and compares with the kept result.
-- `openchuck-ui`: the menu item, the key and its handling, the shortcuts list, and `RunPanel::start_regenerate_all`.
+- `openchuck-ui`: the menu item, the key and its handling, the shortcuts list, the Jobs tab's entry ("Regenerating all", with what it made), and `RunPanel::start_regenerate_all`.
 - Specification section 16, the user guide's Keyboard and shortcuts, and the release notes.
 
 ## Owner check
 
 1. Open the baluster tutorial project, `testdata/examples/baluster/baluster-project` (copy it first), and press **Generate stale (2)**.
 2. Open the **Project** menu. Expect **Regenerate all** with "Ctrl+Shift+G", after "Generate and simulate"; its tooltip says what it is for.
-3. Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>. Expect both operations to generate again (Jobs: "Generated 2"), with no warning, and the program unchanged. **Post and export** shows the same line counts and times.
+3. Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>. Expect both operations to generate again: the Jobs tab lists "Regenerating all" with "Generated 2", with no warning, and the program unchanged. **Post and export** shows the same line counts and times.
 4. **Pass:** each step does as written. **Fail:** say which step and what you saw.
 
 ## Verification
@@ -62,7 +62,7 @@ Linux cloud container, 4 vCPU, no GPU; branch `claude/lane-sim-ux-f`, rebased on
   - after the hidden change, Generate reuses the old path (the bug being worked round), while Regenerate all makes the new one and warns once, for that operation only, naming it, with the build and the move counts;
   - the next Generate reuses the new path.
   With the forced run turned off, it failed at the first check.
-- `shell::frame_tests::req_ui_14_req_ui_09_ctrl_shift_g_makes_every_operation_again` (`openchuck-ui`; 3.5 to 4.8 s): Ctrl Shift G makes every operation again although none is stale.
+- `shell::frame_tests::req_ui_14_req_ui_09_ctrl_shift_g_makes_every_operation_again` (`openchuck-ui`; 1.7 to 4.8 s): Ctrl Shift G makes every operation again although none is stale, and the Jobs tab lists the run as "Regenerating all" with "Generated N". The owner check (OWNERCHECKS-PACKS, 25 Nov 2026) found that the run was missing from the Jobs tab: its job name was not among the ones the tab lists. The test failed on that before the fix.
 
 **Suites and checks:**
 - `cargo nextest run -p openchuck-app -p openchuck-ui -p openchuck-cli`: 1,751 tests, all passed.

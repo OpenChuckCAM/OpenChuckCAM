@@ -2414,4 +2414,17 @@ fn req_ui_14_req_ui_09_ctrl_shift_g_makes_every_operation_again() {
     assert_eq!(run.generated.len(), operations);
     assert!(run.reused.is_empty());
     assert!(rig.shell.overview.stale.is_empty());
+    // The Jobs tab lists it like any generation, with what it made.
+    rig.settle();
+    assert!(
+        rig.shell
+            .jobs
+            .finished()
+            .any(|e| e.label == "Regenerating all"
+                && matches!(
+                    &e.outcome,
+                    Some(openchuck_app::JobOutcome::Done(Some(s))) if s.starts_with("Generated")
+                )),
+        "the run is in the Jobs tab"
+    );
 }
