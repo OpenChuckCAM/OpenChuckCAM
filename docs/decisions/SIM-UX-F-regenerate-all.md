@@ -1,10 +1,9 @@
 # SIM-UX-F: Regenerate all makes every operation again and says when a kept toolpath was out of date (UI-09, UI-11, UI-14, GC-07, NFR-06, NFR-12; issue #559; lane SIM-UX)
 
-- **Status:** Proposed by lane SIM-UX on 24 Nov 2026, built to the project owner's answers relayed by the coordinator:
+- **Status:** Accepted by the project owner on 25 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane SIM-UX on 24 Nov 2026, built to the project owner's answers relayed by the coordinator:
   - Q7 C (24 Nov 2026): only "Regenerate all", in the menu that holds the generate commands (the Project menu), with no per-operation action;
   - Q8 B (24 Nov 2026): a warning when a forced run makes a toolpath that differs from the kept one;
   - the key Ctrl Shift G (26 Nov 2026).
-  Awaiting the owner's acceptance (decision 0049).
 - **Date:** 24 Nov 2026.
 - **Requirements:**
   - UI-09: generation off the interface thread, with progress and cancel, unchanged.
@@ -13,7 +12,7 @@
   - GC-07 and NFR-06: the same project, post and version give the same bytes.
   - NFR-12: a toolpath that was out of date is said, not hidden.
 - **Amends:** [specification section 16](../ui-design/ui-specification.md) gains the key, edited in the same pull request. Nothing else is amended.
-- **Open items:** adds OI-9954 (the owner's acceptance of this record).
+- **Open items:** adds OI-9954 (the owner's acceptance of this record), closed by the acceptance of 25 Nov 2026.
 
 Numbering: provisional. The coordinator assigns the record number and the OI number at release, in merge order. No project schema number and no library-family change.
 
