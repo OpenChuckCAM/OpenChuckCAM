@@ -224,7 +224,7 @@ fn plunge_length(group: &openchuck_types::ir::ToolpathGroup) -> f64 {
 
 #[test]
 fn req_sim_06_the_second_operation_is_generated_against_the_stock_the_first_left() {
-    let (dir, app) = project("carry", 2, 2);
+    let (_dir, app) = project("carry", 2, 2);
     let result = app.regenerate().unwrap();
     let (first, second) = (&result.toolpath.groups[0], &result.toolpath.groups[1]);
     // The same strategy and parameters: the first plunges from the approach
@@ -234,7 +234,7 @@ fn req_sim_06_the_second_operation_is_generated_against_the_stock_the_first_left
     println!("plunge: first {p1:.3} mm, second {p2:.3} mm");
     assert!(p2 < p1 - 1.0, "{p1} vs {p2}");
     // Alone, an operation is generated against the stock definition.
-    let (dir1, single) = project("carry-single", 1, 2);
+    let (_dir1, single) = project("carry-single", 1, 2);
     let alone = single.regenerate().unwrap();
     assert_eq!(alone.toolpath.groups[0].segments, first.segments);
     // Regeneration without a simulation request reports none.
@@ -243,7 +243,7 @@ fn req_sim_06_the_second_operation_is_generated_against_the_stock_the_first_left
 
 #[test]
 fn req_sim_03_req_sim_05_a_project_simulates_with_a_report_against_its_part() {
-    let (dir, app) = project("report", 2, 2);
+    let (_dir, app) = project("report", 2, 2);
     let result = app.simulate().unwrap();
     let report = result.simulation.unwrap();
     assert_eq!(report.settings, SimulationSettings::default());
@@ -284,8 +284,8 @@ fn req_sim_03_req_sim_05_a_project_simulates_with_a_report_against_its_part() {
 
 #[test]
 fn req_gc_07_req_nfr_06_carried_stock_gives_the_same_toolpath_at_any_thread_count() {
-    let (dir1, one) = project("threads-1", 2, 1);
-    let (dir4, four) = project("threads-4", 2, 4);
+    let (_dir1, one) = project("threads-1", 2, 1);
+    let (_dir4, four) = project("threads-4", 2, 4);
     // The projects' IDs differ; the moves must not.
     let moves = |app: &Application| {
         app.regenerate()
@@ -457,7 +457,7 @@ fn req_sim_03_req_sim_07_req_gc_16_a_rapid_within_one_cell_is_information_and_ne
     // deeper than the simulation's cell is a note of the run, which Messages
     // shows as Information: it is not a warning, is not listed in the export
     // checks and asks for no acknowledgement. It says its depth and the cell.
-    let (dir, mut app) = rapid_project("rapid-within", 0.2);
+    let (_dir, mut app) = rapid_project("rapid-within", 0.2);
     app.set_post(Some(openchuck_app::PostSelection::Builtin(
         "makera-z1".into(),
     )));
@@ -501,7 +501,7 @@ fn req_sim_03_req_sim_07_req_gc_16_a_finer_cell_makes_the_same_rapid_a_warning_a
     // export checks, to acknowledge before writing. Changing the cell and
     // simulating again classifies it afresh, both ways, and an acknowledgement
     // given to an earlier result is never carried to the new one.
-    let (dir, mut app) = rapid_project("rapid-deeper", 0.1);
+    let (_dir, mut app) = rapid_project("rapid-deeper", 0.1);
     app.set_post(Some(openchuck_app::PostSelection::Builtin(
         "makera-z1".into(),
     )));
