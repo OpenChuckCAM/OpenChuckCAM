@@ -1090,6 +1090,9 @@ mod tests {
                 true,
             );
         }
+        // Each wait has its own 60 s, so its message says how long it waited
+        // (issue #984).
+        let published = Instant::now() + Duration::from_secs(60);
         let mut during = Duration::ZERO;
         let mut frames = 0;
         loop {
@@ -1101,7 +1104,7 @@ mod tests {
                 break;
             }
             assert!(
-                Instant::now() < deadline,
+                Instant::now() < published,
                 "no checkpoint was published within 60 s"
             );
             std::thread::sleep(Duration::from_millis(1));
@@ -1191,6 +1194,7 @@ mod tests {
             );
         }
         let folder = rig.shell.app.as_ref().unwrap().location().to_owned();
+        let first = Instant::now() + Duration::from_secs(60);
         loop {
             rig.frame(Vec::new());
             if Catalog::read(&folder)
@@ -1202,7 +1206,7 @@ mod tests {
                 break;
             }
             assert!(
-                Instant::now() < deadline,
+                Instant::now() < first,
                 "the first checkpoint (revision 1) was not published within 60 s"
             );
             std::thread::sleep(Duration::from_millis(1));
@@ -1212,10 +1216,11 @@ mod tests {
             .session_id
             .clone();
         assert!(rig.shell.save());
+        let retired = Instant::now() + Duration::from_secs(60);
         while !Catalog::read(&folder).unwrap().snapshots[0].retired {
             rig.frame(Vec::new());
             assert!(
-                Instant::now() < deadline,
+                Instant::now() < retired,
                 "the saved checkpoint was not retired within 60 s"
             );
             std::thread::sleep(Duration::from_millis(1));
