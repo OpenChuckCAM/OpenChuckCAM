@@ -443,10 +443,15 @@ fn unfaced_label(u: &openchuck_path::facing::held::Unfaced) -> String {
 
 /// Build draft geometry inside the existing scene worker from its immutable
 /// project snapshot. Missing/invalid settings produce a visible reason.
+/// `part` is what Facing checks against (a STEP part's enclosure of its
+/// exact faces, or the tessellation), `extent` the placed tessellation's
+/// extent, which places the stock box and the tabs as generation does (issue
+/// #859 items 3 and 4).
 pub(crate) fn preview(
     project: &openchuck_project::Project,
     setup: &openchuck_project::Setup,
     part: &TriangleMesh,
+    extent: &openchuck_types::setup::PartExtent,
     projection_error: Option<f64>,
     view: &mut crate::scene::SceneView,
     context: &JobContext<'_>,
@@ -471,22 +476,8 @@ pub(crate) fn preview(
                 .tool
                 .and_then(|id| project.tools().iter().find(|t| t.id == id))
                 .ok_or_else(|| AppError::Post("choose a tool for the Facing preview".into()))?;
-            let extent = openchuck_geom::part_extent(part)
-                .ok_or_else(|| AppError::Post("Facing part has no extent".into()))?;
-            let protected = crate::workholding::solids(&setup.workholding, Some(stock), &extent)?;
-            let mut tabs = setup.workholding.resolved(Some(stock), Some(&extent));
-            tabs.start = None;
-            tabs.end = None;
-            for tab in &mut tabs.tabs {
-                tab.auto = None;
-            }
-            let tabs = crate::workholding::solids(&tabs, Some(stock), &extent)?;
-            let bounds = stock
-                .bounds(Some(&extent))
+            let inputs = crate::facing::setup_inputs(setup, stock, extent)?
                 .ok_or_else(|| AppError::Post("Facing stock has no bounds".into()))?;
-            let held = setup
-                .workholding
-                .held_intervals((bounds.min.x, bounds.max.x));
             let values = crate::operation::parameter_values(project, operation, &registry)?.values;
             let mut schema = Facing.schema_for(&values);
             // Only target/extent settings are required to draw a DRAFT.
@@ -528,12 +519,12 @@ pub(crate) fn preview(
             }
             let data = FacingSetup {
                 part,
-                stock,
+                stock: inputs.stock.as_ref(),
                 tool: &tool.tool,
                 machine,
-                tabs: &tabs,
-                protected: &protected,
-                held: [held.0, held.1],
+                tabs: &inputs.tabs,
+                protected: &inputs.protected,
+                held: inputs.held,
                 projection_error,
             };
             nominal(describe(&data, &parameters)?)
