@@ -585,6 +585,12 @@ impl MachineLibraryWindow {
                         Ok(value) => acts.push(Act::Set(name, value)),
                         Err(reason) => self.fields.refuse(name, &typed, reason),
                     }
+                } else if self.refused == Some(name) && self.fields.typed(name).is_none() {
+                    // The refused value's box shows the applied value again
+                    // (Esc put it back, which sends no change): its refusal
+                    // no longer applies (decision 0657 item 4; issue #839).
+                    self.refused = None;
+                    self.message = None;
                 }
             }
         }
@@ -746,7 +752,22 @@ impl MachineLibraryWindow {
                 match &self.selected {
                     Some(Selected::Library(Some(path))) => {
                         let path = path.clone();
+                        // Reloading the same saved profile keeps what it was
+                        // copied from, so a saved copy still warns that its
+                        // confirmed marks were made on the source (decision
+                        // 0655 item 3; issue #839). Choosing another machine
+                        // drops it, as before.
+                        let copied = self
+                            .draft
+                            .as_ref()
+                            .filter(|d| d.path.as_deref() == Some(path.as_path()))
+                            .and_then(|d| d.copied_from.clone());
                         self.choose(Selected::Library(Some(path)));
+                        if let Some(draft) = self.draft.as_mut()
+                            && draft.copied_from.is_none()
+                        {
+                            draft.copied_from = copied;
+                        }
                     }
                     _ => self.forget(),
                 }

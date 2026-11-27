@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (MOPUP-1, PR B5; issue #839 items 1 and 2)
+
+- **Fixed:** in the machine library, Cancel on a saved copy of a machine keeps the warning that its confirmed marks were made on the machine it was copied from; and a value refused at the foot of the window is cleared when Esc puts the applied value back in its box, which sends no change.
+
 
 ## Unreleased (FACEFLOW; issues #614 and #615)
 
