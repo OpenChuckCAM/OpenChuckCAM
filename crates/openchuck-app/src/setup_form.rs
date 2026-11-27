@@ -270,6 +270,15 @@ pub const PART_OFFSET_EXPLAINED: &str = "Moves the part along the rotary axis in
      rotary reference point (the headstock face on the Makera Z1); to move the stock, change \
      its Start X (X from and X to for a box).";
 
+/// What the setup's offset along X does when the stock is a bounding box,
+/// which follows the placed part (issue #850; decision record 0201).
+pub const PART_OFFSET_EXPLAINED_BOUNDS: &str = "Moves the part along the rotary axis in this \
+     setup only, from where the Model step's placement puts it. A bounding-box stock follows \
+     the part, so it moves with it; the held regions and tabs and the work zero stay where they \
+     are, so the toolpaths and the G-code move with the part. To move the part in every setup, \
+     change the placement in the Model step instead. X is measured from the machine's rotary \
+     reference point (the headstock face on the Makera Z1).";
+
 /// What the read-only position row shows (decision record 0201).
 pub const POSITION_EXPLAINED: &str = "Where the part is along the rotary axis in this setup: \
      the Model step's placement plus this setup's Offset along X, measured from the \
@@ -281,7 +290,11 @@ pub fn part_position_rows(setup: &Setup) -> Vec<SetupRow> {
     vec![row(
         SetupField::PartOffset,
         "Offset along X",
-        PART_OFFSET_EXPLAINED,
+        if crate::setup::stock_follows_part(setup.stock.as_ref()) {
+            PART_OFFSET_EXPLAINED_BOUNDS
+        } else {
+            PART_OFFSET_EXPLAINED
+        },
         Some(setup.frame.part_offset.0),
         None,
     )]

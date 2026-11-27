@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (MOPUP-1, PR B5; issue #850)
+
+- **Changed:** a setup warning about a bounding-box stock (`Stock::OffsetBoundingBox`) behind the headstock or past the X travel says to move the part (Offset along X), since that stock follows the part and has no Start X, and its message opens the Part position section. `setup::stock_follows_part`, `SetupReport::stock_follows_part` (a new public field); the Offset along X help is `setup_form::PART_OFFSET_EXPLAINED_BOUNDS` for that shape. Cylinder and box stock keep their words. The library's `SetupWarningKind` is unchanged.
+
 ## Unreleased (MOPUP-1, PR M10; issue #892)
 
 - **Changed:** a new pencil clean-up operation is written with Shortest cut `tool_diameter`, which follows the operation's tool. An operation saved without it is shown, and given to the library, as Tool diameter too (it took the tool's diameter before, as a number); a number the user set is kept. The program is unchanged in every case. A rollback consequence (CodeRabbit on #969): an operation saved with `tool_diameter` is refused by an earlier build, whose pencil `min_length` is a number only ("expected a number"); there is no conversion back.

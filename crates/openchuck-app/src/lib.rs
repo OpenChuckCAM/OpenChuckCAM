@@ -1127,6 +1127,7 @@ impl Application {
                 part,
                 notes,
                 rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
+                stock_follows_part: setup::stock_follows_part(s.stock.as_ref()),
             });
         }
         Ok(reports)
