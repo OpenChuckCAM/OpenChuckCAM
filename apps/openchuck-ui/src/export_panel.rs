@@ -278,6 +278,12 @@ impl ExportPanel {
     }
 
     /// Whether the dialog is open.
+    /// Whether a posting job is making the files (for tests).
+    #[cfg(test)]
+    pub(crate) fn making_files(&self) -> bool {
+        self.job.is_some()
+    }
+
     pub fn is_open(&self) -> bool {
         self.open || self.overwrite.is_some() || self.result.is_some()
     }
