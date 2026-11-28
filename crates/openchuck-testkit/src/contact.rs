@@ -2226,6 +2226,19 @@ impl Geometry {
     /// below the plane of each face meeting it at a convex edge or corner
     /// (the depth into the material: a point that near a neighbour's plane
     /// is that near the surface).
+    ///
+    /// **Not an oracle for a cut at a real edge of a curved part's
+    /// tessellation** (lane SE-PERF, 28 Nov 2026). Which neighbours clip is
+    /// decided from the mesh alone ([`convex_planes`]: every corner of each
+    /// triangle on or below the other's plane). On a tessellation of an
+    /// exact part the facets' corners lie on the curved edge, a hair
+    /// outside a curved neighbour's chord (0.000065 mm at a blade tip of
+    /// the blisk), so a pair across a real outside edge can fail that test,
+    /// lose its clip, and the face then counts the tool beyond the edge
+    /// down to the layer. A missing clip only counts more, so an answer
+    /// within the tolerance is proven; an answer deeper than it at such an
+    /// edge is not a proven cut and needs the measure worked out with the
+    /// edge taken as convex.
     pub fn face_gap(
         &self,
         tool: &ConvexTool,

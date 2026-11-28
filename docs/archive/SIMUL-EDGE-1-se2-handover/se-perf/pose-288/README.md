@@ -15,3 +15,4 @@ Produced against the mesh of the STEP blisk refined to a sixteenth of the layer
 
 Result: not a cut deeper than the tolerance (tip face 0.00974 mm, side face 0.00821 mm). `contact.rs` read
 -0.0125 because the mesh pair across the curved edge is not convex by 0.000065 mm, so it had no clip.
+- `meas2.py`, `other-21-poses.txt`: the 21 poses of the replay that `contact.rs` did not put within the tolerance, by brute force on the same mesh with the mesh's own convexity, with real edges (over 20 degrees) taken as convex and the clip at 0.0100, and with the clip at 0.0070. With real edges convex every one reads between 0 and 0.0101 mm.
