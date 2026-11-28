@@ -186,9 +186,9 @@ Branch `claude/lane-se-perf`, from `906f49c` above. A performance lane only: the
 | Case | `906f49c` here | Now | G-code lines | Result |
 | --- | --- | --- | --- | --- |
 | `lobed` | 27.5 s | 3.2 s | 1,818 | byte-identical to `906f49c`'s output |
-| `crank_stl` | 342.3 s | 11.9 s | 20,506 | byte-identical to `906f49c`'s output |
-| `blisk_ball` | not run (hours) | 135.2 s | 129,975 | no gouge or thin wall reported |
-| `blisk_flat` | not run (hours) | 3,579 s | 110,916 | 4 gouge areas reported; completes, just inside the 1 h limit of `timed.sh` |
+| `crank_stl` | 342.3 s | 7.2 s (11.9 s before 28 Nov's later commits) | 20,506 | byte-identical to `906f49c`'s output |
+| `blisk_ball` | not run (hours) | 90.2 s (135.2 s before) | 129,975 | no gouge or thin wall reported |
+| `blisk_flat` | not run (hours) | 1,017.5 s (3,579 s before) | 110,916 | 4 gouge areas reported; the program and the messages are the same as before the threading commits |
 | `step_ball` | not run | 522.9 s | 95,222 | 163 gouge areas reported (see *The STEP gouge areas*) |
 | `step_flat` | not run | did not finish within the 1 h limit | | |
 
@@ -219,6 +219,10 @@ Branch `claude/lane-se-perf`, from `906f49c` above. A performance lane only: the
   - *What was wrong:* the bound over the corners of a face's clipped region (`polytope_lowest`) works in the fourth power of the number of planes. Where hundreds of faces meet at one corner (the pole of a sphere of revolution, 720 here) a face has that many clips, and one call did not end. This, not the cost of the stretch queries, is why `simultaneous::req_op_05_on_a_surface_of_revolution_the_path_is_the_helical_one` and `simultaneous::req_op_12_the_independent_checker_finds_no_gouge_on_the_reference_parts` ran past 40 minutes. They take 23 s and 69 s now, each alone.
   - *What it cannot change:* the bound takes the clips nearest the piece's centre. A region with clips left out holds the clipped region, so the bound is still proven, only looser. What the face counts (the measure) keeps every clip.
   - *Test:* `tool_gap::req_op_12_tool_gap_at_a_corner_where_hundreds_of_faces_meet_is_answered_and_agrees` (160 faces at one corner, against the independent checker): past 6 minutes without the cap, 10 s with it.
+- **The intervals of a pass and the hidden surfaces' contours are tasks of their own** (commits `999c268` and `626503e`; threading only, nothing about when or how a move is retried).
+  - *What was wrong:* a profile of `blisk_flat` (stack samples every 12 s) showed 1.37 of 4 cores in use: one thread alone in 140 of 201 samples. The intervals of a pass were refined in chunks of 64, and a pass between two blades has fewer; and the contours of the surfaces hidden from the drive (OP-20), about 2,450 of the job's 2,600 s, were taken one after another.
+  - *What is done:* each interval is refined as its own task (`parallel::map_each_in_order`), and each hidden contour is cut as its own task with its own findings, taken in afterwards in the contours' order. Results do not depend on the thread count (NFR-06): `lobed` and `crank_stl` are byte-identical at 1, 2 and 8 threads, `blisk_ball` at 1 and 8, `blisk_flat` at 4 and 8.
+  - *Times:* `blisk_flat` 3,284 s to 1,017.5 s (968 s asked for 8 threads on the same 4 cores), `blisk_ball` 118.2 s to 90.2 s, `crank_stl` 9.2 s to 7.2 s.
 - **Planes that proved one face are tried on the next** (`Search::prove`, commit `27be1c8`). A plane the tool stays above holds whichever face it was found for, so the latest few that proved a face are tried on each face before anything is worked out for it. `crank_stl` 11.9 s to 9.2 s; `lobed` unchanged (3.1 s). Both programs are byte-identical to `906f49c`'s.
 - **The counting surface of adaptive spacing passes the tool gap query on** (`adaptive.rs`, commit `4c4d499`). It did not, so every query took the trait's default (every triangle searched, their neighbours found afresh). `adaptive::req_op_05_req_op_04_simultaneous_axial_passes_are_added_until_the_allowed_excess_is_met` did not finish in an hour on `906f49c`; it takes 31 s.
 
@@ -245,13 +249,14 @@ Branch `claude/lane-se-perf`, from `906f49c` above. A performance lane only: the
 - `cargo fmt --all -- --check`: clean. `cargo xtask deps`, `licences`, `records`, `trace`: pass (105 of 105 P1 requirements have tests).
 - `cargo test -p openchuck-path`: the library's 152 tests pass. Of the 896 integration tests, every module passes except `simultaneous`, which has the two inherited failures above; seven long tests of that module were still to be run one at a time when this was written (see the coordinator's log for their result).
 - On head `23a58c9` (28 Nov 2026, later): the whole integration target of `openchuck-path` runs in 1,861 s under `cargo test --release`: 895 pass and 2 fail, the two inherited failures above. The 152 library tests pass. `cargo xtask licences`, `records`, `trace` pass; `deps` reports only the two inherited message counts in `simultaneous.rs`; clippy reports nothing in the lines this lane added.
+- On head `626503e`: the integration target again 895 pass and 2 fail (the same two), in 1,836 s; the 152 library tests pass.
 - New tests: 6 move-check unit tests and 2 tool-gap tests (one a property test against the independent checker), each written from the case it covers and seen failing first, except the first two stretch tests, which were confirmed to fail with the stretch pass disabled after they were written.
 - The thin tube of `simultaneous_walls` takes 2 to 3 s (was 98.2 s) and is off the long list in `.config/nextest.toml`. Several tests of `simultaneous_hidden`, `simultaneous_off_axis` and `simultaneous_rings` take over a minute under `cargo test`; they were not timed alone here and the long list was not otherwise changed.
 
 ### Not done
 
 - Method 1 (clearance jumps) was not built, by the coordinator's decision: at every pose of a finishing move the tool is in contact, so its clearance is about zero. The stretch bound is the directional form of the same idea.
-- The flat-end blisks are still at or over an hour. No search runs to its cap there any more; what is left is the number of queries (about 720,000 stretch queries in 5 minutes on `blisk_flat`), much of it moves that fail and are split and retried by the refinement, which this lane did not change.
+- `blisk_flat` is 17 minutes, CPU-bound in the move checks of the hidden surfaces' contours: moves that fail and are split and retried by the refinement, which this lane did not change. `step_flat` was not timed again after the threading commits.
 - Coverage, the changelog and the record's Verification section.
 
 ### SIMUL-EDGE's measure redesign, measured (28 Nov 2026)
