@@ -216,11 +216,12 @@ fn se2_trace(state: &Search<'_, '_>, lower: f64, upper: f64, accept: f64, at: Po
         band.above,
         band.below
     );
-    for (n, _, convex, j, _) in &neighbours {
+    for (n, _, convex, j, rise) in &neighbours {
         text.push_str(&format!(
-            " [{j} face {:?} band {:.6} convex {convex} n ({:.3},{:.3},{:.3})]",
+            " [{j} face {:?} band {:.6}/{:.6} rise {rise:.6} convex {convex} n ({:.3},{:.3},{:.3})]",
             (state.faces)(*j),
             (state.error)(*j).above,
+            (state.error)(*j).below,
             n.x,
             n.y,
             n.z
@@ -233,6 +234,18 @@ fn se2_trace(state: &Search<'_, '_>, lower: f64, upper: f64, accept: f64, at: Po
         }
     }
     eprintln!("{text}");
+}
+
+/// SE2-SWITCH: experiment `k` (1: the same-face upgrade, 2: the finer band
+/// for clipping neighbours) is on, with `OPENCHUCK_SE2_E<k>` set. Temporary,
+/// for the coordinator's evidence runs of 28 Nov 2026; removed before the
+/// pull request.
+pub(crate) fn se2_experiment(k: usize) -> bool {
+    static ON: std::sync::OnceLock<[bool; 3]> = std::sync::OnceLock::new();
+    ON.get_or_init(|| [0, 1, 2].map(|i| std::env::var_os(format!("OPENCHUCK_SE2_E{i}")).is_some()))
+        .get(k)
+        .copied()
+        .unwrap_or(false)
 }
 
 /// SE2-SWITCH: whether this thread answers by the old rule.
@@ -2610,7 +2623,9 @@ fn clip_depth(
     // tip.
     let cos = m_normal.dot(n_normal);
     if same_face && cos >= CREASE_COS {
-        ((inside - above_m) * cos).max(0.0)
+        // SE2-SWITCH experiment 1: a same-face pair upgraded allows for its
+        // rise as a part edge does (zero for a pair the mesh finds convex).
+        ((inside - above_m - rise) * cos).max(0.0)
     } else {
         (inside - above_n - rise).max(GAP_ACCURACY)
     }

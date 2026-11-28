@@ -845,7 +845,7 @@ pub(crate) fn exact_convex(
     pairs: &crate::brep_edges::PartEdges,
     near: f64,
 ) {
-    if pairs.is_empty() {
+    if pairs.is_empty() && !crate::gap::se2_experiment(1) {
         return;
     }
     let on_edge = |p: Point3, lines: &[Vec<Point3>]| {
@@ -876,7 +876,20 @@ pub(crate) fn exact_convex(
             let (Some(other), Some((q, _, _))) = (faces.get(j), plane(j)) else {
                 continue;
             };
-            if entry.2 || other == face {
+            // SE2-SWITCH experiment 1: a same-face pair concave by no more
+            // than its error is upgraded too (no edge to meet at).
+            if entry.2 {
+                continue;
+            }
+            if other == face {
+                let error = width(i) + width(j);
+                if crate::gap::se2_experiment(1)
+                    && error.is_finite()
+                    && above(&q, n, d) <= error
+                    && above(&t, entry.0, entry.1) <= error
+                {
+                    entry.2 = true;
+                }
                 continue;
             }
             let key = (face.0.min(other.0), face.0.max(other.0));
@@ -2949,15 +2962,36 @@ impl BrepSurface {
             // can leave a triangle with no error of its own short (lane
             // SE-PERF's trace of 28 Nov 2026: the blisk's planar blade side
             // clipped by the curved tip's triangles).
+            // SE2-SWITCH experiment 2: the clipping neighbours refined to a
+            // tenth of RECHECK_BAND.
+            let finer = crate::gap::se2_experiment(2);
+            let short_set: std::collections::BTreeSet<u32> = short.iter().copied().collect();
+            let neighbour_wide = |i: usize| {
+                bands
+                    .get(i)
+                    .is_some_and(|b| b.above + b.below > 0.1 * RECHECK_BAND)
+            };
             let wanted: std::collections::BTreeSet<usize> = short
                 .iter()
                 .flat_map(|&t| std::iter::once(t).chain(fine.convex_neighbour_indices(t)))
                 .map(|t| t as usize)
-                .filter(|&t| wide(t))
+                .filter(|&t| {
+                    let own = u32::try_from(t).is_ok_and(|t| short_set.contains(&t));
+                    wide(t) || (finer && !own && neighbour_wide(t))
+                })
                 .collect();
             if wanted.is_empty() {
                 break;
             }
+            let floor = if finer
+                && wanted
+                    .iter()
+                    .any(|&t| !u32::try_from(t).is_ok_and(|t| short_set.contains(&t)) && !wide(t))
+            {
+                0.05 * RECHECK_BAND
+            } else {
+                0.5 * RECHECK_BAND
+            };
             // A quarter of the widest wanted band each round (about one
             // halving of each side), down to RECHECK_BAND: a pose a little
             // short passes after a round or two, without refining all the
@@ -2967,7 +3001,7 @@ impl BrepSurface {
                 .filter_map(|&i| bands.get(i))
                 .map(|b| b.most())
                 .fold(0.0, f64::max);
-            let target = (0.25 * widest).max(0.5 * RECHECK_BAND);
+            let target = (0.25 * widest).max(floor);
             let r = crate::refine::refine_only(
                 &self.faces,
                 &mesh,
@@ -2986,6 +3020,12 @@ impl BrepSurface {
                 .map(|&p| origin.get(p).copied().unwrap_or(u32::MAX))
                 .collect();
             (mesh, face_of, bands) = (r.mesh, r.faces, r.bands);
+        }
+        if std::env::var_os("OPENCHUCK_SE2_STATS").is_some() {
+            #[allow(clippy::print_stderr)]
+            {
+                eprintln!("SE2PATCH {}", mesh.triangles.len());
+            }
         }
         answer
     }
