@@ -299,7 +299,14 @@ pub struct MeshSurface {
     /// The planes of the faces meeting each triangle at a corner, found
     /// when first asked ([`crate::gap::convex_neighbours`]).
     neighbours: std::sync::OnceLock<Vec<Vec<crate::gap::Neighbour>>>,
+    /// What changes the neighbours the mesh alone gives, applied when they
+    /// are first found ([`MeshSurface::with_neighbour_rule`]).
+    neighbour_rule: Option<NeighbourRule>,
 }
+
+/// A change to a mesh's convex neighbours ([`MeshSurface::with_neighbour_rule`]).
+pub(crate) type NeighbourRule =
+    std::sync::Arc<dyn Fn(&TriangleMesh, &mut [Vec<crate::gap::Neighbour>]) + Send + Sync>;
 
 /// The fraction of the mesh's size within which two distances from a point
 /// to two triangles count as equal (decision record 0113). A point on a mesh
@@ -361,6 +368,7 @@ impl MeshSurface {
             tie,
             walls: std::sync::OnceLock::new(),
             neighbours: std::sync::OnceLock::new(),
+            neighbour_rule: None,
         })
     }
 
@@ -611,9 +619,7 @@ impl MeshSurface {
         let triangles = found
             .into_iter()
             .filter_map(|i| self.triangle(i).map(|t| (i, t)));
-        let neighbours = self
-            .neighbours
-            .get_or_init(|| crate::gap::convex_neighbours(&self.mesh));
+        let neighbours = self.neighbours();
         crate::gap::search(
             &body,
             triangles,
@@ -635,11 +641,29 @@ impl MeshSurface {
         self
     }
 
+    /// This surface with `rule` applied to the neighbours the mesh alone
+    /// gives, when they are first asked for (a B-rep surface's convex part
+    /// edges; see `BrepSurface`).
+    pub(crate) fn with_neighbour_rule(mut self, rule: NeighbourRule) -> Self {
+        self.neighbour_rule = Some(rule);
+        self
+    }
+
+    /// Each triangle's neighbours, found when first asked.
+    fn neighbours(&self) -> &Vec<Vec<crate::gap::Neighbour>> {
+        self.neighbours.get_or_init(|| {
+            let mut found = crate::gap::convex_neighbours(&self.mesh);
+            if let Some(rule) = &self.neighbour_rule {
+                rule(&self.mesh, &mut found);
+            }
+            found
+        })
+    }
+
     /// The triangles meeting triangle `i` at a convex edge or corner, whose
     /// planes clip what `i` counts (see [`crate::gap::convex_neighbours`]).
     pub(crate) fn convex_neighbour_indices(&self, i: u32) -> Vec<u32> {
-        self.neighbours
-            .get_or_init(|| crate::gap::convex_neighbours(&self.mesh))
+        self.neighbours()
             .get(i as usize)
             .map(|list| {
                 list.iter()

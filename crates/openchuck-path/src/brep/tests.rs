@@ -580,14 +580,28 @@ fn req_op_12_a_recheck_patch_keeps_the_convex_part_edges_it_came_from() {
         alone.convex_neighbour_indices(1)
     );
     let faces = [FaceId(0), FaceId(1), FaceId(1)];
-    let patch = super::inherited(&source, &refined, &faces, &[0, 1, 1]).unwrap();
+    let patch = super::inherited(
+        &source,
+        &refined,
+        &faces,
+        &[0, 1, 1],
+        crate::gap::convex_neighbours(&refined),
+    )
+    .unwrap();
     assert_eq!(patch.convex_neighbour_indices(0), vec![1, 2]);
     assert!(patch.convex_neighbour_indices(1).contains(&0));
     assert!(patch.convex_neighbour_indices(2).contains(&0));
     // Only a part edge is kept: the same pair on one exact face, or from
     // triangles that were not convex neighbours, reads as the mesh does.
     let one_face = [FaceId(0), FaceId(0), FaceId(0)];
-    let patch = super::inherited(&source, &refined, &one_face, &[0, 1, 1]).unwrap();
+    let patch = super::inherited(
+        &source,
+        &refined,
+        &one_face,
+        &[0, 1, 1],
+        crate::gap::convex_neighbours(&refined),
+    )
+    .unwrap();
     assert_eq!(
         patch.convex_neighbour_indices(1),
         alone.convex_neighbour_indices(1)
@@ -597,9 +611,123 @@ fn req_op_12_a_recheck_patch_keeps_the_convex_part_edges_it_came_from() {
         triangles: vec![[0, 2, 1]],
     })
     .unwrap();
-    let patch = super::inherited(&flat, &refined, &faces, &[0, 0, 0]).unwrap();
+    let patch = super::inherited(
+        &flat,
+        &refined,
+        &faces,
+        &[0, 0, 0],
+        crate::gap::convex_neighbours(&refined),
+    )
+    .unwrap();
     assert_eq!(
         patch.convex_neighbour_indices(1),
         alone.convex_neighbour_indices(1)
     );
+}
+
+/// [`roof_edge`] with its side refined at the edge's midpoint, the new corner
+/// `lift` above the top's plane, as refining or tessellating a curved part
+/// edge leaves it: triangles 1 and 2 are the side's, sharing a corner with
+/// the top (0).
+fn lifted_roof(lift: f64) -> openchuck_types::mesh::TriangleMesh {
+    let mut m = roof_edge();
+    m.vertices.push(Point3::new(1.0, 0.0, lift));
+    m.triangles = vec![[0, 2, 1], [0, 4, 3], [4, 1, 3]];
+    m
+}
+
+fn upgraded(
+    mesh: &openchuck_types::mesh::TriangleMesh,
+    faces: &[u32],
+    band: f64,
+    pairs: &[(u32, u32)],
+) -> Vec<Vec<u32>> {
+    let mut found = crate::gap::convex_neighbours(mesh);
+    let faces: Vec<_> = faces
+        .iter()
+        .map(|f| openchuck_types::brep::FaceId(*f))
+        .collect();
+    let bands = vec![
+        crate::gap::Band {
+            above: band,
+            below: band
+        };
+        faces.len()
+    ];
+    super::exact_convex(
+        mesh,
+        &mut found,
+        &faces,
+        &bands,
+        &pairs.iter().copied().collect(),
+    );
+    found
+        .iter()
+        .map(|l| l.iter().filter(|n| n.2).map(|n| n.3).collect())
+        .collect()
+}
+
+#[test]
+fn req_op_12_triangles_across_an_outside_part_edge_clip_within_their_error() {
+    let mesh = lifted_roof(0.001);
+    // The mesh alone loses the edge: the side's raised corner is 0.001 mm
+    // above the top's plane.
+    assert_eq!(
+        upgraded(&mesh, &[0, 1, 1], 0.0005, &[]),
+        vec![Vec::<u32>::new(); 3]
+    );
+    // Faces 0 and 1 meet only at outside corners, and 0.001 mm is within the
+    // two triangles' bands together (4 x 0.0005 mm): the edge is kept.
+    assert_eq!(
+        upgraded(&mesh, &[0, 1, 1], 0.0005, &[(0, 1)]),
+        vec![vec![1_u32, 2], vec![0], vec![0]]
+    );
+}
+
+#[test]
+fn req_op_12_a_concave_part_edge_never_clips() {
+    let mesh = lifted_roof(0.001);
+    // Faces that do not meet only at outside corners (an inside corner, an
+    // edge that turns both ways or cannot be told, or a pair with no edge)
+    // are not in the pairs: concave by no more than the bands, still no
+    // clip.
+    assert_eq!(
+        upgraded(&mesh, &[0, 1, 1], 0.0005, &[(1, 2)]),
+        vec![Vec::<u32>::new(); 3]
+    );
+    // An outside part edge whose facets are concave by more than their
+    // error (0.001 mm against 4 x 0.0002 mm) is not trusted either.
+    assert_eq!(
+        upgraded(&mesh, &[0, 1, 1], 0.0002, &[(0, 1)]),
+        vec![Vec::<u32>::new(); 3]
+    );
+    // Nor a pair on one face.
+    assert_eq!(
+        upgraded(&mesh, &[1, 1, 1], 0.0005, &[(0, 1), (1, 1)]),
+        vec![Vec::<u32>::new(); 3]
+    );
+}
+
+#[test]
+fn req_op_12_an_inside_corner_of_a_part_never_clips_and_its_outside_corners_do() {
+    // The shouldered shaft (testkit): faces 1 and 2 meet at its sharp
+    // inside corner, faces 0 and 1 at an outside one.
+    let model = openchuck_testkit::brep::shouldered_shaft(4);
+    let surface = super::BrepSurface::new(&model).unwrap();
+    let mesh = surface.fallback.as_ref().unwrap();
+    let face = |i: u32| surface.face_of_triangle[i as usize].0;
+    let (mut inside, mut outside) = (0, 0);
+    for i in 0..u32::try_from(surface.face_of_triangle.len()).unwrap() {
+        for j in mesh.convex_neighbour_indices(i) {
+            let pair = (face(i).min(face(j)), face(i).max(face(j)));
+            if pair == (1, 2) {
+                inside += 1;
+            }
+            if pair == (0, 1) {
+                outside += 1;
+            }
+        }
+    }
+    assert_eq!(inside, 0);
+    assert!(outside > 0);
 }

@@ -654,3 +654,145 @@ mod tests {
         assert_eq!(combine(std::iter::empty()), Unknown);
     }
 }
+
+/// The pairs of faces of `model` (their numbers, the smaller first) that meet
+/// only at outside corners: every edge the two share turns outward at every
+/// place along it where it is asked, each place told, and none of them is
+/// within [`SIDE_DEGREES`] of tangent (SE-2's convex part edges, OP-12). A
+/// pair with any edge that turns inward, both ways, too little, or whose
+/// side cannot be told at a place, and the faces of an edge of three or more
+/// faces, are not in it, nor is a pair that shares no edge. The places are
+/// samples: an edge is not proven outward between them (the lane's
+/// judgement, recorded in decision record SIMUL-EDGE-1: an edge turning
+/// inward between two places told outward must pass through tangency
+/// there). Each edge is examined alone, in parallel, in model order
+/// (NFR-06).
+pub(crate) fn outside_pairs(model: &BrepModel, faces: &[ExactFace]) -> BTreeSet<(u32, u32)> {
+    fold_pairs(
+        parallel::map_each_in_order(&model.edges, |edge| edge_pairs(edge, faces))
+            .into_iter()
+            .flatten(),
+    )
+}
+
+/// The face pairs whose every edge is outward (`true`) of `edges`, each an
+/// edge's pair and whether that edge is outward throughout.
+fn fold_pairs(edges: impl IntoIterator<Item = ((u32, u32), bool)>) -> BTreeSet<(u32, u32)> {
+    let mut all: BTreeMap<(u32, u32), bool> = BTreeMap::new();
+    for (pair, outward) in edges {
+        *all.entry(pair).or_insert(true) &= outward;
+    }
+    all.into_iter()
+        .filter_map(|(pair, outward)| outward.then_some(pair))
+        .collect()
+}
+
+/// The face pairs of `edge`, each with whether the edge is outward between
+/// them throughout: none for an edge of one face (a boundary or a seam), and
+/// every pair not outward for an edge of three or more faces, a degenerate
+/// edge or a face not in `faces`.
+fn edge_pairs(edge: &BrepEdge, faces: &[ExactFace]) -> Vec<((u32, u32), bool)> {
+    let mut ids: Vec<u32> = edge.faces.iter().map(|f| f.0).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let pairs: Vec<(u32, u32)> = ids
+        .iter()
+        .enumerate()
+        .flat_map(|(k, a)| ids.iter().skip(k + 1).map(move |b| (*a, *b)))
+        .collect();
+    let outward = match ids.as_slice() {
+        [a, b] if edge.polyline.len() >= 2 && polyline_length(&edge.polyline) > WELD => {
+            let find = |id: u32| faces.iter().find(|f| f.number() == id);
+            find(*a)
+                .zip(find(*b))
+                .is_some_and(|(fa, fb)| outward_throughout(fa, fb, &edge.polyline))
+        }
+        _ => false,
+    };
+    pairs.into_iter().map(|p| (p, outward)).collect()
+}
+
+/// Whether the edge along `polyline` between faces `a` and `b` is an outside
+/// corner at every place [`between`] asks: each place told, outward, and
+/// turning by more than [`SIDE_DEGREES`].
+fn outward_throughout(a: &ExactFace, b: &ExactFace, polyline: &[Point3]) -> bool {
+    let cos_side = SIDE_DEGREES.to_radians().cos();
+    let places = samples_along(polyline);
+    !places.is_empty()
+        && places.into_iter().all(|(p, along)| {
+            let (Some(ca), Some(cb)) = (a.closest(p), b.closest(p)) else {
+                return false;
+            };
+            let (na, nb) = (ca.point.normal.get(), cb.point.normal.get());
+            if na.dot(nb) > cos_side {
+                return false;
+            }
+            into_face(a, &ca, along)
+                .zip(into_face(b, &cb, along))
+                .is_some_and(|(into_a, into_b)| nb.dot(into_a) < 0.0 && na.dot(into_b) < 0.0)
+        })
+}
+
+#[cfg(test)]
+mod pair_tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use super::*;
+    use openchuck_testkit::brep::shouldered_shaft;
+
+    fn exact(model: &BrepModel) -> Vec<ExactFace> {
+        model
+            .faces
+            .iter()
+            .map(|f| ExactFace::new(f).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn req_op_12_only_faces_meeting_at_outside_corners_are_convex_pairs() {
+        // The shaft's outside corners (edges 0, 2, 3 and 6) make convex
+        // pairs; its inside corner (edge 1, faces 1 and 2) and the fillet's
+        // tangent boundaries (edges 4 and 5) do not, and the seams (one face
+        // each) make no pair.
+        let model = shouldered_shaft(4);
+        let pairs = outside_pairs(&model, &exact(&model));
+        assert_eq!(
+            pairs.into_iter().collect::<Vec<_>>(),
+            vec![(0, 1), (2, 3), (3, 4), (6, 7)]
+        );
+    }
+
+    #[test]
+    fn req_op_12_a_face_pair_with_one_inside_edge_is_not_convex() {
+        // The same two faces sharing a clean outside edge and an inside
+        // one: the pair is not convex, whichever edge comes first.
+        let model = shouldered_shaft(4);
+        let faces = exact(&model);
+        let outside = edge_pairs(&model.edges[0], &faces);
+        let inside = edge_pairs(&model.edges[1], &faces);
+        assert_eq!(outside, vec![((0, 1), true)]);
+        assert_eq!(inside, vec![((1, 2), false)]);
+        let same =
+            |e: &[((u32, u32), bool)]| e.iter().map(|(_, o)| ((5, 9), *o)).collect::<Vec<_>>();
+        let both = [same(&outside), same(&inside)].concat();
+        assert!(fold_pairs(both.clone()).is_empty());
+        assert!(fold_pairs(both.into_iter().rev()).is_empty());
+        assert_eq!(
+            fold_pairs(same(&outside)).into_iter().collect::<Vec<_>>(),
+            vec![(5, 9)]
+        );
+    }
+
+    #[test]
+    fn req_op_12_an_edge_of_three_faces_or_a_damaged_edge_makes_no_convex_pair() {
+        let mut model = shouldered_shaft(4);
+        // Edge 0 (outside) listed with a third face.
+        model.edges[0].faces.push(openchuck_types::brep::FaceId(7));
+        // Edge 2 (outside) moved off its faces, 6 mm along the bar: its
+        // side cannot be told there.
+        for p in &mut model.edges[2].polyline {
+            p.x += 6.0;
+        }
+        let pairs = outside_pairs(&model, &exact(&model));
+        assert_eq!(pairs.into_iter().collect::<Vec<_>>(), vec![(3, 4), (6, 7)]);
+    }
+}
