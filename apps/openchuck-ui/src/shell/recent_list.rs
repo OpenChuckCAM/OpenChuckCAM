@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use eframe::egui::{self, Key, RichText};
-use openchuck_app::recent::{RecentProject, folder_forms, opened_label, parent_shown, shown};
+use openchuck_app::recent::{
+    LocalZone, RecentProject, folder_forms, opened_label, parent_shown, seconds, shown,
+};
 
 use super::{Dialog, Next, Shell};
 use crate::focus::KeepFocus;
@@ -217,7 +219,11 @@ impl Shell {
         if menu_from_keys {
             asked = None;
         }
-        let now = SystemTime::now();
+        // Now, and the computer's time zone, once for every row.
+        let now = Clock {
+            now: seconds(SystemTime::now()),
+            zone: LocalZone::system(),
+        };
         let home = std::env::home_dir();
         for (index, entry) in rows.iter().enumerate() {
             let missing = self.recent_ui.missing.contains(&entry.folder);
@@ -234,7 +240,7 @@ impl Shell {
                     at_cursor,
                     menu_wanted,
                 },
-                now,
+                &now,
                 home.as_deref(),
             );
             if row.cross {
@@ -398,6 +404,13 @@ struct RowState {
     menu_wanted: bool,
 }
 
+/// The time the rows are drawn at, in seconds since 1970, and the zone
+/// their last-opened times are said in.
+struct Clock {
+    now: u64,
+    zone: LocalZone,
+}
+
 /// One drawn row: its response, and whether its cross was pressed.
 struct Row {
     response: egui::Response,
@@ -411,7 +424,7 @@ fn recent_row(
     ui: &mut egui::Ui,
     entry: &RecentProject,
     state: RowState,
-    now: SystemTime,
+    now: &Clock,
     home: Option<&Path>,
 ) -> Row {
     let RowState {
@@ -426,7 +439,7 @@ fn recent_row(
     let when = entry
         .opened
         .filter(|_| !missing)
-        .map(|t| opened_label(t, now));
+        .map(|t| opened_label(t, now.now, &now.zone));
     response.widget_info(|| {
         let mut said = format!("{name}, folder {}", parent_shown(&entry.folder));
         if missing {

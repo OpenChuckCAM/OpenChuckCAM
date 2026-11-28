@@ -138,7 +138,7 @@ fn req_ui_23_req_ui_14_the_list_is_one_tab_stop_moved_in_with_the_arrows() {
 fn req_ui_23_the_whole_row_is_the_target() {
     let (mut rig, root, made) = rig_with_recent("list-row", 2);
     let name = text_at(&rig, "job-1").unwrap();
-    let when = text_at(&rig, "1 h ago").unwrap();
+    let when = text_at(&rig, "10 min ago").unwrap();
     // Between the name and the time, at the row's middle.
     let at = egui::pos2((name.right() + when.left()) / 2.0, name.bottom() + 2.0);
     assert!(

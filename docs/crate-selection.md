@@ -39,6 +39,7 @@ Supporting layers added after the architecture review (judgment from the scores,
 | CLI, jobs, files | clap (97), indicatif (92), crossbeam-channel (92), notify (92), dirs (87) | argh (82) | Boring and widely used |
 | UI helpers | bytemuck (96), egui\_plot (83), egui\_tiles (81) | egui\_dock (76) | egui\_dock has agent-instruction files |
 | Units and undo | In-house newtypes and command stack | uom (84) | The undo crates have almost no users |
+| Dates and time zones | jiff (about 90, scored after the survey; [decision record RECENT-LIST-1](decisions/RECENT-LIST-1-recent-projects-list.md)) | chrono with chrono-tz | Added on 28 Nov 2026 for the start card's calendar words in the local zone; `openchuck-app` only |
 
 Build one thin vertical slice first:
 

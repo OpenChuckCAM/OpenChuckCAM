@@ -109,6 +109,10 @@ pub const RESTRICTED: &[(&str, &[&str], &[&str])] = &[
         &["openchuck-import"],
     ),
     ("Git", &["git2", "libgit2-sys", "gix"], &["openchuck-vcs"]),
+    // The local time zone for the recent projects' last-opened times
+    // (decision record RECENT-LIST-1); dates stay out of the library family
+    // and the UI asks `openchuck-app` for the words.
+    ("date and time zone", &["jiff"], &["openchuck-app"]),
 ];
 
 /// Network clients and telemetry: banned everywhere (NFR-09). Names ending

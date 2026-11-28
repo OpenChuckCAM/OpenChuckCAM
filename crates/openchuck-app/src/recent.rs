@@ -157,32 +157,102 @@ pub fn folder_forms(folder: &Path, home: Option<&Path>) -> Vec<String> {
     forms
 }
 
-/// When an entry was last opened, as the list says it at `now`: "Just now",
-/// "5 min ago", "2 h ago", "1 day ago" up to "6 days ago", then "2 weeks
-/// ago", "3 months ago" and "1 year ago". It counts elapsed time only, so
-/// it is right in every time zone. A time in the future (a clock set back)
-/// reads as "Just now".
-pub fn opened_label(opened: u64, now: SystemTime) -> String {
+/// The time zone the last-opened times are said in: the computer's own,
+/// or a fixed one for tests. It wraps the date library so that no caller
+/// names it (decision record RECENT-LIST-1 item 3).
+#[derive(Debug, Clone)]
+pub struct LocalZone(jiff::tz::TimeZone);
+
+impl LocalZone {
+    /// The computer's time zone. When it cannot be found, UTC: the labels
+    /// stay right in elapsed time and may name a neighbouring day.
+    pub fn system() -> Self {
+        Self(jiff::tz::TimeZone::system())
+    }
+
+    /// A zone by its IANA name, such as `Europe/London`; `None` when the
+    /// computer's time zone database does not know it.
+    pub fn named(name: &str) -> Option<Self> {
+        jiff::tz::TimeZone::get(name).ok().map(Self)
+    }
+
+    /// A zone a fixed number of hours from UTC (no daylight saving).
+    pub fn fixed_hours(hours: i8) -> Option<Self> {
+        jiff::tz::Offset::from_hours(hours)
+            .ok()
+            .map(|offset| Self(jiff::tz::TimeZone::fixed(offset)))
+    }
+}
+
+/// When an entry was last opened, as the list says it at `now`, both in
+/// whole seconds since 1970, in the time zone `zone` (the owner's answer of
+/// 28 Nov 2026, decision record RECENT-LIST-1 item 3):
+///
+/// - under a minute ago, "Just now" (and for a time after `now`, a clock
+///   set back);
+/// - under an hour ago, "5 min ago";
+/// - earlier the same local day, "2 h ago";
+/// - the local day before, "Yesterday";
+/// - two to six local days before, the weekday, "Tuesday";
+/// - earlier this year, "12 Nov"; in an earlier year, "12 Nov 2025".
+///
+/// Days are counted on the local calendar, so a project opened at 23:50
+/// reads "15 min ago" at 00:05, and one opened at 22:00 reads "Yesterday".
+pub fn opened_label(opened: u64, now: u64, zone: &LocalZone) -> String {
     const MINUTE: u64 = 60;
     const HOUR: u64 = 60 * MINUTE;
-    const DAY: u64 = 24 * HOUR;
-    let ago = seconds(now).saturating_sub(opened);
-    let plural = |n: u64, unit: &str| {
-        if n == 1 {
-            format!("1 {unit} ago")
-        } else {
-            format!("{n} {unit}s ago")
-        }
-    };
-    match ago {
-        a if a < MINUTE => "Just now".to_owned(),
-        a if a < HOUR => format!("{} min ago", a / MINUTE),
-        a if a < DAY => format!("{} h ago", a / HOUR),
-        a if a < 7 * DAY => plural(a / DAY, "day"),
-        a if a < 30 * DAY => plural(a / (7 * DAY), "week"),
-        a if a < 365 * DAY => plural(a / (30 * DAY), "month"),
-        a => plural(a / (365 * DAY), "year"),
+    let ago = now.saturating_sub(opened);
+    if ago < MINUTE {
+        return "Just now".to_owned();
     }
+    if ago < HOUR {
+        return format!("{} min ago", ago / MINUTE);
+    }
+    let local = |at: u64| {
+        let at = i64::try_from(at).ok()?;
+        let stamp = jiff::Timestamp::from_second(at).ok()?;
+        Some(stamp.to_zoned_datetime(zone.0.clone()).date())
+    };
+    let (Some(then), Some(today)) = (local(opened), local(now)) else {
+        // Out of the calendar's range: elapsed days, which need no calendar.
+        return format!("{} days ago", ago / (24 * HOUR));
+    };
+    let days = then
+        .until((jiff::Unit::Day, today))
+        .map_or(i64::MAX, |span| i64::from(span.get_days()));
+    match days {
+        0 => format!("{} h ago", ago / HOUR),
+        1 => "Yesterday".to_owned(),
+        2..=6 => weekday(then.weekday()).to_owned(),
+        _ if then.year() == today.year() => {
+            format!("{} {}", then.day(), month(then.month()))
+        }
+        _ => format!("{} {} {}", then.day(), month(then.month()), then.year()),
+    }
+}
+
+fn weekday(day: jiff::civil::Weekday) -> &'static str {
+    use jiff::civil::Weekday;
+    match day {
+        Weekday::Monday => "Monday",
+        Weekday::Tuesday => "Tuesday",
+        Weekday::Wednesday => "Wednesday",
+        Weekday::Thursday => "Thursday",
+        Weekday::Friday => "Friday",
+        Weekday::Saturday => "Saturday",
+        Weekday::Sunday => "Sunday",
+    }
+}
+
+fn month(month: i8) -> &'static str {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    usize::try_from(month - 1)
+        .ok()
+        .and_then(|m| MONTHS.get(m))
+        .copied()
+        .unwrap_or("")
 }
 
 #[cfg(test)]
@@ -261,21 +331,112 @@ mod tests {
         );
     }
 
+    /// Seconds since 1970 of a civil time in `zone`.
+    fn local(zone: &str, y: i16, mo: i8, d: i8, h: i8, mi: i8) -> u64 {
+        let tz = jiff::tz::TimeZone::get(zone).unwrap();
+        let at = jiff::civil::date(y, mo, d)
+            .at(h, mi, 0, 0)
+            .to_zoned_datetime(tz)
+            .unwrap();
+        u64::try_from(at.timestamp().as_second()).unwrap()
+    }
+
     #[test]
-    fn req_ui_23_the_last_opened_time_is_said_in_elapsed_words() {
-        let now = at(100_000_000);
-        let label = |ago: u64| opened_label(100_000_000 - ago, now);
+    fn req_ui_23_the_last_opened_time_is_said_in_words_on_the_local_calendar() {
+        let utc = LocalZone::fixed_hours(0).unwrap();
+        // Thursday 26 Nov 2026, 15:00 UTC.
+        let now = local("UTC", 2026, 11, 26, 15, 0);
+        let label = |ago: u64| opened_label(now - ago, now, &utc);
         assert_eq!(label(20), "Just now");
         assert_eq!(label(5 * 60), "5 min ago");
+        assert_eq!(label(59 * 60), "59 min ago");
         assert_eq!(label(2 * 3600 + 10), "2 h ago");
-        assert_eq!(label(26 * 3600), "1 day ago");
-        assert_eq!(label(6 * 86_400), "6 days ago");
-        assert_eq!(label(15 * 86_400), "2 weeks ago");
-        assert_eq!(label(95 * 86_400), "3 months ago");
-        assert_eq!(label(400 * 86_400), "1 year ago");
-        assert_eq!(label(800 * 86_400), "2 years ago");
+        assert_eq!(label(15 * 3600), "15 h ago", "00:00 the same day");
+        assert_eq!(label(16 * 3600), "Yesterday", "23:00 the day before");
+        assert_eq!(label(2 * 86_400), "Tuesday");
+        assert_eq!(label(6 * 86_400), "Friday");
+        // The week boundary: seven days back is a date, not a weekday.
+        assert_eq!(label(7 * 86_400), "19 Nov");
+        assert_eq!(label(300 * 86_400), "30 Jan");
+        assert_eq!(label(400 * 86_400), "22 Oct 2025");
         // A clock set back never gives a negative time.
-        assert_eq!(opened_label(100_000_100, now), "Just now");
+        assert_eq!(opened_label(now + 100, now, &utc), "Just now");
+        // A time past the calendar's range says elapsed days, never panics.
+        assert_eq!(
+            opened_label(0, u64::MAX, &utc),
+            format!("{} days ago", u64::MAX / 86_400)
+        );
+    }
+
+    #[test]
+    fn req_ui_23_just_after_midnight_counts_minutes_then_the_calendar() {
+        let utc = LocalZone::fixed_hours(0).unwrap();
+        let now = local("UTC", 2026, 11, 26, 0, 5);
+        assert_eq!(
+            opened_label(local("UTC", 2026, 11, 25, 23, 50), now, &utc),
+            "15 min ago"
+        );
+        assert_eq!(
+            opened_label(local("UTC", 2026, 11, 25, 22, 0), now, &utc),
+            "Yesterday"
+        );
+        assert_eq!(
+            opened_label(local("UTC", 2026, 11, 26, 0, 1), now, &utc),
+            "4 min ago"
+        );
+        // New Year: the day before is Yesterday, a week back carries its year.
+        let new_year = local("UTC", 2027, 1, 1, 9, 0);
+        assert_eq!(
+            opened_label(local("UTC", 2026, 12, 31, 9, 0), new_year, &utc),
+            "Yesterday"
+        );
+        assert_eq!(
+            opened_label(local("UTC", 2026, 12, 20, 9, 0), new_year, &utc),
+            "20 Dec 2026"
+        );
+    }
+
+    #[test]
+    fn req_ui_23_the_day_is_the_local_one_not_utc() {
+        // 26 Nov 2026 02:00 UTC is still 25 Nov in New York (UTC-5) and
+        // already 26 Nov in Tokyo (UTC+9).
+        let now = local("UTC", 2026, 11, 26, 2, 0);
+        let opened = local("UTC", 2026, 11, 25, 20, 0);
+        let new_york = LocalZone::fixed_hours(-5).unwrap();
+        let tokyo = LocalZone::fixed_hours(9).unwrap();
+        // New York: opened 15:00 on the 25th, now 21:00 on the 25th.
+        assert_eq!(opened_label(opened, now, &new_york), "6 h ago");
+        // Tokyo: opened 05:00 on the 26th, now 11:00 on the 26th.
+        assert_eq!(opened_label(opened, now, &tokyo), "6 h ago");
+        // Opened 23:00 UTC on the 25th: the 26th in Tokyo (same day), the
+        // 25th in New York, where now is the 25th too.
+        let late = local("UTC", 2026, 11, 25, 14, 0);
+        assert_eq!(
+            opened_label(late, now, &tokyo),
+            "Yesterday",
+            "23:00 on the 25th, now 11:00"
+        );
+        assert_eq!(opened_label(late, now, &new_york), "12 h ago");
+    }
+
+    #[test]
+    fn req_ui_23_a_daylight_saving_day_is_one_calendar_day() {
+        // London's clocks go back at 02:00 BST on 25 Oct 2026: that day has
+        // 25 hours, and still one Yesterday.
+        let Some(london) = LocalZone::named("Europe/London") else {
+            return; // no time zone database on this computer
+        };
+        let now = local("Europe/London", 2026, 10, 26, 0, 30);
+        assert_eq!(
+            opened_label(local("Europe/London", 2026, 10, 25, 0, 10), now, &london),
+            "Yesterday"
+        );
+        assert_eq!(
+            opened_label(local("Europe/London", 2026, 10, 24, 23, 50), now, &london),
+            "Saturday"
+        );
+        assert!(LocalZone::named("Nowhere/Atlantis").is_none());
+        let _ = LocalZone::system();
     }
 
     #[test]

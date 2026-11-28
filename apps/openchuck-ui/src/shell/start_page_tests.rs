@@ -35,13 +35,14 @@ pub(super) fn rig_with_recent(name: &str, folders: usize) -> (Rig, PathBuf, Vec<
 }
 
 /// The entries for `made`, `job-0` opened five minutes ago and each next
-/// one an hour before the last.
+/// one five minutes before the last (all within the hour, so the labels
+/// never depend on the time of day: "5 min ago" to "50 min ago").
 pub(super) fn recent_entries(made: &[PathBuf]) -> Vec<RecentProject> {
     let now = SystemTime::now();
     made.iter()
         .enumerate()
         .map(|(i, folder)| {
-            let ago = Duration::from_secs(5 * 60 + 3600 * i as u64);
+            let ago = Duration::from_secs(5 * 60 + 300 * i as u64);
             RecentProject::new(folder.clone(), now - ago)
         })
         .collect()
@@ -144,9 +145,9 @@ fn req_ui_23_req_ui_15_the_start_card_lists_the_recent_projects_newest_first() {
         folder.center().y > name.center().y + 8.0 && (folder.left() - name.left()).abs() < 1.0,
         "the folder is under the name: {name:?} {folder:?}"
     );
-    let when = text_at(&rig, "1 h ago").unwrap();
+    let when = text_at(&rig, "10 min ago").unwrap();
     assert!(when.left() > name.right() && (when.center().y - name.bottom()).abs() < 20.0);
-    assert!(rig.shows("5 min ago") && rig.shows("2 h ago"));
+    assert!(rig.shows("5 min ago") && rig.shows("15 min ago"));
     assert!(rig.shows("Clear list"));
     assert!(!rig.shows("Show all"), "three rows need no Show all");
     // The four steps stay below.
