@@ -906,6 +906,21 @@ impl PlaybackPanel {
         self.playback_memory = bytes;
     }
 
+    /// Moves the cursor to the end of the program, where the final cut part
+    /// carries its colours (issue #454), for tests that check them.
+    #[cfg(test)]
+    pub(crate) fn go_to_end(&mut self) {
+        if let Some(data) = self.data.clone() {
+            self.playback.seek(&data.timeline, 1.0);
+        }
+    }
+
+    /// Turns Deviation colours on, for tests that check them.
+    #[cfg(test)]
+    pub(crate) fn set_bands_on(&mut self, on: bool) {
+        self.bands_on = on;
+    }
+
     /// Sets "Prepare deviation data in the background" (issue #454).
     pub fn set_deviation_in_background(&mut self, on: bool) {
         self.deviation_in_background = on;
@@ -3407,6 +3422,9 @@ mod tests {
             cut_part: true,
             toolpath: false,
         });
+        // The cut part is coloured at the end of the program only (issue
+        // #454).
+        panel.go_to_end();
         settle_panel(&app, &mut panel, &mut viewport);
         let cut = viewport.bands().expect("the cut part is coloured too");
         assert!(
@@ -3430,6 +3448,9 @@ mod tests {
             toolpath: false,
         });
         panel.bands_on = true;
+        // The cut part is coloured at the end of the program only (issue
+        // #454).
+        panel.go_to_end();
         settle_panel(&app, &mut panel, &mut viewport);
         assert!(viewport.part_coloured() && viewport.bands().is_some());
         for solid in [false, true] {
