@@ -338,7 +338,12 @@ impl Facing {
                     context,
                 )?
                 .passes;
-                notices.extend(held_notes(setup, parameters, &passes)?);
+                notices.extend(held_notes(
+                    setup,
+                    parameters,
+                    &passes,
+                    input.stock.max_radius(),
+                )?);
                 passes
             };
             if low_links(parameters)? {
@@ -408,9 +413,12 @@ impl Facing {
         if scope.is_some()
             && let Some(setup) = input.facing
         {
-            output
-                .notices
-                .extend(held_notes(setup, parameters, &output.passes)?);
+            output.notices.extend(held_notes(
+                setup,
+                parameters,
+                &output.passes,
+                input.stock.max_radius(),
+            )?);
         }
         Ok(output)
     }
@@ -493,6 +501,7 @@ fn held_notes(
     setup: &plan::FacingSetup<'_>,
     parameters: &Parameters,
     passes: &[Pass],
+    stock_radius: Option<f64>,
 ) -> Result<Vec<crate::Notice>> {
     let geometry = description::describe(setup, parameters)?.geometry;
     let (faces, flat) = match geometry {
@@ -531,7 +540,7 @@ fn held_notes(
             let mut notes = held::notes(&[("round".into(), unfaced)], false);
             let leave = parameters.number(crate::params::names::STOCK_TO_LEAVE)?;
             let stepover = parameters.number(crate::params::names::STEPOVER)?;
-            notes.extend(above_note(&above, diameter, leave, stepover));
+            notes.extend(above_note(&above, diameter, leave, stepover, stock_radius));
             return Ok(notes);
         }
         description::FacingGeometry::End { .. } => return Ok(Vec::new()),
@@ -551,6 +560,7 @@ fn above_note(
     diameter: f64,
     leave: f64,
     stepover: f64,
+    stock_radius: Option<f64>,
 ) -> Option<crate::Notice> {
     if above.is_empty() {
         return None;
@@ -569,12 +579,21 @@ fn above_note(
     // Rounded up to 0.01 mm, so that the size it names faces it all; a part
     // that only touches a size (to a float's rounding) is faced at it.
     let size = (2.0 * (reach - description::TOUCH) * 100.0).ceil() / 100.0;
+    // A size at or above the stock's own diameter faces nothing, so none is
+    // suggested then (the owner's answer C on the wording).
+    let what = match stock_radius {
+        Some(r) if size >= 2.0 * r - description::TOUCH => {
+            "To face it all, lower Stock to leave.".to_owned()
+        }
+        _ => format!(
+            "To face it all, set Finished size to at least {size:.3} mm, or lower Stock to leave."
+        ),
+    };
     Some(
         crate::Notice::information(format!(
             "Round facing leaves {spans} unfaced at the finished diameter of {diameter:.3} mm: \
              the part with its stock to leave stands up to {reach:.3} mm from the rotary axis \
-             there, above the finished radius of {:.3} mm, so the tool does not cut there. To \
-             face it all, set Finished size to at least {size:.3} mm, or lower Stock to leave.",
+             there, above the finished radius of {:.3} mm, so the tool does not cut there. {what}",
             0.5 * diameter
         ))
         .about(crate::notice::topic::FACING),
@@ -634,4 +653,50 @@ fn new_specs() -> Vec<ParameterSpec> {
         specs.push(ParameterSpec {name:format!("{side}_offset"),label:format!("{label} plane offset"),description:"Target plane position from the rotary axis, with allowance already included. It is not the cutter-centre position.".into(),kind:ParameterKind::Number {unit:Unit::Millimetres,min:None,min_exclusive:false,max:None,default:Some(0.0)}});
     }
     specs
+}
+
+#[cfg(test)]
+mod above_note_tests {
+    use super::{above_note, description::PartAbove};
+
+    fn text(reach: f64, stock_radius: Option<f64>) -> String {
+        let above = [PartAbove {
+            x: (31.0, 36.0),
+            reach,
+        }];
+        above_note(&above, 22.0, 1.0, 2.0, stock_radius)
+            .unwrap()
+            .text
+    }
+
+    #[test]
+    fn req_op_24_req_nfr_07_round_facing_names_the_size_that_faces_it_all() {
+        // Issue #996, the owner's answer C: below the stock's diameter, the
+        // note names the Finished size that faces it all.
+        let t = text(11.5, Some(12.0));
+        assert!(
+            t.ends_with(
+                "so the tool does not cut there. To face it all, set Finished size to at least \
+                 23.000 mm, or lower Stock to leave."
+            ),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn req_op_24_req_nfr_07_round_facing_names_no_size_at_or_above_the_stock() {
+        // At or above the stock's own diameter nothing would be faced, so no
+        // size is named; the boundary, exactly the stock's diameter, too.
+        for reach in [12.0, 12.5] {
+            let t = text(reach, Some(12.0));
+            assert!(
+                t.ends_with(
+                    "so the tool does not cut there. To face it all, lower Stock to leave."
+                ),
+                "{reach}: {t}"
+            );
+        }
+        // Without a known stock radius the size is named.
+        assert!(text(12.0, None).contains("at least 24.000 mm"));
+    }
 }
