@@ -54,7 +54,8 @@ Tests written first from UI-18's verification row ("Inch display round-trips to 
   - `req_ui_18_the_note_says_what_was_stored`;
   - `req_ui_18_hints_show_their_number_in_the_users_unit`;
   - `req_ui_18_readouts_and_read_only_lengths_follow_the_unit`;
-  - `req_ui_18_the_setting_reads_mm_or_in_and_anything_else_as_mm`.
+  - `req_ui_18_the_setting_reads_mm_or_in_and_anything_else_as_mm`;
+  - `req_ui_18_req_nfr_05_a_drag_box_shows_inches_and_stores_millimetres`: the drag boxes of the model's placement and the tool profile's points. A 2.54 mm value shows "0.100 in", and a 10-point drag stores about 1 mm more. The drag steps in hundredths of an inch. The coverage run found these boxes not reached, and this test was written for them.
 - `openchuck-ui`, `shell/units_tests.rs`, through real frames on the operation inspector:
   - `req_ui_18_req_nfr_05_a_length_box_shows_and_reads_inches_and_stores_millimetres`: the saved project holds 2.54 mm;
   - `req_ui_18_a_shown_value_confirmed_unchanged_stores_nothing_new`: no new revision;
@@ -71,7 +72,23 @@ Environment: managed Linux x86_64 container, Rust 1.97.0, debug builds, branch `
 - `cargo nextest run -p openchuck-ui`: 836 of 836 passed, 1 skipped, in 728 s. The new tests take 0.01 s (unit tests) to 4.7 s (real frames). The slowest tests are the existing playback tests.
 - `cargo nextest run -p openchuck-app`: 956 of 956 passed, 1 skipped, in 1431 s.
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets` (no warnings), and `cargo xtask deps`, `licences`, `records` and `trace` pass.
-- To do before the push, after the rebase onto `main` with #904: the suites again, coverage of the changed files, and the changelog check against the final description.
+
+### Results after the rebase onto `main` `2f81ba28` (#904 merged), 28 Nov 2026
+
+- `cargo nextest run -p openchuck-ui -p openchuck-app`: 1841 of 1841 passed, 2 skipped, in 1391 s.
+- `cargo clippy -p openchuck-ui -p openchuck-app --all-targets`: no warnings. `cargo xtask deps`, `licences`, `records` and `trace` pass.
+  - The rebase had re-added a stale open row for OI-9921, which `main` had closed, through the union merge of the register. `records` found it and the row was deleted.
+- **Coverage**, run on the tests that reach the changed code. This is a lower bound, and the whole crate is measured nightly:
+
+  ```
+  cargo llvm-cov nextest --profile coverage -p openchuck-ui -p openchuck-app -E 'test(~req_ui_18) | test(~units) | test(~numbox) | test(~model_panel) | test(~tool_library) | test(~playback)'
+  ```
+
+  - The run took 166 tests.
+  - `apps/openchuck-ui/src/units.rs`: 89.3% of lines. `length_drag` was not reached, and the drag-box test above was written for it.
+  - What stays uncovered is two one-line branches of the unit's short name.
+  - `field_row.rs` is a shared file of which this record changes one function. Its figure, 56%, reflects the whole file and these tests only.
+- The changelog check is run against the final description when the pull request opens.
 
 Not verified here: native drawing and keys, which are the owner's check (OI-9944).
 

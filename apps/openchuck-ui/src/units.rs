@@ -432,4 +432,77 @@ mod tests {
         assert_eq!(Display::from_setting("furlongs"), Display::Millimetres);
         assert_eq!(Display::Inches.setting(), "in");
     }
+
+    /// One frame of a drag box for `value`, with `events`; returns the texts
+    /// drawn and the box's place.
+    fn drag_frame(
+        ctx: &egui::Context,
+        value: &mut f64,
+        display: Display,
+        events: Vec<egui::Event>,
+    ) -> (Vec<String>, egui::Rect) {
+        let mut rect = egui::Rect::NOTHING;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 200.0),
+            )),
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            rect = ui.add(length_drag(value, display, 0.1, true)).rect;
+        });
+        // No painter takes the textures in a test.
+        out.textures_delta.clear();
+        let texts = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect();
+        (texts, rect)
+    }
+
+    #[test]
+    fn req_ui_18_req_nfr_05_a_drag_box_shows_inches_and_stores_millimetres() {
+        // The model's placement and the tool profile's points are drag
+        // boxes: in inches they show inches, and a drag stores millimetres.
+        let ctx = egui::Context::default();
+        let mut value = 2.54;
+        let (texts, rect) = drag_frame(&ctx, &mut value, Display::Inches, Vec::new());
+        assert_eq!(texts.concat(), "0.100 in");
+        let (texts, _) = drag_frame(&ctx, &mut value, Display::Millimetres, Vec::new());
+        assert!(
+            texts.concat().starts_with("2.54") && texts.concat().ends_with(" mm"),
+            "{texts:?}"
+        );
+        // A drag of 10 points at 0.1 mm a point, shown in inches, adds about
+        // 1 mm: the drag steps in hundredths of an inch (0.254 mm), so the
+        // value lands within half a step of 3.54 mm.
+        let at = rect.center();
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        drag_frame(
+            &ctx,
+            &mut value,
+            Display::Inches,
+            vec![egui::Event::PointerMoved(at), press(at, true)],
+        );
+        let to = at + egui::vec2(10.0, 0.0);
+        drag_frame(
+            &ctx,
+            &mut value,
+            Display::Inches,
+            vec![egui::Event::PointerMoved(to)],
+        );
+        drag_frame(&ctx, &mut value, Display::Inches, vec![press(to, false)]);
+        assert!((value - 3.54).abs() <= 0.127, "stored {value} mm");
+    }
 }
