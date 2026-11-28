@@ -276,6 +276,7 @@ Measured for lane SIMUL-EDGE on its branch `claude/lane-simul-edge-se2-proven-ch
   - 180 are reported as unproven at about 0.0100 mm. The checker puts 177 within the tolerance and 3 up to 0.0008 mm past it.
   - 359 of the 363 are at the blade tips (radius 19 to 21), at the nearly square edge (86.6 to 87.8 degrees) between a blade's tip surface and its side. Where the tool only touches that edge the checker reads 0 and the new rule reads the layer's floor.
   - So the areas are not path-side overcuts (but for the one): they come from the measure at real edges under the new rule.
+  - **Correction (later on 28 Nov):** the one "cut at the layer" (pose 288, X 70.47) is not a cut either. Evaluated directly (`se-perf/pose-288/`), the tip face counts 0.00974 mm and the side face 0.00821 mm. `contact.rs` read the layer because on the mesh a corner of the tip's triangle is 0.000065 mm above the side triangle's plane, so the pair is not convex and nothing clips the side face: the checker has the same blind spot at a curved real edge as the product had. On a mesh of an exact part it can confirm a pass, not a cut at a real edge; the 12 undecided and 8 just-past poses, and the two "real overcuts at a sixteenth" of 27 Nov, are most likely the same.
 
 ### The measurement switches
 
