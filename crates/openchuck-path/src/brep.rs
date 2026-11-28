@@ -824,8 +824,9 @@ pub(crate) const RECHECK_BAND: f64 = 1e-4;
 pub(crate) const RECHECK_TRIANGLES: usize = 2_000;
 
 /// The most rounds of a failed pose's recheck, each refining the triangles
-/// the last left short.
-pub(crate) const RECHECK_ROUNDS: usize = 4;
+/// the last left short to a quarter of their widest band: eight rounds
+/// take a band of a quarter of the layer down past [`RECHECK_BAND`].
+pub(crate) const RECHECK_ROUNDS: usize = 8;
 
 /// The most triangles a recheck's patch may grow to; past it the pose keeps
 /// the last round's answer (NFR-07: a guard on time and memory).
@@ -2749,12 +2750,22 @@ impl BrepSurface {
             if wanted.is_empty() {
                 break;
             }
+            // A quarter of the widest wanted band each round (about one
+            // halving of each side), down to RECHECK_BAND: a pose a little
+            // short passes after a round or two, without refining all the
+            // way down (lane SE-PERF measured that as the recheck's cost).
+            let widest = wanted
+                .iter()
+                .filter_map(|&i| bands.get(i))
+                .map(|b| b.most())
+                .fold(0.0, f64::max);
+            let target = (0.25 * widest).max(0.5 * RECHECK_BAND);
             let r = crate::refine::refine_only(
                 &self.faces,
                 &mesh,
                 &face_of,
                 &bands,
-                0.5 * RECHECK_BAND,
+                target,
                 self.deflection,
                 &|i| wanted.contains(&i),
             );
