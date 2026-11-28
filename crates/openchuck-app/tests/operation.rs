@@ -3101,6 +3101,51 @@ fn req_ui_09_req_gc_07_regenerate_all_makes_every_operation_again_and_says_when_
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// When "Regenerate all" makes a toolpath differently under the same key,
+/// the files posted from the old toolpath are dropped, with or without a post
+/// chosen for that run, so posting afterwards makes them again from the new
+/// one (decision 0711; GC-07). A run that makes every toolpath the same
+/// drops nothing.
+#[test]
+fn req_gc_07_req_ui_09_a_toolpath_made_differently_drops_the_files_posted_from_the_old_one() {
+    let (dir, mut app, ring) = project("regenerate-all-posted");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut operation = app.project().operation(ring).unwrap().clone();
+    operation.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    let post = openchuck_app::PostSelection::parse("linuxcnc");
+    app.set_post(Some(post.clone()));
+    let first = app.regenerate().unwrap();
+    assert!(!first.gcode.is_empty());
+    let posts = app.posts_made();
+    let replaced = app.toolpaths_replaced();
+
+    // The same toolpaths: nothing dropped, the posted files reused after.
+    app.set_post(None);
+    app.start_regenerate_all().wait().unwrap();
+    assert_eq!(app.toolpaths_replaced(), replaced);
+    app.set_post(Some(post.clone()));
+    assert_eq!(app.regenerate().unwrap().gcode, first.gcode);
+    assert_eq!(app.posts_made(), posts, "reused");
+
+    // A change the key does not see, made again with no post chosen ...
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    app.set_post(None);
+    let forced = app.start_regenerate_all().wait().unwrap();
+    assert!(forced.gcode.is_empty());
+    assert_eq!(app.toolpaths_replaced(), replaced + 1);
+    // ... is not posted from the old files.
+    app.set_post(Some(post));
+    let again = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), posts + 1, "posted again");
+    assert_ne!(again.gcode, first.gcode, "from the new toolpath");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn req_op_11_a_new_operation_allows_single_point_plunge_and_a_steeper_ramp_near_the_axis() {
     // Decision 0695, Q4 (iii), the owner's answer: a new

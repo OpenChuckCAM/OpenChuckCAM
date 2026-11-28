@@ -48,6 +48,12 @@ Before this change, nothing in the program made an up-to-date operation again, e
 
 Decision 0710 (merged first) reuses the posted files when every operation's cache key is the same. "Regenerate all" now posts again instead of taking them, and keeps what it posts under the keys. Otherwise a toolpath it made differently under the same key, the case its warning is about, would get the files posted from the old one. Test: `posting::req_gc_07_req_ui_09_regenerate_all_posts_again_and_keeps_what_it_posted`, which fails without the rule (one post instead of two) and passes with it.
 
+CodeRabbit's review of the release push found two more paths to the old files, both fixed in the fix push:
+- A Regenerate all run with no post chosen left the files kept, so posting afterwards reused them. Now a run that makes a kept toolpath differently drops the posted files, with or without a post, and counts it (`Application::toolpaths_replaced`).
+- The export dialog kept its own files as current while the project and post were unchanged, so it could list and write the old G-code. Its key now holds that count, so it posts again.
+
+Tests: `operation::req_gc_07_req_ui_09_a_toolpath_made_differently_drops_the_files_posted_from_the_old_one` (2 to 3 s; fails without the drop: one post instead of two) and `export_panel::tests::req_gc_07_req_ui_09_files_from_before_a_toolpath_made_differently_are_not_current` (1 to 3 s; fails without the count in the key). The dialog test uses a hidden test hook, `Application::note_toolpath_replaced_for_tests`, because the interface crate cannot register a strategy that changes a toolpath under the same key.
+
 ## Owner check
 
 1. Open the baluster tutorial project, `testdata/examples/baluster/baluster-project` (copy it first), and press **Generate stale (2)**.

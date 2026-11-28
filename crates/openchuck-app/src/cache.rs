@@ -64,6 +64,9 @@ struct State {
     posted: Option<(PostedKey, Arc<crate::posting::PostedFiles>)>,
     /// How many times a run posted, rather than taking `posted`.
     posts_made: usize,
+    /// How many times "Regenerate all" replaced a kept toolpath with one
+    /// made differently under the same key (decision 0711).
+    replaced: u64,
 }
 
 /// Everything posting reads (issue #698, OI-2022): every operation of the run
@@ -96,6 +99,7 @@ impl Default for PipelineCache {
                 entries: BTreeMap::new(),
                 posted: None,
                 posts_made: 0,
+                replaced: 0,
             })),
         }
     }
@@ -240,6 +244,20 @@ impl PipelineCache {
         state.generation += 1;
         state.entries.clear();
         state.posted = None;
+    }
+
+    /// Notes that a kept toolpath was made again differently under the same
+    /// key (decision 0711), and drops the files posted from the old one: the
+    /// key they are kept under no longer says what they were posted from.
+    pub(crate) fn replaced_differently(&self) {
+        let mut state = self.lock();
+        state.posted = None;
+        state.replaced += 1;
+    }
+
+    /// How many times a kept toolpath was made again differently.
+    pub(crate) fn replaced(&self) -> u64 {
+        self.lock().replaced
     }
 
     /// The files posted from exactly `key`, if they are the ones kept.

@@ -402,6 +402,10 @@ pub(crate) fn regenerate(
                 regeneration
                     .warnings
                     .push(not_noticed(&operation.name, key, &kept.path, &made));
+                // The files posted from the old toolpath are kept under a key
+                // that is still equal: drop them, with or without a post
+                // chosen now, so no later run takes them.
+                cache.replaced_differently();
             }
             if let Some(key) = key
                 && files.unchanged(location, project, operation)

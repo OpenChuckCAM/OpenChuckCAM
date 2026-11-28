@@ -1655,6 +1655,23 @@ impl Application {
         }
     }
 
+    /// How many times "Regenerate all" has made a kept toolpath again
+    /// differently under the same inputs (issue #559, decision 0711). Files
+    /// posted before such a run are from the old toolpath, so a holder of
+    /// posted files (the export dialog) compares this count too.
+    #[must_use]
+    pub fn toolpaths_replaced(&self) -> u64 {
+        self.cache.replaced()
+    }
+
+    /// Does what "Regenerate all" does when it makes a kept toolpath again
+    /// differently, for a test of a host that cannot register a strategy to
+    /// cause it (the export dialog's, decision 0711).
+    #[doc(hidden)]
+    pub fn note_toolpath_replaced_for_tests(&self) {
+        self.cache.replaced_differently();
+    }
+
     /// How many times a run has posted G-code, rather than reusing the files
     /// posted from the same inputs: lets a test show they are reused (issue
     /// #698).
