@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (PROJECT-UX-B; issue #705; decision 0712, accepted)
+
+- **Added:** the undo history as the user sees it: `Application::undo_history()` gives every step, oldest first, named in words with its item and value ("Set stepover 1.2 mm (Roughing)"), how long ago it was made, whether it is undone, the project as opened, created or recovered, and where the project was last saved in this session (`history::UndoHistory`, `HistoryStep`, `SavedMark`). `Application::go_to_step(n)` returns to a step by undoing or redoing; a step that does not exist is refused with `AppError::NoHistoryStep` and nothing changes. Each step is named when it runs; the project format and the log lines are unchanged.
+
 ## Unreleased (SIM-UX; issue #559; decision 0711, accepted)
 
 - **Added:** `Application::start_regenerate_all`, which makes every enabled operation again whatever the cache holds and simulates as `start_generate` does. An operation whose new toolpath differs from the one kept for the same key gets a run warning ("Regenerate all (operation '<name>'): … a change was not noticed … Please report it …") with the build, the start of the key, the move counts and the first move that differs. The G-code of an operation that was up to date is unchanged.
