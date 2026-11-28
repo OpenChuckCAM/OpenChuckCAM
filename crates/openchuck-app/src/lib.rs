@@ -1656,7 +1656,8 @@ impl Application {
     }
 
     /// How many times "Regenerate all" has made a kept toolpath again
-    /// differently under the same inputs (issue #559, decision 0711). Files
+    /// differently under the same inputs, or made one with nothing kept to
+    /// compare it with (issue #559, decision 0711). Files
     /// posted before such a run are from the old toolpath, so a holder of
     /// posted files (the export dialog) compares this count too.
     #[must_use]

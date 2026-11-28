@@ -3146,6 +3146,79 @@ fn req_gc_07_req_ui_09_a_toolpath_made_differently_drops_the_files_posted_from_t
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A "Regenerate all" with nothing kept to compare for an operation (its
+/// result was dropped for newer ones) cannot say the toolpath is the same, so
+/// it drops the files posted before too (decision 0711; GC-07).
+#[test]
+fn req_gc_07_req_ui_09_regenerate_all_with_nothing_kept_to_compare_drops_the_posted_files() {
+    let (dir, mut app, ring) = project("regenerate-all-evicted");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut operation = app.project().operation(ring).unwrap().clone();
+    operation.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    app.set_cache_versions(1);
+    let post = openchuck_app::PostSelection::parse("linuxcnc");
+    app.set_post(Some(post.clone()));
+    let first = app.regenerate().unwrap();
+    let posts = app.posts_made();
+    // A newer result takes the one place, then the project goes back.
+    app.set_post(None);
+    app.set_parameter(ring, "stepover", Some(ParameterValue::Number(1.1)))
+        .unwrap();
+    app.regenerate().unwrap();
+    assert!(app.undo().unwrap());
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    let replaced = app.toolpaths_replaced();
+    app.start_regenerate_all().wait().unwrap();
+    assert_eq!(app.toolpaths_replaced(), replaced + 1);
+    app.set_post(Some(post));
+    let again = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), posts + 1, "posted again");
+    assert_ne!(again.gcode, first.gcode, "from the new toolpath");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A run made with caching off compares nothing, so it cannot tell that a
+/// toolpath came out differently: the files posted before it are not reused
+/// once caching is on again (decision 0711; GC-07).
+#[test]
+fn req_gc_07_files_posted_before_caching_was_off_are_not_reused_after() {
+    let (dir, mut app, ring) = project("regenerate-all-uncached");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut operation = app.project().operation(ring).unwrap().clone();
+    operation.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    let post = openchuck_app::PostSelection::parse("linuxcnc");
+    app.set_post(Some(post.clone()));
+    let first = app.regenerate().unwrap();
+    let posts = app.posts_made();
+    let versions = app.cache_versions();
+    app.set_cache_versions(0);
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    app.set_post(None);
+    let replaced = app.toolpaths_replaced();
+    app.start_regenerate_all().wait().unwrap();
+    assert_eq!(
+        app.toolpaths_replaced(),
+        replaced + 1,
+        "it compared nothing"
+    );
+    app.set_cache_versions(versions);
+    app.set_post(Some(post));
+    let again = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), posts + 1, "posted again");
+    assert_ne!(again.gcode, first.gcode, "from the new toolpath");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn req_op_11_a_new_operation_allows_single_point_plunge_and_a_steeper_ramp_near_the_axis() {
     // Decision 0695, Q4 (iii), the owner's answer: a new

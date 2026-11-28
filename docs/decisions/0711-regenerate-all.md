@@ -54,6 +54,12 @@ CodeRabbit's review of the release push found two more paths to the old files, b
 
 Tests: `operation::req_gc_07_req_ui_09_a_toolpath_made_differently_drops_the_files_posted_from_the_old_one` (2 to 3 s; fails without the drop: one post instead of two) and `export_panel::tests::req_gc_07_req_ui_09_files_from_before_a_toolpath_made_differently_are_not_current` (1 to 3 s; fails without the count in the key). The dialog test uses a hidden test hook, `Application::note_toolpath_replaced_for_tests`, because the interface crate cannot register a strategy that changes a toolpath under the same key.
 
+Its review of the fix push found two more ways to the old files, fixed in a second fix push:
+- A posting run that overlapped a Regenerate all could keep files made from the old toolpath after they were dropped. The key of the posted files now holds the count as the run read it, with its own, so such files are neither kept nor reused.
+- A run with nothing kept to compare could not tell that a toolpath came out differently. A Regenerate all with no kept result for an operation (dropped for newer ones, or caching off) now counts as a replacement, so the export dialog posts again. Turning caching off drops the posted files, because the runs made while it is off compare nothing.
+
+Tests, each watched failing without its part of the fix: `cache::tests::req_gc_07_files_posted_across_a_replaced_toolpath_are_not_kept`, `operation::req_gc_07_req_ui_09_regenerate_all_with_nothing_kept_to_compare_drops_the_posted_files` and `operation::req_gc_07_files_posted_before_caching_was_off_are_not_reused_after` (each under 4 s). A Regenerate all with nothing kept for an operation therefore posts again once, though its G-code is unchanged when nothing was missed.
+
 ## Owner check
 
 1. Open the baluster tutorial project, `testdata/examples/baluster/baluster-project` (copy it first), and press **Generate stale (2)**.

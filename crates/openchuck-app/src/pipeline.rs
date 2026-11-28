@@ -329,6 +329,9 @@ pub(crate) fn regenerate(
     // With caching off, none of the hashing and keying is done.
     let caching = cache.versions() != 0;
     let generation = cache.generation();
+    // The count of kept toolpaths made again differently, with this run's
+    // own, for the key of its posted files (decision 0711).
+    let mut replaced = cache.replaced();
     let files = if caching {
         crate::cache::ModelFiles::read(location, project)
     } else {
@@ -396,16 +399,22 @@ pub(crate) fn regenerate(
                 carried,
                 &within,
             )?);
-            if let Some((kept, key)) = kept.zip(key)
+            if let Some((kept, key)) = kept.as_ref().zip(key)
                 && *kept.path != *made
             {
                 regeneration
                     .warnings
                     .push(not_noticed(&operation.name, key, &kept.path, &made));
-                // The files posted from the old toolpath are kept under a key
-                // that is still equal: drop them, with or without a post
-                // chosen now, so no later run takes them.
+            }
+            // The files posted from the old toolpath are kept under a key
+            // that is still equal: drop them, with or without a post chosen
+            // now, so no later run takes them. A forced run with nothing
+            // kept to compare (a result dropped for newer ones, or caching
+            // off) cannot say the toolpath is the same, so it counts too:
+            // the export dialog then posts again.
+            if force && kept.as_ref().is_none_or(|kept| *kept.path != *made) {
                 cache.replaced_differently();
+                replaced += 1;
             }
             if let Some(key) = key
                 && files.unchanged(location, project, operation)
@@ -709,6 +718,7 @@ pub(crate) fn regenerate(
             post: definition.clone(),
             grouping,
             generation,
+            replaced,
         });
         // "Regenerate all" posts again too: a toolpath it made differently
         // under the same key must not take the files posted from the old

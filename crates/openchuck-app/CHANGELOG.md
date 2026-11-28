@@ -5,6 +5,7 @@
 - **Added:** `Application::start_regenerate_all`, which makes every enabled operation again whatever the cache holds and simulates as `start_generate` does. An operation whose new toolpath differs from the one kept for the same key gets a run warning ("Regenerate all (operation '<name>'): … a change was not noticed … Please report it …") with the build, the start of the key, the move counts and the first move that differs. The G-code of an operation that was up to date is unchanged.
 - **Changed:** "Regenerate all" posts again rather than reuse the files kept for the same keys (decision 0710), and keeps what it posts.
 - **Added:** `Application::toolpaths_replaced`, the number of times "Regenerate all" has made a kept toolpath again differently. Such a run also drops the posted files kept from the old toolpath, with or without a post chosen. The hidden `note_toolpath_replaced_for_tests` is for a host's tests.
+- **Changed:** posted files are not kept from a run that overlapped one that made a kept toolpath again differently; a "Regenerate all" with no kept result to compare counts as such a run; and `set_cache_versions(0)` drops the posted files.
 
 ## Unreleased (SIM-UX; issue #698; decision 0710, accepted)
 

@@ -82,6 +82,10 @@ pub(crate) struct PostedKey {
     pub(crate) post: openchuck_post::PostDefinition,
     pub(crate) grouping: crate::posting::OutputGrouping,
     pub(crate) generation: u64,
+    /// How many kept toolpaths had been made again differently when the run
+    /// read it, with its own (decision 0711): files posted by a run that
+    /// overlapped a later one are from the old toolpath.
+    pub(crate) replaced: u64,
 }
 
 /// Cached results by operation, shared between the application and its jobs.
@@ -122,6 +126,12 @@ impl PipelineCache {
     pub(crate) fn set_versions(&self, count: usize) {
         let mut state = self.lock();
         state.versions = count;
+        // A run made with caching off compares nothing, so it cannot say
+        // that a toolpath came out differently: the files posted before are
+        // not reused after (decision 0711).
+        if count == 0 {
+            state.posted = None;
+        }
         for versions in state.entries.values_mut() {
             versions.truncate(count);
         }
@@ -272,7 +282,8 @@ impl PipelineCache {
 
     /// Counts a post made by a run, and keeps its files under `key`, in
     /// place of the ones kept before, unless caching is off or the cache was
-    /// cleared since the run read its generation.
+    /// cleared since the run read its generation or a kept toolpath was made
+    /// again differently by another run since it read that count.
     pub(crate) fn put_posted(
         &self,
         key: Option<PostedKey>,
@@ -283,6 +294,7 @@ impl PipelineCache {
         if let Some(key) = key
             && state.versions != 0
             && state.generation == key.generation
+            && state.replaced == key.replaced
         {
             state.posted = Some((key, files));
         }
@@ -531,6 +543,48 @@ mod tests {
     use super::*;
     use crate::Command;
     use crate::test_project::TestProject;
+
+    /// Decision 0711: files posted by a run that read the count before
+    /// another run made a kept toolpath again differently are from the old
+    /// toolpath, so they are neither kept nor reused. Files posted under the
+    /// count as it is are kept.
+    #[test]
+    fn req_gc_07_files_posted_across_a_replaced_toolpath_are_not_kept() {
+        let test = TestProject::new("posted-across-replaced");
+        let cache = PipelineCache::default();
+        let key = PostedKey {
+            operations: Vec::new(),
+            project: Arc::new(test.app.project().clone()),
+            post: crate::PostSelection::parse("linuxcnc").load().unwrap(),
+            grouping: crate::posting::OutputGrouping::default(),
+            generation: cache.generation(),
+            replaced: cache.replaced(),
+        };
+        let files = Arc::new(crate::posting::PostedFiles {
+            files: vec![("01-setup-1.ngc".into(), "G0 X0\n".into())],
+            reports: Vec::new(),
+            notes: Vec::new(),
+            warnings: Vec::new(),
+            short_blocks: Vec::new(),
+            toolpath: openchuck_types::ir::Toolpath::default(),
+            file_seconds: BTreeMap::new(),
+            settings: None,
+        });
+        // Another run makes a kept toolpath differently while this one posts.
+        cache.replaced_differently();
+        cache.put_posted(Some(key.clone()), Arc::clone(&files));
+        assert!(cache.posted(&key).is_none(), "not kept");
+        let now = PostedKey {
+            replaced: cache.replaced(),
+            ..key
+        };
+        assert!(cache.posted(&now).is_none(), "nothing kept to reuse");
+        cache.put_posted(Some(now.clone()), files);
+        assert!(
+            cache.posted(&now).is_some(),
+            "kept under the count as it is"
+        );
+    }
 
     /// A value of `kind` that differs from its default.
     fn other_value(kind: &ParameterKind) -> ParameterValue {
