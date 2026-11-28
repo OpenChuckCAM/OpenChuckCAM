@@ -56,6 +56,8 @@ The lane's investigation found two causes.
    - Size 22, stock to leave 1: "round facing leaves X 28.514 to 39.466 and X 44.976 to 63.682 unfaced at the finished diameter of 22.000 mm: the part with its stock to leave stands up to 12.000 mm from the rotary axis there, above the finished radius of 11.000 mm, so the tool does not cut there. To face it all, lower Stock to leave."
    - Size 22, stock to leave 0.5: "round facing leaves X 29.662 to 38.318 and X 47.937 to 61.044 unfaced at the finished diameter of 22.000 mm: the part with its stock to leave stands up to 11.500 mm from the rotary axis there, above the finished radius of 11.000 mm, so the tool does not cut there. To face it all, set Finished size to at least 23.000 mm, or lower Stock to leave."
 
+   The library's text starts "Round facing leaves", as the owner approved it. The application shows it in the house form of notes (decision 0536 section 3), "Facing (operation '<name>'): round facing leaves ...", which lowers the first letter after the prefix; the examples above are as the application shows them.
+
    It claims nothing about the program being safe (NFR-12).
 4. **How Round goes past an unfaced stretch (the owner's answers on the links).** One link per stretch and per layer, made by the assembler under decision 0711:
    - a rapid straight up, at fixed A, to the setup's enclosing radius plus the approach distance (on the Baluster's bar 16.971 + 1 = 17.971 mm);
