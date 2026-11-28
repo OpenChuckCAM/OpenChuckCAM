@@ -361,8 +361,9 @@ fn written_feed_of(toolpath: &Toolpath, rule: FeedRule) -> FeedWord {
 /// Issue #998: a fed move's F word must not be rounded up, or the written
 /// block is faster than the time the path gave it, and an axis the path
 /// held to its limit (A, on a move whose X change is tiny) goes over it.
-/// 0.031 mm in 0.1667 s is F11.158; written to one decimal it is F11.1, not
-/// the nearer F11.2 (0.36 % faster than the path's time).
+/// 0.031 mm in 0.1667 s is F11.158; written to four significant figures it
+/// is F11.15, not the nearer F11.16 (the old F11.2, to three figures, was
+/// 0.36 % faster than the path's time).
 #[test]
 fn req_gc_04_req_gc_08_a_feed_word_is_never_rounded_up() {
     let toolpath = path(vec![seg(
@@ -373,18 +374,18 @@ fn req_gc_04_req_gc_08_a_feed_word_is_never_rounded_up() {
     let FeedWord::PerMinute(f) = written_feed_of(&toolpath, FeedRule::Linuxcnc) else {
         panic!("expected a per-minute feed");
     };
-    assert_eq!(openchuck_post::feed_str(f, 1), "11.1", "{f}");
+    assert_eq!(openchuck_post::feed_str(f, 1), "11.15", "{f}");
     assert!(60.0 * 0.031 / f >= 0.1667, "{f}");
-    // Inverse time: 60 / 4.8154 s is F12.460; written as F12.4, not F12.5.
+    // Inverse time: 60 / 4.8167 s is F12.45666; written as F12.45, not F12.46.
     let toolpath = path(vec![seg(
         MoveKind::Cutting,
         pose(10.0, 0.0, 30.0, 0.0),
-        4.8154,
+        4.8167,
     )]);
     let FeedWord::InverseTime(f) = written_feed_of(&toolpath, FeedRule::InverseTime) else {
         panic!("expected an inverse-time feed");
     };
-    assert_eq!(openchuck_post::feed_str(f, 1), "12.4", "{f}");
+    assert_eq!(openchuck_post::feed_str(f, 1), "12.45", "{f}");
 }
 
 /// A feed that is already a written value stays as it is: 10 mm in 2 s is
@@ -414,7 +415,8 @@ fn req_gc_04_req_gc_07_a_feed_already_on_a_written_value_is_kept() {
 }
 
 /// Over a sweep of move times, the written F is never above the exact one
-/// (beyond float noise) and at most one unit of its last decimal below it.
+/// (beyond float noise), at most one unit of its last decimal below it, and
+/// so at most 0.1 % below it (four significant figures).
 #[test]
 fn req_gc_04_req_gc_08_written_feeds_are_at_most_one_unit_lower() {
     for i in 1..400 {
@@ -440,6 +442,10 @@ fn req_gc_04_req_gc_08_written_feeds_are_at_most_one_unit_lower() {
         assert!(
             written > exact - unit - 1e-9,
             "{length} mm in {seconds} s: {text} vs {exact}"
+        );
+        assert!(
+            written >= exact * (1.0 - 0.001),
+            "{length} mm in {seconds} s: {text} is more than 0.1 % below {exact}"
         );
     }
 }

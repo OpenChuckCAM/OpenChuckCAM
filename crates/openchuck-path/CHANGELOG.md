@@ -2,7 +2,7 @@
 
 ## 0.83.0
 
-- **Family release (0.83.0, provisional; SEV1-929; issue #998):** `openchuck-post` writes each fed F word as the largest value with the post's feed decimals that is not above the exact feed, never rounded up (changed output: some F words one unit of their last decimal lower); no change to this crate.
+- **Family release (0.83.0, provisional; SEV1-929; issue #998):** `openchuck-post` writes each fed F word rounded down, never up, to at least four significant figures (changed output: F words below 100 gain a digit, and no F word is above the exact feed); no change to this crate.
 
 ## 0.75.0 (PATH-QUALITY; issue #957; decision 0701, proposed; not breaking, output change: new refusals)
 
