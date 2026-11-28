@@ -911,9 +911,14 @@ fn req_op_12_a_tool_within_the_tolerance_of_a_curved_face_beside_a_part_edge_pas
     let tolerance = 0.01;
     let query = GapQuery::pose(1.25 * tolerance).accept_above(-tolerance);
     let ask = |depth: f64| {
-        // On the top line, 0.3 mm in from the cap, the ball's axis straight
-        // up: its deepest point `depth` inside the cylinder.
-        let centre = Point3::new(9.7, 0.0, 10.0 + 1.0 - depth);
+        // On the top line, over the cap's rim (its centre 0.005 mm in from
+        // the cap), the ball's axis straight up: its deepest point `depth`
+        // inside the cylinder, and the part of it pressed in reaching under
+        // the cap within the layer, as at the blisk's blade tips (lane
+        // SE-PERF's trace of 28 Nov 2026: the planar side's triangle counted
+        // the tool, clipped by the curved tip's triangles at the tolerance
+        // less their error).
+        let centre = Point3::new(9.995, 0.0, 10.0 + 1.0 - depth);
         surface
             .tool_gap(&ball(1.0), &line(centre + UP * (-1.0), UP), &query)
             .unwrap()

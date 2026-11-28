@@ -336,6 +336,65 @@ impl<'p> MoveCheck<'_, 'p> {
     }
 }
 
+/// SE2-SWITCH: with `OPENCHUCK_SE2_REPLAY` naming a file of poses (one per
+/// line: the grown tool's tip x y z and axis x y z, as lane SE-PERF's
+/// `new-rule-gouge-poses.txt` gives them; more numbers after are ignored),
+/// asks the move check's finest question at each pose on this operation's
+/// own surface, prints `SE2REPLAY <line> <lower> <upper> <pass|fail>` to
+/// stdout for each, and ends the program. Temporary, for targeted runs
+/// (the owner's request of 28 Nov 2026); removed before the pull request.
+#[allow(clippy::print_stdout, clippy::exit)]
+fn se2_replay(
+    surface: &dyn crate::surface::SurfaceSource,
+    checks: &[(f64, RevolvedProfile)],
+    allowed: f64,
+) {
+    let Some(path) = std::env::var_os("OPENCHUCK_SE2_REPLAY") else {
+        return;
+    };
+    let Some((_, profile)) = checks.last() else {
+        return;
+    };
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let query = move_query(Vec3::ZERO, allowed);
+    let started = std::time::Instant::now();
+    let (mut pass, mut fail) = (0_usize, 0_usize);
+    for (k, row) in text.lines().enumerate() {
+        let v: Vec<f64> = row
+            .split_whitespace()
+            .filter_map(|x| x.parse().ok())
+            .collect();
+        let (Some(&[x, y, z, a, b, c]), true) =
+            (v.get(..6).and_then(|s| <&[f64; 6]>::try_from(s).ok()), true)
+        else {
+            continue;
+        };
+        let Ok(axis) = UnitVec3::new(Vec3::new(a, b, c)) else {
+            continue;
+        };
+        let line = ToolLine {
+            origin: Point3::new(x, y, z),
+            axis,
+        };
+        let (verdict, lower, upper) = match surface.tool_gap(profile, &line, &query) {
+            Some(g) if proven(&g, allowed) => ("pass", g.lower, g.upper),
+            Some(g) => ("fail", g.lower, g.upper),
+            None => ("pass", f64::INFINITY, f64::INFINITY),
+        };
+        if verdict == "pass" {
+            pass += 1;
+        } else {
+            fail += 1;
+        }
+        println!("SE2REPLAY {} {lower:.9} {upper:.9} {verdict}", k + 1);
+    }
+    println!(
+        "SE2REPLAY done pass {pass} fail {fail} in {:.1} s",
+        started.elapsed().as_secs_f64()
+    );
+    std::process::exit(0);
+}
+
 /// SE2-SWITCH: with `OPENCHUCK_SE2_DUMP` naming a file, appends one line
 /// per finest-level sample: the tool's line, the new rule's lower and
 /// upper and verdict, then the old rule's. Temporary, for lane SE-PERF's
@@ -1077,6 +1136,9 @@ fn run(
             cutter::grow_profile(&cover, d).map(|p| (d, p))
         })
         .collect::<Result<Vec<_>>>()?;
+    // SE2-SWITCH: the pose replay (temporary, removed before the pull
+    // request; the owner's request of 28 Nov 2026 for targeted runs).
+    se2_replay(input.surface, &checks, tolerance);
     let mut plan = Plan {
         input,
         region,

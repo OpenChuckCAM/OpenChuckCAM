@@ -2742,9 +2742,16 @@ impl BrepSurface {
                     .get(i)
                     .is_some_and(|b| b.above + b.below > RECHECK_BAND)
             };
+            // The short triangles and their convex neighbours: a neighbour's
+            // band sets how deep below its plane a point must be for the
+            // short triangle to count it (gap::clip_depth), so a wide one
+            // can leave a triangle with no error of its own short (lane
+            // SE-PERF's trace of 28 Nov 2026: the blisk's planar blade side
+            // clipped by the curved tip's triangles).
             let wanted: std::collections::BTreeSet<usize> = short
                 .iter()
-                .map(|&t| t as usize)
+                .flat_map(|&t| std::iter::once(t).chain(fine.convex_neighbour_indices(t)))
+                .map(|t| t as usize)
                 .filter(|&t| wide(t))
                 .collect();
             if wanted.is_empty() {
