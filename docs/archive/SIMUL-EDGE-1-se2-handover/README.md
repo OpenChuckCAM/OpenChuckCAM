@@ -254,6 +254,24 @@ Branch `claude/lane-se-perf`, from `906f49c` above. A performance lane only: the
 - The flat-end blisks are still at or over an hour. No search runs to its cap there any more; what is left is the number of queries (about 720,000 stretch queries in 5 minutes on `blisk_flat`), much of it moves that fail and are split and retried by the refinement, which this lane did not change.
 - Coverage, the changelog and the record's Verification section.
 
+### SIMUL-EDGE's measure redesign, measured (28 Nov 2026)
+
+Measured for lane SIMUL-EDGE on its branch `claude/lane-simul-edge-se2-proven-check`, STEP ball-end blisk (`step_ball`), release, alone. None of this is on `claude/lane-se-perf`.
+
+| Head | Rule | Time | Peak | Lines | Gouge areas |
+| --- | --- | --- | --- | --- | --- |
+| `5ff04d6` | old (`OPENCHUCK_SE2_OLD=1`) | 534.8 s | 188 MB | 95,222 | 163 |
+| `5ff04d6`, `30befac`, `a06f4b6` | new | not finished in 1 h | 490, 516, 225 MB | | |
+| `8ad1fff` | new, 4 threads | 3,375.3 s | 261 MB | 94,794 | 170 |
+| `8ad1fff` | new, 8 threads | 3,398.0 s | 356 MB | 94,794, byte-identical to 4 threads | 170 |
+
+- On `8ad1fff` the local recheck ran 51,790 times, 8,000 thread-seconds in all (its own counters).
+- **The 363 gouge reports of `8ad1fff` replayed through the independent checker** (`se-perf/new-rule-gouge-replay.txt`, poses in `se-perf/new-rule-gouge-poses.txt`, the tracing in `se-perf/new-rule-replay-tracing.diff`). Each pose (the grown tool as logged) was given to `contact.rs` `face_gap` (layer 0.0125, acceptance 0.01) on the triangles near the tool of the mesh refined to a sixteenth of the layer (largest error 0.00078 mm).
+  - 183 are reported as found cuts (most at 0.0125 mm, the layer). The checker puts 165 of them within the tolerance, 5 up to 0.0008 mm past it, 12 undecided, and 1 as a cut at the layer (X 70.47, the real overcut found before at a sixteenth).
+  - 180 are reported as unproven at about 0.0100 mm. The checker puts 177 within the tolerance and 3 up to 0.0008 mm past it.
+  - 359 of the 363 are at the blade tips (radius 19 to 21), at the nearly square edge (86.6 to 87.8 degrees) between a blade's tip surface and its side. Where the tool only touches that edge the checker reads 0 and the new rule reads the layer's floor.
+  - So the areas are not path-side overcuts (but for the one): they come from the measure at real edges under the new rule.
+
 ### The measurement switches
 
 `se-perf/*.diff` are throwaway patches against the code head `5f66a7d`, not applied in the tree: the dump of every failed final sample and of the refined mesh (`dump-tracing.diff`), the refinement target (`refinement-target-tracing.diff`), the two remedies (`option-b-tracing.diff`, `shortcut-band-tracing.diff`), the timing trace (`timing-tracing.diff`) and the replay through `contact.rs` on the triangles round each pose (`replay-test.diff`, `replay-test-flat.diff`).
