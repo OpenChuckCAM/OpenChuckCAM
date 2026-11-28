@@ -90,6 +90,12 @@ pub enum FacingGeometry {
     },
 }
 
+/// How far past Round's finished radius the part with its stock to leave
+/// may reach and still be faced at it, millimetres (issue #996): a part that
+/// only touches the radius, to a float's rounding (an STL's single-precision
+/// corners).
+pub(crate) const TOUCH: f64 = 1e-6;
+
 /// A stretch along X where the part with its stock to leave stands above
 /// Round's finished radius (issue #996): the passes there follow the part,
 /// and the face is left unfaced there.
@@ -119,9 +125,6 @@ pub(crate) fn part_above(
     error: f64,
     span: (f64, f64),
 ) -> Vec<PartAbove> {
-    // A part that only touches the finished radius, to a float's rounding
-    // (an STL's single-precision corners), can still be faced at it.
-    const TOUCH: f64 = 1e-6;
     let limit = radius - leave - error + TOUCH;
     if limit.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return vec![PartAbove {

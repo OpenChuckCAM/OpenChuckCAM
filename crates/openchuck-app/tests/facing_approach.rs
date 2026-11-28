@@ -1049,8 +1049,15 @@ fn round_on_the_bar_generates(size: f64, leave: f64) {
         for held in [true, false] {
             let case = format!("size {size}, stock to leave {leave}, held {held}");
             let dir = round_on_round_bar("round-996-o3", size, leave, held);
-            let app = Application::open(&dir, Threads::Exactly(2)).unwrap();
-            let run = app.regenerate().unwrap_or_else(|e| panic!("{case}: {e}"));
+            let mut app = Application::open(&dir, Threads::Exactly(2)).unwrap();
+            // Through the Makera Z1 post (the LinuxCNC post waits on #998).
+            let run = app
+                .start_regenerate_with_post(
+                    PostSelection::Builtin("makera-z1".into()),
+                    OutputGrouping::Setup,
+                )
+                .wait()
+                .unwrap_or_else(|e| panic!("{case}: {e}"));
             let notes: Vec<String> = run
                 .notes
                 .iter()

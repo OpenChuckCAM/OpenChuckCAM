@@ -566,15 +566,15 @@ fn above_note(
         [] => String::new(),
     };
     let reach = above.iter().map(|a| a.reach).fold(0.0, f64::max);
-    // Rounded up to 0.01 mm, so that the size it names faces it all.
-    let size = (2.0 * reach * 100.0).ceil() / 100.0;
+    // Rounded up to 0.01 mm, so that the size it names faces it all; a part
+    // that only touches a size (to a float's rounding) is faced at it.
+    let size = (2.0 * (reach - description::TOUCH) * 100.0).ceil() / 100.0;
     Some(
         crate::Notice::information(format!(
             "Round facing leaves {spans} unfaced at the finished diameter of {diameter:.3} mm: \
              the part with its stock to leave stands up to {reach:.3} mm from the rotary axis \
-             there, above the finished radius of {:.3} mm, so the passes there follow the part \
-             instead. To face it all, set Finished size to at least {size:.3} mm, or lower Stock \
-             to leave.",
+             there, above the finished radius of {:.3} mm, so the tool does not cut there. To \
+             face it all, set Finished size to at least {size:.3} mm, or lower Stock to leave.",
             0.5 * diameter
         ))
         .about(crate::notice::topic::FACING),

@@ -1518,6 +1518,7 @@ impl<'a> Job<'a> {
                 .map(|(i, e)| {
                     (*e > self.min_cut || at_face(i))
                         && allowed.get(i * SUB).copied().unwrap_or(false)
+                        && !self.round_over_part(&floors, i, *level)
                 })
                 .collect();
             let mut layer = Vec::new();
@@ -1813,7 +1814,9 @@ impl<'a> Job<'a> {
                     .iter()
                     .enumerate()
                     .map(|(i, e)| {
-                        *e > self.min_cut && line_allowed.get(i * SUB).copied().unwrap_or(false)
+                        *e > self.min_cut
+                            && line_allowed.get(i * SUB).copied().unwrap_or(false)
+                            && !self.round_over_part(line_floors, i, *level)
                     })
                     .collect();
                 let mut here = Vec::new();
@@ -2209,7 +2212,9 @@ impl Job<'_> {
                     .copied()
                     .flatten()
                     .map_or(layer.level, |v| v.max(layer.level));
-                allowed.get(f).copied().unwrap_or(false) && self.had_material(layer, site(f), tip)
+                allowed.get(f).copied().unwrap_or(false)
+                    && self.had_material(layer, site(f), tip)
+                    && !self.round_over_part(&floors, i, layer.level)
             })
             .collect();
         Ok(Self::runs(&active, |i| Self::joined(&allowed, i))
@@ -2219,6 +2224,28 @@ impl Job<'_> {
                 self.pass(&sites, layer.stock)
             })
             .collect())
+    }
+
+    /// Whether coarse node `i` of a line is left uncut in Round facing
+    /// because the part with its stock to leave stands above `level` at it
+    /// or at a fine node between it and its neighbours (issue #996, the
+    /// owner's answers O3 and F): the face is left unfaced there, and the
+    /// pass breaks instead of following the part, so every move is one that
+    /// Facing's written-motion check proves (decision 0685). Never outside
+    /// Round facing, where the passes follow the part as roughing's do.
+    fn round_over_part(&self, floors: &[Option<f64>], i: usize, level: f64) -> bool {
+        if !matches!(self.face_scope, Some(FacingScope::Round(_))) {
+            return false;
+        }
+        let lo = (i * SUB).saturating_sub(SUB - 1);
+        let hi = (i * SUB + SUB - 1).min(floors.len().saturating_sub(1));
+        (lo..=hi).any(|f| {
+            floors
+                .get(f)
+                .copied()
+                .flatten()
+                .is_some_and(|floor| floor > level + crate::facing::description::TOUCH)
+        })
     }
 
     /// Whether more than the smallest cut stood above the tool with its tip
