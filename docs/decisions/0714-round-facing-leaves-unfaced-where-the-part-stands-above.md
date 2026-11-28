@@ -86,7 +86,11 @@ Tests were written first, each seen failing before the code. All are in release,
   - `req_op_24_req_nfr_07_round_facing_to_{22|23_5}_with_{1_mm|0_5_mm|none}_to_leave_on_the_baluster_bar_generates` (six tests): each generates and posts. Where the part with its stock to leave stands above the finished radius, by the STL sampled every 0.01 mm, there is one note, and its stretches cover every such X. No fed move comes below the part's own surface under the tool plus the stock to leave, less 0.011 mm, by an exact clip of the part to the tool's footprint along its axis. Where nothing stands above, there is no note. The six took 123 s together in release (2 threads each, run in parallel).
   - `req_op_24_req_set_09_round_facing_beside_a_grip_keeps_its_ring_with_a_stock_to_leave` (H1): size 23.5, stock to leave 0.5, start held. The ring at the grip turns a whole turn at the tool's centre limit, X 27.078, and no fed move comes within 0.5 mm of the grip. Before, the ring was dropped and the check refused.
   - `req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count`: the toolpath is the same at 1, 2 and 8 threads.
-- Every existing Round and Facing test passes unchanged; suite totals are given in the pull request.
+- Every existing Round and Facing test passes unchanged. Suites in release on 25cf866f (with decision 0711's change):
+  - `openchuck-path`: 162 unit and 955 integration tests pass;
+  - `openchuck-app`: 318 unit (1 ignored) and 652 integration tests pass;
+  - `openchuck-cli`: 7 unit, 35 cli and 50 e2e tests pass;
+  - `openchuck-app --features kernel-tests`, the STEP binaries: step_accuracy 5, step_drilling 1, step_exact 2, step_pipeline 14, step_queries 2, step_selection 2 and step_strategies 15 pass.
 
 Not verified:
 - through the LinuxCNC post (#998);
