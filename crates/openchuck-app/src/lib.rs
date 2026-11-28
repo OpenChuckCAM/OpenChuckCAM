@@ -32,9 +32,11 @@ pub mod checkpoint_schedule;
 pub mod checkpoints;
 mod command;
 mod connections;
+pub mod dropped;
 mod error;
 mod export;
 pub mod facing;
+pub mod facing_labels;
 pub mod form;
 mod jobs;
 pub mod lead_in;
@@ -75,6 +77,7 @@ pub mod stockplay;
 mod test_project;
 pub mod tool_edit;
 pub mod tool_library;
+pub mod tool_load;
 pub mod tools;
 pub mod unreached;
 pub mod workholding;
@@ -258,6 +261,9 @@ pub struct Application {
     /// ("Generate playback information with toolpath generation", decision
     /// record 0333); `None` keeps none, and playback simulates again.
     playback_with_generation: Option<usize>,
+    /// The part's deviation colours last worked out for each setup, kept
+    /// while the comparison and the part are unchanged (issue #699).
+    part_colours: std::sync::Arc<stockplay::PartColours>,
 }
 
 /// What a new project starts with, from the user's settings
@@ -355,6 +361,7 @@ impl Application {
             clock: Box::new(SystemClock),
             file_names: output_names::FileNameTemplates::default(),
             playback_with_generation: None,
+            part_colours: std::sync::Arc::default(),
         })
     }
 
@@ -503,6 +510,26 @@ impl Application {
         self.jobs
             .submit("default tabs", self.events_tx.clone(), move |context| {
                 workholding::default_tabs_of(&document.location, &document.project, setup, context)
+            })
+    }
+
+    /// The default tabs of `setup` end by end: those to add, and for each end
+    /// without one why (issue 676). Refused when neither end can have one.
+    /// The setup is not changed. Reads and places the part, so it runs as a
+    /// job.
+    pub fn start_default_tabs_report(
+        &self,
+        setup: openchuck_project::id::SetupId,
+    ) -> JobHandle<workholding::DefaultTabsReport> {
+        let document = self.document.clone();
+        self.jobs
+            .submit("default tabs", self.events_tx.clone(), move |context| {
+                workholding::default_tabs_report_of(
+                    &document.location,
+                    &document.project,
+                    setup,
+                    context,
+                )
             })
     }
 
@@ -1446,7 +1473,7 @@ impl Application {
 
     /// Starts making every enabled operation again, as a background job,
     /// whatever the cache holds: "Regenerate all" (issue #559, record
-    /// SIM-UX-F), a way round a change that should have made an operation
+    /// 0711), a way round a change that should have made an operation
     /// stale but did not. It simulates as [`Application::start_generate`]
     /// does. An operation whose new toolpath differs from the one kept for
     /// the same inputs gets a warning that a change was not noticed, with
@@ -1626,6 +1653,24 @@ impl Application {
             self.playback_with_generation = memory;
             self.cache.clear_stocks();
         }
+    }
+
+    /// How many times a run has posted G-code, rather than reusing the files
+    /// posted from the same inputs: lets a test show they are reused (issue
+    /// #698).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn posts_made(&self) -> usize {
+        self.cache.posts_made()
+    }
+
+    /// How many times [`Application::start_deviation_bands`] has worked out
+    /// a part's colours, rather than taking the ones kept for an unchanged
+    /// comparison and part: lets a test show they are kept (issue #699).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn part_colours_made(&self) -> usize {
+        self.part_colours.made()
     }
 
     /// The memory playback's checkpoints may hold when they are kept while
@@ -1895,7 +1940,7 @@ impl Application {
                 "There is no G-code to write. Generate the operations first.".to_owned(),
             ));
         }
-        if *run.project != self.document.project {
+        if !self.run_has_project_output(run) {
             return Err(AppError::OutOfDate);
         }
         let (named, sources) = self.program_sources(run, &Self::run_programs(run)?)?;
@@ -1970,7 +2015,7 @@ impl Application {
                 "There is no G-code to preview. Generate the operations first.".to_owned(),
             ));
         }
-        if *run.project != self.document.project {
+        if !self.run_has_project_output(run) {
             return Err(AppError::OutOfDate);
         }
         let (named, sources) = self.program_sources(run, programs)?;
@@ -1982,13 +2027,22 @@ impl Application {
         )
     }
 
+    /// Whether `run` was made from the project as it is now, apart from
+    /// what only the view uses: a toolpath hidden or shown with its eye
+    /// changes no G-code (decision record 0169 item 6; GC-07), so it does not
+    /// make the run's files out of date (issue #607). The export dialog asks
+    /// the same question (`Project::same_output`).
+    fn run_has_project_output(&self, run: &Regeneration) -> bool {
+        run.project.same_output(&self.document.project)
+    }
+
     /// Revalidates the reviewed plan and writes in order, stopping at the
     /// first failure. `replace` confirms the plan's existing paths only.
     /// Results are retained in Messages; only full success completes Export.
     /// No atomic batch or machining verification is implied.
     pub fn write_output(&self, plan: &OutputPlan, replace: bool) -> OutputReport {
         let checks = self.export_checks(Some(&plan.run), Some(&plan.run), None);
-        let report = if *plan.run.project != self.document.project {
+        let report = if !self.run_has_project_output(&plan.run) {
             OutputReport::refused(
                 plan.paths(),
                 plan.paths().first().cloned().unwrap_or_default(),
