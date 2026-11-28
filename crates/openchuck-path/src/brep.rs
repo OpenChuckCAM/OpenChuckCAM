@@ -2533,7 +2533,33 @@ pub struct BrepSurface {
     /// The tessellation refined for a target error, kept per target (the
     /// bits of the target): built on the first gap query that needs it.
     refined: std::sync::Mutex<Vec<(u64, RefinedSurface)>>,
+    /// The recheck's patches, each the triangles it started from and the
+    /// triangles each round refined (the key) with the patch that gives:
+    /// a patch is a function of its key alone, so taking it from here or
+    /// building it gives the same answer at any thread count (GC-07).
+    recheck_patches: std::sync::Mutex<std::collections::BTreeMap<Vec<u64>, std::sync::Arc<Patch>>>,
 }
+
+/// A recheck's patch: its triangles, each one's face and band, and the mesh
+/// surface over them.
+struct Patch {
+    mesh: TriangleMesh,
+    faces: Vec<FaceId>,
+    bands: Vec<crate::gap::Band>,
+    surface: MeshSurface,
+}
+
+impl std::fmt::Debug for Patch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Patch")
+            .field("triangles", &self.mesh.triangles.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The most patches the recheck keeps; past it they are all dropped (only
+/// the time changes, never an answer).
+const RECHECK_KEPT: usize = 4096;
 
 /// A refined tessellation and the mesh surface over it, shared by queries.
 type RefinedSurface = std::sync::Arc<(crate::refine::Refined, MeshSurface)>;
@@ -2638,6 +2664,7 @@ impl BrepSurface {
             triangle_bands: Vec::new(),
             largest_error: 0.0,
             refined: std::sync::Mutex::new(Vec::new()),
+            recheck_patches: std::sync::Mutex::new(std::collections::BTreeMap::new()),
         })
     }
 
@@ -2715,19 +2742,30 @@ impl BrepSurface {
         // all of them as far too slow).
         let even = crate::gap::Band::even(self.deflection);
         let accept = query.accept.unwrap_or(f64::NEG_INFINITY);
-        let (mut mesh, mut face_of, mut bands) = (patch, face_of, patch_bands);
+        // The patch's key: the source (its largest error's bits, which tell
+        // the refined tessellation from the load's), the triangles it was
+        // made from, then each round's refined set.
+        let mut key: Vec<u64> = vec![self.largest_error.to_bits(), u64::MAX];
+        key.extend(near.iter().map(|&t| u64::from(t)));
+        let mut state = self.kept_patch(&key, || {
+            Some(Patch {
+                surface: MeshSurface::new(&patch).ok()?,
+                mesh: patch,
+                faces: face_of,
+                bands: patch_bands,
+            })
+        })?;
         let mut answer = None;
         for _ in 0..RECHECK_ROUNDS {
-            let fine = MeshSurface::new(&mesh).ok()?;
-            let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
+            let largest = state.bands.iter().map(|b| b.most()).fold(0.0, f64::max);
             let (g, short) = crate::gap::collect_short(|| {
-                fine.tool_gap_with(
+                state.surface.tool_gap_with(
                     profile,
                     line,
                     query,
-                    &|i| bands.get(i as usize).copied().unwrap_or(even),
+                    &|i| state.bands.get(i as usize).copied().unwrap_or(even),
                     largest,
-                    &|i| face_of.get(i as usize).map(|f| f.0),
+                    &|i| state.faces.get(i as usize).map(|f| f.0),
                 )
             });
             let Some(g) = g else {
@@ -2738,7 +2776,8 @@ impl BrepSurface {
                 break;
             }
             let wide = |i: usize| {
-                bands
+                state
+                    .bands
                     .get(i)
                     .is_some_and(|b| b.above + b.below > RECHECK_BAND)
             };
@@ -2750,31 +2789,65 @@ impl BrepSurface {
             if wanted.is_empty() {
                 break;
             }
-            // A quarter of the widest wanted band each round (about one
-            // halving of each side), down to RECHECK_BAND: a pose a little
-            // short passes after a round or two, without refining all the
-            // way down (lane SE-PERF measured that as the recheck's cost).
-            let widest = wanted
-                .iter()
-                .filter_map(|&i| bands.get(i))
-                .map(|b| b.most())
-                .fold(0.0, f64::max);
-            let target = (0.25 * widest).max(0.5 * RECHECK_BAND);
-            let r = crate::refine::refine_only(
-                &self.faces,
-                &mesh,
-                &face_of,
-                &bands,
-                target,
-                self.deflection,
-                &|i| wanted.contains(&i),
-            );
-            if r.mesh.triangles.len() > RECHECK_PATCH {
+            key.push(u64::MAX);
+            key.extend(wanted.iter().map(|&t| t as u64));
+            let prev = std::sync::Arc::clone(&state);
+            let next = self.kept_patch(&key, || {
+                // A quarter of the widest wanted band each round (about one
+                // halving of each side), down to RECHECK_BAND: a pose a
+                // little short passes after a round or two, without refining
+                // all the way down (lane SE-PERF measured that as the
+                // recheck's cost).
+                let widest = wanted
+                    .iter()
+                    .filter_map(|&i| prev.bands.get(i))
+                    .map(|b| b.most())
+                    .fold(0.0, f64::max);
+                let target = (0.25 * widest).max(0.5 * RECHECK_BAND);
+                let r = crate::refine::refine_only(
+                    &self.faces,
+                    &prev.mesh,
+                    &prev.faces,
+                    &prev.bands,
+                    target,
+                    self.deflection,
+                    &|i| wanted.contains(&i),
+                );
+                (r.mesh.triangles.len() <= RECHECK_PATCH).then_some(())?;
+                Some(Patch {
+                    surface: MeshSurface::new(&r.mesh).ok()?,
+                    mesh: r.mesh,
+                    faces: r.faces,
+                    bands: r.bands,
+                })
+            });
+            let Some(next) = next else {
                 break;
-            }
-            (mesh, face_of, bands) = (r.mesh, r.faces, r.bands);
+            };
+            state = next;
         }
         answer
+    }
+
+    /// The patch kept under `key`, else the one `build` makes, kept.
+    fn kept_patch(
+        &self,
+        key: &[u64],
+        build: impl FnOnce() -> Option<Patch>,
+    ) -> Option<std::sync::Arc<Patch>> {
+        if let Ok(kept) = self.recheck_patches.lock()
+            && let Some(p) = kept.get(key)
+        {
+            return Some(std::sync::Arc::clone(p));
+        }
+        let made = std::sync::Arc::new(build()?);
+        if let Ok(mut kept) = self.recheck_patches.lock() {
+            if kept.len() >= RECHECK_KEPT {
+                kept.clear();
+            }
+            kept.insert(key.to_vec(), std::sync::Arc::clone(&made));
+        }
+        Some(made)
     }
 
     /// The tessellation refined until each triangle is within `target` of
