@@ -3320,10 +3320,15 @@ impl Plan<'_> {
         for piece in &pieces {
             context.check_cancelled()?;
             let intervals: Vec<(&Node, &Node)> = piece.iter().zip(piece.iter().skip(1)).collect();
-            let refined: Vec<Result<Refined>> = parallel::map_in_order(&intervals, |(a, b)| {
-                let mut out = Refined::default();
-                self.refine(track, axis, a, b, 0, &mut out).map(|()| out)
-            });
+            // Each interval is much work (its moves are checked, split and
+            // checked again), and a pass between two blades has few of
+            // them: in chunks they would all stay on one thread (lane
+            // SE-PERF; as issue #252 for the passes of axial finishing).
+            let refined: Vec<Result<Refined>> =
+                parallel::map_each_in_order(&intervals, |(a, b)| {
+                    let mut out = Refined::default();
+                    self.refine(track, axis, a, b, 0, &mut out).map(|()| out)
+                });
             let mut points = Vec::new();
             let mut breaks = Vec::new();
             let offset = lead * track.travel();
