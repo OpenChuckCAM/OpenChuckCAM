@@ -1523,6 +1523,9 @@ impl<'a> Job<'a> {
                 .collect();
             let mut layer = Vec::new();
             for (first, last) in Self::runs(&active, |i| Self::joined(&allowed, i)) {
+                if self.round_lone(first, last) {
+                    continue;
+                }
                 let sites = self.run_points((first, last), *level, &floors, &site, &ends);
                 let mut pass = self.pass(&sites, &snapshot);
                 pass.helical_pass_start = layer.is_empty();
@@ -1821,6 +1824,9 @@ impl<'a> Job<'a> {
                     .collect();
                 let mut here = Vec::new();
                 for (first, last) in Self::runs(&active, |i| Self::joined(line_allowed, i)) {
+                    if self.round_lone(first, last) {
+                        continue;
+                    }
                     let sites = self.run_points((first, last), *level, line_floors, &site, &ends);
                     here.push(self.pass(&sites, &snapshot));
                     self.apply(&mut field, &sites);
@@ -2219,11 +2225,20 @@ impl Job<'_> {
             .collect();
         Ok(Self::runs(&active, |i| Self::joined(&allowed, i))
             .into_iter()
+            .filter(|&(first, last)| !self.round_lone(first, last))
             .map(|run| {
                 let sites = self.run_points(run, layer.level, &floors, &site, &ends);
                 self.pass(&sites, layer.stock)
             })
             .collect())
+    }
+
+    /// Whether the run from coarse node `first` to `last` is a single site
+    /// in Round facing (issue #996, F): left out, as it would make no cut,
+    /// only a plunge and a lift beside an unfaced stretch, where the part
+    /// stands low at one angle.
+    fn round_lone(&self, first: usize, last: usize) -> bool {
+        matches!(self.face_scope, Some(FacingScope::Round(_))) && first == last
     }
 
     /// Whether coarse node `i` of a line is left uncut in Round facing
