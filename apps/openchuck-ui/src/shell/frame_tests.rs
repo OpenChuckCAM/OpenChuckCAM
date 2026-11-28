@@ -31,6 +31,8 @@ pub(super) struct Rig {
     /// What the last frame told the platform: clicks, focus and value
     /// changes, each with the widget's accessible name and state.
     pub(super) events: Vec<egui::output::OutputEvent>,
+    /// The commands the last frame gave the platform, such as text to copy.
+    pub(super) commands: Vec<egui::OutputCommand>,
     /// The scope id of the root `Ui` the shell draws into: egui 0.37 derives a
     /// panel's id from its parent's scope id and its salt.
     root: egui::Id,
@@ -46,6 +48,7 @@ impl Rig {
             dirs,
             focused: None,
             events: Vec::new(),
+            commands: Vec::new(),
             root: egui::Id::NULL,
         };
         rig.frame(Vec::new());
@@ -135,6 +138,7 @@ impl Rig {
         });
         output.textures_delta.clear();
         self.events = output.platform_output.events;
+        self.commands = output.platform_output.commands;
         self.shapes = output.shapes;
     }
 
@@ -515,7 +519,7 @@ fn req_ui_15_the_layout_and_scale_survive_a_restart() {
     assert!((kept.settings.scale - 0.9).abs() < 1e-6);
     let project = rig.shell.app.as_ref().unwrap().location().to_path_buf();
     let project = std::fs::canonicalize(&project).unwrap_or(project);
-    assert_eq!(kept.settings.recent.first(), Some(&project));
+    assert_eq!(kept.settings.recent_folders().first(), Some(&project));
     // A restart starts from them.
     let shell = Shell::with_settings(false, None, Some(file));
     assert!(shell.settings.inspector.collapsed);

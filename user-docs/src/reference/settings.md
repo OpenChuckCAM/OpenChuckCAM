@@ -22,7 +22,7 @@ The program also remembers, between runs:
 
 - the interface scale, from 80 % to 200 %, set with **View > Scale** or <kbd>Ctrl</kbd>+<kbd>+</kbd> and <kbd>Ctrl</kbd>+<kbd>-</kbd>;
 - the window size, the panel sizes and which panels are collapsed (<kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>2</kbd> and <kbd>3</kbd>);
-- the 10 most recent projects, under **File > Open recent** (**Clear recent list** empties it);
+- the 10 most recent projects and when each was last opened, on the start card and under **File > Open recent** (**Clear recent list** empties it);
 - which Inspector sections are open;
 - the Simulate view choices, such as **Turn part with A** and which of **Model**, **Cut part** and **Toolpath** are shown;
 - the tool library window's folded groups and size filter;

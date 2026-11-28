@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The File menu's "Open recent" (issue 381; UI-15, PRJ-08, NFR-18).
+//! The File menu's "Open recent" (issue 381; UI-15, PRJ-08, NFR-18; a
+//! missing folder is kept, decision record RECENT-LIST-1 item 2).
 //! Generated folders only.
 #![allow(clippy::unwrap_used, clippy::panic)]
 use std::path::PathBuf;
+use std::time::SystemTime;
+
+use openchuck_app::recent::RecentProject;
 
 use super::checkpoint_tests::click;
 use super::frame_tests::{Rig, temp};
@@ -18,7 +22,7 @@ fn rig_with_recent(name: &str, folders: usize) -> (Rig, PathBuf, Vec<PathBuf>) {
         })
         .collect();
     let mut rig = Rig::new(Shell::with_settings(false, None, None), Vec::new());
-    rig.shell.settings.recent = made.clone();
+    rig.shell.settings.recent = super::start_page_tests::recent_entries(&made);
     (rig, root, made)
 }
 
@@ -53,18 +57,10 @@ fn req_ui_15_req_prj_08_open_recent_opens_the_dialog_on_the_chosen_folder() {
     std::fs::remove_dir_all(root).ok();
 }
 
-/// A folder that is gone is not listed and is forgotten for good.
-#[test]
-fn req_ui_15_open_recent_forgets_a_folder_that_is_gone() {
-    let (mut rig, root, made) = rig_with_recent("recent-gone", 2);
-    std::fs::remove_dir_all(&made[0]).unwrap();
-    open_menu(&mut rig);
-    // The folders are looked at in the background (never on the UI thread,
-    // where a dead network share could stall the window): the last known list
-    // shows meanwhile, and the answer is applied when it arrives.
-    assert!(rig.shows("job-1"));
+/// Waits until the background folder check has answered.
+fn checked(rig: &mut Rig) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while rig.shell.settings.recent.len() != 1 {
+    while rig.shell.recent_check.is_some() || rig.shell.recent_checked_at.is_none() {
         assert!(
             std::time::Instant::now() < deadline,
             "the check never ended"
@@ -73,9 +69,39 @@ fn req_ui_15_open_recent_forgets_a_folder_that_is_gone() {
         rig.frame(Vec::new());
     }
     rig.frame(Vec::new());
-    assert!(!rig.shows("job-0"), "{:?}", rig.texts());
+}
+
+/// A folder that is gone stays listed, greyed, and is never forgotten
+/// without the user's word; choosing it asks what to do.
+#[test]
+fn req_ui_15_req_ui_23_open_recent_keeps_a_folder_that_is_gone_and_asks() {
+    let (mut rig, root, made) = rig_with_recent("recent-gone", 2);
+    std::fs::remove_dir_all(&made[0]).unwrap();
+    open_menu(&mut rig);
+    // The folders are looked at in the background (never on the UI thread,
+    // where a dead network share could stall the window): the last known list
+    // shows meanwhile, and the answer is applied when it arrives.
     assert!(rig.shows("job-1"));
-    assert_eq!(rig.shell.settings.recent, vec![made[1].clone()]);
+    checked(&mut rig);
+    assert_eq!(rig.shell.recent_ui.missing, [made[0].clone()]);
+    assert_eq!(
+        rig.shell.settings.recent_folders(),
+        made,
+        "nothing is forgotten"
+    );
+    assert!(
+        rig.shows("job-0") && rig.shows("job-1"),
+        "{:?}",
+        rig.texts()
+    );
+    click(&mut rig, "job-0");
+    rig.frame(Vec::new());
+    assert!(
+        matches!(&rig.shell.dialog, Some(Dialog::RecentMissing(f)) if *f == made[0]),
+        "{:?}",
+        rig.shell.dialog
+    );
+    assert!(rig.shows("Project not found") && rig.shows("job-0 is not at"));
     std::fs::remove_dir_all(root).ok();
 }
 
@@ -96,6 +122,11 @@ fn req_ui_15_clear_recent_list_empties_the_list() {
     click(&mut rig, "Clear recent list");
     rig.frame(Vec::new());
     assert!(rig.shell.settings.recent.is_empty());
+    // The start card offers the same Undo as its own Clear list.
+    assert!(rig.shows("Recent list cleared."), "{:?}", rig.texts());
+    click(&mut rig, "Undo");
+    rig.frame(Vec::new());
+    assert_eq!(rig.shell.settings.recent.len(), 2);
     std::fs::remove_dir_all(root).ok();
 }
 
@@ -106,7 +137,10 @@ fn req_prj_08_open_recent_asks_about_unsaved_changes_first() {
     let mut rig = Rig::cube("recent-unsaved", None);
     let other = temp("recent-unsaved-other");
     std::fs::create_dir_all(&other).unwrap();
-    rig.shell.settings.recent = vec![other.canonicalize().unwrap()];
+    rig.shell.settings.recent = vec![RecentProject::new(
+        other.canonicalize().unwrap(),
+        SystemTime::now(),
+    )];
     rig.shell
         .app
         .as_mut()
@@ -152,7 +186,10 @@ fn req_nfr_18_a_recent_folder_named_file_does_not_rename_the_file_menu_in_the_lo
     let folder = root.join("File");
     std::fs::create_dir_all(&folder).unwrap();
     let mut rig = Rig::cube("recent-log-save-open", None);
-    rig.shell.settings.recent = vec![folder.canonicalize().unwrap()];
+    rig.shell.settings.recent = vec![RecentProject::new(
+        folder.canonicalize().unwrap(),
+        SystemTime::now(),
+    )];
     // The File menu button: an ordinary click, logged as File.
     click(&mut rig, "File");
     rig.frame(Vec::new());
@@ -212,6 +249,10 @@ fn req_ui_15_open_recent_does_not_look_at_folders_on_the_ui_thread() {
         "the vanished folder is still listed while the check is pending"
     );
     assert!(rig.shows("job-0"), "{:?}", rig.texts());
+    assert!(
+        rig.shell.recent_ui.missing.is_empty(),
+        "nothing is marked missing before the answer"
+    );
     drop(held);
     std::fs::remove_dir_all(root).ok();
 }
@@ -232,8 +273,11 @@ fn req_ui_15_a_late_folder_check_does_not_forget_a_project_added_meanwhile() {
     open_menu(&mut rig);
     assert!(rig.shell.recent_check.is_some(), "the check was asked");
     // A project is opened meanwhile (shell.rs adds it to the front).
-    rig.shell.settings.opened(&newer);
-    assert_eq!(rig.shell.settings.recent, [newer.clone(), made[0].clone()]);
+    rig.shell.settings.opened(&newer, SystemTime::now());
+    assert_eq!(
+        rig.shell.settings.recent_folders(),
+        [newer.clone(), made[0].clone()]
+    );
     // The held answer (only job-0 was looked at) now arrives.
     drop(held);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -246,7 +290,7 @@ fn req_ui_15_a_late_folder_check_does_not_forget_a_project_added_meanwhile() {
         rig.frame(Vec::new());
     }
     assert_eq!(
-        rig.shell.settings.recent,
+        rig.shell.settings.recent_folders(),
         [newer, made[0].clone()],
         "the project added meanwhile was not looked at, so it stays"
     );

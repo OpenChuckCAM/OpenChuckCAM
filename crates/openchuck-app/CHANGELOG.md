@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (PROJECT-UX-A; issue #706; decision record RECENT-LIST-1, accepted)
+
+- **Added:** `recent::RecentProject`, a recent project's folder and when it was last opened (seconds since 1970); a settings file's older bare folder entries still load, with no time. `recent::folder_forms` (the folder that holds a project, shortened home first then from the middle, keeping the drive or share), `recent::parent_shown`, `recent::shown` (no `\\?\` prefix) and `recent::opened_label` (elapsed words).
+- **Changed:** `UserSettings::recent` holds `RecentProject` entries; `UserSettings::opened` takes the time. Added `recent_folders`, `remove_recent`, `restore_recent`, `relocated` and `clear_recent` (for Undo and Locate…), and `settings::missing_in`, which reports the folders not found among those asked about. `forget_missing` and `forget_missing_in` are removed: a missing folder is kept until the user removes it.
+
 ## Unreleased (PROJECT-UX-B; issue #705; decision 0712, accepted)
 
 - **Added:** the undo history as the user sees it: `Application::undo_history()` gives every step, oldest first, named in words with its item and value ("Set stepover 1.2 mm (Roughing)"), how long ago it was made, whether it is undone, the project as opened, created or recovered, and where the project was last saved in this session (`history::UndoHistory`, `HistoryStep`, `SavedMark`). `Application::go_to_step(n)` returns to a step by undoing or redoing; a step that does not exist is refused with `AppError::NoHistoryStep` and nothing changes. Each step is named when it runs; the project format and the log lines are unchanged.

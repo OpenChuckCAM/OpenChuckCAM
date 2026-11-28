@@ -356,7 +356,8 @@ fn walked(dialog: &Dialog) -> Result<&'static str, &'static str> {
         | Dialog::About
         | Dialog::Settings
         | Dialog::Error(_)
-        | Dialog::CopyLinked(_) => Err("no field"),
+        | Dialog::CopyLinked(_)
+        | Dialog::RecentMissing(_) => Err("no field"),
     }
 }
 

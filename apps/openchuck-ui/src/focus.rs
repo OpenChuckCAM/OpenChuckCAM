@@ -417,6 +417,29 @@ pub fn tip_through(
     }
 }
 
+/// A tooltip for a row of a list that is one Tab stop: it opens on hover
+/// over `response` (the row), and at once while the list has the keyboard
+/// and its cursor is on this row (`at_cursor`). The row takes no Tab stop of
+/// its own; the list does (UI-14; decision 0677 item 3 met through the list;
+/// decision record RECENT-LIST-1, the start card's recent projects).
+pub fn tip_at_cursor(
+    response: &egui::Response,
+    at_cursor: bool,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
+    if at_cursor {
+        // Beside the row, not under it, so it never covers the next row or
+        // a line under the list (the pointer may be on its way there).
+        egui::Popup::from_response(response)
+            .kind(egui::PopupKind::Tooltip)
+            .align(egui::RectAlign::RIGHT_START)
+            .align_alternatives(&[egui::RectAlign::LEFT_START, egui::RectAlign::TOP_START])
+            .show(contents);
+    } else {
+        response.clone().on_hover_ui(contents);
+    }
+}
+
 /// Draws the focus ring round a widget that draws itself, while it has the
 /// keyboard.
 pub fn focus_ring(ui: &egui::Ui, response: &egui::Response) {
