@@ -636,11 +636,27 @@ fn lifted_roof(lift: f64) -> openchuck_types::mesh::TriangleMesh {
     m
 }
 
+/// The roof's edge, along X at Y 0 and Z 0.
+fn roof_line() -> Vec<Point3> {
+    vec![Point3::new(0.0, 0.0, 0.0), Point3::new(2.0, 0.0, 0.0)]
+}
+
 fn upgraded(
     mesh: &openchuck_types::mesh::TriangleMesh,
     faces: &[u32],
     band: f64,
     pairs: &[(u32, u32)],
+) -> Vec<Vec<u32>> {
+    upgraded_at(mesh, faces, band, pairs, &roof_line())
+}
+
+/// As [`upgraded`], with the face pairs' shared edge along `line`.
+fn upgraded_at(
+    mesh: &openchuck_types::mesh::TriangleMesh,
+    faces: &[u32],
+    band: f64,
+    pairs: &[(u32, u32)],
+    line: &[Point3],
 ) -> Vec<Vec<u32>> {
     let mut found = crate::gap::convex_neighbours(mesh);
     let faces: Vec<_> = faces
@@ -654,13 +670,8 @@ fn upgraded(
         };
         faces.len()
     ];
-    super::exact_convex(
-        mesh,
-        &mut found,
-        &faces,
-        &bands,
-        &pairs.iter().copied().collect(),
-    );
+    let pairs = pairs.iter().map(|p| (*p, vec![line.to_vec()])).collect();
+    super::exact_convex(mesh, &mut found, &faces, &bands, &pairs, 1e-6);
     found
         .iter()
         .map(|l| l.iter().filter(|n| n.2).map(|n| n.3).collect())
@@ -704,6 +715,15 @@ fn req_op_12_a_concave_part_edge_never_clips() {
     // Nor a pair on one face.
     assert_eq!(
         upgraded(&mesh, &[1, 1, 1], 0.0005, &[(0, 1), (1, 1)]),
+        vec![Vec::<u32>::new(); 3]
+    );
+    // Nor triangles of two such faces that meet only away from the edge
+    // the faces share (a corner reached through a third face, or two
+    // triangles welded across a sliver face; lane SE-PERF's review of
+    // 28 Nov 2026): here the faces' shared edge lies 5 mm off.
+    let elsewhere = [Point3::new(0.0, 5.0, 0.0), Point3::new(2.0, 5.0, 0.0)];
+    assert_eq!(
+        upgraded_at(&mesh, &[0, 1, 1], 0.0005, &[(0, 1)], &elsewhere),
         vec![Vec::<u32>::new(); 3]
     );
 }

@@ -667,23 +667,35 @@ mod tests {
 /// inward between two places told outward must pass through tangency
 /// there). Each edge is examined alone, in parallel, in model order
 /// (NFR-06).
-pub(crate) fn outside_pairs(model: &BrepModel, faces: &[ExactFace]) -> BTreeSet<(u32, u32)> {
-    fold_pairs(
-        parallel::map_each_in_order(&model.edges, |edge| edge_pairs(edge, faces))
+pub(crate) fn outside_pairs(model: &BrepModel, faces: &[ExactFace]) -> PartEdges {
+    let lines = parallel::map_each_in_order(&model.edges, |edge| {
+        let line = exact_points(edge).unwrap_or_else(|| edge.polyline.clone());
+        edge_pairs(edge, faces)
             .into_iter()
-            .flatten(),
-    )
+            .map(|(pair, outward)| (pair, outward, line.clone()))
+            .collect::<Vec<_>>()
+    });
+    fold_pairs(lines.into_iter().flatten())
 }
 
-/// The face pairs whose every edge is outward (`true`) of `edges`, each an
-/// edge's pair and whether that edge is outward throughout.
-fn fold_pairs(edges: impl IntoIterator<Item = ((u32, u32), bool)>) -> BTreeSet<(u32, u32)> {
-    let mut all: BTreeMap<(u32, u32), bool> = BTreeMap::new();
-    for (pair, outward) in edges {
-        *all.entry(pair).or_insert(true) &= outward;
+/// The pairs of faces that meet only at outside corners
+/// ([`outside_pairs`]), each with the points of the edges they share.
+pub(crate) type PartEdges = BTreeMap<(u32, u32), Vec<Vec<Point3>>>;
+
+/// The face pairs whose every edge is outward of `edges` (each an edge's
+/// pair, whether that edge is outward throughout, and what to keep of it),
+/// each with what was kept of its edges, in pair order.
+fn fold_pairs<T>(
+    edges: impl IntoIterator<Item = ((u32, u32), bool, T)>,
+) -> BTreeMap<(u32, u32), Vec<T>> {
+    let mut all: BTreeMap<(u32, u32), (bool, Vec<T>)> = BTreeMap::new();
+    for (pair, outward, kept) in edges {
+        let entry = all.entry(pair).or_insert((true, Vec::new()));
+        entry.0 &= outward;
+        entry.1.push(kept);
     }
     all.into_iter()
-        .filter_map(|(pair, outward)| outward.then_some(pair))
+        .filter_map(|(pair, (outward, kept))| outward.then_some((pair, kept)))
         .collect()
 }
 
@@ -756,8 +768,14 @@ mod pair_tests {
         let model = shouldered_shaft(4);
         let pairs = outside_pairs(&model, &exact(&model));
         assert_eq!(
-            pairs.into_iter().collect::<Vec<_>>(),
+            pairs.keys().copied().collect::<Vec<_>>(),
             vec![(0, 1), (2, 3), (3, 4), (6, 7)]
+        );
+        // Each with its one edge's points.
+        assert!(
+            pairs
+                .values()
+                .all(|lines| lines.len() == 1 && lines[0].len() > 2)
         );
     }
 
@@ -771,14 +789,16 @@ mod pair_tests {
         let inside = edge_pairs(&model.edges[1], &faces);
         assert_eq!(outside, vec![((0, 1), true)]);
         assert_eq!(inside, vec![((1, 2), false)]);
-        let same =
-            |e: &[((u32, u32), bool)]| e.iter().map(|(_, o)| ((5, 9), *o)).collect::<Vec<_>>();
-        let both = [same(&outside), same(&inside)].concat();
+        let same = |e: &[((u32, u32), bool)], k: u32| {
+            e.iter().map(|(_, o)| ((5, 9), *o, k)).collect::<Vec<_>>()
+        };
+        let both = [same(&outside, 0), same(&inside, 1)].concat();
         assert!(fold_pairs(both.clone()).is_empty());
         assert!(fold_pairs(both.into_iter().rev()).is_empty());
+        let alone = fold_pairs(same(&outside, 0));
         assert_eq!(
-            fold_pairs(same(&outside)).into_iter().collect::<Vec<_>>(),
-            vec![(5, 9)]
+            alone.into_iter().collect::<Vec<_>>(),
+            vec![((5, 9), vec![0])]
         );
     }
 
@@ -793,6 +813,9 @@ mod pair_tests {
             p.x += 6.0;
         }
         let pairs = outside_pairs(&model, &exact(&model));
-        assert_eq!(pairs.into_iter().collect::<Vec<_>>(), vec![(3, 4), (6, 7)]);
+        assert_eq!(
+            pairs.keys().copied().collect::<Vec<_>>(),
+            vec![(3, 4), (6, 7)]
+        );
     }
 }

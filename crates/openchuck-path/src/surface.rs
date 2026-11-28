@@ -667,8 +667,8 @@ impl MeshSurface {
             .get(i as usize)
             .map(|list| {
                 list.iter()
-                    .filter(|(_, _, convex, _)| *convex)
-                    .map(|(_, _, _, j)| *j)
+                    .filter(|(_, _, convex, _, _)| *convex)
+                    .map(|(_, _, _, j, _)| *j)
                     .collect()
             })
             .unwrap_or_default()

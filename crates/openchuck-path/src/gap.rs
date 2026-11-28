@@ -216,7 +216,7 @@ fn se2_trace(state: &Search<'_, '_>, lower: f64, upper: f64, accept: f64, at: Po
         band.above,
         band.below
     );
-    for (n, _, convex, j) in &neighbours {
+    for (n, _, convex, j, _) in &neighbours {
         text.push_str(&format!(
             " [{j} face {:?} band {:.6} convex {convex} n ({:.3},{:.3},{:.3})]",
             (state.faces)(*j),
@@ -2553,8 +2553,9 @@ type FaceClips = (Vec<(Vec3, f64, f64)>, Vec<Vec3>);
 
 /// A triangle's neighbour as [`convex_neighbours`] gives it: its plane's
 /// unit normal and offset, whether it meets the triangle at a convex edge
-/// or corner, and its index.
-pub(crate) type Neighbour = (Vec3, f64, bool, u32);
+/// or corner, its index, and how far the triangle's highest corner is above
+/// the neighbour's plane (at least zero; see [`clip_depth`]).
+pub(crate) type Neighbour = (Vec3, f64, bool, u32, f64);
 
 /// The cosine of the sharpest angle between two triangles of one exact face
 /// that is still taken as an edge of its tessellation, not a crease of the
@@ -2575,10 +2576,19 @@ const CREASE_COS: f64 = 0.866_025_403_784_438_6;
 ///   above `m` over `m`'s footprint at a convex edge), so its depth below
 ///   the exact face, at most that plus `above_m`, is less than `inside`;
 /// - at an edge of the part (a crease within one face included), or on a
-///   mesh, `inside - above_n`, at least
+///   mesh, `inside - above_n - rise`, at least
 ///   [`GAP_ACCURACY`]: the neighbour's face may lie `above_n` outside its
-///   triangle. On a mesh both errors are zero and this is `inside`, as
-///   before.
+///   triangle, and `rise` is how far `m`'s highest corner is above `n`'s
+///   plane (zero for a pair the mesh finds convex). A pair the mesh does not
+///   find convex is clipped only at a part edge whose faces meet at outside
+///   corners (`brep::exact_convex`). There `m`'s corners on the edge lie on
+///   `n`'s face, and beyond `n`'s footprint its plane may pass below that
+///   face (a side curving the concave way along the edge): by as much as
+///   `rise` over `m`'s footprint, the face's distance above the plane being
+///   at most its value at `m`'s corners there (lane SE-PERF's caution of
+///   28 Nov 2026; the lane's judgement for a face that curves one way along
+///   the edge, recorded in SIMUL-EDGE-1). On a mesh both errors and every
+///   rise are zero and this is `inside`, as before.
 fn clip_depth(
     inside: f64,
     same_face: bool,
@@ -2586,6 +2596,7 @@ fn clip_depth(
     n_normal: Vec3,
     above_m: f64,
     above_n: f64,
+    rise: f64,
 ) -> f64 {
     // SE2-SWITCH: the old rule's threshold was the tolerance itself.
     if old_rule() {
@@ -2601,7 +2612,7 @@ fn clip_depth(
     if same_face && cos >= CREASE_COS {
         ((inside - above_m) * cos).max(0.0)
     } else {
-        (inside - above_n).max(GAP_ACCURACY)
+        (inside - above_n - rise).max(GAP_ACCURACY)
     }
 }
 
@@ -2624,14 +2635,14 @@ impl Search<'_, '_> {
             let above = error(triangle).above;
             (
                 all.iter()
-                    .filter(|(_, _, convex, _)| *convex)
-                    .map(|(n, d, _, j)| {
+                    .filter(|(_, _, convex, _, _)| *convex)
+                    .map(|(n, d, _, j, rise)| {
                         let same = face.is_some() && faces(*j) == face;
-                        let depth = clip_depth(inside, same, m, *n, above, error(*j).above);
+                        let depth = clip_depth(inside, same, m, *n, above, error(*j).above, *rise);
                         (*n, d - depth, depth)
                     })
                     .collect(),
-                all.iter().map(|(n, _, _, _)| *n).collect(),
+                all.iter().map(|(n, _, _, _, _)| *n).collect(),
             )
         });
         let floor = corners.map(|p| p + m * (-limit));
@@ -3358,14 +3369,20 @@ pub(crate) fn convex_neighbours(mesh: &TriangleMesh) -> Vec<Vec<Neighbour>> {
                     if m.dot(*n) > 1.0 - 1e-12 {
                         return None;
                     }
-                    let below = |pts: &[Point3; 3], n: Vec3, d: f64| {
-                        pts.iter().all(|p| n.dot(*p - Point3::ORIGIN) - d <= eps)
+                    let rise = |pts: &[Point3; 3], n: Vec3, d: f64| {
+                        pts.iter()
+                            .map(|p| n.dot(*p - Point3::ORIGIN) - d)
+                            .fold(0.0, f64::max)
                     };
+                    // A pair convex by the mesh rises at most `eps`, and
+                    // counts none (a mesh keeps its answers as they were).
+                    let convex = rise(q, *n, *d) <= eps && rise(pts, *m, *e) <= eps;
                     Some((
                         *m,
                         *e,
-                        below(q, *n, *d) && below(pts, *m, *e),
+                        convex,
                         u32::try_from(j).ok()?,
+                        if convex { 0.0 } else { rise(pts, *m, *e) },
                     ))
                 })
                 .collect()

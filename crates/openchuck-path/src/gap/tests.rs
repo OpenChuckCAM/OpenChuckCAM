@@ -342,3 +342,100 @@ fn req_op_12_a_tool_beside_a_sharp_crease_within_one_face_reads_no_false_cut() {
         .unwrap();
     assert!(g.lower < -TOLERANCE, "{g:?} passes a cut 0.012 deep");
 }
+
+/// A convex part edge along X between a top (face 0, `z = k x²` for
+/// `y <= k x²`) and a side (face 1, `y = k x²` for `z <= k x²`), both
+/// curving the concave way along the edge, as the blisk's blade side does
+/// at a tip (lane SE-PERF's adjudication of 28 Nov 2026): each face's
+/// facets are chords along the edge, from X -2 to 3 in steps of 1, so a
+/// facet's plane extended past its own footprint passes below its face.
+fn curved_edge(k: f64) -> TriangleMesh {
+    let s = |x: f64| k * x * x;
+    let mut vertices = Vec::new();
+    for i in -2..=3 {
+        let x = f64::from(i);
+        vertices.push(Point3::new(x, s(x), s(x))); // the edge, 3i + 6
+        vertices.push(Point3::new(x, -3.0, s(x))); // the top's far side
+        vertices.push(Point3::new(x, s(x), -3.0)); // the side's foot
+    }
+    let at = |i: u32, k: u32| 3 * i + k;
+    let mut triangles = Vec::new();
+    for i in 0..5 {
+        let (e0, e1) = (at(i, 0), at(i + 1, 0));
+        triangles.push([at(i, 1), e0, e1]);
+        triangles.push([at(i, 1), e1, at(i + 1, 1)]);
+        triangles.push([e0, at(i, 2), at(i + 1, 2)]);
+        triangles.push([e0, at(i + 1, 2), e1]);
+    }
+    let mut mesh = TriangleMesh {
+        vertices,
+        triangles,
+    };
+    for (n, t) in mesh.triangles.iter_mut().enumerate() {
+        let [p, q, w] = t.map(|v| mesh.vertices[v as usize]);
+        let out = if n % 4 < 2 {
+            Vec3::new(0.0, 0.0, 1.0)
+        } else {
+            Vec3::new(0.0, 1.0, 0.0)
+        };
+        if (q - p).cross(w - p).dot(out) < 0.0 {
+            t.swap(1, 2);
+        }
+    }
+    mesh
+}
+
+#[test]
+fn req_op_12_a_far_neighbour_at_a_concavely_curved_part_edge_hides_no_cut() {
+    // The two faces' facets meeting at a corner are convex neighbours, as
+    // the exact faces' outside edge makes them (brep::exact_convex) where
+    // the mesh alone would not: a far facet's plane passes below its face
+    // over the near facets' footprints. A ball pressed 0.011 mm into both
+    // faces at X 0.5 is a cut past the tolerance by the exact faces (each
+    // facet here is its face: no error), and a far facet's clip must not
+    // hide it.
+    let k = 0.004;
+    let mesh = curved_edge(k);
+    let face = |i: u32| Some(u32::from(i % 4 >= 2));
+    let mut neighbours = super::convex_neighbours(&mesh);
+    for (i, list) in neighbours.iter_mut().enumerate() {
+        for n in list.iter_mut() {
+            if face(u32::try_from(i).unwrap()) != face(n.3) {
+                n.2 = true;
+            }
+        }
+    }
+    let surface = MeshSurface::new(&mesh).unwrap().with_neighbours(neighbours);
+    let x = 0.5_f64;
+    let edge = Point3::new(x, k * x * x, k * x * x);
+    // Outward between the side's normal (-2kx, 1, 0) and the top's (-2kx,
+    // 0, 1) there, so the ball's deepest point is as deep into each.
+    let out = UnitVec3::new(Vec3::new(-4.0 * k * x, 1.0, 1.0))
+        .unwrap()
+        .get();
+    let r = 0.2;
+    let press = |depth: f64| {
+        let centre = edge + out * (r - depth * std::f64::consts::SQRT_2);
+        let line = ToolLine {
+            origin: centre + out * (-r),
+            axis: UnitVec3::new(out).unwrap(),
+        };
+        surface
+            .tool_gap_with(
+                &ball(r),
+                &line,
+                &GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE),
+                &|_| Band::default(),
+                0.0,
+                &face,
+            )
+            .unwrap()
+    };
+    let g = press(0.011);
+    assert!(
+        g.lower < -TOLERANCE,
+        "{g:?} hides a cut 0.011 mm into both faces"
+    );
+    let g = press(0.008);
+    assert!(g.lower >= -TOLERANCE, "{g:?} fails a tool 0.008 mm in");
+}

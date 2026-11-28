@@ -821,10 +821,14 @@ fn inherited(
 
 /// Marks convex each pair of `mesh`'s triangles that the mesh alone does
 /// not, but that lie on two different exact faces meeting only at outside
-/// corners (`pairs`, from [`crate::brep_edges::outside_pairs`]) and whose
-/// own concavity is within their tessellation error: no corner of either
-/// is above the other's plane by more than the two triangles' bands
-/// together (`faces[i]` and `bands[i]` are triangle `i`'s). At a curved
+/// corners (`pairs`, from [`crate::brep_edges::outside_pairs`]), share a
+/// corner within `near` of an edge those faces share (so they meet at that
+/// edge, not at a point reached through a third face or welded across a
+/// sliver; lane SE-PERF's review of 28 Nov 2026), and whose own concavity
+/// is within their tessellation error: no corner of either is above the
+/// other's plane by more than the two triangles' bands together
+/// (`faces[i]` and `bands[i]` are triangle `i`'s). The clip then allows for
+/// that rise ([`crate::gap::clip_depth`]). At a curved
 /// part edge the facets' corners lie on the edge's curve, a hair outside a
 /// curved neighbour's chord, so the mesh alone loses the edge and its clip,
 /// and counts the tool beyond the edge (the blisk's blade tips, lane
@@ -838,11 +842,20 @@ pub(crate) fn exact_convex(
     neighbours: &mut [Vec<crate::gap::Neighbour>],
     faces: &[FaceId],
     bands: &[crate::gap::Band],
-    pairs: &std::collections::BTreeSet<(u32, u32)>,
+    pairs: &crate::brep_edges::PartEdges,
+    near: f64,
 ) {
     if pairs.is_empty() {
         return;
     }
+    let on_edge = |p: Point3, lines: &[Vec<Point3>]| {
+        lines.iter().any(|line| {
+            line.windows(2).any(|w| match w {
+                [a, b] => distance_to_segment(p, *a, *b) <= near,
+                _ => false,
+            })
+        })
+    };
     let plane = |i: usize| {
         let t = mesh.triangle(i)?;
         let n = UnitVec3::new((t[1] - t[0]).cross(t[2] - t[0])).ok()?.get();
@@ -868,7 +881,14 @@ pub(crate) fn exact_convex(
             }
             let key = (face.0.min(other.0), face.0.max(other.0));
             let error = width(i) + width(j);
-            if pairs.contains(&key)
+            let Some(lines) = pairs.get(&key) else {
+                continue;
+            };
+            let shared_on_edge = t
+                .iter()
+                .filter(|p| q.iter().any(|r| same_point(*r, **p)))
+                .any(|p| on_edge(*p, lines));
+            if shared_on_edge
                 && error.is_finite()
                 && above(&q, n, d) <= error
                 && above(&t, entry.0, entry.1) <= error
@@ -877,6 +897,32 @@ pub(crate) fn exact_convex(
             }
         }
     }
+}
+
+/// Whether `a` and `b` are the same corner, as
+/// [`crate::gap::convex_neighbours`] matches them (bit for bit, with -0 as
+/// 0).
+fn same_point(a: Point3, b: Point3) -> bool {
+    let bits = |p: Point3| {
+        [
+            (p.x + 0.0).to_bits(),
+            (p.y + 0.0).to_bits(),
+            (p.z + 0.0).to_bits(),
+        ]
+    };
+    bits(a) == bits(b)
+}
+
+/// The distance from `p` to the segment from `a` to `b`.
+fn distance_to_segment(p: Point3, a: Point3, b: Point3) -> f64 {
+    let ab = b - a;
+    let length = ab.dot(ab);
+    let s = if length > 0.0 {
+        ((p - a).dot(ab) / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    p.distance(a + ab * s)
 }
 
 /// The tessellation with each triangle wound counter-clockwise seen from
@@ -2635,7 +2681,7 @@ pub struct BrepSurface {
     /// The pairs of exact faces that meet only at outside corners
     /// ([`crate::brep_edges::outside_pairs`]): their triangles clip each
     /// other where the mesh alone would not ([`exact_convex`]).
-    outside_pairs: std::sync::Arc<std::collections::BTreeSet<(u32, u32)>>,
+    outside_pairs: std::sync::Arc<crate::brep_edges::PartEdges>,
     /// The tessellation refined for a target error, kept per target (the
     /// bits of the target): built on the first gap query that needs it.
     refined: std::sync::Mutex<Vec<(u64, RefinedSurface)>>,
@@ -2713,10 +2759,21 @@ impl BrepSurface {
         faces: Vec<FaceId>,
         bands: Vec<crate::gap::Band>,
     ) -> crate::surface::NeighbourRule {
-        let pairs = std::sync::Arc::clone(&self.outside_pairs);
+        let (pairs, near) = (
+            std::sync::Arc::clone(&self.outside_pairs),
+            self.edge_reach(),
+        );
         std::sync::Arc::new(move |mesh, neighbours| {
-            exact_convex(mesh, neighbours, &faces, &bands, &pairs);
+            exact_convex(mesh, neighbours, &faces, &bands, &pairs, near);
         })
+    }
+
+    /// How far a tessellation corner on a part edge may be from the edge's
+    /// points: the edge is sampled at the model's tolerance, and its faces'
+    /// tessellations are within it, so twice the stated deviation, and a
+    /// micrometre more.
+    fn edge_reach(&self) -> f64 {
+        2.0 * self.deflection + 1e-3
     }
 
     /// This source with the tessellation's stated deviation; a value that
@@ -2854,7 +2911,14 @@ impl BrepSurface {
         let mut answer = None;
         for _ in 0..RECHECK_ROUNDS {
             let mut found = crate::gap::convex_neighbours(&mesh);
-            exact_convex(&mesh, &mut found, &face_of, &bands, &self.outside_pairs);
+            exact_convex(
+                &mesh,
+                &mut found,
+                &face_of,
+                &bands,
+                &self.outside_pairs,
+                self.edge_reach(),
+            );
             let fine = inherited(surface, &mesh, &face_of, &origin, found)?;
             let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
             let (g, short) = crate::gap::collect_short(|| {
