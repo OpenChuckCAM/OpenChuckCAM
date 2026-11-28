@@ -1471,6 +1471,18 @@ impl Application {
         self.start_pipeline("regenerate", false, None)
     }
 
+    /// Starts making every enabled operation again, as a background job,
+    /// whatever the cache holds: "Regenerate all" (issue #559, record
+    /// 0711), a way round a change that should have made an operation
+    /// stale but did not. It simulates as [`Application::start_generate`]
+    /// does. An operation whose new toolpath differs from the one kept for
+    /// the same inputs gets a warning that a change was not noticed, with
+    /// what a report needs. The G-code of an operation that was up to date
+    /// is the same (GC-07).
+    pub fn start_regenerate_all(&self) -> JobHandle<Regeneration> {
+        self.start_pipeline_with("regenerate all", self.simulates(), None, true, Ok)
+    }
+
     /// Starts generating the enabled operations up to and including
     /// `operation`, in machining order, as a background job; the ones after
     /// it are left as they are (stale if they were). Operations before it are
@@ -1548,6 +1560,19 @@ impl Application {
         until: Option<OperationId>,
         then: impl FnOnce(Regeneration) -> Result<T, AppError> + Send + 'static,
     ) -> JobHandle<T> {
+        self.start_pipeline_with(name, simulate, until, false, then)
+    }
+
+    /// [`Self::start_pipeline_then`]; with `force`, every operation is made
+    /// again whatever the cache holds ([`Application::start_regenerate_all`]).
+    fn start_pipeline_with<T: Send + 'static>(
+        &self,
+        name: &str,
+        simulate: bool,
+        until: Option<OperationId>,
+        force: bool,
+        then: impl FnOnce(Regeneration) -> Result<T, AppError> + Send + 'static,
+    ) -> JobHandle<T> {
         let document = self.document.clone();
         let strategies = self.strategies.clone();
         let post = self.post.clone();
@@ -1567,6 +1592,7 @@ impl Application {
                     &cache,
                     &record,
                     until,
+                    force,
                     context,
                 );
                 match &result {
@@ -1627,6 +1653,24 @@ impl Application {
             self.playback_with_generation = memory;
             self.cache.clear_stocks();
         }
+    }
+
+    /// How many times "Regenerate all" has made a kept toolpath again
+    /// differently under the same inputs, or made one with nothing kept to
+    /// compare it with (issue #559, decision 0711). Files
+    /// posted before such a run are from the old toolpath, so a holder of
+    /// posted files (the export dialog) compares this count too.
+    #[must_use]
+    pub fn toolpaths_replaced(&self) -> u64 {
+        self.cache.replaced()
+    }
+
+    /// Does what "Regenerate all" does when it makes a kept toolpath again
+    /// differently, for a test of a host that cannot register a strategy to
+    /// cause it (the export dialog's, decision 0711).
+    #[doc(hidden)]
+    pub fn note_toolpath_replaced_for_tests(&self) {
+        self.cache.replaced_differently(&[]);
     }
 
     /// How many times a run has posted G-code, rather than reusing the files
