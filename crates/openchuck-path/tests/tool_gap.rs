@@ -1068,3 +1068,39 @@ fn req_op_12_tool_gap_at_a_corner_where_hundreds_of_faces_meet_is_answered_and_a
     }
     assert!(ours.as_secs() < 30, "the queries took {ours:?}");
 }
+
+#[test]
+fn req_op_12_tool_gap_within_pieces_found_deeper_than_accepted_answers_with_what_it_has() {
+    // A caller that gives the search a number of pieces only asks whether
+    // the gap is above its acceptance (the move check's samples that are
+    // rechecked finer, lane SE-PERF). Once a real tool point is found
+    // deeper than accepted the answer cannot be a pass, so the search
+    // stops there: the point found, and whatever bound it has, not yet
+    // narrowed to the accuracy. Without a number of pieces the same pose
+    // is narrowed as before.
+    let surface = mesh(&uneven([0.3, 0.7, 0.2, 0.9]));
+    let tool = bull(1.5, 0.4);
+    let pose = line(Point3::new(0.3, -0.2, -0.3), Vec3::new(0.3, 0.2, 1.0));
+    let query = GapQuery::pose(4.0).accept_above(-0.01);
+    let whole = surface.tool_gap(&tool, &pose, &query).unwrap();
+    assert!(whole.upper < -0.01, "{whole:?}");
+    assert!(
+        whole.upper - whole.lower <= GAP_ACCURACY + 1e-9,
+        "{whole:?}"
+    );
+    let short = surface
+        .tool_gap(&tool, &pose, &query.within_pieces(4096))
+        .unwrap();
+    assert!(
+        short.upper < -0.01 && short.lower <= short.upper,
+        "{short:?}"
+    );
+    assert!(
+        short.lower <= whole.upper + 1e-9,
+        "{short:?} against {whole:?}"
+    );
+    assert!(
+        short.upper - short.lower > 10.0 * GAP_ACCURACY,
+        "{short:?} was narrowed although it could not pass"
+    );
+}
