@@ -1,0 +1,69 @@
+diff --git a/crates/openchuck-testkit/tests/contact.rs b/crates/openchuck-testkit/tests/contact.rs
+index 84e2241..b825778 100644
+--- a/crates/openchuck-testkit/tests/contact.rs
++++ b/crates/openchuck-testkit/tests/contact.rs
+@@ -1150,3 +1150,64 @@ fn req_op_12_face_gap_at_edges_never_clips_across_an_inside_corner() {
+     holds_face(&alone, -0.006);
+     holds_face(&ruled, -0.006);
+ }
++
++#[test]
++fn zz_replay_with_the_edge_rule() {
++    use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
++    let Ok(dir) = std::env::var("REPLAY") else { return };
++    let text = std::fs::read_to_string(format!("{dir}/step_refined.stl.txt")).unwrap();
++    let tris: Vec<[Point3; 3]> = text
++        .lines()
++        .map(|l| {
++            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
++            let p = |k: usize| Point3::new(v[3 * k], v[3 * k + 1], v[3 * k + 2]);
++            [p(0), p(1), p(2)]
++        })
++        .collect();
++    let (r, top) = (1.500078125, 16.000078125);
++    let profile = ToolProfile {
++        segments: vec![
++            ProfileSegment::Arc { to: ProfilePoint::new(r, r), centre: ProfilePoint::new(0.0, r) },
++            ProfileSegment::Line { to: ProfilePoint::new(r, top) },
++        ],
++    }
++    .validate()
++    .unwrap();
++    let tool = ConvexTool::new(&profile).unwrap();
++    let rule = EdgeRule { slack: 1e-3, turn: 20.0_f64.to_radians() };
++    for l in std::fs::read_to_string(format!("{dir}/gouges.txt")).unwrap().lines() {
++        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
++        let origin = Point3::new(v[0], v[1], v[2]);
++        let axis = Vec3::new(v[3], v[4], v[5]);
++        let end = origin + axis * top;
++        let reach = r + 0.6;
++        let near = |p: Point3| {
++            let lo = |a: f64, b: f64| a.min(b) - reach;
++            let hi = |a: f64, b: f64| a.max(b) + reach;
++            p.x >= lo(origin.x, end.x) && p.x <= hi(origin.x, end.x)
++                && p.y >= lo(origin.y, end.y) && p.y <= hi(origin.y, end.y)
++                && p.z >= lo(origin.z, end.z) && p.z <= hi(origin.z, end.z)
++        };
++        let mut part = TriangleMesh { vertices: Vec::new(), triangles: Vec::new() };
++        for tri in &tris {
++            if tri.iter().any(|p| near(*p)) {
++                let base = u32::try_from(part.vertices.len()).unwrap();
++                part.vertices.extend(tri);
++                part.triangles.push([base, base + 1, base + 2]);
++            }
++        }
++        let geometry = Geometry::of_mesh(&part).unwrap();
++        let settings = Settings { margin: 2.0, tolerance: 1e-4, budget: 50_000 };
++        let show = |b: Result<Bounded, ContactError>| match b {
++            Ok(b) => format!("{:.5} {:.5}", b.lower, b.upper),
++            Err(ContactError::Budget { lower, upper, .. }) => format!("{lower:.5} {upper:.5} budget"),
++            Err(e) => format!("{e}"),
++        };
++        eprintln!(
++            "EDGEREPLAY logged {:.5} {:.5} mesh {} edges {}",
++            v[6], v[7],
++            show(geometry.face_gap(&tool, origin, axis, 0.0125, 0.01, &settings)),
++            show(geometry.face_gap_at_edges(&tool, origin, axis, 0.0125, 0.01, rule, &settings)),
++        );
++    }
++}
