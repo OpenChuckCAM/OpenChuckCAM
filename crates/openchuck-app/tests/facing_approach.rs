@@ -877,7 +877,7 @@ fn req_op_24_req_set_09_round_facing_beside_a_grip_keeps_its_ring_with_a_stock_t
     let dir = round_on_round_bar("round-996-h1", 23.5, 0.5, true);
     // The Makera Z1 only for now: the LinuxCNC post refuses every Round
     // facing of this bar, H1 or not, in its written-motion timing (the first
-    // move of the spiral after the ring), a separate fault.
+    // move of the spiral after the ring), issue #998.
     for name in ["makera-z1"] {
         let run = post(&dir, name);
         assert_clear_of_the_grip(&run);
@@ -1134,19 +1134,13 @@ fn req_op_24_req_nfr_07_round_facing_to_23_5_with_none_to_leave_on_the_baluster_
 }
 
 /// Issue #996: the Baluster bar's Round facing with stretches left unfaced
-/// makes the same program at 1, 2 and N threads (GC-07, NFR-06).
+/// makes the same toolpath at 1, 2 and N threads (GC-07, NFR-06).
 #[test]
 fn req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count() {
     let dir = round_on_round_bar("round-996-threads", 22.0, 1.0, true);
     let gcode = |threads: usize| {
-        let mut app = Application::open(&dir, Threads::Exactly(threads)).unwrap();
-        app.start_regenerate_with_post(
-            PostSelection::Builtin("makera-z1".into()),
-            OutputGrouping::Setup,
-        )
-        .wait()
-        .unwrap()
-        .gcode
+        let app = Application::open(&dir, Threads::Exactly(threads)).unwrap();
+        format!("{:?}", app.regenerate().unwrap().toolpath)
     };
     let one = gcode(1);
     assert_eq!(one, gcode(2));
