@@ -129,6 +129,8 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Generate keys swapped.** <kbd>G</kbd> and <kbd>F5</kbd> now generate every stale operation, as the **Generate stale** button does, and <kbd>Shift</kbd>+<kbd>G</kbd> and <kbd>Shift</kbd>+<kbd>F5</kbd> generate the selected operation and the ones before it. See [Keyboard and shortcuts](reference/keyboard.md).
 - **Regenerate all.** **Project > Regenerate all** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>) makes every operation again, ignoring the results kept from earlier runs. Use it when an operation should be stale after an edit but is not. If a toolpath comes out differently, a warning names the operation and asks you to report it, with the details a report needs (#559).
 - **Undo history.** **Edit > Undo history** (<kbd>Ctrl</kbd>+<kbd>H</kbd>, or the ☰ button at the right of the title bar) lists every change since the project was opened, newest first, each with what it changed and how long ago, marks the changes you undid and where you last saved, and takes the project back or forward to the change you choose (#705). The title bar shows the project's name, whether it is saved, and the Undo and Redo buttons again: they had been pushed off the right of the window. See [Install and first run](start/install.md#the-first-time-it-opens).
+- **Fixed: a "Not imported" line after a cancelled New project.** When you drop several models with no project open and then cancel the New project that the drop starts, the line naming the files that were not imported no longer stays in Messages for the next project you create or open (#958).
+- **Fixed: forgetting the recovery line of a project folder that cannot be checked.** Choosing to forget a missing project's recovery line now refuses, and keeps the line, when the project folder is still there but OpenChuckCAM is not allowed to look inside it, because the folder may still hold the project's kept changes. Before, the line was removed as if the folder held none (#932).
 
 ### Models, setups and workholding
 
@@ -172,6 +174,8 @@ The *latest* version of this guide describes the nightly build, the [development
 
 - **Tool load.** The simulation now measures how much material the tool removes per millimetre it travels, how much of its cutting edge is in the material, and the removal rate. An operation whose cuts are much heavier than its tool's cutting data describes gets a **Tool load** warning with the figures and where the heaviest cut is; for example, a finish run on the bar without roughing first. A new **Largest cut section** setting on each operation sets the limit. The Simulate step's results list each operation's average and highest removal rate and its heaviest cut, and the **Results** tab gives the same for the whole job (#844). See [Simulation and deviation colours](concepts/simulation.md#tool-load-and-removal-rate).
 - **Deviation colours on the part.** Simulating again when nothing that the comparison depends on has changed no longer works the part's deviation colours out again: they show at once.
+- **Fixed: hidden moves shown briefly in a new simulation.** Kinds of toolpath move you have hidden, such as Rapid, stay hidden when a new simulation is shown, instead of appearing for a moment first (#938).
+- **Fixed: the Legend button in a very small Simulate view.** In a very small view, where the path legend is already a **Legend** button, opening it no longer moves the button, so a second click at the same place closes the legend again (#946).
 
 ### G-code generation and posts
 
