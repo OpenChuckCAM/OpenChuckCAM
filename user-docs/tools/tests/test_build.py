@@ -61,6 +61,9 @@ class Procedures(unittest.TestCase):
 TEMPLATE = ('<meta name="docs-version" content="@@DOCS_VERSION@@">'
             '<a class="version">@@VERSION_LABEL@@</a>'
             '<!--latest-banner--><div class="banner">development <span data-newest-release></span></div><!--/latest-banner-->'
+            '<!--latest-only--><p>latest text: <a href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly">nightly</a>, '
+            '<a href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/latest">latest release</a></p><!--/latest-only-->'
+            '<!--release-only--><p>release text: <a href="@@DOWNLOAD_URL@@">this release</a></p><!--/release-only-->'
             '<footer class="site-footer"><p class="notice">@@GCODE_NOTICE@@</p><p class="stamp">@@STAMP@@</p></footer>')
 NOTICE = "Generated G-code must be verified by the user before it is run on a machine."
 
@@ -108,6 +111,36 @@ class Stamp(unittest.TestCase):
 
 def _h3(name, slug):
     return f'<h3 id="{slug}"><a class="header" href="#{slug}">{name}</a></h3>'
+
+
+class DownloadLinks(unittest.TestCase):
+    """Issue 1004: each copy of the guide links the downloads that match what it describes."""
+
+    def build(self, **kw):
+        base = dict(version=None, tag=None, commit="abc1234", date="2026-11-02", notice=NOTICE)
+        return build.fill(TEMPLATE, **{**base, **kw})
+
+    def test_req_nfr_19_a_release_copy_links_its_own_release_and_not_the_nightly_build(self):
+        html = self.build(version="0.31.0", tag="app-v0.31.0")
+        self.assertIn('href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v0.31.0"', html)
+        self.assertIn("release text", html)
+        self.assertNotIn("releases/tag/nightly", html)
+        self.assertNotIn("latest text", html)
+        self.assertNotIn("<!--", html.replace("<!--latest-banner-->", ""), "no marker is left behind")
+        self.assertNotIn("@@", html)
+
+    def test_req_nfr_19_the_latest_copy_links_the_nightly_build_and_the_latest_release(self):
+        for nightly in (None, "2026-11-03"):
+            html = self.build(nightly=nightly)
+            self.assertIn("releases/tag/nightly", html)
+            self.assertIn("https://github.com/OpenChuckCAM/OpenChuckCAM/releases/latest", html)
+            self.assertNotIn("release text", html)
+            self.assertNotIn("app-v", html)
+            self.assertNotIn("@@", html)
+
+    def test_req_nfr_19_the_download_link_names_the_tag_of_the_version(self):
+        self.assertEqual(build.download_url("0.31.0"), "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v0.31.0")
+        self.assertEqual(build.download_url(None), "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly")
 
 
 class ChangeSections(unittest.TestCase):

@@ -57,7 +57,7 @@ A project saved by this version can hold settings an older version does not know
 
 Development builds exist for Linux, Windows and macOS (Apple silicon). Most hands-on checking has been done on Linux. The Windows build has had less, and the macOS build has not been tested by hand: it is built and its automatic tests run, but nobody has worked through the program on a Mac.
 
-The programs are not signed, so Windows and macOS warn or refuse the first time you start one. [Install and first run](install.md#download-a-development-build) gives the steps for each system.
+The programs are not signed, so Windows and macOS warn or refuse the first time you start one. [Install and first run](install.md#download) gives the steps for each system.
 
 ## Accessibility
 

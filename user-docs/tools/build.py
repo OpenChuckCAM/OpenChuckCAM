@@ -9,6 +9,10 @@ Without --version it builds the development version: with --nightly DATE the pub
 - makes the contents list work without JavaScript (links relative to the page, the current page
   marked), because mdBook's {{#toc}} writes links relative to the site root;
 - fills in the version, the footer stamp and the program's own G-code notice (NFR-12);
+- keeps the text between <!--latest-only--> markers in the latest copy and the text between
+  <!--release-only--> markers in a release's copy, and fills @@DOWNLOAD_URL@@ (the release's own page,
+  or the nightly pre-release) and @@RELEASE_VERSION@@, so a release's guide never sends the reader to
+  a development build (issue 1004);
 - folds each section of changes on the release notes page, closed, with the number of its bullets
   in its title and its fixes last (decision 0704);
 - adds the stylesheet, the version script and the interface's IBM Plex fonts, copied unmodified
@@ -39,6 +43,16 @@ import check  # noqa: E402
 _NAV = re.compile(r'(<nav class="sidebar".*?</nav>)', re.S)
 _HREF = re.compile(r'<a href="([^"#:]+\.html)">')
 _BANNER = re.compile(r"<!--latest-banner-->.*?<!--/latest-banner-->", re.S)
+# Text only one kind of copy shows (issue 1004): the latest copy describes the nightly build, a
+# release's copy describes that release, so the pages that tell the reader where to download say so.
+_LATEST_ONLY = re.compile(r"<!--latest-only-->.*?<!--/latest-only-->", re.S)
+_RELEASE_ONLY = re.compile(r"<!--release-only-->.*?<!--/release-only-->", re.S)
+RELEASES = "https://github.com/OpenChuckCAM/OpenChuckCAM/releases"
+
+
+def download_url(version):
+    """Where a copy of the guide sends the reader for the program: its own release, or the nightly build."""
+    return f"{RELEASES}/tag/app-v{version}" if version else f"{RELEASES}/tag/nightly"
 # mdBook 0.5.4 writes a part title as an li inside another li, which is not valid HTML.
 _PART = re.compile(r'<li class="chapter-item[^"]*"><li class="part-title">(.*?)</li></li>', re.S)
 _OL_START = re.compile(r'<ol start="(\d+)">')
@@ -140,6 +154,7 @@ def fill(text, version, tag, commit, date, notice, nightly=None):
         else:
             stamp = f"Describes the development version at commit {commit} of {date} (a preview, not a published build)."
         text = text.replace("<!--latest-banner-->", "").replace("<!--/latest-banner-->", "")
+        text = _RELEASE_ONLY.sub("", text).replace("<!--latest-only-->", "").replace("<!--/latest-only-->", "")
         meta, label = "latest", "latest"
     else:
         if nightly:
@@ -148,8 +163,11 @@ def fill(text, version, tag, commit, date, notice, nightly=None):
             raise ValueError(f"a release build needs its tag app-v{version}, not {tag!r}")
         stamp = f"Describes OpenChuckCAM {version} ({tag}, commit {commit}), built {date}."
         text = _BANNER.sub("", text)
+        text = _LATEST_ONLY.sub("", text).replace("<!--release-only-->", "").replace("<!--/release-only-->", "")
         meta, label = version, version
     return (text.replace("@@DOCS_VERSION@@", meta)
+                .replace("@@DOWNLOAD_URL@@", download_url(version))
+                .replace("@@RELEASE_VERSION@@", version or "")
                 .replace("@@VERSION_LABEL@@", f"Version: {label}")
                 .replace("@@STAMP@@", stamp)
                 .replace("@@GCODE_NOTICE@@", notice))

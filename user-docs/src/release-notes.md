@@ -106,7 +106,7 @@ Generated G-code must be verified by you before it is run on a machine. OpenChuc
 
 ## Development version
 
-The *latest* version of this guide describes the nightly build, the [development build](start/install.md#download-a-development-build) made each night from the main branch. Its limits are on [Known limitations](start/limitations.md). The changes below are those since the last release, grouped by what they change; the page of the [`nightly` pre-release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly) lists the same, and when a release is made they move into its own section.
+The *latest* version of this guide describes the nightly build, the [development build](start/install.md#download) made each night from the main branch. Its limits are on [Known limitations](start/limitations.md). The changes below are those since the last release, grouped by what they change; the page of the [`nightly` pre-release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly) lists the same, and when a release is made they move into its own section.
 
 <!-- The sections, in this order (one bullet, in one section: the section where users meet the change; add its heading in this order if it has none): UI and workflow; Models, setups and workholding; Tools and tool libraries; Operations and strategies; Simulation; G-code generation and posts; Command line; User guide and examples. A bug fix's bold lead starts "Fixed:". Plain Markdown only: the counts, the folding and the fixes listed last are made when the guide and the nightly notes are built. -->
 
@@ -187,7 +187,8 @@ The *latest* version of this guide describes the nightly build, the [development
 
 ### User guide and examples
 
-- **What has changed.** The page of the `nightly` pre-release now lists what has changed since the last release, grouped by what the changes concern, as this section does; each group folds, with the number of its changes in its title, and its fixes come last. See [Install and first run](start/install.md#download-a-development-build).
+- **What has changed.** The page of the `nightly` pre-release now lists what has changed since the last release, grouped by what the changes concern, as this section does; each group folds, with the number of its changes in its title, and its fixes come last. See [Install and first run](start/install.md#download).
+- **Fixed: each release's guide links that release.** The Install and first run page of each release's copy of the guide now sends you to that release's own page for the download, and says it describes that release, not a development build. The *latest* copy keeps the link to the nightly build and also links the newest release. The install pages of the guides for 0.55.0 and 0.55.1 were published linking the nightly build: use the [releases page](https://github.com/OpenChuckCAM/OpenChuckCAM/releases) to download those versions.
 
 <!-- Add a bullet at the end of its section above, not here. -->
 
