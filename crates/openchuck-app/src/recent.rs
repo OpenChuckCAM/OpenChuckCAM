@@ -359,6 +359,22 @@ mod tests {
         assert_eq!(label(7 * 86_400), "19 Nov");
         assert_eq!(label(300 * 86_400), "30 Jan");
         assert_eq!(label(400 * 86_400), "22 Oct 2025");
+        // Every weekday by its name: three days back from each day of a week.
+        let days: Vec<String> = (0..7)
+            .map(|d| opened_label(now + d * 86_400 - 3 * 86_400, now + d * 86_400, &utc))
+            .collect();
+        assert_eq!(
+            days,
+            [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday"
+            ]
+        );
         // A clock set back never gives a negative time.
         assert_eq!(opened_label(now + 100, now, &utc), "Just now");
         // A time past the calendar's range says elapsed days, never panics.
@@ -475,5 +491,11 @@ mod tests {
         assert_eq!(parent_shown(Path::new(r"C:\demo-shaft")), r"C:\");
         assert_eq!(parent_shown(Path::new("/demo-shaft")), "/");
         assert_eq!(parent_shown(Path::new("demo-shaft")), "demo-shaft");
+        // A project at a drive's root is named by the root itself.
+        let root = RecentProject {
+            folder: r"D:\".into(),
+            opened: None,
+        };
+        assert_eq!(root.name(), r"D:\");
     }
 }
