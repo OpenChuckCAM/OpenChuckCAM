@@ -667,15 +667,24 @@ impl Shell {
                 .app
                 .as_ref()
                 .map(|a| a.location().display().to_string());
-            let label = ui.label(RichText::new(name).strong());
+            let state = self.app.is_some().then(|| self.save_state_text(modified));
+            // The name takes the width the save state and the buttons at
+            // the right leave, cut short with "…" (#1003): a name of any
+            // length is allowed, and it must not push them out of the window.
+            let room = (ui.available_width() - title_bar_reserve(ui, state.as_ref())).max(40.0);
+            let label = ui
+                .scope(|ui| {
+                    ui.set_max_width(room);
+                    ui.add(egui::Label::new(RichText::new(name).strong()).truncate())
+                })
+                .inner;
             if let Some(folder) = folder {
                 label.tip(folder);
             }
-            if self.app.is_some() {
+            if let Some((text, colour, tip)) = state {
                 // A neutral dot and "Edited", or "· saved"; amber is kept
                 // for warnings (specification section 10). With auto-save
                 // on, what it did or waits for.
-                let (text, colour, tip) = self.save_state_text(modified);
                 if colour == DARK.warning {
                     super::mark_beside(ui, openchuck_app::overview::ItemState::Warning, &text);
                 } else if modified {
@@ -1782,6 +1791,40 @@ pub(super) fn recent_label(folder: &std::path::Path) -> String {
         || super::checkpoints::shown(folder),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+/// The width the title bar keeps after the project's name: the save state
+/// with its mark, then Undo, Redo and the history button (#1003).
+fn title_bar_reserve(
+    ui: &egui::Ui,
+    state: Option<&(String, egui::Color32, Option<String>)>,
+) -> f32 {
+    let spacing = ui.spacing().item_spacing.x;
+    let button = |glyph: &str| {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        ui.painter()
+            .layout_no_wrap(glyph.to_owned(), font, egui::Color32::WHITE)
+            .size()
+            .x
+            + 2.0 * ui.spacing().button_padding.x
+            + spacing
+    };
+    let buttons: f32 = ["\u{2630}", "\u{21b7}", "\u{21b6}"]
+        .iter()
+        .map(|g| button(g))
+        .sum();
+    let state = state.map_or(0.0, |(text, _, _)| {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        // The text, the mark or dot before it (at most a line high), and
+        // the spaces between.
+        ui.painter()
+            .layout_no_wrap(text.clone(), font.clone(), egui::Color32::WHITE)
+            .size()
+            .x
+            + font.size
+            + 3.0 * spacing
+    });
+    buttons + state + spacing
 }
 
 #[cfg(test)]

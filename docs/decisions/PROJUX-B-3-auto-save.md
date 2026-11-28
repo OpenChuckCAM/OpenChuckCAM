@@ -43,6 +43,7 @@ Nothing saves the project by itself: the owner chose that on 30 Oct 2026 (decisi
    - Messages gets one warning naming the folder and the reason, not one per try, until a save works.
    - It is tried again at each interval. Recovery copies carry on.
 6. **The application decides; the window acts.** `openchuck-app` has `autosave::Schedule`, which takes the frame's facts (the switch, modified, recovered, typing, dialog) and monotonic time, and says Off, Idle, Waiting or Save. It is unit-tested without a window. The window saves, records "Saved automatically …" in the Jobs list (decision 0536 section 8), and tells the schedule how the save went.
+7. **A long project name is cut short (#1003).** The switch adds to the title bar row, which CodeRabbit found on #904 could be pushed out of the window by a very long name. The name now takes the width that the save state, Undo, Redo and the history button leave, cut short with "…". The full name and folder stay in its tooltip. This fixes #1003, which the coordinator assigned to this pull request.
 
 Not chosen (Q3):
 - **A, keep it deferred.**
@@ -66,6 +67,7 @@ Tests written first from PRJ-08 and the owner's answers, named by requirement. G
   - `req_prj_08_req_ui_07_a_due_save_waits_for_a_typed_value`;
   - `req_prj_08_after_a_recovery_auto_save_waits_for_one_save_by_hand`;
   - `req_prj_08_a_due_save_waits_for_an_open_dialog`;
+  - `history_tests::req_ui_08_req_ui_22_a_long_project_name_keeps_the_title_bar_controls_in_the_window` (#1003): a 200-character name. It failed before the fix (the save state was not drawn) and passes with it;
   - `req_prj_08_req_nfr_07_a_failed_save_warns_once_and_the_switch_stays_on`: a folder where `project.toml` goes makes every save fail, for any user. One warning stays one, and a save by hand that works removes it.
 
 ### Results (lane PROJECT-UX-B, 28 Nov 2026, on PR #904's local head `a115377c`)
