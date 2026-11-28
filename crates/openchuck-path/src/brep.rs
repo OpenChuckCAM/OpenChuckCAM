@@ -3418,7 +3418,9 @@ impl SurfaceSource for BrepSurface {
             && largest > 0.5 * RECHECK_BAND
         {
             let since = std::time::Instant::now();
+            crate::gap::IN_RECHECK.with(|c| c.set(true));
             let better = self.recheck(profile, line, query, surface, bands, &faces, &short);
+            crate::gap::IN_RECHECK.with(|c| c.set(false));
             crate::gap::se2_stat(0, since);
             if let Some(better) = better {
                 return Some(better);

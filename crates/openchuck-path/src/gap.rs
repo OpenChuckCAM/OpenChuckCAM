@@ -180,6 +180,61 @@ fn note_short(t: u32) {
     });
 }
 
+thread_local! {
+    /// SE2-SWITCH: whether this thread is inside the STEP surface's recheck.
+    pub(crate) static IN_RECHECK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// SE2-SWITCH: with `OPENCHUCK_SE2_TRACE` set, prints to stderr, for an
+/// answer short of its acceptance: its interval, the point, whether it came
+/// from the recheck, the best value's triangle (its face and band) and every
+/// neighbour of that triangle (its index, face, normal angle, whether it
+/// clips and the depth it asks). Temporary, for lane SE-PERF's replay;
+/// removed before the pull request.
+#[allow(clippy::print_stderr)]
+fn se2_trace(state: &Search<'_, '_>, lower: f64, upper: f64, accept: f64, at: Point3) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("OPENCHUCK_SE2_TRACE").is_some()) || lower >= accept {
+        return;
+    }
+    let Some(t) = state.best_triangle else {
+        return;
+    };
+    let band = (state.error)(t);
+    let face = (state.faces)(t);
+    let neighbours = (state.neighbours)(t);
+    // The triangle's own normal, from the first neighbour's view is not
+    // known here: the clips' depths are printed as the search took them.
+    let clips = state.clips.get(&t);
+    let mut text = format!(
+        "SE2TRACE lower {lower:.6} upper {upper:.6} at ({:.4},{:.4},{:.4}) recheck {} tri {t} face {:?} band ({:.6},{:.6}) neighbours",
+        at.x,
+        at.y,
+        at.z,
+        IN_RECHECK.with(std::cell::Cell::get),
+        face,
+        band.above,
+        band.below
+    );
+    for (n, _, convex, j) in &neighbours {
+        text.push_str(&format!(
+            " [{j} face {:?} band {:.6} convex {convex} n ({:.3},{:.3},{:.3})]",
+            (state.faces)(*j),
+            (state.error)(*j).above,
+            n.x,
+            n.y,
+            n.z
+        ));
+    }
+    if let Some((list, _)) = clips {
+        text.push_str(" clip depths");
+        for (_, _, depth) in list {
+            text.push_str(&format!(" {depth:.6}"));
+        }
+    }
+    eprintln!("{text}");
+}
+
 /// SE2-SWITCH: whether this thread answers by the old rule.
 pub(crate) fn old_rule() -> bool {
     OLD_RULE.with(std::cell::Cell::get)
@@ -2285,6 +2340,7 @@ pub(crate) fn search(
         queue: BinaryHeap::new(),
         order: 0,
         best: None,
+        best_triangle: None,
         limit,
         error,
         neighbours,
@@ -2421,6 +2477,13 @@ pub(crate) fn search(
         });
     }
     let (found, at, band) = state.best?;
+    se2_trace(
+        &state,
+        lower.min(found),
+        found + band.above + band.below,
+        accept,
+        at,
+    );
     (lower <= limit).then_some(ToolGap {
         lower: lower.min(found),
         upper: found + band.above + band.below,
@@ -2459,6 +2522,8 @@ struct Search<'a, 'b> {
     /// The best value found less how far its triangle's surface may lie
     /// outside it, its point, and the triangle's band.
     best: Option<(f64, Point3, Band)>,
+    /// SE2-SWITCH: the triangle the best value is on, for the trace.
+    best_triangle: Option<u32>,
     limit: f64,
     /// How far the exact surface each triangle stands for lies outside and
     /// inside it (zero for a mesh, which is its own surface): the outside
@@ -2968,6 +3033,7 @@ impl Search<'_, '_> {
             && self.best.is_none_or(|(b, _, _)| h - e < b)
         {
             self.best = Some((h - e, at, band));
+            self.best_triangle = Some(piece.triangle);
         }
         Piece {
             lower: piece.lower.max(bound.max(-self.limit) - e),
@@ -3124,6 +3190,7 @@ impl Search<'_, '_> {
             hint = f;
             if self.best.is_none_or(|(b, _, _)| h - e < b) {
                 self.best = Some((h - e, at, band));
+                self.best_triangle = Some(piece.triangle);
             }
         }
         Piece {

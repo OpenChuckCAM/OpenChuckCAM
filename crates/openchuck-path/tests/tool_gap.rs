@@ -811,6 +811,119 @@ fn req_op_12_tool_gap_of_an_exact_part_does_not_depend_on_its_triangles_winding(
     assert_eq!(answers[0].lower.to_bits(), answers[1].lower.to_bits());
 }
 
+/// An exact cylinder of radius 10 along X from 0 to 10, coarsely
+/// tessellated (`round` facets), closed at X 10 by a flat end cap: the cap's
+/// rim is a real convex edge between two exact faces, and the cylinder's
+/// triangles lie well inside it (its sagitta).
+fn capped_cylinder(round: usize) -> openchuck_types::brep::BrepModel {
+    use openchuck_types::brep::{BrepFace, BrepModel, FaceId, Frame, Surface};
+    let (r, length, along) = (10.0, 10.0, 10usize);
+    let ring = |x: f64| -> Vec<Point3> {
+        (0..round)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / round as f64;
+                Point3::new(x, r * a.cos(), r * a.sin())
+            })
+            .collect()
+    };
+    let mut side = TriangleMesh::default();
+    for j in 0..=along {
+        side.vertices.extend(ring(length * j as f64 / along as f64));
+    }
+    let at = |i: usize, j: usize| u32::try_from(j * round + i % round).unwrap();
+    for j in 0..along {
+        for i in 0..round {
+            side.triangles
+                .push([at(i, j), at(i + 1, j), at(i + 1, j + 1)]);
+            side.triangles
+                .push([at(i, j), at(i + 1, j + 1), at(i, j + 1)]);
+        }
+    }
+    let mut cap = TriangleMesh::default();
+    cap.vertices.push(Point3::new(length, 0.0, 0.0));
+    cap.vertices.extend(ring(length));
+    for i in 0..round {
+        let (a, b) = (
+            u32::try_from(1 + i).unwrap(),
+            u32::try_from(1 + (i + 1) % round).unwrap(),
+        );
+        cap.triangles.push([0, a, b]);
+    }
+    let x = Vec3::new(1.0, 0.0, 0.0);
+    let y = Vec3::new(0.0, 1.0, 0.0);
+    let face = |id: u32, geometry: Surface, uv: [f64; 4], tessellation: TriangleMesh| BrepFace {
+        id: FaceId(id),
+        surface: geometry.kind(),
+        body: 0,
+        edges: vec![],
+        geometry,
+        reversed: false,
+        uv_bounds: uv,
+        trims: vec![],
+        tessellation,
+    };
+    BrepModel {
+        faces: vec![
+            face(
+                0,
+                Surface::Cylinder {
+                    frame: Frame {
+                        origin: Point3::ORIGIN,
+                        x: y,
+                        y: x.cross(y),
+                        z: x,
+                    },
+                    radius: r,
+                },
+                [0.0, std::f64::consts::TAU, 0.0, length],
+                side,
+            ),
+            face(
+                1,
+                Surface::Plane {
+                    frame: Frame {
+                        origin: Point3::new(length, 0.0, 0.0),
+                        x: y,
+                        y: x.cross(y),
+                        z: x,
+                    },
+                },
+                [-r, r, -r, r],
+                cap,
+            ),
+        ],
+        ..BrepModel::default()
+    }
+}
+
+#[test]
+fn req_op_12_a_tool_within_the_tolerance_of_a_curved_face_beside_a_part_edge_passes() {
+    // The blisk's blade tips (lane SE-PERF's replays of 28 Nov 2026): a tool
+    // cutting a curved face within the tolerance, beside a real convex edge,
+    // read as cut to the layer below the face across the edge. That face
+    // counts a point once it is the tolerance less the curved face's error
+    // below the curved triangle's plane, and the coarse curved triangles
+    // have a large error. The recheck must refine those neighbours too, not
+    // only the triangles left short: a ball 0.008 mm into the cylinder just
+    // inside the cap's rim then passes; 0.0105 mm into it still fails.
+    let model = capped_cylinder(48);
+    let surface = BrepSurface::new(&model).unwrap();
+    let tolerance = 0.01;
+    let query = GapQuery::pose(1.25 * tolerance).accept_above(-tolerance);
+    let ask = |depth: f64| {
+        // On the top line, 0.3 mm in from the cap, the ball's axis straight
+        // up: its deepest point `depth` inside the cylinder.
+        let centre = Point3::new(9.7, 0.0, 10.0 + 1.0 - depth);
+        surface
+            .tool_gap(&ball(1.0), &line(centre + UP * (-1.0), UP), &query)
+            .unwrap()
+    };
+    let g = ask(0.008);
+    assert!(g.lower >= -tolerance, "{g:?} fails a cut 0.008 deep");
+    let g = ask(0.0105);
+    assert!(g.lower < -tolerance, "{g:?} passes a cut 0.0105 deep");
+}
+
 #[test]
 fn req_gc_07_req_nfr_06_tool_gap_is_the_same_on_every_thread() {
     let surface = Arc::new(mesh(&ridge(5.0)));
