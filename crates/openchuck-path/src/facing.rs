@@ -522,8 +522,17 @@ fn held_notes(
             (faces, true)
         }
         description::FacingGeometry::Box { faces } => (faces, false),
-        description::FacingGeometry::Round { unfaced, .. } => {
-            return Ok(held::notes(&[("round".into(), unfaced)], false));
+        description::FacingGeometry::Round {
+            unfaced,
+            above,
+            diameter,
+            ..
+        } => {
+            let mut notes = held::notes(&[("round".into(), unfaced)], false);
+            let leave = parameters.number(crate::params::names::STOCK_TO_LEAVE)?;
+            let stepover = parameters.number(crate::params::names::STEPOVER)?;
+            notes.extend(above_note(&above, diameter, leave, stepover));
+            return Ok(notes);
         }
         description::FacingGeometry::End { .. } => return Ok(Vec::new()),
     };
@@ -532,6 +541,44 @@ fn held_notes(
         .map(|f| (format!("at A {:.3}°", f.target.angle.0), f.unfaced))
         .collect();
     Ok(held::notes(&faces, flat))
+}
+
+/// The note for Round's stretches where the part with its stock to leave
+/// stands above the finished radius (issue #996, the owner's answer O3):
+/// where, how far the part reaches, and what to change to face it all.
+fn above_note(
+    above: &[description::PartAbove],
+    diameter: f64,
+    leave: f64,
+    stepover: f64,
+) -> Option<crate::Notice> {
+    if above.is_empty() {
+        return None;
+    }
+    let grow = description::above_grow(leave, stepover);
+    let spans: Vec<String> = above
+        .iter()
+        .map(|a| format!("X {:.3} to {:.3}", a.x.0 - grow, a.x.1 + grow))
+        .collect();
+    let spans = match spans.as_slice() {
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => String::new(),
+    };
+    let reach = above.iter().map(|a| a.reach).fold(0.0, f64::max);
+    // Rounded up to 0.01 mm, so that the size it names faces it all.
+    let size = (2.0 * reach * 100.0).ceil() / 100.0;
+    Some(
+        crate::Notice::information(format!(
+            "Round facing leaves {spans} unfaced at the finished diameter of {diameter:.3} mm: \
+             the part with its stock to leave stands up to {reach:.3} mm from the rotary axis \
+             there, above the finished radius of {:.3} mm, so the passes there follow the part \
+             instead. To face it all, set Finished size to at least {size:.3} mm, or lower Stock \
+             to leave.",
+            0.5 * diameter
+        ))
+        .about(crate::notice::topic::FACING),
+    )
 }
 
 fn low_links(parameters: &Parameters) -> Result<bool> {

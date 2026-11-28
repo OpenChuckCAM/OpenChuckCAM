@@ -83,7 +83,154 @@ pub enum FacingGeometry {
         x_extent: (f64, f64),
         /// What of `x_extent` is left unfaced beside a held region.
         unfaced: Vec<Unfaced>,
+        /// Where the part with its stock to leave stands above the finished
+        /// radius, so the face is left unfaced there (issue #996, the
+        /// owner's answer O3), in X order.
+        above: Vec<PartAbove>,
     },
+}
+
+/// A stretch along X where the part with its stock to leave stands above
+/// Round's finished radius (issue #996): the passes there follow the part,
+/// and the face is left unfaced there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PartAbove {
+    /// The stretch along X, `(low, high)`, millimetres: where the part with
+    /// its stock to leave reaches past the finished radius.
+    pub x: (f64, f64),
+    /// The furthest the part with its stock to leave reaches from the rotary
+    /// axis there, millimetres.
+    pub reach: f64,
+}
+
+/// Where the part with its stock to leave (`leave`) stands further than
+/// `radius` from the rotary axis (X), within `span` (issue #996): exact over
+/// the part's triangles. A cross-section of a triangle is a segment whose
+/// ends lie on its edges, and the distance from the axis is convex along a
+/// segment, so the furthest point of a cross-section is on an edge; along
+/// an edge the squared distance is a quadratic, so where it passes `radius`
+/// is found in closed form. `error` is how far the source may lie outside
+/// the triangles, added to their distance. A part within 1e-6 mm of the
+/// radius only touches it. Stretches that touch are joined.
+pub(crate) fn part_above(
+    part: &openchuck_types::mesh::TriangleMesh,
+    radius: f64,
+    leave: f64,
+    error: f64,
+    span: (f64, f64),
+) -> Vec<PartAbove> {
+    // A part that only touches the finished radius, to a float's rounding
+    // (an STL's single-precision corners), can still be faced at it.
+    const TOUCH: f64 = 1e-6;
+    let limit = radius - leave - error + TOUCH;
+    if !(limit > 0.0) {
+        return vec![PartAbove {
+            x: span,
+            reach: f64::INFINITY,
+        }];
+    }
+    let mut out: Vec<PartAbove> = Vec::new();
+    let mut push = |x0: f64, x1: f64, reach: f64| {
+        let (lo, hi) = (x0.min(x1).max(span.0), x0.max(x1).min(span.1));
+        if lo <= hi {
+            out.push(PartAbove {
+                x: (lo, hi),
+                reach: reach + leave + error,
+            });
+        }
+    };
+    let r = |p: Point3| p.y.hypot(p.z);
+    for t in &part.triangles {
+        for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+            let (Some(a), Some(b)) = (
+                part.vertices.get(t[i] as usize),
+                part.vertices.get(t[j] as usize),
+            ) else {
+                continue;
+            };
+            let (a, b) = (*a, *b);
+            if r(a).max(r(b)) <= limit {
+                // Convex along the edge: its furthest point is an end.
+                continue;
+            }
+            // |(ay, az) + s (dy, dz)|^2 = limit^2, for s in [0, 1].
+            let (dy, dz) = (b.y - a.y, b.z - a.z);
+            let qa = dy * dy + dz * dz;
+            let qb = 2.0 * (a.y * dy + a.z * dz);
+            let qc = a.y * a.y + a.z * a.z - limit * limit;
+            let x = |s: f64| a.x + (b.x - a.x) * s;
+            let disc = qb * qb - 4.0 * qa * qc;
+            if qa <= 0.0 || disc <= 0.0 {
+                // Everywhere past the limit (an end is): the whole edge.
+                push(a.x, b.x, r(a).max(r(b)));
+                continue;
+            }
+            let root = disc.sqrt();
+            let (s1, s2) = ((-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa));
+            // Past the limit for s < s1 and s > s2.
+            if s1 > 0.0 {
+                push(a.x, x(s1.min(1.0)), r(a));
+            }
+            if s2 < 1.0 {
+                push(x(s2.max(0.0)), b.x, r(b));
+            }
+        }
+    }
+    out.sort_by(|p, q| p.x.0.total_cmp(&q.x.0));
+    let mut joined: Vec<PartAbove> = Vec::new();
+    for p in out {
+        match joined.last_mut() {
+            Some(last) if p.x.0 <= last.x.1 => {
+                last.x.1 = last.x.1.max(p.x.1);
+                last.reach = last.reach.max(p.reach);
+            }
+            _ => joined.push(p),
+        }
+    }
+    joined
+}
+
+/// How much further than the stock to leave a stretch of part above Round's
+/// finished radius is widened, millimetres (issue #996): the passes are
+/// sampled along the spiral, so where they come down onto the target beside
+/// such a stretch is known only to about a sample's advance along X.
+pub(crate) const ROUND_EDGE: f64 = 0.05;
+
+/// How far a stretch in `above` is widened at both ends to give what is left
+/// unfaced (issue #996):
+/// - the passes keep the stock to leave from the part with a tool grown by
+///   it, so a cut at the target is possible only that far beyond the
+///   stretch, less the check's reserve on a cut's radius;
+/// - the spiral's turns are a stepover apart, so the last turn at the target
+///   beside a stretch can stand up to a stepover short of where one could;
+/// - the sampling of the spiral ([`ROUND_EDGE`]).
+///
+/// So what is left unfaced is at most a stepover more than the part itself
+/// demands.
+pub(crate) fn above_grow(leave: f64, stepover: f64) -> f64 {
+    leave + stepover + super::validation::ROUND_RESERVE + ROUND_EDGE
+}
+
+/// `spans` less the stretches `above`, each widened by `grow` at both ends.
+pub(crate) fn less_above(spans: &[(f64, f64)], above: &[PartAbove], grow: f64) -> Vec<(f64, f64)> {
+    let mut out = spans.to_vec();
+    for a in above {
+        let (lo, hi) = (a.x.0 - grow, a.x.1 + grow);
+        out = out
+            .into_iter()
+            .flat_map(|(s0, s1)| {
+                let mut parts = Vec::new();
+                if s0 < lo.min(s1) {
+                    parts.push((s0, lo.min(s1)));
+                }
+                if hi.max(s0) < s1 {
+                    parts.push((hi.max(s0), s1));
+                }
+                parts
+            })
+            .collect();
+    }
+    out
 }
 
 /// `requested` less the unfaced spans at its ends.
@@ -176,10 +323,20 @@ pub fn describe(setup: &FacingSetup<'_>, parameters: &Parameters) -> Result<Faci
     let geometry = match parameters.text(parameter::SHAPE)? {
         parameter::ROUND => {
             let x_extent = extent.axial(setup.stock, setup.part, setup.tabs, margin)?;
+            let diameter = parameters.number(parameter::SIZE)?;
+            let unfaced = held::crop(setup, x_extent, counted)?.unfaced;
+            let above = part_above(
+                setup.part,
+                0.5 * diameter,
+                parameters.number(names::STOCK_TO_LEAVE)?,
+                setup.projection_error.unwrap_or(0.0),
+                faced_span(x_extent, &unfaced),
+            );
             FacingGeometry::Round {
-                diameter: parameters.number(parameter::SIZE)?,
+                diameter,
                 x_extent,
-                unfaced: held::crop(setup, x_extent, counted)?.unfaced,
+                unfaced,
+                above,
             }
         }
         parameter::END => {
