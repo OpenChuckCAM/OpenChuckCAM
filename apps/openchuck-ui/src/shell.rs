@@ -57,6 +57,7 @@ mod actions;
 mod checkpoints;
 mod dock;
 mod frame;
+mod history;
 mod inspector;
 pub(crate) mod marks;
 mod out_of_date;
@@ -69,6 +70,8 @@ mod tree;
 mod adaptive_tests;
 #[cfg(test)]
 mod checkpoint_tests;
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod open_recovery_tests;
 #[cfg(test)]
@@ -89,14 +92,22 @@ const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z)
 const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const REDO_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+/// The undo history (UI-22; specification section 16).
+const HISTORY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::H);
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const IMPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
 const EXPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
-const GENERATE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::G);
-const GENERATE_F5: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);
-const GENERATE_STALE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::G);
-const GENERATE_STALE_F5: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::F5);
+// "Regenerate all" (issue #559, decision 0711; the owner's choice of 26 Nov
+// 2026): with Ctrl, so it is never pressed by accident.
+const REGENERATE_ALL: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::G);
+// The main action, Generate stale, has the plain keys; Generate selected
+// has them with Shift (the owner's choice of 24 Nov 2026, decision 0707).
+const GENERATE_STALE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::G);
+const GENERATE_STALE_F5: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);
+const GENERATE_SELECTED: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::G);
+const GENERATE_SELECTED_F5: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::F5);
 const NEW_OPERATION: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::N);
 const DUPLICATE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
 const DELETE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Delete);
@@ -209,6 +220,14 @@ pub struct Shell {
     /// The recent project chosen in this frame, so the action log can leave
     /// its folder name out (NFR-18).
     recent_clicked: Option<std::path::PathBuf>,
+    /// Whether the undo history popover is open (UI-22).
+    history_open: bool,
+    /// Whether the popover's current row takes the keyboard when it is next
+    /// drawn: it was opened with Ctrl H.
+    history_focus: bool,
+    /// The history row chosen in this frame, so the action log can leave its
+    /// text, which may hold a value, out (NFR-18).
+    history_clicked: Option<String>,
     /// A model dropped with no project open: the New project dialog it
     /// opened is named after it, and OK opens the import window on it
     /// (UI-23; decision record 0697 item 2). It lives only while that
@@ -387,6 +406,9 @@ impl Shell {
             edit_context: None,
             open_hint: None,
             recent_clicked: None,
+            history_open: false,
+            history_focus: false,
+            history_clicked: None,
             start_import: None,
             new_name: None,
             drop_note: None,
@@ -886,7 +908,8 @@ impl Shell {
     }
 
     /// Generates the selected operation, up to and including it, when an
-    /// operation is selected (G, F5); otherwise every stale operation
+    /// operation is selected (Shift G, Shift F5; decision 0707); otherwise
+    /// every stale operation
     /// (specification section 16; decision record 0117, OI-351). A turned-off
     /// operation goes to the run too, which refuses it and says why (OI-352).
     fn generate_selected(&mut self) {
@@ -910,6 +933,18 @@ impl Shell {
         }
         if let Some(app) = &self.app {
             self.run.start(app, simulate);
+            self.overview_dirty = true;
+        }
+    }
+
+    /// Makes every operation again whatever the cache holds ("Regenerate
+    /// all", Ctrl Shift G; issue #559, decision 0711).
+    fn regenerate_all(&mut self) {
+        if self.defer(Self::regenerate_all) {
+            return;
+        }
+        if let Some(app) = &self.app {
+            self.run.start_regenerate_all(app);
             self.overview_dirty = true;
         }
     }
@@ -1291,14 +1326,26 @@ impl Shell {
         if redo {
             self.redo();
         }
-        let (new, open, import, export) = ctx.input_mut(|i| {
+        if self.app.is_some() && ctx.input_mut(|i| i.consume_shortcut(&HISTORY)) {
+            self.history_open = !self.history_open;
+            self.history_focus = self.history_open;
+        }
+        // Esc closes the history first, before it would cancel a job.
+        if self.history_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.history_open = false;
+        }
+        let (new, open, import, export, regenerate_all) = ctx.input_mut(|i| {
             (
                 i.consume_shortcut(&NEW),
                 i.consume_shortcut(&OPEN),
                 i.consume_shortcut(&IMPORT),
                 i.consume_shortcut(&EXPORT),
+                i.consume_shortcut(&REGENERATE_ALL),
             )
         });
+        if regenerate_all {
+            self.regenerate_all();
+        }
         if new {
             self.request(Next::New, ctx);
         }
@@ -1336,9 +1383,10 @@ impl Shell {
         }
         let (stale, generate, new_operation) = ctx.input_mut(|i| {
             // Shift first: Shift G would otherwise be taken for G.
+            let generate =
+                i.consume_shortcut(&GENERATE_SELECTED) || i.consume_shortcut(&GENERATE_SELECTED_F5);
             let stale =
                 i.consume_shortcut(&GENERATE_STALE) || i.consume_shortcut(&GENERATE_STALE_F5);
-            let generate = i.consume_shortcut(&GENERATE) || i.consume_shortcut(&GENERATE_F5);
             (stale, generate, i.consume_shortcut(&NEW_OPERATION))
         });
         if stale {
