@@ -535,3 +535,71 @@ fn req_op_12_a_triangle_s_band_holds_its_face_on_the_side_it_bends() {
         "{convex} convex, {concave} concave"
     );
 }
+
+/// A roof edge between two exact faces: `A` on face 0 (the top, z 0) and `B`
+/// on face 1 (the side, y 0), meeting along X at a convex edge.
+fn roof_edge() -> openchuck_types::mesh::TriangleMesh {
+    openchuck_types::mesh::TriangleMesh {
+        vertices: vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(2.0, 0.0, 0.0),
+            Point3::new(1.0, -1.0, 0.0),
+            Point3::new(1.0, 0.0, -1.0),
+        ],
+        triangles: vec![[0, 2, 1], [0, 1, 3]],
+    }
+}
+
+#[test]
+fn req_op_12_a_recheck_patch_keeps_the_convex_part_edges_it_came_from() {
+    use openchuck_types::brep::FaceId;
+    use openchuck_types::mesh::TriangleMesh;
+
+    use crate::surface::MeshSurface;
+
+    let source = MeshSurface::new(&roof_edge()).unwrap();
+    assert_eq!(source.convex_neighbour_indices(0), vec![1]);
+    // The side refined at the edge's midpoint, the new corner on the edge's
+    // curve a hair outside the top's plane (as refining a curved part edge
+    // leaves it): the two children share only a corner with the top, and the
+    // one with the raised corner is not convex to it by the mesh alone.
+    let refined = TriangleMesh {
+        vertices: vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(2.0, 0.0, 0.0),
+            Point3::new(1.0, -1.0, 0.0),
+            Point3::new(1.0, 0.0, -1.0),
+            Point3::new(1.0, 0.0, 0.001),
+        ],
+        triangles: vec![[0, 2, 1], [0, 4, 3], [4, 1, 3]],
+    };
+    let alone = MeshSurface::new(&refined).unwrap();
+    assert!(
+        !alone.convex_neighbour_indices(1).contains(&0),
+        "the fixture does not lose the edge: {:?}",
+        alone.convex_neighbour_indices(1)
+    );
+    let faces = [FaceId(0), FaceId(1), FaceId(1)];
+    let patch = super::inherited(&source, &refined, &faces, &[0, 1, 1]).unwrap();
+    assert_eq!(patch.convex_neighbour_indices(0), vec![1, 2]);
+    assert!(patch.convex_neighbour_indices(1).contains(&0));
+    assert!(patch.convex_neighbour_indices(2).contains(&0));
+    // Only a part edge is kept: the same pair on one exact face, or from
+    // triangles that were not convex neighbours, reads as the mesh does.
+    let one_face = [FaceId(0), FaceId(0), FaceId(0)];
+    let patch = super::inherited(&source, &refined, &one_face, &[0, 1, 1]).unwrap();
+    assert_eq!(
+        patch.convex_neighbour_indices(1),
+        alone.convex_neighbour_indices(1)
+    );
+    let flat = MeshSurface::new(&TriangleMesh {
+        vertices: roof_edge().vertices,
+        triangles: vec![[0, 2, 1]],
+    })
+    .unwrap();
+    let patch = super::inherited(&flat, &refined, &faces, &[0, 0, 0]).unwrap();
+    assert_eq!(
+        patch.convex_neighbour_indices(1),
+        alone.convex_neighbour_indices(1)
+    );
+}

@@ -777,6 +777,48 @@ const TOL: f64 = 1e-12;
 /// as close as [`SAMPLE_STEPS`] puts them.
 pub(crate) const SAMPLED_SAFETY: f64 = 2.0;
 
+/// The mesh surface over a recheck's patch `mesh`, each triangle on face
+/// `faces[i]` and from triangle `origin[i]` of `source`. Two triangles on
+/// different exact faces whose triangles in `source` meet at a convex edge
+/// or corner are convex neighbours here too, as the part edge between them
+/// is: refining a curved edge leaves children that share only a midpoint,
+/// and a corner on the edge's curve can lie a hair outside a curved
+/// neighbour's chord, so the mesh alone would lose the edge and its clip,
+/// and count the tool beyond the edge (the blisk's blade tips, 28 Nov 2026).
+/// The clips keep the children's own planes.
+fn inherited(
+    source: &MeshSurface,
+    mesh: &TriangleMesh,
+    faces: &[FaceId],
+    origin: &[u32],
+) -> Option<MeshSurface> {
+    let mut neighbours = crate::gap::convex_neighbours(mesh);
+    let mut convex_in_source: std::collections::BTreeMap<u32, Vec<u32>> =
+        std::collections::BTreeMap::new();
+    for (t, list) in neighbours.iter_mut().enumerate() {
+        let (Some(&from), Some(face)) = (origin.get(t), faces.get(t)) else {
+            continue;
+        };
+        let convex = convex_in_source
+            .entry(from)
+            .or_insert_with(|| source.convex_neighbour_indices(from));
+        for entry in list.iter_mut() {
+            let j = entry.3 as usize;
+            if entry.2 {
+                continue;
+            }
+            if let (Some(&other), Some(other_face)) = (origin.get(j), faces.get(j))
+                && other != from
+                && other_face != face
+                && convex.contains(&other)
+            {
+                entry.2 = true;
+            }
+        }
+    }
+    Some(MeshSurface::new(mesh).ok()?.with_neighbours(neighbours))
+}
+
 /// The tessellation with each triangle wound counter-clockwise seen from
 /// outside its exact face (its outward normal at the face point nearest the
 /// triangle's centre): the gap counts the tool below each triangle's own
@@ -2716,9 +2758,11 @@ impl BrepSurface {
         let even = crate::gap::Band::even(self.deflection);
         let accept = query.accept.unwrap_or(f64::NEG_INFINITY);
         let (mut mesh, mut face_of, mut bands) = (patch, face_of, patch_bands);
+        // Each patch triangle's triangle in `surface`, through every round.
+        let mut origin: Vec<u32> = near.clone();
         let mut answer = None;
         for _ in 0..RECHECK_ROUNDS {
-            let fine = MeshSurface::new(&mesh).ok()?;
+            let fine = inherited(surface, &mesh, &face_of, &origin)?;
             let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
             let (g, short) = crate::gap::collect_short(|| {
                 fine.tool_gap_with(
@@ -2779,6 +2823,11 @@ impl BrepSurface {
             if r.mesh.triangles.len() > RECHECK_PATCH {
                 break;
             }
+            origin = r
+                .parents
+                .iter()
+                .map(|&p| origin.get(p).copied().unwrap_or(u32::MAX))
+                .collect();
             (mesh, face_of, bands) = (r.mesh, r.faces, r.bands);
         }
         answer

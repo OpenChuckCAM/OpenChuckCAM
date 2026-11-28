@@ -61,6 +61,8 @@ pub(crate) struct Refined {
     pub(crate) faces: Vec<FaceId>,
     pub(crate) bands: Vec<Band>,
     pub(crate) largest: f64,
+    /// The triangle of the input mesh each refined triangle came from.
+    pub(crate) parents: Vec<usize>,
 }
 
 /// The tessellation `mesh` (each triangle on the face `face_of[i]`, its face
@@ -132,6 +134,8 @@ struct Work<'a> {
     band: Vec<Band>,
     /// Whether each triangle is to be refined.
     want: Vec<bool>,
+    /// The input triangle each triangle came from.
+    parent: Vec<usize>,
     /// The triangles on each side, by its two vertices in order.
     sides: BTreeMap<(u32, u32), Vec<usize>>,
     index: &'a BTreeMap<u32, usize>,
@@ -174,6 +178,7 @@ impl<'a> Work<'a> {
             err: Vec::new(),
             band: Vec::new(),
             want: Vec::new(),
+            parent: Vec::new(),
             sides: BTreeMap::new(),
             index,
         };
@@ -190,6 +195,9 @@ impl<'a> Work<'a> {
             let id = work.add([a, b, c], face, band);
             if let Some(slot) = work.want.get_mut(id) {
                 *slot = wanted(i);
+            }
+            if let Some(slot) = work.parent.get_mut(id) {
+                *slot = i;
             }
         }
         work
@@ -219,6 +227,7 @@ impl<'a> Work<'a> {
         self.err.push(band.map_or(f64::NAN, Band::most));
         self.band.push(band.unwrap_or_default());
         self.want.push(true);
+        self.parent.push(usize::MAX);
         for (a, b) in sides_of(t) {
             self.sides.entry(Self::key(a, b)).or_default().push(id);
         }
@@ -359,10 +368,14 @@ impl<'a> Work<'a> {
             };
             let face = self.face.get(t).copied().flatten();
             let want = self.wanted(t);
+            let parent = self.parent.get(t).copied().unwrap_or(usize::MAX);
             self.replace(t, [p, m, r]);
             let id = self.add([m, q, r], face, None);
             if let Some(slot) = self.want.get_mut(id) {
                 *slot = want;
+            }
+            if let Some(slot) = self.parent.get_mut(id) {
+                *slot = parent;
             }
         }
     }
@@ -415,6 +428,7 @@ impl<'a> Work<'a> {
             faces,
             bands: self.band,
             largest,
+            parents: self.parent,
         }
     }
 }

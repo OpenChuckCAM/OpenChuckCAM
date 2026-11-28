@@ -626,6 +626,15 @@ impl MeshSurface {
         )
     }
 
+    /// This surface with its triangles' neighbours given, in place of the
+    /// ones [`crate::gap::convex_neighbours`] finds from the mesh alone (a
+    /// recheck's refined patch keeps the convex part edges of the triangles
+    /// it came from; see `BrepSurface::recheck`).
+    pub(crate) fn with_neighbours(self, neighbours: Vec<Vec<crate::gap::Neighbour>>) -> Self {
+        let _ = self.neighbours.set(neighbours);
+        self
+    }
+
     /// The triangles meeting triangle `i` at a convex edge or corner, whose
     /// planes clip what `i` counts (see [`crate::gap::convex_neighbours`]).
     pub(crate) fn convex_neighbour_indices(&self, i: u32) -> Vec<u32> {
