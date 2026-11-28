@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The undo history as the user sees it (UI-22; specification section 12.3;
-//! decision PROJUX-B-1): each step named in the user's words with its item,
+//! decision 0712): each step named in the user's words with its item,
 //! how long ago it was made, whether it is undone, and the step the project
 //! was last saved at.
 //!

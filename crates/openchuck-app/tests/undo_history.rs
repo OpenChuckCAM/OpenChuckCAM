@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The undo history list (UI-22; specification section 12.3; decision
-//! PROJUX-B-1): every step is listed in the user's words, newest last here
+//! 0712): every step is listed in the user's words, newest last here
 //! (the interface shows it newest first), undone steps are marked, the step
 //! the project was last saved at is marked, and returning to a step is the
 //! same as that many undos or redos.
@@ -175,7 +175,7 @@ fn req_ui_22_steps_are_named_in_the_users_words_with_their_item() {
 #[test]
 fn req_ui_22_values_kept_together_are_one_step_named_by_their_item() {
     // Several values of one item applied together (Keep, decision
-    // UI-BUGS-A) are one step, named by the item, and one undo reverses it.
+    // 0688) are one step, named by the item, and one undo reverses it.
     let mut app = project_with_operation("batch");
     app.execute(Command::Batch(vec![
         set("stepover", Some(ParameterValue::Number(1.0))),
