@@ -2,7 +2,7 @@
 
 - **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #880 ("880 A": Round's links that turn A first rise above the setup's enclosing radius plus the margin, then turn A, then come down; whole-turn rings unchanged; the check's strict proof stays), relayed by the coordinator (decision 0049). Only the project owner accepts this record (decision 0049).
 - **Date:** 28 Nov 2026.
-- **Issue:** #880 (Round facing with the Part extent refused by Facing's rapid-clearance check). This record settles the link part. The Baluster example's remaining refusal, from Round's completion check, is issue #996.
+- **Issue:** #880 (Round facing with the Part extent refused by Facing's rapid-clearance check). This record settles the link part. The Baluster example's remaining refusal, from Round's completion check, is issue #996 ([decision 0714](0714-round-facing-leaves-unfaced-where-the-part-stands-above.md)).
 - **Requirements:** OP-24 (Facing), OP-14 (links), NFR-07, NFR-12.
 - **Amends:** nothing. Facing's rapid check (`facing/motion.rs`, `verify_rapid_clearance`) is unchanged.
 - **Open items:** none added.
@@ -27,6 +27,6 @@ On the Baluster's round bar (Round, Finished size 22, Part extent, held start), 
 
 - `openchuck-path`, `facing_held_limit::req_op_24_req_nfr_07_round_on_box_stock_turns_a_above_the_setup_between_its_arcs`: the issue's minimal case, Round over the Part extent on box stock X 5 to 25, ±4 by ±5, with no grip. It was seen failing first with the rapid refusal. It now generates, and every rapid that turns A is at least √(4² + 5²) + 1 mm from the axis. At least one such rapid exists.
 - The existing Round tests on cylinder stock (`facing_held_limit`, the Facing suites in `openchuck-app`) pass unchanged.
-- The Baluster: with this change the rapid refusal is gone, but Round's completion check (`facing/validation/legacy.rs`) then refuses it ("round has an unfinished axial/angular strip", or "raised/off-axis Round composite-target completion is not checked"). That is issue #996, under investigation, so no Baluster test is in this change.
+- The Baluster: with this change the rapid refusal is gone, but Round's completion check (`facing/validation/legacy.rs`) then refuses it ("round has an unfinished axial/angular strip", or "raised/off-axis Round composite-target completion is not checked"). That is issue #996, settled in the same pull request by [decision 0714](0714-round-facing-leaves-unfaced-where-the-part-stands-above.md), whose Baluster tests cover these links too.
 
 Not verified: no air or wood cut. Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
