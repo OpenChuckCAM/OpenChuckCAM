@@ -123,7 +123,7 @@ pub(crate) fn part_above(
     // (an STL's single-precision corners), can still be faced at it.
     const TOUCH: f64 = 1e-6;
     let limit = radius - leave - error + TOUCH;
-    if !(limit > 0.0) {
+    if limit.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return vec![PartAbove {
             x: span,
             reach: f64::INFINITY,
@@ -141,11 +141,10 @@ pub(crate) fn part_above(
     };
     let r = |p: Point3| p.y.hypot(p.z);
     for t in &part.triangles {
-        for (i, j) in [(0, 1), (1, 2), (2, 0)] {
-            let (Some(a), Some(b)) = (
-                part.vertices.get(t[i] as usize),
-                part.vertices.get(t[j] as usize),
-            ) else {
+        let [t0, t1, t2] = *t;
+        for (i, j) in [(t0, t1), (t1, t2), (t2, t0)] {
+            let (Some(a), Some(b)) = (part.vertices.get(i as usize), part.vertices.get(j as usize))
+            else {
                 continue;
             };
             let (a, b) = (*a, *b);
