@@ -338,3 +338,108 @@ fn req_gc_01_req_gc_04_req_op_15_standalone_hosts_declare_local_clear_pass_bound
         "a counter reset must not conceal limited physical travel"
     );
 }
+
+/// The feed word written for the one fed move of `toolpath`, as the program
+/// holds it, with F written to one decimal and positions to three.
+fn written_feed_of(toolpath: &Toolpath, rule: FeedRule) -> FeedWord {
+    let mut o = options(rule);
+    o.feed_decimals = Some(1);
+    o.decimals = Some((3, 3));
+    let program = to_machine_program(toolpath, &o).unwrap();
+    let feeds: Vec<FeedWord> = program
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Feed { feed, .. } => Some(*feed),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(feeds.len(), 1, "{feeds:?}");
+    feeds[0]
+}
+
+/// Issue #998: a fed move's F word must not be rounded up, or the written
+/// block is faster than the time the path gave it, and an axis the path
+/// held to its limit (A, on a move whose X change is tiny) goes over it.
+/// 0.031 mm in 0.1667 s is F11.158; written to one decimal it is F11.1, not
+/// the nearer F11.2 (0.36 % faster than the path's time).
+#[test]
+fn req_gc_04_req_gc_08_a_feed_word_is_never_rounded_up() {
+    let toolpath = path(vec![seg(
+        MoveKind::Cutting,
+        pose(0.031, 0.0, 30.0, 0.0),
+        0.1667,
+    )]);
+    let FeedWord::PerMinute(f) = written_feed_of(&toolpath, FeedRule::Linuxcnc) else {
+        panic!("expected a per-minute feed");
+    };
+    assert_eq!(openchuck_post::feed_str(f, 1), "11.1", "{f}");
+    assert!(60.0 * 0.031 / f >= 0.1667, "{f}");
+    // Inverse time: 60 / 4.8154 s is F12.460; written as F12.4, not F12.5.
+    let toolpath = path(vec![seg(
+        MoveKind::Cutting,
+        pose(10.0, 0.0, 30.0, 0.0),
+        4.8154,
+    )]);
+    let FeedWord::InverseTime(f) = written_feed_of(&toolpath, FeedRule::InverseTime) else {
+        panic!("expected an inverse-time feed");
+    };
+    assert_eq!(openchuck_post::feed_str(f, 1), "12.4", "{f}");
+}
+
+/// A feed that is already a written value stays as it is: 10 mm in 2 s is
+/// F300 exactly, and float noise in working it out does not lower it by a
+/// unit (GC-07: the same words as before for such moves).
+#[test]
+fn req_gc_04_req_gc_07_a_feed_already_on_a_written_value_is_kept() {
+    for (length, seconds, text) in [
+        (10.0, 2.0, "300.0"),
+        (0.1, 0.006, "1000.0"),
+        (7.0, 0.42, "1000.0"),
+    ] {
+        let toolpath = path(vec![seg(
+            MoveKind::Cutting,
+            pose(length, 0.0, 30.0, 0.0),
+            seconds,
+        )]);
+        let FeedWord::PerMinute(f) = written_feed_of(&toolpath, FeedRule::Linuxcnc) else {
+            panic!("expected a per-minute feed");
+        };
+        assert_eq!(
+            openchuck_post::feed_str(f, 1),
+            text,
+            "{length} mm in {seconds} s: {f}"
+        );
+    }
+}
+
+/// Over a sweep of move times, the written F is never above the exact one
+/// (beyond float noise) and at most one unit of its last decimal below it.
+#[test]
+fn req_gc_04_req_gc_08_written_feeds_are_at_most_one_unit_lower() {
+    for i in 1..400 {
+        let seconds = 0.05 + f64::from(i) * 0.0137;
+        let length = 0.031 * f64::from(1 + i % 7);
+        let toolpath = path(vec![seg(
+            MoveKind::Cutting,
+            pose(length, 0.0, 30.0, 0.0),
+            seconds,
+        )]);
+        let exact = 60.0 * length / seconds;
+        let FeedWord::PerMinute(f) = written_feed_of(&toolpath, FeedRule::Linuxcnc) else {
+            panic!("expected a per-minute feed");
+        };
+        let text = openchuck_post::feed_str(f, 1);
+        let written: f64 = text.parse().unwrap();
+        let places = text.split_once('.').map_or(0, |(_, d)| d.len());
+        let unit = 10f64.powi(-i32::try_from(places).unwrap());
+        assert!(
+            written <= exact * (1.0 + 1e-10),
+            "{length} mm in {seconds} s: {text} > {exact}"
+        );
+        assert!(
+            written > exact - unit - 1e-9,
+            "{length} mm in {seconds} s: {text} vs {exact}"
+        );
+    }
+}

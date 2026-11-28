@@ -831,3 +831,31 @@ fn req_ui_03_req_op_24_the_generated_flat_stop_marker_is_where_its_cut_stops() {
     assert_eq!(draft_note(&draft), 1, "{:?}", draft.notes);
     assert_eq!(draft_note(&generated), 0, "{:?}", generated.notes);
 }
+
+/// Issue #998: Round facing of the Baluster on the example's round bar
+/// (size 23.5, start held for 8 mm) was refused by the LinuxCNC post, "move
+/// 75 is timed at 0.166071 s but needs at least 0.166667 s": the first move
+/// of the spiral turns A 5 degrees, held to A's limit, while X moves 0.03
+/// mm, and its F word, rounded to the nearest tenth, was rounded up. The
+/// post now writes it, and the moves A's limit sets keep to it as written.
+/// (The Makera Z1 counts A in its F word, so its F is large and its
+/// rounding too small to matter here; it posted this case already.)
+#[test]
+fn req_op_24_req_gc_08_round_facing_on_the_round_bar_posts_through_linuxcnc() {
+    let dir = round_bar("round-998", 63.0, 2.0, 2.2225);
+    let operation = dir.join(format!("operations/{FACING}.toml"));
+    let text = std::fs::read_to_string(&operation).unwrap();
+    assert!(text.contains("shape = \"end\"") && text.contains("stock_to_leave = 1.0\n"));
+    std::fs::write(
+        &operation,
+        text.replace(
+            "shape = \"end\"",
+            "shape = \"round\"\nsize = 23.5\nextent = \"part\"",
+        )
+        .replace("stock_to_leave = 1.0\n", "stock_to_leave = 0.0\n"),
+    )
+    .unwrap();
+    let run = post(&dir, "linuxcnc");
+    assert!(!facing(&run).segments.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}

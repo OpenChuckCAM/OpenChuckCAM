@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.83.0
+
+- **Family release (0.83.0, provisional; SEV1-929; issue #998):** `openchuck-post` writes each fed F word as the largest value with the post's feed decimals that is not above the exact feed, never rounded up (changed output: some F words one unit of their last decimal lower); no change to this crate.
+
 ## 0.75.0 (PATH-QUALITY; issue #957; decision 0701, proposed; not breaking, output change: new refusals)
 
 - **New refusal (Entry Lead and Helix, every strategy but swarf, an operation limited to a selection):** a lead or helix is measured against the part's faces outside the selection (`RegionConstraint::outside`) that it comes near: the faces whose box meets the box the tool's cutting part sweeps over the entry, sampled lazily as swarf samples its faces next to the face set. One that would cut such a face deeper than the tolerance and the sampling slack is refused, naming the face. Where the pass itself cuts the face where the move meets it, the refusal says so. Plunge and Ramp, swarf (decision 0682, unchanged) and faces with no exact form (a mesh) are not measured.

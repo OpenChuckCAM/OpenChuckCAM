@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.83.0 (provisional; SEV1-929; issue #998; not breaking, output change)
+
+- **Fixed (F words never rounded up):** every fed F word, per minute (G94) and inverse time (G93), is written as the largest value with the post's feed decimals that is not above the exact feed, after the max-feed clamp. An F word rounded to the nearest value could be rounded up, so the written block was faster than the time the path gave it; on the LinuxCNC post, a move with a tiny X change and a turn of A held to A's limit then went over A's limit, and the Facing written-motion check refused it. Some F words are one unit of their last decimal lower; no position, A word or move count changes. A feed already on a written value keeps it (float noise up to a relative 1e-10 is ignored). An F too small to write is refused with a clear error. No API change.
+
 ## 0.75.0
 
 - **Family release (0.75.0; PATH-QUALITY; issue #957):** `openchuck-path` measures a lead or helix entry of an operation limited to a selection against the part's faces outside the selection that it comes near, and refuses one that would cut them; no change to this crate.
