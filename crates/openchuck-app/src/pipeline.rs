@@ -332,6 +332,8 @@ pub(crate) fn regenerate(
     // The count of kept toolpaths made again differently, with this run's
     // own, for the key of its posted files (decision 0711).
     let mut replaced = cache.replaced();
+    // The results this run has put, which a replacement keeps.
+    let mut made_here: Vec<(OperationId, crate::cache::Key)> = Vec::new();
     let files = if caching {
         crate::cache::ModelFiles::read(location, project)
     } else {
@@ -413,13 +415,14 @@ pub(crate) fn regenerate(
             // off) cannot say the toolpath is the same, so it counts too:
             // the export dialog then posts again.
             if force && kept.as_ref().is_none_or(|kept| *kept.path != *made) {
-                cache.replaced_differently();
+                cache.replaced_differently(&made_here);
                 replaced += 1;
             }
             if let Some(key) = key
                 && files.unchanged(location, project, operation)
             {
-                cache.put(operation.id, key, Arc::clone(&made), generation);
+                cache.put(operation.id, key, Arc::clone(&made), generation, replaced);
+                made_here.push((operation.id, key));
             }
             regeneration.generated.push(operation.id);
             (made, None)
@@ -518,7 +521,7 @@ pub(crate) fn regenerate(
                     )?;
                     regeneration.simulated.push(operation.id);
                     if let Some(key) = key {
-                        cache.put_stock(operation.id, key, Arc::clone(state), generation);
+                        cache.put_stock(operation.id, key, Arc::clone(state), generation, replaced);
                     }
                 }
             }
@@ -958,6 +961,31 @@ mod tests {
         )
         .unwrap();
         (run, spy.seen.into_inner().unwrap())
+    }
+
+    /// Decision 0711: a simulation that read the cache before a run made a
+    /// toolpath again differently cannot attach its stock to the new path
+    /// kept under the same key.
+    #[test]
+    fn req_gc_07_a_stock_from_before_a_replaced_toolpath_is_not_kept() {
+        let mut p = TestProject::new("stock-across-replaced");
+        p.app.register_strategy(Arc::new(OneRing)).unwrap();
+        p.add_operation("Ring", "one_ring");
+        simulate(&p.app);
+        let cache = &p.app.cache;
+        let (id, key, path, stock) = cache.a_stock().unwrap();
+        // The simulation's run read these before the replacement.
+        let (generation, replaced) = (cache.generation(), cache.replaced());
+        // A forced run replaces the toolpath and keeps its own under the key.
+        cache.replaced_differently(&[]);
+        cache.put(id, key, path, generation, cache.replaced());
+        assert_eq!(cache.stocks_kept(), 0);
+        cache.put_stock(id, key, stock, generation, replaced);
+        assert_eq!(
+            cache.stocks_kept(),
+            0,
+            "the earlier run's stock is not kept"
+        );
     }
 
     #[test]

@@ -3146,6 +3146,60 @@ fn req_gc_07_req_ui_09_a_toolpath_made_differently_drops_the_files_posted_from_t
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// When "Regenerate all" makes a toolpath differently, a disabled later
+/// operation's kept result, made on the old toolpath's stock under a key
+/// that is still equal, is dropped, so enabling it makes it again (decision
+/// 0711). When every toolpath comes out the same, nothing is dropped: the
+/// disabled operation's result is reused.
+#[test]
+fn req_ui_09_req_gc_07_a_toolpath_made_differently_drops_a_disabled_operation_made_on_it() {
+    let (dir, mut app, ring) = project("regenerate-all-disabled");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut first = app.project().operation(ring).unwrap().clone();
+    first.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(first)))
+        .unwrap();
+    let mut later = app.project().operation(ring).unwrap().clone();
+    later.id = OperationId::new();
+    later.name = "Later".into();
+    later.strategy = "one_ring".into();
+    app.execute(Command::Add {
+        item: Item::Operation(later.clone()),
+        placement: Placement::End,
+    })
+    .unwrap();
+    let set_enabled = |app: &mut Application, enabled: bool| {
+        let mut op = app.project().operation(later.id).unwrap().clone();
+        op.enabled = enabled;
+        app.execute(Command::Replace(Item::Operation(op))).unwrap();
+    };
+    assert_eq!(app.regenerate().unwrap().generated.len(), 2);
+    set_enabled(&mut app, false);
+
+    // Nothing differs: the disabled operation's result is kept.
+    app.start_regenerate_all().wait().unwrap();
+    set_enabled(&mut app, true);
+    let same = app.regenerate().unwrap();
+    assert_eq!(same.reused, vec![ring, later.id], "nothing dropped");
+    set_enabled(&mut app, false);
+
+    // The first toolpath comes out differently: the later one is dropped.
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    app.start_regenerate_all().wait().unwrap();
+    set_enabled(&mut app, true);
+    let after = app.regenerate().unwrap();
+    assert_eq!(after.reused, vec![ring], "the new first toolpath is kept");
+    assert_eq!(
+        after.generated,
+        vec![later.id],
+        "made again on the new stock"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A "Regenerate all" with nothing kept to compare for an operation (its
 /// result was dropped for newer ones) cannot say the toolpath is the same, so
 /// it drops the files posted before too (decision 0711; GC-07).

@@ -1670,7 +1670,7 @@ impl Application {
     /// cause it (the export dialog's, decision 0711).
     #[doc(hidden)]
     pub fn note_toolpath_replaced_for_tests(&self) {
-        self.cache.replaced_differently();
+        self.cache.replaced_differently(&[]);
     }
 
     /// How many times a run has posted G-code, rather than reusing the files

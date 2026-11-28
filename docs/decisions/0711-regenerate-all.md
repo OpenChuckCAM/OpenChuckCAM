@@ -60,6 +60,14 @@ Its review of the fix push found two more ways to the old files, fixed in a seco
 
 Tests, each watched failing without its part of the fix: `cache::tests::req_gc_07_files_posted_across_a_replaced_toolpath_are_not_kept`, `operation::req_gc_07_req_ui_09_regenerate_all_with_nothing_kept_to_compare_drops_the_posted_files` and `operation::req_gc_07_files_posted_before_caching_was_off_are_not_reused_after` (each under 4 s). A Regenerate all with nothing kept for an operation therefore posts again once, though its G-code is unchanged when nothing was missed.
 
+Its review of the second fix push found that other kept results could also come from the old toolpath, fixed in a third fix push (the owner's answer to Q7 was that Regenerate all drops the whole cache):
+- A disabled later operation's result, made on the old toolpath's stock, kept a key that was still equal, so enabling it reused it.
+- A simulation that started before the replacement could attach its stock to the new toolpath.
+
+A Regenerate all that makes a toolpath differently, or has nothing kept to compare it with, now drops every kept result but the ones it has made itself, with their stocks, as well as the posted files. A result or stock from a run that read the replacement count before that is not kept. When every toolpath comes out the same, nothing is dropped. Cost: after such a run, a disabled operation, or an older version kept for undo, is made again when it is next needed. The first Regenerate all after opening a project has nothing kept to compare, so it does this too.
+
+Tests, each watched failing without its part of the fix: `operation::req_ui_09_req_gc_07_a_toolpath_made_differently_drops_a_disabled_operation_made_on_it` (under 4 s; it also checks that nothing is dropped when nothing differs) and `pipeline::tests::req_gc_07_a_stock_from_before_a_replaced_toolpath_is_not_kept` (under 2 s).
+
 ## Owner check
 
 1. Open the baluster tutorial project, `testdata/examples/baluster/baluster-project` (copy it first), and press **Generate stale (2)**.

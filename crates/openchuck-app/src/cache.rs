@@ -166,10 +166,11 @@ impl PipelineCache {
         key: Key,
         value: Arc<OperationPath>,
         generation: u64,
+        replaced: u64,
     ) {
         let mut state = self.lock();
         let keep = state.versions;
-        if keep == 0 || state.generation != generation {
+        if keep == 0 || state.generation != generation || state.replaced != replaced {
             return;
         }
         let versions = state.entries.entry(id).or_default();
@@ -200,9 +201,10 @@ impl PipelineCache {
         key: Key,
         stock: Arc<SetupState>,
         generation: u64,
+        replaced: u64,
     ) {
         let mut state = self.lock();
-        if state.versions == 0 || state.generation != generation {
+        if state.versions == 0 || state.generation != generation || state.replaced != replaced {
             return;
         }
         let Some(versions) = state.entries.get_mut(&id) else {
@@ -257,12 +259,36 @@ impl PipelineCache {
     }
 
     /// Notes that a kept toolpath was made again differently under the same
-    /// key (decision 0711), and drops the files posted from the old one: the
-    /// key they are kept under no longer says what they were posted from.
-    pub(crate) fn replaced_differently(&self) {
+    /// key, or with nothing kept to compare (decision 0711), and drops what
+    /// may have been made from the old one: the posted files, and every
+    /// result, with its stock, but those in `made` (the run's own so far). A
+    /// later or disabled operation's result may have been made on the old
+    /// stock, under a key that is still equal. A result, a stock or posted
+    /// files from a run that read the count before this are not kept.
+    pub(crate) fn replaced_differently(&self, made: &[(OperationId, Key)]) {
         let mut state = self.lock();
         state.posted = None;
         state.replaced += 1;
+        for (id, versions) in &mut state.entries {
+            versions.retain(|(key, _)| made.contains(&(*id, *key)));
+        }
+        state.entries.retain(|_, versions| !versions.is_empty());
+    }
+
+    /// The first stock kept, with its operation and key: lets a test hand it
+    /// back as a run that started earlier would.
+    #[cfg(test)]
+    pub(crate) fn a_stock(
+        &self,
+    ) -> Option<(OperationId, Key, Arc<OperationPath>, Arc<SetupState>)> {
+        self.lock().entries.iter().find_map(|(id, versions)| {
+            versions.iter().find_map(|(key, entry)| {
+                entry
+                    .stock
+                    .as_ref()
+                    .map(|s| (*id, *key, Arc::clone(&entry.path), Arc::clone(s)))
+            })
+        })
     }
 
     /// How many times a kept toolpath was made again differently.
@@ -571,7 +597,7 @@ mod tests {
             settings: None,
         });
         // Another run makes a kept toolpath differently while this one posts.
-        cache.replaced_differently();
+        cache.replaced_differently(&[]);
         cache.put_posted(Some(key.clone()), Arc::clone(&files));
         assert!(cache.posted(&key).is_none(), "not kept");
         let now = PostedKey {
