@@ -626,20 +626,19 @@ impl MeshSurface {
         )
     }
 
-    /// The triangles the gap of `profile` at `line` may count, in index
-    /// order: those within the query's limit of the tool, and `largest`
-    /// more (how far a triangle's surface may lie from it), less any wall
-    /// the query leaves out.
-    pub(crate) fn tool_gap_triangles(
-        &self,
-        profile: &RevolvedProfile,
-        line: &ToolLine,
-        query: &GapQuery,
-        largest: f64,
-    ) -> Vec<u32> {
-        let outline = crate::gap::Outline::new(profile);
-        let body = crate::gap::Body::new(&outline, line, query);
-        self.near_triangles(&body, query, largest)
+    /// The triangles meeting triangle `i` at a convex edge or corner, whose
+    /// planes clip what `i` counts (see [`crate::gap::convex_neighbours`]).
+    pub(crate) fn convex_neighbour_indices(&self, i: u32) -> Vec<u32> {
+        self.neighbours
+            .get_or_init(|| crate::gap::convex_neighbours(&self.mesh))
+            .get(i as usize)
+            .map(|list| {
+                list.iter()
+                    .filter(|(_, _, convex, _)| *convex)
+                    .map(|(_, _, _, j)| *j)
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn near_triangles(

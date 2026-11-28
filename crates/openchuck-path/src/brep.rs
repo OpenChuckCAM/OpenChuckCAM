@@ -2640,12 +2640,11 @@ impl BrepSurface {
         })
     }
 
-    /// The gap of `profile` at `line` on the triangles of `surface` the tool
-    /// may count (each with its band and face), refined against their exact
-    /// faces until each band is within [`RECHECK_BAND`]; `None` when there
-    /// are more than [`RECHECK_TRIANGLES`] of them or the refined patch
-    /// cannot be indexed. Leaving out the triangles beyond the patch leaves
-    /// out only their clips on its edge, which counts more, never less.
+    /// The gap of `profile` at `line` on the triangles of `surface` its first
+    /// search left `short` and their convex neighbours (each with its band
+    /// and face), refined against their exact faces until each band is
+    /// within [`RECHECK_BAND`]; `None` when there are more than
+    /// [`RECHECK_TRIANGLES`] of them or the refined patch cannot be indexed.
     #[allow(clippy::too_many_arguments)]
     fn recheck(
         &self,
@@ -2655,9 +2654,21 @@ impl BrepSurface {
         surface: &MeshSurface,
         bands: &[crate::gap::Band],
         faces: &[FaceId],
-        largest: f64,
+        short: &[u32],
     ) -> Option<crate::gap::ToolGap> {
-        let near = surface.tool_gap_triangles(profile, line, query, largest);
+        // Only the triangles the first search left short, and the convex
+        // neighbours whose planes clip them: every other triangle was proven
+        // at least the acceptance by its own bound, and each triangle's bound
+        // is sound alone (it holds its own exact face's depth over its own
+        // footprint), so the pose passes if these do (lane SE-PERF measured
+        // rechecking every triangle near the tool as too slow). A neighbour
+        // left out only loses its clip, which counts more, never less.
+        let mut near: Vec<u32> = short
+            .iter()
+            .flat_map(|&t| std::iter::once(t).chain(surface.convex_neighbour_indices(t)))
+            .collect();
+        near.sort_unstable();
+        near.dedup();
         if near.is_empty() || near.len() > RECHECK_TRIANGLES {
             return None;
         }
@@ -3361,14 +3372,17 @@ impl SurfaceSource for BrepSurface {
                 self.largest_error,
             ),
         };
-        let g = surface.tool_gap_with(
-            profile,
-            line,
-            query,
-            &|i| bands.get(i as usize).copied().unwrap_or(even),
-            largest,
-            &|i| faces.get(i as usize).map(|f| f.0),
-        )?;
+        let (g, short) = crate::gap::collect_short(|| {
+            surface.tool_gap_with(
+                profile,
+                line,
+                query,
+                &|i| bands.get(i as usize).copied().unwrap_or(even),
+                largest,
+                &|i| faces.get(i as usize).map(|f| f.0),
+            )
+        });
+        let g = g?;
         // A pose that fails only within the triangles' error is checked
         // again on triangles refined, near the tool only, until each one's
         // band is within [`RECHECK_BAND`] (the project owner's answer of 27
@@ -3393,7 +3407,7 @@ impl SurfaceSource for BrepSurface {
             && largest > 0.5 * RECHECK_BAND
         {
             let since = std::time::Instant::now();
-            let better = self.recheck(profile, line, query, surface, bands, &faces, largest);
+            let better = self.recheck(profile, line, query, surface, bands, &faces, &short);
             crate::gap::se2_stat(0, since);
             if let Some(better) = better {
                 return Some(better);
