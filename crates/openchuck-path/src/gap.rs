@@ -2491,18 +2491,26 @@ type FaceClips = (Vec<(Vec3, f64, f64)>, Vec<Vec3>);
 /// or corner, and its index.
 pub(crate) type Neighbour = (Vec3, f64, bool, u32);
 
+/// The cosine of the sharpest angle between two triangles of one exact face
+/// that is still taken as an edge of its tessellation, not a crease of the
+/// part (30 degrees): a tessellation of a smooth face turns far less from
+/// one triangle to the next.
+const CREASE_COS: f64 = 0.866_025_403_784_438_6;
+
 /// How far below the plane of the convex neighbour `n` (normal `n_normal`)
 /// a point below triangle `m` (normal `m_normal`) must be for `m` to count
 /// it, `inside` before the errors (the project owner's answer of 27 Nov
 /// 2026, Q-A, relayed: the error goes into the threshold, before the rule):
 ///
-/// - on the same exact face (an edge of the tessellation only),
+/// - on the same exact face, turning less than 30 degrees (an edge of the
+///   tessellation only, [`CREASE_COS`]),
 ///   `(inside - above_m) cos θ`, at least zero, with `θ` the angle between
 ///   the normals: a point not counted is then less than `inside - above_m`
 ///   below `m`'s plane (it is at least `h cos θ` below `n`'s, `n` lying
 ///   above `m` over `m`'s footprint at a convex edge), so its depth below
 ///   the exact face, at most that plus `above_m`, is less than `inside`;
-/// - at an edge of the part, or on a mesh, `inside - above_n`, at least
+/// - at an edge of the part (a crease within one face included), or on a
+///   mesh, `inside - above_n`, at least
 ///   [`GAP_ACCURACY`]: the neighbour's face may lie `above_n` outside its
 ///   triangle. On a mesh both errors are zero and this is `inside`, as
 ///   before.
@@ -2518,8 +2526,15 @@ fn clip_depth(
     if old_rule() {
         return inside;
     }
-    if same_face {
-        ((inside - above_m) * m_normal.dot(n_normal)).max(0.0)
+    // A crease sharper than CREASE within one exact face is an edge of the
+    // part, as a boundary between faces is, and option A applies there: the
+    // blisk's blade tip and side can be one face (lane SE-PERF's replay of
+    // 28 Nov 2026), and the tolerance times cos θ near a right angle counted
+    // a tool within the tolerance of the side as cut to the layer below the
+    // tip.
+    let cos = m_normal.dot(n_normal);
+    if same_face && cos >= CREASE_COS {
+        ((inside - above_m) * cos).max(0.0)
     } else {
         (inside - above_n).max(GAP_ACCURACY)
     }

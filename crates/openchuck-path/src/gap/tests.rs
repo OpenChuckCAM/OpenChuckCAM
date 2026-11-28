@@ -249,3 +249,96 @@ proptest::proptest! {
         }
     }
 }
+
+/// Two flat faces on ONE exact face meeting at a sharp convex crease along
+/// Y: the top `z <= 0` for `x <= 0`, and a side going down from the crease
+/// at `angle` degrees from the top, each a strip of triangles wound
+/// outwards, all with face 0 and no error.
+fn creased(angle: f64) -> TriangleMesh {
+    let (s, c) = angle.to_radians().sin_cos();
+    // Down the side: from (0, y, 0) along (sin, 0, -cos) rotated so the
+    // side's outward normal is (cos(90-a)...): the side leaves the crease
+    // at `angle` from the top's plane, turning down.
+    let side = Vec3::new(c, 0.0, -s);
+    let mut vertices = Vec::new();
+    for y in [-3.0, 3.0] {
+        vertices.push(Point3::new(-3.0, y, 0.0));
+        vertices.push(Point3::new(0.0, y, 0.0));
+        vertices.push(Point3::new(0.0, y, 0.0) + side * 3.0);
+    }
+    // 0,1,2 at y -3; 3,4,5 at y 3.
+    let triangles = vec![[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]];
+    let mut mesh = TriangleMesh {
+        vertices,
+        triangles,
+    };
+    // Wind each triangle outwards: the top's normal is +Z, the side's
+    // points away from the material (towards +X and up).
+    for t in &mut mesh.triangles {
+        let [p, q, w] = t.map(|v| mesh.vertices[v as usize]);
+        let n = (q - p).cross(w - p);
+        let centre = Point3::new((p.x + q.x + w.x) / 3.0, 0.0, (p.z + q.z + w.z) / 3.0);
+        let out = if centre.x < -1e-9 {
+            Vec3::new(0.0, 0.0, 1.0)
+        } else {
+            Vec3::new(s, 0.0, c)
+        };
+        if n.dot(out) < 0.0 {
+            t.swap(1, 2);
+        }
+    }
+    mesh
+}
+
+#[test]
+fn req_op_12_a_tool_beside_a_sharp_crease_within_one_face_reads_no_false_cut() {
+    // The blisk's blade tips (lane SE-PERF's replay of 28 Nov 2026): the tip
+    // and the blade's side meet at a sharp crease. Where they are one exact
+    // face, the same-face threshold (the tolerance times cos θ) counted a
+    // tool pressed into the side within the tolerance as cut below the
+    // top's plane to the layer. A crease that sharp is an edge of the part,
+    // not of the tessellation: a ball pressed 0.001 mm into the side, just
+    // below the crease, passes.
+    let angle = 87.0;
+    let mesh = creased(angle);
+    let surface = MeshSurface::new(&mesh).unwrap();
+    let (s, c) = angle.to_radians().sin_cos();
+    let out = Vec3::new(s, 0.0, c);
+    // On the side, 0.01 mm down from the crease, pressed 0.001 mm in: the
+    // part pressed in reaches under the top, inside its own triangles.
+    let foot = Point3::ORIGIN + Vec3::new(c, 0.0, -s) * 0.01;
+    let r = 1.0;
+    let centre = foot + out * (r - 0.001);
+    let line = ToolLine {
+        origin: centre + out * (-r),
+        axis: UnitVec3::new(out).unwrap(),
+    };
+    let g = surface
+        .tool_gap_with(
+            &ball(r),
+            &line,
+            &GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE),
+            &|_| Band::default(),
+            0.0,
+            &|_| Some(0),
+        )
+        .unwrap();
+    assert!(g.lower >= -TOLERANCE, "{g:?} reads a cut beside the crease");
+    // The same pressed 0.012 mm in is a cut past the tolerance.
+    let centre = foot + out * (r - 0.012);
+    let line = ToolLine {
+        origin: centre + out * (-r),
+        axis: UnitVec3::new(out).unwrap(),
+    };
+    let g = surface
+        .tool_gap_with(
+            &ball(r),
+            &line,
+            &GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE),
+            &|_| Band::default(),
+            0.0,
+            &|_| Some(0),
+        )
+        .unwrap();
+    assert!(g.lower < -TOLERANCE, "{g:?} passes a cut 0.012 deep");
+}
