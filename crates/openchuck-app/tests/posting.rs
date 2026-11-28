@@ -1471,3 +1471,22 @@ fn req_gc_07_req_gc_12_a_reused_post_takes_the_new_time_for_the_sheet_and_names(
     assert_ne!(again_names.setup_sheet, first_names.setup_sheet);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// "Regenerate all" (decision 0711) posts again rather than take the files
+/// kept for the same keys (decision 0710): a toolpath it made differently
+/// under the same key must not get the files posted from the old one. The
+/// files it posts are kept, so the next run with nothing changed reuses them.
+#[test]
+fn req_gc_07_req_ui_09_regenerate_all_posts_again_and_keeps_what_it_posted() {
+    let (dir, mut app, _) = project("post-regenerate-all");
+    with_post(&mut app, "makera-z1");
+    let first = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), 1);
+    let all = app.start_regenerate_all().wait().unwrap();
+    assert_eq!(app.posts_made(), 2, "regenerate all posted again");
+    assert_eq!(all.gcode, first.gcode, "nothing was missed: the same bytes");
+    let again = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), 2, "what it posted is reused");
+    assert_eq!(again.gcode, first.gcode);
+    let _ = std::fs::remove_dir_all(dir);
+}

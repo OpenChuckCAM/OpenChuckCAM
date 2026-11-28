@@ -709,7 +709,11 @@ pub(crate) fn regenerate(
         // "Regenerate all" posts again too: a toolpath it made differently
         // under the same key must not take the files posted from the old
         // one (issues #559 and #698).
-        let posted = match key.as_ref().filter(|_| !force).and_then(|k| cache.posted(k)) {
+        let posted = match key
+            .as_ref()
+            .filter(|_| !force)
+            .and_then(|k| cache.posted(k))
+        {
             Some(kept) => Arc::unwrap_or_clone(kept),
             None => {
                 let posted = crate::posting::post_toolpath_with(

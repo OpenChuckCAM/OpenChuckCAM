@@ -44,6 +44,10 @@ Before this change, nothing in the program made an up-to-date operation again, e
 - `openchuck-ui`: the menu item, the key and its handling, the shortcuts list, the Jobs tab's entry ("Regenerating all", with what it made), and `RunPanel::start_regenerate_all`.
 - Specification section 16, the user guide's Keyboard and shortcuts, and the release notes.
 
+## Note of 28 Nov 2026, at release: posting
+
+Decision 0710 (merged first) reuses the posted files when every operation's cache key is the same. "Regenerate all" now posts again instead of taking them, and keeps what it posts under the keys. Otherwise a toolpath it made differently under the same key, the case its warning is about, would get the files posted from the old one. Test: `posting::req_gc_07_req_ui_09_regenerate_all_posts_again_and_keeps_what_it_posted`, which fails without the rule (one post instead of two) and passes with it.
+
 ## Owner check
 
 1. Open the baluster tutorial project, `testdata/examples/baluster/baluster-project` (copy it first), and press **Generate stale (2)**.

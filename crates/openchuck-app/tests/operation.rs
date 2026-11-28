@@ -3098,6 +3098,8 @@ fn req_ui_09_req_gc_07_regenerate_all_makes_every_operation_again_and_says_when_
     let after = app.regenerate().unwrap();
     assert!(after.generated.is_empty());
     assert_eq!(after.toolpath, forced.toolpath);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
 
 #[test]
 fn req_op_11_a_new_operation_allows_single_point_plunge_and_a_steeper_ramp_near_the_axis() {
