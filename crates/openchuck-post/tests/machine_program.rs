@@ -443,3 +443,19 @@ fn req_gc_04_req_gc_08_written_feeds_are_at_most_one_unit_lower() {
         );
     }
 }
+
+/// A feed too small to write even with the extra decimals a small F gets
+/// (0.001 mm in 10^9 s is F6e-11) is refused with a clear message, not
+/// written as F0 (NFR-07).
+#[test]
+fn req_nfr_07_a_feed_too_small_to_write_is_refused() {
+    let toolpath = path(vec![seg(
+        MoveKind::Cutting,
+        pose(0.001, 0.0, 30.0, 0.0),
+        1e9,
+    )]);
+    let mut o = options(FeedRule::Linuxcnc);
+    o.feed_decimals = Some(1);
+    let e = to_machine_program(&toolpath, &o).unwrap_err();
+    assert!(e.to_string().contains("too small to write"), "{e}");
+}
