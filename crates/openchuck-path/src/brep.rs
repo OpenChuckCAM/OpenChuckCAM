@@ -844,10 +844,9 @@ fn distance_to_triangle(p: Point3, t: &[Point3; 3]) -> f64 {
     let n = n * (1.0 / area);
     let h = (p - t[0]).dot(n);
     let q = p + n * (-h);
-    let inside = (0..3).all(|i| {
-        let (a, b) = (t[i], t[(i + 1) % 3]);
-        (b - a).cross(q - a).dot(n) >= 0.0
-    });
+    let inside = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
+        .into_iter()
+        .all(|(a, b)| (b - a).cross(q - a).dot(n) >= 0.0);
     if inside { h.abs() } else { edges }
 }
 
@@ -2378,8 +2377,12 @@ pub struct BrepSurface {
     gap: std::sync::OnceLock<GapData>,
     /// The tessellation refined for a target error, kept per target (the
     /// bits of the target): built on the first gap query that needs it.
-    refined: std::sync::Mutex<Vec<(u64, std::sync::Arc<(crate::refine::Refined, MeshSurface)>)>>,
+    refined: std::sync::Mutex<Vec<(u64, RefinedSurface)>>,
 }
+
+/// A refined tessellation and the mesh surface built on it, shared by the
+/// gap queries that need it.
+type RefinedSurface = std::sync::Arc<(crate::refine::Refined, MeshSurface)>;
 
 impl BrepSurface {
     /// All faces of `model`. Fails when there are none or one is invalid.
@@ -3081,17 +3084,19 @@ impl SurfaceSource for BrepSurface {
         // Nov 2026): a tessellation further than that is refined first.
         let target = 0.25 * query.limit;
         let gap = self.gap_data();
-        if target.is_finite() && target > 0.0 && gap.largest > target {
-            if let Some(refined) = self.refined_for(target) {
-                let (r, surface) = &*refined;
-                return surface.tool_gap_with(
-                    profile,
-                    line,
-                    query,
-                    &|i| r.errors.get(i as usize).copied().unwrap_or(self.deflection),
-                    r.largest,
-                );
-            }
+        if target.is_finite()
+            && target > 0.0
+            && gap.largest > target
+            && let Some(refined) = self.refined_for(target)
+        {
+            let (r, surface) = &*refined;
+            return surface.tool_gap_with(
+                profile,
+                line,
+                query,
+                &|i| r.errors.get(i as usize).copied().unwrap_or(self.deflection),
+                r.largest,
+            );
         }
         let errors = &gap.errors;
         gap.surface.as_ref()?.tool_gap_with(

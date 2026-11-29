@@ -25,7 +25,7 @@
 //! order; only the measuring of new triangles runs in parallel, each alone
 //! and in order ([`crate::parallel::map_in_order`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use openchuck_types::brep::FaceId;
 use openchuck_types::geometry::Point3;
@@ -85,7 +85,7 @@ pub(crate) fn refine(
     let mut work = Work::new(mesh, face_of, errors, &index);
     for _ in 0..MAX_ROUNDS {
         let todo: Vec<usize> = (0..work.tri.len())
-            .filter(|&t| work.err[t] > target)
+            .filter(|&t| work.err.get(t).is_some_and(|&e| e > target))
             .collect();
         if todo.is_empty() {
             break;
@@ -96,7 +96,7 @@ pub(crate) fn refine(
             }
             // An earlier split this round may have made it a new triangle,
             // measured next round.
-            if work.err[t] > target {
+            if work.err.get(t).is_some_and(|&e| e > target) {
                 work.refine(t, faces);
             }
         }
@@ -114,7 +114,7 @@ struct Work<'a> {
     /// Each triangle's error; NaN until a new triangle is measured.
     err: Vec<f64>,
     /// The triangles on each side, by its two vertices in order.
-    sides: HashMap<(u32, u32), Vec<usize>>,
+    sides: BTreeMap<(u32, u32), Vec<usize>>,
     index: &'a BTreeMap<u32, usize>,
 }
 
@@ -126,7 +126,7 @@ impl<'a> Work<'a> {
         index: &'a BTreeMap<u32, usize>,
     ) -> Self {
         // Merge the vertices the faces repeat at their boundaries.
-        let mut seen: HashMap<[u64; 3], u32> = HashMap::new();
+        let mut seen: BTreeMap<[u64; 3], u32> = BTreeMap::new();
         let mut pos = Vec::new();
         let mut remap = Vec::with_capacity(mesh.vertices.len());
         for p in &mesh.vertices {
@@ -146,7 +146,7 @@ impl<'a> Work<'a> {
             tri: Vec::new(),
             face: Vec::new(),
             err: Vec::new(),
-            sides: HashMap::new(),
+            sides: BTreeMap::new(),
             index,
         };
         for (i, t) in mesh.triangles.iter().enumerate() {
@@ -157,8 +157,11 @@ impl<'a> Work<'a> {
             else {
                 continue;
             };
-            let t = [t[0], t[1], t[2]];
-            if t[0] == t[1] || t[1] == t[2] || t[2] == t[0] {
+            let Ok(t) = <[u32; 3]>::try_from(t) else {
+                continue;
+            };
+            let [v0, v1, v2] = t;
+            if v0 == v1 || v1 == v2 || v2 == v0 {
                 continue;
             }
             let face = face_of.get(i).and_then(|f| index.get(&f.0)).copied();
@@ -172,47 +175,56 @@ impl<'a> Work<'a> {
         (a.min(b), a.max(b))
     }
 
+    /// The three sides of `t`, each as its two vertices in winding order,
+    /// starting at the side from its first vertex.
+    fn edges(t: [u32; 3]) -> [(u32, u32); 3] {
+        let [a, b, c] = t;
+        [(a, b), (b, c), (c, a)]
+    }
+
     /// Adds a triangle and its sides.
     fn add(&mut self, t: [u32; 3], face: Option<usize>, err: f64) -> usize {
         let id = self.tri.len();
         self.tri.push(t);
         self.face.push(face);
         self.err.push(err);
-        for i in 0..3 {
-            self.sides
-                .entry(Self::key(t[i], t[(i + 1) % 3]))
-                .or_default()
-                .push(id);
+        for (a, b) in Self::edges(t) {
+            self.sides.entry(Self::key(a, b)).or_default().push(id);
         }
         id
     }
 
     /// Replaces triangle `id` with `t` (same face, unmeasured).
     fn replace(&mut self, id: usize, t: [u32; 3]) {
-        let old = self.tri[id];
-        for i in 0..3 {
-            if let Some(list) = self.sides.get_mut(&Self::key(old[i], old[(i + 1) % 3])) {
+        let (Some(slot), Some(err)) = (self.tri.get_mut(id), self.err.get_mut(id)) else {
+            return;
+        };
+        let old = std::mem::replace(slot, t);
+        *err = f64::NAN;
+        for (a, b) in Self::edges(old) {
+            if let Some(list) = self.sides.get_mut(&Self::key(a, b)) {
                 list.retain(|&x| x != id);
             }
         }
-        self.tri[id] = t;
-        self.err[id] = f64::NAN;
-        for i in 0..3 {
-            self.sides
-                .entry(Self::key(t[i], t[(i + 1) % 3]))
-                .or_default()
-                .push(id);
+        for (a, b) in Self::edges(t) {
+            self.sides.entry(Self::key(a, b)).or_default().push(id);
         }
     }
 
     /// The longest side of triangle `t`, as its two vertices in order, and
     /// its length (ties to the earlier side).
     fn longest(&self, t: usize) -> ((u32, u32), f64) {
-        let v = self.tri[t];
-        let mut best = ((v[0], v[1]), -1.0);
-        for i in 0..3 {
-            let (a, b) = (v[i], v[(i + 1) % 3]);
-            let len = self.pos[a as usize].distance(self.pos[b as usize]);
+        let Some(&v) = self.tri.get(t) else {
+            return ((0, 0), -1.0);
+        };
+        let sides = Self::edges(v);
+        let [first, _, _] = sides;
+        let mut best = (first, -1.0);
+        for (a, b) in sides {
+            let (Some(pa), Some(pb)) = (self.pos.get(a as usize), self.pos.get(b as usize)) else {
+                continue;
+            };
+            let len = pa.distance(*pb);
             if len > best.1 {
                 best = ((a, b), len);
             }
@@ -260,7 +272,9 @@ impl<'a> Work<'a> {
             .get(&Self::key(a, b))
             .cloned()
             .unwrap_or_default();
-        let (pa, pb) = (self.pos[a as usize], self.pos[b as usize]);
+        let (Some(&pa), Some(&pb)) = (self.pos.get(a as usize), self.pos.get(b as usize)) else {
+            return;
+        };
         let mid = Point3::new(
             0.5 * (pa.x + pb.x),
             0.5 * (pa.y + pb.y),
@@ -271,8 +285,11 @@ impl<'a> Work<'a> {
         // projecting onto each in turn (alternating projections converge to
         // the faces' meeting curve where they cross; a midpoint on one face
         // only would stay on the chord, off the other).
-        let mut on_faces: Vec<usize> = users.iter().filter_map(|&t| self.face[t]).collect();
-        on_faces.sort_by_key(|&k| faces[k].number());
+        let mut on_faces: Vec<usize> = users
+            .iter()
+            .filter_map(|&t| self.face.get(t).copied().flatten())
+            .collect();
+        on_faces.sort_by_key(|&k| faces.get(k).map(ExactFace::number));
         on_faces.dedup();
         let mut on = mid;
         for _ in 0..if on_faces.len() > 1 {
@@ -282,10 +299,11 @@ impl<'a> Work<'a> {
         } {
             let before = on;
             for &k in &on_faces {
-                if let Some(p) = faces[k].on_surface(on) {
-                    if p.is_finite() && p.distance(mid) <= pa.distance(pb) {
-                        on = p;
-                    }
+                if let Some(p) = faces.get(k).and_then(|f| f.on_surface(on))
+                    && p.is_finite()
+                    && p.distance(mid) <= pa.distance(pb)
+                {
+                    on = p;
                 }
             }
             if on.distance(before) < 1e-12 {
@@ -295,14 +313,17 @@ impl<'a> Work<'a> {
         self.pos.push(on);
         let m = u32::try_from(self.pos.len() - 1).unwrap_or(u32::MAX);
         for t in users {
-            let v = self.tri[t];
+            let Some(&[v0, v1, v2]) = self.tri.get(t) else {
+                continue;
+            };
             // The triangle as [p, q, r] with p q the side, in its winding.
-            let Some(i) = (0..3).find(|&i| Self::key(v[i], v[(i + 1) % 3]) == Self::key(a, b))
+            let Some(&[p, q, r]) = [[v0, v1, v2], [v1, v2, v0], [v2, v0, v1]]
+                .iter()
+                .find(|[p, q, _]| Self::key(*p, *q) == Self::key(a, b))
             else {
                 continue;
             };
-            let (p, q, r) = (v[i], v[(i + 1) % 3], v[(i + 2) % 3]);
-            let face = self.face[t];
+            let face = self.face.get(t).copied().flatten();
             self.replace(t, [p, m, r]);
             self.add([m, q, r], face, f64::NAN);
         }
@@ -312,15 +333,30 @@ impl<'a> Work<'a> {
     /// each alone and in index order.
     fn measure(&mut self, faces: &[ExactFace], fallback: f64) {
         let new: Vec<usize> = (0..self.tri.len())
-            .filter(|&t| self.err[t].is_nan())
+            .filter(|&t| self.err.get(t).is_some_and(|e| e.is_nan()))
             .collect();
         let errs = crate::parallel::map_in_order(&new, |&t| {
-            let v = self.tri[t];
-            let corners = v.map(|i| self.pos[i as usize]);
-            self.face[t].map_or(fallback, |k| faces[k].triangle_error(&corners))
+            let Some(&[a, b, c]) = self.tri.get(t) else {
+                return fallback;
+            };
+            let (Some(&pa), Some(&pb), Some(&pc)) = (
+                self.pos.get(a as usize),
+                self.pos.get(b as usize),
+                self.pos.get(c as usize),
+            ) else {
+                return fallback;
+            };
+            let corners = [pa, pb, pc];
+            self.face.get(t).copied().flatten().map_or(fallback, |k| {
+                faces
+                    .get(k)
+                    .map_or(fallback, |f| f.triangle_error(&corners))
+            })
         });
         for (t, e) in new.into_iter().zip(errs) {
-            self.err[t] = e;
+            if let Some(slot) = self.err.get_mut(t) {
+                *slot = e;
+            }
         }
     }
 
@@ -373,7 +409,7 @@ mod tests {
 
     /// The sides used by one triangle only, with their total length.
     fn open_sides(mesh: &TriangleMesh) -> (usize, f64) {
-        let mut count: HashMap<[u64; 6], usize> = HashMap::new();
+        let mut count: BTreeMap<[u64; 6], usize> = BTreeMap::new();
         let key = |a: Point3, b: Point3| {
             let (p, q) = if (a.x, a.y, a.z) <= (b.x, b.y, b.z) {
                 (a, b)
@@ -382,7 +418,7 @@ mod tests {
             };
             [p.x, p.y, p.z, q.x, q.y, q.z].map(|v| (v + 0.0).to_bits())
         };
-        let mut length = HashMap::new();
+        let mut length = BTreeMap::new();
         for t in &mesh.triangles {
             for i in 0..3 {
                 let (a, b) = (

@@ -46,7 +46,7 @@
 //! the same answer, bit for bit, at any thread count.
 
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BTreeMap, BinaryHeap};
 
 use openchuck_types::geometry::{Aabb, Point3, UnitVec3, Vec3};
 use openchuck_types::mesh::TriangleMesh;
@@ -91,11 +91,9 @@ fn polytope_least(planes: &[(Vec3, f64)], m: Vec3) -> Option<f64> {
 fn polytope_lowest(planes: &[(Vec3, f64)], m: Vec3) -> Option<(f64, Point3)> {
     let scale = planes.iter().map(|p| p.1.abs()).fold(1.0, f64::max);
     let mut least: Option<(f64, Point3)> = None;
-    let count = planes.len();
-    for i in 0..count {
-        for j in i + 1..count {
-            for k in j + 1..count {
-                let (p, q, r) = (planes[i], planes[j], planes[k]);
+    for (i, &p) in planes.iter().enumerate() {
+        for (j, &q) in planes.iter().enumerate().skip(i + 1) {
+            for &r in planes.iter().skip(j + 1) {
                 let det = p.0.dot(q.0.cross(r.0));
                 if det.abs() < 1e-14 {
                     continue;
@@ -959,7 +957,9 @@ impl<'a> Body<'a> {
             // jumps; either end of the last bracket may be the better.
             for l in [lo, hi] {
                 let mut lam = vec![0.0; count];
-                lam[i] = l;
+                if let Some(slot) = lam.get_mut(i) {
+                    *slot = l;
+                }
                 consider(lam, &mut best);
             }
         }
@@ -976,16 +976,28 @@ impl<'a> Body<'a> {
         }
         for k in 0..3 {
             let (i, j) = ((k + 2) % 3, k);
-            if !(crossed[i] || crossed[j]) {
+            let (Some(&ci), Some(&cj), Some(&x), Some(&(ni, _)), Some(&(nj, _))) = (
+                crossed.get(i),
+                crossed.get(j),
+                at.corners.get(k),
+                at.sides.get(i),
+                at.sides.get(j),
+            ) else {
+                continue;
+            };
+            if !(ci || cj) {
                 continue;
             }
-            let x = at.corners[k];
             if let Some((_, y)) = self.column_first(at.m, x) {
                 let normal = self.at_first(y).1;
-                if let Some(l) = corner_multipliers(-normal, at.m, at.sides[i].0, at.sides[j].0) {
+                if let Some(l) = corner_multipliers(-normal, at.m, ni, nj) {
                     let mut lam = vec![0.0; count];
-                    lam[i] = l.0;
-                    lam[j] = l.1;
+                    if let Some(slot) = lam.get_mut(i) {
+                        *slot = l.0;
+                    }
+                    if let Some(slot) = lam.get_mut(j) {
+                        *slot = l.1;
+                    }
                     consider(lam, &mut best);
                 }
             }
@@ -1716,8 +1728,8 @@ struct Face {
 
 impl Face {
     fn new(corners: [Point3; 3], m: Vec3) -> Self {
-        let side = |i: usize| {
-            let (a, b) = (corners[i], corners[(i + 1) % 3]);
+        let [c0, c1, c2] = corners;
+        let side = |a: Point3, b: Point3| {
             let n = UnitVec3::new((b - a).cross(m)).map_or(Vec3::ZERO, UnitVec3::get);
             (n, n.dot(a - Point3::ORIGIN))
         };
@@ -1725,7 +1737,7 @@ impl Face {
             corners,
             m,
             d: m.dot(corners[0] - Point3::ORIGIN),
-            sides: [side(0), side(1), side(2)],
+            sides: [side(c0, c1), side(c1, c2), side(c2, c0)],
             clips: Vec::new(),
             around: Vec::new(),
         }
@@ -1791,7 +1803,7 @@ impl Face {
     /// The side `i` of the region.
     fn constraint(&self, i: usize) -> (Vec3, f64) {
         if i < 3 {
-            self.sides[i]
+            self.sides.get(i).copied().unwrap_or((Vec3::ZERO, 0.0))
         } else {
             self.clips.get(i - 3).copied().unwrap_or((Vec3::ZERO, 0.0))
         }
@@ -1924,6 +1936,9 @@ fn segment_to_triangle(a: Point3, b: Point3, t: &[Point3; 3]) -> f64 {
     let normal = (t[1] - t[0]).cross(t[2] - t[0]);
     let (da, db) = (normal.dot(a - t[0]), normal.dot(b - t[0]));
     if (da <= 0.0) != (db <= 0.0) || (da == 0.0 && db == 0.0) {
+        // Exactly equal heights (both zero: the segment lies in the plane)
+        // would divide by zero; the exact comparison is intended.
+        #[allow(clippy::float_cmp)]
         let f = if da == db { 0.0 } else { da / (da - db) };
         let x = a + (b - a) * f;
         // Inside the triangle when the closest point of it is the point (a
@@ -2063,7 +2078,7 @@ pub(crate) fn search(
         error,
         neighbours,
         inside,
-        clips: std::collections::HashMap::new(),
+        clips: BTreeMap::new(),
     };
     let triangles: Vec<(u32, [Point3; 3], Vec3)> = triangles
         .into_iter()
@@ -2246,8 +2261,12 @@ struct Search<'a, 'b> {
     inside: f64,
     /// Each triangle's clips, its convex neighbours' planes moved in by
     /// `inside`, and every neighbour's normal.
-    clips: std::collections::HashMap<u32, (Vec<(Vec3, f64)>, Vec<Vec3>)>,
+    clips: BTreeMap<u32, FaceClips>,
 }
+
+/// A triangle's clips (its convex neighbours' planes moved in) and every
+/// neighbour's normal, as [`Search`] keeps them.
+type FaceClips = (Vec<(Vec3, f64)>, Vec<Vec3>);
 
 impl Search<'_, '_> {
     /// The face of `corners` on triangle `triangle`, with the clips that
@@ -2885,6 +2904,9 @@ pub(crate) fn on_mesh(
     )
 }
 
+/// A triangle's corner ids, corners, unit normal and plane constant.
+type IndexedTriangle = ([usize; 3], [Point3; 3], Vec3, f64);
+
 /// The planes `(n, d)` (`n . y = d`, `n` the outward unit normal) of the
 /// faces that meet each triangle of `mesh` at a corner, not in its plane,
 /// each with whether it meets it at a convex edge or corner (see [`Face`]):
@@ -2900,8 +2922,8 @@ pub(crate) fn convex_neighbours(mesh: &TriangleMesh) -> Vec<Vec<(Vec3, f64, bool
             (p.z + 0.0).to_bits(),
         ]
     };
-    let mut ids: std::collections::HashMap<[u64; 3], usize> = std::collections::HashMap::new();
-    let tris: Vec<Option<([usize; 3], [Point3; 3], Vec3, f64)>> = (0..mesh.triangles.len())
+    let mut ids: BTreeMap<[u64; 3], usize> = BTreeMap::new();
+    let tris: Vec<Option<IndexedTriangle>> = (0..mesh.triangles.len())
         .map(|i| {
             let t = mesh.triangle(i)?;
             let n = UnitVec3::new((t[1] - t[0]).cross(t[2] - t[0])).ok()?.get();
@@ -2912,7 +2934,7 @@ pub(crate) fn convex_neighbours(mesh: &TriangleMesh) -> Vec<Vec<(Vec3, f64, bool
             Some((v, t, n, n.dot(t[0] - Point3::ORIGIN)))
         })
         .collect();
-    let mut at: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+    let mut at: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (i, t) in tris.iter().enumerate() {
         if let Some((v, ..)) = t {
             for k in v {

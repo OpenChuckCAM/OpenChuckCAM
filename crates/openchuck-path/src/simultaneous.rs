@@ -1293,33 +1293,33 @@ fn run(
     );
     let done = std::sync::atomic::AtomicU64::new(0);
     let indices: Vec<usize> = (0..plan.contours.len()).collect();
-    let cuts: Vec<Result<Option<(Vec<Pass>, Findings)>>> =
-        parallel::map_each_in_order(&indices, |&k| {
-            context.check_cancelled()?;
-            let Some(c) = plan.contours.get(k) else {
-                return Ok(None);
-            };
-            let track = Track {
-                x0: c.x,
-                x1: c.x,
-                th0: 0.0,
-                th1: 0.0,
-                seeds: (c.length() / hidden::CONTOUR_SEED).ceil().max(1.0) as usize,
-                samples: c.samples.len(),
-                zone: 0,
-                contour: Some(k),
-            };
-            let axis = contour_axis_plan(c);
-            let mut found = Findings::default();
-            let cut = plan.track_passes(&track, &axis, 0.0, &mut found, context)?;
-            let finished = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            context.report(
-                "simultaneous finishing: surfaces hidden from the drive",
-                finished,
-                Some(hidden_count),
-            );
-            Ok(Some((cut, found)))
-        });
+    type ContourCut = Result<Option<(Vec<Pass>, Findings)>>;
+    let cuts: Vec<ContourCut> = parallel::map_each_in_order(&indices, |&k| {
+        context.check_cancelled()?;
+        let Some(c) = plan.contours.get(k) else {
+            return Ok(None);
+        };
+        let track = Track {
+            x0: c.x,
+            x1: c.x,
+            th0: 0.0,
+            th1: 0.0,
+            seeds: (c.length() / hidden::CONTOUR_SEED).ceil().max(1.0) as usize,
+            samples: c.samples.len(),
+            zone: 0,
+            contour: Some(k),
+        };
+        let axis = contour_axis_plan(c);
+        let mut found = Findings::default();
+        let cut = plan.track_passes(&track, &axis, 0.0, &mut found, context)?;
+        let finished = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        context.report(
+            "simultaneous finishing: surfaces hidden from the drive",
+            finished,
+            Some(hidden_count),
+        );
+        Ok(Some((cut, found)))
+    });
     let mut area = None;
     for (k, cut) in cuts.into_iter().enumerate() {
         let Some((cut, found)) = cut? else {
