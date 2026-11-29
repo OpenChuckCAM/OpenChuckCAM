@@ -2436,6 +2436,23 @@ impl Plan<'_> {
                 let over = self.deviation(track, a, b, &mid);
                 let error = over.unwrap_or(0.0);
                 let jumps = self.travel(a, b) > self.reach;
+                if jumps && self.flat_bottom && track.contour.is_some() {
+                    // On a hidden surface the move test reads how deep the
+                    // point the tool rests on lies inside the tool. A point
+                    // on the tool's straight side stays on it however far
+                    // the tool is moved along its axis, so that reading is
+                    // blind to a cut by the flank, and a flat-bottomed tool
+                    // is all flank above its bottom face. Turned by A between
+                    // two positions close together on the part, its body
+                    // sweeps through the wall while every test pose reads
+                    // nothing. So with such a tool a move that travels
+                    // further than the tool reaches is not fed: the pass
+                    // breaks there and its ends are linked (OP-12, OP-20;
+                    // issue #1010).
+                    out.points.push(None);
+                    out.points.push(Some(*b));
+                    return Ok(());
+                }
                 if depth < MAX_DEPTH {
                     // The straight move must hold at the quarter points too.
                     // A quarter with no material under it is no reason to

@@ -1163,3 +1163,68 @@ fn req_op_20_req_op_02_only_areas_inside_the_operations_boundary_are_reported() 
         assert!(u.x.1 <= 10.0 + 0.6, "{u:?}");
     }
 }
+
+#[test]
+fn req_op_12_req_op_20_a_flat_end_is_not_fed_through_a_blade_on_a_hidden_pass() {
+    // Issue #1010. Two separate radial blades at one X: their sides are
+    // hidden from the drive and finished by passes of their own, where the
+    // tool leans a long way and A turns far between two positions that are
+    // close together on the part. A flat end's body sweeps through the
+    // blade on such a move while its test poses read nothing, so the move
+    // must not be fed.
+    let blades: Vec<Vec<(f64, f64)>> = [90.0, 270.0]
+        .iter()
+        .map(|a| blade(*a, 3.0, 12.0, 2.0))
+        .collect();
+    let mesh = join(
+        &blades
+            .iter()
+            .map(|b| prism(b, 0.0, 6.0, 12))
+            .collect::<Vec<_>>(),
+    );
+    let flat = tool(ToolShape::FlatEnd, 3.0);
+    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 16.0, &flat);
+    let path = generate_on(&f, &f.input(), &[]);
+    let outline = Outline::new(&f.tool);
+    let poses = poses_along(&path, &f.rotary, 4);
+    let x = (1.0, 5.0);
+    let mut worst = 0.0_f64;
+    let mut most = 0.0_f64;
+    let mut over = 0;
+    let mut count = 0;
+    for b in &blades {
+        let (_, deepest) = extremes(&left_on(&outline, &poses, &on_polygon(b, x, 0.25), 3.0));
+        worst = worst.min(deepest);
+        // The two sides, between 5 and 11 mm from the axis.
+        let side = |p: (f64, f64), q: (f64, f64)| {
+            let lerp = |t: f64| (p.0 + t * (q.0 - p.0), p.1 + t * (q.1 - p.1));
+            on_segment(lerp(2.0 / 9.0), lerp(8.0 / 9.0), x, 0.25)
+        };
+        let mut points = side(b[0], b[1]);
+        points.extend(side(b[3], b[2]));
+        let left = left_on(&outline, &poses, &points, 3.0);
+        most = most.max(extremes(&left).0);
+        over += left.iter().filter(|l| **l > 0.05).count();
+        count += left.len();
+    }
+    eprintln!("sides: most left {most:.4}; {over} of {count} points over 0.05");
+    let longest = {
+        let mut from = path.group.start;
+        let mut m = 0.0_f64;
+        for s in &path.group.segments {
+            if s.kind == MoveKind::Cutting {
+                m = m.max((s.end.a.0 - from.a.0).abs());
+            }
+            from = s.end;
+        }
+        m
+    };
+    eprintln!(
+        "flat end on blades: deepest {worst:.4} mm; largest A turn in one cutting move {longest:.2} deg; {} segments",
+        path.group.segments.len()
+    );
+    assert!(worst >= -TOLERANCE, "{worst}");
+    // And the sides are still finished: the passes are broken at those
+    // moves, not left out.
+    assert!(most <= LEFT, "{most}");
+}
