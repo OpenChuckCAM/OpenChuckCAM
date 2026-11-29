@@ -10,6 +10,7 @@ This branch (`claude/simul-edge-review-lanes-plan`) holds only these files and o
 
 - `plan.md`: the options and the proposed plan, by SIMUL-EDGE with SE-PERF, for the owner. Nothing in it is approved.
 - `lane-a-review.txt`: lane A (review of the implementation), session `session_017vEio245niXQJSTVjJArCW`, report of 10:19Z, verbatim.
+- `lane-a-logs.txt`: lane A's three counter logs, verbatim, with their key: the STL blisk to the end, and the STEP blisk cut short twice, once with drops as the code makes them and once with the flat end on the exact faces. Lane A's instrumented diff was not kept.
 - `lane-b-brainstorm.txt`: lane B (brainstorm of other ways to create and check), session `session_017vEinzDyYStNMW2pAAjDMK`, report of 10:40Z, verbatim.
 - `lane-b-evidence.txt`: lane B's replay and counter summaries, from its evidence messages of 10:42Z.
 - `lane-b-prototype-main.rs.txt` and `lane-b-prototype-Cargo.toml.txt`: lane B's throwaway prototype check, which is not product code.
@@ -21,8 +22,11 @@ This branch (`claude/simul-edge-review-lanes-plan`) holds only these files and o
   - the scratch diffs of experiment E/E2;
   - the outline-drop switch;
   - the shrunk-tool drop comparison;
-  - the run summaries.
+  - the run summaries;
+  - the two STEP runs' summary lines (11:03Z).
 
 Lane SE-PERF's #1014 profile, which the plan also uses, is in `docs/archive/0277-issue-1014-closed-piece-split/` on `claude/lane-se-perf-1014-closed-piece-split` at `dabdb2a8`.
+
+Lane B's move logs, its dumped refined STEP mesh and its gdb samples were not kept. `lane-b-evidence.txt` says how to regenerate them.
 
 The reports were copied from the sessions' messages, with their HTML entities decoded. Their busy-machine times give ratios only; their counts are exact.
