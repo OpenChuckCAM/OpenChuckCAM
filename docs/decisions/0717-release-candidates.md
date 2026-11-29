@@ -1,6 +1,6 @@
 # 0717: Release candidates: an `-rc<N>` application tag publishes a pre-release (issue #777; lane RELEASE-TOOLING)
 
-- **Status:** Proposed by lane RELEASE-TOOLING on 29 Nov 2026. The owner chose option A for question 1 (relayed by the coordinator, 29 Nov 2026); the owner chose that the program says "release candidate N" and that the G-code stays on the plain version (Q-RC-ABOUT, relayed 29 Nov 2026); the owner chose that a candidate needs the version's release-notes section, as for a release (Q2, answer A, relayed 29 Nov 2026); question 3 is not answered yet. Only the project owner accepts this record (decision 0049).
+- **Status:** Proposed by lane RELEASE-TOOLING on 29 Nov 2026. The owner chose option A for question 1 (relayed by the coordinator, 29 Nov 2026); the owner chose that the program says "release candidate N" and that the G-code stays on the plain version (Q-RC-ABOUT, relayed 29 Nov 2026); the owner chose that a candidate needs the version's release-notes section, as for a release (Q2, answer A, relayed 29 Nov 2026); the owner chose no private-copy dry run (Q3, answer B, relayed 29 Nov 2026), so the first real candidate is the first run of the path. Only the project owner accepts this record (decision 0049).
 - **Date:** 29 Nov 2026.
 - **Issue:** #777 (Release workflow: support release candidates), milestone 2026.2.
 - **Requirements:** NFR-12 (the notice that generated G-code is verified by the user stays in a candidate's notes), NFR-06 (the same commit gives the same archives, candidate or release).
@@ -28,7 +28,7 @@ The gate's tag check (`xtask/src/release_gate.rs`, `tag_findings`) accepts only 
    - **`check-release`'s message** for a *Development version* that still has bullets names `start-release <version> --into-existing` once the version has a section, and `start-release` before it.
    - Tests: `changelog_flow_start_release_into_existing_adds_the_entries_last_in_their_section`, `..._keeps_the_sections_order_and_the_writers_text`, `..._refuses_what_it_cannot_merge`, `..._is_repeatable`, `changelog_flow_the_command_merges_into_an_existing_section`, `changelog_flow_check_release_points_at_the_command_for_the_candidate_cycle` and `changelog_flow_nightly_notes_say_a_version_is_being_prepared` (xtask, `xtask/src/changelog/tests.rs`).
    - What is the same: a pull request adds its bullet under *Development version* as always (the pull request check wants it there); the crate `CHANGELOG.md` files carry the workspace version heading before and after the candidate; the gate's `check-release` runs for a candidate as for a release.
-9. **The first real test is a candidate tag**, so it is first run in a throwaway private repository (question 3), by the owner. The steps are in `docs/releasing.md`.
+9. **No private-copy dry run; the first real candidate is the first run of the candidate path** (the owner's Q3, answer B, relayed 29 Nov 2026). The candidate path of `release.yml` has only been read, parsed and unit-tested (see *Verification*); the checks that can be made without running it are listed there, with what to watch on the first candidate.
 
 ## Alternatives considered
 
@@ -40,7 +40,7 @@ The gate's tag check (`xtask/src/release_gate.rs`, `tag_findings`) accepts only 
 
 1. Tag spelling: answered A (relayed, 29 Nov 2026).
 2. Answered A (relayed, 29 Nov 2026): a candidate needs the version's release-notes section, as a release does.
-3. Dry run: a private copy of the repository (an owner step), or only a read of the commands?
+3. Answered B (relayed, 29 Nov 2026): no private-copy dry run; read-only checks only, and the first real candidate tag is the first run of the candidate path.
 
 ## Consequences
 
@@ -49,4 +49,24 @@ The gate's tag check (`xtask/src/release_gate.rs`, `tag_findings`) accepts only 
 
 ## Verification
 
-Not yet run. To fill in: the unit tests by name, a dry run of the release workflow on the branch, and the private-copy run of a candidate tag.
+**The candidate path of the release workflow was never run.** Nothing in `release.yml`, `build-archives.yml`, `nightly-build.yml` or the `user-docs` action that is specific to a candidate has executed on a runner or in a copy of the repository. The first real candidate tag (`app-v<version>-rc1`) is its first run. What was done instead, on Linux in the session, at the commits of the #777 branch:
+
+- **Unit tests:** the release gate's tag check (`release_gate::tests::release_candidate_tags_are_accepted_for_the_application_only`, `release_candidate_tags_that_are_always_refused`), the build information (`req_nfr_16_a_release_candidate_says_so_in_the_build_text`, `req_nfr_16_the_release_tag_gives_the_candidate_number`, and the channel tests of decision 0732), the guide tools (`test_release_candidate_guide_names_its_candidate`, `test_release_candidate_tags_that_are_refused`) and the changelog flow (`changelog_flow_start_release_into_existing_*`, `changelog_flow_nightly_notes_say_a_version_is_being_prepared`, `changelog_flow_check_release_points_at_the_command_for_the_candidate_cycle`).
+- **By hand:** `openchuck-cli --version` built with `OPENCHUCK_RELEASE_CHANNEL=prerelease` and `OPENCHUCK_RELEASE_TAG=app-v0.79.0-rc3` prints "OpenChuckCAM 0.79.0 release candidate 3" and "Channel: Pre-release"; a tag of another version stops the build with the message.
+- **The plan job's classification** (`[[ "$tag" =~ ^app-v.+-rc([1-9][0-9]*)$ ]]`, the `name`, `prerelease` and `channel` it gives) was run in a shell on sample tags (`app-v0.79.0`, `-rc1`, `-rc12`, `-rc01`, `-rc0`, `-RC1`, `lib-v0.79.0`, `lib-v0.79.0-rc1`, none): a candidate gets `prerelease=true`, `channel=prerelease` and the name `-rc<N>`; the malformed forms and library tags do not (the gate refuses a malformed `app-v` tag before anything is built). That is the same text as the workflow's, not the workflow run.
+- **Read line by line against the job graph:** every `needs.plan.outputs.*` the workflow uses is declared by the plan job and written by its step (checked with a script: none missing, none unused); every input passed to `build-archives.yml` and to the `user-docs` action is declared there; every `needs:` names a job that exists; `publish-docs` is the only job with a `prerelease != 'true'` condition and nothing needs it; `publish-app`'s environment variables are the plan's outputs; `bash -n` accepts all 31 `run` blocks of the four files (a syntax check, not a run); the YAML parses.
+- **No `actionlint`, `shellcheck` or `yamllint` is installed** in the session, and none was installed (a network install); a run of one of them on the four files is a read-only check the owner or CI may add.
+
+**What a dry run in the real repository proves** (`dry_run` ticked on the Release workflow, as before, for the parts that are not candidate-specific): the plan job with no tag (no candidate, channel `release`, name `openchuckcam-dry-run-<sha>`), the release gate without the tag step, the three archives built through the changed `build-archives.yml` (the new `channel` and `tag` inputs at their defaults, the README step with a `dry-run` kind), `Check the archives`, the user guide built and checked at `app-v<version>` through the changed `build.py` and action (so the release stamp path is not broken), and `publish-app` and `publish-docs` skipped. It does **not** prove: the candidate classification on a real tag push, the build with `OPENCHUCK_RELEASE_TAG` set in CI, the `-rc<N>` archive names, the candidate's README and guide stamp, the pre-release page, the `publish-docs` skip on a publishing run, or `--prerelease`.
+
+**What to watch on the first candidate** (`app-v<version>-rc1`, with the version's release-notes section written first):
+- *Plan job summary:* "Release candidate: 1 (channel prerelease)", "Publishes: true", "Publishes the library family to crates.io: false".
+- *Release gate:* the `tag` step passes for the tag; the release notes step passes.
+- *Archives:* three builds that name `OPENCHUCK_RELEASE_TAG` in the environment of "Build the binaries (release)" and pass; files named `openchuckcam-<version>-rc1-<target>.<ext>`; the README in each archive starts "OpenChuckCAM <version> release candidate 1" and says it is a candidate; `openchuck-cli --version` from the Linux archive shows "release candidate 1" and "Channel: Pre-release"; **Check the archives** passes.
+- *User guide job:* passes, the footer reads "Describes OpenChuckCAM <version> release candidate 1 (app-v<version>-rc1, commit ...)", artifact `user-guide-<version>` uploaded.
+- *Publish the application release:* the GitHub page is a **Pre-release** (badge, and it does not replace the latest release), titled "OpenChuckCAM <version> release candidate 1", with the candidate paragraph first in its notes and four files (three archives and `openchuckcam-<version>-rc1-examples.zip`).
+- *Must be skipped:* `Publish the release's user guide` (no new commit on `docs-releases`, the site's version list unchanged), and the library jobs (no tag of the `lib-v` form). Nothing reaches crates.io.
+- *After the run:* the Docs site workflow runs as after any Release run and deploys the site unchanged; the next nightly build's notes say "Version <version> is being prepared" (item 8; the release lookup there is also unverified).
+- If the plan job misclassifies, `publish-app` would publish a final release for a candidate tag; the owner can delete the release and tag and fix the job. `release.yml` publishes only after the gate, the archives and the guide checks pass.
+
+Also **not verified:** the release lookup of the nightly workflow (item 8), the macOS and Windows builds with the tag set, and the full user guide checks (`lychee`, the Nu checker) at a candidate tag.
