@@ -2842,10 +2842,29 @@ impl Plan<'_> {
     /// The tool at `t` on `track`, or `None` where there is no surface or
     /// the region forbids a cut.
     fn node(&self, track: &Track, axis: &AxisPlan, t: f64) -> Option<Node> {
-        let drive = self.drive_at(track, t)?;
+        self.node_or_lost(track, axis, t).0
+    }
+
+    /// [`Self::node`], and where it is `None`, what [`Self::shank_at`]
+    /// says at `t`: the place, when the tool would be lost there because
+    /// its shank would meet the part. Both come from the one drop of the
+    /// cutting part on the seed's line, which `shank_at` would make again
+    /// on the same line (OI-2286; lane SE-PERF's profile of #1014: on the
+    /// Subby tips every such drop repeated one just made).
+    fn node_or_lost(
+        &self,
+        track: &Track,
+        axis: &AxisPlan,
+        t: f64,
+    ) -> (Option<Node>, Option<crate::assemble::ShankBreak>) {
+        let Some(drive) = self.drive_at(track, t) else {
+            return (None, None);
+        };
         // The plan's angle is continuous along the track; keep it so, and
         // take the normal's angle as its equivalent nearest it.
-        let phi = axis.phi_at(t)?;
+        let Some(phi) = axis.phi_at(t) else {
+            return (None, None);
+        };
         let a = Degrees(self.sense * (90.0 - phi));
         let axis_dir = self.input.rotary.tool_axis(a);
         let line = ToolLine {
@@ -2854,26 +2873,41 @@ impl Plan<'_> {
         };
         // On a hidden surface the tool is placed touching its drive point,
         // and rests there or higher (OP-20).
-        let contact = if track.contour.is_some() {
-            self.input
+        let floor = track.contour.map(|_| 0.0);
+        let contact = match floor {
+            Some(floor) => self
+                .input
                 .surface
-                .drop_tool_above(self.drop_profile, &line, 0.0)?
-        } else {
-            self.input.surface.drop_tool(self.drop_profile, &line)?
+                .drop_tool_above(self.drop_profile, &line, floor),
+            None => self.input.surface.drop_tool(self.drop_profile, &line),
+        };
+        let Some(contact) = contact else {
+            return (None, None);
+        };
+        // Whether the shank, where wider than the cutting part, meets the
+        // part on this line, asked at most once.
+        let clash = std::cell::OnceCell::new();
+        let clashes = || {
+            *clash.get_or_init(|| {
+                self.body.is_some() && self.shank_clashes_over(Some(&contact), &line, floor)
+            })
+        };
+        let lost = || {
+            clashes().then_some(crate::assemble::ShankBreak {
+                x: drive.point.x,
+                a: a.0,
+            })
         };
         if let Some(region) = self.region
             && !region.allows(contact.contact, contact.tip, self.drop_profile, &line)
         {
-            return None;
+            return (None, lost());
         }
         // The shank, where wider than the cutting part, must not meet the
         // part: the pass breaks there (decision record 0368, the owner's
         // answer on OI-1456).
-        if track.contour.is_none()
-            && self.body.is_some()
-            && self.shank_clashes_over(Some(&contact), &line, None)
-        {
-            return None;
+        if track.contour.is_none() && clashes() {
+            return (None, lost());
         }
         // On a hidden surface the tool must rest on its drive point, not on
         // something in the way between the samples where its axis was
@@ -2883,21 +2917,22 @@ impl Plan<'_> {
             let d = drive.point - contact.tip;
             let along = d.dot(axis_dir.get());
             let across = (d - axis_dir.get() * along).length();
-            if hidden::to_tool(self.drop_profile, across, along) > self.tolerance
-                || self.shank_clashes_over(Some(&contact), &line, Some(0.0))
-            {
-                return None;
+            if hidden::to_tool(self.drop_profile, across, along) > self.tolerance || clashes() {
+                return (None, lost());
             }
         }
-        Some(Node {
-            t,
-            a,
-            contact,
-            normal: drive.normal,
-            phi_n: near(drive.phi, phi),
-            phi,
-            raised: false,
-        })
+        (
+            Some(Node {
+                t,
+                a,
+                contact,
+                normal: drive.normal,
+                phi_n: near(drive.phi, phi),
+                phi,
+                raised: false,
+            }),
+            None,
+        )
     }
 
     /// Where the tool at `t` on `track` is lost because its shank would meet
@@ -2995,29 +3030,54 @@ impl Plan<'_> {
     /// there the axis is far from the normal and changes quickly at an
     /// edge, and the drive normal does not measure it.
     fn deviation(&self, track: &Track, a: &Node, b: &Node, at: &Node) -> Option<f64> {
+        let (line, contact) = self.straight_drop(a, b, at);
+        self.deviation_of(track, at, &line, contact)
+    }
+
+    /// The straight move's line from `a` to `b` at `at`, and the cutting
+    /// part's drop on it: [`Self::deviation`] reads the one, and the shank
+    /// check of the same pose reuses it rather than dropping the cutting
+    /// part on the same line again (OI-2286).
+    fn straight_drop(&self, a: &Node, b: &Node, at: &Node) -> (ToolLine, Option<Contact>) {
         let (line, _) = self.straight_pose(a, b, at);
-        self.input
-            .surface
-            .drop_tool(self.drop_profile, &line)
-            .map(|c| {
-                if track.contour.is_some() && c.offset > 0.0 {
-                    let d = c.contact - line.origin;
-                    let along = d.dot(line.axis.get());
-                    let across = (d - line.axis.get() * along).length();
-                    return hidden::to_tool(self.drop_profile, across, along).min(c.offset);
-                }
-                let along = line.axis.get().dot(at.normal.get()).max(0.0);
-                // A cut in is never read at less than half its depth along
-                // the axis: on a face steep along X (a blisk's blade) the drive
-                // normal is nearly across the tool axis, and a drop of tenths
-                // of a millimetre read as thousandths (decision record 0363
-                // item 2). A wall the tool only slides on is a wall move.
-                if c.offset > 0.0 {
-                    c.offset * along.max(MIN_ALONG)
-                } else {
-                    c.offset * along
-                }
-            })
+        let contact = self.input.surface.drop_tool(self.drop_profile, &line);
+        (line, contact)
+    }
+
+    /// Whether the shank, where wider than the cutting part, meets the part
+    /// on `line`, where the cutting part's drop is `contact`.
+    fn clashes_on(&self, line: &ToolLine, contact: Option<&Contact>) -> bool {
+        self.body.is_some() && self.shank_clashes_over(contact, line, None)
+    }
+
+    /// [`Self::deviation`] from the straight move's `line` at `at` and the
+    /// cutting part's drop `contact` on it.
+    fn deviation_of(
+        &self,
+        track: &Track,
+        at: &Node,
+        line: &ToolLine,
+        contact: Option<Contact>,
+    ) -> Option<f64> {
+        contact.map(|c| {
+            if track.contour.is_some() && c.offset > 0.0 {
+                let d = c.contact - line.origin;
+                let along = d.dot(line.axis.get());
+                let across = (d - line.axis.get() * along).length();
+                return hidden::to_tool(self.drop_profile, across, along).min(c.offset);
+            }
+            let along = line.axis.get().dot(at.normal.get()).max(0.0);
+            // A cut in is never read at less than half its depth along
+            // the axis: on a face steep along X (a blisk's blade) the drive
+            // normal is nearly across the tool axis, and a drop of tenths
+            // of a millimetre read as thousandths (decision record 0363
+            // item 2). A wall the tool only slides on is a wall move.
+            if c.offset > 0.0 {
+                c.offset * along.max(MIN_ALONG)
+            } else {
+                c.offset * along
+            }
+        })
     }
 
     /// The tool's line and A on the straight machine move from `a` to `b`
@@ -3172,20 +3232,18 @@ impl Plan<'_> {
         let t = 0.5 * (a.t + b.t);
         // On a hidden surface a test pose where the shank meets the part
         // fails too (OP-20).
-        let clash = |q: &Node| {
-            self.body.is_some() && self.shank_clashes(&self.straight_pose(a, b, q).0, None)
-        };
-        let middle = middle.unwrap_or_else(|| self.node(track, axis, t));
         // A middle lost because the shank would meet the part breaks the
         // pass, as on a hidden surface (decision record 0368).
-        let shank_mid = if middle.is_none() {
-            self.shank_at(track, axis, t)
-        } else {
-            None
+        let (middle, shank_mid) = match middle {
+            Some(None) => (None, self.shank_at(track, axis, t)),
+            Some(given) => (given, None),
+            None => self.node_or_lost(track, axis, t),
         };
         match middle {
             Some(mid) => {
-                let over = self.deviation(track, a, b, &mid);
+                let (mid_line, mid_drop) = self.straight_drop(a, b, &mid);
+                let over = self.deviation_of(track, &mid, &mid_line, mid_drop);
+                let clash_mid = || self.clashes_on(&mid_line, mid_drop.as_ref());
                 let error = over.unwrap_or(0.0);
                 let jumps = self.travel(a, b) > self.reach;
                 if depth < MAX_DEPTH {
@@ -3201,16 +3259,17 @@ impl Plan<'_> {
                     // record 0363 item 2).
                     let quarter = |n: &Option<Node>| match n {
                         Some(q) => {
-                            self.deviation(track, a, b, q)
+                            let (line, drop) = self.straight_drop(a, b, q);
+                            self.deviation_of(track, q, &line, drop)
                                 .is_none_or(|e| e.abs() > self.chord)
-                                || clash(q)
+                                || self.clashes_on(&line, drop.as_ref())
                         }
                         None => self.gappy(track),
                     };
                     let first = self.node(track, axis, 0.5 * (a.t + mid.t));
                     let second = self.node(track, axis, 0.5 * (mid.t + b.t));
                     if over.is_none_or(|e| e.abs() > self.chord)
-                        || clash(&mid)
+                        || clash_mid()
                         || self.long_move_cuts(track, axis, a, b)
                         || quarter(&first)
                         || quarter(&second)
@@ -3226,7 +3285,7 @@ impl Plan<'_> {
                             out,
                         );
                     }
-                } else if clash(&mid) {
+                } else if clash_mid() {
                     // The shank still meets the part after every halving:
                     // the pass breaks here, and the move is a link.
                     out.breaks.push(crate::assemble::ShankBreak {
@@ -3538,21 +3597,13 @@ impl Plan<'_> {
     ) -> Result<Vec<Pass>> {
         let n = track.seeds;
         let ts: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64).collect();
-        let nodes: Vec<Option<Node>> = parallel::map_in_order(&ts, |t| self.node(track, axis, *t));
-        context.check_cancelled()?;
         // Where a seed is lost because the shank would meet the part, the
         // pass breaks there and the break is said (decision record 0368).
-        let lost: Vec<Option<crate::assemble::ShankBreak>> = if self.body.is_some() {
-            parallel::map_in_order(&ts.iter().zip(&nodes).collect::<Vec<_>>(), |(t, n)| {
-                if n.is_none() {
-                    self.shank_at(track, axis, **t)
-                } else {
-                    None
-                }
-            })
-        } else {
-            vec![None; ts.len()]
-        };
+        let (nodes, lost): (Vec<Option<Node>>, Vec<Option<crate::assemble::ShankBreak>>) =
+            parallel::map_in_order(&ts, |t| self.node_or_lost(track, axis, *t))
+                .into_iter()
+                .unzip();
+        context.check_cancelled()?;
         let breaks = |i: usize| self.gappy(track) || lost.get(i).is_some_and(Option::is_some);
 
         let mut pieces: Vec<Vec<Node>> = Vec::new();

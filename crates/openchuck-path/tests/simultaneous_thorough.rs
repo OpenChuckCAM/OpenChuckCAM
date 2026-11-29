@@ -476,3 +476,149 @@ fn req_op_20_the_shank_check_compares_drops_on_one_surface() {
     let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
     assert!(path.shank_breaks.is_empty(), "{:?}", path.shank_breaks);
 }
+
+thread_local! {
+    /// The cutting-part drop this thread asked last ([`Drops`]).
+    static LAST_DROP: std::cell::Cell<Option<[u64; 8]>> = const { std::cell::Cell::new(None) };
+}
+
+/// A mesh surface that counts the drops of the cutting part (a profile no
+/// wider than 2 mm), and those that repeat, bit for bit, the drop the same
+/// thread asked just before.
+#[derive(Debug)]
+struct Drops {
+    inner: MeshSurface,
+    drops: AtomicU64,
+    again: AtomicU64,
+    body: AtomicU64,
+}
+
+impl Drops {
+    fn note(&self, profile: &RevolvedProfile, line: &ToolLine, floor: Option<f64>) {
+        if profile.cutting_radius() > 2.0 {
+            self.body.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        let (o, a) = (line.origin, line.axis.get());
+        let key = [
+            o.x.to_bits(),
+            o.y.to_bits(),
+            o.z.to_bits(),
+            a.x.to_bits(),
+            a.y.to_bits(),
+            a.z.to_bits(),
+            floor.map_or(u64::MAX, f64::to_bits),
+            profile.cutting_radius().to_bits(),
+        ];
+        self.drops.fetch_add(1, Ordering::Relaxed);
+        let before = LAST_DROP.with(|last| last.replace(Some(key)));
+        if before == Some(key) {
+            self.again.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+impl SurfaceSource for Drops {
+    fn bounds(&self) -> Aabb {
+        self.inner.bounds()
+    }
+    fn project(&self, point: Point3) -> Option<SurfacePoint> {
+        self.inner.project(point)
+    }
+    fn distance(&self, point: Point3) -> Option<f64> {
+        self.inner.distance(point)
+    }
+    fn within(&self, point: Point3, max_distance: f64) -> bool {
+        self.inner.within(point, max_distance)
+    }
+    fn cast_ray(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<RayHit> {
+        self.inner.cast_ray(origin, direction, max_distance)
+    }
+    fn tessellation(&self) -> &TriangleMesh {
+        self.inner.tessellation()
+    }
+    fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.note(profile, line, None);
+        self.inner.drop_tool(profile, line)
+    }
+    fn drop_tool_above(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: f64,
+    ) -> Option<Contact> {
+        self.note(profile, line, Some(at_least));
+        self.inner.drop_tool_above(profile, line, at_least)
+    }
+    fn drop_tool_tessellated(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> Option<Contact> {
+        self.note(profile, line, at_least);
+        self.inner.drop_tool_tessellated(profile, line, at_least)
+    }
+    fn drop_accuracy(&self) -> f64 {
+        self.inner.drop_accuracy()
+    }
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &GapQuery,
+    ) -> Option<ToolGap> {
+        self.inner.tool_gap(profile, line, query)
+    }
+    fn tool_gap_accuracy(&self) -> f64 {
+        self.inner.tool_gap_accuracy()
+    }
+    fn drop_on_part(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.inner.drop_on_part(profile, line)
+    }
+}
+
+#[test]
+fn req_op_20_oi_2286_a_seed_s_shank_check_does_not_drop_the_cutting_part_again() {
+    // The seed drops the cutting part on its line, then checks that the
+    // wider shank does not rest above it there; the check reuses that drop
+    // rather than dropping the cutting part on the same line again (OI-2286,
+    // lane SE-PERF's profile: 47% of a STEP part's ball drops were such
+    // repeats). The shank is far above the tube, so the check runs at every
+    // seed and never breaks the pass.
+    let f = Fixture::new(MeshSurface::new(&tube(3.0)).unwrap(), 9.0, &ball(3.0));
+    let surface = Drops {
+        inner: MeshSurface::new(&tube(3.0)).unwrap(),
+        drops: AtomicU64::new(0),
+        again: AtomicU64::new(0),
+        body: AtomicU64::new(0),
+    };
+    let input = StrategyInput {
+        surface: &surface,
+        shank: Some(openchuck_path::Shank {
+            radius: 3.0,
+            height: 20.0,
+        }),
+        ..f.input()
+    };
+    let v: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, 2.0),
+        (names::TOLERANCE, TOLERANCE),
+        (names::FEED, 300.0),
+        (names::PLUNGE_FEED, 100.0),
+    ]
+    .into_iter()
+    .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
+    .collect();
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
+    assert!(path.shank_breaks.is_empty(), "{:?}", path.shank_breaks);
+    let bodies = surface.body.load(Ordering::Relaxed);
+    let drops = surface.drops.load(Ordering::Relaxed);
+    let again = surface.again.load(Ordering::Relaxed);
+    eprintln!("cutting-part drops {drops}, asked again at once {again}; body drops {bodies}");
+    assert!(bodies > 0, "the shank check ran");
+    assert_eq!(
+        again, 0,
+        "{again} of {drops} cutting-part drops repeat the one just made on the same line"
+    );
+}
