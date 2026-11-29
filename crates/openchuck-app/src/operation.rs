@@ -802,6 +802,7 @@ fn generate_unnamed(
             &setup.workholding,
             setup.stock.as_ref(),
             &part,
+            work_frame,
             &|_| !limited,
         )
         .map_err(|e| {
@@ -1069,6 +1070,7 @@ fn generate_unnamed(
                     cutting_radius: profile.cutting_radius(),
                     reach: tool_reach(&profile, &snapshot.tool),
                     leave,
+                    frame: work_frame,
                 },
             )
             .into_iter()
@@ -1198,6 +1200,7 @@ fn generate_unnamed(
             &setup.workholding,
             setup.stock.as_ref(),
             &part,
+            work_frame,
             &touched,
         )
         .map_err(|e| {

@@ -650,11 +650,12 @@ mod tests {
         );
         for words in [
             "Travel (setup 'Setup 1'): ",
-            "he start of the stock, at X -64.770, is 56.160 mm past the machine's X travel: it \
-             would be at machine X -263.160, and the machine reaches -207.000 to -1.000.",
+            // Both positions, each labelled: X from the work zero, then the
+            // machine's own X (decision 0699, question 3).
+            "he start of the stock, at X -64.770 (machine X -263.160), is 56.160 mm past the \
+             machine's X travel, which reaches machine X -207.000 to -1.000.",
             "Move the stock towards +X (Start X, or X from and X to for a box), with the part \
              (Offset along X) and the work zero (Zero at X), or shorten it.",
-            "X is measured from the machine's rotary reference point, at machine X -198.390.",
         ] {
             assert!(text.contains(words), "{words}: {text}");
         }
@@ -675,7 +676,22 @@ mod tests {
             Some(-198.39),
             openchuck_types::position::WorkFrame::default(),
         );
-        assert!(text.contains("at X 202.390, is 5.000 mm past"), "{text}");
+        assert!(
+            text.contains("at X 202.390 (machine X 4.000), is 5.000 mm past"),
+            "{text}"
+        );
+        // A work zero moves the X and not the machine's: Zero at X 10 reads
+        // 192.390 beside the same machine X.
+        let moved = crate::overview::setup_warning_in_form(
+            "S",
+            &at_end("the end of the part"),
+            Some(-198.39),
+            openchuck_types::position::WorkFrame::new(10.0),
+        );
+        assert!(
+            moved.contains("at X 192.390 (machine X 4.000), is 5.000 mm past"),
+            "{moved}"
+        );
         assert!(
             text.contains("Move the part towards -X (Offset along X)."),
             "{text}"
