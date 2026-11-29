@@ -875,10 +875,7 @@ fn round_on_round_bar(name: &str, size: f64, leave: f64, held: bool) -> PathBuf 
 #[test]
 fn req_op_24_req_set_09_round_facing_beside_a_grip_keeps_its_ring_with_a_stock_to_leave() {
     let dir = round_on_round_bar("round-996-h1", 23.5, 0.5, true);
-    // The Makera Z1 only for now: the LinuxCNC post refuses every Round
-    // facing of this bar, H1 or not, in its written-motion timing (the first
-    // move of the spiral after the ring), issue #998.
-    for name in ["makera-z1"] {
+    for name in ["makera-z1", "linuxcnc"] {
         let run = post(&dir, name);
         assert_clear_of_the_grip(&run);
         // The ring at the grip's end: fed moves at the tool's centre limit,
@@ -1050,60 +1047,65 @@ fn round_on_the_bar_generates(size: f64, leave: f64) {
             let case = format!("size {size}, stock to leave {leave}, held {held}");
             let dir = round_on_round_bar("round-996-o3", size, leave, held);
             let mut app = Application::open(&dir, Threads::Exactly(2)).unwrap();
-            // Through the Makera Z1 post (the LinuxCNC post waits on #998).
-            let run = app
-                .start_regenerate_with_post(
-                    PostSelection::Builtin("makera-z1".into()),
-                    OutputGrouping::Setup,
-                )
-                .wait()
-                .unwrap_or_else(|e| panic!("{case}: {e}"));
-            let notes: Vec<String> = run
-                .notes
-                .iter()
-                .filter(|t| t.contains("facing leaves"))
-                .cloned()
-                .collect();
-            // Where the part with its stock to leave stands above the
-            // finished radius, by the STL, between the part's ends.
-            let above: Vec<f64> = (0..=6100)
-                .map(|i| 17.990_234_375 + f64::from(i) * 0.01)
-                .filter(|&x| envelope.at(x) + leave > target + 1e-6)
-                .collect();
-            if above.is_empty() {
-                assert!(notes.is_empty(), "{case}: {notes:?}");
-            } else {
-                assert_eq!(notes.len(), 1, "{case}: {notes:?}");
-                let stretches = note_stretches(&notes[0]);
-                for x in &above {
-                    assert!(
-                        stretches
-                            .iter()
-                            .any(|(a, b)| a - 1e-3 <= *x && *x <= b + 1e-3),
-                        "{case}: X {x} stands above the finished radius outside {stretches:?}"
-                    );
-                }
-            }
-            // Every fed move keeps the stock to leave above the part under
-            // the tool's flat bottom, along the tool axis.
-            let group = facing(&run);
-            let mut from = group.start;
-            for s in &group.segments {
-                if s.kind.is_fed() {
-                    for p in [from, s.end] {
-                        let t = p.axis.get();
-                        let floor =
-                            envelope.under([p.tip.x, p.tip.y, p.tip.z], [t.x, t.y, t.z], RADIUS)
-                                + leave;
-                        let height = p.tip.y * t.y + p.tip.z * t.z;
+            // Through both built-in posts; the second reuses the toolpath.
+            for name in ["makera-z1", "linuxcnc"] {
+                let case = format!("{case}, post {name}");
+                let run = app
+                    .start_regenerate_with_post(
+                        PostSelection::Builtin(name.into()),
+                        OutputGrouping::Setup,
+                    )
+                    .wait()
+                    .unwrap_or_else(|e| panic!("{case}: {e}"));
+                let notes: Vec<String> = run
+                    .notes
+                    .iter()
+                    .filter(|t| t.contains("facing leaves"))
+                    .cloned()
+                    .collect();
+                // Where the part with its stock to leave stands above the
+                // finished radius, by the STL, between the part's ends.
+                let above: Vec<f64> = (0..=6100)
+                    .map(|i| 17.990_234_375 + f64::from(i) * 0.01)
+                    .filter(|&x| envelope.at(x) + leave > target + 1e-6)
+                    .collect();
+                if above.is_empty() {
+                    assert!(notes.is_empty(), "{case}: {notes:?}");
+                } else {
+                    assert_eq!(notes.len(), 1, "{case}: {notes:?}");
+                    let stretches = note_stretches(&notes[0]);
+                    for x in &above {
                         assert!(
-                            height >= floor - 0.011,
-                            "{case}: a fed move at X {} is {height} from the axis, under {floor}",
-                            p.tip.x
+                            stretches
+                                .iter()
+                                .any(|(a, b)| a - 1e-3 <= *x && *x <= b + 1e-3),
+                            "{case}: X {x} stands above the finished radius outside {stretches:?}"
                         );
                     }
                 }
-                from = s.end;
+                // Every fed move keeps the stock to leave above the part under
+                // the tool's flat bottom, along the tool axis.
+                let group = facing(&run);
+                let mut from = group.start;
+                for s in &group.segments {
+                    if s.kind.is_fed() {
+                        for p in [from, s.end] {
+                            let t = p.axis.get();
+                            let floor = envelope.under(
+                                [p.tip.x, p.tip.y, p.tip.z],
+                                [t.x, t.y, t.z],
+                                RADIUS,
+                            ) + leave;
+                            let height = p.tip.y * t.y + p.tip.z * t.z;
+                            assert!(
+                                height >= floor - 0.011,
+                                "{case}: a fed move at X {} is {height} from the axis, under {floor}",
+                                p.tip.x
+                            );
+                        }
+                    }
+                    from = s.end;
+                }
             }
             std::fs::remove_dir_all(dir).unwrap();
         }
