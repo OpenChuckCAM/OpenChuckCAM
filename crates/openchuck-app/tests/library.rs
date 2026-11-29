@@ -132,3 +132,22 @@ fn req_set_01_a_program_that_names_no_folder_uses_the_release_folder() {
     assert_eq!(openchuck_app::library::app_folder(), "OpenChuckCAM");
     assert_eq!(openchuck_app::library::APP_FOLDER, "OpenChuckCAM");
 }
+
+/// Decision 0732: the settings file and the acknowledgements file of this program are in the
+/// application's folder, whose name is the release's unless the front end chose another.
+#[test]
+fn req_set_01_the_settings_files_are_in_the_application_folder() {
+    let folder = std::path::Path::new(openchuck_app::library::app_folder());
+    if let Some(settings) = openchuck_app::settings::SettingsFile::default_location() {
+        assert!(settings.file().ends_with(folder.join("settings.toml")));
+    }
+    if let Some(acknowledgements) =
+        openchuck_app::acknowledgement::Acknowledgements::default_location()
+    {
+        assert!(
+            acknowledgements
+                .file()
+                .ends_with(folder.join("settings.toml"))
+        );
+    }
+}

@@ -242,5 +242,21 @@ mod tests {
         );
         let message = FolderNameError::Invalid("x y".to_owned()).to_string();
         assert!(message.contains("'x y'"), "{message}");
+        let message = FolderNameError::AlreadySet("A".to_owned()).to_string();
+        assert!(message.contains("already set to 'A'"), "{message}");
+    }
+
+    /// Decision 0732: the front end's call sets the name for the run; asking for the release's own
+    /// name changes nothing for the other tests of this process, and a different name afterwards is
+    /// refused, so the folders cannot change mid-run.
+    #[test]
+    fn req_set_01_the_front_ends_call_fixes_the_name_for_the_run() {
+        assert_eq!(set_app_folder(APP_FOLDER), Ok(()));
+        assert_eq!(app_folder(), APP_FOLDER);
+        assert_eq!(
+            set_app_folder("OpenChuckCAM-Prerelease"),
+            Err(FolderNameError::AlreadySet(APP_FOLDER.to_owned()))
+        );
+        assert_eq!(app_folder(), APP_FOLDER);
     }
 }

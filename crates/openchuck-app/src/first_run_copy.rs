@@ -333,6 +333,17 @@ mod tests {
         assert!(!offer_due(&s.release(), &s.own()));
     }
 
+    /// A release with tools and no machine profiles (or the reverse) copies what it has.
+    #[test]
+    fn req_set_01_a_release_without_machine_profiles_copies_its_tools() {
+        let s = Scratch::new("tools-only");
+        write(&s.release().join("tools/t1.toml"), "tool one\n");
+        assert!(offer_due(&s.release(), &s.own()));
+        let report = copy_from_release(&s.release(), &s.own()).unwrap();
+        assert_eq!((report.machines, report.tools), (0, 1));
+        assert!(!s.own().join("machines").exists());
+    }
+
     /// Decision 0732 item 6: a copied file this build cannot read is reported, and was copied as
     /// it was.
     #[test]
