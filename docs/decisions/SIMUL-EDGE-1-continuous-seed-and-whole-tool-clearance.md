@@ -797,6 +797,7 @@ Added (provisional numbers):
 
 - **OI-9975** (29 Nov 2026): the owner's acceptance of this record as amended on 29 Nov 2026. Open.
 - **OI-9976** (29 Nov 2026): the annotated tags that keep the shelved measure, which the lane's session could not push. Open.
+- **OI-9977** (29 Nov 2026): the owner's approval of the plan that follows the review of the Thorough gouge check (Q-PLAN). The plan and its evidence are in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`. It raises Q-MEASURE, Q-PLACE, Q-1014-C and Q-1014-TARGET, and holds Q-1010 and Q-THOROUGH-FLAT until its step 2. Open.
 
 To update in the first build pull request after PATH-QUALITY-1 merges: OI-318 and OI-337 (the owner's choice and this record).
 
@@ -854,4 +855,9 @@ Work branch `claude/lane-simul-edge-se2-proven-check`, local at the time of writ
   - the bull nose, tapered ball, V-bit, chamfer and custom profiles (the guide says "not measured");
   - Simulate with the check on at this head (lane SE-PERF measured it at `23fab1bd`: the worst overcut was 0.051 mm on the STEP ball blisk and 0.0522 mm on the STL flat blisk);
   - coverage of `openchuck-project`, `openchuck-app` and `openchuck-cli` (to run before the push).
-- **Open items:** OI-9975 (acceptance) and OI-9976 (the tags). The owner's questions on flat-bottomed tools and on the work limit are with the coordinator; no `OI-` number has been taken for them yet.
+- **Review of the check (29 Nov 2026).** Three independent read-only sessions reviewed the check at `6b7c7100`, at the owner's request: a review, a brainstorm, and single-point contact. With lane SE-PERF's #1014 profile, they found two faults that make the proof fail moves it cannot cure. Neither fault is in the proof:
+  - On a STEP part, a flat end is placed on the import tessellation but checked against the refined one.
+  - With a flat end, the fitter reads the cut at the wrong point.
+
+  The proof does work that cannot change its answer. A cheaper proof is possible in either measure. The options and the proposed plan, with all the evidence, are in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`. Nothing in the plan is built until the owner approves it (OI-9977). The guide's two "to be decided" cells wait for its step 2.
+- **Open items:** OI-9975 (acceptance), OI-9976 (the tags) and OI-9977 (the plan). The owner's questions on flat-bottomed tools and on the work limit are held in the plan.
