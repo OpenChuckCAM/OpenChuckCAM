@@ -97,6 +97,12 @@ pub struct Pass {
     /// fitting's merge at walls leaves a pass with such points as it is, so
     /// the indices keep their points.
     pub plunge_fed: Vec<usize>,
+    /// How far from the rotary axis a link into this pass must be before it
+    /// turns A, if anywhere: it rises there first, turns A, and comes down.
+    /// Round facing gives the whole setup's reach plus the approach
+    /// distance, above which Facing's rapid check proves a turning rapid
+    /// clear (issue #880). `None` turns A where the link is.
+    pub turn_above: Option<f64>,
 }
 
 /// A strategy's passes with what it found worth telling the user, as
@@ -603,10 +609,19 @@ fn generate_unsettled(
             &common,
             &entry,
             descent,
-            // The faces next to the face set, which swarf alone is given:
-            // its entries and exits are checked against them as well
-            // (decision record 0682; issue #572).
-            region.and_then(|r| r.neighbours),
+            // The faces a lead or helix is checked against as well: the
+            // faces next to the face set, which swarf alone is given
+            // (decision record 0682; issue #572), with the pass's own cut
+            // allowed; for every other strategy limited to a selection, the
+            // part's faces outside it, with the tolerance only (decision
+            // record 0701; issue #957).
+            region.and_then(|r| match r.neighbours {
+                Some(faces) => Some((faces, crate::assemble::Allowance::PassCut)),
+                None if strategy.name() == crate::swarf::NAME => None,
+                None => r
+                    .outside
+                    .map(|faces| (faces, crate::assemble::Allowance::Tolerance)),
+            }),
             context,
         )?
     };
@@ -811,6 +826,7 @@ fn keep_clear(
                 .map(|(at, _)| at)
                 .collect();
             kept.push(Pass {
+                turn_above: pass.turn_above,
                 helical_pass_start: helical_start_pending,
                 low_link: pass.low_link,
                 points: piece.into_iter().map(|(_, point)| point).collect(),
@@ -1104,6 +1120,7 @@ mod tests {
 
     fn pass(xs: &[f64]) -> Pass {
         Pass {
+            turn_above: None,
             helical_pass_start: false,
             low_link: false,
             points: xs.iter().map(|&x| point(x)).collect(),

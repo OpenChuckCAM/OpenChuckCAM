@@ -664,7 +664,7 @@ fn facing_labels(
 }
 
 /// Issue #881 (the owner's answers of 25 Nov 2026, decision record
-/// MOPUP-1-A): each Facing label in the view is at most 32 characters and
+/// 0702): each Facing label in the view is at most 32 characters and
 /// says what its number is measured from. On the Baluster set-up, Box
 /// facing of all four sides gives one label per face, its finished plane's
 /// distance from the rotary axis; one per pair of opposite faces, the
@@ -830,4 +830,357 @@ fn req_ui_03_req_op_24_the_generated_flat_stop_marker_is_where_its_cut_stops() {
     };
     assert_eq!(draft_note(&draft), 1, "{:?}", draft.notes);
     assert_eq!(draft_note(&generated), 0, "{:?}", generated.notes);
+}
+
+/// The Baluster's round bar (diameter 24, length 63) with Round facing to
+/// Finished size `size` over the Part extent, with Stock to leave `leave`,
+/// the start held for 8 mm or not (issues #880 and #996).
+fn round_on_round_bar(name: &str, size: f64, leave: f64, held: bool) -> PathBuf {
+    let dir = round_bar(name, 63.0, 2.0, 2.2225);
+    let operation = dir.join(format!("operations/{FACING}.toml"));
+    let text = std::fs::read_to_string(&operation).unwrap();
+    assert!(text.contains("stock_to_leave = 1.0\n"));
+    std::fs::write(
+        &operation,
+        text.replace(
+            "shape = \"end\"",
+            &format!("shape = \"round\"\nsize = {size:?}\nextent = \"part\""),
+        )
+        .replace(
+            "stock_to_leave = 1.0\n",
+            &format!("stock_to_leave = {leave:?}\n"),
+        ),
+    )
+    .unwrap();
+    if !held {
+        let setup = dir.join(format!("setups/{SETUP}.toml"));
+        let text = std::fs::read_to_string(&setup).unwrap();
+        assert!(text.contains("\n[workholding.start]\nlength = 8.0\n"));
+        std::fs::write(
+            &setup,
+            text.replace("\n[workholding.start]\nlength = 8.0\n", "\n"),
+        )
+        .unwrap();
+    }
+    dir
+}
+
+/// Issue #996, the owner's answer H1: Round facing beside a grip with a
+/// Stock to leave dropped the tool grown by the stock to leave onto the
+/// held region too, so the ring it turns beside the grip (the whole tool
+/// 0.5 mm clear of it, decision 0161) touched the grip and was dropped, and
+/// the completion check refused the strip it left. The stock to leave is
+/// kept from the part only: the ring is cut, and no fed move comes within
+/// 0.5 mm of the grip.
+#[test]
+fn req_op_24_req_set_09_round_facing_beside_a_grip_keeps_its_ring_with_a_stock_to_leave() {
+    let dir = round_on_round_bar("round-996-h1", 23.5, 0.5, true);
+    for name in ["makera-z1", "linuxcnc"] {
+        let run = post(&dir, name);
+        assert_clear_of_the_grip(&run);
+        // The ring at the grip's end: fed moves at the tool's centre limit,
+        // X 27.078, turning A a whole turn without moving along X.
+        let limit = HELD_END + RADIUS + HELD_CLEAR;
+        let group = facing(&run);
+        let mut from = group.start;
+        let mut turned = 0.0;
+        for s in &group.segments {
+            if s.kind.is_fed()
+                && (from.tip.x - limit).abs() < 1e-3
+                && (s.end.tip.x - limit).abs() < 1e-3
+            {
+                turned += (s.end.a.0 - from.a.0).abs();
+            }
+            from = s.end;
+        }
+        assert!(
+            turned >= 360.0 - 1e-6,
+            "{name}: the ring at the grip turns {turned}°"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The Baluster's furthest distance from the rotary axis at each X of its
+/// own STL, placed as the example places it (its X 0 at X 17.990234375, the
+/// model centred on the axis), worked out here from the file's triangles
+/// alone: the ends of each triangle's cross-section at `x`.
+struct Envelope {
+    triangles: Vec<[[f64; 3]; 3]>,
+}
+
+impl Envelope {
+    fn baluster() -> Self {
+        let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../testdata/examples/baluster/baluster-project/models/\
+                 419712af3f46aa8fa43fea3f17e544c6.stl",
+        ))
+        .unwrap();
+        let n = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        let f = |o: usize| f64::from(f32::from_le_bytes(bytes[o..o + 4].try_into().unwrap()));
+        let triangles = (0..n)
+            .map(|i| {
+                let o = 84 + 50 * i + 12;
+                [0, 1, 2].map(|k| {
+                    let v = o + 12 * k;
+                    [f(v) + 17.990_234_375, f(v + 4), f(v + 8)]
+                })
+            })
+            .collect();
+        Self { triangles }
+    }
+
+    /// The furthest the part reaches from the axis at `x`.
+    fn at(&self, x: f64) -> f64 {
+        let mut best: f64 = 0.0;
+        for t in &self.triangles {
+            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                let (lo, hi) = (a[0].min(b[0]), a[0].max(b[0]));
+                if x < lo || x > hi {
+                    continue;
+                }
+                let s = if hi > lo {
+                    (x - a[0]) / (b[0] - a[0])
+                } else {
+                    0.0
+                };
+                let p = |k: usize| a[k] + (b[k] - a[k]) * s;
+                best = best.max(p(1).hypot(p(2)));
+                if hi <= lo {
+                    best = best.max(b[1].hypot(b[2]));
+                }
+            }
+        }
+        best
+    }
+
+    /// The part's highest point along the tool axis `t` (unit, square to X)
+    /// under a flat tool of radius `r` whose tip is at `tip`: each triangle
+    /// clipped to a polygon just holding the tool's round bottom, the height
+    /// being linear on a triangle, so
+    /// its highest point on the clipped polygon is one of its corners.
+    fn under(&self, tip: [f64; 3], t: [f64; 3], r: f64) -> f64 {
+        let u = [0.0, -t[2], t[1]];
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let mut best = f64::NEG_INFINITY;
+        for tri in &self.triangles {
+            let mut poly: Vec<[f64; 3]> = tri
+                .iter()
+                .map(|v| [v[0] - tip[0], dot(*v, u) - dot(tip, u), dot(*v, t)])
+                .collect();
+            // The 32-sided polygon just holding the tool's round bottom.
+            const SIDES: u32 = 32;
+            let reach = r / (std::f64::consts::PI / f64::from(SIDES)).cos();
+            for k in 0..SIDES {
+                let th = std::f64::consts::TAU * f64::from(k) / f64::from(SIDES);
+                let (c, s) = (th.cos(), th.sin());
+                let side = |p: &[f64; 3]| c * p[0] + s * p[1] - reach;
+                let mut out = Vec::new();
+                for k in 0..poly.len() {
+                    let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+                    let (da, db) = (side(&a), side(&b));
+                    if da <= 0.0 {
+                        out.push(a);
+                    }
+                    if (da <= 0.0) != (db <= 0.0) {
+                        let f = da / (da - db);
+                        out.push([0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * f));
+                    }
+                }
+                poly = out;
+                if poly.is_empty() {
+                    break;
+                }
+            }
+            for p in &poly {
+                best = best.max(p[2]);
+            }
+        }
+        best
+    }
+}
+
+/// The X stretches of a Round facing note, "X a to b and X c to d".
+fn note_stretches(note: &str) -> Vec<(f64, f64)> {
+    let head = note
+        .split("facing leaves")
+        .nth(1)
+        .unwrap()
+        .split(" unfaced at")
+        .next()
+        .unwrap();
+    head.split("X ")
+        .skip(1)
+        .map(|part| {
+            let mut words = part.split(" to ");
+            let a: f64 = words
+                .next()
+                .unwrap()
+                .trim()
+                .trim_end_matches(',')
+                .parse()
+                .unwrap();
+            let b: f64 = words
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .trim_end_matches(',')
+                .parse()
+                .unwrap();
+            (a, b)
+        })
+        .collect()
+}
+
+/// Issue #996, the owner's answer O3, on the Baluster bar at Finished size
+/// `size`: every case generates. Where the part with its Stock to leave
+/// stands above the finished radius, the face is left unfaced there and a
+/// note says where (its stretches cover every such X, by the part's own
+/// STL), and every fed move keeps the stock to leave above the part.
+fn round_on_the_bar_generates(size: f64, leave: f64) {
+    let envelope = Envelope::baluster();
+    let target = 0.5 * size;
+    {
+        for held in [true, false] {
+            let case = format!("size {size}, stock to leave {leave}, held {held}");
+            let dir = round_on_round_bar("round-996-o3", size, leave, held);
+            let mut app = Application::open(&dir, Threads::Exactly(2)).unwrap();
+            // Through both built-in posts; the second reuses the toolpath.
+            for name in ["makera-z1", "linuxcnc"] {
+                let case = format!("{case}, post {name}");
+                let run = app
+                    .start_regenerate_with_post(
+                        PostSelection::Builtin(name.into()),
+                        OutputGrouping::Setup,
+                    )
+                    .wait()
+                    .unwrap_or_else(|e| panic!("{case}: {e}"));
+                let notes: Vec<String> = run
+                    .notes
+                    .iter()
+                    .filter(|t| t.contains("facing leaves"))
+                    .cloned()
+                    .collect();
+                // Where the part with its stock to leave stands above the
+                // finished radius, by the STL, between the part's ends.
+                let above: Vec<f64> = (0..=6100)
+                    .map(|i| 17.990_234_375 + f64::from(i) * 0.01)
+                    .filter(|&x| envelope.at(x) + leave > target + 1e-6)
+                    .collect();
+                if above.is_empty() {
+                    assert!(notes.is_empty(), "{case}: {notes:?}");
+                } else {
+                    assert_eq!(notes.len(), 1, "{case}: {notes:?}");
+                    let stretches = note_stretches(&notes[0]);
+                    for x in &above {
+                        assert!(
+                            stretches
+                                .iter()
+                                .any(|(a, b)| a - 1e-3 <= *x && *x <= b + 1e-3),
+                            "{case}: X {x} stands above the finished radius outside {stretches:?}"
+                        );
+                    }
+                }
+                // Every fed move keeps the stock to leave above the part under
+                // the tool's flat bottom, along the tool axis.
+                let group = facing(&run);
+                let mut from = group.start;
+                for s in &group.segments {
+                    if s.kind.is_fed() {
+                        for p in [from, s.end] {
+                            let t = p.axis.get();
+                            let floor = envelope.under(
+                                [p.tip.x, p.tip.y, p.tip.z],
+                                [t.x, t.y, t.z],
+                                RADIUS,
+                            ) + leave;
+                            let height = p.tip.y * t.y + p.tip.z * t.z;
+                            assert!(
+                                height >= floor - 0.011,
+                                "{case}: a fed move at X {} is {height} from the axis, under {floor}",
+                                p.tip.x
+                            );
+                        }
+                    }
+                    from = s.end;
+                }
+            }
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+}
+
+#[test]
+fn req_op_24_req_nfr_07_round_facing_to_22_with_1_mm_to_leave_on_the_baluster_bar_generates() {
+    round_on_the_bar_generates(22.0, 1.0);
+}
+
+#[test]
+fn req_op_24_req_nfr_07_round_facing_to_22_with_0_5_mm_to_leave_on_the_baluster_bar_generates() {
+    round_on_the_bar_generates(22.0, 0.5);
+}
+
+#[test]
+fn req_op_24_req_nfr_07_round_facing_to_22_with_none_to_leave_on_the_baluster_bar_generates() {
+    round_on_the_bar_generates(22.0, 0.0);
+}
+
+#[test]
+fn req_op_24_req_nfr_07_round_facing_to_23_5_with_1_mm_to_leave_on_the_baluster_bar_generates() {
+    round_on_the_bar_generates(23.5, 1.0);
+}
+
+#[test]
+fn req_op_24_req_nfr_07_round_facing_to_23_5_with_0_5_mm_to_leave_on_the_baluster_bar_generates() {
+    round_on_the_bar_generates(23.5, 0.5);
+}
+
+#[test]
+fn req_op_24_req_nfr_07_round_facing_to_23_5_with_none_to_leave_on_the_baluster_bar_generates() {
+    round_on_the_bar_generates(23.5, 0.0);
+}
+
+/// Issue #996: the Baluster bar's Round facing with stretches left unfaced
+/// makes the same toolpath at 1, 2 and N threads (GC-07, NFR-06).
+#[test]
+fn req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count() {
+    let dir = round_on_round_bar("round-996-threads", 22.0, 1.0, true);
+    let gcode = |threads: usize| {
+        let app = Application::open(&dir, Threads::Exactly(threads)).unwrap();
+        format!("{:?}", app.regenerate().unwrap().toolpath)
+    };
+    let one = gcode(1);
+    assert_eq!(one, gcode(2));
+    assert_eq!(one, gcode(8));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Issue #998: Round facing of the Baluster on the example's round bar
+/// (size 23.5, start held for 8 mm) was refused by the LinuxCNC post, "move
+/// 75 is timed at 0.166071 s but needs at least 0.166667 s": the first move
+/// of the spiral turns A 5 degrees, held to A's limit, while X moves 0.03
+/// mm, and its F word, rounded to the nearest tenth, was rounded up. The
+/// post now writes it, and the moves A's limit sets keep to it as written.
+/// (The Makera Z1 counts A in its F word, so its F is large and its
+/// rounding too small to matter here; it posted this case already.)
+#[test]
+fn req_op_24_req_gc_08_round_facing_on_the_round_bar_posts_through_linuxcnc() {
+    let dir = round_bar("round-998", 63.0, 2.0, 2.2225);
+    let operation = dir.join(format!("operations/{FACING}.toml"));
+    let text = std::fs::read_to_string(&operation).unwrap();
+    assert!(text.contains("shape = \"end\"") && text.contains("stock_to_leave = 1.0\n"));
+    std::fs::write(
+        &operation,
+        text.replace(
+            "shape = \"end\"",
+            "shape = \"round\"\nsize = 23.5\nextent = \"part\"",
+        )
+        .replace("stock_to_leave = 1.0\n", "stock_to_leave = 0.0\n"),
+    )
+    .unwrap();
+    let run = post(&dir, "linuxcnc");
+    assert!(!facing(&run).segments.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
 }

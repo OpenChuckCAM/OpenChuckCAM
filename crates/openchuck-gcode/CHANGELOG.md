@@ -1,8 +1,24 @@
 # Changelog
 
+## 0.79.0
+
+- **Family release (0.79.0; WORK-FRAME, WF-1):** `openchuck-types` writes a position in a message from the work zero and `openchuck-path` follows it; no change to this crate.
+
+## 0.78.0
+
+- **Family release (0.78.0; PATH-QUALITY; issues #880 and #996):** `openchuck-path` adds `Pass::turn_above` and `FacingGeometry::Round::above` (breaking), raises Round facing's links that turn A above the setup, and leaves Round unfaced where the part stands above the finished radius; no change to this crate.
+
 ## 0.77.0
 
-- **Family release (0.77.0; WORK-FRAME, WF-1):** `openchuck-types` writes a position in a message from the work zero and `openchuck-path` follows it; no change to this crate.
+- **Family release (0.77.0; PATH-QUALITY; issues #967 and #971):** `openchuck-path` faces an end with a lip down to the lip, reads whether a tab meets an end against the part alone, and counts indexed finishing's run-outs and the steps between rings past a point towards the most points; no change to this crate.
+
+## 0.76.0
+
+- **Family release (0.76.0; SEV1-929; issue #998):** `openchuck-post` writes each fed F word rounded down, never up, to at least four significant figures (changed output: F words below 100 gain a digit, and no F word is above the exact feed); no change to this crate.
+
+## 0.75.0
+
+- **Family release (0.75.0; PATH-QUALITY; issue #957):** `openchuck-path` measures a lead or helix entry of an operation limited to a selection against the part's faces outside the selection that it comes near, and refuses one that would cut them; no change to this crate.
 
 ## 0.74.0
 

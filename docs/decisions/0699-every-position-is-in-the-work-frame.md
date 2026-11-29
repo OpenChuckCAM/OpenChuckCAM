@@ -99,7 +99,7 @@ If accepted as recommended, no stored value and no G-code changes; a warning's X
 
 ## As built (WF-1)
 
-Branch `claude/lane-work-frame-1`, provisional version 0.77.0 (the merge order settles the number).
+Branch `claude/lane-work-frame-1`, version 0.79.0 (main was at 0.78.0 at the merge) (the merge order settles the number).
 
 - **Design.** The work zero is carried in `JobContext` (`with_work_frame`, `work_frame`; a context from `new` has zero at X 0). `openchuck_types::position::WorkFrame` is the one formatter (`x`, `n`, `x_span`, and the labelled forms "machine X" and "model X"). `openchuck-path` writes each position into its message as a marker (`words::x`, `n`, `x_span`, `x_list`, private-use characters) and `generate_with` settles every notice and every `PathError` once, at the edge (`words::settle`; exported as `openchuck_path::settle` for hosts and tests that call a planner directly). `SetupWarning::text(frame)` replaces the old `Display`; `validate_workholding` and the setup overview take the frame; `operation.rs` passes `WorkFrame::of_setup(&setup.frame)`. The project file and the G-code are unchanged (option B).
 - **Real site counts.** The record's "about 26 sites" was an undercount: **77** position sites in `openchuck-path` (21 files) were moved to the formatter, plus the setup and workholding messages in `openchuck-types` and the one wiring call in the application. The label list is **three** constants ("machine X", "from the rotary reference point", "model X"), not the "five" of the exit criteria; a test pins exactly these three.

@@ -261,6 +261,7 @@ pub(crate) fn regenerate(
     cache: &PipelineCache,
     record: &crate::overview::GenerationRecord,
     until: Option<OperationId>,
+    force: bool,
     context: &JobContext<'_>,
 ) -> Result<Regeneration, AppError> {
     // Playback's checkpoints are kept only by a run that simulates every
@@ -328,12 +329,20 @@ pub(crate) fn regenerate(
     // With caching off, none of the hashing and keying is done.
     let caching = cache.versions() != 0;
     let generation = cache.generation();
+    // The count of kept toolpaths made again differently, with this run's
+    // own, for the key of its posted files (decision 0711).
+    let mut replaced = cache.replaced();
+    // The results this run has put, which a replacement keeps.
+    let mut made_here: Vec<(OperationId, crate::cache::Key)> = Vec::new();
     let files = if caching {
         crate::cache::ModelFiles::read(location, project)
     } else {
         crate::cache::ModelFiles::default()
     };
     let mut previous = None;
+    // Each operation of the run by the key of its result, for reusing the
+    // posted files (issue #698); `None` once one has no key.
+    let mut keys: Option<Vec<(OperationId, crate::cache::Key)>> = caching.then(Vec::new);
     for (i, operation) in operations.iter().enumerate() {
         context.check_cancelled()?;
         // A failure from here to the next operation is this operation's.
@@ -357,7 +366,14 @@ pub(crate) fn regenerate(
         } else {
             None
         };
-        let hit = key.and_then(|k| cache.get(operation.id, k));
+        keys = keys.and_then(|mut all| {
+            all.push((operation.id, key?));
+            Some(all)
+        });
+        let kept = key.and_then(|k| cache.get(operation.id, k));
+        // "Regenerate all" makes every operation again and keeps what the
+        // cache held only to compare (issue #559).
+        let (hit, kept) = if force { (None, kept) } else { (kept, None) };
         let cached_path = hit.is_some();
         let (path, cached_stock) = if let Some(hit) = hit {
             regeneration.reused.push(operation.id);
@@ -385,10 +401,28 @@ pub(crate) fn regenerate(
                 carried,
                 &within,
             )?);
+            if let Some((kept, key)) = kept.as_ref().zip(key)
+                && *kept.path != *made
+            {
+                regeneration
+                    .warnings
+                    .push(not_noticed(&operation.name, key, &kept.path, &made));
+            }
+            // The files posted from the old toolpath are kept under a key
+            // that is still equal: drop them, with or without a post chosen
+            // now, so no later run takes them. A forced run with nothing
+            // kept to compare (a result dropped for newer ones, or caching
+            // off) cannot say the toolpath is the same, so it counts too:
+            // the export dialog then posts again.
+            if force && kept.as_ref().is_none_or(|kept| *kept.path != *made) {
+                cache.replaced_differently(&made_here);
+                replaced += 1;
+            }
             if let Some(key) = key
                 && files.unchanged(location, project, operation)
             {
-                cache.put(operation.id, key, Arc::clone(&made), generation);
+                cache.put(operation.id, key, Arc::clone(&made), generation, replaced);
+                made_here.push((operation.id, key));
             }
             regeneration.generated.push(operation.id);
             (made, None)
@@ -487,7 +521,7 @@ pub(crate) fn regenerate(
                     )?;
                     regeneration.simulated.push(operation.id);
                     if let Some(key) = key {
-                        cache.put_stock(operation.id, key, Arc::clone(state), generation);
+                        cache.put_stock(operation.id, key, Arc::clone(state), generation, replaced);
                     }
                 }
             }
@@ -678,7 +712,37 @@ pub(crate) fn regenerate(
     regeneration.toolpath.validate()?;
     if let Some((selection, grouping)) = post {
         context.check_cancelled()?;
-        let posted = crate::posting::post_toolpath(&regeneration, selection, grouping, context)?;
+        let definition = selection.load()?;
+        // The files posted from exactly these inputs, if they are kept: the
+        // same bytes (GC-07), without posting the whole program again.
+        let key = keys.map(|operations| crate::cache::PostedKey {
+            operations,
+            project: Arc::clone(&regeneration.project),
+            post: definition.clone(),
+            grouping,
+            generation,
+            replaced,
+        });
+        // "Regenerate all" posts again too: a toolpath it made differently
+        // under the same key must not take the files posted from the old
+        // one (issues #559 and #698).
+        let posted = match key
+            .as_ref()
+            .filter(|_| !force)
+            .and_then(|k| cache.posted(k))
+        {
+            Some(kept) => Arc::unwrap_or_clone(kept),
+            None => {
+                let posted = crate::posting::post_toolpath_with(
+                    &regeneration,
+                    definition,
+                    grouping,
+                    context,
+                )?;
+                cache.put_posted(key, Arc::new(posted.clone()));
+                posted
+            }
+        };
         regeneration.gcode = posted.files;
         regeneration.reports = posted.reports;
         regeneration.notes.extend(posted.notes);
@@ -698,6 +762,42 @@ pub(crate) fn regenerate(
         1.0,
     );
     Ok(regeneration)
+}
+
+/// The warning of "Regenerate all" for an operation whose toolpath came out
+/// differently from the one kept for the same inputs (issue #559, record
+/// 0711): a change the cache key did not notice, which is a fault to
+/// report. It names the operation and gives what a report needs (the build,
+/// the start of the key, the move counts and the first move that differs),
+/// and nothing else from the project.
+fn not_noticed(
+    name: &str,
+    key: crate::cache::Key,
+    kept: &crate::operation::OperationPath,
+    made: &crate::operation::OperationPath,
+) -> String {
+    let (before, after) = (&kept.group.segments, &made.group.segments);
+    let first = if kept.group.start == made.group.start {
+        before
+            .iter()
+            .zip(after.iter())
+            .position(|(a, b)| a != b)
+            .unwrap_or_else(|| before.len().min(after.len()))
+            + 1
+    } else {
+        0
+    };
+    let key = key.to_string();
+    format!(
+        "Regenerate all (operation '{name}'): its toolpath came out differently from the one \
+         kept, although nothing it is made from had changed, so a change was not noticed. \
+         The new toolpath is the one used now. Please report it, with this message: build {}, \
+         key {}, {} kept, {} now, first difference at move {first}.",
+        env!("CARGO_PKG_VERSION"),
+        key.get(..19).unwrap_or(&key),
+        openchuck_path::counted(before.len(), "move", "moves"),
+        openchuck_path::counted(after.len(), "move", "moves"),
+    )
 }
 
 #[cfg(test)]
@@ -791,6 +891,7 @@ mod tests {
                 })
                 .collect();
             Ok(vec![Pass {
+                turn_above: None,
                 helical_pass_start: false,
                 low_link: false,
                 points,
@@ -856,10 +957,36 @@ mod tests {
             &app.cache,
             &app.record,
             None,
+            false,
             &context,
         )
         .unwrap();
         (run, spy.seen.into_inner().unwrap())
+    }
+
+    /// Decision 0711: a simulation that read the cache before a run made a
+    /// toolpath again differently cannot attach its stock to the new path
+    /// kept under the same key.
+    #[test]
+    fn req_gc_07_a_stock_from_before_a_replaced_toolpath_is_not_kept() {
+        let mut p = TestProject::new("stock-across-replaced");
+        p.app.register_strategy(Arc::new(OneRing)).unwrap();
+        p.add_operation("Ring", "one_ring");
+        simulate(&p.app);
+        let cache = &p.app.cache;
+        let (id, key, path, stock) = cache.a_stock().unwrap();
+        // The simulation's run read these before the replacement.
+        let (generation, replaced) = (cache.generation(), cache.replaced());
+        // A forced run replaces the toolpath and keeps its own under the key.
+        cache.replaced_differently(&[]);
+        cache.put(id, key, path, generation, cache.replaced());
+        assert_eq!(cache.stocks_kept(), 0);
+        cache.put_stock(id, key, stock, generation, replaced);
+        assert_eq!(
+            cache.stocks_kept(),
+            0,
+            "the earlier run's stock is not kept"
+        );
     }
 
     #[test]
@@ -948,6 +1075,7 @@ mod tests {
             &p.app.cache,
             &p.app.record,
             None,
+            false,
             &context,
         )
     }
@@ -1036,6 +1164,7 @@ mod tests {
                 &p.app.cache,
                 &p.app.record,
                 None,
+                false,
                 &context,
             );
             let regeneration = result.unwrap_or_else(|e| panic!("simulate {simulate}: {e}"));

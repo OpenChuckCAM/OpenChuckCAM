@@ -131,6 +131,13 @@ pub trait ParametricFace: Send + Sync + std::fmt::Debug {
     /// The trim test: whether `uv` lies on the face, inside its boundary
     /// loops.
     fn contains(&self, uv: Uv) -> bool;
+
+    /// A box that holds the whole face, however it curves between any
+    /// points sampled on it, where the face can give one cheaply (an exact
+    /// face: its control hull, or its speed bound); `None` where it cannot.
+    fn bounds(&self) -> Option<Aabb> {
+        None
+    }
 }
 
 /// The selected surfaces of a part, as the strategies see them.
@@ -204,6 +211,21 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
     /// free end of the part from the end of a tab (decision record 0344).
     fn drop_on_part(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
         self.drop_tool(profile, line)
+    }
+
+    /// [`cast_ray`](Self::cast_ray) onto the part alone, leaving out any
+    /// held region or retaining tab joined to it (a
+    /// [`crate::CompositeSurface`]); the same as `cast_ray` for a surface
+    /// that is only the part. The ray analogue of
+    /// [`drop_on_part`](Self::drop_on_part): reads the part's own material
+    /// along a line where a tab placed by hand overlaps it (issue #971).
+    fn cast_ray_on_part(
+        &self,
+        origin: Point3,
+        direction: UnitVec3,
+        max_distance: f64,
+    ) -> Option<RayHit> {
+        self.cast_ray(origin, direction, max_distance)
     }
 
     /// The round holes of the selected surfaces, found from their cylindrical

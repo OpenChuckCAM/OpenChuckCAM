@@ -40,14 +40,29 @@ pub(in crate::facing) fn verify(
             diameter,
             x_extent,
             unfaced,
-        } => round(
-            setup,
-            group,
-            diameter * 0.5,
-            crate::facing::description::faced_span(x_extent, &unfaced),
-            tolerance,
-            context,
-        )?,
+            above,
+        } => {
+            // Where the part with its stock to leave stands above the
+            // finished radius, the face is left unfaced (issue #996, the
+            // owner's answer O3), as beside a grip: no completion is required
+            // there (`above_grow` says how far beyond a stretch that is).
+            let leave = parameters.number(names::STOCK_TO_LEAVE)?;
+            let required = crate::facing::description::less_above(
+                &[crate::facing::description::faced_span(x_extent, &unfaced)],
+                &above,
+                crate::facing::description::above_grow(leave, parameters.number(names::STEPOVER)?),
+            );
+            round(
+                setup,
+                group,
+                diameter * 0.5,
+                &required,
+                &above,
+                0.5 * setup.tool.diameter.0 + leave + crate::facing::description::ROUND_EDGE,
+                tolerance,
+                context,
+            )?
+        }
         _ => return Err(refuse("expected legacy Flat/Round geometry")),
     }
     Ok(())
@@ -126,14 +141,25 @@ impl Helix {
     }
 }
 
+/// Round completion: over every X span of `required`, the final layer is cut
+/// at `target` all round. A cut within `beside` of a stretch in `above`,
+/// where the passes follow the part, need not be at the target.
+#[allow(clippy::too_many_arguments)]
 fn round(
     setup: &FacingSetup<'_>,
     group: &ToolpathGroup,
     target: f64,
-    extent: (f64, f64),
+    required: &[(f64, f64)],
+    above: &[crate::facing::description::PartAbove],
+    beside: f64,
     tolerance: f64,
     context: &JobContext<'_>,
 ) -> Result<()> {
+    let near_above = |x0: f64, x1: f64| {
+        above
+            .iter()
+            .any(|a| x0.max(x1) >= a.x.0 - beside && x0.min(x1) <= a.x.1 + beside)
+    };
     let rotary = RotaryMapping::of_profile(setup.machine);
     // The flute must reach the selected radial tolerance shell. Restrict
     // interpolation error explicitly instead of trusting rounded endpoints.
@@ -161,7 +187,9 @@ fn round(
             if a.height.min(b.height) < target - tolerance {
                 return Err(refuse("Round cut overcuts the nominal radius"));
             }
-            if a.height.max(b.height) <= target + 0.25 * tolerance {
+            if a.height.max(b.height) <= target + 0.25 * tolerance
+                && !near_above(from.tip.x, to.tip.x)
+            {
                 if a.across.abs() > reserve
                     || b.across.abs() > reserve
                     || (a.height - b.height).abs() > reserve
@@ -228,23 +256,25 @@ fn round(
             .filter(|(a, b)| a <= b)
             .collect::<Vec<_>>();
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut x = extent.0;
-        for (a, b) in spans {
-            if b < x {
-                continue;
+        for extent in required {
+            let mut x = extent.0;
+            for &(a, b) in &spans {
+                if b < x {
+                    continue;
+                }
+                if a > x {
+                    break;
+                }
+                x = x.max(b);
             }
-            if a > x {
-                break;
+            if x < extent.1 {
+                return Err(refuse(
+                    "Round has an unfinished axial/angular strip; full circumference is required",
+                ));
             }
-            x = x.max(b);
-        }
-        if x < extent.1 {
-            return Err(refuse(
-                "Round has an unfinished axial/angular strip; full circumference is required",
-            ));
         }
     }
-    if lines.is_empty() {
+    if lines.is_empty() && !required.is_empty() {
         return Err(refuse("Round has no checked full-circumference finish"));
     }
     Ok(())
