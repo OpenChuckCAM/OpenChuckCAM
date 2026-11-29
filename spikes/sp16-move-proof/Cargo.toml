@@ -1,0 +1,17 @@
+# SP-16 cheaper move proof: throwaway replay harness (never merged; AGENTS.md spike rule; record SIMUL-EDGE-2).
+[package]
+name = "sp16-move-proof"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[dependencies]
+openchuck-path = { path = "../../crates/openchuck-path" }
+openchuck-types = { path = "../../crates/openchuck-types" }
+openchuck-testkit = { path = "../../crates/openchuck-testkit" }
+
+[profile.release]
+debug = "line-tables-only"
