@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.79.0
+
+- **Family release (0.79.0; WORK-FRAME, WF-1):** `openchuck-types` writes a position in a message from the work zero and `openchuck-path` follows it; no change to this crate.
+
 ## 0.78.0
 
 - **Family release (0.78.0; PATH-QUALITY; issues #880 and #996):** `openchuck-path` adds `Pass::turn_above` and `FacingGeometry::Round::above` (breaking), raises Round facing's links that turn A above the setup, and leaves Round unfaced where the part stands above the finished radius; no change to this crate.

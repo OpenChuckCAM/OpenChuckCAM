@@ -568,7 +568,7 @@ fn above_note(
     let grow = description::above_grow(leave, stepover);
     let spans: Vec<String> = above
         .iter()
-        .map(|a| format!("X {:.3} to {:.3}", a.x.0 - grow, a.x.1 + grow))
+        .map(|a| crate::words::x_span(a.x.0 - grow, a.x.1 + grow))
         .collect();
     let spans = match spans.as_slice() {
         [one] => one.clone(),
