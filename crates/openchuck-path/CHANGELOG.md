@@ -1,12 +1,26 @@
 # Changelog
 
-## 0.76.0 (PATH-QUALITY; issues #967 and #971; review findings of 0.73.0 and 0.74.0; not breaking, output change in rare cases; version provisional)
+## 0.77.0 (PATH-QUALITY; issues #967 and #971; review findings of 0.73.0 and 0.74.0; not breaking, output change in rare cases; version provisional)
 
 - **Changed output (Face free ends, ends that do not reach round the rotary axis):** the end's nearest point to the axis is read at planes from just inside the face to a tool radius in, the nearest taken, not only a tool radius in, so an end that comes nearer the axis at its face (a lip) is faced down to it. Ends of one section along X are faced as before.
 - **Changed warning (tabs):** whether a tab meets an end face is read against the part alone, so a hand-placed tab that overlaps the part along X no longer hides the Part cut free warnings. The arcs read the part alone too.
 - **New refusals (the most points, 5,000,000):** indexed finishing counts each pass's run-outs past both ends (`beyond`, decision 0343), with or without Finish to a point; helical finishing in Rings counts the steps between the rings past a point, sharp or blended. A job over the limit is refused before any point is fitted.
 - **Faster, same output:** a ring ramp finds its height between moves by a binary search.
 - **Added (not breaking):** `SurfaceSource::cast_ray_on_part`, the ray analogue of `drop_on_part`, with a default that is `cast_ray`; `CompositeSurface` answers it from the part alone.
+
+## 0.76.0
+
+- **Family release (0.76.0; SEV1-929; issue #998):** `openchuck-post` writes each fed F word rounded down, never up, to at least four significant figures (changed output: F words below 100 gain a digit, and no F word is above the exact feed); no change to this crate.
+
+## 0.75.0 (PATH-QUALITY; issue #957; decision 0701, proposed; not breaking, output change: new refusals)
+
+- **New refusal (Entry Lead and Helix, every strategy but swarf, an operation limited to a selection):** a lead or helix is measured against the part's faces outside the selection (`RegionConstraint::outside`) that it comes near: the faces whose box meets the box the tool's cutting part sweeps over the entry, sampled lazily as swarf samples its faces next to the face set. One that would cut such a face deeper than the tolerance and the sampling slack is refused, naming the face. Where the pass itself cuts the face where the move meets it, the refusal says so. Plunge and Ramp, swarf (decision 0682, unchanged) and faces with no exact form (a mesh) are not measured.
+- **Fixed (CodeRabbit on #972):** the measure reaches the tool on up its axis past the top of the flutes, as far as any face goes, so a swarf entry keeps decision 0682's refusals there; each face's box is read from its whole untrimmed surface, so no part of a trim a coarse grid misses is left out of the measure; for the faces outside a selection the point where the move meets the pass is measured too.
+- **Added (not breaking):** `ParametricFace::bounds`, a default method (`None`) that a face may answer with a box holding all of it; `BrepSurface`'s exact faces give their own box (the control hull of a B-spline, a speed-bound margin for an analytic face). The measure beside a selection uses it for each face's box, so a face that curves between grid points is not left out.
+
+## Unreleased (MOPUP-1, PR M10; issue #892; a non-breaking addition, no version change)
+
+- **Changed:** pencil clean-up's `min_length` (Shortest cut) is a `ParameterKind::LengthOrTool`: a length in millimetres or `tool_diameter`, the operation's tool's diameter when the path is made, as face flow's Shortest cut is (decision 0686). Its default stays 0 mm, so a call that does not give it keeps every stretch; a number gives the same path as before. No API change: the parameter's name and the `ParameterKind` variant already exist.
 
 ## 0.74.0 (PATH-QUALITY; issue #834; decision 0700, proposed; not breaking, output change)
 
