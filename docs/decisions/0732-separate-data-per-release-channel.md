@@ -1,0 +1,62 @@
+# 0732: The pre-release channel keeps its own settings, library and logs (lane RELEASE-TOOLING; with decision 0718)
+
+- **Status:** Draft, Proposed by lane RELEASE-TOOLING on 29 Nov 2026. It records the owner's answer to Q9 (the pre-release channel has its own settings and library folders, to avoid clashes with the release; relayed by the coordinator, 29 Nov 2026). Nothing is built. The channel's name (Q10) and the first-run copy (item 6) are open. Only the project owner accepts this record.
+- **Date:** 29 Nov 2026.
+- **Requirements:** SET-01 and TL-01 (the default machine and tool library folders), PRJ-08 (recovery), NFR-16 (the build information), NFR-18 (the diagnostic log), NFR-12 (the notice acknowledgement), NFR-09 (no network).
+- **Amends, if accepted:** [decision 0151](0151-build-traceability.md) (only the front ends use the build information; they now also say the channel), [decision 0029](0029-slice-8-viewport-and-shell.md) item 15 (the default library folders), and [decision 0718](0718-windows-installer.md) item 18 (shared data, replaced by this record).
+- **Numbers:** decision 0732 (the coordinator's next free for this lane). An open item may be needed for the first-run copy if it is deferred: to be allocated.
+- **Open items:** none added yet.
+
+## Context
+
+The application reads and writes per-user files in a folder named by one constant, `APP_FOLDER` (`"OpenChuckCAM"`, `crates/openchuck-app/src/library.rs`), and a log folder with the same name in `apps/openchuck-ui/src/logging.rs`. A release and a nightly or a release candidate installed side by side (decision 0718, items 16 to 18) would use the same files. The owner asked for separate folders.
+
+## The per-user locations today, and for the pre-release channel
+
+Windows paths are shown; Linux and macOS follow the same rule (`config_folder_from`, `user_folder`). The pre-release folder name is `OpenChuckCAM-Prerelease` (the final spelling follows Q10; once released it is never changed).
+
+| What | Where today | Pre-release channel | Notes |
+| --- | --- | --- | --- |
+| `settings.toml`: interface, window, recent projects, Simulate choices, the export notice acknowledgements | `%APPDATA%\OpenChuckCAM\settings.toml` (`settings.rs`, `acknowledgement.rs` share the file) | `%APPDATA%\OpenChuckCAM-Prerelease\settings.toml` | separate |
+| Machine profiles | `%APPDATA%\OpenChuckCAM\machines` | `%APPDATA%\OpenChuckCAM-Prerelease\machines` | separate |
+| Tool library | `%APPDATA%\OpenChuckCAM\tools` | `%APPDATA%\OpenChuckCAM-Prerelease\tools` | separate; its default tools install on first use (TL-12) |
+| Log | `%LOCALAPPDATA%\OpenChuckCAM\logs\openchuckcam.log` (`OPENCHUCK_LOG_DIR` overrides; then beside the program; then a private temp folder) | `%LOCALAPPDATA%\OpenChuckCAM-Prerelease\logs` | separate; on macOS `~/Library/Logs/OpenChuckCAM-Prerelease`, on Linux `$XDG_STATE_HOME/openchuckcam-prerelease` |
+| Recovery checkpoints | `.openchuck-recovery` inside each project folder | unchanged | shared: part of the project |
+| Result cache | `cache` inside each project folder (`openchuck-project/src/cache.rs`) | unchanged | shared: part of the project; its key holds the build version |
+| Projects, exported G-code, example projects | where the user puts them | unchanged | shared: the user's files |
+| Window state of the graphics toolkit | not kept: the application does not use eframe's persistence | none | nothing to separate |
+| The command line | no default library folder: `--library <folder>` is explicit on each command | none | nothing to separate |
+
+Found no other per-user location in the source (a search of `crates` and `apps` for the configuration, state, cache and recent-file folders, 29 Nov 2026); a crash or bug-report file is not written to a folder of its own today.
+
+## Decision (proposed)
+
+1. **The channel is a build-time fact.** `build-archives.yml` sets `OPENCHUCK_RELEASE_CHANNEL` (`release` for a release, `prerelease` for a nightly and a release candidate; the owner's Q10 names the second) for the two cargo builds of the front ends; `openchuck-buildinfo`'s build script reads it, with `cargo:rerun-if-env-changed`, and `BuildInfo` gains a `channel` the About window and `--version` show, with the commit (decision 0717's release candidate text uses the same mechanism). Unset, the channel is `release`.
+2. **The front ends pass the folder name into the application.** `openchuck-app` may not use the build information (decision 0151, the `xtask` dependency table). `openchuck-app::library` gets `set_app_folder(name)` (set once, at the start of `openchuck-ui`; a second call is ignored, and the name must be one safe folder name) and `app_folder()` replacing the constant `APP_FOLDER`; `default_folders`, `SettingsFile::default_location` and `Acknowledgements::default_location` use it. `openchuck-ui`'s log folder takes the same name. No `xtask` dependency edit is needed: the front ends already use both crates. The folder names are `OpenChuckCAM` and `OpenChuckCAM-Prerelease`.
+3. **All platforms.** The pre-release folders apply on Linux, macOS and Windows: a nightly on any platform and a release have the same clash.
+4. **A developer or local build** (no variable) uses the Release folders: nothing changes for developers, and the tests, which read no real folder, are unaffected.
+5. **A portable (zip) nightly** is the same binary as the nightly installer's, so it uses the same pre-release folders; a release zip uses the Release folders. The folder follows the build, not how it was installed.
+6. **First run of the pre-release channel (question 11).** It starts with an empty tool library (the default tools install, TL-12), no machine profiles and default settings. Proposed: when its folders are empty and the Release folders exist, a plain prompt, once, never automatic: "Copy your machine profiles and tool library from OpenChuckCAM?" with Copy and Start empty, the answer kept in the pre-release folder. The copy is of files only, unchanged, never of `settings.toml`, because that file holds the export notice acknowledgements and the window and recent-project state, which should start fresh (the owner may want the recent list). Files from a newer schema than this build reads are copied unchanged and refused when read, by number, as today ([decision 0703](0703-tool-library-schema.md), issue #864); the prompt reports how many were copied and how many this build cannot read. Nothing is written to the Release folders.
+7. **The command line** has no default library or settings folder, so nothing follows a channel except the build text (`openchuck-cli --version` shows the channel). The folder of a data file is the `--library` flag; the guide's examples that name `~/.config/OpenChuckCAM/...` stay right for the Release channel and the pre-release guide text names the other folder. No new flag or environment variable. `OPENCHUCK_LOG_DIR` still overrides the log folder for either channel.
+
+## Tests (to write first, from the requirements)
+
+- Unit tests for each path function with a given channel name and environment: the settings file, the machine and tool folders, the log folder, on the three platforms, with no real user folder read or written (`req_set_01_...`, `req_tl_01_...`, `req_nfr_18_...`).
+- A test that two channel names give disjoint folders and that no name is empty, has a separator or is `..`.
+- A `openchuck-buildinfo` test of the text with each channel and with none, and a CLI test that `--version` shows the channel.
+- A test that the first-run offer copies files and not `settings.toml`, never writes the Release folders, and reports an unreadable file (item 6).
+
+## Consequences
+
+- **Code:** `openchuck-buildinfo` (build script, text), `openchuck-app` (library, settings, acknowledgement path functions), `openchuck-ui` (start-up, log folder, the offer and its window), `openchuck-cli` (nothing but the version text), `build-archives.yml` and `release.yml` and the nightly caller (the variable). Only application crates and workspace tooling change: no library crate (`openchuck-types`, `-path`, `-post`, `-gcode`), so no `CHANGELOG.md` entry of a crate and no `cargo-semver-checks` effect; a heavy CI run, as any shipped-code change.
+- **Documents:** the guide's install, settings, machine-profile and tool-library pages name the pre-release folders; the About window text; decision 0718 item 18; the release notes bullet under *UI and workflow*.
+- **Order:** this is its own pull request, separate from #777 and #697. The build-time channel shares its plumbing with decision 0717's "release candidate" text (the optional Q-RC-ABOUT), so they should ship together or this first; the installer pull request (#697) comes after this one, because the installer's Pre-release channel relies on the pre-release folders being separate.
+
+## Owner questions
+
+- Q10: the channel's name and so the folder name.
+- Q11: the first-run offer: none, machines and tools only (proposed), or also the settings.
+
+## Verification
+
+Not run. Nothing here is built. The table of locations comes from reading the source on 29 Nov 2026, not from running the application.
