@@ -53,6 +53,12 @@
     - A alone is not enough: the counting run with A was stopped at 1,724 s, still refining. A plain build with A, exact contact on, is running (SE-PERF).
     - It changes output on any part with a B-spline piece that bends more than half way round; step_ball is byte-identical.
   - *Cause 2 (OI-2286)* is a repeated seed drop: 47% of ball drops. Byte-identical by construction.
+  - *Shank clearance with exact contact on (SE-PERF, traced at `8340392b`, not fixed; the coordinator files the ticket).* `Plan::shank_clashes` (`simultaneous/hidden.rs`) drops the cutting ball and the body on one line. It calls a clash when the body rests more than `SHANK_SLACK` × tolerance (0.001 mm) above the ball.
+    - With exact contact on, the ball is dropped on the exact faces but the body (no exact drop) on the tessellation. So the comparison measures the two surfaces' own difference: in the first 100,001 calls, never beyond 0.02 mm either way, and over 0.001 mm in 14,842 (15%).
+    - On the Subby tips the path breaks at 3,214 places for "shank clearance" with exact contact on, against 0 with it off. Seeds are lost, the path is broken and linked, and the surface is left uncut. This applies to any STEP part with exact contact on and a shank wider than the cutter.
+    - The sibling test near `hidden.rs:1048` (`b.offset <= c.offset + slack`) compares the same way.
+    - It sits in the same function as OI-2286. One change could settle both: reuse the seed's contact, and compare like with like (both drops on the same surface). Unlike OI-2286 alone, that change is not byte-identical: it restores the uncut surface with exact contact on.
+    - Trace: `docs/archive/0277-issue-1014-closed-piece-split/subby-shank-check-trace.txt` on `claude/lane-se-perf-1014-closed-piece-split` at `8340392b`.
   - *Cause 3 (OI-2285),* trim bounds taken over the whole patch, is 74% of drop time after A. That is its share, not a measured gain. It can move contacts within the drop tolerance (0.0001 mm) on any STEP part with B-spline faces.
   - *Cause 4 (OI-1111):* no normal cone for rational patches. It needs a derivation and a proof test.
 - **Check-off STEP time (B4.1).** With the check off, STEP time is in `nurbs_ray` Newton solves started from every grid point.
@@ -74,9 +80,9 @@ The three fit together: F1 and F2 make the proof fail moves it cannot cure, and 
   - main with exact contact on: not finished at 1 h (2,067 MB);
   - exact contact off: 904.2 s, Simulate at 0.1 mm 0.0457 mm, none beyond one cell;
   - tier B with exact contact off: not finished at 1 h;
-  - with change A: as in F7.
+  - with change A, exact contact on (main `f6b9a5b`, plain build, 4 threads, alone): finished in 3,261 s, 20,017 lines, against 904.2 s and 8,477 lines with exact contact off (3.6 times). Simulate at 0.1 mm: 0.0442 mm deepest, none beyond one cell.
 
-  No complete run with exact contact on exists, and none with the Thorough check on and exact contact on.
+  Main with exact contact on was stopped unfinished at 3,600 s, so the comparison with change A is weak. No run with the Thorough check on and exact contact on exists.
 - Bull nose and ball for F2 and F4: not measured.
 - Whether C's experiment E2 is sound as a rule at mesh edges and at leans near 90°.
 - The true size of the 0.04 to 0.05 mm residual overcut, which is at the simulation's resolution.
@@ -165,7 +171,7 @@ The three fit together: F1 and F2 make the proof fail moves it cannot cure, and 
 
 - Idle whole-job times, check off and on, for lobed, crank_stl, blisk_ball, step_ball, blisk_flat and step_flat: after step 2, at the final head.
 - step_flat with the check on, to its end. It needs a session with no 2-hour command limit, or step 2 first.
-- The Subby tips: a complete run with exact contact on, and with the Thorough check on. Needs SE-PERF's setup, or the owner's model.
+- The Subby tips with the Thorough check on and exact contact on, and again after the shank-clearance fix. Needs SE-PERF's setup, or the owner's model.
 - E2's material left at the same counts as #1010 (samples with more than 0.1 mm left; #1010 405,081, main 396,382), and its overcut at 0.025 mm cells. If E2 keeps the long moves, still reads 0.05 mm and leaves less, it is the better default, and Q-1010 (c) goes back to the owner.
 - E2 on SE-PERF's two-blade test `simultaneous_hidden::req_op_12_req_op_20_a_flat_end_is_not_fed_through_a_blade_on_a_hidden_pass` (0.1372 mm on main). SE-PERF's own flank test left 0.4178 mm there, and splitting instead of breaking left 0.1440 mm; E2's 0.0522 mm differs from both and needs this test.
 - Bull nose and ball, for O3 and O5.
