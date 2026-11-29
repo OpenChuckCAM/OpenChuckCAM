@@ -1,0 +1,24 @@
+Lane B replay summaries (session_017vEinzDyYStNMW2pAAjDMK, relayed 29 Nov 2026; retyped by lane B from its logs).
+tail_verify.log: proto testdata/stl/blisk.stl <moves 86,001 to 89,999 of the blisk_flat log> 0.01 1500
+  triangles 6386; moves 3999; part reach 20.000
+  prototype: 3999 moves in 2.63 s single thread (658.1 us/move); stretches 27776 (median 4 p90 16 max 38); boxes 2920965 tris 500948 gjk iters 11956501 undecided 170
+  prototype failed 1365; product failed 1431; both 1365
+  product (logged, thread time, contended): 1316.0 s, 211532 queries (52.9 per move)
+  checker on passed moves: 6560 poses, deepest -0.00991, below -tol: 0, errors 0
+  checker on 1365 failed moves: deeper than tol 1358; between tol/2 and tol 7; shallower 0; depths min -1.2752 median -0.0775 max -0.0098
+step_verify.log: SKIP_FG=1 ERR=0.003124 proto step_refined.stl <first 1,999 checked moves of step_flat> 0.01 300
+  triangles 89198; moves 1999
+  prototype: 1999 moves in 1.63 s (813.2 us/move); stretches 25532 (median 4 p90 28 max 60); undecided 2
+  prototype failed 545; product failed 598; both 505
+  product: 900.6 s thread time (incl. ~580 s one-off refinement), 66307 queries (33.2 per move)
+  checker on passed moves: 1215 poses, deepest -0.00681 vs -0.006876 allowed, none deeper
+  checker on 300 failed moves: all 300 deeper; depths min -0.7433 median -0.00764 max -0.00709
+Whole blisk_flat log (107,999 moves): prototype 36.29 s single thread; stretches 319497 (median 1 p90 8 max 46); undecided 990; prototype failed 7791; product failed 8163; both 7772; product 8651.0 s thread time, 1922712 queries.
+First 37,999 moves, verify 400: passed 2015 poses deepest -0.00641; failed 71: 65 deeper, 6 between tol/2 and tol.
+First 89,999, verify 60: product-only failures 24: measure C finds a cut 9; cannot prove 6; within tol at 9 poses 9; deepest tool-side -0.00977.
+NODES=1500 STEP refined, first 7,998 moves: first-pose clearance min -0.02681 p10 -0.00803 p25 -0.00706 median -0.00293 p75 -0.00056 p90 0.00002 max 0.00508; deeper than 0.002 58.5%, 0.0069 26.1%, 0.01 6.2%.
+NODES=1500 STL blisk: min -0.00000 median 0.00001 max 0.00020; 0/0/0.
+STEP refinement: target 3.125e-3, 89198 triangles from 15936, largest 3.1238e-3, median 1.4290e-3.
+blisk_flat counters at 108,000: failed 8163; bounded n=[580029,62415,70396,912330] ok=[60175,679,664,274893] ms=[773231,87736,105224,1059311]; sample n=[51256,53368,65970,127182] ok=[29135,28578,28030,119018] ms=[821386,807280,1715187,3278662]
+step_flat counters at 8,000: failed 3497; bounded n=[52034,5212,7289,90362] ok=[1974,68,5,27702] ms=[605422,3237,3438,47844]; sample n=[4973,6366,9245,19288] ok=[286,1134,1678,15791] ms=[73790,456742,879778,802321]
+The counters diff (env OCC_STATS, OCC_MOVELOG, OCC_DUMP_REFINED) is in lane B's part 3/3 message; it changes only simultaneous.rs (MoveCheck::sample, bounded, Plan::gouges, the strategy's generate) and brep.rs (refined_for dump).
