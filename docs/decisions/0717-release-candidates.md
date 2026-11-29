@@ -13,7 +13,7 @@ Numbering: decision 0717, allocated by the coordinator on 29 Nov 2026. No projec
 
 The gate's tag check (`xtask/src/release_gate.rs`, `tag_findings`) accepts only `app-v<version>` where the version is the workspace version, and the plan job of `release.yml` treats every `app-v*` tag as a final release: `publish-app` ends with `--prerelease=false` and `publish-docs` writes the version's guide to `docs-releases`. There is no way to publish a candidate for testing before the release without publishing the release.
 
-## Decision (proposed)
+## Decision
 
 1. **The tag (the owner's choice A, relayed 29 Nov 2026):** `app-v<workspace version>-rc<N>`, N a positive integer in lower case with no leading zero (`app-v0.56.0-rc1`). The workspace version in `Cargo.toml` stays the plain version, so a candidate's binaries and guide stamp show the final version. Option B (`Cargo.toml` saying `<version>-rc.<N>`, a version commit for each candidate) was not chosen.
 2. **Library tags take no suffix.** `lib-v<version>-rc...` is refused. `crates.io` stays unreachable from an `app-v` tag (decision 0138).
