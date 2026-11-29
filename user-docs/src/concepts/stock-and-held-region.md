@@ -71,7 +71,7 @@ The machine X of a setup position is **Rotary reference X** plus that position. 
 
 The Z1's **Rotary reference X** is −198.39 and its X travel is −207.000 to −1.000.
 
-- A stock with **Start X** −64.770 starts at machine X −198.390 + (−64.770) = −263.160. That is 56.160 mm past the travel, and the setup checks say so: "the start of the stock, at X −64.770, is 56.160 mm past the machine's X travel …".
+- A stock with **Start X** −64.770 starts at machine X −198.390 + (−64.770) = −263.160. That is 56.160 mm past the travel, and the setup checks say so, with the position from the work zero and the machine's own X, each labelled: "the start of the stock, at X … (machine X −263.160), is 56.160 mm past the machine's X travel, which reaches machine X −207.000 to −1.000 …".
 - Any **Start X** of −8.610 or more is inside the travel, but anything below 0 is inside the headstock. On a copy of the built-in Makera Z1 the setup checks warn about that too: "the stock starts at X −1.000, 1.000 mm inside the headstock …".
 - To be clear of the chuck, the stock must start at least the chuck's length from the face. That length depends on your chuck and on how the jaws are fitted and grip, so measure it, on your machine, from the headstock face to where the jaws grip the stock. Set **Start X** (**X from**, for a box) to at least that, and move the part (**Offset along X**) and the work zero (**Zero at X**) with it.
 

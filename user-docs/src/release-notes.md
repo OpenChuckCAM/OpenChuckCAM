@@ -131,6 +131,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Undo history.** **Edit > Undo history** (<kbd>Ctrl</kbd>+<kbd>H</kbd>, or the ☰ button at the right of the title bar) lists every change since the project was opened, newest first, each with what it changed and how long ago, marks the changes you undid and where you last saved, and takes the project back or forward to the change you choose (#705). The title bar shows the project's name, whether it is saved, and the Undo and Redo buttons again: they had been pushed off the right of the window. See [Install and first run](start/install.md#the-first-time-it-opens).
 - **Fixed: a "Not imported" line after a cancelled New project.** When you drop several models with no project open and then cancel the New project that the drop starts, the line naming the files that were not imported no longer stays in Messages for the next project you create or open (#958).
 - **Fixed: forgetting the recovery line of a project folder that cannot be checked.** Choosing to forget a missing project's recovery line now refuses, and keeps the line, when the project folder is still there but OpenChuckCAM is not allowed to look inside it, because the folder may still hold the project's kept changes. Before, the line was removed as if the folder held none (#932).
+- **More places write X from the work zero.** The Results lines for the most material left and the deepest overcut, the place a heavy cut is warned at, the labels Facing draws, the tab and clearing messages, the machine's travel in the machine panel, and the setup sheet (its stock, grips, tabs and work zero) give X as the program does, from the setup's work zero. A message about a position past the machine's travel gives both, each labelled, for example "at X -82.760 (machine X -263.160)". The model's placement row says "model X", the readout shows "0.000" and never "-0.000", and the tooltip of **Zero at X** says the stock, the held regions and the tabs stay where they are. The setup's own fields and the Position row still show the rotary reference point's X in this build.
 
 ### Models, setups and workholding
 
@@ -198,6 +199,7 @@ The *latest* version of this guide describes the nightly build, the [development
 ### Command line
 
 - **Default tabs from the command line.** `openchuck-cli setup --default-tabs` now adds the default tab for each end that can have one, says where it put each, and prints a warning naming an end that cannot have one and why, so you add that one by hand. Before, it refused the whole command when one end had none. It still refuses, naming both ends, when neither end can have one (#676). See [Command line](reference/command-line.md).
+- **Positions in the command line's printouts name their frame.** The part's size in `setup` is from the work zero; the model's bounds in `inspect` and `import` say "model X"; the machine's travel in `machine` says "machine X"; and "added a default tab" gives the tab from the work zero.
 
 ### User guide and examples
 
