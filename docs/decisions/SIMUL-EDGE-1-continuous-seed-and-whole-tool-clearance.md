@@ -912,7 +912,7 @@ Work branch `claude/lane-simul-edge-se2-proven-check`, local at the time of writ
   - today's placement: median −0.0018 mm, p10 −0.0113 mm, worst −0.179 mm;
   - (ii): median −0.0002 mm, p10 −0.0021 mm, with untraced tails at −0.0164 mm and +18.6 mm.
 
-  These numbers are with the owner for the choice. E2 (the fitter reading the cut at the face it rests on) was measured by lane SE-PERF on `blisk_flat` with the check off, against #1010:
+  The owner answered C on 29 Nov 2026 (relayed): investigate first. (ii)'s two unexplained samples are traced, and its per-drop time is measured with the mesh built beforehand, before the owner chooses (i) or (ii). Nothing for O2 is built until then. E2 (the fitter reading the cut at the face it rests on) was measured by lane SE-PERF on `blisk_flat` with the check off, against #1010:
   - the same 0.0522 mm overcut at 0.1 mm cells;
   - 0.0262 mm at 23 samples at 0.025 mm cells, against #1010's 0.0286 mm at 43;
   - 402,949 samples left over 0.1 mm, against #1010's 405,081;
