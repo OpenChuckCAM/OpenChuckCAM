@@ -103,7 +103,7 @@ The three fit together: F1 and F2 make the proof fail moves it cannot cure, and 
 - *Scope.* Lane SIMUL-EDGE, work branch `claude/lane-simul-edge-se2-proven-check`, one draft pull request when the coordinator releases it. The setting as built, with cancel, plus O1 items that are byte-identical.
   - A7 and A6 are local to `MoveCheck`.
   - A2 is in `gap.rs`.
-  - OI-2286 is in SIMUL-EDGE's files. SE-PERF is content either way: SIMUL-EDGE takes it into SE-2 under O1, or SE-PERF builds it on a branch from main, as the coordinator prefers. Test: a counting surface (no line dropped on twice for one seed) plus byte-identical programs.
+  - OI-2286 is in SIMUL-EDGE's files. The coordinator assigned it to SE-2 under O1 (29 Nov 2026, 11:12Z), to keep two branches out of the same code; SE-PERF supplies its counting-surface test and the seed-drop evidence. Test: a counting surface (no line dropped on twice for one seed) plus byte-identical programs.
 - *Exit.*
   - Byte-identical G-code with the check off and on, on the six cases, before and after O1.
   - The full suite and the xtask checks pass.
@@ -118,6 +118,7 @@ The three fit together: F1 and F2 make the proof fail moves it cannot cure, and 
   - On STEP, `Geometry::of_faces` at the resting poses.
   - Goldens re-recorded under Q5.
   - Idle whole-job times for the six cases, off and on.
+  - The E2 and #1010 comparison (the coordinator, 11:12Z): material left at the same counts and cell, SE-PERF's two-blade test and its flank test. Q-1010 stays as answered (c) until these results are in.
 - *No change of measure.*
 
 **Step 3: O7.**
