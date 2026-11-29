@@ -1570,16 +1570,105 @@ fn req_nfr_07_req_tl_04_a_free_end_flush_with_the_flutes_on_round_stock_is_faced
     // the axis at every A, so a tool with exactly 10.3 mm of flute faces
     // the free end down to the axis; the turn is measured exactly, not
     // refused as a bound, and quickly.
-    let job = free_end(false, 10.3);
-    let started = std::time::Instant::now();
+    // "Quickly" is held as a bound on the stock's readings, not a time (the
+    // owner's answer to the timing question, issue #666): each step of the
+    // path may take at most `READINGS_PER_STEP`, as in the flute tests.
+    let mut job = free_end(false, 10.3);
+    let readings = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    job.stock = Box::new(CountedStock {
+        inner: job.stock,
+        readings: std::sync::Arc::clone(&readings),
+    });
     let path = job.path(&HelicalFinishing, &[("stepdown", 2.0)]);
-    assert!(started.elapsed().as_secs_f64() < 5.0);
+    let (readings, steps) = (
+        readings.load(std::sync::atomic::Ordering::Relaxed),
+        path_steps(&path),
+    );
+    eprintln!("free end flush: {readings} readings over {steps} steps");
+    assert!(
+        readings <= READINGS_PER_STEP * steps.max(1),
+        "{readings} readings over {steps} steps, past {READINGS_PER_STEP} a step"
+    );
     let x = -(0.5 * DIAMETER) - 0.1 * TOLERANCE;
     let turns = turns_in_place(&path)
         .into_iter()
         .filter(|t| (t - x).abs() < 1e-6)
         .count();
     assert_eq!(turns, 6);
+}
+
+/// The budget of stock readings of one step of the flute check
+/// (`openchuck_path::flutes`, `STEP_BUDGET`, decision record 0509), and the
+/// most a step may take in the bounded-work tests: one budget of halvings
+/// plus the readings at the step's own places (as in `tests/flutes.rs`).
+const READINGS_PER_STEP: u64 = 2 * 256;
+
+/// A stock model that counts every reading of the stock it holds (issue #666).
+#[derive(Debug)]
+struct CountedStock {
+    inner: Box<dyn StockModel>,
+    readings: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl CountedStock {
+    fn count(&self) {
+        self.readings
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl StockModel for CountedStock {
+    fn contains(&self, point: Point3) -> bool {
+        self.count();
+        self.inner.contains(point)
+    }
+    fn ray_entry(
+        &self,
+        origin: Point3,
+        direction: openchuck_types::geometry::UnitVec3,
+        max_distance: f64,
+    ) -> Option<f64> {
+        self.count();
+        self.inner.ray_entry(origin, direction, max_distance)
+    }
+    fn max_radius(&self) -> Option<f64> {
+        self.inner.max_radius()
+    }
+    fn x_extent(&self) -> Option<(f64, f64)> {
+        self.inner.x_extent()
+    }
+    fn left_by_earlier_operations(&self) -> bool {
+        self.inner.left_by_earlier_operations()
+    }
+    fn describe(&self) -> Option<String> {
+        self.inner.describe()
+    }
+    fn top_over_disc(
+        &self,
+        centre: Point3,
+        axis: openchuck_types::geometry::UnitVec3,
+        radius: f64,
+    ) -> Option<f64> {
+        self.count();
+        self.inner.top_over_disc(centre, axis, radius)
+    }
+    fn turns_unchanged(&self) -> bool {
+        self.inner.turns_unchanged()
+    }
+}
+
+/// The steps of `path`'s moves as the flute check cuts them: enough that A
+/// turns at most 0.5 degree and the tip moves at most 0.5 mm, at least one.
+fn path_steps(path: &GeneratedPath) -> u64 {
+    let mut from = path.group.start;
+    let mut steps = 0;
+    for s in &path.group.segments {
+        let length = s.end.tip.distance(from.tip);
+        let turn = (s.end.a.0 - from.a.0).abs();
+        steps += ((turn / 0.5).max(length / 0.5).ceil() as u64).clamp(1, 10_000);
+        from = s.end;
+    }
+    steps
 }
 
 /// Stock left by earlier operations with no exact answer over the tool's
