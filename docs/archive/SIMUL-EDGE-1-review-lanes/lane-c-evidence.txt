@@ -135,3 +135,24 @@ Regenerate, Thorough check on:
 Every run also printed the same Material left (0.5946 mm), Tool holder and Flute length warnings.
 
 Caveats to archive with these: the busy-container walls are not idle figures and the three check-on runs did not share exactly the same load; the build is the logging build with OC_STAT unset (counters only); E/E2 were run against the 32 `simultaneous` library unit tests of openchuck-path only (`cargo test --release -p openchuck-path --lib simultaneous` with OC_DEV=all: 32 passed); no integration tests, no goldens.
+
+(5) THE TWO STEP RUNS, raw summary lines, relayed by lane C at 11:03Z ("one item, 1/1, then nothing more"):
+step_flat, testdata/step/valid/blisk.step, 3 mm flat end, thorough_check on, 2 threads, container busy; both stopped by lane C, visible passes only. "rest pose" is the tool at the start node of each checked move, real profile, no growth, asked with GapQuery::pose(LAYER * allowed) on the surface the check uses; "real point" is ToolGap::upper.
+
+Today's code (flat end dropped on the import tessellation):
+moves 4881 hidden 0 failed 1744 (36%) check thread-s 927 queries 136674 accuracy 0.04288
+queries per move: median 6 p90 62 max 11932 | one drop us median 9
+rest-pose gap on the check surface: lower p10 -0.01366 p50 -0.00575 p90 -0.00131 min -0.01560 | real point p10 -0.01106 p50 -0.00257 min -0.01250
+  real point at rest deeper than 0.0050: 2012 moves (41.2%)
+  real point at rest deeper than 0.0075: 1322 moves (27.1%)
+  real point at rest deeper than 0.0100: 730 moves (15.0%)
+
+With OC_OUTLINE=1 and exact_contact = true (flat end dropped on the exact faces):
+moves 9167 hidden 0 failed 74 (1%) check thread-s 411 queries 119712 accuracy 0.04288
+queries per move: median 6 p90 34 max 3172 | one drop us median 196
+rest-pose gap on the check surface: lower p10 -0.00238 p50 -0.00116 p90 -0.00013 min -0.00458 | real point p10 0.00122 p50 0.00218 min 0.00008
+  real point at rest deeper than 0.0050: 0 moves (0.0%)
+  real point at rest deeper than 0.0075: 0 moves (0.0%)
+  real point at rest deeper than 0.0100: 0 moves (0.0%)
+
+"accuracy" is SurfaceSource::tool_gap_accuracy(). The two runs did not check the same set of moves (each was cut off by time), so compare rates, not totals.
