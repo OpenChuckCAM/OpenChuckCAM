@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The recent projects as the start card and File > Open recent show them
-//! (UI-23, UI-15; issue #706, decision record RECENT-LIST-1, which amends
+//! (UI-23, UI-15; issue #706, decision 0735, which amends
 //! decision 0697 item 1).
 //!
 //! Each entry is a project folder and the time it was last opened, kept in
@@ -159,7 +159,7 @@ pub fn folder_forms(folder: &Path, home: Option<&Path>) -> Vec<String> {
 
 /// The time zone the last-opened times are said in: the computer's own,
 /// or a fixed one for tests. It wraps the date library so that no caller
-/// names it (decision record RECENT-LIST-1 item 3).
+/// names it (decision 0735 item 3).
 #[derive(Debug, Clone)]
 pub struct LocalZone(jiff::tz::TimeZone);
 
@@ -186,7 +186,7 @@ impl LocalZone {
 
 /// When an entry was last opened, as the list says it at `now`, both in
 /// whole seconds since 1970, in the time zone `zone` (the owner's answer of
-/// 28 Nov 2026, decision record RECENT-LIST-1 item 3):
+/// 28 Nov 2026, decision 0735 item 3):
 ///
 /// - under a minute ago, "Just now" (and for a time after `now`, a clock
 ///   set back);

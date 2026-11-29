@@ -723,8 +723,8 @@ impl Shell {
     /// The File menu's "Open recent" submenu (issue 381; UI-15): the recent
     /// project folders, newest first, each by its folder name with the full
     /// path on hover, then "Clear recent list". A folder that is gone is
-    /// kept, greyed, and asks what to do when chosen (decision record
-    /// RECENT-LIST-1 item 2); Clear offers Undo on the start card. A choice goes through the ordinary
+    /// kept, greyed, and asks what to do when chosen (decision
+    /// 0735 item 2); Clear offers Undo on the start card. A choice goes through the ordinary
     /// Open command, so the unsaved-changes question and the recovery rules
     /// (decision 0460) apply; the Open dialog shows the folder to confirm.
     fn recent_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -1563,7 +1563,7 @@ impl Shell {
     }
 
     /// The start card (specification 11.1; UI-23, decision record
-    /// 0697 item 1 as amended by decision record RECENT-LIST-1): the way to
+    /// 0697 item 1 as amended by decision 0735): the way to
     /// start, a drop zone, the recent projects (five rows, then Show all)
     /// and the four steps. It is centred, at most 560 points wide and as
     /// tall as its content.

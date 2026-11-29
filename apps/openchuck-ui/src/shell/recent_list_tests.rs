@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The start card's recent projects as a list (issue #706; UI-23, UI-14,
-//! UI-15, UI-16, NFR-18; decision record RECENT-LIST-1, which amends decision
+//! UI-15, UI-16, NFR-18; decision 0735, which amends decision
 //! 0697 item 1). Generated folders only.
 #![allow(clippy::unwrap_used, clippy::panic)]
 

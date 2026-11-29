@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (PROJECT-UX-A; issue #706; decision record RECENT-LIST-1, accepted)
+## Unreleased (PROJECT-UX-A; issue #706; decision 0735, accepted)
 
 - **Added:** `recent::RecentProject`, a recent project's folder and when it was last opened (seconds since 1970); a settings file's older bare folder entries still load, with no time. `recent::folder_forms` (the folder that holds a project, shortened home first then from the middle, keeping the drive or share), `recent::parent_shown`, `recent::shown` (no `\\?\` prefix) `recent::opened_label` (the last-opened time in words on the local calendar: "Just now", "5 min ago", "2 h ago", "Yesterday", the weekday, "12 Nov", "12 Nov 2025") and `recent::LocalZone` (the computer's time zone, or a named or fixed one), through the new dependency `jiff` 1.0.3 (`default-features = false`; `std`, `tz-system`, `tzdb-zoneinfo`, `tzdb-bundle-platform`).
 - **Changed:** `UserSettings::recent` holds `RecentProject` entries; `UserSettings::opened` takes the time. Added `recent_folders`, `remove_recent`, `restore_recent`, `relocated` and `clear_recent` (for Undo and Locate…), and `settings::missing_in`, which reports the folders not found among those asked about. `forget_missing` and `forget_missing_in` are removed: a missing folder is kept until the user removes it.

@@ -186,7 +186,7 @@ enum Dialog {
         height: String,
     },
     /// A recent project whose folder is gone was opened: Locate…, Remove
-    /// from the list, or Cancel (decision record RECENT-LIST-1 item 2).
+    /// from the list, or Cancel (decision 0735 item 2).
     RecentMissing(PathBuf),
 }
 
@@ -227,7 +227,7 @@ pub struct Shell {
     /// its folder name out (NFR-18).
     recent_clicked: Option<std::path::PathBuf>,
     /// The start card's recent list: its keyboard row, Show all, Undo and
-    /// the folders found missing (decision record RECENT-LIST-1).
+    /// the folders found missing (decision 0735).
     recent_ui: recent_list::RecentUi,
     /// Whether the undo history popover is open (UI-22).
     history_open: bool,

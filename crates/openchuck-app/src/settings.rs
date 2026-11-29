@@ -223,7 +223,7 @@ pub struct UserSettings {
     pub dock: PanelLayout,
     /// Project folders opened, newest first, each with when it was last
     /// opened (UI-15, UI-23). A folder that is gone stays until the user
-    /// removes it (decision record RECENT-LIST-1 item 2).
+    /// removes it (decision 0735 item 2).
     pub recent: Vec<RecentProject>,
     /// The inspector sections that are open, by kind of item ("setup",
     /// "operation").
@@ -373,7 +373,7 @@ impl UserSettings {
     }
 
     /// Replaces the entry for `from`, whose folder is gone, by the project
-    /// opened at `to` (Locate…; decision record RECENT-LIST-1 item 2): `to`
+    /// opened at `to` (Locate…; decision 0735 item 2): `to`
     /// is first in the list and `from` is no longer in it.
     pub fn relocated(&mut self, from: &Path, to: &Path, at: SystemTime) {
         self.recent.retain(|p| p.folder != from);
@@ -421,7 +421,7 @@ pub fn existing_folders(folders: &[PathBuf]) -> Vec<PathBuf> {
 
 /// The folders of `checked` that an answer of [`existing_folders`] did not
 /// find: the recent projects to show as missing. They are kept, never
-/// forgotten (decision record RECENT-LIST-1 item 2).
+/// forgotten (decision 0735 item 2).
 pub fn missing_in(checked: &[PathBuf], existing: &[PathBuf]) -> Vec<PathBuf> {
     checked
         .iter()

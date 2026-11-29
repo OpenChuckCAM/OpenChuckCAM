@@ -446,7 +446,7 @@ fn req_ui_15_req_gc_05_file_name_templates_are_personal_and_kept_across_projects
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// Issue 381, amended by decision record RECENT-LIST-1: the recent
+/// Issue 381, amended by decision 0735: the recent
 /// projects are bounded, newest first, each with when it was last opened; a
 /// folder that is gone is kept and reported missing, never forgotten; the
 /// list is saved with its times (UI-15, UI-23).
@@ -508,8 +508,8 @@ fn req_ui_15_a_folder_answer_reports_only_what_it_was_asked_about() {
 }
 
 /// Removing one entry, or clearing the list, can be undone; Locate…
-/// replaces a missing entry by the project found (UI-23; decision record
-/// RECENT-LIST-1 items 2 and 5).
+/// replaces a missing entry by the project found (UI-23; decision
+/// 0735 items 2 and 5).
 #[test]
 fn req_ui_23_removing_and_clearing_can_be_undone_and_locate_replaces_the_entry() {
     let entry = |name: &str, t: u64| RecentProject {

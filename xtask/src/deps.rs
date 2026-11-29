@@ -110,7 +110,7 @@ pub const RESTRICTED: &[(&str, &[&str], &[&str])] = &[
     ),
     ("Git", &["git2", "libgit2-sys", "gix"], &["openchuck-vcs"]),
     // The local time zone for the recent projects' last-opened times
-    // (decision record RECENT-LIST-1); dates stay out of the library family
+    // (decision 0735); dates stay out of the library family
     // and the UI asks `openchuck-app` for the words.
     ("date and time zone", &["jiff"], &["openchuck-app"]),
 ];

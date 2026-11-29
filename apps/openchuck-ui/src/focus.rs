@@ -421,7 +421,7 @@ pub fn tip_through(
 /// over `response` (the row), and at once while the list has the keyboard
 /// and its cursor is on this row (`at_cursor`). The row takes no Tab stop of
 /// its own; the list does (UI-14; decision 0677 item 3 met through the list;
-/// decision record RECENT-LIST-1, the start card's recent projects).
+/// decision 0735, the start card's recent projects).
 pub fn tip_at_cursor(
     response: &egui::Response,
     at_cursor: bool,

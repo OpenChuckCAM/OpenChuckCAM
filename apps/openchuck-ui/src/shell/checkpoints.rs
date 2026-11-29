@@ -910,7 +910,7 @@ impl Shell {
     /// take long to answer, and the window must not wait for it): the last
     /// known list is returned now, and a folder that turns out to be gone is
     /// marked missing when the answer arrives, never forgotten (issue 381
-    /// as amended by decision record RECENT-LIST-1 item 2; CodeRabbit on
+    /// as amended by decision 0735 item 2; CodeRabbit on
     /// pull request 479).
     pub(super) fn recent_projects(
         &mut self,

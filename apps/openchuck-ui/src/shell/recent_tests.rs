@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The File menu's "Open recent" (issue 381; UI-15, PRJ-08, NFR-18; a
-//! missing folder is kept, decision record RECENT-LIST-1 item 2).
+//! missing folder is kept, decision 0735 item 2).
 //! Generated folders only.
 #![allow(clippy::unwrap_used, clippy::panic)]
 use std::path::PathBuf;

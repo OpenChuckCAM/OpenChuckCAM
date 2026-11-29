@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The recent projects on the start card (UI-23, UI-14, UI-15; issue #706;
-//! decision record RECENT-LIST-1, which amends decision 0697 item 1).
+//! decision 0735, which amends decision 0697 item 1).
 //!
 //! A list, not buttons: one row per project, the whole row the target, with
 //! the name, the folder that holds it (shortened to fit) and when it was last
@@ -21,7 +21,7 @@ use openchuck_app::recent::{
 use super::{Dialog, Next, Shell};
 use crate::focus::KeepFocus;
 
-/// How many rows show before "Show all" (decision record RECENT-LIST-1
+/// How many rows show before "Show all" (decision 0735
 /// item 4).
 pub(super) const SHOWN_FIRST: usize = 5;
 /// A row's height, in points: two lines of text and their padding.
@@ -331,7 +331,7 @@ impl Shell {
     }
 
     /// Opens a recent project, or for one whose folder is missing, asks
-    /// what to do (decision record RECENT-LIST-1 item 2).
+    /// what to do (decision 0735 item 2).
     pub(super) fn open_recent_entry(&mut self, folder: &Path, ctx: &egui::Context) {
         self.recent_ui.logged = Some("Open recent project");
         if self.recent_ui.missing.iter().any(|m| m == folder) {
@@ -556,8 +556,8 @@ fn single_line(
     job
 }
 
-/// The longest form of the folder line that fits `width` (decision record
-/// RECENT-LIST-1 item 6).
+/// The longest form of the folder line that fits `width` (decision
+/// 0735 item 6).
 fn fitted_folder(
     ui: &egui::Ui,
     folder: &Path,
