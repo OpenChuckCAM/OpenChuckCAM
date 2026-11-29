@@ -7,6 +7,17 @@ use std::process::Command;
 
 use super::*;
 
+/// The changelog rule's tests are about the changelog: their descriptions carry the user guide line
+/// (issue #441), which the tests of that line at the end of this file leave out.
+fn pr_problems(files: &[String], base: &str, head: &str, body: &str) -> Findings {
+    super::pr_problems(
+        files,
+        base,
+        head,
+        &format!("{body}\nUser guide: no change, a test of the changelog rule\n"),
+    )
+}
+
 const NOTICE: &str = "Generated G-code must be verified by the user before it is run on a machine. \
 OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.";
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -791,7 +802,7 @@ fn changelog_flow_check_pr_fails_then_passes_with_an_entry() {
     );
     repo.commit("entry");
     assert!(
-        check_pr(repo.root(), &base, "HEAD", "")
+        check_pr(repo.root(), &base, "HEAD", "User guide: no change, a test")
             .expect("check")
             .is_empty()
     );
@@ -1658,4 +1669,93 @@ fn changelog_sections_start_release_leaves_a_commented_section_whole() {
         .expect("new");
     assert!(!new.contains("Hidden"), "{new}");
     assert!(!new.contains("-->\n\nGenerated"), "{new}");
+}
+
+// ------------------------------------------------------------------ the user guide line (issue #441)
+
+fn guide_run(changed: &[&str], body: &str) -> Findings {
+    let base = notes(&["- **Old.** Already there."]);
+    let head = notes(&["- **Old.** Already there.", "- **New.** Something new."]);
+    super::pr_problems(&files(changed), &base, &head, body)
+}
+
+#[test]
+fn changelog_flow_guide_a_program_change_needs_the_guide_line_or_a_guide_page() {
+    let code = &["apps/openchuck-ui/src/a.rs"];
+    let problems = guide_run(code, "## Summary\n\nWork.\n").join("\n");
+    assert!(problems.contains("User guide"), "{problems}");
+    // A guide page changed in the same pull request answers it.
+    assert!(
+        guide_run(
+            &[
+                "apps/openchuck-ui/src/a.rs",
+                "user-docs/src/reference/settings.md"
+            ],
+            "",
+        )
+        .is_empty()
+    );
+    // So does a line that says it, in any of the usual list and emphasis forms.
+    for line in [
+        "User guide: updated, the settings page",
+        "- **User guide:** updated, the settings page",
+        "user guide: no change needed, an internal rename",
+    ] {
+        assert!(
+            guide_run(code, &format!("Work.\n\n{line}\n")).is_empty(),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn changelog_flow_guide_the_line_needs_a_reason_not_the_placeholder() {
+    let code = &["crates/openchuck-app/src/a.rs"];
+    for line in [
+        "User guide:",
+        "User guide: <updated, or why not>",
+        "User guide:   ",
+    ] {
+        assert!(
+            !guide_run(code, &format!("{line}\n")).is_empty(),
+            "{line:?}"
+        );
+    }
+}
+
+#[test]
+fn changelog_flow_guide_the_release_notes_alone_do_not_count_as_a_guide_page() {
+    let problems = guide_run(
+        &[
+            "apps/openchuck-ui/src/a.rs",
+            "user-docs/src/release-notes.md",
+        ],
+        "",
+    );
+    assert!(!problems.is_empty());
+}
+
+#[test]
+fn changelog_flow_guide_the_no_user_visible_change_line_is_enough() {
+    assert!(
+        guide_run(
+            &["apps/openchuck-ui/src/a.rs"],
+            "No user-visible change: an internal rename\n",
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn changelog_flow_guide_a_change_that_is_only_to_the_guide_needs_no_line() {
+    assert!(guide_run(&["user-docs/src/start/install.md"], "").is_empty());
+}
+
+#[test]
+fn changelog_flow_guide_the_message_says_what_to_do() {
+    let problems = guide_run(&["apps/openchuck-ui/src/a.rs"], "").join("\n");
+    assert!(
+        problems.contains("'User guide: <updated, or why not>'"),
+        "{problems}"
+    );
 }
