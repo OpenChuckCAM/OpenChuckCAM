@@ -197,6 +197,25 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
         self.drop_tool(profile, line)
     }
 
+    /// [`drop_tool`](Self::drop_tool) (or, with `at_least`,
+    /// [`drop_tool_above`](Self::drop_tool_above)) onto the surface's
+    /// triangles alone, whatever exact faces the source would drop onto:
+    /// the same as those for a source with no exact drops. Two tools of
+    /// which only one has an exact drop are compared like with like on it,
+    /// as the shank check of simultaneous finishing does (issue #1017).
+    /// A source with exact drops overrides it; a wrapper forwards it.
+    fn drop_tool_tessellated(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> Option<Contact> {
+        match at_least {
+            Some(floor) => self.drop_tool_above(profile, line, floor),
+            None => self.drop_tool(profile, line),
+        }
+    }
+
     /// How far, in millimetres, a [`drop_tool`](Self::drop_tool) answer may
     /// lie below the highest contact on this surface: 0 for a drop solved
     /// to rounding (a mesh, which is its own surface), the exact drop's

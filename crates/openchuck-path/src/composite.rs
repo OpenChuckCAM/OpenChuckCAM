@@ -182,7 +182,32 @@ impl SurfaceSource for CompositeSurface {
     }
 
     fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
-        let mut best = self.model.drop_tool(profile, line);
+        self.drop_with(profile, line, self.model.drop_tool(profile, line))
+    }
+
+    fn drop_tool_tessellated(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        _at_least: Option<f64>,
+    ) -> Option<Contact> {
+        // As `drop_tool`, which a caller with a floor reaches too (this
+        // source keeps the trait's `drop_tool_above`), with the model on
+        // its triangles.
+        let model = self.model.drop_tool_tessellated(profile, line, None);
+        self.drop_with(profile, line, model)
+    }
+}
+
+impl CompositeSurface {
+    /// The highest of the model's drop `model` and the solids' on `line`.
+    fn drop_with(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        model: Option<Contact>,
+    ) -> Option<Contact> {
+        let mut best = model;
         for solid in &self.solids {
             // A solid that lies wholly below the contact found, less a tie,
             // cannot replace it, so it is not dropped onto: the answer is the

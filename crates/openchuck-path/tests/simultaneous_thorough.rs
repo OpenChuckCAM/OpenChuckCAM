@@ -363,3 +363,116 @@ fn req_op_12_with_the_check_on_a_move_that_cuts_in_is_split_and_kept_where_its_h
         "the check changes the moves over the fin"
     );
 }
+
+/// A mesh surface that answers like a STEP part with exact contact on: the
+/// cutting part (a ball, with an exact drop) rests on "exact faces" that
+/// lie `below` under the triangles, while the wider body (no exact drop)
+/// drops onto the triangles. Its tessellated drop is the triangles' for
+/// both.
+#[derive(Debug)]
+struct ExactBelow {
+    inner: MeshSurface,
+    below: f64,
+}
+
+impl ExactBelow {
+    fn lowered(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        c: Option<Contact>,
+    ) -> Option<Contact> {
+        if profile.cutting_radius() > 2.0 {
+            return c;
+        }
+        c.map(|c| Contact {
+            tip: c.tip + (-line.axis.get()) * self.below,
+            offset: c.offset - self.below,
+            ..c
+        })
+    }
+}
+
+impl SurfaceSource for ExactBelow {
+    fn bounds(&self) -> Aabb {
+        self.inner.bounds()
+    }
+    fn project(&self, point: Point3) -> Option<SurfacePoint> {
+        self.inner.project(point)
+    }
+    fn distance(&self, point: Point3) -> Option<f64> {
+        self.inner.distance(point)
+    }
+    fn within(&self, point: Point3, max_distance: f64) -> bool {
+        self.inner.within(point, max_distance)
+    }
+    fn cast_ray(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<RayHit> {
+        self.inner.cast_ray(origin, direction, max_distance)
+    }
+    fn tessellation(&self) -> &TriangleMesh {
+        self.inner.tessellation()
+    }
+    fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.lowered(profile, line, self.inner.drop_tool(profile, line))
+    }
+    fn drop_tool_above(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: f64,
+    ) -> Option<Contact> {
+        self.lowered(
+            profile,
+            line,
+            self.inner.drop_tool_above(profile, line, at_least),
+        )
+    }
+    fn drop_tool_tessellated(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> Option<Contact> {
+        self.inner.drop_tool_tessellated(profile, line, at_least)
+    }
+    fn drop_accuracy(&self) -> f64 {
+        1e-4
+    }
+}
+
+#[test]
+fn req_op_20_the_shank_check_compares_drops_on_one_surface() {
+    // Issue #1017: with exact contact on, the cutting part rests on the
+    // exact faces and the shank on the triangles, which lie up to the
+    // tessellation's error above them. Read against each other, that
+    // difference looked like the shank resting above the cutting part, and
+    // the pass broke for a shank that meets nothing. The shank check
+    // compares the two drops on one surface. Here the shank is far above
+    // the part, so no pass breaks for it.
+    let f = Fixture::new(MeshSurface::new(&tube(3.0)).unwrap(), 9.0, &ball(3.0));
+    let surface = ExactBelow {
+        inner: MeshSurface::new(&tube(3.0)).unwrap(),
+        below: 0.005,
+    };
+    // A shank of 6 mm from 20 mm above the tip: the tube's outside is 8 mm
+    // from the axis, so it meets nothing.
+    let input = StrategyInput {
+        surface: &surface,
+        shank: Some(openchuck_path::Shank {
+            radius: 3.0,
+            height: 20.0,
+        }),
+        ..f.input()
+    };
+    let v: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, 2.0),
+        (names::TOLERANCE, TOLERANCE),
+        (names::FEED, 300.0),
+        (names::PLUNGE_FEED, 100.0),
+    ]
+    .into_iter()
+    .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
+    .collect();
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
+    assert!(path.shank_breaks.is_empty(), "{:?}", path.shank_breaks);
+}

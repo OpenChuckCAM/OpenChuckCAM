@@ -1045,11 +1045,36 @@ impl Plan<'_> {
             return false;
         }
         match self.body {
-            Some(body) => surface
-                .drop_tool_above(body, &line, 0.0)
-                .is_some_and(|b| b.offset <= c.offset + SHANK_SLACK * self.tolerance),
+            Some(body) => {
+                let cutting = self.cutting_like_body(Some(&c), &line, Some(0.0));
+                let shank = surface.drop_tool_tessellated(body, &line, Some(0.0));
+                match (cutting, shank) {
+                    (Some(c), Some(b)) => b.offset <= c.offset + SHANK_SLACK * self.tolerance,
+                    _ => false,
+                }
+            }
             None => true,
         }
+    }
+
+    /// The cutting part's drop on `line` onto the surface the body drops
+    /// onto: the triangles. The body has no exact drop, so with exact
+    /// contact on the cutting part's own drop lies on other faces, up to
+    /// the tessellation's error from the body's, and the two are not to be
+    /// read against each other (issue #1017). `cutting`, the drop already
+    /// made with the same `at_least`, is that drop where the source has no
+    /// exact drops (its drop accuracy is zero): it is reused (OI-2286).
+    fn cutting_like_body(
+        &self,
+        cutting: Option<&crate::cutter::Contact>,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> Option<crate::cutter::Contact> {
+        let surface = self.input.surface;
+        if surface.drop_accuracy() == 0.0 {
+            return cutting.copied();
+        }
+        surface.drop_tool_tessellated(self.drop_profile, line, at_least)
     }
 
     /// Whether the shank, where wider than the cutting part, rests above
@@ -1083,11 +1108,8 @@ impl Plan<'_> {
             return false;
         };
         let surface = self.input.surface;
-        let shank = match at_least {
-            Some(floor) => surface.drop_tool_above(body, line, floor),
-            None => surface.drop_tool(body, line),
-        };
-        match (cutting, shank) {
+        let shank = surface.drop_tool_tessellated(body, line, at_least);
+        match (self.cutting_like_body(cutting, line, at_least), shank) {
             (Some(c), Some(b)) => b.offset > c.offset + SHANK_SLACK * self.tolerance,
             _ => false,
         }

@@ -3112,6 +3112,19 @@ impl SurfaceSource for BrepSurface {
         self.gap_data().largest
     }
 
+    fn drop_tool_tessellated(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> Option<Contact> {
+        let mesh = self.fallback.as_ref()?;
+        match at_least {
+            Some(floor) => mesh.drop_tool_above(profile, line, floor),
+            None => mesh.drop_tool(profile, line),
+        }
+    }
+
     fn drop_accuracy(&self) -> f64 {
         if self.exact_drops {
             DROP_TOLERANCE

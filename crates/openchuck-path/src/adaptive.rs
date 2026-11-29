@@ -403,6 +403,16 @@ impl SurfaceSource for Counting<'_> {
         self.inner.drop_on_part(profile, line)
     }
 
+    fn drop_tool_tessellated(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> Option<Contact> {
+        self.count.fetch_add(1, Ordering::Relaxed);
+        self.inner.drop_tool_tessellated(profile, line, at_least)
+    }
+
     // The surface's own answer, not the default's: that one searches every
     // triangle of the tessellation and finds their neighbours afresh at
     // each query, and takes no account of an exact surface's errors. Gap
