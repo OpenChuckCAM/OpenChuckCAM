@@ -1,6 +1,6 @@
 # 0705: Closed pockets too small to measure are neither enclosed nor counted, and are always reported (lane SIMVIS; issue #849)
 
-- **Status:** Proposed. The plan was agreed by the project owner in the coordinator's message of 27 Nov 2026 (relayed: "849 - agree"), which is the basis of this build; the record itself is not accepted until the owner says so (decision 0049).
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049), on the owner's instruction "Mark the already merged decision records as accepted". It was proposed by lane SIMVIS. The plan was agreed by the project owner in the coordinator's message of 27 Nov 2026 (relayed: "849 - agree"), which was the basis of the build.
 - **Date:** 27 Nov 2026.
 - **Lane:** SIMVIS follow-up, `claude/lane-849-too-small`, from `main` `bfbcac7`.
 - **Issue:** #849 (user-reported; the pull request says "Refs #849" only).
