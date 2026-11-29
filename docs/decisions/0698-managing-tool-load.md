@@ -482,6 +482,8 @@ Built by lane TOOL-LOAD on branch `claude/lane-tool-load-tl3` (pull request to c
   - Item 1, the window maximum, is for TL-2a.
 - No library-family change, no project schema change, and no toolpath or G-code change. `openchuck-app` gains `Application::add_roughing_before`, `tool_load::roughing_tool`, `MessageAction::AddRoughingBefore` and `OperationSimulation::id`.
 
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
+
 ## Verification (TL-3 and #935)
 
 - **Tests, by name:**
