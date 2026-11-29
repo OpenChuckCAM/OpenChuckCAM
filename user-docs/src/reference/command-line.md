@@ -136,7 +136,7 @@ The command line does not install the ready-made tools: the program window insta
 | `--setup-sheet` | off | Also writes the setup sheet as HTML and PDF. It needs `--out`. |
 | `--acknowledge-partial-path` | off | Writes the files even though an operation's path is partial (see [Operations and strategies](operations.md#a-partial-path-must-be-acknowledged)), for this run only. Without it, nothing is written while a path is partial. |
 | `--acknowledge-collision-warnings` | off | Writes the files even though they hold possible collisions of the tool, its shank or its holder (see [Operations and strategies](operations.md#possible-collisions-must-be-acknowledged)), for this run only. Without it, nothing is written while there is one. Read each warning first. |
-| `--thorough-gouge-check` | off | Turns on the **Thorough gouge check** of every simultaneous finishing operation for this run only, without saving it (see [Simultaneous 4-axis finishing](operations.md#simultaneous-4-axis-finishing)). Generation takes much longer. |
+| `--thorough-gouge-check` | off | Turns on the **Thorough gouge check** of every simultaneous finishing operation for this run only, without saving it (see [Simultaneous 4-axis finishing](operations.md#simultaneous-4-axis-finishing)). Generation takes longer: on test parts, 1.6 to 1.8 times with a ball end and 2.5 to 19 times with a flat end. |
 
 With `--out`, `regenerate` checks before it writes anything, as the export in the program window does. It makes each program in memory, reads it back and replays it, and runs the export's checks, then prints them under `checks before writing the G-code:`:
 

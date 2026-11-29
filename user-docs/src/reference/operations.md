@@ -280,13 +280,13 @@ Also: **Exact STEP surface contact** (on), **Pass order** and **Links between pa
 
 It sits under **Exact STEP surface contact**, and the two do different things: the contact setting says where the tool rests at each point (on a STEP part's exact faces or on the triangles made from them), and this check says how the moves between those points are checked. Any of the four combinations can be chosen; the check measures a STEP part on its triangles, refined until each is within a quarter of the tolerance of the part, whichever contact is set.
 
-With the check on, generation can take much longer, and how much depends most on the tool. A tool with a flat bottom has a corner where the bottom meets the side. Beside a wall, on surfaces a straight approach cannot see, that corner sits at the depth the check measures to, and its checks fail and are retried. A round tool has no such corner. On a STEP part, curved faces meeting at sharp edges add time, and places there are more often listed as not shown. With a flat end or bull nose on a STEP part the check can take much longer than generating without it. What was measured on test parts, against the same operation with the check off:
+With the check on, generation takes longer, and how much depends most on the tool and the part. A tool with a flat bottom has a corner where the bottom meets the side. Beside a wall, on surfaces a straight approach cannot see, that corner sits at the depth the check measures to, and its checks fail and are retried. A round tool has no such corner. On a STEP part, curved faces meeting at sharp edges add time, and places there are more often listed as not shown. What was measured on test parts, against the same operation with the check off:
 
 | Tool | Extra time with the check on | Places listed as not shown |
 | --- | --- | --- |
-| Ball end | measured at 1.3 times on one test part made of triangles and 2 times on one STEP part | 163 on the STEP part, where curved faces meet at sharp edges; no cut deeper than the tolerance was found in any of them |
-| Flat end | measured at up to 65 times on one test part with surfaces hidden from a straight approach, made of triangles (STL); on a STEP part, not measured yet | not measured |
-| Bull nose | not measured on a part made of triangles; on a STEP part, not measured yet | not measured |
+| Ball end | measured at 1.8 times on one test part made of triangles (STL) and 1.6 times on one STEP part | 163 on the STEP part, where curved faces meet at sharp edges; no cut deeper than the tolerance was found in any of them |
+| Flat end | measured at 19 times on one test part with surfaces hidden from a straight approach, made of triangles (STL), and 2.5 times on one STEP part | 123 areas on the STEP part, and 10 hidden areas it cannot reach |
+| Bull nose | not measured | not measured |
 | Tapered ball | not measured | not measured |
 | V-bit, chamfer | not measured | not measured |
 | A custom profile | not measured; a profile that is not convex is checked as its convex hull, so places it would clear can be listed | not measured |

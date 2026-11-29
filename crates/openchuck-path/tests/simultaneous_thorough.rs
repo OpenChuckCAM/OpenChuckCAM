@@ -226,6 +226,25 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
         "{}",
         spec.description
     );
+    // Its cost is said in measured words, with no separate note for a
+    // flat-bottomed tool (decision record SIMUL-EDGE-1, Q-THOROUGH-FLAT; the
+    // project owner's answer B of 29 Nov 2026, relayed).
+    for words in [
+        "1.6 to 1.8 times with a ball end",
+        "2.5 to 19 times with a flat end",
+        "no bull nose was measured",
+    ] {
+        assert!(
+            spec.description.contains(words),
+            "{words}: {}",
+            spec.description
+        );
+    }
+    assert!(
+        !spec.description.contains("much longer"),
+        "{}",
+        spec.description
+    );
     let exact = &schema.parameters[contact].description;
     assert!(
         exact.contains("Thorough gouge check says how the moves between those places are checked"),

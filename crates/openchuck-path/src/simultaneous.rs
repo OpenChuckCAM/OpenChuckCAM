@@ -515,9 +515,9 @@ fn thorough_check_spec() -> ParameterSpec {
         label: "Thorough gouge check".to_owned(),
         description: "Checks every move against the part along its whole length, for the whole \
                       tool, to within the tolerance, and leaves out and lists the places that \
-                      could not be shown to stay within it. Generation can take much longer than \
-                      without the check, most of all with a flat end mill or bull nose, and on \
-                      a STEP part. Exact \
+                      could not be shown to stay within it. Generation takes longer than without \
+                      the check: on test parts, 1.6 to 1.8 times with a ball end and 2.5 to 19 \
+                      times with a flat end; no bull nose was measured. Exact \
                       STEP surface contact says where the tool rests; this check says how the \
                       moves between rests are checked. With it on, on a STEP part, a tool that \
                       Exact STEP surface contact does not place rests within a third of the \
