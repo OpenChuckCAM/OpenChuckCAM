@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (SIMUL-EDGE, plan step 2: O2 and O3; decision SIMUL-EDGE-1, Q-O2 and Q-PLACE, the owner's answers of 29 Nov 2026; not breaking, output change; the version is the coordinator's to assign at release)
+
+- **Added (not breaking):** `Strategy::refined_placement(values)`, the target error of the refined tessellation a host places an operation's drops on, `None` by default; simultaneous finishing answers a quarter of its gap queries' limit (0.3125 times the tolerance) with the Thorough gouge check on, and `None` with it off unless `simultaneous::PLACE_ON_CHECKED_SURFACE_ALWAYS` is set (it is not).
+- **Added (not breaking):** `BrepSurface::with_refined_placement(target)` and `refined_placement()`: drops, and `drop_tool_tessellated`, on the tessellation refined until each triangle is within the target of its face; a ball with exact drops still drops onto the exact faces.
+- **Changed output (simultaneous finishing, every pass):** a move's cut in is also read at the face the dropped tool rests on (its drop along the axis times the cosine between the axis and that face's normal), so a move that cuts in with a flat end's rim is split. Programs change on most parts.
+- **Changed output (simultaneous finishing with the Thorough gouge check on, on a STEP part):** a tool that Exact STEP surface contact does not place rests on the refined tessellation the check measures, within the refinement bound of the exact faces.
+
 ## Unreleased (SIMUL-EDGE, pull request SE-2; issue #914; decision SIMUL-EDGE-1, with the owner's later answers; the version is the coordinator's to assign at release: one minor bump with SE-1 if they are released together)
 
 - **Breaking (decision 0048):** `SurfaceSource::tool_gap` takes a `GapQuery` (the sweep, a rotation about the rotary axis, the limit, an acceptance, a piece budget and an optional thin-wall filter) in place of the sweep and the limit; `GapQuery` and `Rotation` are re-exported at the crate root. `ToolGap::upper` is now the height of a real tool point found over the face point `at`, each face measured along its own normal (the owner's answer C to the measure); `lower` stays proven.
