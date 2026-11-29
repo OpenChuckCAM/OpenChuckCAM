@@ -205,6 +205,7 @@ fn setup_collisions(run: &Regeneration) -> Vec<String> {
                             stock_follows_part: crate::setup::stock_follows_part(
                                 setup.stock.as_ref(),
                             ),
+                            frame: openchuck_types::position::WorkFrame::of_setup(&setup.frame),
                         },
                     )
                 }),

@@ -1048,10 +1048,11 @@ struct SetupChecked {
 
 impl SetupChecked {
     /// What its warnings need to know about the setup it checked.
-    fn words(&self) -> WarningWords {
+    fn words(&self, frame: openchuck_types::position::WorkFrame) -> WarningWords {
         WarningWords {
             reference_x: self.rotary_reference_x,
             stock_follows_part: self.stock_follows_part,
+            frame,
         }
     }
 }
@@ -1105,6 +1106,9 @@ struct RecordState {
     /// Each setup's warning about material no tool can reach, from the last
     /// simulation of it (issue 478); shown while that simulation is current.
     enclosed: BTreeMap<SetupId, String>,
+    /// Each setup's closed pockets too small to measure, from the last
+    /// simulation of it (issue 849); shown while that simulation is current.
+    too_small: BTreeMap<SetupId, crate::simulation::TooSmallSummary>,
 }
 
 /// What a pipeline run is doing with the operation it has reached
@@ -1292,6 +1296,14 @@ impl GenerationRecord {
                     }
                     None => {
                         s.enclosed.remove(&setup.id);
+                    }
+                }
+                match setup.reach.as_ref().and_then(|r| r.too_small) {
+                    Some(summary) => {
+                        s.too_small.insert(setup.id, summary);
+                    }
+                    None => {
+                        s.too_small.remove(&setup.id);
                     }
                 }
             }
@@ -1601,6 +1613,9 @@ pub(crate) struct WarningWords {
     /// and has no Start X of its own: the part's Offset along X moves it
     /// (issue #850; [`crate::setup::stock_follows_part`]).
     pub stock_follows_part: bool,
+    /// How the setup's positions along the rotary axis are written: from
+    /// its work zero (decision record 0699).
+    pub frame: openchuck_types::position::WorkFrame,
 }
 
 /// A setup warning in the one form: "Clearance (setup '<name>'): ...",
@@ -1715,6 +1730,7 @@ pub(crate) fn setup_warning_text(warning: &SetupWarning, words: WarningWords) ->
                 value,
                 min,
                 max,
+                ..
             },
             Some(reference),
         ) if what.starts_with("the start of")
@@ -1736,15 +1752,18 @@ pub(crate) fn setup_warning_text(warning: &SetupWarning, words: WarningWords) ->
             if *what == "the stock" && words.stock_follows_part =>
         {
             format!(
-                "the stock starts at X {x:.3}, {:.3} mm inside the headstock (X 0 is the \
-                 headstock face on the Makera Z1). Measure from the headstock face to where your \
-                 chuck grips, with your jaws fitted; a bounding-box stock follows the part, so \
-                 set the part's Offset along X so that the stock starts at least that far along; \
-                 move the work zero (Zero at X) with it",
+                "the stock starts at X {x:.3} {}, {:.3} mm inside the headstock (that point is \
+                 the headstock face on the Makera Z1). Measure from the headstock face to where \
+                 your chuck grips, with your jaws fitted; a bounding-box stock follows the part, \
+                 so set the part's Offset along X so that the stock starts at least that far \
+                 along; move the work zero (Zero at X) with it",
+                openchuck_types::position::label::FROM_ROTARY_REFERENCE_POINT,
                 -x
             )
         }
-        _ => plain.to_string(),
+        // Every other position along the rotary axis is written from the setup's work zero
+        // (decision record 0699).
+        _ => plain.text(words.frame),
     };
     if !warning.unconfirmed.is_empty() {
         let names: Vec<&str> = warning
@@ -2474,30 +2493,50 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
     for s in project.setups() {
         let setup = ItemRef::Setup(s.id);
         let at = |part| ItemRef::SetupPart(s.id, part);
-        // Material no tool can reach, while the simulation that found it is
-        // current for every enabled operation of the setup (issue 478;
-        // NFR-12): a warning in Messages, on the setup.
-        if let Some(text) = record.enclosed.get(&s.id) {
+        // Whether the simulation that found the material no tool can reach
+        // (issue 478; NFR-12) or the pockets too small to measure (issue 849)
+        // is current for every enabled operation of the setup.
+        let simulation_current = || {
             let mut operations = project
                 .operations()
                 .iter()
                 .filter(|o| o.setup == s.id && o.enabled)
                 .peekable();
-            let current = operations.peek().is_some()
+            operations.peek().is_some()
                 && operations.all(|o| {
                     matches!(
                         (keys.get(&o.id), record.simulated.get(&o.id)),
                         (Some(k), Some(simulated)) if k.chained == *simulated
                     )
-                });
-            if current {
-                messages.push(Message::formed(
-                    Severity::Warning,
-                    text.clone(),
-                    Some((setup, s.name.clone())),
-                    Some(MessageAction::ReviewSetup(s.id)),
-                ));
-            }
+                })
+        };
+        // Material no tool can reach: a warning in Messages, on the setup.
+        if let Some(text) = record.enclosed.get(&s.id)
+            && simulation_current()
+        {
+            messages.push(Message::formed(
+                Severity::Warning,
+                text.clone(),
+                Some((setup, s.name.clone())),
+                Some(MessageAction::ReviewSetup(s.id)),
+            ));
+        }
+        // Closed pockets too small to measure: always told, as a note, and a
+        // warning when they are a share of the surface that matters (issue
+        // 849).
+        if let Some(summary) = record.too_small.get(&s.id)
+            && simulation_current()
+        {
+            messages.push(Message::formed(
+                if summary.is_warning() {
+                    Severity::Warning
+                } else {
+                    Severity::Info
+                },
+                summary.message(&s.name, s.frame.work_offset.x.0),
+                Some((setup, s.name.clone())),
+                Some(MessageAction::ReviewSetup(s.id)),
+            ));
         }
         match project.machine() {
             None => {
@@ -2690,7 +2729,7 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
         }
         if let Some(found) = checks.and_then(|c| c.setups.iter().find(|c| c.setup == s.id)) {
             for w in &found.warnings {
-                let words = found.words();
+                let words = found.words(openchuck_types::position::WorkFrame::of_setup(&s.frame));
                 let part = setup_part_of(&w.kind, words);
                 let target = part.map_or(setup, at);
                 let text = sentence(&setup_warning_in_form(&s.name, w, words));

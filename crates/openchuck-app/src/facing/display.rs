@@ -251,6 +251,7 @@ pub(super) fn nominal(description: FacingDescription) -> Result<FacingDisplay, A
             diameter,
             x_extent,
             unfaced,
+            ..
         } => {
             let ring = |x: f64| -> Vec<Point3> {
                 (0..=64)

@@ -4,6 +4,11 @@
 
 - **Fixed:** in the machine library, Cancel on a saved copy of a machine keeps the warning that its confirmed marks were made on the machine it was copied from; and a value refused at the foot of the window is cleared when Esc puts the applied value back in its box, which sends no change.
 
+## Unreleased (PROJECT-UX-B; issue #705; decision 0712, accepted)
+
+- **Added:** the undo history popover: the title bar's history button at the right of Undo and Redo, Edit > Undo history and Ctrl H open it; steps newest first, undone steps in italics marked "undone", "Saved … ago" under the step last saved; choosing a row returns to it through the Undo guard; a chosen row is logged without its text (NFR-18).
+- **Fixed:** the title bar's menus took its whole width, so the project's name, its save state, Undo and Redo were drawn outside the window; the menus now take only their own width.
+
 
 ## Unreleased (FACEFLOW; issues #614 and #615)
 

@@ -78,6 +78,10 @@ struct Key {
     /// The project as it was, shared with the dialog's copy of it at that
     /// revision (issue #470).
     project: Arc<Project>,
+    /// How many kept toolpaths "Regenerate all" had made again differently
+    /// (decision 0711): files from before a later one are from the old
+    /// toolpath.
+    replaced: u64,
 }
 
 /// The project at one revision of one application, and the answers of
@@ -277,6 +281,12 @@ impl ExportPanel {
         self.post_index = index;
     }
 
+    /// Whether a posting job is making the files (for tests).
+    #[cfg(test)]
+    pub(crate) fn making_files(&self) -> bool {
+        self.job.is_some()
+    }
+
     /// Whether the dialog is open.
     pub fn is_open(&self) -> bool {
         self.open || self.overwrite.is_some() || self.result.is_some()
@@ -418,6 +428,7 @@ impl ExportPanel {
             post: self.selection()?,
             grouping: self.grouping,
             project: self.project_now(app),
+            replaced: app.toolpaths_replaced(),
         })
     }
 
@@ -478,12 +489,14 @@ impl ExportPanel {
     }
 
     /// Whether `key` is for the project as it is and the post and grouping
-    /// chosen now: whether it gives the same files. What only the view uses
+    /// chosen now, with no toolpath made again differently since: whether
+    /// it gives the same files. What only the view uses
     /// (the hidden toolpaths) and the stock simulation choice do not count
     /// (decision records 0168 and 0169; GC-07).
     fn is_key_now(&self, app: &Application, key: &Key) -> bool {
         Some(&key.post) == self.selection().as_ref()
             && key.grouping == self.grouping
+            && key.replaced == app.toolpaths_replaced()
             && self.as_now(app, &key.project, true)
     }
 
@@ -1781,6 +1794,33 @@ mod tests {
             panel.files_current(&app).is_some(),
             "current again after the undo"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Decision 0711: after a "Regenerate all" that made a kept toolpath
+    /// differently, the dialog's files are from the old toolpath. They are
+    /// not current, so the dialog neither lists nor writes them, and it posts
+    /// again.
+    #[test]
+    fn req_gc_07_req_ui_09_files_from_before_a_toolpath_made_differently_are_not_current() {
+        let (dir, mut app, _, _) = cube_project("export-replaced");
+        let mut panel = ExportPanel::new(None);
+        let ctx = egui::Context::default();
+        let run = Arc::new(app.regenerate().unwrap());
+        panel.open(&app);
+        settle(&mut panel, &ctx, &mut app, Some(&run));
+        assert!(panel.files_current(&app).is_some());
+        let before = Arc::clone(&panel.files.as_ref().unwrap().run);
+        app.note_toolpath_replaced_for_tests();
+        assert!(
+            panel.files_current(&app).is_none(),
+            "the files are from the old toolpath"
+        );
+        frame(&mut panel, &ctx, &mut app, Some(&run));
+        assert!(panel.job.is_some(), "the dialog posts again");
+        settle(&mut panel, &ctx, &mut app, Some(&run));
+        let files = panel.files_current(&app).expect("current again");
+        assert!(!Arc::ptr_eq(&files.run, &before), "from the new posting");
         let _ = std::fs::remove_dir_all(dir);
     }
 
