@@ -200,6 +200,7 @@ The *latest* version of this guide describes the nightly build, the [development
 ### User guide and examples
 
 - **What has changed.** The page of the `nightly` pre-release now lists what has changed since the last release, grouped by what the changes concern, as this section does; each group folds, with the number of its changes in its title, and its fixes come last. See [Install and first run](start/install.md#download-a-development-build).
+- **A Windows installer.** Each release and each nightly build now also offers a Windows installer, `...-setup.exe`, beside the zip. It installs for you only, with no administrator rights, adds a Start menu entry and an entry in Settings, Apps, and a newer installer updates an older install in place, keeping your projects, settings, machine profiles, tool library and log. A release's installer installs OpenChuckCAM; a nightly build's installer installs OpenChuckCAM Pre-release beside it. The installer is new and not signed, so Windows may warn before it runs (**More info**, then **Run anyway**): see [Install and first run](start/install.md#which-to-download).
 
 <!-- Add a bullet at the end of its section above, not here. -->
 
