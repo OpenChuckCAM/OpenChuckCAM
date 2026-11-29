@@ -45,5 +45,5 @@ def run(cap, work):
     cap.generate(at=(1855, 1057))
     cap.shot("05-lead-10")
     cap.click(1840, 668, 1)                    # Pattern: axial, with the lead still at 10
-    cap.click(1855, 1057, 30)
+    cap.generate(at=(1855, 1057))              # Generate: the axial pattern, bounded wait (#629)
     cap.shot("06-axial-with-lead")
