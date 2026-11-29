@@ -1,0 +1,218 @@
+== step_ball_main_0.1
+    operation 'Simultaneous': 93849 moves, 904194 poses, removed 34602.3 mm3
+simulated in 296.9 s
+error: 10 problem(s) found in the simulation above
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 2.5626 mm at (37.990, -14.961, -1.019)
+      deepest overcut: 0.9069 mm at (77.370, 6.806, 18.804)
+      TALLY over 0.005: overcut 702183 left 2798107
+      TALLY over 0.01: overcut 516046 left 2513021
+      TALLY over 0.0125: overcut 439314 left 2373266
+      TALLY over 0.025: overcut 210431 left 1772657
+      TALLY over 0.05: overcut 140981 left 1164294
+      TALLY over 0.1: overcut 109680 left 893145
+      TALLY over 0.2: overcut 61295 left 751095
+      OVERCUT beyond 0.1 mm (one cell) at 109680 samples; places:
+        0.9069 mm at (77.370, 6.806, 18.804)
+        0.8966 mm at (53.554, 11.532, 16.336)
+        0.8334 mm at (61.326, -19.920, 1.538)
+        0.8094 mm at (60.640, -15.608, 0.987)
+        0.7037 mm at (72.173, -17.457, 9.754)
+        0.6941 mm at (48.040, -15.742, -12.288)
+        0.6447 mm at (41.096, -19.865, 2.297)
+        0.6418 mm at (37.990, 8.613, 18.045)
+        0.6304 mm at (77.116, -15.862, 12.180)
+        0.6162 mm at (64.317, -2.046, 19.878)
+simulated in 296.9 s
+== step_ball_on_0.1
+    operation 'Simultaneous': 95310 moves, 1045357 poses, removed 34518.3 mm3
+simulated in 649.5 s
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 2.5626 mm at (37.990, -14.961, -1.019)
+      deepest overcut: 0.0508 mm at (73.536, -15.251, -12.937)
+      TALLY over 0.005: overcut 565201 left 2906461
+      TALLY over 0.01: overcut 370103 left 2605162
+      TALLY over 0.0125: overcut 290074 left 2457230
+      TALLY over 0.025: overcut 54972 left 1821614
+      TALLY over 0.05: overcut 1 left 1178886
+      TALLY over 0.1: overcut 0 left 896990
+      TALLY over 0.2: overcut 0 left 752417
+== step_ball_z_0.1
+    operation 'Simultaneous': 95366 moves, 1155823 poses, removed 34518.4 mm3
+simulated in 833.6 s
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 2.5626 mm at (37.990, -14.961, -1.019)
+      deepest overcut: 0.0940 mm at (42.485, 18.306, 8.007)
+simulated in 833.6 s
+== step_ball_rough_main_0.1
+    operation 'Rough': 32191 moves, 846663 poses, removed 33224.9 mm3
+    operation 'Simultaneous': 93850 moves, 904596 poses, removed 2024.7 mm3
+simulated in 420.8 s
+error: 10 problem(s) found in the simulation above
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 2.5621 mm at (37.990, 11.545, 9.724)
+      deepest overcut: 0.9069 mm at (77.370, 6.806, 18.804)
+      TALLY over 0.005: overcut 711027 left 2753905
+      TALLY over 0.01: overcut 521953 left 2464600
+      TALLY over 0.0125: overcut 444096 left 2323267
+      TALLY over 0.025: overcut 211681 left 1720269
+      TALLY over 0.05: overcut 140981 left 1105832
+      TALLY over 0.1: overcut 109680 left 787417
+      TALLY over 0.2: overcut 61295 left 605889
+      OVERCUT beyond 0.1 mm (one cell) at 109680 samples; places:
+        0.9069 mm at (77.370, 6.806, 18.804)
+        0.8966 mm at (53.554, 11.532, 16.336)
+        0.8334 mm at (61.326, -19.920, 1.538)
+        0.8094 mm at (60.640, -15.608, 0.987)
+        0.7037 mm at (72.173, -17.457, 9.754)
+        0.6941 mm at (48.040, -15.742, -12.288)
+        0.6447 mm at (41.096, -19.865, 2.297)
+        0.6418 mm at (37.990, 8.613, 18.045)
+        0.6304 mm at (77.116, -15.862, 12.180)
+        0.6162 mm at (64.317, -2.046, 19.878)
+simulated in 420.8 s
+== step_ball_rough_on_0.1
+    operation 'Rough': 32191 moves, 846663 poses, removed 33224.9 mm3
+    operation 'Simultaneous': 95296 moves, 1045746 poses, removed 1941.6 mm3
+simulated in 795.5 s
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 2.5621 mm at (37.990, 11.545, 9.724)
+      deepest overcut: 0.0508 mm at (73.536, -15.251, -12.937)
+      TALLY over 0.005: overcut 574078 left 2862187
+      TALLY over 0.01: overcut 376038 left 2556656
+      TALLY over 0.0125: overcut 294876 left 2407133
+      TALLY over 0.025: overcut 56225 left 1769078
+      TALLY over 0.05: overcut 1 left 1120137
+      TALLY over 0.1: overcut 0 left 790779
+      TALLY over 0.2: overcut 0 left 606998
+== blisk_ball_main_0.1
+    operation 'Simultaneous': 130127 moves, 1042447 poses, removed 34444.2 mm3
+simulated in 112.4 s
+    against the part: 2306985 surface samples, 2306985 counted
+      most material left: 2.5927 mm at (10.011, -5.619, 13.903)
+      deepest overcut: 0.0581 mm at (34.239, 17.458, 9.753)
+      TALLY over 0.005: overcut 315107 left 1631335
+      TALLY over 0.01: overcut 210582 left 1469049
+      TALLY over 0.0125: overcut 167994 left 1390698
+      TALLY over 0.025: overcut 38182 left 1047790
+      TALLY over 0.05: overcut 13 left 681902
+      TALLY over 0.1: overcut 0 left 521033
+      TALLY over 0.2: overcut 0 left 441263
+== blisk_ball_z_0.1
+    operation 'Simultaneous': 130127 moves, 1042447 poses, removed 34444.2 mm3
+simulated in 333.6 s
+    against the part: 2306985 surface samples, 2306985 counted
+      most material left: 2.5927 mm at (10.011, -5.619, 13.903)
+      deepest overcut: 0.0581 mm at (34.239, 17.458, 9.753)
+simulated in 333.6 s
+== blisk_ball_on_0.1
+    operation 'Simultaneous': 130240 moves, 1042540 poses, removed 34444.2 mm3
+simulated in 227.5 s
+    against the part: 2306985 surface samples, 2306985 counted
+      most material left: 2.5927 mm at (10.011, -5.619, 13.903)
+      deepest overcut: 0.0556 mm at (36.238, 18.256, 8.164)
+      TALLY over 0.005: overcut 314853 left 1631542
+      TALLY over 0.01: overcut 210399 left 1469227
+      TALLY over 0.0125: overcut 167812 left 1390874
+      TALLY over 0.025: overcut 38119 left 1047862
+      TALLY over 0.05: overcut 12 left 681920
+      TALLY over 0.1: overcut 0 left 521042
+      TALLY over 0.2: overcut 0 left 441270
+== crank_stl_main_0.1
+    operation 'Simultaneous': 20492 moves, 268952 poses, removed 38570.7 mm3
+simulated in 36.6 s
+    against the part: 1011364 surface samples, 1011364 counted
+      most material left: 3.0000 mm at (0.000, -4.218, 8.633), at least
+      deepest overcut: 0.0459 mm at (14.352, -7.446, -10.882)
+      TALLY over 0.005: overcut 134102 left 432494
+      TALLY over 0.01: overcut 93974 left 368392
+      TALLY over 0.0125: overcut 77114 left 340354
+      TALLY over 0.025: overcut 16705 left 239652
+      TALLY over 0.05: overcut 0 left 177107
+      TALLY over 0.1: overcut 0 left 170733
+      TALLY over 0.2: overcut 0 left 162029
+== crank_stl_z_0.1
+    operation 'Simultaneous': 20492 moves, 268952 poses, removed 38570.7 mm3
+simulated in 66.8 s
+    against the part: 1011364 surface samples, 1011364 counted
+      most material left: 3.0000 mm at (0.000, -4.218, 8.633), at least
+      deepest overcut: 0.0459 mm at (14.352, -7.446, -10.882)
+simulated in 66.8 s
+== crank_stl_on_0.1
+    operation 'Simultaneous': 20492 moves, 268952 poses, removed 38570.7 mm3
+simulated in 49.9 s
+    against the part: 1011364 surface samples, 1011364 counted
+      most material left: 3.0000 mm at (0.000, -4.218, 8.633), at least
+      deepest overcut: 0.0459 mm at (14.352, -7.446, -10.882)
+      TALLY over 0.005: overcut 134102 left 432494
+      TALLY over 0.01: overcut 93974 left 368392
+      TALLY over 0.0125: overcut 77114 left 340354
+      TALLY over 0.025: overcut 16705 left 239652
+      TALLY over 0.05: overcut 0 left 177107
+      TALLY over 0.1: overcut 0 left 170733
+      TALLY over 0.2: overcut 0 left 162029
+== blisk_flat_main_0.1
+    operation 'Simultaneous': 98642 moves, 1643536 poses, removed 35388.3 mm3
+simulated in 39.3 s
+error: 10 problem(s) found in the simulation above
+    against the part: 2306985 surface samples, 2306985 counted
+      most material left: 2.5514 mm at (10.000, -17.111, -1.105)
+      deepest overcut: 1.9884 mm at (34.509, 16.178, -11.758)
+      TALLY over 0.005: overcut 637650 left 1369049
+      TALLY over 0.01: overcut 559415 left 1248863
+      TALLY over 0.0125: overcut 527494 left 1190371
+      TALLY over 0.025: overcut 429936 left 921356
+      TALLY over 0.05: overcut 380821 left 607066
+      TALLY over 0.1: overcut 360422 left 396382
+      TALLY over 0.2: overcut 337967 left 328006
+      OVERCUT beyond 0.1 mm (one cell) at 360422 samples; places:
+        1.9884 mm at (34.509, 16.178, -11.758)
+        1.9449 mm at (28.676, 11.998, 15.998)
+        1.8978 mm at (28.749, -11.416, 16.416)
+        1.8426 mm at (36.013, -19.607, 3.935)
+        1.8426 mm at (34.576, 16.218, 11.701)
+        1.7898 mm at (43.512, 1.203, 19.962)
+        1.6883 mm at (47.764, -14.736, -13.521)
+        1.6827 mm at (28.553, 18.966, -6.339)
+        1.6792 mm at (47.680, 3.924, 19.610)
+        1.6667 mm at (35.340, -19.980, 0.815)
+simulated in 39.3 s
+== blisk_flat_z_0.1
+    operation 'Simultaneous': 98642 moves, 1643536 poses, removed 35388.3 mm3
+simulated in 65.8 s
+error: 10 problem(s) found in the simulation above
+    against the part: 2306985 surface samples, 2306985 counted
+      most material left: 2.5514 mm at (10.000, -17.111, -1.105)
+      deepest overcut: 1.9884 mm at (34.509, 16.178, -11.758)
+      OVERCUT beyond 0.1 mm (one cell) at 360422 samples; places:
+        1.9884 mm at (34.509, 16.178, -11.758)
+        1.9449 mm at (28.676, 11.998, 15.998)
+        1.8978 mm at (28.749, -11.416, 16.416)
+        1.8426 mm at (36.013, -19.607, 3.935)
+        1.8426 mm at (34.576, 16.218, 11.701)
+        1.7898 mm at (43.512, 1.203, 19.962)
+      OVERCUT beyond 0.1 mm (one cell) at 360422 samples; places:
+        1.9884 mm at (34.509, 16.178, -11.758)
+        1.9449 mm at (28.676, 11.998, 15.998)
+        1.8978 mm at (28.749, -11.416, 16.416)
+        1.8426 mm at (36.013, -19.607, 3.935)
+        1.8426 mm at (34.576, 16.218, 11.701)
+        1.7898 mm at (43.512, 1.203, 19.962)
+        1.6883 mm at (47.764, -14.736, -13.521)
+        1.6827 mm at (28.553, 18.966, -6.339)
+        1.6792 mm at (47.680, 3.924, 19.610)
+        1.6667 mm at (35.340, -19.980, 0.815)
+simulated in 65.8 s
+== blisk_flat_on_0.1
+    operation 'Simultaneous': 110914 moves, 1682514 poses, removed 34630.8 mm3
+simulated in 2423.2 s
+    against the part: 2306985 surface samples, 2306985 counted
+      most material left: 2.5514 mm at (10.000, -17.111, -1.105)
+      deepest overcut: 0.0522 mm at (14.822, -19.950, 1.374)
+      TALLY over 0.005: overcut 282967 left 1650925
+      TALLY over 0.01: overcut 183671 left 1488652
+      TALLY over 0.0125: overcut 144225 left 1408759
+      TALLY over 0.025: overcut 32070 left 1045077
+      TALLY over 0.05: overcut 6 left 642110
+      TALLY over 0.1: overcut 0 left 402849
+      TALLY over 0.2: overcut 0 left 329214
