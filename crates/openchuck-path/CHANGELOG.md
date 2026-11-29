@@ -8,6 +8,10 @@
 - **Changed output (Facing, Round beside a grip with a stock to leave):** the stock to leave is kept from the part and its tabs only; the held region is met by the plain tool. The ring Round turns beside the grip, 0.5 mm clear of it, was lifted off the face and dropped, and the completion check refused the strip left; it is now cut.
 - **Changed output (Facing, Round where the part stands above the finished radius):** Round does not cut where the part with its stock to leave stands above the layer, and leaves those stretches unfaced, each crossed by one link, with a note that names them and a Finished size that faces it all (none where that size would reach the bar's own diameter). Its completion check requires the rest of the faced region. Such a Round was refused with "round has an unfinished axial/angular strip" or "raised/off-axis Round composite-target completion is not checked"; it now generates.
 
+## 0.76.0
+
+- **Family release (0.76.0; SEV1-929; issue #998):** `openchuck-post` writes each fed F word rounded down, never up, to at least four significant figures (changed output: F words below 100 gain a digit, and no F word is above the exact feed); no change to this crate.
+
 ## 0.75.0 (PATH-QUALITY; issue #957; decision 0701, proposed; not breaking, output change: new refusals)
 
 - **New refusal (Entry Lead and Helix, every strategy but swarf, an operation limited to a selection):** a lead or helix is measured against the part's faces outside the selection (`RegionConstraint::outside`) that it comes near: the faces whose box meets the box the tool's cutting part sweeps over the entry, sampled lazily as swarf samples its faces next to the face set. One that would cut such a face deeper than the tolerance and the sampling slack is refused, naming the face. Where the pass itself cuts the face where the move meets it, the refusal says so. Plunge and Ramp, swarf (decision 0682, unchanged) and faces with no exact form (a mesh) are not measured.
