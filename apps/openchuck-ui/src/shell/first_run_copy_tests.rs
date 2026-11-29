@@ -63,7 +63,9 @@ fn req_set_01_the_pre_release_asks_once_on_its_first_run() {
         rig.shell.dialog,
         Some(Dialog::FirstRunCopy { result: None, .. })
     ));
-    rig.frame(Vec::new());
+    for _ in 0..3 {
+        rig.frame(Vec::new());
+    }
     let shown: Vec<String> = rig.text_rects().into_iter().map(|(t, _)| t).collect();
     for text in [
         "Copy your machine profiles and tool library from OpenChuckCAM?",
