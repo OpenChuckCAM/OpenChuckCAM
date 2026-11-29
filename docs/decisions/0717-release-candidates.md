@@ -2,6 +2,7 @@
 
 - **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane RELEASE-TOOLING on 29 Nov 2026. The owner chose option A for question 1 (relayed by the coordinator, 29 Nov 2026); the owner chose that the program says "release candidate N" and that the G-code stays on the plain version (Q-RC-ABOUT, relayed 29 Nov 2026); the owner chose that a candidate needs the version's release-notes section, as for a release (Q2, answer A, relayed 29 Nov 2026); the owner chose no private-copy dry run (Q3, answer B, relayed 29 Nov 2026), so the first real candidate is the first run of the path.
 - **Date:** 29 Nov 2026.
+- **Lane:** RELEASE-TOOLING (milestone 2026.2), PR 2 of 3 (#777), branch `claude/lane-release-tooling-777-rc`.
 - **Issue:** #777 (Release workflow: support release candidates), milestone 2026.2.
 - **Requirements:** NFR-12 (the notice that generated G-code is verified by the user stays in a candidate's notes), NFR-06 (the same commit gives the same archives, candidate or release).
 - **Amends:** [decision 0091](0091-release-workflow-and-gate.md) (the release workflow and its tag check) and [decision 0031](0031-slice-20-packaging-and-trial-documents.md) item 2 (the tag names the workspace version), for `app-v` tags only. [Decision 0541](0541-macos-app-bundle-linux-glibc-floor-and-release-tags.md) (release tags) is extended, not changed.
