@@ -22,6 +22,8 @@
 //!   1M-triangle benchmark model (NFR-08, NFR-03).
 //! - [`brep`] and [`ruled`]: closed-form B-rep models for the drilling and
 //!   swarf tests (OP-10, OP-07).
+//! - [`picking`]: the picking workloads of the budget tests, shared with
+//!   the calibration of their work counts (issue #700).
 //! - [`hang_limit`]: the wall-clock limit of a hang guard, longer in a
 //!   coverage build (issue #700).
 
@@ -35,6 +37,7 @@ pub mod golden;
 pub mod gouge;
 pub mod oracle;
 pub mod parts;
+pub mod picking;
 pub mod region;
 pub mod ruled;
 

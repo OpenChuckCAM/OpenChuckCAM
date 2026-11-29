@@ -15,6 +15,9 @@ use std::time::Instant;
 
 use openchuck_geom::pick::{EdgePicker, MeshPicker, PickTolerance};
 use openchuck_testkit::parts::{Cylinder, RadialPart, Sphere, benchmark_model_1m};
+use openchuck_testkit::picking::{
+    rays_onto_the_rough_scan, rays_towards_the_axis, rough_scan_edges,
+};
 use openchuck_types::geometry::{Point3, Vec3};
 use openchuck_types::mesh::TriangleMesh;
 
@@ -276,20 +279,14 @@ fn req_ui_04_picking_a_million_triangles_stays_within_its_budget() {
     // 1,024 rays on a fixed grid, from outside the part towards its axis.
     let mut times = Vec::with_capacity(1024);
     let mut hits = 0;
-    for i in 0..32 {
-        for j in 0..32 {
-            let angle = std::f64::consts::TAU * f64::from(i) / 32.0 + 0.0137;
-            let x = 100.0 * (f64::from(j) + 0.37) / 32.0;
-            let origin = p(x, 80.0 * angle.cos(), 80.0 * angle.sin());
-            let direction = v(0.0, -angle.cos(), -angle.sin());
-            let t = Instant::now();
-            let hit = picker.pick(origin, direction).unwrap();
-            times.push(t.elapsed().as_secs_f64());
-            if let Some(hit) = hit {
-                hits += 1;
-                let radius = hit.point.y.hypot(hit.point.z);
-                assert!((radius - 25.0).abs() < 0.01, "{hit:?}");
-            }
+    for (origin, direction) in rays_towards_the_axis() {
+        let t = Instant::now();
+        let hit = picker.pick(origin, direction).unwrap();
+        times.push(t.elapsed().as_secs_f64());
+        if let Some(hit) = hit {
+            hits += 1;
+            let radius = hit.point.y.hypot(hit.point.z);
+            assert!((radius - 25.0).abs() < 0.01, "{hit:?}");
         }
     }
     assert!(hits > 900, "{hits} of 1024 rays hit the part");
@@ -460,60 +457,22 @@ fn req_ui_04_picking_edges_of_a_million_triangle_part_stays_within_its_budget() 
         .iter()
         .map(|[a, b]| vec![mesh.vertices[*a as usize], mesh.vertices[*b as usize]])
         .collect();
-    let rays = (0..32).flat_map(|i| {
-        (0..32).map(move |j| {
-            let angle = std::f64::consts::TAU * f64::from(i) / 32.0 + 0.0137;
-            let x = 100.0 * (f64::from(j) + 0.37) / 32.0;
-            (
-                p(x, 80.0 * angle.cos(), 80.0 * angle.sin()),
-                v(0.0, -angle.cos(), -angle.sin()),
-            )
-        })
-    });
-    edge_budget("benchmark model", lines, rays.collect(), reach, relax);
+    edge_budget(
+        "benchmark model",
+        lines,
+        rays_towards_the_axis(),
+        reach,
+        relax,
+    );
 
-    // A rough scan: a 601 x 601 lattice 100 mm across with a pseudo-random
-    // height at each node, so every lattice edge turns and is drawn.
-    let n = 601_usize;
-    let height = |i: usize, j: usize| {
-        let h = (i as u64)
-            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            .wrapping_add((j as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
-        ((h >> 40) as f64 / (1u64 << 24) as f64) * 3.0
-    };
-    let node = |i: usize, j: usize| {
-        p(
-            100.0 * i as f64 / (n - 1) as f64,
-            100.0 * j as f64 / (n - 1) as f64,
-            height(i, j),
-        )
-    };
-    let mut lines = Vec::with_capacity(2 * n * (n - 1));
-    for i in 0..n {
-        for j in 0..n {
-            if i + 1 < n {
-                lines.push(vec![node(i, j), node(i + 1, j)]);
-            }
-            if j + 1 < n {
-                lines.push(vec![node(i, j), node(i, j + 1)]);
-            }
-        }
-    }
-    let rays: Vec<(Point3, Vec3)> = (0..32)
-        .flat_map(|i| {
-            (0..32).map(move |j| {
-                (
-                    p(
-                        100.0 * (f64::from(i) + 0.37) / 32.0,
-                        100.0 * (f64::from(j) + 0.61) / 32.0,
-                        80.0,
-                    ),
-                    v(0.0, 0.0, -1.0),
-                )
-            })
-        })
-        .collect();
-    edge_budget("rough scan", lines, rays, reach, relax);
+    // A rough scan whose 720,000 lattice edges all turn and are drawn.
+    edge_budget(
+        "rough scan",
+        rough_scan_edges(),
+        rays_onto_the_rough_scan(),
+        reach,
+        relax,
+    );
 }
 
 #[allow(clippy::print_stderr)]
@@ -552,6 +511,48 @@ fn edge_budget(
         "{what}: p95 edge pick {:.1} us",
         p95 * 1e6
     );
+}
+
+/// Issue #700: the work a pick counts is the same on every run, for both
+/// pickers, and a counted pick gives the same hit as a plain one, so a work
+/// limit can stand for a time limit (the time per unit is calibrated in the
+/// decision record).
+#[test]
+fn req_ui_04_req_nfr_06_a_pick_counts_the_same_work_every_time() {
+    let mesh = Cylinder {
+        radius: 25.0,
+        length: 100.0,
+    }
+    .mesh(200, 400);
+    let surface = MeshPicker::new(&mesh).unwrap();
+    let again = MeshPicker::new(&mesh).unwrap();
+    let edges = EdgePicker::new(rough_scan_edges()).unwrap();
+    let reach = PickTolerance {
+        base: 0.5,
+        per_distance: 0.0,
+    };
+    for (origin, direction) in rays_towards_the_axis().into_iter().take(64) {
+        let (hit, work) = surface.pick_counted(origin, direction).unwrap();
+        assert!(work.tests > 0);
+        assert_eq!(again.pick_counted(origin, direction).unwrap(), (hit, work));
+        assert_eq!(surface.pick(origin, direction).unwrap(), hit);
+    }
+    for (origin, direction) in rays_onto_the_rough_scan().into_iter().take(64) {
+        let counted = edges
+            .pick_counted(origin, direction, reach, f64::INFINITY)
+            .unwrap();
+        assert!(counted.1.tests > 0);
+        assert_eq!(
+            edges
+                .pick_counted(origin, direction, reach, f64::INFINITY)
+                .unwrap(),
+            counted
+        );
+        assert_eq!(
+            edges.pick(origin, direction, reach, f64::INFINITY).unwrap(),
+            counted.0
+        );
+    }
 }
 
 /// The hierarchy changes how fast an edge is found, not which: on a lattice
