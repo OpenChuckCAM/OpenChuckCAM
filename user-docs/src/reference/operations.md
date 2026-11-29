@@ -278,9 +278,9 @@ With the check on, generation can take much longer, and how much depends most on
 
 | Tool | Extra time with the check on | Places listed as not shown |
 | --- | --- | --- |
-| Ball end | 1.3 times on a mesh part, 2 times on a STEP part | 163 on the STEP part, where curved faces meet at sharp edges; no cut deeper than the tolerance was found in any of them |
-| Flat end | up to 65 times on a mesh part with surfaces hidden from a straight approach; on a STEP part, not measured yet | not measured |
-| Bull nose | not measured on a mesh part; on a STEP part, not measured yet | not measured |
+| Ball end | measured at 1.3 times on one test part made of triangles and 2 times on one STEP part | 163 on the STEP part, where curved faces meet at sharp edges; no cut deeper than the tolerance was found in any of them |
+| Flat end | measured at up to 65 times on one test part with surfaces hidden from a straight approach, made of triangles (STL); on a STEP part, not measured yet | not measured |
+| Bull nose | not measured on a part made of triangles; on a STEP part, not measured yet | not measured |
 | Tapered ball | not measured | not measured |
 | V-bit, chamfer | not measured | not measured |
 | A custom profile | not measured; a profile that is not convex is checked as its convex hull, so places it would clear can be listed | not measured |
