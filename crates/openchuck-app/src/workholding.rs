@@ -498,7 +498,7 @@ pub const TAB_LENGTH_LEAD: &str = "Tab length: ";
 /// The check that needs the part, made before generating (decision 0035,
 /// owner's answers; OI-180): every tab lies wholly in the head zone or the
 /// tail zone. The message names the tab and what to change. A tab shorter
-/// than the tool is warned of, not refused ([`short_tab_warnings_where`];
+/// than the tool is warned of, not refused ([`tab_length_notes_where`];
 /// decision 0523, amending 0494 item 1).
 pub fn check_for_tool(
     workholding: &Workholding,
@@ -543,16 +543,29 @@ pub fn check_for_tool_where(
     Ok(())
 }
 
-/// A warning for each tab `counts` keeps that is shorter along X than a
-/// tool of `tool_diameter` is wide (decision 0494 item 1, a warning since
-/// decision 0523, the owner's choice of 6 Nov 2026): the tool may be unable
-/// to cut the gap beside the tab to shape. Each names the tab, its X range
-/// and length, and the tool's width; the host names the operation and the
-/// tool when it shows it. Nothing in it says the program is safe (NFR-12).
-pub fn short_tab_warnings_where(
+/// A note for each tab `counts` keeps that is shorter along X than a tool of
+/// `tool_diameter` is wide, worded by where the tool is boxed in (OP-21,
+/// SET-09; decision 0733, amending decision 0494 item 1 and decision 0523
+/// items 2 to 4). A short tab matters where the tool must go down into the
+/// gap beside it between two walls: the held end and the part. Where the
+/// part is narrower than the tab at its end, the tool has the whole part side
+/// open and only a collar of stock may be left.
+///
+/// The measure: the part's section at its end face is cut from `mesh`
+/// ([`Section`]), and for each degree of the tab's own turn the tool is boxed
+/// in when the part reaches at least the tab's surface radius there, within
+/// the tool's own half width either side of it, and the stock goes on past the
+/// tab on the other side. Each note says whether that holds all round the
+/// turn, over part of it, or nowhere, and is information: the path was made,
+/// and what the user does about a collar is theirs to decide. Nothing in it
+/// says the program is safe (NFR-12). A tab with no stock past it, where the
+/// tool can leave over the end of the stock, is not boxed and is not reported.
+pub fn tab_length_notes_where(
     workholding: &Workholding,
     stock: Option<&Stock>,
     part: &PartExtent,
+    mesh: &TriangleMesh,
+    frame: openchuck_types::position::WorkFrame,
     tool_diameter: f64,
     counts: &dyn Fn(&Tab) -> bool,
 ) -> Vec<String> {
@@ -561,23 +574,156 @@ pub fn short_tab_warnings_where(
     // (decision 0202 item 3): compare the length it has now, as the target
     // is built from it.
     let skip = unresolved_tabs(workholding, stock, Some(part));
-    resolved
-        .tabs
-        .iter()
-        .enumerate()
-        .filter(|(i, tab)| tab.length.0 < tool_diameter - 1e-9 && !skip.contains(i) && counts(tab))
-        .map(|(i, tab)| {
-            let (lo, d) = (tab.x_start.0, tab.length.0);
+    let stock_x = stock
+        .and_then(|s| s.bounds(Some(part)))
+        .map(|b| (b.min.x, b.max.x));
+    let (part_low, part_high) = (part.bounds.min.x, part.bounds.max.x);
+    let middle = 0.5 * (part_low + part_high);
+    let mut walls: [Option<Vec<f64>>; 2] = [None, None];
+    let mut out = Vec::new();
+    for (i, tab) in resolved.tabs.iter().enumerate() {
+        if !(tab.length.0 < tool_diameter - 1e-9 && !skip.contains(&i) && counts(tab)) {
+            continue;
+        }
+        let (lo, d) = (tab.x_start.0, tab.length.0);
+        let hi = lo + d;
+        let head = 0.5 * (lo + hi) < middle;
+        // The stock goes on past the tab, away from the part.
+        let held_beyond = stock_x.is_some_and(|(low, high)| {
+            if head {
+                low < lo - 1e-6
+            } else {
+                high > hi + 1e-6
+            }
+        });
+        if !held_beyond {
+            continue;
+        }
+        let end = usize::from(!head);
+        let reach = walls[end].get_or_insert_with(|| {
+            let x = if head {
+                part_low + crate::tab_section::INSIDE_FACE
+            } else {
+                part_high - crate::tab_section::INSIDE_FACE
+            };
+            crate::tab_section::Section::of(mesh, x).reach_by_angle()
+        });
+        // The tab's radius where it faces the part.
+        let face_diameter = match tab.shape {
+            TabShape::Cylinder { diameter } => diameter.0,
+            TabShape::Frustum {
+                start_diameter,
+                end_diameter,
+            } => {
+                if head {
+                    end_diameter.0
+                } else {
+                    start_diameter.0
+                }
+            }
+            // A shape this check does not know is taken as wide as it gets.
+            _ => tab.shape.max_diameter().0,
+        };
+        let boxing = tab_boxing(tab, 0.5 * face_diameter, reach, tool_diameter);
+        let lead = format!(
+            "{TAB_LENGTH_LEAD}tab {} ({}) is {d:.3} mm long along X, shorter than the tool is \
+             wide ({tool_diameter:.3} mm)",
+            i + 1,
+            frame.x_span(lo, hi),
+        );
+        let advice = "The path was made: check it before running it";
+        out.push(if boxing.boxed == 0 {
             format!(
-                "{TAB_LENGTH_LEAD}tab {} (X {lo:.3} to {:.3} mm) is {d:.3} mm long along X, \
-                 shorter than the tool is wide ({tool_diameter:.3} mm), so the tool may be \
-                 unable to cut the gap beside it to shape. The path was made: check it before \
-                 running it. Use a smaller tool, or make the tab longer",
-                i + 1,
-                lo + d,
+                "{lead}. The part is narrower than the tab there, so the tool is not boxed in, \
+                 but a collar of stock about {d:.3} mm wide may be left beside the tab. \
+                 {advice}"
             )
-        })
-        .collect()
+        } else if boxing.boxed == boxing.sector && boxing.sector == crate::tab_section::BINS {
+            format!(
+                "{lead}, and the held end and the part both stand beside it all round the \
+                 turn, so the tool is boxed in and may be unable to cut the gap to shape. A \
+                 collar of stock about {d:.3} mm wide may be left. {advice}. Use a smaller \
+                 tool, or make the tab longer"
+            )
+        } else {
+            format!(
+                "{lead}, and the held end and the part stand beside it over about {} degrees \
+                 of the turn (the rest is open), so the tool is boxed in there and may be \
+                 unable to cut the gap to shape. A collar of stock about {d:.3} mm wide may \
+                 be left over those angles. {advice}. Use a smaller tool, or make the tab \
+                 longer",
+                boxing.boxed
+            )
+        });
+    }
+    out
+}
+
+/// How much of a tab's turn the tool is boxed in over: the degrees the tab
+/// covers about the rotary axis, and those among them where the part reaches
+/// its surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Boxing {
+    sector: usize,
+    boxed: usize,
+}
+
+/// [`Boxing`] of `tab`, whose radius where it faces the part is `radius`,
+/// against the part's `reach` at each degree (decision 0733). The tab's
+/// surface radius along a ray at an angle is the far side of its disc; the
+/// tool's half width on each side is the window the part is looked for in,
+/// and where in doubt a degree counts as boxed.
+fn tab_boxing(tab: &Tab, radius: f64, reach: &[f64], tool_diameter: f64) -> Boxing {
+    let centres: Vec<(f64, f64)> = match tab.layout {
+        TabLayout::AroundAxis {
+            count,
+            start_angle,
+            radial_offset,
+        } => (0..count)
+            .map(|k| {
+                let a =
+                    (start_angle.0 + 360.0 * f64::from(k) / f64::from(count.max(1))).to_radians();
+                (radial_offset.0 * a.cos(), radial_offset.0 * a.sin())
+            })
+            .collect(),
+        _ => vec![(0.0, 0.0)],
+    };
+    let bins = reach.len();
+    let mut boxing = Boxing {
+        sector: 0,
+        boxed: 0,
+    };
+    for bin in 0..bins {
+        let angle = ((bin as f64) + 0.5).to_radians();
+        let u = (angle.cos(), angle.sin());
+        let surface = centres
+            .iter()
+            .filter_map(|c| {
+                let across = c.0 * u.1 - c.1 * u.0;
+                (across.abs() <= radius)
+                    .then(|| c.0 * u.0 + c.1 * u.1 + (radius * radius - across * across).sqrt())
+            })
+            .filter(|r| *r > 0.0)
+            .fold(f64::NEG_INFINITY, f64::max);
+        if !surface.is_finite() {
+            continue;
+        }
+        boxing.sector += 1;
+        let half = (0.5 * tool_diameter / surface.max(1e-9))
+            .min(1.0)
+            .asin()
+            .to_degrees()
+            .ceil()
+            .min(90.0) as usize;
+        let walled = (0..=2 * half).any(|k| {
+            let at = (bin + bins + k - half) % bins;
+            reach.get(at).is_some_and(|r| *r >= surface - 1e-6)
+        });
+        if walled {
+            boxing.boxed += 1;
+        }
+    }
+    boxing
 }
 
 /// How far past a tab's farthest radius, mm, a tip may stand and still count
@@ -1305,17 +1451,41 @@ mod tests {
         }
     }
 
-    /// The first warning of a tab shorter than a tool `d` wide, on every
-    /// tab (decision 0494 item 1, a warning since decision 0523).
+    /// A part of radius 8 over the extent `part` (the mesh the notes read).
+    fn cylinder_part(part: &PartExtent) -> TriangleMesh {
+        crate::tab_section::fixtures::prism(
+            part.bounds.min.x,
+            part.bounds.max.x,
+            8.0,
+            8.0,
+            (0.0, 0.0),
+            180,
+        )
+    }
+
+    /// The tab-length notes with every tab counted, work zero 0, on a
+    /// cylindrical part of radius 8 over `part`.
+    fn tab_notes(w: &Workholding, stock: Option<&Stock>, part: &PartExtent, d: f64) -> Vec<String> {
+        tab_length_notes_where(
+            w,
+            stock,
+            part,
+            &cylinder_part(part),
+            openchuck_types::position::WorkFrame::default(),
+            d,
+            &|_| true,
+        )
+    }
+
+    /// The first note of a tab shorter than a tool `d` wide, on every tab
+    /// (decision 0494 item 1; information since decision 0733).
     fn short_warning(
         w: &Workholding,
         stock: Option<&Stock>,
         part: &PartExtent,
         d: f64,
     ) -> Option<String> {
-        short_tab_warnings_where(w, stock, part, d, &|_| true)
-            .into_iter()
-            .next()
+        tab_notes(w, stock, part, d).into_iter().next()
     }
 
     fn stock() -> Stock {
@@ -1780,10 +1950,15 @@ mod tests {
         let part = part(20.0, 78.0);
         let none = |_: &Tab| false;
         let all = |_: &Tab| true;
-        assert!(short_tab_warnings_where(&w, Some(&stock()), &part, 4.0, &none).is_empty());
-        let text = short_tab_warnings_where(&w, Some(&stock()), &part, 4.0, &all).join("\n");
+        let mesh = cylinder_part(&part);
+        let frame = openchuck_types::position::WorkFrame::default();
+        let notes = |counts: &dyn Fn(&Tab) -> bool| {
+            tab_length_notes_where(&w, Some(&stock()), &part, &mesh, frame, 4.0, counts)
+        };
+        assert!(notes(&none).is_empty());
+        let text = notes(&all).join("\n");
         assert!(
-            text.contains("tab 1 (X 80.000 to 83.000 mm) is 3.000 mm long along X"),
+            text.contains("tab 1 (X 80.000 to 83.000) is 3.000 mm long along X"),
             "{text}"
         );
         assert!(
@@ -1827,6 +2002,186 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("across"), "{text}");
+    }
+
+    /// The notes for `w` on `mesh` (a part over `extent`) for a tool `d` wide,
+    /// every tab counted, in a work frame zeroed at `zero`.
+    fn notes_on(
+        w: &Workholding,
+        extent: &PartExtent,
+        mesh: &TriangleMesh,
+        zero: f64,
+        d: f64,
+    ) -> Vec<String> {
+        tab_length_notes_where(
+            w,
+            Some(&stock()),
+            extent,
+            mesh,
+            openchuck_types::position::WorkFrame::new(zero),
+            d,
+            &|_| true,
+        )
+    }
+
+    fn cylinder_tab(length: f64, diameter: f64) -> Workholding {
+        tab_of(
+            length,
+            TabShape::Cylinder {
+                diameter: Millimetres(diameter),
+            },
+            TabLayout::OnAxis,
+        )
+    }
+
+    /// Issue 848, decision 0733 (lane WORKHOLD-TABS): a short tab that the part
+    /// and the held end stand beside all round the turn boxes the tool in; the
+    /// note says so, gives the real gap and the collar, in the work frame, and
+    /// is information that asks for no acknowledgement.
+    #[test]
+    fn req_op_21_a_short_tab_the_part_stands_beside_all_round_boxes_the_tool_in() {
+        let extent = part(20.0, 78.0);
+        let mesh = cylinder_part(&extent);
+        // A 6 mm tab (radius 3) at X 80 to 83, the part 8 mm in radius; a
+        // work zero of 10 mm, so the tab is at work X 70 to 73.
+        let found = notes_on(&cylinder_tab(3.0, 6.0), &extent, &mesh, 10.0, 4.0);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let text = &found[0];
+        for words in [
+            "Tab length: tab 1 (X 70.000 to 73.000) is 3.000 mm long along X, shorter than the \
+             tool is wide (4.000 mm)",
+            "stand beside it all round the turn, so the tool is boxed in",
+            "A collar of stock about 3.000 mm wide may be left",
+            "The path was made: check it before running it",
+            "Use a smaller tool, or make the tab longer",
+        ] {
+            assert!(text.contains(words), "{words:?} not in {text:?}");
+        }
+        assert!(!text.contains("X 80"), "setup X leaked: {text}");
+    }
+
+    /// Issue 848: a cone's point ends at the tab. The part at the tab's face is
+    /// narrower than the tab, so the tool has the whole part side open: not
+    /// boxed in, only a collar of stock; the words say so and never say boxed.
+    #[test]
+    fn req_op_21_a_tab_the_part_is_narrower_than_does_not_box_the_tool_in() {
+        let extent = part(20.0, 78.0);
+        // A cone from 8 mm radius at X 20 to a 0.5 mm point at X 78.
+        let cone = crate::tab_section::fixtures::prism(20.0, 78.0, 8.0, 0.5, (0.0, 0.0), 180);
+        let found = notes_on(&cylinder_tab(0.012, 6.0), &extent, &cone, 0.0, 3.175);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let text = &found[0];
+        for words in [
+            "tab 1 (X 80.000 to 80.012) is 0.012 mm long along X, shorter than the tool is wide \
+             (3.175 mm)",
+            "The part is narrower than the tab there, so the tool is not boxed in",
+            "a collar of stock about 0.012 mm wide may be left beside the tab",
+            "The path was made: check it before running it",
+        ] {
+            assert!(text.contains(words), "{words:?} not in {text:?}");
+        }
+        assert!(
+            !text.contains("all round") && !text.contains("degrees"),
+            "{text}"
+        );
+    }
+
+    /// Decision 0733: where only some angles of the part reach the tab, the
+    /// note gives how many degrees of the turn the tool is boxed in over and
+    /// says the rest is open.
+    #[test]
+    fn req_op_21_a_tab_the_part_reaches_over_part_of_the_turn_says_how_much() {
+        let extent = part(20.0, 78.0);
+        // A pin 6 mm in radius whose axis is 10 mm off the rotary axis: it
+        // reaches 12 mm out (a 24 mm tab's radius) over about 60 degrees.
+        let pin = crate::tab_section::fixtures::prism(20.0, 78.0, 6.0, 6.0, (10.0, 0.0), 360);
+        let found = notes_on(&cylinder_tab(3.0, 24.0), &extent, &pin, 0.0, 4.0);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let text = &found[0];
+        assert!(
+            text.contains("(the rest is open), so the tool is boxed in there"),
+            "{text}"
+        );
+        assert!(
+            text.contains("A collar of stock about 3.000 mm wide may be left over those angles")
+        );
+        let degrees: usize = text
+            .split("over about ")
+            .nth(1)
+            .and_then(|rest| rest.split(' ').next())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("no degrees in {text}"));
+        assert!((60..=100).contains(&degrees), "{degrees} degrees: {text}");
+    }
+
+    /// The head zone is judged the same way, at the part's low end.
+    #[test]
+    fn req_op_21_a_short_tab_in_the_head_zone_is_judged_at_the_parts_low_end() {
+        let extent = part(20.0, 78.0);
+        let mesh = cylinder_part(&extent);
+        let mut w = cylinder_tab(3.0, 6.0);
+        w.tabs[0].x_start = Millimetres(15.0);
+        let found = notes_on(&w, &extent, &mesh, 0.0, 4.0);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("tab 1 (X 15.000 to 18.000)"), "{found:?}");
+        assert!(found[0].contains("all round the turn"), "{found:?}");
+        // A part that starts with a point has nothing at the tab's radius.
+        let cone = crate::tab_section::fixtures::prism(20.0, 78.0, 0.5, 8.0, (0.0, 0.0), 180);
+        let found = notes_on(&w, &extent, &cone, 0.0, 4.0);
+        assert!(found[0].contains("not boxed in"), "{found:?}");
+    }
+
+    /// A tab at the very end of the stock has nothing past it: the tool can
+    /// leave over the end, so it is not boxed in and nothing is said.
+    #[test]
+    fn req_op_21_a_short_tab_at_the_end_of_the_stock_is_not_reported() {
+        let extent = part(20.0, 78.0);
+        let mesh = cylinder_part(&extent);
+        let mut w = cylinder_tab(3.0, 6.0);
+        w.tabs[0].x_start = Millimetres(97.0);
+        assert!(notes_on(&w, &extent, &mesh, 0.0, 4.0).is_empty());
+    }
+
+    /// Around-axis tabs are judged over the angles each covers: a tab 1 mm in
+    /// radius at 3 mm out, and the part 8 mm in radius, is boxed in over the
+    /// angles of its two discs and the rest is open.
+    #[test]
+    fn req_op_21_tabs_round_the_axis_are_judged_over_their_own_angles() {
+        let extent = part(20.0, 78.0);
+        let mesh = cylinder_part(&extent);
+        let w = tab_of(
+            3.0,
+            TabShape::Cylinder {
+                diameter: Millimetres(2.0),
+            },
+            TabLayout::AroundAxis {
+                count: 2,
+                start_angle: openchuck_types::units::Degrees(0.0),
+                radial_offset: Millimetres(3.0),
+            },
+        );
+        let found = notes_on(&w, &extent, &mesh, 0.0, 4.0);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("degrees of the turn (the rest is open)"),
+            "{found:?}"
+        );
+        assert!(!found[0].contains("all round"), "{found:?}");
+    }
+
+    /// A tab at least as long as the tool says nothing, however the part
+    /// stands, and the text never says the program is safe (NFR-12).
+    #[test]
+    fn req_op_21_req_nfr_12_a_long_enough_tab_says_nothing_and_the_note_claims_nothing() {
+        let extent = part(20.0, 78.0);
+        let mesh = cylinder_part(&extent);
+        assert!(notes_on(&cylinder_tab(4.0, 6.0), &extent, &mesh, 0.0, 4.0).is_empty());
+        let found = notes_on(&cylinder_tab(3.0, 6.0), &extent, &mesh, 0.0, 4.0);
+        let text = found[0].to_lowercase();
+        assert!(
+            !text.contains("safe") && !text.contains("verified"),
+            "{text}"
+        );
     }
 
     fn auto_head_tab(stored_length: f64) -> Workholding {

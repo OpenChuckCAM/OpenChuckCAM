@@ -74,6 +74,7 @@ pub mod simulation;
 pub mod step_sets;
 mod stock_surface;
 pub mod stockplay;
+mod tab_section;
 #[cfg(test)]
 mod test_project;
 pub mod tool_edit;
