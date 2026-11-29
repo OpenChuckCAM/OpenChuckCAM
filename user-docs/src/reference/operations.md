@@ -274,13 +274,13 @@ Also: **Exact STEP surface contact** (on), **Pass order** and **Links between pa
 
 It sits under **Exact STEP surface contact**, and the two do different things: the contact setting says where the tool rests at each point (on a STEP part's exact faces or on the triangles made from them), and this check says how the moves between those points are checked. Any of the four combinations can be chosen; the check measures a STEP part on its triangles, refined until each is within a quarter of the tolerance of the part, whichever contact is set.
 
-With the check on, generation can take much longer, and how much depends most on the tool. A tool with a flat bottom has a corner where the bottom meets the side. Beside a wall, on surfaces a straight approach cannot see, that corner sits at the depth the check measures to, and its checks fail and are retried. A round tool has no such corner. On a STEP part, curved faces meeting at sharp edges add time, and places there are more often listed as not shown. What was measured on test parts, against the same operation with the check off:
+With the check on, generation can take much longer, and how much depends most on the tool. A tool with a flat bottom has a corner where the bottom meets the side. Beside a wall, on surfaces a straight approach cannot see, that corner sits at the depth the check measures to, and its checks fail and are retried. A round tool has no such corner. On a STEP part, curved faces meeting at sharp edges add time, and places there are more often listed as not shown. With a flat end or bull nose on a STEP part the check can take much longer than generating without it. What was measured on test parts, against the same operation with the check off:
 
 | Tool | Extra time with the check on | Places listed as not shown |
 | --- | --- | --- |
 | Ball end | 1.3 times on a mesh part, 2 times on a STEP part | 163 on the STEP part, where curved faces meet at sharp edges; no cut deeper than the tolerance was found in any of them |
-| Flat end | up to 65 times on a mesh part with surfaces hidden from a straight approach; on a STEP part, to be decided | not measured |
-| Bull nose | not measured on a mesh part; on a STEP part, to be decided | not measured |
+| Flat end | up to 65 times on a mesh part with surfaces hidden from a straight approach; on a STEP part, not measured yet | not measured |
+| Bull nose | not measured on a mesh part; on a STEP part, not measured yet | not measured |
 | Tapered ball | not measured | not measured |
 | V-bit, chamfer | not measured | not measured |
 | A custom profile | not measured; a profile that is not convex is checked as its convex hull, so places it would clear can be listed | not measured |
