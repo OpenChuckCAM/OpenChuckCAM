@@ -90,6 +90,7 @@ How item 3 was built, and where it is narrower or wider than the words above. Ea
   - *Output:* this is an intended output change for a STEP part in bounding-box stock with checked Facing. An STL part and other stock shapes are unchanged. No golden program or example changes: none uses that combination, and the full suites of `openchuck-app`, `openchuck-ui` and `openchuck-path` pass unchanged.
   - *Refusals and note (#860):* the enclosure is made before the exact surface, so a face the exact surface cannot evaluate (a cone of |semi-angle| 1.5 rad or more) refuses checked Facing in Facing's words, with the advice to use the part as an STL. Item 7's note now says that each curved face, and each flat face without exact edges, is bounded over its whole parameter range.
   - *Tests:* `facing::tests::req_op_23_req_op_24_facing_takes_its_stock_and_tabs_from_the_tessellation`, `operation::tests::req_op_23_req_op_24_facing_a_step_part_takes_its_stock_box_from_the_tessellation` and `operation::tests::req_op_24_req_nfr_07_a_steep_cone_refuses_checked_facing_with_its_advice`. Each failed with the change undone. The kernel tests `step_pipeline` (Facing) pass with the C++ kernel.
+  - Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
 
 ## Verification
 
