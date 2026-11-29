@@ -86,7 +86,118 @@ It receives:
 
 To keep a value from one step to the next, use `namespace`, as the built-in `main.post` does. Each key of a namespace must be a name (letters, digits and `_`, not starting with a digit): `namespace(at="")` works, while `namespace({"a b": 1})` is an error.
 
-Besides the usual filters, the template can use `fixed(d)` (a number with `d` decimal places, never `-0`), `feed(d)` (at least 3 significant figures), `rounded(d)`, `sqrt`, `floor` and `trunc`, and the value `pi`. The built-in `main.post` shows how to write an axis word, the F word and the G code only when they change.
+Besides the usual filters, the template can use `fixed(d)` (a number with `d` decimal places, never `-0`), `feed(d)` (at least 4 significant figures), `rounded(d)`, `sqrt`, `floor` and `trunc`, and the value `pi`. The built-in `main.post` shows how to write an axis word, the F word and the G code only when they change.
+
+## Modal state: write a word only when it changes
+
+G-code is modal: a controller keeps the last G code, the last position of each axis and the last F word until a line changes them. A program that repeats `G1` and every axis on every line is longer and slower to read, and a controller that cuts long lines short may lose the end of it. The built-in posts write a word only when its value changes.
+
+The template does this with a `namespace`, which keeps values from one step to the next. Before the loop over `steps`, it is set up with the last value written of each word, and a flag that says whether anything has been written yet:
+
+```jinja
+{% set st = namespace(motion="", have=false, x="", y="", z="", a="", f="") %}
+```
+
+For each move, format the new values first, then compare them with the kept ones. Compare the formatted text, not the numbers: two positions that round to the same text are the same word, so no line is written for a move that does not change the output.
+
+```jinja
+{% set x = t.x|fixed(opt.decimals.pos) %}
+{% set w = [] %}
+{% if not st.have or x != st.x %}{% set w = w + ["X" ~ x] %}{% endif %}
+```
+
+After the words of a move are chosen, store the new values (`{% set st.x = x %}`) and write the line only if the list is not empty. The G code is handled the same way: write `G0` or `G1` only when it differs from `st.motion`, and never on a line of its own.
+
+Two cases need care:
+
+- **The first move.** Nothing has been written yet, so every axis word is written: the flag `have` is false until the first move.
+- **A step that changes a position without a move.** The turn dropping between operations (below) changes the controller's A, so the template stores the new A as the kept value. If it did not, the next move would compare against a stale value and could leave A out when the controller needs it.
+
+Coolant is kept the same way: a flag says whether it is on, so `M9` is written before the next tool change and before the footer, and never when it is already off.
+
+## The A axis: wrapping and turn dropping
+
+A is written as a continuous angle that is never wrapped to 0 to 360 degrees, so a program that turns ten times says `A3600.000`. Two options say how the controller deals with the growing number, and the post settles them before the template runs. The template cannot change them.
+
+`a_direction`
+: `same` writes A as the machine profile has it. `reversed` turns every value round, for a controller whose A runs the other way. Use `reversed` only when your controller's A+ direction differs from the profile's, and check it on the machine with an air cut.
+
+`unwind`
+: `drop_turns` is for a controller that lets the program drop whole turns from its count of A, for example with `G92.4 A0 S0` on the Makera Z1. The program writes that command (your `unwind_command`) between operations, never in the middle of a cut, with the tool at or above the safe height, and only when the count is more than one turn either way. In the template it is a step of kind `rotary_boundary`: write the command, and store `it.at.a` as the kept A, because the controller now holds that remainder. `rotate` is for a controller that keeps the full count, as the built-in LinuxCNC post does. No such step is ever sent, A carries on from one operation to the next, and the template writes nothing for it.
+
+Pick the one that matches what your controller does with A. If it keeps a full count and you choose `drop_turns`, the command you write may be refused or mean something else on that controller. A controller that cannot drop turns with a command needs `rotate`, and its A will grow for as long as the program runs.
+
+## Feed modes and the F word
+
+The `feed` value of each cutting step (`feed.mode` and `feed.value`) is already computed for your controller. The post cannot change it in the template, but you choose the rule with `feed_rule` and the mode with `feed_mode`:
+
+`feed_mode = "g94"`
+: Feed in units per minute. The template writes `F` only when the value changes. This is the mode to use for the Makera Z1, which ignores `G93`, and for most controllers.
+
+`feed_mode = "g93"`
+: Inverse-time feed. A move's F is how many of that move fit in a minute, so it is different on every line, and the template must write it on every feed move. It also writes `G93` once, before the first move. This works only with `feed_rule = "inverse_time"`; the two are checked together when the post is loaded.
+
+`feed_rule`
+: How the F value is worked out for a move that turns A and moves X, Y or Z at the same time, because controllers count the rotary part differently. `linuxcnc` applies F to the X, Y and Z distance, and to degrees per minute on a move that turns only A. `makera` follows the Z1 firmware's rule, which also counts the A movement. `inverse_time` goes with `g93`. `contact` is only for tests; it is wrong on rotary moves.
+
+If you are not sure which rule your controller uses, make a short program that turns A while it moves X, and time it in an air cut. A rule that does not match the controller gives moves that are faster or slower than planned. `max_feed` lowers any F above the limit you give, and the export says how many were lowered. `combine_rotary_runs` writes consecutive moves that only turn A, in the same direction at the same feed, as one line, so the controller plans one rotation instead of many.
+
+## A worked example: the Makera Z1 post with line numbers and flood coolant
+
+This example changes the built-in Makera Z1 post in three ways: it numbers the lines, it turns flood coolant on, and it has its own name. It changes options only, so the template stays as it is. It was run on the cone example project that comes with the repository, and the lines below are copied from the program it wrote.
+
+1. Copy `crates/openchuck-post/posts/makera-z1/` to a folder of your own, for example `my-post/`. Keep `post.toml` and `main.post` in it.
+2. In `my-post/post.toml`, change three things:
+
+   ```toml
+   name = "My Z1 with line numbers"
+   coolant = "flood"
+
+   [options.line_numbers]
+   enabled = true
+   start = 10
+   step = 10
+   ```
+
+   Leave `unwind = "drop_turns"`, the unwind command, `feed_rule = "makera"` and `feed_mode = "g94"` as they are: they match what the Z1 does with A and F.
+3. Write the program with your post:
+
+   ```text
+   openchuck-cli regenerate PROJECT --post my-post --out OUT
+   ```
+
+   In the program window, set **Post** to **A post folder** and type the folder in **Post folder**.
+4. Compare the new program with one from the built-in post. Only the `N` numbers and the coolant lines should differ. The first moves, after the opening comments:
+
+   ```text
+   N50 G90 G21 G17
+   N60 G54
+   N70 (operation Finish, tool T1 3 mm ball, about 459 s)
+   N80 M5
+   N90 T1 M6
+   N100 S12000 M3
+   N110 M8
+   N120 G0 X0.000 Y0.000 Z45.000 A0.000
+   N130 Z12.000
+   N140 G1 Z10.000 F150.0
+   N150 X0.188 Z9.988 F1189.5
+   ```
+
+   and the end:
+
+   ```text
+   N6180 Z12.000 F149.9
+   N6190 G0 Z45.000
+   N6200 M9
+   N6210 M5
+   N6220 G53 G0 Z-3
+   N6230 G28
+   N6240 M2
+   ```
+
+   Every line has its `N` number, `M8` comes on the line after `S12000 M3`, and `M9` is written before the footer. The positions, the F words and the A values are the same as in the built-in program: they were worked out before the template ran, and an option cannot change them.
+
+Before you use the program on a machine, read it through and run it in a simulation and an air cut, as for any program. Coolant on the Z1 is your own setting: the built-in post writes none, and whether your machine has a coolant output is for you to check.
 
 ## Checks
 

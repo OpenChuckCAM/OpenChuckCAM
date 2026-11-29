@@ -7,6 +7,8 @@ This example finishes a part whose section does not surround the rotary axis: a 
 
 You need the example project [`testdata/examples/crankshaft-simultaneous/crankshaft-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/crankshaft-simultaneous/crankshaft-project). Copy it to a folder of your own and open the copy with **File > Open project**. Its part is the public model `testdata/step/valid/crankshaft.step`, and the program needs its STEP reader to open it ([Install](../start/install.md)). The numbers on this page come from that project on the build named in the figures' record; your own part gives other numbers.
 
+A [video run through of machining the crankshaft part](https://www.youtube.com/watch?v=xiFS2iKToTM) is on YouTube (external link). It was made with version 0.55.0, so its screens may differ from the current build.
+
 ## When to use simultaneous finishing
 
 Most finishing strategies keep the tool pointing at the rotary axis. That works on parts that are round in section, such as the tutorial's baluster. **Simultaneous 4-axis finishing** instead turns A so that the tool follows the surface's normal as it moves. Use it when:

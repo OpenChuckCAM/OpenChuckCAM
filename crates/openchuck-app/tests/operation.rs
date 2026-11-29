@@ -71,6 +71,7 @@ impl Strategy for OneRing {
             })
             .collect();
         Ok(vec![Pass {
+            turn_above: None,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -2736,6 +2737,7 @@ impl Strategy for OnePoint {
             .tool_line(Millimetres(0.0), Degrees(0.0), Millimetres(0.0));
         let c = input.surface.drop_tool(input.tool, &line).into_iter();
         Ok(vec![Pass {
+            turn_above: None,
             helical_pass_start: false,
             low_link: false,
             points: c
@@ -2865,6 +2867,7 @@ impl Strategy for OneLine {
             })
             .collect();
         Ok(vec![Pass {
+            turn_above: None,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -2999,6 +3002,277 @@ fn req_ui_07_every_link_parameter_is_in_the_links_section() {
         }
     }
     assert!(seen >= 3, "axial, indexed and facing offer it: {seen}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A strategy whose path depends on something the cache key does not hold:
+/// a stand-in for a change that should make an operation stale but does not
+/// (issue #559).
+#[derive(Debug)]
+struct HiddenRing(Arc<std::sync::atomic::AtomicU32>);
+
+impl Strategy for HiddenRing {
+    fn name(&self) -> &str {
+        "hidden_ring"
+    }
+    fn label(&self) -> &str {
+        "Hidden ring"
+    }
+    fn description(&self) -> &str {
+        "A strategy for tests whose path depends on a value outside its key."
+    }
+    fn schema(&self) -> ParameterSchema {
+        ParameterSchema::with_common(Vec::new())
+    }
+    fn passes(
+        &self,
+        input: &StrategyInput<'_>,
+        parameters: &Parameters,
+        context: &JobContext<'_>,
+    ) -> openchuck_path::Result<Vec<Pass>> {
+        let steps = self.0.load(std::sync::atomic::Ordering::Relaxed);
+        let mut passes = OneRing.passes(input, parameters, context)?;
+        for pass in &mut passes {
+            pass.points.truncate(37 - steps as usize);
+        }
+        Ok(passes)
+    }
+}
+
+/// "Regenerate all" (issue #559, decision 0711) makes every operation
+/// again whatever the cache holds, with the same toolpath when nothing was
+/// missed (GC-07), and warns, naming the operation and what a report needs,
+/// when a kept toolpath differs from the one made again: a change the key
+/// did not notice. The new toolpath is the one kept from then on.
+#[test]
+fn req_ui_09_req_gc_07_regenerate_all_makes_every_operation_again_and_says_when_one_differs() {
+    let (dir, mut app, ring) = project("regenerate-all");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut second = app.project().operation(ring).unwrap().clone();
+    second.id = OperationId::new();
+    second.name = "Hidden".into();
+    second.strategy = "hidden_ring".into();
+    app.execute(Command::Add {
+        item: Item::Operation(second.clone()),
+        placement: Placement::End,
+    })
+    .unwrap();
+    let first = app.regenerate().unwrap();
+    assert_eq!(first.generated.len(), 2);
+    assert!(app.regenerate().unwrap().generated.is_empty());
+
+    // Nothing missed: both made again, the same toolpath, no warning.
+    let all = app.start_regenerate_all().wait().unwrap();
+    assert_eq!(all.generated, vec![ring, second.id]);
+    assert!(all.reused.is_empty());
+    assert_eq!(all.toolpath, first.toolpath);
+    assert!(
+        !all.warnings.iter().any(|w| w.contains("not noticed")),
+        "{:?}",
+        all.warnings
+    );
+
+    // A change the key does not see: generating reuses the old path ...
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    let stale = app.regenerate().unwrap();
+    assert!(stale.generated.is_empty());
+    assert_eq!(stale.toolpath, first.toolpath);
+    // ... and Regenerate all makes it again and says so, for that one only.
+    let forced = app.start_regenerate_all().wait().unwrap();
+    assert_ne!(forced.toolpath, first.toolpath);
+    let said: Vec<&String> = forced
+        .warnings
+        .iter()
+        .filter(|w| w.contains("not noticed"))
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    let warning = said[0];
+    assert!(
+        warning.starts_with("Regenerate all (operation 'Hidden'): "),
+        "{warning}"
+    );
+    assert!(warning.contains("Please report it"), "{warning}");
+    assert!(warning.contains(env!("CARGO_PKG_VERSION")), "{warning}");
+    assert!(warning.contains("moves kept"), "{warning}");
+    // The new path is the one kept from then on.
+    let after = app.regenerate().unwrap();
+    assert!(after.generated.is_empty());
+    assert_eq!(after.toolpath, forced.toolpath);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// When "Regenerate all" makes a toolpath differently under the same key,
+/// the files posted from the old toolpath are dropped, with or without a post
+/// chosen for that run, so posting afterwards makes them again from the new
+/// one (decision 0711; GC-07). A run that makes every toolpath the same
+/// drops nothing.
+#[test]
+fn req_gc_07_req_ui_09_a_toolpath_made_differently_drops_the_files_posted_from_the_old_one() {
+    let (dir, mut app, ring) = project("regenerate-all-posted");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut operation = app.project().operation(ring).unwrap().clone();
+    operation.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    let post = openchuck_app::PostSelection::parse("linuxcnc");
+    app.set_post(Some(post.clone()));
+    let first = app.regenerate().unwrap();
+    assert!(!first.gcode.is_empty());
+    let posts = app.posts_made();
+    let replaced = app.toolpaths_replaced();
+
+    // The same toolpaths: nothing dropped, the posted files reused after.
+    app.set_post(None);
+    app.start_regenerate_all().wait().unwrap();
+    assert_eq!(app.toolpaths_replaced(), replaced);
+    app.set_post(Some(post.clone()));
+    assert_eq!(app.regenerate().unwrap().gcode, first.gcode);
+    assert_eq!(app.posts_made(), posts, "reused");
+
+    // A change the key does not see, made again with no post chosen ...
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    app.set_post(None);
+    let forced = app.start_regenerate_all().wait().unwrap();
+    assert!(forced.gcode.is_empty());
+    assert_eq!(app.toolpaths_replaced(), replaced + 1);
+    // ... is not posted from the old files.
+    app.set_post(Some(post));
+    let again = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), posts + 1, "posted again");
+    assert_ne!(again.gcode, first.gcode, "from the new toolpath");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// When "Regenerate all" makes a toolpath differently, a disabled later
+/// operation's kept result, made on the old toolpath's stock under a key
+/// that is still equal, is dropped, so enabling it makes it again (decision
+/// 0711). When every toolpath comes out the same, nothing is dropped: the
+/// disabled operation's result is reused.
+#[test]
+fn req_ui_09_req_gc_07_a_toolpath_made_differently_drops_a_disabled_operation_made_on_it() {
+    let (dir, mut app, ring) = project("regenerate-all-disabled");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut first = app.project().operation(ring).unwrap().clone();
+    first.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(first)))
+        .unwrap();
+    let mut later = app.project().operation(ring).unwrap().clone();
+    later.id = OperationId::new();
+    later.name = "Later".into();
+    later.strategy = "one_ring".into();
+    app.execute(Command::Add {
+        item: Item::Operation(later.clone()),
+        placement: Placement::End,
+    })
+    .unwrap();
+    let set_enabled = |app: &mut Application, enabled: bool| {
+        let mut op = app.project().operation(later.id).unwrap().clone();
+        op.enabled = enabled;
+        app.execute(Command::Replace(Item::Operation(op))).unwrap();
+    };
+    assert_eq!(app.regenerate().unwrap().generated.len(), 2);
+    set_enabled(&mut app, false);
+
+    // Nothing differs: the disabled operation's result is kept.
+    app.start_regenerate_all().wait().unwrap();
+    set_enabled(&mut app, true);
+    let same = app.regenerate().unwrap();
+    assert_eq!(same.reused, vec![ring, later.id], "nothing dropped");
+    set_enabled(&mut app, false);
+
+    // The first toolpath comes out differently: the later one is dropped.
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    app.start_regenerate_all().wait().unwrap();
+    set_enabled(&mut app, true);
+    let after = app.regenerate().unwrap();
+    assert_eq!(after.reused, vec![ring], "the new first toolpath is kept");
+    assert_eq!(
+        after.generated,
+        vec![later.id],
+        "made again on the new stock"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A "Regenerate all" with nothing kept to compare for an operation (its
+/// result was dropped for newer ones) cannot say the toolpath is the same, so
+/// it drops the files posted before too (decision 0711; GC-07).
+#[test]
+fn req_gc_07_req_ui_09_regenerate_all_with_nothing_kept_to_compare_drops_the_posted_files() {
+    let (dir, mut app, ring) = project("regenerate-all-evicted");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut operation = app.project().operation(ring).unwrap().clone();
+    operation.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    app.set_cache_versions(1);
+    let post = openchuck_app::PostSelection::parse("linuxcnc");
+    app.set_post(Some(post.clone()));
+    let first = app.regenerate().unwrap();
+    let posts = app.posts_made();
+    // A newer result takes the one place, then the project goes back.
+    app.set_post(None);
+    app.set_parameter(ring, "stepover", Some(ParameterValue::Number(1.1)))
+        .unwrap();
+    app.regenerate().unwrap();
+    assert!(app.undo().unwrap());
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    let replaced = app.toolpaths_replaced();
+    app.start_regenerate_all().wait().unwrap();
+    assert_eq!(app.toolpaths_replaced(), replaced + 1);
+    app.set_post(Some(post));
+    let again = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), posts + 1, "posted again");
+    assert_ne!(again.gcode, first.gcode, "from the new toolpath");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A run made with caching off compares nothing, so it cannot tell that a
+/// toolpath came out differently: the files posted before it are not reused
+/// once caching is on again (decision 0711; GC-07).
+#[test]
+fn req_gc_07_files_posted_before_caching_was_off_are_not_reused_after() {
+    let (dir, mut app, ring) = project("regenerate-all-uncached");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut operation = app.project().operation(ring).unwrap().clone();
+    operation.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    let post = openchuck_app::PostSelection::parse("linuxcnc");
+    app.set_post(Some(post.clone()));
+    let first = app.regenerate().unwrap();
+    let posts = app.posts_made();
+    let versions = app.cache_versions();
+    app.set_cache_versions(0);
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    app.set_post(None);
+    let replaced = app.toolpaths_replaced();
+    app.start_regenerate_all().wait().unwrap();
+    assert_eq!(
+        app.toolpaths_replaced(),
+        replaced + 1,
+        "it compared nothing"
+    );
+    app.set_cache_versions(versions);
+    app.set_post(Some(post));
+    let again = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), posts + 1, "posted again");
+    assert_ne!(again.gcode, first.gcode, "from the new toolpath");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
