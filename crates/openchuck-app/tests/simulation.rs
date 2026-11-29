@@ -363,7 +363,17 @@ impl Strategy for RapidThrough {
 }
 
 /// [`project`] with one operation of [`RapidThrough`], simulated at `cell`.
-fn rapid_project(name: &str, cell: f64) -> (PathBuf, Application) {
+/// A folder removed when it goes out of scope, so a failing test leaves nothing behind
+/// (issue #984).
+struct Folder(PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn rapid_project(name: &str, cell: f64) -> (Folder, Application) {
     let (dir, mut app) = project(name, 0, 2);
     app.register_strategy(Arc::new(RapidThrough)).unwrap();
     let setup = app.project().setups()[0].id;
@@ -393,7 +403,7 @@ fn rapid_project(name: &str, cell: f64) -> (PathBuf, Application) {
         cell: Millimetres(cell),
     }))
     .unwrap();
-    (dir, app)
+    (Folder(dir), app)
 }
 
 /// The run's rapid-cut lines: its warnings and its notes that read "Rapid
@@ -459,7 +469,14 @@ fn req_sim_03_req_sim_07_req_gc_16_a_rapid_within_one_cell_is_information_and_ne
         "{:?}",
         checks.checks
     );
-    std::fs::remove_dir_all(&dir).unwrap();
+    // Issue #984: with nothing to acknowledge, the files are written.
+    let out = Folder(dir.0.with_extension("out"));
+    let run = std::sync::Arc::new(run);
+    let plan = app.prepare_output(&out.0, &run).unwrap();
+    assert!(plan.collisions().is_empty());
+    let written = app.write_output(&plan, false);
+    assert!(written.is_complete(), "{:?}", written.failed);
+    assert!(!written.written.is_empty() && written.written.iter().all(|p| p.is_file()));
 }
 
 #[test]
@@ -470,7 +487,7 @@ fn req_sim_03_req_sim_07_req_gc_16_a_finer_cell_makes_the_same_rapid_a_warning_a
     // export checks, to acknowledge before writing. Changing the cell and
     // simulating again classifies it afresh, both ways, and an acknowledgement
     // given to an earlier result is never carried to the new one.
-    let (dir, mut app) = rapid_project("rapid-deeper", 0.1);
+    let (_dir, mut app) = rapid_project("rapid-deeper", 0.1);
     app.set_post(Some(openchuck_app::PostSelection::Builtin(
         "makera-z1".into(),
     )));
@@ -500,7 +517,10 @@ fn req_sim_03_req_sim_07_req_gc_16_a_finer_cell_makes_the_same_rapid_a_warning_a
         "{:?}",
         checks.checks
     );
-    let out = std::env::temp_dir().join(format!("openchuck-sim-rapid-out-{}", std::process::id()));
+    let out_folder = Folder(
+        std::env::temp_dir().join(format!("openchuck-sim-rapid-out-{}", std::process::id())),
+    );
+    let out = out_folder.0.clone();
     let _ = std::fs::remove_dir_all(&out);
     let mut plan = app.prepare_output(&out, &run).unwrap();
     assert!(!plan.collisions_acknowledged());
@@ -508,6 +528,11 @@ fn req_sim_03_req_sim_07_req_gc_16_a_finer_cell_makes_the_same_rapid_a_warning_a
     let reason = &refused.failed.as_ref().unwrap().reason;
     assert!(reason.contains("possible collision"), "{reason}");
     plan.acknowledge_collisions();
+    // Issue #984: acknowledged while the result is still current, the files are written.
+    let written = app.write_output(&plan, true);
+    assert!(written.is_complete(), "{:?}", written.failed);
+    assert!(!written.written.is_empty() && written.written.iter().all(|p| p.is_file()));
+    std::fs::remove_dir_all(&out).unwrap();
     // A coarser cell: the rapid is within it, a note again, with nothing to
     // acknowledge; the plan acknowledged for the earlier result is refused.
     app.execute(Command::SetSimulation(SimulationSettings {
@@ -540,6 +565,4 @@ fn req_sim_03_req_sim_07_req_gc_16_a_finer_cell_makes_the_same_rapid_a_warning_a
     let refused = app.write_output(&plan, false);
     let reason = &refused.failed.as_ref().unwrap().reason;
     assert!(reason.contains("possible collision"), "{reason}");
-    let _ = std::fs::remove_dir_all(&out);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
