@@ -857,11 +857,12 @@ UI-05; decisions 0032, 0037, 0153 and [0215](../decisions/0215-selection-sets-in
 
 ### 12.3 Undo history
 
-*(UI-22)*. A popover from the title bar (Ctrl H).
+*(UI-22)*. A popover from the title bar's history button at the right of Undo and Redo, **Edit > Undo history** or Ctrl H; Ctrl H, Esc or a click outside closes it (decision 0712, accepted).
 
-- **Rows,** newest first: the command in words with its item, and the time.
-- **Marks.** The current state is highlighted. Undone steps are italic, marked "undone".
-- **Jumping.** Choosing a row undoes or redoes to it.
+- **Rows,** newest first: the command in words with its item and, for a value, the value with its unit ("Set stepover 1.2 mm (Roughing)"), and how long ago it was made ("3 min ago", from the session's clock as in the Jobs tab, decision 0536 section 8; the board's clock times would need a time-zone library). Several values of one item applied together are one row, "Edit setup "Setup 1"". The last row is the project as opened, created or recovered.
+- **Marks.** The current state is highlighted. Undone steps are italic, marked "undone". A green line "Saved 3 min ago" sits under the step the project was last saved at in this session, while that state can still be reached (the owner's answer, relayed by the coordinator, 25 Nov 2026).
+- **Jumping.** Choosing a row undoes or redoes to it, through the same guard as Undo (section 8, decision 0233); the list stays open.
+- **Keyboard.** Opened with Ctrl H or the menu, the current row has the keyboard; Tab, Enter and Esc work the list. A chosen row is logged without its text, which can hold a value (NFR-18).
 - **Text.** A line at the foot gives the shortcuts and says that a new edit after undoing discards the undone steps.
 
 ### 12.4 About window
@@ -1012,6 +1013,7 @@ Dark is the default. The light theme *(UI-20)* changes the panels, bars and dial
 | 1, 3, 7, 0 (top row or numpad) | Front, right, top, isometric, while no text field has the keyboard; with Alt or Ctrl the digits keep their own meanings ([decision 0677](../decisions/0677-keyboard-focus-tooltips-and-tool-windows.md), Q4) |
 | N | New operation |
 | G, or F5 | Generate stale: every stale operation; Shift G, or Shift F5, generates the selected operation and the ones before it, or every stale operation when none is selected ([decision 0707](../decisions/0707-the-plain-key-generates-every-stale-operation.md)) |
+| Ctrl Shift G | Regenerate all: every enabled operation made again, whatever the kept results; a warning names any operation whose toolpath comes out differently ([decision 0711](../decisions/0711-regenerate-all.md)) |
 | Ctrl D, Del, F2 | Duplicate, delete, rename the selected item |
 | Alt ↑, Alt ↓ | Move the selected operation earlier or later |
 | Q, W, E, R, B | Select one, flood fill, by angle, same direction, box (while picking); on an edge, Q, W and E are select one, chain and smooth chain |

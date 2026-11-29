@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.79.0
+
+- **Family release (0.79.0; WORK-FRAME, WF-1):** `openchuck-types` writes a position in a message from the work zero and `openchuck-path` follows it; no change to this crate.
+
+## 0.78.0
+
+- **Family release (0.78.0; PATH-QUALITY; issues #880 and #996):** `openchuck-path` adds `Pass::turn_above` and `FacingGeometry::Round::above` (breaking), raises Round facing's links that turn A above the setup, and leaves Round unfaced where the part stands above the finished radius; no change to this crate.
+
+## 0.77.0
+
+- **Family release (0.77.0; PATH-QUALITY; issues #967 and #971):** `openchuck-path` faces an end with a lip down to the lip, reads whether a tab meets an end against the part alone, and counts indexed finishing's run-outs and the steps between rings past a point towards the most points; no change to this crate.
+
+## 0.76.0 (SEV1-929; issue #998; not breaking, output change)
+
+- **Fixed (F words never rounded up; decision 0076 amendment 1, the owner's answer B):** every fed F word, per minute (G94) and inverse time (G93), is written as the largest value the `feed` filter writes that is not above the exact feed, after the max-feed clamp. An F word rounded to the nearest value could be rounded up, so the written block was faster than the time the path gave it; on the LinuxCNC post, a move with a tiny X change and a turn of A held to A's limit then went over A's limit, and the Facing written-motion check refused it. `FEED_SIGNIFICANT_FIGURES` is now 4 (was 3): one unit of the fourth figure is at most 0.1 % of the feed, so a block is at most 0.1 % slower than its path time. F words below 100 gain a digit; no position, A word or move count changes. A feed already on a written value keeps it (float noise up to a relative 1e-10 is ignored). An F too small to write is refused with a clear error. No API change beyond the constant's value.
+
 ## 0.75.0
 
 - **Family release (0.75.0; PATH-QUALITY; issue #957):** `openchuck-path` measures a lead or helix entry of an operation limited to a selection against the part's faces outside the selection that it comes near, and refuses one that would cut them; no change to this crate.
