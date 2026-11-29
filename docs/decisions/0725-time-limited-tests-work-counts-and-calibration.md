@@ -1,4 +1,4 @@
-# CI-HYGIENE-E: time-limited tests check counted work where it can be counted, calibrated against the time it stands for; the rest keep a time check that a coverage build only prints (lane CI-HYGIENE)
+# 0725: time-limited tests check counted work where it can be counted, calibrated against the time it stands for; the rest keep a time check that a coverage build only prints (lane CI-HYGIENE)
 
 ## For the owner
 
@@ -9,11 +9,11 @@
 - **What it changes:** the picking, flute, helical, playback, simulation-budget and refusal tests; a counted variant of the two pick functions (`openchuck-geom`, not the published library family); test helpers in `openchuck-testkit`; `.config/nextest.toml`; and `nightly.yml`. Decision 0025 is amended: the budget test is no longer ignored.
 - **The nightly flag:** a calibration check compares each counted unit's time with its recorded value. A drift past twice that value opens one issue instead of failing the night.
 - **What it costs:** about 10 s a night for the new no-build job, plus 1 to 1.5 min inside the long-tests job. No job is added to pull-request runs.
-- **Open items:** OI-2291, your acceptance of this record. OI-2292, values still to measure: the runner's from the first nightly, and your reference figures from `cargo run --release --locked -p openchuck-geom --example pick_calibration` on an idle machine.
+- **Open items:** OI-2291, your acceptance of this record (closed: accepted 29 Nov 2026). OI-2292, values still to measure: the runner's from the first nightly, and your reference figures from `cargo run --release --locked -p openchuck-geom --example pick_calibration` on an idle machine.
 - **To accept:** the treatment of each test in the table below, the margin of 2, and the nightly flag.
 
-- **Status:** Proposed by lane CI-HYGIENE on 29 Nov 2026; awaiting the project owner's acceptance before its pull request merges (OI-2291; the owner's rule of 29 Nov 2026). It is built to the project owner's answers of 29 Nov 2026 to the timing questions, relayed by the coordinator: Q1 C, Q2 A, Q3 A, Q4 B, Q5 A and Q6 A. The record is the owner's to accept (OI-2291).
-- **Number:** provisional (CI-HYGIENE-E); the coordinator assigns the decision number at release. Open items: adds OI-2291 (acceptance) and OI-2292 (the calibration values still to measure), and updates OI-2031. No schema number.
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane CI-HYGIENE on 29 Nov 2026. It is built to the project owner's answers of 29 Nov 2026 to the timing questions, relayed by the coordinator: Q1 C, Q2 A, Q3 A, Q4 B, Q5 A and Q6 A. Accepted by the owner on 29 Nov 2026 (OI-2291, closed).
+- **Number:** 0725, assigned by the coordinator at release (provisional `CI-HYGIENE-E` until then). Open items: adds OI-2291 (acceptance; closed 29 Nov 2026) and OI-2292 (the calibration values still to measure), and updates OI-2031. No schema number.
 - **Date:** 29 Nov 2026.
 - **Lane:** CI-HYGIENE, branch `claude/lane-ci-hygiene-timing`, from `main` at `d9fd5dd`.
 - **Issues:** #700 (OI-2031), #666 (and its duplicate #1015), #669, #170.

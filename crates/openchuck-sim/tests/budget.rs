@@ -6,7 +6,7 @@
 //! 120 s on one, in no more than 256 MB.
 //!
 //! Two ways to run it (the owner's answer to the timing question, 29 Nov
-//! 2026; decision record CI-HYGIENE-E):
+//! 2026; decision record 0725):
 //!
 //! - By hand, in release on a quiet machine (decision record 0025): the times
 //!   are asserted against the budget.

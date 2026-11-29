@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Time budgets and the calibration of work units (issue #700; the owner's
-//! answers to the timing questions, 29 Nov 2026, decision record CI-HYGIENE-E).
+//! answers to the timing questions, 29 Nov 2026, decision record 0725).
 //!
 //! - [`assert_time_budget`]: a test that keeps a time check asserts it, except
 //!   in a build instrumented for coverage (`cfg(coverage)`), where it prints

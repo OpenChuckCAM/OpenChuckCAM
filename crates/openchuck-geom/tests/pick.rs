@@ -538,7 +538,7 @@ fn edge_budget(
 }
 
 /// How a picking budget is checked (the owner's answers to the timing
-/// question, 29 Nov 2026; decision record CI-HYGIENE-E).
+/// question, 29 Nov 2026; decision record 0725).
 #[derive(Debug, Clone, Copy)]
 enum PickCheck {
     /// The time, with this relax factor (5 on hosted CI): the work of these
@@ -675,7 +675,7 @@ fn req_ui_04_req_nfr_06_the_edge_hierarchy_agrees_with_testing_every_edge() {
 }
 
 /// The nightly check that the counted work units keep the time they were
-/// calibrated at (issue #700; decision record CI-HYGIENE-E). It runs in the
+/// calibrated at (issue #700; decision record 0725). It runs in the
 /// nightly `long` profile only, uninstrumented, and never fails on drift: it
 /// writes it to the report the nightly job turns into one issue.
 mod calibration {

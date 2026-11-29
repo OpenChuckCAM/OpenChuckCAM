@@ -281,7 +281,7 @@ jobs:
         with:
           tool: cargo-nextest
       # The `long` profile selects the tests the Coverage trend job leaves out, and the
-      # calibration checks of decision record CI-HYGIENE-E (issue #700): a work unit whose
+      # calibration checks of decision record 0725 (issue #700): a work unit whose
       # time drifts past x2 of the runner's recorded value is written to the report below,
       # never failed here.
       - run: cargo nextest run --profile long --workspace --locked --no-fail-fast
@@ -298,7 +298,7 @@ jobs:
             echo "drift=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # Decision record CI-HYGIENE-E (issue #700): red only when the long-tests job found a work
+  # Decision decision 0725 (issue #700): red only when the long-tests job found a work
   # unit's time drifted past x2 of its calibration, so the issues job below keeps one issue
   # for it (`nightly-calibration-drift`) without failing the long-tests job. No build: about
   # 10 s of runner time a night. A failing long test still fails the long-tests job, as before.
@@ -316,7 +316,7 @@ jobs:
           DRIFT: ${{ needs.long-tests.outputs.drift }}
         run: |
           if [ "$DRIFT" = "true" ]; then
-            echo "::error title=Calibration drift::A work unit took more than twice its recorded time; see the long-tests job's summary and decision record CI-HYGIENE-E"
+            echo "::error title=Calibration drift::A work unit took more than twice its recorded time; see the long-tests job's summary and decision record 0725"
             exit 1
           fi
           echo "No drift."

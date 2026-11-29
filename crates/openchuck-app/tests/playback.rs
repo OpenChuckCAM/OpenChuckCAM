@@ -1297,7 +1297,7 @@ fn req_ui_09_req_nfr_04_polling_a_running_job_never_blocks_the_interface_thread(
     // of NFR-03). The 95th percentile, so that a thread switched out once by a
     // loaded machine does not decide it; a poll that waited would put most
     // polls far over the limit.
-    // A time check kept (decision record CI-HYGIENE-E: a poll does no
+    // A time check kept (decision record 0725: a poll does no
     // countable work): strict in pull request and long runs, printed in a
     // coverage build; the test runs alone in its share (`.config/nextest.toml`).
     assert_time_budget("p95 poll", p95, Duration::from_millis(17));
@@ -1335,7 +1335,7 @@ fn req_ui_09_cancel_stops_a_run_within_two_seconds_and_leaves_no_partial_result(
             Ok(_) => {}
             Err(e) => assert!(e.is_cancelled(), "{e}"),
         }
-        // A time check kept (decision record CI-HYGIENE-E): strict in pull
+        // A time check kept (decision record 0725): strict in pull
         // request and long runs, printed in a coverage build, where the check
         // below against the whole run still holds.
         assert_time_budget(
