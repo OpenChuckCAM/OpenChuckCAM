@@ -1,6 +1,6 @@
 # 0717: Release candidates: an `-rc<N>` application tag publishes a pre-release (issue #777; lane RELEASE-TOOLING)
 
-- **Status:** Proposed by lane RELEASE-TOOLING on 29 Nov 2026. Draft: the owner's answers to questions 1 to 3 below are not in yet, so items 1 and 4 hold both options. Only the project owner accepts this record (decision 0049).
+- **Status:** Proposed by lane RELEASE-TOOLING on 29 Nov 2026. The owner chose option A for question 1 (relayed by the coordinator, 29 Nov 2026); questions 2 and 3 are not answered yet. Only the project owner accepts this record (decision 0049).
 - **Date:** 29 Nov 2026.
 - **Issue:** #777 (Release workflow: support release candidates), milestone 2026.2.
 - **Requirements:** NFR-12 (the notice that generated G-code is verified by the user stays in a candidate's notes), NFR-06 (the same commit gives the same archives, candidate or release).
@@ -15,9 +15,7 @@ The gate's tag check (`xtask/src/release_gate.rs`, `tag_findings`) accepts only 
 
 ## Decision (proposed)
 
-1. **The tag.** Two spellings are open (question 1):
-   - **A (recommended):** `app-v<workspace version>-rc<N>`, N a positive integer in lower case with no leading zero (`app-v0.56.0-rc1`). The workspace version in `Cargo.toml` stays the plain version.
-   - **B:** `app-v<workspace version>` where `Cargo.toml` says `<version>-rc.<N>`, so the tag and the binaries agree. Each candidate needs a version commit.
+1. **The tag (the owner's choice A, relayed 29 Nov 2026):** `app-v<workspace version>-rc<N>`, N a positive integer in lower case with no leading zero (`app-v0.56.0-rc1`). The workspace version in `Cargo.toml` stays the plain version, so a candidate's binaries and guide stamp show the final version. Option B (`Cargo.toml` saying `<version>-rc.<N>`, a version commit for each candidate) was not chosen.
 2. **Library tags take no suffix.** `lib-v<version>-rc...` is refused. `crates.io` stays unreachable from an `app-v` tag (decision 0138).
 3. **The plan job** sets `prerelease=true` when the tag is a candidate and `false` otherwise. The rule is `cargo xtask release-plan <tag>`, not shell, so it is tested.
 4. **`publish-app`** passes `--prerelease` for a candidate, titles the release "OpenChuckCAM <version> release candidate <N>" and adds one line to the notes: this is a candidate, not the release. The notice that generated G-code must be verified before it is run on a machine (NFR-12) stays in the notes. The release gate, the archives and their checks run unchanged.
@@ -32,7 +30,7 @@ The gate's tag check (`xtask/src/release_gate.rs`, `tag_findings`) accepts only 
 
 ## Owner questions
 
-1. Tag spelling: A or B?
+1. Tag spelling: answered A (relayed, 29 Nov 2026).
 2. Does a candidate need the version's section in `user-docs/src/release-notes.md` (as proposed), or are the release-notes checks relaxed for it?
 3. Dry run: a private copy of the repository (an owner step), or only a read of the commands?
 
