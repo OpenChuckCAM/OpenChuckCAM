@@ -554,6 +554,14 @@ impl RunPanel {
         }
     }
 
+    /// Starts "Regenerate all": every operation made again, whatever the
+    /// cache holds (issue #559, decision 0711).
+    pub fn start_regenerate_all(&mut self, app: &Application) {
+        if self.job.is_none() {
+            self.begin(app.start_regenerate_all(), app.simulates());
+        }
+    }
+
     fn begin(&mut self, handle: JobHandle<Regeneration>, simulate: bool) {
         self.last_error = None;
         self.failed = false;
@@ -2132,7 +2140,7 @@ mod tests {
                     "{delay:?}"
                 );
             }
-            assert!(started.elapsed() < Duration::from_secs(120));
+            assert!(started.elapsed() < crate::testing::wait_limit(120));
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(running_passes > 0);
@@ -2158,7 +2166,7 @@ mod tests {
             let started = Instant::now();
             while panel.is_running() {
                 panel.poll(&JobLog::default(), &ctx);
-                assert!(started.elapsed() < Duration::from_secs(120));
+                assert!(started.elapsed() < crate::testing::wait_limit(120));
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
