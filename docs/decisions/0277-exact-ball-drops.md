@@ -160,3 +160,5 @@ With exact contacts the dropped poses lie within the checker's resolution of the
 - An outline tool (a flat end, a tapered ball) on such a face: the outline drop shares the rule and was not run.
 - Coverage was not measured (`cargo-llvm-cov` is not installed in the container). The STEP-kernel tests ran no tests there: CI shows them.
 - Generated G-code remains the user's to verify (NFR-12).
+
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
