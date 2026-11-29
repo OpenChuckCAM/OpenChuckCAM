@@ -62,7 +62,8 @@ Also: the first fixture, whose pose inputs came from the platform's `sin` and `c
 
 - **Commands.** `cargo test -p openchuck-path --test integration platform_identity -- --nocapture` on Linux x86-64 (developer container, then the runners). Results in the table above; raw lines in the archive folder.
 - **Environment.** Runs 46278376867 (commit 1767eb39) and 46279889541 (commit 775f17bf) on the throwaway branch `scratch/platform-identity-run`, rust 1.97.0 (the repository's pin), debug build, one test thread.
-- **Not verified.** x86-64 macOS (no such runner); the macOS arm64 run of the `enhanced-determinism` variant; Windows or Linux on arm64 (issue #1020); whether routing the library through `libm` keeps the goldens' bytes on Linux (it would change them; not tried).
+- **What the fixture proves and does not.** It proves bit identity of the platform's `std` maths, the `libm` crate and parry3d-f64's `cast_ray` and `project` at fixed inputs, on the three runners. It does not prove whole-program output (the goldens cover that, decision 0113), other meshes, other parry calls, or any other platform.
+- **Not verified.** macOS here means arm64: x86-64 macOS (no such runner) was not measured, and the macOS arm64 run of the `enhanced-determinism` variant was **not run** (a BSD `sed -i` error in the throwaway step; the answer to OI-64 does not depend on it); the macOS arm64 run of the `enhanced-determinism` variant; Windows or Linux on arm64 (issue #1020); whether routing the library through `libm` keeps the goldens' bytes on Linux (it would change them; not tried).
 - **Tests.** `platform_identity::req_gc_07_req_nfr_06_evaluator_and_pose_hashes_match_the_committed_ones` and `req_gc_07_hashes_are_repeatable`; both run in under 2 s uninstrumented; no long-running test. The test adds no product code, so there are no new product lines to cover.
 
 ## Consequences
