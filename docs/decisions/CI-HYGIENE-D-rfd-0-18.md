@@ -1,6 +1,14 @@
 # CI-HYGIENE-D: rfd 0.18.0 for the file and message dialogs (lane CI-HYGIENE)
 
-- **Status:** Proposed by lane CI-HYGIENE on 28 Nov 2026, under [decision 0687](0687-monthly-dependabot-updates-taken-by-a-lane.md) (accepted). It records the verification only; no new choice is made.
+## For the owner
+
+- **What it decides:** takes rfd 0.18.0, the file and message dialog crate: a 0.x minor release in its own pull request under decision 0687. Its default features stay, and GTK stays off.
+- **What it changes:** the pin, the lock file and the `docs/dependencies.md` row. One crate is added, on macOS only: `objc2-uniform-type-identifiers` (Zlib, Apache or MIT).
+- **Evidence:** the UI tests pass. No dialog uses the match-all filter whose behaviour changed.
+- **Open items:** OI-9881, provisional. You check the native dialogs by hand on Linux, Windows and macOS: open, save, import, their filters and the message boxes. The pull request may merge before that check.
+- **To accept:** the update, and the dialog check following the merge.
+
+- **Status:** Proposed by lane CI-HYGIENE on 28 Nov 2026; awaiting the project owner's acceptance before its pull request merges (the owner's rule of 29 Nov 2026). Under [decision 0687](0687-monthly-dependabot-updates-taken-by-a-lane.md) (accepted). It records the verification only; no new choice is made.
 - **Number:** provisional (CI-HYGIENE-D), assigned by the coordinator at release. No schema number, no spike.
 - **Open items:** adds OI-9881 (provisional number): the owner's check of the native dialogs on each system, as ruled by the coordinator on 28 Nov 2026. The pull request may merge before the check.
 - **Date:** 28 Nov 2026.
