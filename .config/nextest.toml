@@ -357,6 +357,9 @@ priority = 79
 # 112 s (sizes 22 and 23.5 with 1, 0.5 and 0 mm to leave); about 60 s with one post.
 # STALETAB 6 Nov 2026 (issue #558): stale_setup_edits' free end held and generated again,
 # 67.6 s uninstrumented beside the file's other eleven tests (58.7 s with fewer alongside).
+# SIMUL-EDGE 29 Nov 2026 (plan step 2, Q-O2): step_accuracy's flat end resting within the
+# refinement bound on the public blisk, 96 s uninstrumented (debug, kernel tests), almost all of
+# it building the refined tessellation (0.8 s without it; lane SE-PERF's lock fix follows).
 default-filter = '''not (
     test(~finest_setting_is_within)
   | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_1_mm_to_leave_on_the_baluster_bar_generates))
@@ -450,6 +453,7 @@ default-filter = '''not (
   | test(=playback_panel::tests::req_sim_03_req_sim_04_final_cut_part_is_published_after_play_to_end)
   | (binary_id(=openchuck-app::integration) & test(=stale_setup_edits::req_set_09_req_ui_11_req_nfr_12_holding_the_free_end_regenerates_a_different_path))
   | (binary_id(=openchuck-path::integration) & test(=ramp_follows::req_op_11_req_op_03_roughing_the_blisk_in_rings_ramps_beside_its_end_face_and_over_short_steps))
+  | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces))
 )'''
 
 [profile.long]
@@ -464,6 +468,7 @@ default-filter = '''not (
 # Existing CLI blisk_helical_2 / cone_held_tabs end-to-end: 78.996 / 131.726 s.
 # 67.238 s uninstrumented; see the coverage profile above.
 # PATH-QUALITY 29 Nov 2026: facing_approach's six Round cases on the Baluster bar, 86 to 114 s (see the coverage profile).
+# SIMUL-EDGE 29 Nov 2026: step_accuracy's flat end within the refinement bound, 96 s (see the coverage profile).
 # TABS-CHECK 1 Nov 2026: the sixteen tests added to the coverage profile above (times there).
 default-filter = '''
     test(~finest_setting_is_within)
@@ -558,4 +563,5 @@ default-filter = '''
   | test(=playback_panel::tests::req_sim_03_req_sim_04_final_cut_part_is_published_after_play_to_end)
   | (binary_id(=openchuck-app::integration) & test(=stale_setup_edits::req_set_09_req_ui_11_req_nfr_12_holding_the_free_end_regenerates_a_different_path))
   | (binary_id(=openchuck-path::integration) & test(=ramp_follows::req_op_11_req_op_03_roughing_the_blisk_in_rings_ramps_beside_its_end_face_and_over_short_steps))
+  | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces))
 '''

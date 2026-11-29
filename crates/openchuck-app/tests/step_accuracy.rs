@@ -352,7 +352,10 @@ fn blisk() -> BrepModel {
         },
     ];
     let map = brep_placement(&model, &transform).unwrap();
-    transform_brep(&model, &map).unwrap()
+    let placed = transform_brep(&model, &map).unwrap();
+    // The setup's part offset moves it along the rotary axis.
+    let offset = openchuck_geom::transform::Affine3::translation(Vec3::new(17.990234375, 0.0, 0.0));
+    transform_brep(&placed, &offset).unwrap()
 }
 
 fn flat_end(diameter: f64) -> Tool {
@@ -370,52 +373,66 @@ fn flat_end(diameter: f64) -> Tool {
 }
 
 #[test]
-fn explore_placement() {
+fn req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces() {
+    // Decision record SIMUL-EDGE-1, Q-O2 (the project owner's answer A of 29
+    // Nov 2026): with the Thorough gouge check on, a flat end on a STEP part
+    // rests on the tessellation refined to a quarter of the check's limit,
+    // the surface its moves are checked against. The poses are the O2
+    // trace's, on the public blisk: two where the rim lies exactly on a
+    // shoulder's edge (the exact drop and the mesh's tie) and one where the
+    // drop line grazes the face. At each, the exact faces lie no deeper
+    // inside the tool than the refinement bound, by the independent checker.
+    // On the import's tessellation the grazing pose is 0.005 mm in.
+    use openchuck_path::params::{ParameterValue, names};
+    use openchuck_path::simultaneous::parameter;
+    use openchuck_path::strategy::Strategy;
     use openchuck_path::surface::SurfaceSource;
-    use openchuck_path::{BrepSurface, ToolLine};
+    use openchuck_path::{BrepSurface, SimultaneousFinishing, ToolLine};
     use openchuck_types::geometry::UnitVec3;
+    let values = |on: bool| {
+        std::collections::BTreeMap::from([
+            (
+                parameter::THOROUGH_CHECK.to_owned(),
+                ParameterValue::Flag(on),
+            ),
+            (names::TOLERANCE.to_owned(), ParameterValue::Number(0.01)),
+        ])
+    };
+    let strategy = SimultaneousFinishing;
+    // Off, the drops stay where they were.
+    assert_eq!(strategy.refined_placement(&values(false)), None);
+    let target = strategy.refined_placement(&values(true)).unwrap();
+    assert!((target - 0.003125).abs() < 1e-12, "{target}");
     let model = blisk();
-    let tool = flat_end(3.0);
-    let profile = tool.profile().unwrap();
-    let convex = ConvexTool::new(&profile).unwrap();
+    let profile = flat_end(3.0).profile().unwrap();
+    let tool = ConvexTool::new(&profile).unwrap();
     let exact = Geometry::of_faces(&model).unwrap();
-    let import = BrepSurface::new(&model).unwrap();
-    let refined = BrepSurface::new(&model)
+    let surface = BrepSurface::new(&model)
         .unwrap()
-        .with_refined_placement(Some(0.003125));
+        .with_refined_placement(Some(target));
     let poses = [
-        ((79.490233, 0.0, 0.0), (0.0, 0.866025, -0.5), -9.571242),
-        ((79.490186, 0.0, 0.0), (0.0, -0.866025, -0.5), 9.571250),
+        ((79.490233, 0.0, 0.0), (0.0, 0.866025, -0.5)),
+        ((79.490186, 0.0, 0.0), (0.0, -0.866025, -0.5)),
         (
             (41.266417, -2.008165, -15.885710),
             (0.0, 0.970823, -0.239796),
-            0.016871,
         ),
     ];
-    for (o, a, logged) in poses {
+    for (o, a) in poses {
         let line = ToolLine {
             origin: Point3::new(o.0, o.1, o.2),
             axis: UnitVec3::new(Vec3::new(a.0, a.1, a.2)).unwrap(),
         };
-        let e = import.drop_exact(&profile, &line).map(|d| d.contact);
-        let i = import.drop_tool(&profile, &line);
-        let r = refined.drop_tool(&profile, &line);
+        let rest = surface.drop_tool(&profile, &line).unwrap();
+        let c = exact
+            .clearance(&tool, rest.tip, line.axis.get(), &settings())
+            .unwrap();
         println!(
-            "logged exact {logged}: exact {:?} import {:?} refined {:?}",
-            e.map(|c| c.offset),
-            i.map(|c| c.offset),
-            r.map(|c| c.offset)
+            "line {o:?} {a:?}: rests at {:.6}, exact faces' clearance [{:.6}, {:.6}]",
+            rest.offset, c.lower, c.upper
         );
-        for (name, c) in [("exact", e), ("import", i), ("refined", r)] {
-            if let Some(c) = c {
-                let b = exact
-                    .clearance(&convex, c.tip, line.axis.get(), &settings())
-                    .unwrap();
-                println!(
-                    "  {name}: clearance [{:.6}, {:.6}] at {:?}",
-                    b.lower, b.upper, b.at
-                );
-            }
-        }
+        assert!(c.lower >= -(target + settings().tolerance), "{o:?}: {c:?}");
+        // It rests on the part, not above it.
+        assert!(c.upper <= target + settings().tolerance, "{o:?}: {c:?}");
     }
 }

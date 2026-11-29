@@ -556,13 +556,31 @@ impl Strategy for SimultaneousFinishing {
         &self,
         values: &std::collections::BTreeMap<String, crate::params::ParameterValue>,
     ) -> Option<f64> {
-        let parameters = self.schema().resolve(values).ok()?;
-        let thorough = parameters.flag(parameter::THOROUGH_CHECK).ok()?;
+        // The two settings alone, each its stored value or the schema's
+        // default: the operation's other values are checked when it is
+        // generated.
+        use crate::params::{ParameterKind, ParameterValue};
+        let schema = self.schema();
+        let thorough = match values.get(parameter::THOROUGH_CHECK) {
+            Some(ParameterValue::Flag(on)) => *on,
+            _ => matches!(
+                schema.get(parameter::THOROUGH_CHECK).map(|p| &p.kind),
+                Some(ParameterKind::Flag { default: true })
+            ),
+        };
         if !thorough && !PLACE_ON_CHECKED_SURFACE_ALWAYS {
             return None;
         }
-        let tolerance = parameters.number(names::TOLERANCE).ok()?;
-        Some(placement_target(tolerance))
+        let tolerance = match values.get(names::TOLERANCE) {
+            Some(ParameterValue::Number(v)) => *v,
+            #[allow(clippy::cast_precision_loss)]
+            Some(ParameterValue::Integer(i)) => *i as f64,
+            _ => match schema.get(names::TOLERANCE).map(|p| &p.kind) {
+                Some(ParameterKind::Number { default, .. }) => (*default)?,
+                _ => return None,
+            },
+        };
+        (tolerance.is_finite() && tolerance > 0.0).then(|| placement_target(tolerance))
     }
 
     fn name(&self) -> &str {
