@@ -33,6 +33,15 @@ on:
         required: false
         default: ""
         type: string
+      tag:
+        description: >
+          The release tag being built (`app-v<version>` or, for a release candidate,
+          `app-v<version>-rc<N>`, decision 0717), or empty for a nightly build and a dry run. The
+          programs read it at build time, so a candidate says "release candidate N"; a tag of
+          another version or form stops the build.
+        required: false
+        default: ""
+        type: string
       channel:
         description: >
           The release channel the programs are built for (decision 0732): "release" for a release
@@ -209,6 +218,7 @@ jobs:
       - name: Build the binaries (release)
         env:
           OPENCHUCK_RELEASE_CHANNEL: ${{ inputs.channel }}
+          OPENCHUCK_RELEASE_TAG: ${{ inputs.tag }}
         run: cargo build --release --locked --target ${{ matrix.target }} -p openchuck-cli -p openchuck-ui
       # The STEP reader runs as its own program so that a crash on a damaged file cannot take the
       # application down (decision 0003); the application finds it beside itself (OI-118).

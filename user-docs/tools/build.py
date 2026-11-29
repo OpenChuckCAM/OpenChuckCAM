@@ -128,6 +128,20 @@ def fold_sections(text, rel):
     return "".join(out)
 
 
+def _release_candidate(version, tag):
+    """The candidate number of `tag` (None for the release's own tag), or a ValueError.
+
+    A release's tag is app-v<version>; a release candidate's is app-v<version>-rc<N>, N a positive
+    whole number with no leading zero (decision 0717). The version is the release's in both.
+    """
+    if tag == f"app-v{version}":
+        return None
+    match = re.fullmatch(re.escape(f"app-v{version}") + r"-rc([1-9][0-9]*)", tag or "")
+    if not match:
+        raise ValueError(f"a release build needs its tag app-v{version} or app-v{version}-rc<N>, not {tag!r}")
+    return int(match.group(1))
+
+
 def fill(text, version, tag, commit, date, notice, nightly=None):
     """Fill the template's placeholders.
 
@@ -144,9 +158,9 @@ def fill(text, version, tag, commit, date, notice, nightly=None):
     else:
         if nightly:
             raise ValueError("a release build is not a nightly build")
-        if tag != f"app-v{version}":
-            raise ValueError(f"a release build needs its tag app-v{version}, not {tag!r}")
-        stamp = f"Describes OpenChuckCAM {version} ({tag}, commit {commit}), built {date}."
+        candidate = _release_candidate(version, tag)
+        label = f" release candidate {candidate}" if candidate else ""
+        stamp = f"Describes OpenChuckCAM {version}{label} ({tag}, commit {commit}), built {date}."
         text = _BANNER.sub("", text)
         meta, label = version, version
     return (text.replace("@@DOCS_VERSION@@", meta)
@@ -211,7 +225,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
     ap.add_argument("--version", help="a release version (X.Y.Z); without it, the development version")
-    ap.add_argument("--tag", help="the release tag, app-v<version>")
+    ap.add_argument("--tag", help="the release tag, app-v<version> or, for a release candidate, app-v<version>-rc<N>")
     ap.add_argument("--nightly", metavar="DATE", help="the date of the nightly build this development version is published for")
     args = ap.parse_args(argv)
     try:
