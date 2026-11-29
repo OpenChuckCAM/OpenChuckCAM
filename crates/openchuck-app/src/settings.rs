@@ -204,7 +204,7 @@ pub struct UserSettings {
     /// The theme.
     pub theme: ThemeChoice,
     /// How lengths and feeds are shown and typed: "mm" or "in" (UI-18;
-    /// decision PROJUX-B-2). Values are stored in millimetres whatever this
+    /// decision 0737). Values are stored in millimetres whatever this
     /// says (NFR-05); anything else reads as "mm".
     pub units: String,
     /// The window's normal (not maximised) size in logical pixels, when it

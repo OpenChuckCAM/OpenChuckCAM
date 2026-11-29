@@ -1,13 +1,14 @@
-# PROJUX-B-2: Lengths and feeds are shown and typed in inches as a user setting, a unit can be typed with a value, and the setup sheet can be written in inches (UI-18, UI-26, NFR-05, NFR-07, GC-07, GC-12, NFR-12; issue #704; lane PROJECT-UX-B)
+# 0737: Lengths and feeds are shown and typed in inches as a user setting, a unit can be typed with a value, and the setup sheet can be written in inches (UI-18, UI-26, NFR-05, NFR-07, GC-07, GC-12, NFR-12; issue #704; lane PROJECT-UX-B)
 
 - **Status:** Proposed by lane PROJECT-UX-B on 27 Nov 2026. It is built as the project owner answered on 25 Nov 2026, relayed by the coordinator (decision 0049): Q2a C (inches everywhere in the interface and on the setup sheet; messages and results text stay in millimetres), Q2b A (the units that can be typed), and Q2c A, A, A (the sheet's unit is chosen in the export dialog, defaulting to the display unit, with `--sheet-units` on the command line defaulting to mm; millimetres in brackets on the values entered at the machine, with a banner; no units comment in the G-code). The owner has not yet accepted the record itself (OI-9943).
 - **Date:** 27 Nov 2026.
 - **Requirements:** UI-18 (inch display and entry as a user setting; a unit typed with a value; values stored in millimetres, P2), UI-26 (number boxes read a sum), NFR-05 (millimetres internally), NFR-07 (a clear refusal), GC-07 and NFR-06 (deterministic output), GC-12 (the setup sheet), NFR-12 (the user verifies the program).
 - **Builds on:** [decision 0206](0206-math-in-number-boxes.md) (sums in number boxes), [decision 0233](0233-unconfirmed-edits-before-leaving-a-form.md) (the guard on unconfirmed fields), [decision 0267](0267-output-file-names-sheet-hashes-and-staged-writes.md) (per-user choices that are inputs of the written files), [decision 0677](0677-keyboard-focus-tooltips-and-tool-windows.md) (keyboard).
 - **Amends:** the specification's section 8 (*Sums in number boxes*: a unit at the end is read; *Typed units*; a new *Shown in inches* bullet), section 10 (the footer's switch) and the D4 row. No requirement, architecture or project-format change.
-- **Open items:** OI-800 is narrowed: units are now read, while percent and functions stay open. Adds OI-9943 (the owner's acceptance) and OI-9944 (the owner's check on a native build). Provisional numbers; the coordinator assigns the record number and the OI numbers at release, in merge order.
+- **Open items:** OI-800 is narrowed: units are now read, while percent and functions stay open. Adds OI-9943 (the owner's acceptance) and OI-9944 (the owner's check on a native build). The OI numbers are provisional; the coordinator gives them at release, in merge order.
+- **Number:** 0737, allocated by the coordinator on 29 Nov 2026. The open items keep provisional numbers until release.
 
-Numbering: provisional. No project schema number: the choice is a per-user setting (`UserSettings::units`, which existed and was always "mm"), and the project stores millimetres as before. No library-family change, so no version bump (decision 0048).
+No project schema number: the choice is a per-user setting (`UserSettings::units`, which existed and was always "mm"), and the project stores millimetres as before. No library-family change, so no version bump (decision 0048).
 
 ## Context
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Lengths and feeds shown and typed in inches, through real frames
-//! (UI-18; decision PROJUX-B-2): the operation inspector's number boxes, a
+//! (UI-18; decision 0737): the operation inspector's number boxes, a
 //! unit typed with a value, and the footer's switch.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::float_cmp)]
 

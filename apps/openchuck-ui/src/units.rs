@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Lengths and feeds shown and typed in inches (UI-18; decision PROJUX-B-2,
+//! Lengths and feeds shown and typed in inches (UI-18; decision 0737,
 //! the owner's answers Q2a C and Q2b A, relayed by the coordinator).
 //!
 //! Values are stored in millimetres (NFR-05): the project, the libraries,
