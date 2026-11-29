@@ -35,6 +35,9 @@ fn main() {
         .collect::<Vec<_>>()
         .join(";");
 
+    let channel = probe::channel(std::env::var("OPENCHUCK_RELEASE_CHANNEL").ok().as_deref())
+        .unwrap_or_else(|message| panic!("{message}"));
+
     let set = |key: &str, value: Option<String>| {
         println!("cargo:rustc-env={key}={}", value.unwrap_or_default());
     };
@@ -47,6 +50,7 @@ fn main() {
     set("OPENCHUCK_BUILD_RUSTC", rustc);
     set("OPENCHUCK_BUILD_TARGET", std::env::var("TARGET").ok());
     set("OPENCHUCK_BUILD_CRATES", Some(crates));
+    set("OPENCHUCK_BUILD_CHANNEL", Some(channel.to_owned()));
 
     rerun_when_the_tree_changes(&root);
 }
@@ -63,6 +67,7 @@ fn rerun_when_the_tree_changes(root: &Path) {
         println!("cargo:rerun-if-changed={}", root.join(dir).display());
     }
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
+    println!("cargo:rerun-if-env-changed=OPENCHUCK_RELEASE_CHANNEL");
     let git_path = |what: &str| probe::run("git", root, &["rev-parse", "--git-path", what]);
     let mut watch = vec![git_path("HEAD"), git_path("index")];
     if let Some(branch) = probe::run("git", root, &["symbolic-ref", "-q", "HEAD"]) {
