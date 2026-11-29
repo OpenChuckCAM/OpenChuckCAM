@@ -579,7 +579,7 @@ impl SurfaceSource for Drops {
 }
 
 #[test]
-fn req_op_20_oi_2286_a_seed_s_shank_check_does_not_drop_the_cutting_part_again() {
+fn req_op_20_a_seed_s_shank_check_does_not_drop_the_cutting_part_again() {
     // The seed drops the cutting part on its line, then checks that the
     // wider shank does not rest above it there; the check reuses that drop
     // rather than dropping the cutting part on the same line again (OI-2286,
