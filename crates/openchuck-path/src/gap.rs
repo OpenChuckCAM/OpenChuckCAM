@@ -112,45 +112,6 @@ fn polytope_lowest(planes: &[(Vec3, f64)], m: Vec3) -> Option<(f64, Point3)> {
     least
 }
 
-// SE2-SWITCH: temporary, for lane SE-PERF's old/new measurement (the
-// project owner's answer Q-E of 27 Nov 2026); removed before the pull
-// request. `OPENCHUCK_SE2_OLD=1` answers by the rule before the redesign:
-// the error both ways, the thresholds the tolerance itself, no ascent and
-// no recheck.
-thread_local! {
-    static OLD_RULE: std::cell::Cell<bool> =
-        std::cell::Cell::new(std::env::var_os("OPENCHUCK_SE2_OLD").is_some());
-}
-
-/// SE2-SWITCH: with `OPENCHUCK_SE2_STATS` set, counts and times kind `k`
-/// (0: recheck, 1: ascent) and prints the totals to stderr every 10
-/// rechecks and every 1,000 ascents. Temporary, for lane SE-PERF; removed before the pull request.
-#[allow(clippy::print_stderr)]
-pub(crate) fn se2_stat(k: usize, since: std::time::Instant) {
-    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    static COUNT: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-    static NANOS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-    if !*ON.get_or_init(|| std::env::var_os("OPENCHUCK_SE2_STATS").is_some()) {
-        return;
-    }
-    let (Some(c), Some(t)) = (COUNT.get(k), NANOS.get(k)) else {
-        return;
-    };
-    let n = c.fetch_add(1, Relaxed) + 1;
-    t.fetch_add(
-        u64::try_from(since.elapsed().as_nanos()).unwrap_or(u64::MAX),
-        Relaxed,
-    );
-    if n % [10, 1000].get(k).copied().unwrap_or(1000) == 0 {
-        let name = ["recheck", "ascent"].get(k).copied().unwrap_or("?");
-        eprintln!(
-            "SE2STAT {name} {n} total {:.3} s",
-            t.load(Relaxed) as f64 * 1e-9
-        );
-    }
-}
-
 thread_local! {
     /// The triangles a search on this thread left short of its acceptance,
     /// collected while [`collect_short`] runs.
@@ -178,87 +139,6 @@ fn note_short(t: u32) {
             list.push(t);
         }
     });
-}
-
-thread_local! {
-    /// SE2-SWITCH: whether this thread is inside the STEP surface's recheck.
-    pub(crate) static IN_RECHECK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// SE2-SWITCH: with `OPENCHUCK_SE2_TRACE` set, prints to stderr, for an
-/// answer short of its acceptance: its interval, the point, whether it came
-/// from the recheck, the best value's triangle (its face and band) and every
-/// neighbour of that triangle (its index, face, normal angle, whether it
-/// clips and the depth it asks). Temporary, for lane SE-PERF's replay;
-/// removed before the pull request.
-#[allow(clippy::print_stderr)]
-fn se2_trace(state: &Search<'_, '_>, lower: f64, upper: f64, accept: f64, at: Point3) {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var_os("OPENCHUCK_SE2_TRACE").is_some()) || lower >= accept {
-        return;
-    }
-    let Some(t) = state.best_triangle else {
-        return;
-    };
-    let band = (state.error)(t);
-    let face = (state.faces)(t);
-    let neighbours = (state.neighbours)(t);
-    // The triangle's own normal, from the first neighbour's view is not
-    // known here: the clips' depths are printed as the search took them.
-    let clips = state.clips.get(&t);
-    let mut text = format!(
-        "SE2TRACE lower {lower:.6} upper {upper:.6} at ({:.4},{:.4},{:.4}) recheck {} tri {t} face {:?} band ({:.6},{:.6}) neighbours",
-        at.x,
-        at.y,
-        at.z,
-        IN_RECHECK.with(std::cell::Cell::get),
-        face,
-        band.above,
-        band.below
-    );
-    for (n, _, convex, j, rise) in &neighbours {
-        text.push_str(&format!(
-            " [{j} face {:?} band {:.6}/{:.6} rise {rise:.6} convex {convex} n ({:.3},{:.3},{:.3})]",
-            (state.faces)(*j),
-            (state.error)(*j).above,
-            (state.error)(*j).below,
-            n.x,
-            n.y,
-            n.z
-        ));
-    }
-    if let Some((list, _)) = clips {
-        text.push_str(" clip depths");
-        for (_, _, depth) in list {
-            text.push_str(&format!(" {depth:.6}"));
-        }
-    }
-    eprintln!("{text}");
-}
-
-/// SE2-SWITCH: experiment `k` (1: the same-face upgrade, 2: the finer band
-/// for clipping neighbours) is on, with `OPENCHUCK_SE2_E<k>` set. Temporary,
-/// for the coordinator's evidence runs of 28 Nov 2026; removed before the
-/// pull request.
-pub(crate) fn se2_experiment(k: usize) -> bool {
-    static ON: std::sync::OnceLock<[bool; 3]> = std::sync::OnceLock::new();
-    ON.get_or_init(|| [0, 1, 2].map(|i| std::env::var_os(format!("OPENCHUCK_SE2_E{i}")).is_some()))
-        .get(k)
-        .copied()
-        .unwrap_or(false)
-}
-
-/// SE2-SWITCH: whether this thread answers by the old rule.
-pub(crate) fn old_rule() -> bool {
-    OLD_RULE.with(std::cell::Cell::get)
-}
-
-/// SE2-SWITCH: runs `f` with the old rule on or off on this thread.
-pub(crate) fn with_rule<T>(old: bool, f: impl FnOnce() -> T) -> T {
-    let before = OLD_RULE.with(|c| c.replace(old));
-    let out = f();
-    OLD_RULE.with(|c| c.set(before));
-    out
 }
 
 /// How far the exact surface lies from one of the triangles standing for
@@ -2338,10 +2218,6 @@ pub(crate) fn search(
     neighbours: &dyn Fn(u32) -> Vec<Neighbour>,
     faces: &dyn Fn(u32) -> Option<u32>,
 ) -> Option<ToolGap> {
-    // SE2-SWITCH: the old rule took the error both ways.
-    let old = old_rule();
-    let even = |i: u32| Band::even(error(i).most());
-    let error: &dyn Fn(u32) -> Band = if old { &even } else { error };
     let accept = accept.filter(|a| a.is_finite()).unwrap_or(f64::INFINITY);
     let inside = if accept.is_finite() {
         (-accept).max(GAP_ACCURACY)
@@ -2353,7 +2229,6 @@ pub(crate) fn search(
         queue: BinaryHeap::new(),
         order: 0,
         best: None,
-        best_triangle: None,
         limit,
         error,
         neighbours,
@@ -2502,13 +2377,6 @@ pub(crate) fn search(
         });
     }
     let (found, at, band) = state.best?;
-    se2_trace(
-        &state,
-        lower.min(found),
-        found + band.above + band.below,
-        accept,
-        at,
-    );
     (lower <= limit).then_some(ToolGap {
         lower: lower.min(found),
         upper: found + band.above + band.below,
@@ -2547,8 +2415,6 @@ struct Search<'a, 'b> {
     /// The best value found less how far its triangle's surface may lie
     /// outside it, its point, and the triangle's band.
     best: Option<(f64, Point3, Band)>,
-    /// SE2-SWITCH: the triangle the best value is on, for the trace.
-    best_triangle: Option<u32>,
     limit: f64,
     /// How far the exact surface each triangle stands for lies outside and
     /// inside it (zero for a mesh, which is its own surface): the outside
@@ -2623,10 +2489,6 @@ fn clip_depth(
     above_n: f64,
     rise: f64,
 ) -> f64 {
-    // SE2-SWITCH: the old rule's threshold was the tolerance itself.
-    if old_rule() {
-        return inside;
-    }
     // A crease sharper than CREASE within one exact face is an edge of the
     // part, as a boundary between faces is, and option A applies there: the
     // blisk's blade tip and side can be one face (lane SE-PERF's replay of
@@ -2635,9 +2497,7 @@ fn clip_depth(
     // tip.
     let cos = m_normal.dot(n_normal);
     if same_face && cos >= CREASE_COS {
-        // SE2-SWITCH experiment 1: a same-face pair upgraded allows for its
-        // rise as a part edge does (zero for a pair the mesh finds convex).
-        ((inside - above_m - rise) * cos).max(0.0)
+        ((inside - above_m) * cos).max(0.0)
     } else {
         (inside - above_n - rise).max(GAP_ACCURACY)
     }
@@ -2845,12 +2705,10 @@ impl Search<'_, '_> {
             // dual, raised by ascent, may show it holds no point that deep
             // (the shortcut above takes the open region's depth for it). A
             // mesh keeps its answers as they were.
-            if !old_rule()
-                && !self.body.moves()
+            if !self.body.moves()
                 && band.most() > 0.0
                 && bound.max(-self.limit) - e < -self.inside
             {
-                let since = std::time::Instant::now();
                 // At most MOST_CLIPS of the clips, as the other bounds over
                 // the clipped region take (lane SE-PERF): fewer clips only
                 // widen the region, so the bound stays proven.
@@ -2868,7 +2726,6 @@ impl Search<'_, '_> {
                     let start = self.body.multipliers(&capped, 0.0, false);
                     self.body.ascend(&capped, start)
                 };
-                se2_stat(1, since);
                 bound = clipped_lower.max(raised).min(0.0).max(open_lower);
             }
         }
@@ -3071,7 +2928,6 @@ impl Search<'_, '_> {
             && self.best.is_none_or(|(b, _, _)| h - e < b)
         {
             self.best = Some((h - e, at, band));
-            self.best_triangle = Some(piece.triangle);
         }
         Piece {
             lower: piece.lower.max(bound.max(-self.limit) - e),
@@ -3228,7 +3084,6 @@ impl Search<'_, '_> {
             hint = f;
             if self.best.is_none_or(|(b, _, _)| h - e < b) {
                 self.best = Some((h - e, at, band));
-                self.best_triangle = Some(piece.triangle);
             }
         }
         Piece {
