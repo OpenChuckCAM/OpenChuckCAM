@@ -253,6 +253,7 @@ jobs:
           SHA: ${{ github.sha }}
           REF: ${{ github.ref_name }}
           KIND: ${{ inputs.kind }}
+          TAG: ${{ inputs.tag }}
           VERSION: ${{ inputs.version }}
           BUILT_IN: ${{ matrix.built-in }}
         run: |
@@ -302,11 +303,16 @@ jobs:
           # The NFR-12 notice, read from its one definition in the code.
           notice=$(perl -0777 -ne 'if (/VERIFY_GCODE_NOTICE: &str = "(.*?)";/s) { $s = $1; $s =~ s/\\\n\s*//g; print $s }' crates/openchuck-types/src/notice.rs)
           [ -n "$notice" ] || { echo "could not read the G-code notice"; exit 1; }
+          # A release candidate (decision 0717) is a release build of a tag app-v<version>-rc<N>.
+          candidate=""
+          if [ "$KIND" = release ] && [[ "$TAG" =~ -rc([1-9][0-9]*)$ ]]; then
+            candidate="${BASH_REMATCH[1]}"
+          fi
           {
             case "$KIND" in
               nightly) echo "OpenChuckCAM nightly development build" ;;
               dry-run) echo "OpenChuckCAM release dry run" ;;
-              release) echo "OpenChuckCAM $VERSION" ;;
+              release) echo "OpenChuckCAM $VERSION${candidate:+ release candidate $candidate}" ;;
             esac
             echo
             echo "Commit:   $SHA ($REF)"
@@ -323,8 +329,14 @@ jobs:
                 echo "This is a dry run of the release workflow, not a release. It passed the"
                 echo "release gate at the commit above, but was not published." ;;
               release)
-                echo "This release passed the release gate at the commit above: the dependency"
-                echo "rules, cargo deny, the golden G-code comparison and the LinuxCNC replay." ;;
+                if [ -n "$candidate" ]; then
+                  echo "This is a release candidate, a pre-release for testing, not the release. It"
+                  echo "passed the release gate at the commit above: the dependency rules, cargo"
+                  echo "deny, the golden G-code comparison and the LinuxCNC replay."
+                else
+                  echo "This release passed the release gate at the commit above: the dependency"
+                  echo "rules, cargo deny, the golden G-code comparison and the LinuxCNC replay."
+                fi ;;
             esac
             echo
             echo "$notice"
