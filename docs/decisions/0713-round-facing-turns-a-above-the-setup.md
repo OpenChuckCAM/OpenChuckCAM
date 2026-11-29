@@ -1,6 +1,6 @@
 # 0713: Round facing's links that turn A rise above the whole setup first (OP-24, OP-14, NFR-07, NFR-12; issue #880; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #880 ("880 A": Round's links that turn A first rise above the setup's enclosing radius plus the margin, then turn A, then come down; whole-turn rings unchanged; the check's strict proof stays), relayed by the coordinator (decision 0049). Only the project owner accepts this record (decision 0049).
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049), on the owner's instruction "Mark the already merged decision records as accepted". It was proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #880 ("880 A": Round's links that turn A first rise above the setup's enclosing radius plus the margin, then turn A, then come down; whole-turn rings unchanged; the check's strict proof stays), relayed by the coordinator (decision 0049). Only the project owner accepts this record (decision 0049).
 - **Date:** 28 Nov 2026.
 - **Issue:** #880 (Round facing with the Part extent refused by Facing's rapid-clearance check). This record settles the link part. The Baluster example's remaining refusal, from Round's completion check, is issue #996 ([decision 0714](0714-round-facing-leaves-unfaced-where-the-part-stands-above.md)).
 - **Requirements:** OP-24 (Facing), OP-14 (links), NFR-07, NFR-12.
