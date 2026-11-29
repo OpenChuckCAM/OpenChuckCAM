@@ -1,6 +1,6 @@
 # 0699: Every position a message gives is in the work frame (UI-12, NFR-07, NFR-12, SET-05, GC-07; the owner's decision of 26 Nov 2026 on OI-2237; lane WORDING-DOCS)
 
-- **Status:** Accepted by the project owner on 26 Nov 2026, relayed by the coordinator (decision 0049), on the coordinator's summary of its content: question 1 option B, question 2 A, question 3 the labels and both positions on travel messages, question 4 A, question 5 no frame word, and the WORK-FRAME build lane. Proposed by lane WORDING-DOCS on 26 Nov 2026, with the owner's five answers recorded below (all 26 Nov 2026, relayed).
+- **Status:** Accepted by the project owner on 26 Nov 2026, relayed by the coordinator (decision 0049), on the coordinator's summary of its content: question 1 option B, question 2 A, question 3 the labels and both positions on travel messages, question 4 A, question 5 no frame word, and the WORK-FRAME build lane. Proposed by lane WORDING-DOCS on 26 Nov 2026, with the owner's five answers recorded below (all 26 Nov 2026, relayed). Amendments and addenda merged on 29 Nov 2026 (#987) were accepted by the project owner on 29 Nov 2026 (relayed) on the same instruction.
 - **Date:** 26 Nov 2026.
 - **Requirements:** UI-12 (results and messages), NFR-07 (clear messages), NFR-12 (the user verifies the G-code, and a position in a message that matches the G-code is one they can verify), SET-05 (work zero and part position), GC-07 (a run's output follows its project: the G-code must not change).
 - **Amends:** nothing is edited by this record. Option B adds a rule to [decision 0536](0536-message-levels-operation-reference-and-setting-links.md) (one form for messages) and change what [decision 0201](0201-setup-offset-moves-the-part.md) item 5 says the Setup step shows; it keeps 0201's frames.
@@ -118,6 +118,8 @@ Branch `claude/lane-wf-2a`, local until released; the application, command line 
 - **Guard.** `xtask/messages.toml` `[raw_positions]` falls from 44 to 22 raw sites in 7 fewer files; what is left is the setup fields' own texts (the setup form, the workholding view and panel, the command line's `setup` printout), the formatter, the labelled stock start, and the overlay labels' one helper (it converts with the formatter's frame and fits the decimals to the label's 32 characters).
 - **Left for WF-2b.** The setup fields (Start X, X from and X to, the held regions, the tabs, the grips and the Position row) typed and shown in work-zero X and converted at the edge, the command line's `setup` options and printout, the workholding view and panel.
 
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
+
 ## As built (WF-2b)
 
 Branch `claude/lane-wf-2b`, local until released, after WF-2a.
@@ -128,6 +130,8 @@ Branch `claude/lane-wf-2b`, local until released, after WF-2a.
 - **A visible change for scripts.** A script that typed a setup-frame X in `--stock` or `--tab` together with a non-zero `--work-x` now gets a stock or tab that many millimetres further along; the release note says so. With **Zero at X** 0, and for every script that does not give `--work-x`, nothing reads differently. The CLI sample builders of `e2e.rs` pass the numbers as the work zero reads them, and their programs are unchanged.
 - **Guard.** `[raw_positions]` is now 5 raw sites: the formatter's three, the labelled stock start and the overlay labels' one helper.
 - **Left for WF-3.** The guide's example and tutorial text and screenshots in work-zero X, in one docs change.
+
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
 
 ## Verification
 

@@ -1,6 +1,6 @@
 # 0733: A short tab is told of by where the tool is boxed in, and a tab that holds nothing is a warning with a tick of its own (OP-21, SET-09, GC-16, NFR-06, NFR-07, NFR-12; issues #848 and #963; lane WORKHOLD-TABS)
 
-- **Status:** Proposed by lane WORKHOLD-TABS on 29 Nov 2026. The plan and every wording below were put to the project owner and agreed in the coordinator's messages (relayed, decision 0049): Q1 both boxed cases are information with no acknowledgement, Q2 a tab that misses the part is a warning, Q3 one information note worded by case, Q4 conservative one-degree bins with the tool's half width (stated in *Limits*), and, for the tab that misses the part, "message 4, 963, this needs acknowledgement". The record itself is not accepted until the owner says so.
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049), including the two wordings for tabs round the axis. Proposed by lane WORKHOLD-TABS on 29 Nov 2026. The plan and every wording were put to the project owner and agreed in the coordinator's messages (relayed): Q1 both boxed cases are information with no acknowledgement, Q2 a tab that misses the part is a warning, Q3 one information note worded by case, Q4 conservative one-degree bins with the tool's half width (stated in *Limits*), and, for the tab that misses the part, "message 4, 963, this needs acknowledgement".
 - **Date:** 29 Nov 2026.
 - **Lane:** WORKHOLD-TABS.
 - **Issues:** #848 (user-reported; the pull request says "Refs #848" only) and #963 (the owner's request of 27 Nov 2026).
@@ -58,7 +58,7 @@
 
 ## Open items
 
-- **OI-2301** (new): the owner's acceptance of this record; and the Workholding section's narrow-tab note and its "Length vs tools" row compare length with the tool without the part, so a tab the part is narrower than still reads "Make the tab longer or use a smaller tool" there; bring them to the same judgement.
+- **OI-2301** (new): the Workholding section's narrow-tab note and its "Length vs tools" row compare length with the tool without the part, so a tab the part is narrower than still reads "Make the tab longer or use a smaller tool" there; bring them to the same judgement.
 - **OI-2302** (new): the user guide's tabs example quotes the old warning in text and screenshots (`04-tab-length-warnings.png`, `04a-needs-acknowledging.png`); its screenshots need re-capturing on a machine with a display.
 
 ## Verification

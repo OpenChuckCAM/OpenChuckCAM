@@ -1241,9 +1241,23 @@ fn req_gc_07_every_reference_job_is_a_sample_project_with_its_tests() {
 /// standard error after it has loaded the project and just before it
 /// generates (GC-14), so that line is the observable start of the job:
 /// no fixed delay is involved.
+///
+/// Ctrl-C in a terminal meets a process whose SIGINT is at its default. A test
+/// run started as a background job of a non-interactive shell (`... &` in a
+/// script) inherits SIGINT as ignored, and so would the tool: the interrupt
+/// would do nothing. On Linux the tool is started through
+/// `env --default-signal=INT`, which puts SIGINT back to its default.
 fn spawn_generating(project: &Path, out: &Path) -> std::process::Child {
     use std::io::BufRead as _;
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("openchuck-cli"))
+    let cli = assert_cmd::cargo::cargo_bin("openchuck-cli");
+    let mut command = if cfg!(target_os = "linux") {
+        let mut env = std::process::Command::new("env");
+        env.arg("--default-signal=INT").arg(cli);
+        env
+    } else {
+        std::process::Command::new(cli)
+    };
+    let mut child = command
         .args(["--threads", "1", "regenerate"])
         .arg(project)
         .args(["--post", "linuxcnc", "--tool-numbers", "keep", "--out"])
@@ -1305,7 +1319,11 @@ fn req_ui_09_req_gc_11_an_interrupted_cli_run_writes_nothing_and_changes_nothing
     );
     interrupt(&mut child);
     let status = child.wait().unwrap();
-    assert!(!status.success(), "{status}");
+    assert!(
+        !status.success(),
+        "{status}: the interrupted run ended normally. If this test process was started as a \
+         background job, SIGINT is ignored in it and in the tool (see spawn_generating)"
+    );
     assert!(files(&out).is_empty(), "{:?}", files(&out).keys());
     assert_eq!(files(&project), before);
 
