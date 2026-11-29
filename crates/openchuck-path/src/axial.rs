@@ -582,10 +582,10 @@ impl<'a> AlongX<'a> {
             return Err(PathError::Parameter {
                 name: parameter::MAX_X_STEP.to_owned(),
                 reason: format!(
-                    "{} of {:.0} points each, with {past:.0} more past the point, is too \
-                     many; increase the stepover or the largest step",
+                    "{} of {} each, with {past:.0} more past the point, is too many; \
+                     increase the stepover or the largest step",
                     crate::counted(count, "pass", "passes"),
-                    self.pass_points()
+                    crate::counted(self.pass_points().round() as usize, "point", "points")
                 ),
             });
         }
