@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (SE-PERF; issue #1014; the follow-up of 29 Nov 2026 to decision 0277; the version is the coordinator's to assign at release)
+
+- **Fixed, changed output on parts that have such a face:** the hull cells of a B-spline piece that closes on itself, or bends more than half way round, are split across as well as along. Such a piece was only ever split one way, so the exact tool drop on it (`BrepSurface::drop_ball`, `drop_exact`) used its whole search budget on every call and returned a bound above the surface (`ExactDrop::raised` above 0), or no contact, and the closest-point and enclosure searches paid the same. Poses on such faces now lie on the surface to the drop tolerance, and a drop there takes a fraction of the time. A face none of whose pieces bends that far is searched exactly as before; the blisk's simultaneous finishing program is byte-identical. No API change.
+
 ## 0.78.0 (PATH-QUALITY; issues #880 and #996; decisions 0713 and 0714, proposed; breaking, output change)
 
 - **Added (breaking):** `Pass::turn_above: Option<f64>`, how far from the rotary axis a link into the pass must be before it turns A. The assembler's link rises there first, turns A, and comes down; a link that does not turn A, or is already above it, is unchanged. A struct literal of `Pass` must now give it (`None` keeps today's links).

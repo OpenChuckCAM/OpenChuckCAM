@@ -126,3 +126,35 @@ With exact contacts the dropped poses lie within the checker's resolution of the
 - **Output:** on STEP parts, helical, indexed, rest and simultaneous finishing with a ball end change: the poses lie on the exact faces (at most 0.0006 mm into them where measured, against 0.0094 to 0.0426 mm before), and their face sets are exact faces. STL parts, other tools and the other strategies are unchanged.
 - **Documents:** this record; the decision index; `docs/open-items.md` (OI-833 closed; OI-81, OI-835, OI-1040, OI-1041 noted; OI-1110 to OI-1112 new); the verification plan's *Exact surfaces* note; the work breakdown's STEPALL row; the changelogs of `openchuck-path` and `openchuck-app`.
 - **Later lanes:** STEPALL-X3 (#350: tapered-ball axial and flat-tool pencil) and STEPALL-Q (#351, OI-950, OI-951, OI-960, OI-961, OI-970) edit the same files: `crates/openchuck-path/src/brep.rs`, `brep/drop.rs`, `brep/hull.rs`, `brep/trim.rs`, `surface.rs`, `region.rs`, `strategy.rs`, `crates/openchuck-app/src/operation.rs`, `selection.rs` and the `step_accuracy` example.
+
+## Follow-up, 29 Nov 2026: a B-spline piece that closes on itself is split across (issue #1014, lane SE-PERF)
+
+**The defect.** A hull cell is halved along the direction in which its control net is longer, and that was measured between the net's corners (`Net::longer_in_u`). On a piece that closes on itself (a blade section modelled as one closed curve of degree 6, on the propeller of issue #801) the corners coincide across the closed direction, so every halving went the other way: after all 40 a cell was still the whole ring, 25.1 mm round in a box 10.8 mm across, with no width the other way, and its bound stood 0.72 mm above the best contact. A search on such a face could not settle. It used its whole budget of 4,096 cells and stopped, and the drop was raised to the bound it stopped at (item 1): the tool above the surface, so material is left; never a cut into the part. On that part 3,164 of the first 11,767 drops (27%) were raised, a drop took 22.9 ms against 88 microseconds on the repository's STEP test part, and generation with Exact STEP surface contact on did not finish in an hour (904 s with it off).
+
+**The change.** Where a direction's corners are nearer than half the length of its two boundary control polygons, the direction is measured along those polygons; otherwise between the corners, as before. Only `Net::longer_in_u` changes. The stored tree, the dynamic halving of the ball drop and of the outline drop, and the closest-point and enclosure searches share it. Every split is still exact and every bound still holds its cell: the rule chooses which halving is made, not what a cell's bound is.
+
+**Verification.**
+
+- Tests, written first and seen failing on `main` at `f6b9a5b`:
+  - `openchuck-path` `brep::tests::req_imp_02_a_piece_closed_on_itself_is_cut_across` (a rational patch of degree 6 by 3 closed in one piece): every leaf of its tree is under a quarter of the piece's size, and 40 halvings bring a cell under 0.001 mm. On `main`: "a leaf of 19.98 mm on a piece of 36.04 mm".
+  - `brep_drop::req_op_12_exact_ball_drop_settles_on_a_piece_closed_on_itself` (that kind of face, trimmed; 144 tool lines towards the axis from all round, a 3 mm ball): every drop is at or above a dense sample less the drop tolerance, none is raised, and none looks at 2,000 cells and edge pieces. On `main` the drop finds no contact where the sample has one. 7.2 s uninstrumented (`cargo test --release`; `cargo-nextest` is not installed in the container).
+- Suites, release: `openchuck-path` 165 library and 959 integration tests pass; `openchuck-app` 324 and 672; `openchuck-cli` 7, 35 and 50 end to end. No other test and no golden file changed. `cargo fmt --check`, `cargo clippy -p openchuck-path --all-targets`, `cargo xtask deps`, `licences`, `records` and `trace` pass.
+- The propeller case with the rule behind a switch in a counting build of `e24ea63` (raw counters in [the archive folder](../archive/0277-issue-1014-closed-piece-split/README.md)), in the step that finds the faces across the axis:
+
+  | | `main`'s rule | This rule |
+  | --- | --- | --- |
+  | Time a drop | 22.9 ms | 4.3 ms |
+  | Searches stopped at their budget | 4,098 in 7,480 drops | 95 in 12,301 drops |
+  | Drops raised to a bound | 27% | 2.5% |
+  | Cells at the last halving | 596,249 | 0 |
+
+  With `main`'s rule the run was still in that step after 10 minutes; with this rule it finished the step (20,655 drops) and the seeding and was refining when stopped at 1,724 s.
+- The repository's STEP test part (the blisk, simultaneous finishing, 3 mm ball, exact contact on): the program is byte-identical under `main`'s rule and this rule (93,761 lines, one hash).
+
+**Not verified, and what is left.**
+
+- No run of the propeller case with exact contact on has finished, with or without the change: there is no program of it, no Simulate of one and no time for the whole job.
+- The change is not enough for that part. Three more causes were measured and are not changed here: the trim-edge search's bounds are the whole patch's (OI-2285); every shank check of simultaneous finishing repeats the seed's drop (OI-2286); a rational patch has no normal cone (OI-1111, now measured on a real part).
+- An outline tool (a flat end, a tapered ball) on such a face: the outline drop shares the rule and was not run.
+- Coverage was not measured (`cargo-llvm-cov` is not installed in the container). The STEP-kernel tests ran no tests there: CI shows them.
+- Generated G-code remains the user's to verify (NFR-12).

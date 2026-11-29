@@ -103,12 +103,24 @@ impl Net {
     }
 
     /// Whether to split along u: the direction in which the control net is
-    /// longer.
+    /// longer, measured between its corners; or, where a direction's corners
+    /// are nearer than half the length of its boundary control polygons (a
+    /// piece that bends far round, or closes on itself, as a blade section
+    /// modelled as one closed curve does), along those polygons. Between
+    /// the corners alone such a piece has no length, would never be split
+    /// across, and no cell of it would get small (issue #1014).
     pub fn longer_in_u(&self) -> bool {
         let (du, dv) = (self.du, self.dv);
         let len = |a: Hom, b: Hom| project(a).distance(project(b));
         let lu = len(self.at(0, 0), self.at(du, 0)) + len(self.at(0, dv), self.at(du, dv));
         let lv = len(self.at(0, 0), self.at(0, dv)) + len(self.at(du, 0), self.at(du, dv));
+        let along_u =
+            |j: usize| -> f64 { (0..du).map(|i| len(self.at(i, j), self.at(i + 1, j))).sum() };
+        let along_v =
+            |i: usize| -> f64 { (0..dv).map(|j| len(self.at(i, j), self.at(i, j + 1))).sum() };
+        let (pu, pv) = (along_u(0) + along_u(dv), along_v(0) + along_v(du));
+        let lu = if lu < 0.5 * pu { pu } else { lu };
+        let lv = if lv < 0.5 * pv { pv } else { lv };
         lu >= lv
     }
 

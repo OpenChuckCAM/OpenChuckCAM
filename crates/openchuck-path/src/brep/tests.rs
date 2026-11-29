@@ -190,6 +190,61 @@ fn polynomial(seed: &mut u64) -> BSplinePatch {
     }
 }
 
+/// IMP-02 (issue #1014): a piece that closes on itself is cut across. Its
+/// corners coincide across the closed direction, so the distance between
+/// them says nothing of its length there.
+#[test]
+fn req_imp_02_a_piece_closed_on_itself_is_cut_across() {
+    use std::f64::consts::TAU;
+    let (nu, nv) = (7usize, 4usize);
+    let mut poles = Vec::new();
+    let mut weights = Vec::new();
+    for i in 0..nu {
+        let a = TAU * (i % 6) as f64 / 6.0;
+        for j in 0..nv {
+            poles.push(Point3::new(10.0 * j as f64, 9.0 * a.cos(), 5.0 * a.sin()));
+            weights.push(1.0 + 0.4 * ((i % 6 + j) % 3) as f64);
+        }
+    }
+    let p = BSplinePatch {
+        degree_u: 6,
+        degree_v: 3,
+        knots_u: [vec![0.0; 7], vec![1.0; 7]].concat(),
+        knots_v: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+        poles_u: 7,
+        poles_v: 4,
+        poles,
+        weights,
+    };
+    let n = Nurbs::new(0, &p).unwrap();
+    let tree = hull::HullTree::new(
+        (n.pu, n.pv),
+        (n.nu, n.nv),
+        (&n.uk, &n.vk),
+        &n.poles,
+        &n.w,
+        [0.0, 1.0, 0.0, 1.0],
+        1.0,
+        10,
+    )
+    .unwrap();
+    let whole = tree.nodes[tree.root as usize].bound.size();
+    for node in tree.nodes.iter().filter(|x| x.net.is_some()) {
+        assert!(
+            node.bound.size() < 0.25 * whole,
+            "a leaf of {:.2} mm on a piece of {whole:.2} mm, over {:?}",
+            node.bound.size(),
+            node.uv
+        );
+    }
+    // And the halves a search splits off get as small as the search needs.
+    let mut net = tree.nets[0].clone();
+    for _ in 0..40 {
+        net = net.split(net.longer_in_u()).0;
+    }
+    assert!(net.bound().size() < 1e-3, "{} mm", net.bound().size());
+}
+
 #[test]
 fn req_imp_02_normal_cone_holds_the_normals_of_every_cell() {
     // Lane STEPALL-X2, decision 0277: the exact drop passes over a cell
