@@ -1,0 +1,597 @@
+From 48c08da8907789db2447a0b4e99c8e621d1c9c24 Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 23:56:44 +0000
+Subject: [PATCH 17/39] SE-2 measure redesign 2: the gap takes a triangle's
+ error only the way its face lies
+
+The search now takes each triangle's band in place of a single error:
+- the proven bound and the found value lose only how far the face may lie
+  outside the triangle;
+- the upper end adds both sides;
+- pruning keeps the wider side.
+
+The STEP surface measures a band per triangle at load, and refinement
+keeps one per refined triangle. Meshes have no band (both sides zero),
+so their answers are unchanged. A composite's chord error counts both
+ways, as before.
+
+Test first, watched to fail with the old error: on a convex cylinder
+and on a concave hole wall, the answer holds the exact gap and is one
+error wide, not two.
+
+The project owner's answer of 27 Nov 2026, relayed (Q-C). Lane
+SIMUL-EDGE, SE-2 integration step 3. Local only.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEio1igy9GEBpYPeg9pPq
+---
+ crates/openchuck-path/src/brep.rs       | 35 ++++++++----
+ crates/openchuck-path/src/composite.rs  |  9 ++-
+ crates/openchuck-path/src/gap.rs        | 41 +++++++-------
+ crates/openchuck-path/src/refine.rs     | 74 +++++++++++++++----------
+ crates/openchuck-path/src/surface.rs    | 22 +++++---
+ crates/openchuck-path/tests/tool_gap.rs | 57 +++++++++++++++++++
+ 6 files changed, 172 insertions(+), 66 deletions(-)
+
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index 75a08991..2513692d 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -1255,6 +1255,7 @@ impl ExactFace {
+     /// and a cone (see below). For a torus (its own closed-form distance)
+     /// and a B-spline face it is measured at points across the triangle and
+     /// multiplied by [`SAMPLED_SAFETY`]: a measurement, not a proof.
++    #[cfg(test)]
+     pub(crate) fn triangle_error(&self, t: &[Point3; 3]) -> f64 {
+         self.triangle_band(t).most()
+     }
+@@ -2472,7 +2473,7 @@ pub struct BrepSurface {
+     deflection: f64,
+     /// Each tessellation triangle's measured error against its face
+     /// ([`ExactFace::triangle_error`]), and the largest of them.
+-    triangle_errors: Vec<f64>,
++    triangle_bands: Vec<crate::gap::Band>,
+     largest_error: f64,
+     /// The tessellation refined for a target error, kept per target (the
+     /// bits of the target): built on the first gap query that needs it.
+@@ -2578,7 +2579,7 @@ impl BrepSurface {
+             holes,
+             exact_drops: false,
+             deflection: 0.0,
+-            triangle_errors: Vec::new(),
++            triangle_bands: Vec::new(),
+             largest_error: 0.0,
+             refined: std::sync::Mutex::new(Vec::new()),
+         })
+@@ -2600,7 +2601,7 @@ impl BrepSurface {
+             &self.faces,
+             &self.mesh,
+             &self.face_of_triangle,
+-            &self.triangle_errors,
++            &self.triangle_bands,
+             target,
+             self.deflection,
+         );
+@@ -2620,18 +2621,22 @@ impl BrepSurface {
+             .collect();
+         // Each triangle alone, in input order (NFR-06).
+         let indices: Vec<usize> = (0..self.mesh.triangles.len()).collect();
+-        self.triangle_errors = crate::parallel::map_in_order(&indices, |&i| {
++        self.triangle_bands = crate::parallel::map_in_order(&indices, |&i| {
+             let face = self
+                 .face_of_triangle
+                 .get(i)
+                 .and_then(|id| by_number.get(&id.0))
+                 .and_then(|&k| self.faces.get(k));
+             match (face, self.mesh.triangle(i)) {
+-                (Some(f), Some(t)) => f.triangle_error(&t),
+-                _ => self.deflection,
++                (Some(f), Some(t)) => f.triangle_band(&t),
++                _ => crate::gap::Band::even(self.deflection),
+             }
+         });
+-        self.largest_error = self.triangle_errors.iter().copied().fold(0.0, f64::max);
++        self.largest_error = self
++            .triangle_bands
++            .iter()
++            .map(|b| b.most())
++            .fold(0.0, f64::max);
+         self
+     }
+ 
+@@ -3178,16 +3183,26 @@ impl SurfaceSource for BrepSurface {
+                 profile,
+                 line,
+                 query,
+-                &|i| r.errors.get(i as usize).copied().unwrap_or(self.deflection),
++                &|i| {
++                    r.bands
++                        .get(i as usize)
++                        .copied()
++                        .unwrap_or(crate::gap::Band::even(self.deflection))
++                },
+                 r.largest,
+             );
+         }
+-        let errors = &self.triangle_errors;
++        let bands = &self.triangle_bands;
+         self.fallback.as_ref()?.tool_gap_with(
+             profile,
+             line,
+             query,
+-            &|i| errors.get(i as usize).copied().unwrap_or(self.deflection),
++            &|i| {
++                bands
++                    .get(i as usize)
++                    .copied()
++                    .unwrap_or(crate::gap::Band::even(self.deflection))
++            },
+             self.largest_error,
+         )
+     }
+diff --git a/crates/openchuck-path/src/composite.rs b/crates/openchuck-path/src/composite.rs
+index 3d20cfe0..ca926fe1 100644
+--- a/crates/openchuck-path/src/composite.rs
++++ b/crates/openchuck-path/src/composite.rs
+@@ -166,7 +166,14 @@ impl SurfaceSource for CompositeSurface {
+     ) -> Option<ToolGap> {
+         let model = self.model.tool_gap(profile, line, query);
+         let chord = self.solid_accuracy;
+-        let solids = crate::gap::on_mesh(&self.solid_mesh, profile, line, query, &|_| chord, chord);
++        let solids = crate::gap::on_mesh(
++            &self.solid_mesh,
++            profile,
++            line,
++            query,
++            &|_| crate::gap::Band::even(chord),
++            chord,
++        );
+         match (model, solids) {
+             (Some(m), Some(s)) => Some(m.min(s)),
+             (m, s) => m.or(s),
+diff --git a/crates/openchuck-path/src/gap.rs b/crates/openchuck-path/src/gap.rs
+index d8736156..ccba4a61 100644
+--- a/crates/openchuck-path/src/gap.rs
++++ b/crates/openchuck-path/src/gap.rs
+@@ -1748,7 +1748,7 @@ pub(crate) fn search(
+     triangles: impl IntoIterator<Item = (u32, [Point3; 3])>,
+     limit: f64,
+     accept: Option<f64>,
+-    error: &dyn Fn(u32) -> f64,
++    error: &dyn Fn(u32) -> Band,
+     neighbours: &dyn Fn(u32) -> Vec<(Vec3, f64, bool)>,
+ ) -> Option<ToolGap> {
+     let accept = accept.filter(|a| a.is_finite()).unwrap_or(f64::INFINITY);
+@@ -1853,8 +1853,9 @@ pub(crate) fn search(
+             );
+         }
+     };
+-    // The best was kept less its triangle's error, as the bounds are; the
+-    // exact face's value is at most the triangle's plus that error.
++    // The best was kept less how far its triangle's surface may lie outside
++    // it, as the bounds are; the exact surface's value there is at most the
++    // triangle's plus how far it may lie inside.
+     // A search that ran out of pieces with nothing found has not shown the
+     // tool clear: it answers its bound, with no real value above it.
+     if state.best.is_none() && pieces >= MAX_PIECES && lower <= limit {
+@@ -1864,10 +1865,10 @@ pub(crate) fn search(
+             at: body.tip,
+         });
+     }
+-    let (found, at, e) = state.best?;
++    let (found, at, band) = state.best?;
+     (lower <= limit).then_some(ToolGap {
+         lower: lower.min(found),
+-        upper: found + 2.0 * e,
++        upper: found + band.above + band.below,
+         at,
+     })
+ }
+@@ -1877,15 +1878,15 @@ struct Search<'a, 'b> {
+     body: &'a Body<'b>,
+     queue: BinaryHeap<Piece>,
+     order: u64,
+-    /// The best value found less its triangle's error, its point and that
+-    /// error.
+-    best: Option<(f64, Point3, f64)>,
++    /// The best value found less how far its triangle's surface may lie
++    /// outside it, its point, and the triangle's band.
++    best: Option<(f64, Point3, Band)>,
+     limit: f64,
+-    /// Each triangle's largest distance from the exact surface it stands
+-    /// for (zero for a mesh, which is its own surface): taken off every
+-    /// bound and value over the triangle, so the answer holds the exact
+-    /// surface's gap.
+-    error: &'a dyn Fn(u32) -> f64,
++    /// How far the exact surface each triangle stands for lies outside and
++    /// inside it (zero for a mesh, which is its own surface): the outside
++    /// is taken off every bound and value over the triangle, so the answer
++    /// holds the exact surface's gap.
++    error: &'a dyn Fn(u32) -> Band,
+     /// The planes of the faces meeting each triangle at a corner, and
+     /// whether each meets it at a convex edge or corner (see [`Face`]).
+     neighbours: &'a dyn Fn(u32) -> Vec<(Vec3, f64, bool)>,
+@@ -1949,7 +1950,7 @@ impl Search<'_, '_> {
+     /// lowest the tool reaches below the face's plane anywhere.
+     fn push(&mut self, corners: [Point3; 3], m: Vec3, triangle: u32, span: (f64, f64), hint: f64) {
+         let (s0, s1) = span;
+-        let e = (self.error)(triangle);
++        let e = (self.error)(triangle).most();
+         let centre = centroid(&corners);
+         let far = self
+             .body
+@@ -2001,7 +2002,8 @@ impl Search<'_, '_> {
+             clips: Vec::new(),
+             ..clipped.clone()
+         };
+-        let e = (self.error)(piece.triangle);
++        let band = (self.error)(piece.triangle);
++        let e = band.above;
+         let empty = Piece {
+             lower: f64::INFINITY,
+             measured: true,
+@@ -2112,7 +2114,7 @@ impl Search<'_, '_> {
+         if let Some((h, at)) = value
+             && self.best.is_none_or(|(b, _, _)| h - e < b)
+         {
+-            self.best = Some((h - e, at, e));
++            self.best = Some((h - e, at, band));
+         }
+         Piece {
+             lower: piece.lower.max(bound.max(-self.limit) - e),
+@@ -2138,7 +2140,8 @@ impl Search<'_, '_> {
+         };
+         let (s0, s1) = piece.span;
+         let fm = 0.5 * (s0 + s1);
+-        let e = (self.error)(piece.triangle);
++        let band = (self.error)(piece.triangle);
++        let e = band.above;
+         let mut hint = piece.hint;
+         let mut poses = vec![s0, fm, s1];
+         if !self.body.turns() && self.body.sweep.length() <= 0.0 {
+@@ -2264,7 +2267,7 @@ impl Search<'_, '_> {
+         if let Some((h, at, f)) = value {
+             hint = f;
+             if self.best.is_none_or(|(b, _, _)| h - e < b) {
+-                self.best = Some((h - e, at, e));
++                self.best = Some((h - e, at, band));
+             }
+         }
+         Piece {
+@@ -2339,7 +2342,7 @@ pub(crate) fn on_mesh(
+     profile: &RevolvedProfile,
+     line: &ToolLine,
+     query: &GapQuery,
+-    error: &dyn Fn(u32) -> f64,
++    error: &dyn Fn(u32) -> Band,
+     largest: f64,
+ ) -> Option<ToolGap> {
+     if !line.origin.is_finite() || !query.limit.is_finite() {
+diff --git a/crates/openchuck-path/src/refine.rs b/crates/openchuck-path/src/refine.rs
+index 6dedaf7c..64391a91 100644
+--- a/crates/openchuck-path/src/refine.rs
++++ b/crates/openchuck-path/src/refine.rs
+@@ -32,6 +32,7 @@ use openchuck_types::geometry::Point3;
+ use openchuck_types::mesh::TriangleMesh;
+ 
+ use crate::brep::ExactFace;
++use crate::gap::Band;
+ 
+ /// The most rounds of splitting: each round at least halves the longest
+ /// side of every triangle it splits, and an error shrinks with its side's
+@@ -52,26 +53,26 @@ const MAX_TRIANGLES: usize = 4_000_000;
+ /// in turn.
+ const BOUNDARY_STEPS: u32 = 50;
+ 
+-/// The refined tessellation: its triangles, the face of each, each one's
+-/// measured error against its face, and the largest of them.
++/// The refined tessellation: its triangles, the face of each, how far each
++/// one's face lies outside and inside it, and the largest of those.
+ #[derive(Debug, Clone)]
+ pub(crate) struct Refined {
+     pub(crate) mesh: TriangleMesh,
+     pub(crate) faces: Vec<FaceId>,
+-    pub(crate) errors: Vec<f64>,
++    pub(crate) bands: Vec<Band>,
+     pub(crate) largest: f64,
+ }
+ 
+-/// The tessellation `mesh` (each triangle on the face `face_of[i]`, with its
+-/// measured error `errors[i]`) refined until every triangle's error is at
+-/// most `target`, as far as [`MAX_ROUNDS`], [`MAX_TRIANGLES`] and
+-/// [`MIN_SIDE`] allow.
+-/// `fallback` is the error of a triangle with no face.
++/// The tessellation `mesh` (each triangle on the face `face_of[i]`, its face
++/// lying within `bands[i]` of it) refined until every triangle's error (the
++/// wider side of its band) is at most `target`, as far as [`MAX_ROUNDS`],
++/// [`MAX_TRIANGLES`] and [`MIN_SIDE`] allow.
++/// `fallback` is the error, both ways, of a triangle with no face.
+ pub(crate) fn refine(
+     faces: &[ExactFace],
+     mesh: &TriangleMesh,
+     face_of: &[FaceId],
+-    errors: &[f64],
++    bands: &[Band],
+     target: f64,
+     fallback: f64,
+ ) -> Refined {
+@@ -80,7 +81,7 @@ pub(crate) fn refine(
+         .enumerate()
+         .map(|(i, f)| (f.number(), i))
+         .collect();
+-    let mut work = Work::new(mesh, face_of, errors, &index);
++    let mut work = Work::new(mesh, face_of, bands, &index);
+     for _ in 0..MAX_ROUNDS {
+         let todo: Vec<usize> = (0..work.tri.len())
+             .filter(|&t| work.error(t) > target)
+@@ -109,8 +110,11 @@ struct Work<'a> {
+     tri: Vec<[u32; 3]>,
+     /// The index into the faces of each triangle's face, if it has one.
+     face: Vec<Option<usize>>,
+-    /// Each triangle's error; NaN until a new triangle is measured.
++    /// Each triangle's error, the wider side of its band; NaN until a new
++    /// triangle is measured.
+     err: Vec<f64>,
++    /// How far each triangle's face lies outside and inside it.
++    band: Vec<Band>,
+     /// The triangles on each side, by its two vertices in order.
+     sides: BTreeMap<(u32, u32), Vec<usize>>,
+     index: &'a BTreeMap<u32, usize>,
+@@ -126,7 +130,7 @@ impl<'a> Work<'a> {
+     fn new(
+         mesh: &TriangleMesh,
+         face_of: &[FaceId],
+-        errors: &[f64],
++        bands: &[Band],
+         index: &'a BTreeMap<u32, usize>,
+     ) -> Self {
+         // Merge the vertices the faces repeat at their boundaries.
+@@ -150,6 +154,7 @@ impl<'a> Work<'a> {
+             tri: Vec::new(),
+             face: Vec::new(),
+             err: Vec::new(),
++            band: Vec::new(),
+             sides: BTreeMap::new(),
+             index,
+         };
+@@ -162,8 +167,8 @@ impl<'a> Work<'a> {
+                 continue;
+             }
+             let face = face_of.get(i).and_then(|f| index.get(&f.0)).copied();
+-            let err = errors.get(i).copied().unwrap_or(f64::NAN);
+-            work.add([a, b, c], face, err);
++            let band = bands.get(i).copied();
++            work.add([a, b, c], face, band);
+         }
+         work
+     }
+@@ -181,11 +186,12 @@ impl<'a> Work<'a> {
+     }
+ 
+     /// Adds a triangle and its sides.
+-    fn add(&mut self, t: [u32; 3], face: Option<usize>, err: f64) -> usize {
++    fn add(&mut self, t: [u32; 3], face: Option<usize>, band: Option<Band>) -> usize {
+         let id = self.tri.len();
+         self.tri.push(t);
+         self.face.push(face);
+-        self.err.push(err);
++        self.err.push(band.map_or(f64::NAN, Band::most));
++        self.band.push(band.unwrap_or_default());
+         for (a, b) in sides_of(t) {
+             self.sides.entry(Self::key(a, b)).or_default().push(id);
+         }
+@@ -326,7 +332,7 @@ impl<'a> Work<'a> {
+             };
+             let face = self.face.get(t).copied().flatten();
+             self.replace(t, [p, m, r]);
+-            self.add([m, q, r], face, f64::NAN);
++            self.add([m, q, r], face, None);
+         }
+     }
+ 
+@@ -341,14 +347,18 @@ impl<'a> Work<'a> {
+                 let [a, b, c] = *v;
+                 Some([self.point(a)?, self.point(b)?, self.point(c)?])
+             });
++            let even = Band::even(fallback);
+             match (corners, self.face.get(t).copied().flatten()) {
+-                (Some(c), Some(k)) => faces.get(k).map_or(fallback, |f| f.triangle_error(&c)),
+-                _ => fallback,
++                (Some(c), Some(k)) => faces.get(k).map_or(even, |f| f.triangle_band(&c)),
++                _ => even,
+             }
+         });
+-        for (t, e) in new.into_iter().zip(errs) {
++        for (t, b) in new.into_iter().zip(errs) {
+             if let Some(slot) = self.err.get_mut(t) {
+-                *slot = e;
++                *slot = b.most();
++            }
++            if let Some(slot) = self.band.get_mut(t) {
++                *slot = b;
+             }
+         }
+     }
+@@ -372,7 +382,7 @@ impl<'a> Work<'a> {
+                 triangles: self.tri,
+             },
+             faces,
+-            errors: self.err,
++            bands: self.band,
+             largest,
+         }
+     }
+@@ -384,20 +394,20 @@ mod tests {
+ 
+     fn setup(
+         model: &openchuck_types::brep::BrepModel,
+-    ) -> (Vec<ExactFace>, TriangleMesh, Vec<FaceId>, Vec<f64>) {
++    ) -> (Vec<ExactFace>, TriangleMesh, Vec<FaceId>, Vec<Band>) {
+         let faces: Vec<ExactFace> = model
+             .faces
+             .iter()
+             .map(|f| ExactFace::new(f).unwrap())
+             .collect();
+         let (mesh, face_of) = model.joined_tessellation();
+-        let errors = (0..mesh.triangles.len())
++        let bands = (0..mesh.triangles.len())
+             .map(|i| {
+                 let f = faces.iter().find(|f| f.number() == face_of[i].0).unwrap();
+-                f.triangle_error(&mesh.triangle(i).unwrap())
++                f.triangle_band(&mesh.triangle(i).unwrap())
+             })
+             .collect();
+-        (faces, mesh, face_of, errors)
++        (faces, mesh, face_of, bands)
+     }
+ 
+     /// The sides used by one triangle only, with their total length.
+@@ -441,7 +451,7 @@ mod tests {
+         let (faces, mesh, face_of, errors) = setup(&model);
+         let target = 0.0025;
+         assert!(
+-            errors.iter().any(|e| *e > target),
++            errors.iter().any(|e| e.most() > target),
+             "the fixture needs refining"
+         );
+         let r = refine(&faces, &mesh, &face_of, &errors, target, 0.0);
+@@ -488,8 +498,14 @@ mod tests {
+             .install(|| refine(&faces, &mesh, &face_of, &errors, 0.0025, 0.0));
+         assert_eq!(a.mesh, b.mesh);
+         assert_eq!(
+-            a.errors.iter().map(|e| e.to_bits()).collect::<Vec<_>>(),
+-            b.errors.iter().map(|e| e.to_bits()).collect::<Vec<_>>()
++            a.bands
++                .iter()
++                .map(|e| (e.above.to_bits(), e.below.to_bits()))
++                .collect::<Vec<_>>(),
++            b.bands
++                .iter()
++                .map(|e| (e.above.to_bits(), e.below.to_bits()))
++                .collect::<Vec<_>>()
+         );
+     }
+ }
+diff --git a/crates/openchuck-path/src/surface.rs b/crates/openchuck-path/src/surface.rs
+index 4819eb0f..ddbe60e5 100644
+--- a/crates/openchuck-path/src/surface.rs
++++ b/crates/openchuck-path/src/surface.rs
+@@ -230,7 +230,14 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
+         line: &ToolLine,
+         query: &GapQuery,
+     ) -> Option<ToolGap> {
+-        crate::gap::on_mesh(self.tessellation(), profile, line, query, &|_| 0.0, 0.0)
++        crate::gap::on_mesh(
++            self.tessellation(),
++            profile,
++            line,
++            query,
++            &|_| crate::gap::Band::default(),
++            0.0,
++        )
+     }
+ 
+     /// The largest distance, in millimetres, of a triangle
+@@ -517,7 +524,7 @@ impl SurfaceSource for MeshSurface {
+         line: &ToolLine,
+         query: &GapQuery,
+     ) -> Option<ToolGap> {
+-        self.tool_gap_with(profile, line, query, &|_| 0.0, 0.0)
++        self.tool_gap_with(profile, line, query, &|_| crate::gap::Band::default(), 0.0)
+     }
+ }
+ 
+@@ -574,16 +581,17 @@ impl MeshSurface {
+         })
+     }
+ 
+-    /// The tool gap over this mesh standing for a surface each triangle
+-    /// lies within `error` of (by its index), `largest` the most of them:
+-    /// each triangle's bounds and values are taken that much lower, so the
+-    /// answer holds the surface's gap ([`SurfaceSource::tool_gap`]).
++    /// The tool gap over this mesh standing for a surface that lies within
++    /// `error` (by triangle index) outside and inside each triangle,
++    /// `largest` the most of them: each triangle's bounds and values are
++    /// taken lower by how far its surface may lie outside it, so the answer
++    /// holds the surface's gap ([`SurfaceSource::tool_gap`]).
+     pub(crate) fn tool_gap_with(
+         &self,
+         profile: &RevolvedProfile,
+         line: &ToolLine,
+         query: &GapQuery,
+-        error: &dyn Fn(u32) -> f64,
++        error: &dyn Fn(u32) -> crate::gap::Band,
+         largest: f64,
+     ) -> Option<ToolGap> {
+         if !line.origin.is_finite() || !query.limit.is_finite() {
+diff --git a/crates/openchuck-path/tests/tool_gap.rs b/crates/openchuck-path/tests/tool_gap.rs
+index 14cced2b..4018f2de 100644
+--- a/crates/openchuck-path/tests/tool_gap.rs
++++ b/crates/openchuck-path/tests/tool_gap.rs
+@@ -680,6 +680,63 @@ fn req_op_12_tool_gap_of_an_exact_part_states_its_tessellation() {
+     assert!((chosen.tool_gap_accuracy() - sagitta).abs() < 1e-9);
+ }
+ 
++#[test]
++fn req_op_12_tool_gap_of_an_exact_part_takes_its_error_one_way() {
++    // The project owner's answer of 27 Nov 2026: a triangle's error is taken
++    // only the way the face lies from it. A convex cylinder bulges out past
++    // its facets, so a tool above it may be closer than a facet says, never
++    // farther; the answer's interval is then one sagitta wide (plus the
++    // search's own accuracy), not two.
++    let model = openchuck_testkit::brep::banded_cylinder(10.0, 20.0, &[]);
++    let surface = BrepSurface::new(&model).unwrap();
++    let sagitta = 10.0 * (1.0 - (std::f64::consts::PI / 96.0).cos());
++    for (y, z) in [(0.0, 10.5), (0.7, 10.3), (-1.1, 10.05)] {
++        let g = gap(
++            &surface,
++            &ball(1.0),
++            &line(Point3::new(10.0, y, z), UP),
++            Vec3::ZERO,
++        );
++        // The exact gap: the ball's centre's distance from the axis, less
++        // the ball's radius and the cylinder's.
++        let exact = Point3::new(10.0, y, z + 1.0).distance(Point3::new(10.0, 0.0, 0.0)) - 11.0;
++        assert!(
++            g.lower <= exact + 1e-9 && g.upper >= exact - 1e-9,
++            "{g:?} does not hold {exact}"
++        );
++        assert!(
++            g.upper - g.lower <= GAP_ACCURACY + sagitta + 1e-9,
++            "{g:?}: wider than one sagitta {sagitta}"
++        );
++    }
++    // A ball resting against the wall of a hole, a concave face that lies
++    // inside its facets: the same, the other way.
++    use openchuck_testkit::brep::{HoleSpec, drilled_blank};
++    let (blank, _) = drilled_blank(10.0, 30.0, &[HoleSpec::through(15.0, [0.0, 1.0, 0.0], 6.0)]);
++    let surface = BrepSurface::new(&blank).unwrap();
++    let error = surface.tool_gap_accuracy();
++    assert!(error > 1e-6, "the hole's facets lie off its wall");
++    // Counted half a millimetre below each face: the blank's round face is
++    // over 2 mm beyond the tool's top.
++    let g = gap_within(
++        &surface,
++        &ball(1.0),
++        &line(Point3::new(15.0, -1.0, 1.9), Vec3::new(0.0, 1.0, 0.0)),
++        Vec3::ZERO,
++        0.5,
++    );
++    // The ball's centre is 1.9 from the hole's axis, its surface 0.1 short
++    // of the wall of radius 3 (the shank above it, as far out, the same).
++    assert!(
++        g.lower <= 0.1 + 1e-9 && g.upper >= 0.1 - 1e-9,
++        "{g:?} does not hold 0.1"
++    );
++    assert!(
++        g.upper - g.lower <= GAP_ACCURACY + error + 1e-9,
++        "{g:?}: wider than one error {error}"
++    );
++}
++
+ #[test]
+ fn req_gc_07_req_nfr_06_tool_gap_is_the_same_on_every_thread() {
+     let surface = Arc::new(mesh(&ridge(5.0)));
+-- 
+2.43.0
+

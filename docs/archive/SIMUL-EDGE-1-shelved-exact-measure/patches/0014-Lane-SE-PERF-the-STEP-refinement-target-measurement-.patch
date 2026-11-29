@@ -1,0 +1,135 @@
+From ba0da2ea1eabc9ee3780143c7b9df98e5a2796c1 Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 21:22:00 +0000
+Subject: [PATCH 14/39] Lane SE-PERF: the STEP refinement-target measurement's
+ evidence
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEinzE8iT5fh56mNwPRQ9
+---
+ .../se-perf/refinement-target-tracing.diff    | 81 +++++++++++++++++++
+ .../step-ball-gouge-replay-sixteenth.txt      | 13 +++
+ .../se-perf/step-ball-refinement-targets.txt  |  3 +
+ 3 files changed, 97 insertions(+)
+ create mode 100644 docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/refinement-target-tracing.diff
+ create mode 100644 docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-replay-sixteenth.txt
+ create mode 100644 docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-refinement-targets.txt
+
+diff --git a/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/refinement-target-tracing.diff b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/refinement-target-tracing.diff
+new file mode 100644
+index 00000000..c252154c
+--- /dev/null
++++ b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/refinement-target-tracing.diff
+@@ -0,0 +1,81 @@
++diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
++index a6a5f1c..c93bfc5 100644
++--- a/crates/openchuck-path/src/brep.rs
+++++ b/crates/openchuck-path/src/brep.rs
++@@ -2443,6 +2443,7 @@ impl BrepSurface {
++         if let Some((_, r)) = kept.iter().find(|(k, _)| *k == key) {
++             return Some(std::sync::Arc::clone(r));
++         }
+++        let refine_started = std::time::Instant::now();
++         let r = crate::refine::refine(
++             &self.faces,
++             &self.mesh,
++@@ -2451,6 +2452,36 @@ impl BrepSurface {
++             target,
++             self.deflection,
++         );
+++        if std::env::var("OCC_REFINE_SHARE").is_ok() || std::env::var("OCC_DUMP_MESH").is_ok() {
+++            eprintln!("REFINED target {target} triangles {} largest {} in {:?}", r.mesh.triangles.len(), r.largest, refine_started.elapsed());
+++        }
+++        if let Ok(path) = std::env::var("OCC_DUMP_MESH") {
+++            use std::io::Write as _;
+++            let mut out = Vec::new();
+++            out.extend_from_slice(&[0u8; 80]);
+++            out.extend_from_slice(&(r.mesh.triangles.len() as u32).to_le_bytes());
+++            for i in 0..r.mesh.triangles.len() {
+++                out.extend_from_slice(&[0u8; 12]);
+++                if let Some(t) = r.mesh.triangle(i) {
+++                    for q in t {
+++                        for v in [q.x, q.y, q.z] {
+++                            out.extend_from_slice(&(v as f32).to_le_bytes());
+++                        }
+++                    }
+++                }
+++                out.extend_from_slice(&[0u8; 2]);
+++            }
+++            let _ = std::fs::write(&path, out);
+++            // exact vertices and errors as text
+++            let mut text = String::new();
+++            for i in 0..r.mesh.triangles.len() {
+++                if let Some(t) = r.mesh.triangle(i) {
+++                    text.push_str(&format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}\n", t[0].x, t[0].y, t[0].z, t[1].x, t[1].y, t[1].z, t[2].x, t[2].y, t[2].z, r.errors.get(i).copied().unwrap_or(0.0)));
+++                }
+++            }
+++            let _ = std::fs::File::create(format!("{path}.txt")).and_then(|mut f| f.write_all(text.as_bytes()));
+++            eprintln!("DUMPED target {target} triangles {} largest {}", r.mesh.triangles.len(), r.largest);
+++        }
++         let surface = MeshSurface::new(&r.mesh).ok()?;
++         let made = std::sync::Arc::new((r, surface));
++         kept.push((key, std::sync::Arc::clone(&made)));
++@@ -3014,7 +3045,11 @@ impl SurfaceSource for BrepSurface {
++         // A quarter of the limit (the caller's tolerance) is what each
++         // triangle may be from its face (OI-9974, the owner's answer of 26
++         // Nov 2026): a tessellation further than that is refined first.
++-        let target = 0.25 * query.limit;
+++        let share = std::env::var("OCC_REFINE_SHARE")
+++            .ok()
+++            .and_then(|v| v.parse::<f64>().ok())
+++            .unwrap_or(0.25);
+++        let target = share * query.limit;
++         if target.is_finite() && target > 0.0 && self.largest_error > target {
++             if let Some(refined) = self.refined_for(target) {
++                 let (r, surface) = &*refined;
++diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
++index 4e95ac2..2686df2 100644
++--- a/crates/openchuck-path/src/simultaneous.rs
+++++ b/crates/openchuck-path/src/simultaneous.rs
++@@ -3192,6 +3192,14 @@ impl Plan<'_> {
++         )?;
++         let query = move_query(Vec3::ZERO, self.allowed);
++         let thin = self.thin_wall(&grown, &query, &g, profile);
+++        if std::env::var("OCC_GOUGE").is_ok() {
+++            eprintln!(
+++                "GOUGE tip {:?} {:?} {:?} axis {:?} {:?} {:?} top {:?} radius {:?} lower {:?} upper {:?} thin {}",
+++                grown.origin.x, grown.origin.y, grown.origin.z,
+++                grown.axis.get().x, grown.axis.get().y, grown.axis.get().z,
+++                profile.top(), profile.cutting_radius(), g.lower, g.upper, thin.is_some()
+++            );
+++        }
++         Some((-g.upper.min(g.lower.max(-self.allowed)), g.at, thin))
++     }
++ 
+diff --git a/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-replay-sixteenth.txt b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-replay-sixteenth.txt
+new file mode 100644
+index 00000000..473baa64
+--- /dev/null
++++ b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-replay-sixteenth.txt
+@@ -0,0 +1,13 @@
++REPLAY logged [-0.01295, -0.01205] with-errors Some(("-0.01295", "-0.01205")) mesh-alone Some(("-0.01250", "-0.01250")) checker [-0.01250, -0.01250]
++REPLAY logged [-0.01268, -0.01212] with-errors Some(("-0.01268", "-0.01212")) mesh-alone Some(("-0.01240", "-0.01240")) checker [-0.01240, -0.01240]
++REPLAY logged [-0.01075, -0.00927] with-errors Some(("-0.01075", "-0.00927")) mesh-alone Some(("-0.01001", "-0.01001")) checker [-0.01004, -0.01001]
++REPLAY logged [-0.01072, 0.00077] with-errors Some(("-0.01072", "0.00077")) mesh-alone Some(("-0.00985", "inf")) checker [-0.00000, 0.00000]
++REPLAY logged [-0.01066, -0.00921] with-errors Some(("-0.01066", "-0.00921")) mesh-alone Some(("-0.00999", "0.00000")) checker [-0.00998, -0.00992]
++REPLAY logged [-0.01064, 0.00077] with-errors Some(("-0.01064", "0.00077")) mesh-alone Some(("-0.00936", "inf")) checker budget [-0.00932, 0.00000]
++REPLAY logged [-0.01062, -0.00868] with-errors Some(("-0.01062", "-0.00868")) mesh-alone Some(("-0.00998", "0.00000")) checker [-0.00948, -0.00945]
++REPLAY logged [-0.01059, -0.00876] with-errors Some(("-0.01059", "-0.00876")) mesh-alone Some(("-0.00947", "inf")) checker [-0.00943, -0.00940]
++REPLAY logged [-0.01059, 0.00077] with-errors Some(("-0.01059", "0.00077")) mesh-alone Some(("-0.00974", "inf")) checker [-0.00971, -0.00968]
++REPLAY logged [-0.01055, 0.00072] with-errors Some(("-0.01055", "0.00072")) mesh-alone Some(("-0.00995", "0.00000")) checker [-0.00992, -0.00987]
++REPLAY logged [-0.01001, -0.00997] with-errors Some(("-0.01001", "-0.00997")) mesh-alone Some(("-0.01001", "-0.00997")) checker [-0.00997, -0.00989]
++REPLAY logged [-0.01295, -0.01205] with-errors Some(("-0.01295", "-0.01205")) mesh-alone Some(("-0.01250", "-0.01250")) checker [-0.01250, -0.01250]
++REPLAY logged [-0.01268, -0.01212] with-errors Some(("-0.01268", "-0.01212")) mesh-alone Some(("-0.01240", "-0.01240")) checker [-0.01240, -0.01240]
+diff --git a/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-refinement-targets.txt b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-refinement-targets.txt
+new file mode 100644
+index 00000000..f221fed9
+--- /dev/null
++++ b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-refinement-targets.txt
+@@ -0,0 +1,3 @@
++share 0.25: step_ball rc=0 522.9 s peakMB=225 workerMB=13 lines=95222 | REFINED target 0.003125 triangles 89198 largest 0.003123832022548045 in 77.894770667s | failed samples 791 | leaves 163 areas
++share 0.125: step_ball rc=0 543.0 s peakMB=280 workerMB=11 lines=94882 | REFINED target 0.0015625 triangles 190564 largest 0.0015620510775663894 in 181.652884943s | failed samples 451 | leaves 164 areas
++share 0.0625: step_ball rc=0 687.6 s peakMB=481 workerMB=13 lines=94941 | REFINED target 0.00078125 triangles 356700 largest 0.0007812428465740539 in 372.796762201s | failed samples 429 | leaves 165 areas
+-- 
+2.43.0
+

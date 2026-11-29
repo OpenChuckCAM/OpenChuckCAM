@@ -1,0 +1,77 @@
+From a6f23697633482ace01ed9018b49e33ba3d769b8 Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 09:47:26 +0000
+Subject: [PATCH 03/39] Gap bound: part a tool passing under a piece below the
+ layer
+
+Lane SE-PERF (OP-12). A tool that passes under a small piece of a
+face below the layer, clear of the piece's prism above the layer's
+floor, counts nothing there; but only a plane leaning as the tool's
+own surface does parts them. The single-pose bound had none (the
+moving bound's below_layer has fixed angles), so the place was halved
+until the pieces ran out: unproven at 17 s a sample at the search's
+cap, on about 1,400 samples in the first 7 minutes of the STL
+ball-end blisk. The plane is square to the direction from the layer's
+floor under the piece to the tool's nearest point.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEinzE8iT5fh56mNwPRQ9
+---
+ crates/openchuck-path/src/gap.rs | 34 ++++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/crates/openchuck-path/src/gap.rs b/crates/openchuck-path/src/gap.rs
+index 9c3f9bc0..6bd755cb 100644
+--- a/crates/openchuck-path/src/gap.rs
++++ b/crates/openchuck-path/src/gap.rs
+@@ -1177,6 +1177,37 @@ impl<'a> Body<'a> {
+         })
+     }
+ 
++    /// Whether no tool point with its foot on the face lies above the
++    /// layer, `limit` below it, at any pose from `s0` to `s1`, shown by the
++    /// plane square to the direction from the layer's floor under the piece
++    /// to the tool's nearest point (at the middle pose): the whole tool
++    /// beyond it at every pose, and, the direction not rising along the
++    /// face's normal, the prism above the floor behind it at its floor
++    /// corners (lane SE-PERF). A tool that passes under a small piece below
++    /// the layer, clear of its prism above the floor, is parted from it
++    /// only by a plane leaning by the angle its own surface has there,
++    /// which the fixed angles of [`below_layer`](Self::below_layer) may
++    /// miss: without it such a piece is halved without end.
++    fn under(&self, face: &Face, limit: f64, s0: f64, s1: f64) -> bool {
++        let fm = 0.5 * (s0 + s1);
++        let floor = face.corners.map(|p| p + face.m * (-limit));
++        std::iter::once(centroid(&floor)).chain(floor).any(|q| {
++            let (distance, normal) = self.at_first(self.frame(q, fm));
++            if distance <= 0.0 {
++                return false;
++            }
++            let w = self.undirection(-normal, fm);
++            if w.dot(face.m) > 0.0 {
++                return false;
++            }
++            let c = floor
++                .iter()
++                .map(|p| w.dot(*p - Point3::ORIGIN))
++                .fold(f64::NEG_INFINITY, f64::max);
++            self.dual_over(w, c, s0, s1) > -SIDE_MARGIN
++        })
++    }
++
+     /// The lowest tool point at the fraction `f` with its foot on the face
+     /// and no deeper than `limit` below it, as found from the multipliers
+     /// `lam`: its height above the face's plane and its foot. The dual's
+@@ -2199,6 +2230,9 @@ impl Search<'_, '_> {
+         let foot =
+             |face: &Face, y: Point3| y + face.m * (-(face.m.dot(y - Point3::ORIGIN) - face.d));
+         let mut probes: Vec<(bool, Point3)> = Vec::new();
++        if open_lower < -self.inside && self.body.under(&open, self.limit, s0, s1) {
++            return Bound::Empty;
++        }
+         if open_lower < -self.inside {
+             let region: Vec<(Vec3, f64)> = open.sides.to_vec();
+             let (v, at) =
+-- 
+2.43.0
+
