@@ -1041,6 +1041,9 @@ struct SetupChecked {
     /// checks from an earlier revision still convert their machine
     /// coordinates with the reference they were made against.
     rotary_reference_x: Option<f64>,
+    /// The setup's work zero the checks ran with: the positions in their warnings are written from
+    /// it, also while a change of **Zero at X** has made the checks old (decision record 0699).
+    work_frame: openchuck_types::position::WorkFrame,
 }
 
 /// What the checks job found: the model files, the mesh checks, the setup
@@ -1478,6 +1481,7 @@ pub(crate) fn run_checks(
             unbuildable,
             has_machine: project.machine().is_some(),
             rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
+            work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
         });
     }
     let keys = status_keys(project);
@@ -2661,7 +2665,7 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
                     &s.name,
                     w,
                     found.rotary_reference_x,
-                    openchuck_types::position::WorkFrame::of_setup(&s.frame),
+                    found.work_frame,
                 ));
                 // A possible collision must be acknowledged before the
                 // program is written (decision record 0538).
