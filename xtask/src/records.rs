@@ -9,7 +9,9 @@
 //!
 //! The fuzz workspace (`fuzz/Cargo.toml`) needs a nightly toolchain and cannot
 //! join the main workspace, so its third-party dependencies are pinned and
-//! recorded in the same way in its own manifest.
+//! recorded in the same way in its own manifest. Its lock file holds every crate it shares with
+//! the main workspace at a version the main lock file has (issue #876), so the fuzz targets build
+//! against the product's dependencies.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -165,14 +167,89 @@ pub fn check(root: &Path) -> Result<Findings> {
                 findings.extend(check_pins("fuzz/Cargo.toml", deps, &register));
             }
         }
+        let read = |name: &str| {
+            std::fs::read_to_string(root.join(name)).with_context(|| format!("cannot read {name}"))
+        };
+        findings.extend(check_fuzz_lock(
+            &read("Cargo.lock")?,
+            &read("fuzz/Cargo.lock")?,
+        )?);
     }
     findings.extend(crate::registers::check(root)?);
+    Ok(findings)
+}
+
+/// The crates of a lock file, by name, with every version it holds.
+fn lock_versions(text: &str) -> Result<BTreeMap<String, Vec<String>>> {
+    let lock: toml::Table = toml::from_str(text).context("cannot parse a Cargo.lock")?;
+    let mut versions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for package in lock
+        .get("package")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        if let (Some(name), Some(version)) = (
+            package.get("name").and_then(Value::as_str),
+            package.get("version").and_then(Value::as_str),
+        ) {
+            versions
+                .entry(name.to_owned())
+                .or_default()
+                .push(version.to_owned());
+        }
+    }
+    Ok(versions)
+}
+
+/// Issue #876: every crate of `fuzz/Cargo.lock` that the main lock file also holds is at a
+/// version the main lock file has, so the fuzz targets run on the product's dependencies.
+pub fn check_fuzz_lock(main: &str, fuzz: &str) -> Result<Findings> {
+    let main = lock_versions(main)?;
+    let mut findings = Findings::new();
+    for (name, versions) in lock_versions(fuzz)? {
+        let Some(known) = main.get(&name) else {
+            continue;
+        };
+        for version in versions.iter().filter(|v| !known.contains(v)) {
+            findings.push(format!(
+                "fuzz/Cargo.lock: {name} {version} is not a version Cargo.lock has ({}); copy \
+                 Cargo.lock to fuzz/Cargo.lock and run `cargo metadata --manifest-path \
+                 fuzz/Cargo.toml` to make it again",
+                known.join(", ")
+            ));
+        }
+    }
     Ok(findings)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MAIN_LOCK: &str = "version = 4\n\n[[package]]\nname = \"cc\"\nversion = \"1.11.3\"\n\n[[package]]\nname = \"log\"\nversion = \"0.4.35\"\n";
+
+    #[test]
+    fn req_nfr_14_a_fuzz_lock_on_the_main_versions_passes() {
+        let fuzz = "version = 4\n\n[[package]]\nname = \"cc\"\nversion = \"1.11.3\"\n\n[[package]]\nname = \"libfuzzer-sys\"\nversion = \"0.4.13\"\n";
+        assert!(check_fuzz_lock(MAIN_LOCK, fuzz).unwrap().is_empty());
+    }
+
+    #[test]
+    fn req_nfr_14_a_fuzz_lock_behind_the_main_lock_is_found() {
+        let fuzz = "version = 4\n\n[[package]]\nname = \"cc\"\nversion = \"1.7.0\"\n";
+        let findings = check_fuzz_lock(MAIN_LOCK, fuzz).unwrap();
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(
+            findings[0].contains("cc 1.7.0") && findings[0].contains("1.11.3"),
+            "{findings:?}"
+        );
+    }
+
+    #[test]
+    fn req_nfr_07_a_lock_file_that_is_not_toml_is_an_error() {
+        assert!(check_fuzz_lock("not = [toml", MAIN_LOCK).is_err());
+    }
 
     fn table(text: &str) -> toml::Table {
         toml::from_str(text).unwrap()

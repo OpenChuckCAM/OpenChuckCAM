@@ -829,6 +829,10 @@ jobs:
           for d in crates/openchuck-project/tests/fixtures/*/; do
             (cd "$d" && find . -name '*.toml' | sort | while read -r f; do printf '=== %s\n' "${f#./}"; cat "$f"; done) > "fuzz/corpus/project_folder/$(basename "$d")"
           done
+      # Issue #876: cargo-fuzz has no --locked, so a stale fuzz lock file fails here instead of
+      # being changed quietly (`cargo xtask records` checks that it holds the product's versions).
+      - name: The fuzz lock file is current
+        run: cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
       - name: Fuzz each target for one minute
         shell: bash
         env:
