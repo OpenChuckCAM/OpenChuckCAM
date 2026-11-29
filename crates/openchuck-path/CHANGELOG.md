@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking only through `openchuck-types`)
+
+- **Changed output:** every position along the rotary axis in a warning, a note or a refusal (finishing end faces, shoulders and held faces, the unreached areas of simultaneous finishing, facing's held regions, rest machining's rings, swarf's and edge following's points, flutes, pencil) is written from the work zero of the `JobContext` it is given (`JobContext::with_work_frame`), settled once at the end of `generate`, `generate_in_region` and `generate_in_zones`. With a work zero of 0, which `JobContext::new` gives, every text is as before; the moves never depend on it. The refusal for a connection outside the machine's travel says "machine X", "Y" and "Z" before its numbers.
+- **Internal:** a message writes a position with `words::x`, `words::n`, `words::x_span` or `words::x_list`, and `cargo xtask messages` refuses a position written as `X {:.3}`.
+- This crate's API does not change; the version moves with `openchuck-types`.
+
+## 0.78.0 (PATH-QUALITY; issues #880 and #996; decisions 0713 and 0714, proposed; breaking, output change)
+
+- **Added (breaking):** `Pass::turn_above: Option<f64>`, how far from the rotary axis a link into the pass must be before it turns A. The assembler's link rises there first, turns A, and comes down; a link that does not turn A, or is already above it, is unchanged. A struct literal of `Pass` must now give it (`None` keeps today's links).
+- **Changed output (Facing, Round):** Round's passes give the whole setup's enclosing radius plus the approach distance, so a link between two arcs (box stock, the Part extent) turns A where Facing's rapid check proves it clear. Such a Round was refused with "rapid move N has no continuous complete-tool separation from stock, the whole part and protected geometry"; it now generates. Whole-turn rings and links already above that radius are unchanged.
+- **Added (breaking):** `FacingGeometry::Round` gains `above: Vec<PartAbove>`, the stretches along X where the part with its stock to leave stands above the finished radius, and how far from the axis it reaches there (`PartAbove { x, reach }`). A pattern or literal of `FacingGeometry::Round` must now name it or use `..`.
+- **Changed output (Facing, Round beside a grip with a stock to leave):** the stock to leave is kept from the part and its tabs only; the held region is met by the plain tool. The ring Round turns beside the grip, 0.5 mm clear of it, was lifted off the face and dropped, and the completion check refused the strip left; it is now cut.
+- **Changed output (Facing, Round where the part stands above the finished radius):** Round does not cut where the part with its stock to leave stands above the layer, and leaves those stretches unfaced, each crossed by one link, with a note that names them and a Finished size that faces it all (none where that size would reach the bar's own diameter). Its completion check requires the rest of the faced region. Such a Round was refused with "round has an unfinished axial/angular strip" or "raised/off-axis Round composite-target completion is not checked"; it now generates.
+
+## 0.77.0 (PATH-QUALITY; issues #967 and #971; review findings of 0.73.0 and 0.74.0; not breaking, output change in rare cases)
+
+- **Changed output (Face free ends, ends that do not reach round the rotary axis):** the end's nearest point to the axis is read at planes from just inside the face to a tool radius in, the nearest taken, not only a tool radius in, so an end that comes nearer the axis at its face (a lip) is faced down to it. Ends of one section along X are faced as before.
+- **Changed warning (tabs):** whether a tab meets an end face is read against the part alone, so a hand-placed tab that overlaps the part along X no longer hides the Part cut free warnings. The arcs read the part alone too.
+- **New refusals (the most points, 5,000,000):** indexed finishing counts each pass's run-outs past both ends (`beyond`, decision 0343), with or without Finish to a point; helical finishing in Rings counts the steps between the rings past a point, sharp or blended. A job over the limit is refused before any point is fitted.
+- **Faster, same output:** a ring ramp finds its height between moves by a binary search.
+- **Added (not breaking):** `SurfaceSource::cast_ray_on_part`, the ray analogue of `drop_on_part`, with a default that is `cast_ray`; `CompositeSurface` answers it from the part alone.
+
+## 0.76.0
+
+- **Family release (0.76.0; SEV1-929; issue #998):** `openchuck-post` writes each fed F word rounded down, never up, to at least four significant figures (changed output: F words below 100 gain a digit, and no F word is above the exact feed); no change to this crate.
+
 ## 0.75.0 (PATH-QUALITY; issue #957; decision 0701, proposed; not breaking, output change: new refusals)
 
 - **New refusal (Entry Lead and Helix, every strategy but swarf, an operation limited to a selection):** a lead or helix is measured against the part's faces outside the selection (`RegionConstraint::outside`) that it comes near: the faces whose box meets the box the tool's cutting part sweeps over the entry, sampled lazily as swarf samples its faces next to the face set. One that would cut such a face deeper than the tolerance and the sampling slack is refused, naming the face. Where the pass itself cuts the face where the move meets it, the refusal says so. Plunge and Ramp, swarf (decision 0682, unchanged) and faces with no exact form (a mesh) are not measured.
