@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (PROJECT-UX-B, B2; issue #704; record 0737, proposed)
+## Unreleased (PROJECT-UX-B, B2; issue #704; decision 0737, accepted)
 
 - **Changed:** `UserSettings::units` keeps "in" as well as "mm" (any other text reads as "mm"); it chooses how the interface shows and reads lengths and feeds. Nothing stored in a project changes.
 
