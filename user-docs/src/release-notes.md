@@ -192,6 +192,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Post and export.** The button beside **Write G-code** reads **Close**: it closes the dialog and keeps your choices for next time (#872).
 - **Posting again.** Opening **Post and export** again, or generating with a post, when nothing that the G-code depends on has changed no longer posts the whole program again: the files already posted are used, byte for byte the same.
 - **Fixed: a LinuxCNC program refused for Round facing.** Writing the G-code of Round facing with the LinuxCNC post could fail its checks with a message such as "move 75 is timed at 0.166071 s but needs at least 0.166667 s": a feed was rounded up to its written decimal, so a move that turns the rotary axis went slightly faster than the axis allows. Feeds are now always written rounded down, so no move is faster than planned, and feeds below 100 are written with one more digit (for example `F11.15` instead of `F11.2`) (#998).
+- **Fixed: export refused a correct program with very small rotary steps.** A program in which the rotary axis turns by a single written step (0.001 degree) twice or more in a row at one position could be refused at export, with a message that the program does not match the toolpath, although it did. The export check now accepts it. (#1023)
 
 ### Command line
 
