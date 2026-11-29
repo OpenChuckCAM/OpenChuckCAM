@@ -79,7 +79,7 @@ Spindle
 : `S<rpm> M3` at the start of every operation. Neither built-in post turns coolant on.
 
 Moves
-: `G0` for a rapid move and `G1` for a feed move. There are no arcs: curves are written as short straight moves within the operation's [tolerance](../glossary.md#tolerance). The G code, each axis word and the F word are written only when they change. Positions have 3 decimal places, feeds at least 3 significant figures.
+: `G0` for a rapid move and `G1` for a feed move. There are no arcs: curves are written as short straight moves within the operation's [tolerance](../glossary.md#tolerance). The G code, each axis word and the F word are written only when they change. Positions have 3 decimal places, feeds at least 4 significant figures, and a feed is never rounded up, so no move is faster than planned.
 
 End
 : The Makera Z1 post ends with `M5`, `G53 G0 Z-3` (raise the spindle in machine coordinates), `G28` (go to the reference position) and `M2`. The LinuxCNC post ends with `M5` and `M30`.

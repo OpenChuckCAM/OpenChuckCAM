@@ -351,10 +351,20 @@ priority = 79
 #     66.7 s  openchuck-path::simultaneous_hidden req_op_20_two_pins_side_by_side_are_cut_all_round
 #     64.8 s  openchuck-path::helical_rings req_op_12_req_op_11_rings_cover_the_surface_without_gouging
 #     64.2 s  openchuck-path::brep_outline_drop req_op_12_exact_outline_drop_of_every_kind_is_at_or_above_brute_force
+# PATH-QUALITY 29 Nov 2026 (issues #880, #996): facing_approach's six Round facing cases on
+# the Baluster's round bar, each generated held and not held and posted through both
+# built-in posts, alone on one test thread in release (8 vCPU): 86, 99, 113, 106, 114 and
+# 112 s (sizes 22 and 23.5 with 1, 0.5 and 0 mm to leave); about 60 s with one post.
 # STALETAB 6 Nov 2026 (issue #558): stale_setup_edits' free end held and generated again,
 # 67.6 s uninstrumented beside the file's other eleven tests (58.7 s with fewer alongside).
 default-filter = '''not (
     test(~finest_setting_is_within)
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_1_mm_to_leave_on_the_baluster_bar_generates))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_0_5_mm_to_leave_on_the_baluster_bar_generates))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_none_to_leave_on_the_baluster_bar_generates))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_23_5_with_1_mm_to_leave_on_the_baluster_bar_generates))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_23_5_with_0_5_mm_to_leave_on_the_baluster_bar_generates))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_23_5_with_none_to_leave_on_the_baluster_bar_generates))
   | (binary_id(=openchuck-app::integration) & test(=adaptive_example::req_op_04_req_nfr_12_the_tutorial_piece_finishes_completely_with_adaptive_spacing))
   | (binary_id(=openchuck-app::integration) & test(=held_region::req_set_09_req_op_05_simultaneous_finishing_beside_a_held_start_with_tabs_generates))
   | test(=facing::tests::req_op_24_req_op_21_unheld_cylindrical_tab_is_preserved_through_both_posts)
@@ -453,9 +463,16 @@ default-filter = '''not (
 # Existing app both-direction roughing regression: 92.703 s, also above.
 # Existing CLI blisk_helical_2 / cone_held_tabs end-to-end: 78.996 / 131.726 s.
 # 67.238 s uninstrumented; see the coverage profile above.
+# PATH-QUALITY 29 Nov 2026: facing_approach's six Round cases on the Baluster bar, 86 to 114 s (see the coverage profile).
 # TABS-CHECK 1 Nov 2026: the sixteen tests added to the coverage profile above (times there).
 default-filter = '''
     test(~finest_setting_is_within)
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_1_mm_to_leave_on_the_baluster_bar_generates))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_0_5_mm_to_leave_on_the_baluster_bar_generates))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_none_to_leave_on_the_baluster_bar_generates))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_23_5_with_1_mm_to_leave_on_the_baluster_bar_generates))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_23_5_with_0_5_mm_to_leave_on_the_baluster_bar_generates))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_23_5_with_none_to_leave_on_the_baluster_bar_generates))
   | (binary_id(=openchuck-app::integration) & test(=adaptive_example::req_op_04_req_nfr_12_the_tutorial_piece_finishes_completely_with_adaptive_spacing))
   | (binary_id(=openchuck-app::integration) & test(=held_region::req_set_09_req_op_05_simultaneous_finishing_beside_a_held_start_with_tabs_generates))
   | test(=facing::tests::req_op_24_req_op_21_unheld_cylindrical_tab_is_preserved_through_both_posts)
