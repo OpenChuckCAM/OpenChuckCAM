@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Throwaway probe for issue #695 (lane PLATFORM-IDENTITY). Lives only on scratch/platform-identity-run; never merged.
+name: Platform identity probe
+on:
+  push:
+    branches: [scratch/platform-identity-run]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Hash tables
+        shell: bash
+        run: |
+          uname -m || true
+          cargo test -p openchuck-path --test integration platform_identity -- --nocapture --test-threads=1 2>&1 | tee probe.log
