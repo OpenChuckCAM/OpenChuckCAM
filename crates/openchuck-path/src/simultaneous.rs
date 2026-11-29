@@ -439,6 +439,26 @@ fn degrees_spec(
     }
 }
 
+/// `schema` with the Thorough gouge check right after Exact STEP surface
+/// contact, its sibling, and the contact's description saying how the two
+/// differ (decision record SIMUL-EDGE-1; agreed by the coordinator on 29 Nov
+/// 2026): the contact sets where the tool rests, the check how the moves
+/// between rests are checked. Last when there is no contact setting.
+fn with_thorough_check(mut schema: ParameterSchema) -> ParameterSchema {
+    let contact = schema
+        .parameters
+        .iter()
+        .position(|p| p.name == crate::contact::parameter::EXACT_CONTACT);
+    if let Some(spec) = contact.and_then(|i| schema.parameters.get_mut(i)) {
+        spec.description.push_str(
+            " The Thorough gouge check says how the moves between those places are checked.",
+        );
+    }
+    let at = contact.map_or(schema.parameters.len(), |i| i + 1);
+    schema.parameters.insert(at, thorough_check_spec());
+    schema
+}
+
 /// The Thorough gouge check, an Advanced setting off by default (decision
 /// record SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
 fn thorough_check_spec() -> ParameterSpec {
@@ -449,7 +469,9 @@ fn thorough_check_spec() -> ParameterSpec {
                       tool, to within the tolerance, and leaves out and lists the places that \
                       could not be shown to stay within it. Generation can take much longer, \
                       most of all with a flat end mill on surfaces hidden from a straight \
-                      approach, and on STEP parts whose curved faces meet at sharp edges. Off, \
+                      approach, and on STEP parts whose curved faces meet at sharp edges. Exact \
+                      STEP surface contact says where the tool rests; this check says how the \
+                      moves between rests are checked. Off, \
                       each move is checked at points along it, and nothing between them. Either \
                       way, check the toolpath and the simulation before running the program."
             .to_owned(),
@@ -489,20 +511,22 @@ impl Strategy for SimultaneousFinishing {
     }
 
     fn schema(&self) -> ParameterSchema {
-        crate::contact::with_switch(crate::contact::ExactContact::Ball, {
-            let mut step = degrees_spec(
-                parameter::MAX_ANGLE_STEP,
-                "Largest angle step",
-                "The most the path turns round the axis between two seeded points; points are \
+        with_thorough_check(crate::contact::with_switch(
+            crate::contact::ExactContact::Ball,
+            {
+                let mut step = degrees_spec(
+                    parameter::MAX_ANGLE_STEP,
+                    "Largest angle step",
+                    "The most the path turns round the axis between two seeded points; points are \
              added where the surface needs them.",
-                Some(0.0),
-                Some(90.0),
-                5.0,
-            );
-            if let ParameterKind::Number { min_exclusive, .. } = &mut step.kind {
-                *min_exclusive = true;
-            }
-            ParameterSchema::with_common(
+                    Some(0.0),
+                    Some(90.0),
+                    5.0,
+                );
+                if let ParameterKind::Number { min_exclusive, .. } = &mut step.kind {
+                    *min_exclusive = true;
+                }
+                ParameterSchema::with_common(
             vec![
             choice(
                 parameter::PATTERN,
@@ -588,9 +612,9 @@ impl Strategy for SimultaneousFinishing {
         .chain(adaptive::specs())
         .chain(std::iter::once(crate::order::spec()))
         .chain(std::iter::once(crate::axial::link_height_spec()))
-        .chain(std::iter::once(thorough_check_spec()))
         .collect())
-        })
+            },
+        ))
     }
 
     fn schema_for(

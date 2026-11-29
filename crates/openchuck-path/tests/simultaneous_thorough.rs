@@ -177,6 +177,31 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
     let text = spec.description.to_lowercase();
     assert!(text.contains("longer"), "{text}");
     assert!(!text.contains("safe"), "{text}");
+    // It sits right after Exact STEP surface contact, its sibling, and each
+    // says what the other does (the coordinator's agreement of 29 Nov 2026):
+    // the contact says where the tool rests, the check how the moves between
+    // rests are checked.
+    let names: Vec<&str> = schema.parameters.iter().map(|p| p.name.as_str()).collect();
+    let contact = names
+        .iter()
+        .position(|n| *n == openchuck_path::contact::parameter::EXACT_CONTACT)
+        .unwrap();
+    assert_eq!(
+        names.get(contact + 1),
+        Some(&parameter::THOROUGH_CHECK),
+        "{names:?}"
+    );
+    assert!(
+        spec.description
+            .contains("Exact STEP surface contact says where the tool rests"),
+        "{}",
+        spec.description
+    );
+    let exact = &schema.parameters[contact].description;
+    assert!(
+        exact.contains("Thorough gouge check says how the moves between those places are checked"),
+        "{exact}"
+    );
 }
 
 #[test]
