@@ -861,4 +861,38 @@ Work branch `claude/lane-simul-edge-se2-proven-check`, local at the time of writ
   - With a flat end, the fitter reads the cut at the wrong point.
 
   The proof does work that cannot change its answer. A cheaper proof is possible in either measure. The options and the proposed plan, with all the evidence, are in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`. The owner approved it on 29 Nov 2026, option A, steps 1 to 4 (relayed; OI-9977). The guide's two "to be decided" cells wait for its step 2.
-- **Open items:** OI-9975 (acceptance), OI-9976 (the tags) and OI-9977 (the plan). The owner's questions on flat-bottomed tools and on the work limit are held in the plan.
+- **Plan step 1, built on the work branch:**
+  - **`7cf4bcbb`, O1, keeps every result:**
+    - The move check asks the finest growth first, then the level's own (review lane A, finding 6).
+    - A gap query with a piece budget stops once its value is below the acceptance (finding 2). Test first: `req_op_12_a_budgeted_query_stops_once_its_answer_cannot_be_a_pass` fails under the old rule and passes under the new one, and the old rule took 8 times as long on that query.
+    - The seed's shank check reuses the node's drop (OI-2286).
+  - **`351ebfb8`, OI-2286 continued:**
+    - `node_or_lost` gives the node and, where the node is lost, the shank break, both from one drop.
+    - A test pose's deviation and its shank check read one drop.
+    - Test first: `req_op_20_oi_2286_a_seed_s_shank_check_does_not_drop_the_cutting_part_again`. The drops repeated at once on the same line were 631 of 10,587 before, 214 after `7cf4bcbb`, and 0 now (9,842 drops).
+  - **Not built:** lane A's finding 7, the duplicate stretch query. The child range is recomputed, so the query is not bit-identical, and skipping it could change a verdict at rounding level. It was 2 to 3% of queries.
+  - **Byte-identity:** G-code identical apart from the header to `1276bb5e`, at `7cf4bcbb` and again at `351ebfb8`. That holds on all six cases with the check off, and on `lobed`, `crank_stl`, `blisk_ball`, `step_ball` and `blisk_flat` with it on. `step_flat` with the check on does not finish, so it is not compared.
+  - **`be1401ca`, issue #1017, NOT byte-identical.**
+    - The change: the shank checks compare the cutting part's drop and the body's on one surface, the triangles (the new `SurfaceSource::drop_tool_tessellated`).
+    - Test first: `req_op_20_the_shank_check_compares_drops_on_one_surface`. Generation was refused for want of any cut before the fix; after it there is no shank break.
+    - On the public case (testdata `blisk.step`, a 3 mm ball with a 3.175 mm shank, exact contact on), the path broke at 1,781 places for shank clearance, with 98 hidden areas unreached, in 93,318 lines. After the fix there is no shank-clearance warning, 15 hidden areas are unreached, and there are 95,278 lines.
+    - The six cases are unchanged: their tools' shank is the cutter's diameter.
+- **Plan step 2, measured before building (O2 placement, Q-PLACE C):** `step_flat`, check on, the first 3,000 checked moves, 4 threads, idle, in a scratch build:
+
+  | Placement | Moves failing | Queries | Wall time | Mean drop |
+  | --- | --- | --- | --- | --- |
+  | Import tessellation (today) | 1,042 (34.7%) | 65,980 | 201 s | 6.6 µs |
+  | (i) Exact outline drop | 24 (0.8%) | 43,600 | 134 s | 137 µs |
+  | (ii) Refined tessellation | 28 (0.9%) | 47,502 | 64 s | — (includes building the mesh) |
+
+  Placement against the exact drop, sampled every 25th drop (negative means deeper):
+  - today's placement: median −0.0018 mm, p10 −0.0113 mm, worst −0.179 mm;
+  - (ii): median −0.0002 mm, p10 −0.0021 mm, with untraced tails at −0.0164 mm and +18.6 mm.
+
+  These numbers are with the owner for the choice. E2 (the fitter reading the cut at the face it rests on) was measured by lane SE-PERF on `blisk_flat` with the check off, against #1010:
+  - the same 0.0522 mm overcut at 0.1 mm cells;
+  - 0.0262 mm at 23 samples at 0.025 mm cells, against #1010's 0.0286 mm at 43;
+  - 402,949 samples left over 0.1 mm, against #1010's 405,081;
+  - 13.2 s and 118,316 lines;
+  - both of #1010's tests pass.
+- **Open items:** OI-9975 (acceptance), OI-9976 (the tags) and OI-9977 (the plan, closed). The owner's questions on flat-bottomed tools and on the work limit are held in the plan.
