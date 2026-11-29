@@ -14,7 +14,7 @@ LINUXCNC_RIP=/path/to/linuxcnc cargo xtask replay prog.ngc   # a run-in-place bu
 
 `openchuck-cli gcode-sim program.ngc report.json` does the comparison on its own.
 
-A failing program is run once more and the second result counts. The servo thread's samples have no gaps (issue #771, record CI-HYGIENE-G); the driver still writes the longest gap (`max_gap`, seconds) into its report, 0.001 when none was lost. Run it on an otherwise idle machine: the simulator runs in real time (the reference jobs take 1.5 to 2.5 minutes each) and a busy machine can leave gaps in the samples. trivkins treats A as a plain number, so a pass proves the dialect, the reached positions and the absence of faults, not the A direction (decision record 0001).
+A failing program is run once more and the second result counts. The servo thread's samples have no gaps (issue #771, decision 0727); the driver still writes the longest gap (`max_gap`, seconds) into its report, 0.001 when none was lost. Run it on an otherwise idle machine: the simulator runs in real time (the reference jobs take 1.5 to 2.5 minutes each) and a busy machine can leave gaps in the samples. trivkins treats A as a plain number, so a pass proves the dialect, the reached positions and the absence of faults, not the A direction (decision record 0001).
 
 The first-cut golden is expanded automatically into temporary bounded fixtures
 before CI shares are assigned (GC-10, OI-991; decision 0244, accepted by the
