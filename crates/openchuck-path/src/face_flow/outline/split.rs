@@ -291,6 +291,71 @@ fn strip_width(
     Some((*widths.first()?, *widths.last()?))
 }
 
+/// A band's width, measured exactly across it: at each point of its ring,
+/// its distance to the nearest of its edges on one side added to that to
+/// the nearest on the other, where both nearest points are inside their
+/// edges, not at their ends; the least and the most of those. `None` with
+/// no such point.
+fn band_width(
+    model: &BrepModel,
+    low: &[EdgeId],
+    high: &[EdgeId],
+    points: impl Iterator<Item = Point3>,
+) -> Option<(f64, f64)> {
+    let lines = |ids: &[EdgeId]| -> Vec<Vec<Point3>> {
+        ids.iter()
+            .filter_map(|e| edge_points(model, *e).map(|(points, _, _)| points))
+            .collect()
+    };
+    let (low, high) = (lines(low), lines(high));
+    let nearest = |p: Point3, set: &[Vec<Point3>]| {
+        set.iter()
+            .filter_map(|l| to_polyline(p, l))
+            .min_by(|x, y| x.0.total_cmp(&y.0))
+    };
+    let mut widths: Vec<f64> = points
+        .filter_map(|p| match (nearest(p, &low), nearest(p, &high)) {
+            (Some((d1, true)), Some((d2, true))) => Some(d1 + d2),
+            _ => None,
+        })
+        .collect();
+    widths.sort_by(f64::total_cmp);
+    Some((*widths.first()?, *widths.last()?))
+}
+
+/// The note for a band narrower than the tool's flat end, cut in one ring
+/// down its middle (the owner's answer E, in Note 1's pattern).
+fn band_note(
+    id: FaceId,
+    low: &[EdgeId],
+    high: &[EdgeId],
+    at: &CutPoint,
+    width: (f64, f64),
+    flat: f64,
+    tooling: &Tooling<'_>,
+) -> String {
+    let rotary = tooling.input.rotary;
+    let x = at.tip.to_vec().dot(axis_direction(rotary.axis));
+    let mut edges: Vec<u32> = low.iter().chain(high).map(|e| e.0).collect();
+    edges.sort_unstable();
+    edges.dedup();
+    let (least, most) = width;
+    let wide = if format!("{least:.3}") == format!("{most:.3}") {
+        format!("{least:.3}")
+    } else {
+        format!("{least:.3} to {most:.3}")
+    };
+    format!(
+        "face {}: the band between edges {} ({} {x:.3}, round the rotary axis) is {wide} mm \
+         wide, narrower than the tool's flat end ({flat:.3} mm across), so it is cut in one ring \
+         down its middle, and the tool reaches {:.3} mm past each side of it",
+        id.0,
+        crate::face_flow::list(edges.into_iter()),
+        rotary.axis.name(),
+        0.5 * (flat - least).max(0.0)
+    )
+}
+
 /// A path's length on the part, about: its steps in grid spacings.
 fn path_length(g: &Grid, p: &Path) -> f64 {
     let close = if p.closed {
@@ -580,6 +645,33 @@ pub(in crate::face_flow) fn cut_split(
             }
         }
     }
+    // A band narrower than the flat end: its one ring's row, and its edges
+    // on each side of it (by where the points nearest each edge lie), for
+    // its note (the owner's answer E).
+    let narrow_band = (span <= 0.0 && rf > 0.0).then(|| {
+        let ring = if s.len() < 2 {
+            b0 as f64
+        } else {
+            at.first().map_or(b0 as f64, |t| row_of(*t))
+        };
+        let mut rows_of: BTreeMap<EdgeId, (f64, usize)> = BTreeMap::new();
+        for b in b0..=b1 {
+            for a in 0..na {
+                if let Some(e) = g.edge.get(rows.node(a, b)).copied().flatten() {
+                    let slot = rows_of.entry(e).or_insert((0.0, 0));
+                    slot.0 += b as f64;
+                    slot.1 += 1;
+                }
+            }
+        }
+        let (low, high): (Vec<_>, Vec<_>) = rows_of
+            .into_iter()
+            .partition(|(_, (sum, n))| sum / *n as f64 <= ring);
+        let ids = |v: Vec<(EdgeId, (f64, usize))>| -> Vec<EdgeId> {
+            v.into_iter().map(|(e, _)| e).collect()
+        };
+        (ring, ids(low), ids(high))
+    });
     let ring_count = rings.len();
     let (mut ordered, mut here) = order_paths(&g, face, wrap, rings, None);
     let mut groups = vec![0; ordered.len()];
@@ -744,13 +836,22 @@ pub(in crate::face_flow) fn cut_split(
     let (passes, joined, stretches) = cut_paths(
         &g, face, wrap, &ordered, &groups, &fixed, step, id, &upright, profile, context,
     )?;
-    let strip_notes = narrow
-        .iter()
-        .filter_map(|(k, (edges, width))| {
-            let run: Vec<CutPoint> = passes.get(*k)?.iter().flatten().copied().collect();
-            (!run.is_empty()).then(|| strip_note(id, edges, &run, *width, 2.0 * rf, tooling))
-        })
-        .collect();
+    let mut strip_notes: Vec<String> = Vec::new();
+    let mut narrow_passes: Vec<usize> = narrow.keys().copied().collect();
+    if let Some((ring, low, high)) = &narrow_band
+        && let Some(run) = passes.first()
+    {
+        let points = (0..na).filter_map(|a| point_of(rows.xy(a as f64, *ring)));
+        let run: Vec<CutPoint> = run.iter().flatten().copied().collect();
+        if let (Some(width), Some(first)) = (band_width(model, low, high, points), run.first()) {
+            strip_notes.push(band_note(id, low, high, first, width, 2.0 * rf, tooling));
+            narrow_passes.insert(0, 0);
+        }
+    }
+    strip_notes.extend(narrow.iter().filter_map(|(k, (edges, width))| {
+        let run: Vec<CutPoint> = passes.get(*k)?.iter().flatten().copied().collect();
+        (!run.is_empty()).then(|| strip_note(id, edges, &run, *width, 2.0 * rf, tooling))
+    }));
     let (guide_edges, guide_length) = outline_edges(model, brep, closed);
     Ok(Some(FaceCut {
         id,
@@ -767,7 +868,7 @@ pub(in crate::face_flow) fn cut_split(
         one_way: false,
         split: Some((ring_count, found.len())),
         strip_notes,
-        narrow: narrow.keys().copied().collect(),
+        narrow: narrow_passes,
     }))
 }
 

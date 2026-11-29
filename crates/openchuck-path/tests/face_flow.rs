@@ -3647,9 +3647,10 @@ fn req_op_28_a_flat_end_insets_from_a_convex_edge_and_not_from_a_rising_wall() {
     );
 }
 
-/// Issue #1029 (the owner's answer C): a band narrower than the flat end
-/// (2 mm, against a 3.175 mm flat end, with its edges on both sides) is cut
-/// in one ring down its middle.
+/// Issue #1029 (the owner's answers C and E): a band narrower than the flat
+/// end (2 mm, against a 3.175 mm flat end, with its edges on both sides) is
+/// cut in one ring down its middle, with a note naming it; a band as wide
+/// as the flat end or wider is not named.
 #[test]
 fn req_op_28_a_band_narrower_than_the_flat_end_is_one_ring_down_its_middle() {
     let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
@@ -3666,6 +3667,42 @@ fn req_op_28_a_band_narrower_than_the_flat_end_is_one_ring_down_its_middle() {
     let rings = band_rings(&out, 2.0);
     assert_eq!(rings.len(), 1, "{rings:?}");
     assert!((rings[0] - 1.0).abs() < 0.05, "{rings:?}");
+    // The owner's answer E: the band is named as a strip is, its width
+    // measured across it (2 mm along X) against the flat end's; the tool
+    // reaches (3.175 - 2) / 2 = 0.5875 mm past each side, written 0.587.
+    let notes = out.notes();
+    let band: Vec<&&str> = notes
+        .iter()
+        .filter(|n| n.contains("the band between edges"))
+        .collect();
+    assert_eq!(band.len(), 1, "{notes:#?}");
+    assert!(
+        band[0].starts_with("face 0: the band between edges ")
+            && band[0].contains(
+                "is 2.000 mm wide, narrower than the tool's flat end (3.175 mm across), so it is \
+                 cut in one ring down its middle, and the tool reaches 0.587 mm past each side of it"
+            ),
+        "{}",
+        band[0]
+    );
+    // A band at least as wide as the flat end is not named.
+    let rig = Rig::new(crown_with(8.0, 4.0, false), &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    assert!(
+        !out.notes()
+            .iter()
+            .any(|n| n.contains("the band between edges")),
+        "{:#?}",
+        out.notes()
+    );
 }
 
 /// NFR-07 (issue #1029): a stepover so small that the crown's band would
