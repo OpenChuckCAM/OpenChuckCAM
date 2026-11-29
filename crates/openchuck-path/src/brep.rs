@@ -777,231 +777,12 @@ const TOL: f64 = 1e-12;
 /// as close as [`SAMPLE_STEPS`] puts them.
 pub(crate) const SAMPLED_SAFETY: f64 = 2.0;
 
-/// The mesh surface over a recheck's patch `mesh`, each triangle on face
-/// `faces[i]` and from triangle `origin[i]` of `source`. Two triangles on
-/// different exact faces whose triangles in `source` meet at a convex edge
-/// or corner are convex neighbours here too, as the part edge between them
-/// is: refining a curved edge leaves children that share only a midpoint,
-/// and a corner on the edge's curve can lie a hair outside a curved
-/// neighbour's chord, so the mesh alone would lose the edge and its clip,
-/// and count the tool beyond the edge (the blisk's blade tips, 28 Nov 2026).
-/// The clips keep the children's own planes.
-fn inherited(
-    source: &MeshSurface,
-    mesh: &TriangleMesh,
-    faces: &[FaceId],
-    origin: &[u32],
-    mut neighbours: Vec<Vec<crate::gap::Neighbour>>,
-) -> Option<MeshSurface> {
-    let mut convex_in_source: std::collections::BTreeMap<u32, Vec<u32>> =
-        std::collections::BTreeMap::new();
-    for (t, list) in neighbours.iter_mut().enumerate() {
-        let (Some(&from), Some(face)) = (origin.get(t), faces.get(t)) else {
-            continue;
-        };
-        let convex = convex_in_source
-            .entry(from)
-            .or_insert_with(|| source.convex_neighbour_indices(from));
-        for entry in list.iter_mut() {
-            let j = entry.3 as usize;
-            if entry.2 {
-                continue;
-            }
-            if let (Some(&other), Some(other_face)) = (origin.get(j), faces.get(j))
-                && other != from
-                && other_face != face
-                && convex.contains(&other)
-            {
-                entry.2 = true;
-            }
-        }
-    }
-    Some(MeshSurface::new(mesh).ok()?.with_neighbours(neighbours))
-}
-
-/// Marks convex each pair of `mesh`'s triangles that the mesh alone does
-/// not, but that lie on two different exact faces meeting only at outside
-/// corners (`pairs`, from [`crate::brep_edges::outside_pairs`]), share a
-/// corner within `near` of an edge those faces share (so they meet at that
-/// edge, not at a point reached through a third face or welded across a
-/// sliver; lane SE-PERF's review of 28 Nov 2026), and whose own concavity
-/// is within their tessellation error: no corner of either is above the
-/// other's plane by more than the two triangles' bands together
-/// (`faces[i]` and `bands[i]` are triangle `i`'s). The clip then allows for
-/// that rise ([`crate::gap::clip_depth`]). At a curved
-/// part edge the facets' corners lie on the edge's curve, a hair outside a
-/// curved neighbour's chord, so the mesh alone loses the edge and its clip,
-/// and counts the tool beyond the edge (the blisk's blade tips, lane
-/// SE-PERF's trace of 28 Nov 2026). A pair on one face, on faces that meet
-/// at any edge not outward throughout or at no edge, or concave by more
-/// than its error, reads as the mesh does: no clip, which counts more,
-/// never less. The clips keep the triangles' own planes and bands
-/// ([`crate::gap::clip_depth`]).
-pub(crate) fn exact_convex(
-    mesh: &TriangleMesh,
-    neighbours: &mut [Vec<crate::gap::Neighbour>],
-    faces: &[FaceId],
-    bands: &[crate::gap::Band],
-    pairs: &crate::brep_edges::PartEdges,
-    near: f64,
-) {
-    if pairs.is_empty() {
-        return;
-    }
-    let on_edge = |p: Point3, lines: &[Vec<Point3>]| {
-        lines.iter().any(|line| {
-            line.windows(2).any(|w| match w {
-                [a, b] => distance_to_segment(p, *a, *b) <= near,
-                _ => false,
-            })
-        })
-    };
-    let plane = |i: usize| {
-        let t = mesh.triangle(i)?;
-        let n = UnitVec3::new((t[1] - t[0]).cross(t[2] - t[0])).ok()?.get();
-        Some((t, n, n.dot(t[0] - Point3::ORIGIN)))
-    };
-    let above = |t: &[Point3; 3], n: Vec3, d: f64| {
-        t.iter()
-            .map(|p| n.dot(*p - Point3::ORIGIN) - d)
-            .fold(f64::NEG_INFINITY, f64::max)
-    };
-    let width = |i: usize| bands.get(i).map_or(f64::INFINITY, |b| b.above + b.below);
-    for (i, list) in neighbours.iter_mut().enumerate() {
-        let (Some(face), Some((t, n, d))) = (faces.get(i), plane(i)) else {
-            continue;
-        };
-        for entry in list.iter_mut() {
-            let j = entry.3 as usize;
-            let (Some(other), Some((q, _, _))) = (faces.get(j), plane(j)) else {
-                continue;
-            };
-            if entry.2 || other == face {
-                continue;
-            }
-            let key = (face.0.min(other.0), face.0.max(other.0));
-            let error = width(i) + width(j);
-            let Some(lines) = pairs.get(&key) else {
-                continue;
-            };
-            let shared_on_edge = t
-                .iter()
-                .filter(|p| q.iter().any(|r| same_point(*r, **p)))
-                .any(|p| on_edge(*p, lines));
-            if shared_on_edge
-                && error.is_finite()
-                && above(&q, n, d) <= error
-                && above(&t, entry.0, entry.1) <= error
-            {
-                entry.2 = true;
-            }
-        }
-    }
-}
-
-/// Whether `a` and `b` are the same corner, as
-/// [`crate::gap::convex_neighbours`] matches them (bit for bit, with -0 as
-/// 0).
-fn same_point(a: Point3, b: Point3) -> bool {
-    let bits = |p: Point3| {
-        [
-            (p.x + 0.0).to_bits(),
-            (p.y + 0.0).to_bits(),
-            (p.z + 0.0).to_bits(),
-        ]
-    };
-    bits(a) == bits(b)
-}
-
-/// The distance from `p` to the segment from `a` to `b`.
-fn distance_to_segment(p: Point3, a: Point3, b: Point3) -> f64 {
-    let ab = b - a;
-    let length = ab.dot(ab);
-    let s = if length > 0.0 {
-        ((p - a).dot(ab) / length).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    p.distance(a + ab * s)
-}
-
-/// The tessellation with each triangle wound counter-clockwise seen from
-/// outside its exact face (its outward normal at the face point nearest the
-/// triangle's centre): the gap counts the tool below each triangle's own
-/// outward side, so a tessellation wound the other way, as an importer or a
-/// hand-built model may give it, would turn the part inside out (found by
-/// lane SE-PERF). A triangle whose face or nearest point is not found keeps
-/// its winding. Each triangle alone, in order (NFR-06).
-fn oriented(faces: &[ExactFace], mut mesh: TriangleMesh, face_of: &[FaceId]) -> TriangleMesh {
-    let by_number: std::collections::BTreeMap<u32, &ExactFace> =
-        faces.iter().map(|f| (f.number(), f)).collect();
-    let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
-    let turn = crate::parallel::map_in_order(&indices, |&i| {
-        let (Some(t), Some(face)) = (
-            mesh.triangle(i),
-            face_of.get(i).and_then(|f| by_number.get(&f.0)),
-        ) else {
-            return false;
-        };
-        let n = (t[1] - t[0]).cross(t[2] - t[0]);
-        let centre = Point3::new(
-            (t[0].x + t[1].x + t[2].x) / 3.0,
-            (t[0].y + t[1].y + t[2].y) / 3.0,
-            (t[0].z + t[1].z + t[2].z) / 3.0,
-        );
-        face.closest_within(centre, f64::MAX)
-            .is_some_and(|c| n.dot(c.point.normal.get()) < 0.0)
-    });
-    for (t, turn) in mesh.triangles.iter_mut().zip(turn) {
-        if turn {
-            t.swap(1, 2);
-        }
-    }
-    mesh
-}
-
-/// How wide, mm, a failed pose's triangles are refined to be off their
-/// faces (both ways together) before it is checked again: the band within
-/// which a cut is left out because of the tessellation, not of the cut (the
-/// project owner's answer of 27 Nov 2026, Q-B; the figure proposed to him,
-/// 0.0001 mm, the search's own accuracy).
-pub(crate) const RECHECK_BAND: f64 = 1e-4;
-
-/// The most triangles a failed pose's recheck refines (NFR-07: a guard on
-/// time and memory); a pose with more keeps its first answer.
-pub(crate) const RECHECK_TRIANGLES: usize = 2_000;
-
-/// The most rounds of a failed pose's recheck, each refining the triangles
-/// the last left short to a quarter of their widest band: eight rounds
-/// take a band of a quarter of the layer down past [`RECHECK_BAND`].
-pub(crate) const RECHECK_ROUNDS: usize = 8;
-
-/// The most triangles a recheck's patch may grow to; past it the pose keeps
-/// the last round's answer (NFR-07: a guard on time and memory).
-pub(crate) const RECHECK_PATCH: usize = 20_000;
-
 /// Steps along each side of a triangle between the points its error is
 /// sampled at.
 const SAMPLE_STEPS: u32 = 6;
 
 /// The most of `|f|` at points spread over the triangle `t`
 /// ([`SAMPLE_STEPS`] along each side).
-/// The least and most of `f` at the sample points of [`sampled`].
-fn sampled_range(t: &[Point3; 3], f: impl Fn(Point3) -> f64) -> (f64, f64) {
-    let n = SAMPLE_STEPS;
-    let (mut lo, mut hi) = (0.0_f64, 0.0_f64);
-    for i in 0..=n {
-        for j in 0..=(n - i) {
-            let (a, b) = (f64::from(i) / f64::from(n), f64::from(j) / f64::from(n));
-            let p = t[0] + (t[1] - t[0]) * a + (t[2] - t[0]) * b;
-            let v = f(p);
-            lo = lo.min(v);
-            hi = hi.max(v);
-        }
-    }
-    (lo, hi)
-}
-
 fn sampled(t: &[Point3; 3], f: impl Fn(Point3) -> f64) -> f64 {
     let n = SAMPLE_STEPS;
     let mut most = 0.0_f64;
@@ -1063,10 +844,10 @@ fn distance_to_triangle(p: Point3, t: &[Point3; 3]) -> f64 {
     let n = n * (1.0 / area);
     let h = (p - t[0]).dot(n);
     let q = p + n * (-h);
-    let [t0, t1, t2] = *t;
-    let inside = [(t0, t1), (t1, t2), (t2, t0)]
-        .iter()
-        .all(|&(a, b)| (b - a).cross(q - a).dot(n) >= 0.0);
+    let inside = (0..3).all(|i| {
+        let (a, b) = (t[i], t[(i + 1) % 3]);
+        (b - a).cross(q - a).dot(n) >= 0.0
+    });
     if inside { h.abs() } else { edges }
 }
 
@@ -1458,142 +1239,7 @@ impl ExactFace {
     /// and a cone (see below). For a torus (its own closed-form distance)
     /// and a B-spline face it is measured at points across the triangle and
     /// multiplied by [`SAMPLED_SAFETY`]: a measurement, not a proof.
-    #[cfg(test)]
     pub(crate) fn triangle_error(&self, t: &[Point3; 3]) -> f64 {
-        self.triangle_band(t).most()
-    }
-
-    /// How far this face lies outside and inside the triangle `t`, whose
-    /// corners lie on it, along its outward normal (the project owner's
-    /// answer of 27 Nov 2026: the error taken one way): a convex face bulges
-    /// past its chords and lies outside them only, a concave one inside.
-    /// The wider side is [`Self::triangle_error`]. From the signed distance
-    /// of the triangle's points from the face, positive outside the
-    /// material: exact for a plane, a sphere, a cylinder and a cone, whose
-    /// signed distance is a sign times the same convex function the error
-    /// bounds; measured for a torus and a B-spline face (times
-    /// [`SAMPLED_SAFETY`]). With no outward side to be found, both ways are
-    /// the error.
-    pub(crate) fn triangle_band(&self, t: &[Point3; 3]) -> crate::gap::Band {
-        match self.signed_extent(t) {
-            Some((lo, hi)) if lo.is_finite() && hi.is_finite() => crate::gap::Band {
-                above: (-lo).max(0.0),
-                below: hi.max(0.0),
-            },
-            _ => crate::gap::Band::even(self.unsigned_error(t)),
-        }
-    }
-
-    /// The least and most signed distance from this face of a point of the
-    /// triangle `t`, positive outside the material (see
-    /// [`Self::triangle_band`]); `None` where the outward side is not found.
-    fn signed_extent(&self, t: &[Point3; 3]) -> Option<(f64, f64)> {
-        let centre = Point3::new(
-            (t[0].x + t[1].x + t[2].x) / 3.0,
-            (t[0].y + t[1].y + t[2].y) / 3.0,
-            (t[0].z + t[1].z + t[2].z) / 3.0,
-        );
-        let near = self.closest_within(centre, f64::MAX)?;
-        let out = near.point.normal.get();
-        let foot = near.point.point;
-        // The sign that makes an implicit value `g` (zero on the surface)
-        // positive outside: the way `g` grows along the outward normal.
-        let side = |g: &dyn Fn(Point3) -> f64| {
-            let step = 1e-6 * (1.0 + foot.distance(Point3::ORIGIN));
-            let grows = g(foot + out * step) - g(foot + out * (-step));
-            if grows > 0.0 {
-                Some(1.0)
-            } else if grows < 0.0 {
-                Some(-1.0)
-            } else {
-                None
-            }
-        };
-        let signed = |sign: f64, lo: f64, hi: f64| {
-            if sign > 0.0 { (lo, hi) } else { (-hi, -lo) }
-        };
-        if let Geometry::Quad(a) = &self.geometry {
-            let ax = &a.ax;
-            // The least and most distance from `centre` of a point of `tri`:
-            // the distance from a point is convex, so its most is at a
-            // corner.
-            let reach = |centre: Point3, tri: &[Point3; 3]| {
-                let near = distance_to_triangle(centre, tri);
-                let far = tri.iter().map(|p| p.distance(centre)).fold(0.0, f64::max);
-                (near, far)
-            };
-            match a.quad {
-                Quad::Plane => {
-                    let g = |p: Point3| (p - ax.o).dot(ax.z);
-                    let sign = side(&g)?;
-                    let values = t.map(g);
-                    let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
-                    let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                    return Some(signed(sign, lo, hi));
-                }
-                Quad::Sphere { r } => {
-                    let sign = side(&|p: Point3| p.distance(ax.o) - r)?;
-                    let (near, far) = reach(ax.o, t);
-                    return Some(signed(sign, near - r, far - r));
-                }
-                Quad::Cylinder { r } => {
-                    let flat = |p: Point3| {
-                        let d = p - ax.o;
-                        p + ax.z * (-d.dot(ax.z))
-                    };
-                    let sign = side(&|p: Point3| flat(p).distance(ax.o) - r)?;
-                    let (near, far) = reach(ax.o, &t.map(flat));
-                    return Some(signed(sign, near - r, far - r));
-                }
-                Quad::Cone { r, a: half } => {
-                    // As in `unsigned_error`: g is convex, its most at a
-                    // corner and its least by nested golden-section searches;
-                    // a point's distance from the cone is |g| cos a.
-                    let tan = half.tan();
-                    let g = |p: Point3| {
-                        let d = p - ax.o;
-                        let h = d.dot(ax.z);
-                        (d - ax.z * h).length() - (r + h * tan)
-                    };
-                    let sign = side(&g)?;
-                    let most = t.iter().map(|p| g(*p)).fold(f64::NEG_INFINITY, f64::max);
-                    let at = |s: f64, u: f64| {
-                        let (a, b) = (s * (1.0 - u), s * u);
-                        g(t[0] + (t[1] - t[0]) * a + (t[2] - t[0]) * b)
-                    };
-                    let inner = |s: f64| golden_least(|u| at(s, u), 0.0, 1.0);
-                    let least = golden_least(inner, 0.0, 1.0).min(most);
-                    let c = half.cos();
-                    return Some(signed(sign, least * c, most * c));
-                }
-                Quad::Torus { major, minor } => {
-                    let g = |p: Point3| {
-                        let d = p - ax.o;
-                        let h = d.dot(ax.z);
-                        ((d - ax.z * h).length() - major).hypot(h) - minor
-                    };
-                    let sign = side(&g)?;
-                    let (lo, hi) = sampled_range(t, g);
-                    return Some(signed(sign, lo * SAMPLED_SAFETY, hi * SAMPLED_SAFETY));
-                }
-            }
-        }
-        // A B-spline face: each sample's distance from its closest point,
-        // signed by the side of the face it is on.
-        let seed = near.uv;
-        let (lo, hi) = sampled_range(t, |p| {
-            self.closest_from(p, seed, f64::MAX).map_or(0.0, |c| {
-                let s = (p - c.point.point).dot(c.point.normal.get());
-                if s < 0.0 { -c.distance } else { c.distance }
-            })
-        });
-        Some((lo * SAMPLED_SAFETY, hi * SAMPLED_SAFETY))
-    }
-
-    /// The largest distance of a point of the triangle from the face, with
-    /// no side: what a triangle whose outward side is not found is taken to
-    /// be off its face both ways.
-    fn unsigned_error(&self, t: &[Point3; 3]) -> f64 {
         if let Geometry::Quad(a) = &self.geometry {
             let ax = &a.ax;
             let spread = |centre: Point3, tri: &[Point3; 3], r: f64| {
@@ -2653,6 +2299,53 @@ impl ParametricFace for ExactFace {
 // ---------------------------------------------------------------------------
 // The source.
 
+/// What a [`BrepSurface`]'s gap queries use: the tessellation wound
+/// outwards ([`oriented`]), the mesh surface over it, each triangle's
+/// measured error against its face ([`ExactFace::triangle_error`]) and the
+/// largest of them.
+#[derive(Debug)]
+struct GapData {
+    mesh: TriangleMesh,
+    surface: Option<MeshSurface>,
+    errors: Vec<f64>,
+    largest: f64,
+}
+
+/// The tessellation with each triangle wound counter-clockwise seen from
+/// outside its exact face (its outward normal at the face point nearest the
+/// triangle's centre): the gap counts the tool below each triangle's own
+/// outward side, so a tessellation wound the other way, as an importer or a
+/// hand-built model may give it, would turn the part inside out (found by
+/// lane SE-PERF). A triangle whose face or nearest point is not found keeps
+/// its winding. Each triangle alone, in order (NFR-06).
+fn oriented(faces: &[ExactFace], mut mesh: TriangleMesh, face_of: &[FaceId]) -> TriangleMesh {
+    let by_number: std::collections::BTreeMap<u32, &ExactFace> =
+        faces.iter().map(|f| (f.number(), f)).collect();
+    let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
+    let turn = crate::parallel::map_in_order(&indices, |&i| {
+        let (Some(t), Some(face)) = (
+            mesh.triangle(i),
+            face_of.get(i).and_then(|f| by_number.get(&f.0)),
+        ) else {
+            return false;
+        };
+        let n = (t[1] - t[0]).cross(t[2] - t[0]);
+        let centre = Point3::new(
+            (t[0].x + t[1].x + t[2].x) / 3.0,
+            (t[0].y + t[1].y + t[2].y) / 3.0,
+            (t[0].z + t[1].z + t[2].z) / 3.0,
+        );
+        face.closest_within(centre, f64::MAX)
+            .is_some_and(|c| n.dot(c.point.normal.get()) < 0.0)
+    });
+    for (t, turn) in mesh.triangles.iter_mut().zip(turn) {
+        if turn {
+            t.swap(1, 2);
+        }
+    }
+    mesh
+}
+
 /// The faces of a B-rep model as a [`SurfaceSource`] (IMP-02).
 ///
 /// [`SurfaceSource::project`] is the nearest point over the faces and
@@ -2674,9 +2367,6 @@ pub struct BrepSurface {
     /// The tessellation's stated largest deviation from the faces, mm (the
     /// import's linear deflection).
     deflection: f64,
-    /// The model's edges, for the face pairs that meet only at outside
-    /// corners, found on the first gap query ([`BrepSurface::gap_data`]).
-    edges: Vec<openchuck_types::brep::BrepEdge>,
     /// What only the gap queries use (the Thorough gouge check of
     /// simultaneous finishing), built on the first one, so a run that asks
     /// none loads and drops as before the check (decision record
@@ -2684,27 +2374,8 @@ pub struct BrepSurface {
     gap: std::sync::OnceLock<GapData>,
     /// The tessellation refined for a target error, kept per target (the
     /// bits of the target): built on the first gap query that needs it.
-    refined: std::sync::Mutex<Vec<(u64, RefinedSurface)>>,
+    refined: std::sync::Mutex<Vec<(u64, std::sync::Arc<(crate::refine::Refined, MeshSurface)>)>>,
 }
-
-/// What a [`BrepSurface`]'s gap queries use: the tessellation wound
-/// outwards ([`oriented`]), each triangle's measured error against its face
-/// ([`ExactFace::triangle_error`]) and the largest of them, the face pairs
-/// that meet only at outside corners ([`crate::brep_edges::outside_pairs`],
-/// whose triangles clip each other where the mesh alone would not, see
-/// [`exact_convex`]), and the mesh surface over the tessellation with that
-/// rule.
-#[derive(Debug)]
-struct GapData {
-    mesh: TriangleMesh,
-    surface: Option<MeshSurface>,
-    bands: Vec<crate::gap::Band>,
-    largest: f64,
-    outside_pairs: std::sync::Arc<crate::brep_edges::PartEdges>,
-}
-
-/// A refined tessellation and the mesh surface over it, shared by queries.
-type RefinedSurface = std::sync::Arc<(crate::refine::Refined, MeshSurface)>;
 
 impl BrepSurface {
     /// All faces of `model`. Fails when there are none or one is invalid.
@@ -2715,10 +2386,8 @@ impl BrepSurface {
             .map(ExactFace::new)
             .collect::<Result<Vec<_>>>()?;
         let (mesh, face_of_triangle) = model.joined_tessellation();
-        Self::assemble(faces, mesh, face_of_triangle, find_holes(model)).map(|s| {
-            s.with_edges(model)
-                .with_deflection(model.tessellation.linear)
-        })
+        Self::assemble(faces, mesh, face_of_triangle, find_holes(model))
+            .map(|s| s.with_deflection(model.tessellation.linear))
     }
 
     /// Only the faces named in `ids` (the user's face selection). Fails when
@@ -2753,40 +2422,8 @@ impl BrepSurface {
             .into_iter()
             .filter(|h| h.faces.iter().any(|f| ids.contains(f)))
             .collect();
-        Self::assemble(faces, mesh, face_of_triangle, holes).map(|s| {
-            s.with_edges(model)
-                .with_deflection(model.tessellation.linear)
-        })
-    }
-
-    /// This source with `model`'s edges, for the pairs of its faces that
-    /// meet only at outside corners.
-    fn with_edges(mut self, model: &BrepModel) -> Self {
-        self.edges.clone_from(&model.edges);
-        self
-    }
-
-    /// The rule that marks convex the triangles on faces meeting at an
-    /// outside corner ([`exact_convex`]), for a mesh whose triangle `i` is on
-    /// `faces[i]` with band `bands[i]`.
-    fn convex_rule(
-        &self,
-        pairs: &std::sync::Arc<crate::brep_edges::PartEdges>,
-        faces: Vec<FaceId>,
-        bands: Vec<crate::gap::Band>,
-    ) -> crate::surface::NeighbourRule {
-        let (pairs, near) = (std::sync::Arc::clone(pairs), self.edge_reach());
-        std::sync::Arc::new(move |mesh, neighbours| {
-            exact_convex(mesh, neighbours, &faces, &bands, &pairs, near);
-        })
-    }
-
-    /// How far a tessellation corner on a part edge may be from the edge's
-    /// points: the edge is sampled at the model's tolerance, and its faces'
-    /// tessellations are within it, so twice the stated deviation, and a
-    /// micrometre more.
-    fn edge_reach(&self) -> f64 {
-        2.0 * self.deflection + 1e-3
+        Self::assemble(faces, mesh, face_of_triangle, holes)
+            .map(|s| s.with_deflection(model.tessellation.linear))
     }
 
     /// This source with the tessellation's stated deviation; a value that
@@ -2836,169 +2473,9 @@ impl BrepSurface {
             holes,
             exact_drops: false,
             deflection: 0.0,
-            edges: Vec::new(),
             gap: std::sync::OnceLock::new(),
             refined: std::sync::Mutex::new(Vec::new()),
         })
-    }
-
-    /// The gap of `profile` at `line` on the triangles of `surface` its first
-    /// search left `short` and their convex neighbours (each with its band
-    /// and face), refined against their exact faces until each band is
-    /// within [`RECHECK_BAND`]; `None` when there are more than
-    /// [`RECHECK_TRIANGLES`] of them or the refined patch cannot be indexed.
-    #[allow(clippy::too_many_arguments)]
-    fn recheck(
-        &self,
-        profile: &RevolvedProfile,
-        line: &ToolLine,
-        query: &crate::gap::GapQuery,
-        surface: &MeshSurface,
-        bands: &[crate::gap::Band],
-        faces: &[FaceId],
-        short: &[u32],
-    ) -> Option<crate::gap::ToolGap> {
-        // Only the triangles the first search left short, and the convex
-        // neighbours whose planes clip them: every other triangle was proven
-        // at least the acceptance by its own bound, and each triangle's bound
-        // is sound alone (it holds its own exact face's depth over its own
-        // footprint), so the pose passes if these do (lane SE-PERF measured
-        // rechecking every triangle near the tool as too slow). A neighbour
-        // left out only loses its clip, which counts more, never less.
-        let mut near: Vec<u32> = short
-            .iter()
-            .flat_map(|&t| std::iter::once(t).chain(surface.convex_neighbour_indices(t)))
-            .collect();
-        near.sort_unstable();
-        near.dedup();
-        if near.is_empty() || near.len() > RECHECK_TRIANGLES {
-            return None;
-        }
-        let mesh = surface.tessellation();
-        let mut index: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
-        let mut patch = TriangleMesh {
-            vertices: Vec::new(),
-            triangles: Vec::new(),
-        };
-        let (mut face_of, mut patch_bands) = (Vec::new(), Vec::new());
-        for &i in &near {
-            let Some(t) = mesh.triangles.get(i as usize) else {
-                continue;
-            };
-            let mut corners = [0_u32; 3];
-            for (slot, v) in corners.iter_mut().zip(t) {
-                let next = u32::try_from(patch.vertices.len()).ok()?;
-                *slot = *index.entry(*v).or_insert_with(|| {
-                    patch.vertices.push(
-                        mesh.vertices
-                            .get(*v as usize)
-                            .copied()
-                            .unwrap_or(Point3::ORIGIN),
-                    );
-                    next
-                });
-            }
-            patch.triangles.push(corners);
-            face_of.push(faces.get(i as usize).copied().unwrap_or(FaceId(u32::MAX)));
-            patch_bands.push(
-                bands
-                    .get(i as usize)
-                    .copied()
-                    .unwrap_or(crate::gap::Band::even(self.deflection)),
-            );
-        }
-        // Rounds: ask the patch, then refine only the triangles it left short
-        // whose band is wider than RECHECK_BAND (the wider side to at most
-        // half of it, so both sides together are within it), until the pose
-        // passes, no such triangle is left, or the patch grows past
-        // RECHECK_PATCH triangles. Refining only the triangles that decide
-        // the answer keeps the patch small (lane SE-PERF measured refining
-        // all of them as far too slow).
-        let even = crate::gap::Band::even(self.deflection);
-        let accept = query.accept.unwrap_or(f64::NEG_INFINITY);
-        let (mut mesh, mut face_of, mut bands) = (patch, face_of, patch_bands);
-        // Each patch triangle's triangle in `surface`, through every round.
-        let mut origin: Vec<u32> = near.clone();
-        let mut answer = None;
-        for _ in 0..RECHECK_ROUNDS {
-            let mut found = crate::gap::convex_neighbours(&mesh);
-            exact_convex(
-                &mesh,
-                &mut found,
-                &face_of,
-                &bands,
-                &self.gap_data().outside_pairs,
-                self.edge_reach(),
-            );
-            let fine = inherited(surface, &mesh, &face_of, &origin, found)?;
-            let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
-            let (g, short) = crate::gap::collect_short(|| {
-                fine.tool_gap_with(
-                    profile,
-                    line,
-                    query,
-                    &|i| bands.get(i as usize).copied().unwrap_or(even),
-                    largest,
-                    &|i| face_of.get(i as usize).map(|f| f.0),
-                )
-            });
-            let Some(g) = g else {
-                break;
-            };
-            answer = Some(g);
-            if g.lower >= accept {
-                break;
-            }
-            let wide = |i: usize| {
-                bands
-                    .get(i)
-                    .is_some_and(|b| b.above + b.below > RECHECK_BAND)
-            };
-            // The short triangles and their convex neighbours: a neighbour's
-            // band sets how deep below its plane a point must be for the
-            // short triangle to count it (gap::clip_depth), so a wide one
-            // can leave a triangle with no error of its own short (lane
-            // SE-PERF's trace of 28 Nov 2026: the blisk's planar blade side
-            // clipped by the curved tip's triangles).
-            let wanted: std::collections::BTreeSet<usize> = short
-                .iter()
-                .flat_map(|&t| std::iter::once(t).chain(fine.convex_neighbour_indices(t)))
-                .map(|t| t as usize)
-                .filter(|&t| wide(t))
-                .collect();
-            if wanted.is_empty() {
-                break;
-            }
-            // A quarter of the widest wanted band each round (about one
-            // halving of each side), down to RECHECK_BAND: a pose a little
-            // short passes after a round or two, without refining all the
-            // way down (lane SE-PERF measured that as the recheck's cost).
-            let widest = wanted
-                .iter()
-                .filter_map(|&i| bands.get(i))
-                .map(|b| b.most())
-                .fold(0.0, f64::max);
-            let target = (0.25 * widest).max(0.5 * RECHECK_BAND);
-            let r = crate::refine::refine_only(
-                &self.faces,
-                &mesh,
-                &face_of,
-                &bands,
-                target,
-                self.deflection,
-                &|i| wanted.contains(&i),
-            );
-            if r.mesh.triangles.len() > RECHECK_PATCH {
-                break;
-            }
-            origin = r
-                .parents
-                .iter()
-                .map(|&p| origin.get(p).copied().unwrap_or(u32::MAX))
-                .collect();
-            (mesh, face_of, bands) = (r.mesh, r.faces, r.bands);
-        }
-        answer
     }
 
     /// The tessellation refined until each triangle is within `target` of
@@ -3018,26 +2495,19 @@ impl BrepSurface {
             &self.faces,
             &gap.mesh,
             &self.face_of_triangle,
-            &gap.bands,
+            &gap.errors,
             target,
             self.deflection,
         );
-        let surface = MeshSurface::new(&r.mesh)
-            .ok()?
-            .with_neighbour_rule(self.convex_rule(
-                &gap.outside_pairs,
-                r.faces.clone(),
-                r.bands.clone(),
-            ));
+        let surface = MeshSurface::new(&r.mesh).ok()?;
         let made = std::sync::Arc::new((r, surface));
         kept.push((key, std::sync::Arc::clone(&made)));
         Some(made)
     }
 
     /// What the gap queries use ([`GapData`]), built on the first: the
-    /// tessellation wound outwards, each of its triangles' error against
-    /// its face, the face pairs meeting only at outside corners, and the
-    /// mesh surface with that rule.
+    /// tessellation wound outwards, the mesh surface over it, and each of
+    /// its triangles' error against its face.
     fn gap_data(&self) -> &GapData {
         self.gap.get_or_init(|| {
             let mesh = oriented(&self.faces, self.mesh.clone(), &self.face_of_triangle);
@@ -3049,36 +2519,26 @@ impl BrepSurface {
                 .collect();
             // Each triangle alone, in input order (NFR-06).
             let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
-            let bands = crate::parallel::map_in_order(&indices, |&i| {
+            let errors = crate::parallel::map_in_order(&indices, |&i| {
                 let face = self
                     .face_of_triangle
                     .get(i)
                     .and_then(|id| by_number.get(&id.0))
                     .and_then(|&k| self.faces.get(k));
                 match (face, mesh.triangle(i)) {
-                    (Some(f), Some(t)) => f.triangle_band(&t),
-                    _ => crate::gap::Band::even(self.deflection),
+                    (Some(f), Some(t)) => f.triangle_error(&t),
+                    _ => self.deflection,
                 }
             });
-            let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
-            let outside_pairs =
-                std::sync::Arc::new(crate::brep_edges::outside_pairs(&self.edges, &self.faces));
+            let largest = errors.iter().copied().fold(0.0, f64::max);
             let surface = (!mesh.triangles.is_empty())
                 .then(|| MeshSurface::new(&mesh).ok())
-                .flatten()
-                .map(|m| {
-                    m.with_neighbour_rule(self.convex_rule(
-                        &outside_pairs,
-                        self.face_of_triangle.clone(),
-                        bands.clone(),
-                    ))
-                });
+                .flatten();
             GapData {
                 mesh,
                 surface,
-                bands,
+                errors,
                 largest,
-                outside_pairs,
             }
         })
     }
@@ -3616,64 +3076,27 @@ impl SurfaceSource for BrepSurface {
         // triangle may be from its face (OI-9974, the owner's answer of 26
         // Nov 2026): a tessellation further than that is refined first.
         let target = 0.25 * query.limit;
-        let even = crate::gap::Band::even(self.deflection);
         let gap = self.gap_data();
-        let refined = (target.is_finite() && target > 0.0 && gap.largest > target)
-            .then(|| self.refined_for(target))
-            .flatten();
-        let (surface, bands, faces, largest): (
-            &MeshSurface,
-            &[crate::gap::Band],
-            Vec<FaceId>,
-            f64,
-        ) = match &refined {
-            Some(r) => (&r.1, &r.0.bands, r.0.faces.clone(), r.0.largest),
-            None => (
-                gap.surface.as_ref()?,
-                &gap.bands,
-                self.face_of_triangle.clone(),
-                gap.largest,
-            ),
-        };
-        let (g, short) = crate::gap::collect_short(|| {
-            surface.tool_gap_with(
-                profile,
-                line,
-                query,
-                &|i| bands.get(i as usize).copied().unwrap_or(even),
-                largest,
-                &|i| faces.get(i as usize).map(|f| f.0),
-            )
-        });
-        let g = g?;
-        // A pose that fails only within the triangles' error is checked
-        // again on triangles refined, near the tool only, until each one's
-        // band is within [`RECHECK_BAND`] (the project owner's answer of 27
-        // Nov 2026, Q-B): the answer is as sound as the first, its bands
-        // measured the same way, and tighter.
-        // Only a failure the triangles' error could explain: the band takes
-        // at most the error off the bound and at most the error off each
-        // clip's threshold, so a pose further short than twice the error is
-        // short for another reason and refining cannot pass it (lane
-        // SE-PERF measured the cost of rechecking every failure). A query
-        // given a piece budget is a first look that a fuller one follows,
-        // and is not rechecked either.
-        let fails = query.accept.is_some_and(|a| {
-            a.is_finite() && g.lower < a && g.lower >= a - 2.0 * largest - crate::gap::GAP_ACCURACY
-        });
-        let single = query.sweep.length() <= 0.0 && query.rotation.is_none();
-        if fails
-            && query.pieces.is_none()
-            && single
-            && query.skip_walls_thinner_than.is_none()
-            && largest > 0.5 * RECHECK_BAND
-        {
-            let better = self.recheck(profile, line, query, surface, bands, &faces, &short);
-            if let Some(better) = better {
-                return Some(better);
+        if target.is_finite() && target > 0.0 && gap.largest > target {
+            if let Some(refined) = self.refined_for(target) {
+                let (r, surface) = &*refined;
+                return surface.tool_gap_with(
+                    profile,
+                    line,
+                    query,
+                    &|i| r.errors.get(i as usize).copied().unwrap_or(self.deflection),
+                    r.largest,
+                );
             }
         }
-        Some(g)
+        let errors = &gap.errors;
+        gap.surface.as_ref()?.tool_gap_with(
+            profile,
+            line,
+            query,
+            &|i| errors.get(i as usize).copied().unwrap_or(self.deflection),
+            gap.largest,
+        )
     }
 
     fn tool_gap_accuracy(&self) -> f64 {

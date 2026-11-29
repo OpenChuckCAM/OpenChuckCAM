@@ -230,14 +230,7 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
         line: &ToolLine,
         query: &GapQuery,
     ) -> Option<ToolGap> {
-        crate::gap::on_mesh(
-            self.tessellation(),
-            profile,
-            line,
-            query,
-            &|_| crate::gap::Band::default(),
-            0.0,
-        )
+        crate::gap::on_mesh(self.tessellation(), profile, line, query, &|_| 0.0, 0.0)
     }
 
     /// The largest distance, in millimetres, of a triangle
@@ -298,15 +291,8 @@ pub struct MeshSurface {
     walls: std::sync::OnceLock<Vec<f64>>,
     /// The planes of the faces meeting each triangle at a corner, found
     /// when first asked ([`crate::gap::convex_neighbours`]).
-    neighbours: std::sync::OnceLock<Vec<Vec<crate::gap::Neighbour>>>,
-    /// What changes the neighbours the mesh alone gives, applied when they
-    /// are first found ([`MeshSurface::with_neighbour_rule`]).
-    neighbour_rule: Option<NeighbourRule>,
+    neighbours: std::sync::OnceLock<Vec<Vec<(Vec3, f64, bool)>>>,
 }
-
-/// A change to a mesh's convex neighbours ([`MeshSurface::with_neighbour_rule`]).
-pub(crate) type NeighbourRule =
-    std::sync::Arc<dyn Fn(&TriangleMesh, &mut [Vec<crate::gap::Neighbour>]) + Send + Sync>;
 
 /// The fraction of the mesh's size within which two distances from a point
 /// to two triangles count as equal (decision record 0113). A point on a mesh
@@ -368,7 +354,6 @@ impl MeshSurface {
             tie,
             walls: std::sync::OnceLock::new(),
             neighbours: std::sync::OnceLock::new(),
-            neighbour_rule: None,
         })
     }
 
@@ -532,14 +517,7 @@ impl SurfaceSource for MeshSurface {
         line: &ToolLine,
         query: &GapQuery,
     ) -> Option<ToolGap> {
-        self.tool_gap_with(
-            profile,
-            line,
-            query,
-            &|_| crate::gap::Band::default(),
-            0.0,
-            &|_| None,
-        )
+        self.tool_gap_with(profile, line, query, &|_| 0.0, 0.0)
     }
 }
 
@@ -596,90 +574,23 @@ impl MeshSurface {
         })
     }
 
-    /// The tool gap over this mesh standing for a surface that lies within
-    /// `error` (by triangle index) outside and inside each triangle,
-    /// `largest` the most of them: each triangle's bounds and values are
-    /// taken lower by how far its surface may lie outside it, so the answer
-    /// holds the surface's gap ([`SurfaceSource::tool_gap`]).
+    /// The tool gap over this mesh standing for a surface each triangle
+    /// lies within `error` of (by its index), `largest` the most of them:
+    /// each triangle's bounds and values are taken that much lower, so the
+    /// answer holds the surface's gap ([`SurfaceSource::tool_gap`]).
     pub(crate) fn tool_gap_with(
         &self,
         profile: &RevolvedProfile,
         line: &ToolLine,
         query: &GapQuery,
-        error: &dyn Fn(u32) -> crate::gap::Band,
+        error: &dyn Fn(u32) -> f64,
         largest: f64,
-        faces: &dyn Fn(u32) -> Option<u32>,
     ) -> Option<ToolGap> {
         if !line.origin.is_finite() || !query.limit.is_finite() {
             return None;
         }
         let outline = crate::gap::Outline::new(profile);
         let body = crate::gap::Body::new(&outline, line, query);
-        let found = self.near_triangles(&body, query, largest);
-        let triangles = found
-            .into_iter()
-            .filter_map(|i| self.triangle(i).map(|t| (i, t)));
-        let neighbours = self.neighbours();
-        crate::gap::search(
-            &body,
-            triangles,
-            query.limit,
-            query.accept,
-            query.pieces,
-            error,
-            &|i| neighbours.get(i as usize).cloned().unwrap_or_default(),
-            faces,
-        )
-    }
-
-    /// This surface with its triangles' neighbours given, in place of the
-    /// ones [`crate::gap::convex_neighbours`] finds from the mesh alone (a
-    /// recheck's refined patch keeps the convex part edges of the triangles
-    /// it came from; see `BrepSurface::recheck`).
-    pub(crate) fn with_neighbours(self, neighbours: Vec<Vec<crate::gap::Neighbour>>) -> Self {
-        let _ = self.neighbours.set(neighbours);
-        self
-    }
-
-    /// This surface with `rule` applied to the neighbours the mesh alone
-    /// gives, when they are first asked for (a B-rep surface's convex part
-    /// edges; see `BrepSurface`).
-    pub(crate) fn with_neighbour_rule(mut self, rule: NeighbourRule) -> Self {
-        self.neighbour_rule = Some(rule);
-        self
-    }
-
-    /// Each triangle's neighbours, found when first asked.
-    fn neighbours(&self) -> &Vec<Vec<crate::gap::Neighbour>> {
-        self.neighbours.get_or_init(|| {
-            let mut found = crate::gap::convex_neighbours(&self.mesh);
-            if let Some(rule) = &self.neighbour_rule {
-                rule(&self.mesh, &mut found);
-            }
-            found
-        })
-    }
-
-    /// The triangles meeting triangle `i` at a convex edge or corner, whose
-    /// planes clip what `i` counts (see [`crate::gap::convex_neighbours`]).
-    pub(crate) fn convex_neighbour_indices(&self, i: u32) -> Vec<u32> {
-        self.neighbours()
-            .get(i as usize)
-            .map(|list| {
-                list.iter()
-                    .filter(|(_, _, convex, _, _)| *convex)
-                    .map(|(_, _, _, j, _)| *j)
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    fn near_triangles(
-        &self,
-        body: &crate::gap::Body<'_>,
-        query: &GapQuery,
-        largest: f64,
-    ) -> Vec<u32> {
         let reach = query.limit + largest;
         let near = body.bounds(reach);
         let mut found: Vec<u32> = self
@@ -703,7 +614,21 @@ impl MeshSurface {
             let walls = self.walls();
             found.retain(|&i| walls.get(i as usize).is_none_or(|w| *w >= wall));
         }
-        found
+        let triangles = found
+            .into_iter()
+            .filter_map(|i| self.triangle(i).map(|t| (i, t)));
+        let neighbours = self
+            .neighbours
+            .get_or_init(|| crate::gap::convex_neighbours(&self.mesh));
+        crate::gap::search(
+            &body,
+            triangles,
+            query.limit,
+            query.accept,
+            query.pieces,
+            error,
+            &|i| neighbours.get(i as usize).cloned().unwrap_or_default(),
+        )
     }
 }
 

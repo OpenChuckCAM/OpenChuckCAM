@@ -25,14 +25,13 @@
 //! order; only the measuring of new triangles runs in parallel, each alone
 //! and in order ([`crate::parallel::map_in_order`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use openchuck_types::brep::FaceId;
 use openchuck_types::geometry::Point3;
 use openchuck_types::mesh::TriangleMesh;
 
 use crate::brep::ExactFace;
-use crate::gap::Band;
 
 /// The most rounds of splitting: each round at least halves the longest
 /// side of every triangle it splits, and an error shrinks with its side's
@@ -53,55 +52,40 @@ const MAX_TRIANGLES: usize = 4_000_000;
 /// in turn.
 const BOUNDARY_STEPS: u32 = 50;
 
-/// The refined tessellation: its triangles, the face of each, how far each
-/// one's face lies outside and inside it, and the largest of those.
+/// The refined tessellation: its triangles, the face of each, each one's
+/// measured error against its face, and the largest of them.
 #[derive(Debug, Clone)]
 pub(crate) struct Refined {
     pub(crate) mesh: TriangleMesh,
+    // Read by the tests, which check each triangle against its face.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) faces: Vec<FaceId>,
-    pub(crate) bands: Vec<Band>,
+    pub(crate) errors: Vec<f64>,
     pub(crate) largest: f64,
-    /// The triangle of the input mesh each refined triangle came from.
-    pub(crate) parents: Vec<usize>,
 }
 
-/// The tessellation `mesh` (each triangle on the face `face_of[i]`, its face
-/// lying within `bands[i]` of it) refined until every triangle's error (the
-/// wider side of its band) is at most `target`, as far as [`MAX_ROUNDS`],
-/// [`MAX_TRIANGLES`] and [`MIN_SIDE`] allow.
-/// `fallback` is the error, both ways, of a triangle with no face.
+/// The tessellation `mesh` (each triangle on the face `face_of[i]`, with its
+/// measured error `errors[i]`) refined until every triangle's error is at
+/// most `target`, as far as [`MAX_ROUNDS`], [`MAX_TRIANGLES`] and
+/// [`MIN_SIDE`] allow.
+/// `fallback` is the error of a triangle with no face.
 pub(crate) fn refine(
     faces: &[ExactFace],
     mesh: &TriangleMesh,
     face_of: &[FaceId],
-    bands: &[Band],
+    errors: &[f64],
     target: f64,
     fallback: f64,
-) -> Refined {
-    refine_only(faces, mesh, face_of, bands, target, fallback, &|_| true)
-}
-
-/// As [`refine`], refining only the triangles `wanted` picks (by index in
-/// `mesh`) and the triangles split from them; others are split only where
-/// a wanted one's split reaches them, to keep the mesh conforming.
-pub(crate) fn refine_only(
-    faces: &[ExactFace],
-    mesh: &TriangleMesh,
-    face_of: &[FaceId],
-    bands: &[Band],
-    target: f64,
-    fallback: f64,
-    wanted: &dyn Fn(usize) -> bool,
 ) -> Refined {
     let index: BTreeMap<u32, usize> = faces
         .iter()
         .enumerate()
         .map(|(i, f)| (f.number(), i))
         .collect();
-    let mut work = Work::new(mesh, face_of, bands, &index, wanted);
+    let mut work = Work::new(mesh, face_of, errors, &index);
     for _ in 0..MAX_ROUNDS {
         let todo: Vec<usize> = (0..work.tri.len())
-            .filter(|&t| work.wanted(t) && work.error(t) > target)
+            .filter(|&t| work.err[t] > target)
             .collect();
         if todo.is_empty() {
             break;
@@ -112,7 +96,7 @@ pub(crate) fn refine_only(
             }
             // An earlier split this round may have made it a new triangle,
             // measured next round.
-            if work.error(t) > target {
+            if work.err[t] > target {
                 work.refine(t, faces);
             }
         }
@@ -127,36 +111,22 @@ struct Work<'a> {
     tri: Vec<[u32; 3]>,
     /// The index into the faces of each triangle's face, if it has one.
     face: Vec<Option<usize>>,
-    /// Each triangle's error, the wider side of its band; NaN until a new
-    /// triangle is measured.
+    /// Each triangle's error; NaN until a new triangle is measured.
     err: Vec<f64>,
-    /// How far each triangle's face lies outside and inside it.
-    band: Vec<Band>,
-    /// Whether each triangle is to be refined.
-    want: Vec<bool>,
-    /// The input triangle each triangle came from.
-    parent: Vec<usize>,
     /// The triangles on each side, by its two vertices in order.
-    sides: BTreeMap<(u32, u32), Vec<usize>>,
+    sides: HashMap<(u32, u32), Vec<usize>>,
     index: &'a BTreeMap<u32, usize>,
-}
-
-/// The sides of a triangle, each from a corner to the next.
-fn sides_of(t: [u32; 3]) -> [(u32, u32); 3] {
-    let [a, b, c] = t;
-    [(a, b), (b, c), (c, a)]
 }
 
 impl<'a> Work<'a> {
     fn new(
         mesh: &TriangleMesh,
         face_of: &[FaceId],
-        bands: &[Band],
+        errors: &[f64],
         index: &'a BTreeMap<u32, usize>,
-        wanted: &dyn Fn(usize) -> bool,
     ) -> Self {
         // Merge the vertices the faces repeat at their boundaries.
-        let mut seen: BTreeMap<[u64; 3], u32> = BTreeMap::new();
+        let mut seen: HashMap<[u64; 3], u32> = HashMap::new();
         let mut pos = Vec::new();
         let mut remap = Vec::with_capacity(mesh.vertices.len());
         for p in &mesh.vertices {
@@ -176,29 +146,24 @@ impl<'a> Work<'a> {
             tri: Vec::new(),
             face: Vec::new(),
             err: Vec::new(),
-            band: Vec::new(),
-            want: Vec::new(),
-            parent: Vec::new(),
-            sides: BTreeMap::new(),
+            sides: HashMap::new(),
             index,
         };
         for (i, t) in mesh.triangles.iter().enumerate() {
-            let at = |k: usize| t.get(k).and_then(|v| remap.get(*v as usize).copied());
-            let (Some(a), Some(b), Some(c)) = (at(0), at(1), at(2)) else {
+            let Some(t) = t
+                .iter()
+                .map(|v| remap.get(*v as usize).copied())
+                .collect::<Option<Vec<u32>>>()
+            else {
                 continue;
             };
-            if a == b || b == c || c == a {
+            let t = [t[0], t[1], t[2]];
+            if t[0] == t[1] || t[1] == t[2] || t[2] == t[0] {
                 continue;
             }
             let face = face_of.get(i).and_then(|f| index.get(&f.0)).copied();
-            let band = bands.get(i).copied();
-            let id = work.add([a, b, c], face, band);
-            if let Some(slot) = work.want.get_mut(id) {
-                *slot = wanted(i);
-            }
-            if let Some(slot) = work.parent.get_mut(id) {
-                *slot = i;
-            }
+            let err = errors.get(i).copied().unwrap_or(f64::NAN);
+            work.add(t, face, err);
         }
         work
     }
@@ -207,63 +172,49 @@ impl<'a> Work<'a> {
         (a.min(b), a.max(b))
     }
 
-    fn point(&self, v: u32) -> Option<Point3> {
-        self.pos.get(v as usize).copied()
-    }
-
-    fn wanted(&self, t: usize) -> bool {
-        self.want.get(t).copied().unwrap_or(false)
-    }
-
-    fn error(&self, t: usize) -> f64 {
-        self.err.get(t).copied().unwrap_or(f64::NAN)
-    }
-
     /// Adds a triangle and its sides.
-    fn add(&mut self, t: [u32; 3], face: Option<usize>, band: Option<Band>) -> usize {
+    fn add(&mut self, t: [u32; 3], face: Option<usize>, err: f64) -> usize {
         let id = self.tri.len();
         self.tri.push(t);
         self.face.push(face);
-        self.err.push(band.map_or(f64::NAN, Band::most));
-        self.band.push(band.unwrap_or_default());
-        self.want.push(true);
-        self.parent.push(usize::MAX);
-        for (a, b) in sides_of(t) {
-            self.sides.entry(Self::key(a, b)).or_default().push(id);
+        self.err.push(err);
+        for i in 0..3 {
+            self.sides
+                .entry(Self::key(t[i], t[(i + 1) % 3]))
+                .or_default()
+                .push(id);
         }
         id
     }
 
     /// Replaces triangle `id` with `t` (same face, unmeasured).
     fn replace(&mut self, id: usize, t: [u32; 3]) {
-        let Some(old) = self.tri.get(id).copied() else {
-            return;
-        };
-        for (a, b) in sides_of(old) {
-            if let Some(list) = self.sides.get_mut(&Self::key(a, b)) {
+        let old = self.tri[id];
+        for i in 0..3 {
+            if let Some(list) = self.sides.get_mut(&Self::key(old[i], old[(i + 1) % 3])) {
                 list.retain(|&x| x != id);
             }
         }
-        if let Some(slot) = self.tri.get_mut(id) {
-            *slot = t;
-        }
-        if let Some(slot) = self.err.get_mut(id) {
-            *slot = f64::NAN;
-        }
-        for (a, b) in sides_of(t) {
-            self.sides.entry(Self::key(a, b)).or_default().push(id);
+        self.tri[id] = t;
+        self.err[id] = f64::NAN;
+        for i in 0..3 {
+            self.sides
+                .entry(Self::key(t[i], t[(i + 1) % 3]))
+                .or_default()
+                .push(id);
         }
     }
 
     /// The longest side of triangle `t`, as its two vertices in order, and
-    /// its length (ties to the earlier side); `None` for no such triangle.
-    fn longest(&self, t: usize) -> Option<((u32, u32), f64)> {
-        let v = self.tri.get(t).copied()?;
-        let mut best: Option<((u32, u32), f64)> = None;
-        for (a, b) in sides_of(v) {
-            let len = self.point(a)?.distance(self.point(b)?);
-            if best.is_none_or(|(_, l)| len > l) {
-                best = Some(((a, b), len));
+    /// its length (ties to the earlier side).
+    fn longest(&self, t: usize) -> ((u32, u32), f64) {
+        let v = self.tri[t];
+        let mut best = ((v[0], v[1]), -1.0);
+        for i in 0..3 {
+            let (a, b) = (v[i], v[(i + 1) % 3]);
+            let len = self.pos[a as usize].distance(self.pos[b as usize]);
+            if len > best.1 {
+                best = ((a, b), len);
             }
         }
         best
@@ -279,10 +230,7 @@ impl<'a> Work<'a> {
             if steps > 10_000 {
                 return;
             }
-            let Some(((a, b), len)) = self.longest(t) else {
-                stack.pop();
-                continue;
-            };
+            let ((a, b), len) = self.longest(t);
             if len < MIN_SIDE {
                 stack.pop();
                 continue;
@@ -293,8 +241,8 @@ impl<'a> Work<'a> {
                 .map(|l| l.iter().copied().filter(|&x| x != t).collect())
                 .unwrap_or_default();
             if let Some(&n) = others.iter().find(|&&n| {
-                self.longest(n)
-                    .is_some_and(|((p, q), _)| Self::key(p, q) != Self::key(a, b))
+                let ((p, q), _) = self.longest(n);
+                Self::key(p, q) != Self::key(a, b)
             }) {
                 stack.push(n);
                 continue;
@@ -312,9 +260,7 @@ impl<'a> Work<'a> {
             .get(&Self::key(a, b))
             .cloned()
             .unwrap_or_default();
-        let (Some(pa), Some(pb)) = (self.point(a), self.point(b)) else {
-            return;
-        };
+        let (pa, pb) = (self.pos[a as usize], self.pos[b as usize]);
         let mid = Point3::new(
             0.5 * (pa.x + pb.x),
             0.5 * (pa.y + pb.y),
@@ -325,27 +271,21 @@ impl<'a> Work<'a> {
         // projecting onto each in turn (alternating projections converge to
         // the faces' meeting curve where they cross; a midpoint on one face
         // only would stay on the chord, off the other).
-        let mut on_faces: Vec<&ExactFace> = users
-            .iter()
-            .filter_map(|&t| self.face.get(t).copied().flatten())
-            .filter_map(|k| faces.get(k))
-            .collect();
-        on_faces.sort_by_key(|f| f.number());
-        on_faces.dedup_by_key(|f| f.number());
+        let mut on_faces: Vec<usize> = users.iter().filter_map(|&t| self.face[t]).collect();
+        on_faces.sort_by_key(|&k| faces[k].number());
+        on_faces.dedup();
         let mut on = mid;
-        let rounds = if on_faces.len() > 1 {
+        for _ in 0..if on_faces.len() > 1 {
             BOUNDARY_STEPS
         } else {
             1
-        };
-        for _ in 0..rounds {
+        } {
             let before = on;
-            for f in &on_faces {
-                if let Some(p) = f.on_surface(on)
-                    && p.is_finite()
-                    && p.distance(mid) <= pa.distance(pb)
-                {
-                    on = p;
+            for &k in &on_faces {
+                if let Some(p) = faces[k].on_surface(on) {
+                    if p.is_finite() && p.distance(mid) <= pa.distance(pb) {
+                        on = p;
+                    }
                 }
             }
             if on.distance(before) < 1e-12 {
@@ -355,28 +295,16 @@ impl<'a> Work<'a> {
         self.pos.push(on);
         let m = u32::try_from(self.pos.len() - 1).unwrap_or(u32::MAX);
         for t in users {
-            let Some([v0, v1, v2]) = self.tri.get(t).copied() else {
-                continue;
-            };
+            let v = self.tri[t];
             // The triangle as [p, q, r] with p q the side, in its winding.
-            let turns = [(v0, v1, v2), (v1, v2, v0), (v2, v0, v1)];
-            let Some(&(p, q, r)) = turns
-                .iter()
-                .find(|(p, q, _)| Self::key(*p, *q) == Self::key(a, b))
+            let Some(i) = (0..3).find(|&i| Self::key(v[i], v[(i + 1) % 3]) == Self::key(a, b))
             else {
                 continue;
             };
-            let face = self.face.get(t).copied().flatten();
-            let want = self.wanted(t);
-            let parent = self.parent.get(t).copied().unwrap_or(usize::MAX);
+            let (p, q, r) = (v[i], v[(i + 1) % 3], v[(i + 2) % 3]);
+            let face = self.face[t];
             self.replace(t, [p, m, r]);
-            let id = self.add([m, q, r], face, None);
-            if let Some(slot) = self.want.get_mut(id) {
-                *slot = want;
-            }
-            if let Some(slot) = self.parent.get_mut(id) {
-                *slot = parent;
-            }
+            self.add([m, q, r], face, f64::NAN);
         }
     }
 
@@ -384,26 +312,15 @@ impl<'a> Work<'a> {
     /// each alone and in index order.
     fn measure(&mut self, faces: &[ExactFace], fallback: f64) {
         let new: Vec<usize> = (0..self.tri.len())
-            .filter(|&t| self.error(t).is_nan())
+            .filter(|&t| self.err[t].is_nan())
             .collect();
         let errs = crate::parallel::map_in_order(&new, |&t| {
-            let corners = self.tri.get(t).and_then(|v| {
-                let [a, b, c] = *v;
-                Some([self.point(a)?, self.point(b)?, self.point(c)?])
-            });
-            let even = Band::even(fallback);
-            match (corners, self.face.get(t).copied().flatten()) {
-                (Some(c), Some(k)) => faces.get(k).map_or(even, |f| f.triangle_band(&c)),
-                _ => even,
-            }
+            let v = self.tri[t];
+            let corners = v.map(|i| self.pos[i as usize]);
+            self.face[t].map_or(fallback, |k| faces[k].triangle_error(&corners))
         });
-        for (t, b) in new.into_iter().zip(errs) {
-            if let Some(slot) = self.err.get_mut(t) {
-                *slot = b.most();
-            }
-            if let Some(slot) = self.band.get_mut(t) {
-                *slot = b;
-            }
+        for (t, e) in new.into_iter().zip(errs) {
+            self.err[t] = e;
         }
     }
 
@@ -426,9 +343,8 @@ impl<'a> Work<'a> {
                 triangles: self.tri,
             },
             faces,
-            bands: self.band,
+            errors: self.err,
             largest,
-            parents: self.parent,
         }
     }
 }
@@ -439,25 +355,25 @@ mod tests {
 
     fn setup(
         model: &openchuck_types::brep::BrepModel,
-    ) -> (Vec<ExactFace>, TriangleMesh, Vec<FaceId>, Vec<Band>) {
+    ) -> (Vec<ExactFace>, TriangleMesh, Vec<FaceId>, Vec<f64>) {
         let faces: Vec<ExactFace> = model
             .faces
             .iter()
             .map(|f| ExactFace::new(f).unwrap())
             .collect();
         let (mesh, face_of) = model.joined_tessellation();
-        let bands = (0..mesh.triangles.len())
+        let errors = (0..mesh.triangles.len())
             .map(|i| {
                 let f = faces.iter().find(|f| f.number() == face_of[i].0).unwrap();
-                f.triangle_band(&mesh.triangle(i).unwrap())
+                f.triangle_error(&mesh.triangle(i).unwrap())
             })
             .collect();
-        (faces, mesh, face_of, bands)
+        (faces, mesh, face_of, errors)
     }
 
     /// The sides used by one triangle only, with their total length.
     fn open_sides(mesh: &TriangleMesh) -> (usize, f64) {
-        let mut count: BTreeMap<[u64; 6], usize> = BTreeMap::new();
+        let mut count: HashMap<[u64; 6], usize> = HashMap::new();
         let key = |a: Point3, b: Point3| {
             let (p, q) = if (a.x, a.y, a.z) <= (b.x, b.y, b.z) {
                 (a, b)
@@ -466,7 +382,7 @@ mod tests {
             };
             [p.x, p.y, p.z, q.x, q.y, q.z].map(|v| (v + 0.0).to_bits())
         };
-        let mut length = BTreeMap::new();
+        let mut length = HashMap::new();
         for t in &mesh.triangles {
             for i in 0..3 {
                 let (a, b) = (
@@ -496,7 +412,7 @@ mod tests {
         let (faces, mesh, face_of, errors) = setup(&model);
         let target = 0.0025;
         assert!(
-            errors.iter().any(|e| e.most() > target),
+            errors.iter().any(|e| *e > target),
             "the fixture needs refining"
         );
         let r = refine(&faces, &mesh, &face_of, &errors, target, 0.0);
@@ -532,53 +448,6 @@ mod tests {
     }
 
     #[test]
-    fn req_op_12_refining_chosen_triangles_leaves_the_rest_as_they_were() {
-        // The recheck of a failed pose refines only the triangles that
-        // decide it: the chosen one comes within the target, and only
-        // triangles its splits reach to keep the mesh conforming are split.
-        let model = openchuck_testkit::brep::shouldered_shaft(4);
-        let (faces, mesh, face_of, bands) = setup(&model);
-        let target = 0.0005;
-        let chosen = (0..mesh.triangles.len())
-            .find(|&i| bands[i].most() > 4.0 * target)
-            .expect("a triangle to refine");
-        let all = refine(&faces, &mesh, &face_of, &bands, target, 0.0);
-        let some = refine_only(&faces, &mesh, &face_of, &bands, target, 0.0, &|i| {
-            i == chosen
-        });
-        assert!(some.mesh.triangles.len() > mesh.triangles.len());
-        assert!(
-            some.mesh.triangles.len() * 4 < all.mesh.triangles.len(),
-            "{} of {}",
-            some.mesh.triangles.len(),
-            all.mesh.triangles.len()
-        );
-        // Every triangle lying inside the chosen one is within the target.
-        let t = mesh.triangle(chosen).unwrap();
-        let n = (t[1] - t[0]).cross(t[2] - t[0]);
-        let inside = |p: Point3| {
-            [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
-                .iter()
-                .all(|&(a, b)| (b - a).cross(p - a).dot(n) >= -1e-9)
-        };
-        let mut seen = 0;
-        for (i, tri) in some.mesh.triangles.iter().enumerate() {
-            let c = tri.map(|v| some.mesh.vertices[v as usize]);
-            let centre = Point3::new(
-                (c[0].x + c[1].x + c[2].x) / 3.0,
-                (c[0].y + c[1].y + c[2].y) / 3.0,
-                (c[0].z + c[1].z + c[2].z) / 3.0,
-            );
-            let off = (centre - t[0]).dot(n) / n.length();
-            if off.abs() < 4.0 * bands[chosen].most() && inside(centre + n * (-off / n.length())) {
-                seen += 1;
-                assert!(some.bands[i].most() <= target, "{:?}", some.bands[i]);
-            }
-        }
-        assert!(seen > 1, "the chosen triangle was split");
-    }
-
-    #[test]
     fn req_gc_07_req_nfr_06_refinement_is_the_same_every_time() {
         let model = openchuck_testkit::brep::shouldered_shaft(4);
         let (faces, mesh, face_of, errors) = setup(&model);
@@ -590,14 +459,8 @@ mod tests {
             .install(|| refine(&faces, &mesh, &face_of, &errors, 0.0025, 0.0));
         assert_eq!(a.mesh, b.mesh);
         assert_eq!(
-            a.bands
-                .iter()
-                .map(|e| (e.above.to_bits(), e.below.to_bits()))
-                .collect::<Vec<_>>(),
-            b.bands
-                .iter()
-                .map(|e| (e.above.to_bits(), e.below.to_bits()))
-                .collect::<Vec<_>>()
+            a.errors.iter().map(|e| e.to_bits()).collect::<Vec<_>>(),
+            b.errors.iter().map(|e| e.to_bits()).collect::<Vec<_>>()
         );
     }
 }
