@@ -182,6 +182,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Deviation colours on the part.** Simulating again when nothing that the comparison depends on has changed no longer works the part's deviation colours out again: they show at once.
 - **Fixed: hidden moves shown briefly in a new simulation.** Kinds of toolpath move you have hidden, such as Rapid, stay hidden when a new simulation is shown, instead of appearing for a moment first (#938).
 - **Fixed: the Legend button in a very small Simulate view.** In a very small view, where the path legend is already a **Legend** button, opening it no longer moves the button, so a second click at the same place closes the legend again (#946).
+- **Hairline gaps in a model no longer count as enclosed material.** A slit or fold in the model that the simulation cannot read (a closed gap under about two simulation cells thick, 0.2 mm at the default) is no longer called enclosed material and no longer lands in the results table, the histogram or the worst material left. It is drawn as *Not measured* on the cut part, and each setup with any gets a note in Messages saying how many places, how much surface and where (X from the work zero and a share of the part's length), with a hint to fix it in the model; the note is a warning when they are one percent or more of the surface. Real small cavities still warn as enclosed.
 
 ### G-code generation and posts
 
