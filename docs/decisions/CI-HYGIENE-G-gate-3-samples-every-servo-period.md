@@ -1,6 +1,16 @@
 # CI-HYGIENE-G: Gate 3 samples the simulator's position every servo period (lane CI-HYGIENE)
 
-- **Status:** Proposed by lane CI-HYGIENE on 29 Nov 2026. The coordinator agreed the change on 29 Nov 2026, after the local spike. No requirement or behaviour of the product changes.
+## For the owner
+
+- **What it decides:** Gate 3 records the simulator's position every 1 ms servo period inside LinuxCNC (HAL's `sampler`), instead of polling it from Python.
+  - The polling left 50 to 100 ms gaps, and a corner inside a gap was reported "never reached" (#771).
+  - A lost sample is now an error, so a gap is never passed over silently.
+- **What it changes:** `tools/linuxcnc/sim_driver.py`; the new `tools/linuxcnc/servo_samples.py` with its unit tests; xtask's replay, which copies the new file into each run; and the tools README. There is no image change, no Rust product change and no CI job change.
+- **Evidence:** locally, the flaky `cone_axial_lead` program and all 15 `first_cut` chunks, chunk 8 included, passed with 1 ms gaps. Chunk 8's failure in CI did not reproduce here with the old driver either. So the evidence is the gap removed, not a failure turned into a pass. The pull request's own Gate 3 run will be the CI proof.
+- **Open items:** closes OI-2030; opens OI-2299 (pack the Gate 3 shares onto fewer runners, once share times with the new sampling are measured).
+- **To accept:** sampling in the servo thread, and a lost sample failing the run.
+
+- **Status:** Proposed by lane CI-HYGIENE on 29 Nov 2026; awaiting the project owner's acceptance before its pull request merges (the owner's rule of 29 Nov 2026). The coordinator agreed the change on 29 Nov 2026, after the local spike. No requirement or behaviour of the product changes.
 - **Number:** provisional (CI-HYGIENE-G); the coordinator assigns the decision number at release. It closes OI-2030 and opens OI-2299. No schema number.
 - **Date:** 29 Nov 2026.
 - **Lane:** CI-HYGIENE, branch `claude/lane-ci-hygiene-gate3`, from `main` at `d9fd5dd`.
