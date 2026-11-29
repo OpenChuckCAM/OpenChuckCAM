@@ -161,6 +161,8 @@ With exact contacts the dropped poses lie within the checker's resolution of the
 - Coverage was not measured (`cargo-llvm-cov` is not installed in the container). The STEP-kernel tests ran no tests there: CI shows them.
 - Generated G-code remains the user's to verify (NFR-12).
 
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
+
 ## Follow-up, 29 Nov 2026 (second): a trim segment's bounds come from the cells it crosses (OI-2285, issue #1014, lane SE-PERF)
 
 Built on the follow-up above (branch `claude/lane-se-perf-1014-local-edge-bounds`, stacked on `claude/lane-se-perf-1014-closed-piece-split`): without it a closed piece's cells are whole rings, and a cell's bounds are no tighter than the patch's.
@@ -198,3 +200,4 @@ Built on the follow-up above (branch `claude/lane-se-perf-1014-local-edge-bounds
 - An outline tool on a B-spline face with trims (the outline drop reads the same bounds; its tests pass).
 - Generated G-code remains the user's to verify (NFR-12).
 
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
