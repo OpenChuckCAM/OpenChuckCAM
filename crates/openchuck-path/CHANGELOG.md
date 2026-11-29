@@ -1,6 +1,6 @@
 # Changelog
 
-## Development (PATH-QUALITY; issue #1029; decision 0734, proposed; not breaking, output change; version assigned at release)
+## 0.81.0 (PATH-QUALITY; issue #1029; decision 0734, accepted; not breaking, output change)
 
 - **Changed output (face flow, Automatic, a face that closes round on itself whose rings would break):** the band where the rings go whole round is cut in rings, then each piece beyond it on its own (its edges out and back, then down its middle), one piece after another round the rotary axis, with Stay down joining passes within the band and within a piece only. Before, the whole face followed its outline. The face's note reads "face N closes round on itself, so it is cut in R rings round its band, then each of P pieces beyond the band on its own, ...".
 - **Changed output (the same, with a flat end or bull-nose):** the first pass is the tool's flat radius in from an edge where the face turns down; a piece narrower than the flat end is cut in one pass down its middle, and a band narrower than it in one ring down its middle, each with an information note naming it; and A is not smoothed by tilting there, so the flat end's centre stays on the face.

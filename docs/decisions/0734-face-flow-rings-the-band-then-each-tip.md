@@ -1,17 +1,16 @@
 # 0734: Automatic face flow on a face that closes round on itself rings its band, then cuts each piece beyond it on its own; a flat end keeps its centre on the face (OP-28, NFR-07, NFR-12, GC-07; issue #1029; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 29 Nov 2026. It records the owner's answers on issue #1029, relayed by the coordinator (decision 0049):
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PATH-QUALITY on 29 Nov 2026. It records the owner's answers on issue #1029, relayed by the coordinator (decision 0049):
   - Q-1029-A = A: rings where they go whole round, then each remaining piece on its own, along its long edge and back, one at a time in order round A. The coordinator confirmed that "not meandered" means the order of the pieces, not the passes within one.
   - Q-1029-B = C: on a strip narrower than the flat, one pass down its middle and an information note; elsewhere the first level is inset by the flat's radius on a convex open edge where the strip is wide enough.
 
-  The coordinator's rulings of 29 Nov 2026: the convex test (item 2) is accepted; the strip's width is measured exactly across it (item 3); the upright flat end and the inset stay in the split, which the owner confirmed (Q-1029-D = A, *Limits*). The owner's answer Q-1029-C = A, relayed the same day, approves both notes as drafted, with the rules in item 3, and Q-1029-E = A names a band narrower than the flat end in Note 1's pattern. Only the project owner accepts this record (decision 0049); it is run past the owner before the pull request that adds it is merged.
+  The coordinator's rulings of 29 Nov 2026: the convex test (item 2) is accepted; the strip's width is measured exactly across it (item 3); the upright flat end and the inset stay in the split, which the owner confirmed (Q-1029-D = A, *Limits*). The owner's answer Q-1029-C = A, relayed the same day, approves both notes as drafted, with the rules in item 3, and Q-1029-E = A names a band narrower than the flat end in Note 1's pattern.
 - **Date:** 29 Nov 2026.
 - **Issue:** #1029 (face flow, Automatic, on the blisk's outside face: a flat end's centre up to 1.58 mm beyond the face, and 282 runs).
 - **Requirements:** OP-28 (face flow finishing), NFR-07, NFR-12, GC-07 and NFR-06 (determinism).
-- **Amends:** proposed [decision 0686](0686-face-flow-stays-down-follows-outlines-and-drops-short-cuts.md) item 2 and "For the owner" (c): on a face that closes round on itself where its rings would break, Automatic no longer follows the whole outline (item 1 below).
-- **Open items:** none added yet. The owner's question on *Limits* becomes an open item at release if it is not answered first.
-
-Numbering: decision 0734, reserved by the coordinator on 29 Nov 2026 (released back by WORDING-DOCS), to be rechecked across `main` and the unmerged branches at the release push; the version is assigned then. No project schema number is needed: nothing stored changes.
+- **Amends:** accepted [decision 0686](0686-face-flow-stays-down-follows-outlines-and-drops-short-cuts.md) item 2 and "For the owner" (c): on a face that closes round on itself where its rings would break, Automatic no longer follows the whole outline (item 1 below).
+- **Number:** 0734, reserved by the coordinator on 29 Nov 2026 (released back by WORDING-DOCS) and rechecked at the release push across `main` (61b2f777) and the unmerged branches. No project schema number is needed: nothing stored changes.
+- **Open items:** none added.
 
 ## Context
 
