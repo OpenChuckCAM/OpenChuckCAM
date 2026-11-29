@@ -1,6 +1,6 @@
 # 0730: SP-16, a cheaper proof for the Thorough gouge check (OP-12, NFR-04, NFR-06)
 
-- **Status:** Proposed by lane SIMUL-EDGE on 29 Nov 2026. It is the spike of step 4 of the plan that followed the review of the Thorough gouge check (decision 0729, OI-9977). The project owner approved that plan on 29 Nov 2026, option A, steps 1 to 4, relayed by the coordinator (decision 0049). The coordinator approved this spike's plan on the same day. Only the project owner accepts this record.
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane SIMUL-EDGE on 29 Nov 2026. It is the spike of step 4 of the plan that followed the review of the Thorough gouge check (decision 0729, OI-9977). The project owner approved that plan on 29 Nov 2026, option A, steps 1 to 4, relayed by the coordinator (decision 0049). The coordinator approved this spike's plan on the same day.
 - **Date:** 29 Nov 2026.
 - **Spike branch:** `spike/sp-16-cheaper-move-proof`. The code is in `spikes/sp16-move-proof/`, a separate Cargo project with an empty `[workspace]` table, and the write-up is in `RESULT.md` beside it. It is never merged.
 - **Requirements:**
