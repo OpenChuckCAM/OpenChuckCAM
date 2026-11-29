@@ -1,11 +1,11 @@
 # 0732: The pre-release channel keeps its own settings, library and logs (lane RELEASE-TOOLING; with decision 0718)
 
-- **Status:** Draft, Proposed by lane RELEASE-TOOLING on 29 Nov 2026. It records the owner's answer to Q9 (the pre-release channel has its own settings and library folders, to avoid clashes with the release; relayed by the coordinator, 29 Nov 2026). The owner chose the channel's name and its members (Q10, answer A: the channel is "Pre-release", holding nightlies and release candidates; relayed 29 Nov 2026), so the folder names are fixed. The owner chose the first-run copy (Q11, answer A: machines and tool library only, never `settings.toml`; relayed 29 Nov 2026), so item 6 is decided and built with the rest (tests first). Only the project owner accepts this record.
+- **Status:** Proposed by lane RELEASE-TOOLING on 29 Nov 2026 (built and tested locally, see *Verification*; waiting for the project owner to accept it). It records the owner's answer to Q9 (the pre-release channel has its own settings and library folders, to avoid clashes with the release; relayed by the coordinator, 29 Nov 2026). The owner chose the channel's name and its members (Q10, answer A: the channel is "Pre-release", holding nightlies and release candidates; relayed 29 Nov 2026), so the folder names are fixed. The owner chose the first-run copy (Q11, answer A: machines and tool library only, never `settings.toml`; relayed 29 Nov 2026), so item 6 is decided and built with the rest (tests first). Only the project owner accepts this record.
 - **Date:** 29 Nov 2026.
 - **Requirements:** SET-01 and TL-01 (the default machine and tool library folders), PRJ-08 (recovery), NFR-16 (the build information), NFR-18 (the diagnostic log), NFR-12 (the notice acknowledgement), NFR-09 (no network).
 - **Amends, if accepted:** [decision 0151](0151-build-traceability.md) (only the front ends use the build information; they now also say the channel), [decision 0029](0029-slice-8-viewport-and-shell.md) item 15 (the default library folders), and [decision 0718](0718-windows-installer.md) item 18 (shared data, replaced by this record).
-- **Numbers:** decision 0732 (the coordinator's next free for this lane). An open item may be needed for the first-run copy if it is deferred: to be allocated.
-- **Open items:** none added yet.
+- **Numbers:** decision 0732, allocated by the coordinator on 29 Nov 2026. No open item was needed: the first-run copy is built, not deferred.
+- **Open items:** none added.
 
 ## Context
 
@@ -60,4 +60,10 @@ Found no other per-user location in the source (a search of `crates` and `apps` 
 
 ## Verification
 
-Not run. Nothing here is built. The table of locations comes from reading the source on 29 Nov 2026, not from running the application.
+Built and tested on Linux in the session, at the commits of the branch `claude/lane-release-tooling-channel-data`; nothing was run on Windows or macOS, and no nightly build was made with the channel set.
+
+- **Tests (all pass):** `openchuck-buildinfo` 14 (the channel names and folders, the variable parsing, the candidate text of decision 0717), the `openchuck-app` library tests (333 at the full run, 335 after the tests added for the coverage check) and its integration library tests (23) (the folder-name rules, set once, disjoint per-channel folders on the three platforms, the release default, the settings files in the application folder, the first-run copy: due or not, not asked again, machines and tools copied and not `settings.toml`, the release's folders never written, no overwrite, no link followed, unreadable files reported, a failed copy keeps the question), `openchuck-ui` 849 (the log folder per platform and channel, the first-run dialog: asks, Copy, Start empty, failure, nothing to ask), `openchuck-cli` (the `--version` channel line). `cargo clippy --workspace --all-targets` and `cargo fmt` are clean; `cargo xtask deps`, `licences`, `records` and `trace` (106 of 106 P1 requirements have tests) pass on the branch's own base.
+- **Written with the code, not first.** With each core rule broken in turn the tests failed, and the code was restored: both channels using one folder name (the build information test), the folder function ignoring the channel name (the integration test), `settings.toml` copied too and the answer written into the release's folder (the first-run copy test).
+- **Coverage** (`cargo llvm-cov`, the crates' own new tests): `openchuck-buildinfo` 97.6% (every new line covered), `first_run_copy.rs` 99.2% (uncovered: two defensive error returns), the new `library.rs` lines covered; in `openchuck-ui` the lines not reached by these tests are `Shell::new`'s call that reads the environment, `choose_channel_folders` in `main.rs` (runs only in `main`) and the environment-reading log folder default.
+- **By hand:** a misspelt `OPENCHUCK_RELEASE_CHANNEL` stops the build with its message.
+- **Not verified:** the Windows and macOS path rules on those systems (they are tested as pure functions with the platforms named), a real nightly build with `OPENCHUCK_RELEASE_CHANNEL=prerelease` in CI, the dialog on a real display, and that two builds never overwrite each other's settings choices (`settings.toml` is written by table, and the two channels no longer share it). The table of locations comes from reading the source.
