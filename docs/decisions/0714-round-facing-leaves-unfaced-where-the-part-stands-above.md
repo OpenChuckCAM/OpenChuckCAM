@@ -8,7 +8,7 @@
 
   One choice in it is the lane's, not the owner's: tabs keep the stock to leave (item 1). Only the project owner accepts this record (decision 0049).
 - **Date:** 28 Nov 2026.
-- **Issue:** #996 (Round facing of the Baluster example's round bar refused by Round's completion check). Builds on [decision 0711](0711-round-facing-turns-a-above-the-setup.md) (#880), in the same pull request.
+- **Issue:** #996 (Round facing of the Baluster example's round bar refused by Round's completion check). Builds on [decision 0713](0713-round-facing-turns-a-above-the-setup.md) (#880), in the same pull request.
 - **Requirements:** OP-24 (Facing), SET-09 (held regions), NFR-07 (a clear message, naming what to change), NFR-12, GC-07 and NFR-06 (determinism).
 - **Amends:**
   - accepted [decision 0161](0161-tools-keep-clear-of-the-gripped-length.md) item 4 ("the held region stays in the target"), for Round facing only: the held region stays in what Round's drops meet, but without the stock to leave round it;
@@ -18,11 +18,11 @@
     - item 6 ("Unchanged: ... Round over the whole stock with no margin"): Round beside a grip with a stock to leave, and Round where the part stands above the finished radius, now generate differently.
 - **Open items:** none added. Issue #998 (the LinuxCNC post refuses Round facing of this bar in its written-motion timing) is separate and is given to another lane.
 
-Numbering: decision 0714, provisional: the coordinator gives the number at the release push. No project schema number is needed: nothing stored changes.
+Numbering: decision 0714, assigned by the coordinator at the release push, in merge order. No project schema number is needed: nothing stored changes.
 
 ## Context
 
-With decision 0711 the Baluster's round bar (Round, the Part extent) no longer met the rapid refusal. Round's completion check (`facing/validation/legacy.rs`) then refused it in two ways:
+With decision 0713 the Baluster's round bar (Round, the Part extent) no longer met the rapid refusal. Round's completion check (`facing/validation/legacy.rs`) then refused it in two ways:
 - "round has an unfinished axial/angular strip";
 - "raised/off-axis Round composite-target completion is not checked".
 
@@ -59,7 +59,7 @@ The lane's investigation found two causes.
    The library's text starts "Round facing leaves", as the owner approved it. The application shows it in the house form of notes (decision 0536 section 3), "Facing (operation '<name>'): round facing leaves ...", which lowers the first letter after the prefix; the examples above are as the application shows them.
 
    It claims nothing about the program being safe (NFR-12).
-4. **How Round goes past an unfaced stretch (the owner's answers on the links).** One link per stretch and per layer, made by the assembler under decision 0711:
+4. **How Round goes past an unfaced stretch (the owner's answers on the links).** One link per stretch and per layer, made by the assembler under decision 0713:
    - a rapid straight up, at fixed A, to the setup's enclosing radius plus the approach distance (on the Baluster's bar 16.971 + 1 = 17.971 mm);
    - one rapid along X, turning A only at that height;
    - a rapid straight down, then a plunge at the plunge feed.
@@ -86,7 +86,7 @@ Tests were written first, each seen failing before the code. All are in release,
   - `req_op_24_req_nfr_07_round_facing_to_{22|23_5}_with_{1_mm|0_5_mm|none}_to_leave_on_the_baluster_bar_generates` (six tests): each generates and posts. Where the part with its stock to leave stands above the finished radius, by the STL sampled every 0.01 mm, there is one note, and its stretches cover every such X. No fed move comes below the part's own surface under the tool plus the stock to leave, less 0.011 mm, by an exact clip of the part to the tool's footprint along its axis. Where nothing stands above, there is no note. The six took 123 s together in release (2 threads each, run in parallel).
   - `req_op_24_req_set_09_round_facing_beside_a_grip_keeps_its_ring_with_a_stock_to_leave` (H1): size 23.5, stock to leave 0.5, start held. The ring at the grip turns a whole turn at the tool's centre limit, X 27.078, and no fed move comes within 0.5 mm of the grip. Before, the ring was dropped and the check refused.
   - `req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count`: the toolpath is the same at 1, 2 and 8 threads.
-- Every existing Round and Facing test passes unchanged. Suites in release on 25cf866f (with decision 0711's change):
+- Every existing Round and Facing test passes unchanged. Suites in release on 25cf866f (with decision 0713's change):
   - `openchuck-path`: 162 unit and 955 integration tests pass;
   - `openchuck-app`: 318 unit (1 ignored) and 652 integration tests pass;
   - `openchuck-cli`: 7 unit, 35 cli and 50 e2e tests pass;

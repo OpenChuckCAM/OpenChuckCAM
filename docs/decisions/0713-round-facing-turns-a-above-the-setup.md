@@ -1,4 +1,4 @@
-# 0711: Round facing's links that turn A rise above the whole setup first (OP-24, OP-14, NFR-07, NFR-12; issue #880; lane PATH-QUALITY)
+# 0713: Round facing's links that turn A rise above the whole setup first (OP-24, OP-14, NFR-07, NFR-12; issue #880; lane PATH-QUALITY)
 
 - **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #880 ("880 A": Round's links that turn A first rise above the setup's enclosing radius plus the margin, then turn A, then come down; whole-turn rings unchanged; the check's strict proof stays), relayed by the coordinator (decision 0049). Only the project owner accepts this record (decision 0049).
 - **Date:** 28 Nov 2026.
@@ -7,7 +7,7 @@
 - **Amends:** nothing. Facing's rapid check (`facing/motion.rs`, `verify_rapid_clearance`) is unchanged.
 - **Open items:** none added.
 
-Numbering: decision 0711, provisional: the coordinator gives the number at the release push. No project schema number is needed.
+Numbering: provisional 0711, renumbered 0713 at the release push by the coordinator, in merge order (main's highest was 0712). No project schema number is needed.
 
 ## Context
 
