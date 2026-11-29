@@ -81,3 +81,4 @@ Not chosen: the post no longer combining a run of single-unit steps. It would ha
 - Not verified: the propeller case's export with this change (it needs the branch of decision 0277's second follow-up as well; reported separately). No machine run. Coverage was not measured in the container (`cargo-llvm-cov` is not installed).
 - Generated G-code remains the user's to verify (NFR-12).
 
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
