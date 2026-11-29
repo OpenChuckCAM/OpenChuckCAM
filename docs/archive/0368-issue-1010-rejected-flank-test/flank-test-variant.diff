@@ -1,0 +1,162 @@
+diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
+index fb170cf..437cb56 100644
+--- a/crates/openchuck-path/src/simultaneous.rs
++++ b/crates/openchuck-path/src/simultaneous.rs
+@@ -2348,6 +2348,37 @@ impl Plan<'_> {
+         })
+     }
+ 
++    /// Whether the tool's flank passes through the part on the straight
++    /// move from `a` to `b` (issue #1010): at poses a quarter of the reach
++    /// apart along it, as [`long_move_cuts`](Self::long_move_cuts) takes
++    /// them, whether the surface comes nearer a point of the tool's axis
++    /// than the tool's radius less the tolerance. The points are a quarter
++    /// of the radius apart from one radius above the tip to one below the
++    /// top of the flutes, so each is the centre of a ball inside the tool.
++    fn flank_cuts(&self, a: &Node, b: &Node) -> bool {
++        let r = self.drop_profile.cutting_radius();
++        let top = self.drop_profile.top();
++        let within = r - self.tolerance;
++        if within <= 0.0 || top < 2.0 * r {
++            return false;
++        }
++        let travel = self.travel(a, b);
++        let n = ((4.0 * travel / self.reach).ceil() as usize).clamp(4, MAX_TEST_POSES);
++        let heights = ((top - 2.0 * r) / (0.25 * r)).ceil().max(1.0) as usize;
++        let surface = self.input.surface;
++        (1..n).any(|k| {
++            let at = Node {
++                t: a.t + (b.t - a.t) * k as f64 / n as f64,
++                ..*a
++            };
++            let (line, _) = self.straight_pose(a, b, &at);
++            (0..=heights).any(|j| {
++                let h = r + (top - 2.0 * r) * j as f64 / heights as f64;
++                surface.within(line.origin + line.axis.get() * h, within)
++            })
++        })
++    }
++
+     /// Whether the move from `a` to `b` is a wall move (decision record 0050
+     /// item 2; decision record 0363 item 2, OI-337): its tip moves across the
+     /// tool axis, and A turns the tool's edge, by less than the tolerance, so
+@@ -2436,6 +2467,15 @@ impl Plan<'_> {
+                 let over = self.deviation(track, a, b, &mid);
+                 let error = over.unwrap_or(0.0);
+                 let jumps = self.travel(a, b) > self.reach;
++                // On a hidden surface the move test reads how deep the point
++                // the tool rests on lies inside the tool. A point on the
++                // tool's straight side stays on it however far the tool is
++                // moved along its axis, so that reading is blind to a cut by
++                // the flank, which is what a tool turned by A between two
++                // positions close together on the part makes. Such a move is
++                // split like any that fails, and after the last halving the
++                // pass breaks there (OP-12, OP-20; issue #1010).
++                let flank = jumps && track.contour.is_some() && self.flank_cuts(a, b);
+                 if depth < MAX_DEPTH {
+                     // The straight move must hold at the quarter points too.
+                     // A quarter with no material under it is no reason to
+@@ -2459,6 +2499,7 @@ impl Plan<'_> {
+                     let second = self.node(track, axis, 0.5 * (mid.t + b.t));
+                     if over.is_none_or(|e| e.abs() > self.chord)
+                         || clash(&mid)
++                        || flank
+                         || self.long_move_cuts(track, axis, a, b)
+                         || quarter(&first)
+                         || quarter(&second)
+@@ -2482,6 +2523,8 @@ impl Plan<'_> {
+                         a: mid.a.0,
+                     });
+                     out.points.push(None);
++                } else if flank {
++                    out.points.push(None);
+                 } else if (error.abs() > self.chord || jumps) && !self.wall_move(a, b) {
+                     // After every halving the tool still cuts in, or still
+                     // jumps further than its radius between two points as
+diff --git a/crates/openchuck-path/tests/simultaneous_hidden.rs b/crates/openchuck-path/tests/simultaneous_hidden.rs
+index 5fb052e..065592d 100644
+--- a/crates/openchuck-path/tests/simultaneous_hidden.rs
++++ b/crates/openchuck-path/tests/simultaneous_hidden.rs
+@@ -1163,3 +1163,82 @@ fn req_op_20_req_op_02_only_areas_inside_the_operations_boundary_are_reported()
+         assert!(u.x.1 <= 10.0 + 0.6, "{u:?}");
+     }
+ }
++
++#[test]
++fn req_op_12_req_op_20_a_flat_end_is_not_fed_through_a_blade_on_a_hidden_pass() {
++    // Issue #1010. Two separate radial blades at one X: their sides are
++    // hidden from the drive and finished by passes of their own, where the
++    // tool leans a long way and A turns far between two positions that are
++    // close together on the part. A flat end's body sweeps through the
++    // blade on such a move while its test poses read nothing, so the move
++    // must not be fed.
++    let blades: Vec<Vec<(f64, f64)>> = [90.0, 270.0]
++        .iter()
++        .map(|a| blade(*a, 3.0, 12.0, 2.0))
++        .collect();
++    let mesh = join(
++        &blades
++            .iter()
++            .map(|b| prism(b, 0.0, 6.0, 12))
++            .collect::<Vec<_>>(),
++    );
++    let flat = tool(ToolShape::FlatEnd, 3.0);
++    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 16.0, &flat);
++    let path = generate_on(&f, &f.input(), &[]);
++    let outline = Outline::new(&f.tool);
++    let poses = poses_along(&path, &f.rotary, 4);
++    let x = (1.0, 5.0);
++    let mut worst = 0.0_f64;
++    let mut most = 0.0_f64;
++    let mut over = 0;
++    let mut count = 0;
++    for b in &blades {
++        let (_, deepest) = extremes(&left_on(&outline, &poses, &on_polygon(b, x, 0.25), 3.0));
++        worst = worst.min(deepest);
++        // The two sides, between 5 and 11 mm from the axis.
++        let side = |p: (f64, f64), q: (f64, f64)| {
++            let lerp = |t: f64| (p.0 + t * (q.0 - p.0), p.1 + t * (q.1 - p.1));
++            on_segment(lerp(2.0 / 9.0), lerp(8.0 / 9.0), x, 0.25)
++        };
++        let mut points = side(b[0], b[1]);
++        points.extend(side(b[3], b[2]));
++        let left = left_on(&outline, &poses, &points, 3.0);
++        most = most.max(extremes(&left).0);
++        over += left.iter().filter(|l| **l > 0.05).count();
++        count += left.len();
++    }
++    eprintln!("sides: most left {most:.4}; {over} of {count} points over 0.05");
++    let longest = {
++        let mut from = path.group.start;
++        let mut m = 0.0_f64;
++        for s in &path.group.segments {
++            if s.kind == MoveKind::Cutting {
++                m = m.max((s.end.a.0 - from.a.0).abs());
++            }
++            from = s.end;
++        }
++        m
++    };
++    eprintln!(
++        "flat end on blades: deepest {worst:.4} mm; largest A turn in one cutting move {longest:.2} deg; {} segments",
++        path.group.segments.len()
++    );
++    if std::env::var_os("OPENCHUCK_DBG").is_some() {
++        for b in &blades {
++            let pts = on_polygon(b, x, 0.25);
++            let left = left_on(&outline, &poses, &pts, 3.0);
++            if let Some((p, l)) = deepest_at(&pts, &left) {
++                eprintln!("DBG deepest {l:.4} at {p:?}");
++                for (i, q, l) in cutting(&outline, &path, &f.rotary, p, 0.05).into_iter().take(6) {
++                    let seg = &path.group.segments;
++                    let from = seg.get(i.wrapping_sub(1)).map(|s| (s.end.tip, s.end.a));
++                    eprintln!("DBG move {i} cuts {l:.4} pose tip {:?} axis {:?}; from {from:?} to {:?}", q.tip, q.axis, (seg[i].end.tip, seg[i].end.a));
++                }
++            }
++        }
++    }
++    assert!(worst >= -TOLERANCE, "{worst}");
++    // And the sides are still finished: the passes are broken at those
++    // moves, not left out.
++    assert!(most <= LEFT, "{most}");
++}
