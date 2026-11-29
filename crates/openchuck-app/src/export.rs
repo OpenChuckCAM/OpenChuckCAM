@@ -201,6 +201,7 @@ fn setup_collisions(run: &Regeneration) -> Vec<String> {
                         &setup.name,
                         w,
                         Some(machine.rotary_origin.x),
+                        openchuck_types::position::WorkFrame::of_setup(&setup.frame),
                     )
                 }),
         );

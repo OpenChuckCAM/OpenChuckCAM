@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking)
+
+- **Breaking, added:** a position along the rotary axis in a message is written from the setup's work zero (decision 0699).
+  - New module `position`: `WorkFrame` (the work zero as a setup-frame X; `x`, `number`, `x_span`, `to_work`, `to_setup`, `of_setup`), the three labels of `position::label` ("machine X", "from the rotary reference point", "model X") and `machine_x`, `model_x` and `x_and_machine_x`.
+  - `JobContext` gains a private field for the frame: `JobContext::new` is unchanged and writes a zero of 0, `with_work_frame` and `work_frame` set and read it. A `JobContext` can no longer be built with a struct literal.
+  - `SetupWarning::text(frame)` writes a setup warning from the work zero; `Display` is the same as `text` for a zero of 0. `SetupWarningKind::OutsideTravel` gains the field `setup_x` (the place along the axis, in the setup frame, `None` across it), so a travel warning along the axis reads "the end of the stock is at X 217.010 (machine X 235.000), outside the travel ...".
+  - `validate_workholding` takes the work frame (`WorkFrame`) before the field name, for the positions in its error.
+- **Changed output:** the warning for a stock or part behind the rotary reference point reads "the stock starts at X -1.000 from the rotary reference point, 1.000 mm inside the headstock (that point is the headstock face on the Makera Z1)". Nothing else changes for a work zero of 0.
+
+## 0.78.0
+
+- **Family release (0.78.0; PATH-QUALITY; issues #880 and #996):** `openchuck-path` adds `Pass::turn_above` and `FacingGeometry::Round::above` (breaking), raises Round facing's links that turn A above the setup, and leaves Round unfaced where the part stands above the finished radius; no change to this crate.
+
+## 0.77.0
+
+- **Family release (0.77.0; PATH-QUALITY; issues #967 and #971):** `openchuck-path` faces an end with a lip down to the lip, reads whether a tab meets an end against the part alone, and counts indexed finishing's run-outs and the steps between rings past a point towards the most points; no change to this crate.
+
+## 0.76.0
+
+- **Family release (0.76.0; SEV1-929; issue #998):** `openchuck-post` writes each fed F word rounded down, never up, to at least four significant figures (changed output: F words below 100 gain a digit, and no F word is above the exact feed); no change to this crate.
+
 ## 0.75.0
 
 - **Family release (0.75.0; PATH-QUALITY; issue #957):** `openchuck-path` measures a lead or helix entry of an operation limited to a selection against the part's faces outside the selection that it comes near, and refuses one that would cut them; no change to this crate.
