@@ -1,15 +1,15 @@
 # 0739: One file for a bug report, written on the user's computer from the Help menu or the command line (NFR-20, NFR-09, NFR-16, NFR-17, NFR-18, NFR-07; issue #754; lane PROJECT-UX-B)
 
-- **Status:** Proposed by lane PROJECT-UX-B on 28 Nov 2026. It is built as the project owner answered on 25 Nov 2026, relayed by the coordinator (decision 0049):
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PROJECT-UX-B on 28 Nov 2026. It was built as the project owner answered on 25 Nov 2026, relayed by the coordinator (decision 0049):
   - Q4a A: a new P2 requirement, NFR-20. The owner agreed its text and its verification row as written here, relayed on 25 Nov 2026.
   - Q4b A: what goes in, and the form, as item 2.
   - The bug-report form gets a note, with the agreed wording.
 
-  The owner has not yet accepted the record itself (OI-9945).
+  The acceptance closes OI-9945.
 - **Date:** 28 Nov 2026.
 - **Requirements:** NFR-20 (new, P2, added by this record), NFR-09 (offline, nothing sent), NFR-16 (build information), NFR-17 (the log), NFR-18 (the action list), NFR-07 (a clear refusal).
 - **Amends:** `docs/requirements.md` gains NFR-20 and `docs/verification-plan.md` its row, both in the wording the owner agreed. `.github/ISSUE_TEMPLATE/bug_report.yml` gains the note, with the agreed wording and the placeholder "0.xx.0" until the coordinator gives the version at release.
-- **Open items:** adds OI-9945 (the owner's acceptance) and OI-9946 (the owner's check on Windows). The OI numbers are provisional; the coordinator gives them at release, in merge order.
+- **Open items:** adds OI-9945 (the owner's acceptance, closed on 29 Nov 2026) and OI-9946 (the owner's check on Windows). The OI numbers are provisional; the coordinator gives them at release, in merge order.
 - **Number:** 0739, allocated by the coordinator on 29 Nov 2026. The open items keep provisional numbers until release.
 
 NFR-20 was the next free requirement number on `main` and on every branch on 24 Nov 2026 (the coordinator confirmed). No project schema number. No library-family change, so no version bump (decision 0048). No new dependency: the zip is written by this code (no compression), and nothing uses a network client (`cargo xtask deps`).

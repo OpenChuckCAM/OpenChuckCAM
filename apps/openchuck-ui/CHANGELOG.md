@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (PROJECT-UX-B, B4; issue #754; record 0739, proposed)
+## Unreleased (PROJECT-UX-B, B4; issue #754; decision 0739, accepted)
 
 - **Added:** Help > Save files for a bug report… (`shell::bug_report`): the always-included and chosen parts, the list of what the file holds, and Save through the platform's save dialog. `ExportPanel::written_files`.
 
