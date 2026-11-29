@@ -43,14 +43,18 @@ impl Section {
             let Some(corners) = mesh.triangle(index) else {
                 continue;
             };
-            let high = corners.map(|p| p.x >= x);
-            if high.iter().all(|h| *h) || high.iter().all(|h| !*h) {
+            let [a, b, c] = corners;
+            let (high_a, high_b, high_c) = (a.x >= x, b.x >= x, c.x >= x);
+            if (high_a && high_b && high_c) || !(high_a || high_b || high_c) {
                 continue;
             }
             let mut cuts = Vec::with_capacity(2);
-            for (a, b) in [(0, 1), (1, 2), (2, 0)] {
-                if high[a] != high[b] {
-                    let (p, q) = (corners[a], corners[b]);
+            for ((p, high_p), (q, high_q)) in [
+                ((a, high_a), (b, high_b)),
+                ((b, high_b), (c, high_c)),
+                ((c, high_c), (a, high_a)),
+            ] {
+                if high_p != high_q {
                     let t = (x - p.x) / (q.x - p.x);
                     cuts.push((p.y + t * (q.y - p.y), p.z + t * (q.z - p.z)));
                 }
@@ -86,7 +90,9 @@ impl Section {
             cuts.push(1.0);
             cuts.sort_by(f64::total_cmp);
             for pair in cuts.windows(2) {
-                let (t0, t1) = (pair[0], pair[1]);
+                let &[t0, t1] = pair else {
+                    continue;
+                };
                 let point = |t: f64| (from.0 + t * (to.0 - from.0), from.1 + t * (to.1 - from.1));
                 let (p0, p1) = (point(t0), point(t1));
                 let middle = point(0.5 * (t0 + t1));
@@ -248,6 +254,7 @@ pub(crate) mod fixtures {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::fixtures::prism;
     use super::*;

@@ -613,7 +613,8 @@ pub fn tab_length_notes_where(
         .map(|b| (b.min.x, b.max.x));
     let (part_low, part_high) = (part.bounds.min.x, part.bounds.max.x);
     let middle = 0.5 * (part_low + part_high);
-    let mut walls: [Option<Vec<f64>>; 2] = [None, None];
+    let mut head_wall: Option<Vec<f64>> = None;
+    let mut tail_wall: Option<Vec<f64>> = None;
     let mut out = Vec::new();
     for (i, tab) in resolved.tabs.iter().enumerate() {
         if !(tab.length.0 < tool_diameter - 1e-9 && !skip.contains(&i) && counts(tab)) {
@@ -633,8 +634,8 @@ pub fn tab_length_notes_where(
         if !held_beyond {
             continue;
         }
-        let end = usize::from(!head);
-        let reach = walls[end].get_or_insert_with(|| {
+        let wall = if head { &mut head_wall } else { &mut tail_wall };
+        let reach = wall.get_or_insert_with(|| {
             let x = if head {
                 part_low + crate::tab_section::INSIDE_FACE
             } else {
@@ -791,7 +792,8 @@ pub fn unheld_tabs(
     let skip = unresolved_tabs(workholding, stock, Some(part));
     let (part_low, part_high) = (part.bounds.min.x, part.bounds.max.x);
     let middle = 0.5 * (part_low + part_high);
-    let mut sections: [Option<crate::tab_section::Section>; 2] = [None, None];
+    let mut head_section: Option<crate::tab_section::Section> = None;
+    let mut tail_section: Option<crate::tab_section::Section> = None;
     let mut out = Vec::new();
     for (i, tab) in resolved.tabs.iter().enumerate() {
         if skip.contains(&i) {
@@ -821,7 +823,12 @@ pub fn unheld_tabs(
             });
             continue;
         }
-        let section = sections[usize::from(!head)].get_or_insert_with(|| {
+        let slot = if head {
+            &mut head_section
+        } else {
+            &mut tail_section
+        };
+        let section = slot.get_or_insert_with(|| {
             let x = if head {
                 part_low + crate::tab_section::INSIDE_FACE
             } else {
