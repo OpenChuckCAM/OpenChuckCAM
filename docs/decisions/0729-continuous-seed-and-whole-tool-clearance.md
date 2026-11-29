@@ -1,4 +1,4 @@
-# SIMUL-EDGE-1: Simultaneous finishing that never cuts into a sharp edge: a continuous seed and a gap test of the whole tool (OP-05, OP-06, OP-12, OP-14, OP-20, NFR-04, NFR-06, NFR-07, NFR-12, GC-07; issues #914, #710; lane SIMUL-EDGE)
+# 0729: Simultaneous finishing that never cuts into a sharp edge: a continuous seed and a gap test of the whole tool (OP-05, OP-06, OP-12, OP-14, OP-20, NFR-04, NFR-06, NFR-07, NFR-12, GC-07; issues #914, #710; lane SIMUL-EDGE)
 
 - **Status:** Accepted by the project owner on 25 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane SIMUL-EDGE on 25 Nov 2026; the owner answered all seven questions the same day, each as recommended (A), with three additions (see *The owner's answers* below), and accepted the record as updated to them, including the name *tool gap* (`SurfaceSource::tool_gap`, `ToolGap`). **Amended 29 Nov 2026 by lane SIMUL-EDGE, proposed:** the Thorough gouge check, OP-12's guarantee for the default, and the exact-part measure shelved (see *Later answers* and *The exact-part measure (shelved)*). The owner chose A on 29 Nov 2026 to each question asked (relayed). The acceptance of the record as amended is the owner's (OI-9975).
 - **Date:** 25 Nov 2026.
@@ -7,7 +7,7 @@
 - **Builds on:** the owner's answer to Q1 of the proposed record [PATH-QUALITY-1](https://github.com/openchuckcam/openchuckcam/blob/docs/decision-PATH-QUALITY-1-finishing-and-ramps/docs/decisions/PATH-QUALITY-1-finishing-edges-points-and-ramps.md) (draft pull request #913, on branch `docs/decision-PATH-QUALITY-1-finishing-and-ramps`), relayed by the coordinator on 25 Nov 2026: **option C, in its own lane** (this one). Option C is the general continuous seed of OI-337 item 1, and a clearance test of the whole tool at every test point, so that simultaneous finishing never cuts into the part, instead of only catching the cut (option A) or only rolling round edges (option B) (where the work starts); and accepted [decision 0255](0255-bounded-tool-contact-checker.md) (the convex-tool argument behind a bounded tool-to-surface distance, and the independent checker `openchuck_testkit::contact`), [0363](0363-simultaneous-finishing-off-axis-sections-walls-and-held-ends.md) item 2 (the wall move, the narrow seed fix), [0133](0133-simultaneous-fitter-tests-the-quarter-points.md) and [0113](0113-toolpath-choices-rounding-cannot-flip.md) (the move test), [0368](0368-simultaneous-finishing-of-hidden-surfaces.md) (hidden surfaces, and breaks where the shank meets the part), [0515](0515-unreachable-areas-in-the-viewport.md) (unreached areas on the part), [0048](0048-pre-1-0-api-changes.md) (a breaking library change bumps the workspace minor version) and [0545](0545-blended-steps-between-rings.md) D3 (when saved operations keep their programs).
 - **Amends:** decision 0363 item 2's narrow seed (the flat bottom's blend from centre to corner is replaced by Q1's seed), and decision 0133's move test (its quarter points become Q3's proven test). Decision 0545 D3's rule that saved operations keep their programs is not applied here (Q5), with the reason given.
 - **Open items:** adds OI-9971 to OI-9973 (provisional; listed under *Open items* below). Depends on no open item. OI-318 and OI-337 are updated in the first build pull request that lands after PATH-QUALITY-1's branch merges, not in this record, because PATH-QUALITY-1's unmerged branch edits the same rows (decision 0130: a row two branches edit is kept twice).
-- **Number:** provisional. The record carries the lane's name, and the open items OI-9971 to OI-9973 were free on `main` (`aadf3cc8`) and on every fetched branch on 25 Nov 2026 (the branches use OI-9931 to OI-9934, OI-9941 and OI-9942, OI-9951 to OI-9954, OI-9961 to OI-9966, OI-9981 to OI-9985 and OI-9991 to OI-9997). The coordinator assigns the real numbers, and the library version, at release in merge order. No project schema number is needed: nothing stored changes under the recommended answers (Q5 B would store a parameter in the operation's free map, as decision 0545 did). No spike.
+- **Number:** 0729, assigned by the coordinator on 29 Nov 2026 (rechecked at release). Until then the record was named after the lane (SIMUL-EDGE-1). The open items OI-9971 to OI-9973 were free on `main` (`aadf3cc8`) and on every fetched branch on 25 Nov 2026 (the branches use OI-9931 to OI-9934, OI-9941 and OI-9942, OI-9951 to OI-9954, OI-9961 to OI-9966, OI-9981 to OI-9985 and OI-9991 to OI-9997). The coordinator assigns the real numbers, and the library version, at release in merge order. No project schema number is needed: nothing stored changes under the recommended answers (Q5 B would store a parameter in the operation's free map, as decision 0545 did). No spike.
 
 ## Context
 
@@ -21,7 +21,7 @@ The code was read for this record at `main` `aadf3cc8` (0.63.0); `crates/openchu
 2. **A test pose measures only where the tool rests** (`Plan::deviation`). The error of a move at a test pose is the drop's offset, read along the drive normal, or on a hidden-surface pass the depth inside the tool of the point the drop came to rest on. A flat end rests on its corner, which reads about zero at any depth, and on a visible pass the reading is scaled by the angle to a normal that has jumped.
 3. **The last halving is tested only at its middle** (`Plan::refine_from`): the quarter points and the long-move poses (decision 0133, 0363 item 2) are tested only above `MAX_DEPTH`, and a middle the drop finds nothing under is accepted without a test.
 
-![Seeding the tool at a blade tip: today, and option A of Q1](SIMUL-EDGE-1-continuous-seed.svg)
+![Seeding the tool at a blade tip: today, and option A of Q1](0729-continuous-seed.svg)
 
 ### What stays a limit under every answer
 
@@ -145,7 +145,7 @@ The check needs, at a pose, the deepest point of the surface inside the whole to
 
 *If you answer as recommended:* `openchuck-path` gains a gap query on every surface source, and a minor version bump with a changelog entry; STEP parts are judged on their tessellation, with its stated accuracy taken off the tolerance, and an exact-face query stays open as OI-9973.
 
-![What a test pose measures: the rest point, or the whole tool](SIMUL-EDGE-1-whole-tool-clearance.svg)
+![What a test pose measures: the rest point, or the whole tool](0729-whole-tool-clearance.svg)
 
 ##### Q2: the measure, answered after acceptance (26 Nov 2026)
 
@@ -173,7 +173,7 @@ A machine move is straight in X, Y, Z and A. In the machine's frame the tool doe
 > - *Single poses.* Each single-pose query is answered without the dual. It uses planes touching the tool from below, each bounded at the piece's corners, and, where that is short of the acceptance, over the polytope of the piece's region, which can show it empty. Real values come from columns. This is the method of the independent checker, written separately in the query; the checker stays independent. The dual stays for moving queries.
 > - *Measured* (release, four threads): lobed 25.2 s and the STL crankshaft 309.2 s at D up to half the tolerance (46.2 s and 678.6 s at a tenth), against 2.0 s each with the check off. The G-code is unchanged in size (1,818 and 20,506 lines). The check before the layer fix took 1.7 s each, but it proved little: its bound was clamped at exactly the acceptance. The cost is the tool's travel divided by twice D: about 90 samples per move at half the tolerance. The move check proves against the operation's own tolerance, with no separate check tolerance (the owner's answer "Q2 A", 27 Nov 2026, relayed). A cheaper test for poses well clear of the surface (jumping samples by the tool's clearance, bounding a whole stretch before sampling, reusing triangles and clips between neighbouring samples; the same measure, tolerance and soundness) is approved and goes to a new lane (the owner's answer "Q3, A but do it in the fable lane", relayed). The overall time budget is with the owner.
 
-![Proving a whole move from tested poses](SIMUL-EDGE-1-sweep-bound.svg)
+![Proving a whole move from tested poses](0729-sweep-bound.svg)
 
 #### Q4: what happens where no move holds
 
@@ -564,7 +564,7 @@ The result is `MeshSurface::new(mesh).with_neighbours(neighbours)`. The clips us
 - Beyond `n`'s footprint, `n`'s plane can pass below `n`'s face where that face curves the concave way along the edge.
 - Over `m`'s footprint, the face's distance above `n`'s plane is taken to be at most its value at `m`'s corners, which is `rise`.
 
-**Judgement, not a proof.** The bound holds for a face that curves one way along the edge. It is not shown for a face with an inflection along the edge, for a face that twists across it, or for corners of `m` that are not on the edge. The gate `rise <= width(i) + width(j)` (see 5) limits how far the allowance can go, but it is a tessellation-error gate, not part of a proof. The test `req_op_12_a_far_neighbour_at_a_concavely_curved_part_edge_hides_no_cut` pins one case: faces `z = k x²` and `y = k x²` with `k = 0.004`. A ball pressed 0.011 mm in reads below the tolerance; one pressed 0.008 mm in passes. The record SIMUL-EDGE-1 is to state this judgement.
+**Judgement, not a proof.** The bound holds for a face that curves one way along the edge. It is not shown for a face with an inflection along the edge, for a face that twists across it, or for corners of `m` that are not on the edge. The gate `rise <= width(i) + width(j)` (see 5) limits how far the allowance can go, but it is a tessellation-error gate, not part of a proof. The test `req_op_12_a_far_neighbour_at_a_concavely_curved_part_edge_hides_no_cut` pins one case: faces `z = k x²` and `y = k x²` with `k = 0.004`. A ball pressed 0.011 mm in reads below the tolerance; one pressed 0.008 mm in passes. The record 0729 is to state this judgement.
 
 ##### 8. Winding and the convex hull of a concave tool (both KEPT in the product)
 
