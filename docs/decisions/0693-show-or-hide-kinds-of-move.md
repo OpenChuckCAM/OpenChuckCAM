@@ -134,3 +134,15 @@ CodeRabbit's first review (on `4664c82`) found two Minor issues, both real and b
 After the two fixes: `cargo fmt --all --check` and `cargo clippy --workspace --all-targets` clean; `cargo nextest run -p openchuck-ui` 790 passed, 1 skipped (9 min 15 s); `cargo xtask records` and `trace` ok.
 
 Renumbered when #939 merged first, at `3476427`, and took decision 0692 and OI-2215 and OI-2216, as relayed by the coordinator and the merge manager on 26 Nov 2026: decision 0691 became 0693, OI-2213 became OI-2217, and OI-2214 became OI-2218. The pull request merged `main` once more for this, under a decision 0055 exception authorized by the coordinator. After the merge: `cargo fmt --all --check` and `cargo clippy --workspace --all-targets` clean; `cargo nextest run -p openchuck-ui` 790 passed, 1 skipped; `openchuck-app` playback, settings, pathview and operation tests 175 passed and its library tests 298 passed; `cargo xtask deps`, `licences`, `records` and `trace` ok.
+
+## Verification addendum (28 Nov 2026): issues #938 and #946
+
+Lane UI-FOLLOWUPS, pull request #981, branch `claude/lane-ui-followups-batch1` rebased on `main` `bfbcac7` (head `02533c54` before this addendum). Linux cloud container, 4 vCPU, no GPU. The record's decision is unchanged, and no number is added.
+
+- **#938** (CodeRabbit on #898): `PlaybackPanel::set_run` rebuilt the panel without the kinds of move shown, so a new run's first path job could draw kinds the user had hidden. `clear()` had the same gap, and `forget_removed` uses it part-way through a project. Both now carry the choice (`apps/openchuck-ui/src/playback_panel.rs`). The choice is the user's setting (`settings.path_moves`), not the run's.
+  - Test: `playback_panel::tests::req_sim_01_new_run_keeps_hidden_kinds_of_move`. It hides Rapid, clears the panel, sets a new run, and checks the first path has no rapid lines, without the shell's later `set_shown_moves`. It failed before the fix and passes after it (about 1.8 s).
+- **#946** (CodeRabbit on #898): in a very small Simulate view, where the general layout had already collapsed the legend to its button, `share_left_side` made a new button about 30 points lower when the legend was opened. A second click at the same place then missed it. The existing button is now kept (`apps/openchuck-ui/src/viewport_overlays.rs`).
+  - Test: `viewport_overlays::tests::req_ui_16_legend_button_stays_put_in_a_small_view`. It uses a 600 × 330 view with Toolpaths and the deviation bands on, opens the legend with one click and closes it with a second at the same point. It failed before the fix and passes after it (about 0.13 s).
+  - The existing `req_ui_16_a_legend_that_would_meet_the_scale_collapses_to_its_button` and `req_ui_16_the_simulate_legend_never_overlaps_another_box` pass.
+- `cargo nextest run -p openchuck-ui -p openchuck-app`: 1781 of 1781 passed, and the repository checks are ok, as in the addendum to decision 0697.
+- **Not verified:** a real screen at that size (the tests draw egui frames).
