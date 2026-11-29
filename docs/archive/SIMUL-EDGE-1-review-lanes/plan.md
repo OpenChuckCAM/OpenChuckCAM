@@ -53,7 +53,7 @@
     - A alone is not enough: the counting run with A was stopped at 1,724 s, still refining. A plain build with A, exact contact on, is running (SE-PERF).
     - It changes output on any part with a B-spline piece that bends more than half way round; step_ball is byte-identical.
   - *Cause 2 (OI-2286)* is a repeated seed drop: 47% of ball drops. Byte-identical by construction.
-  - *Shank clearance with exact contact on (SE-PERF, traced at `8340392b`, not fixed; the coordinator files the ticket).* `Plan::shank_clashes` (`simultaneous/hidden.rs`) drops the cutting ball and the body on one line. It calls a clash when the body rests more than `SHANK_SLACK` × tolerance (0.001 mm) above the ball.
+  - *Shank clearance with exact contact on (issue #1017, sev3, milestone 2026.2; traced by SE-PERF at `8340392b`, not fixed).* `Plan::shank_clashes` (`simultaneous/hidden.rs`) drops the cutting ball and the body on one line. It calls a clash when the body rests more than `SHANK_SLACK` × tolerance (0.001 mm) above the ball.
     - With exact contact on, the ball is dropped on the exact faces but the body (no exact drop) on the tessellation. So the comparison measures the two surfaces' own difference: in the first 100,001 calls, never beyond 0.02 mm either way, and over 0.001 mm in 14,842 (15%).
     - On the Subby tips the path breaks at 3,214 places for "shank clearance" with exact contact on, against 0 with it off. Seeds are lost, the path is broken and linked, and the surface is left uncut. This applies to any STEP part with exact contact on and a shank wider than the cutter.
     - The sibling test near `hidden.rs:1048` (`b.offset <= c.offset + slack`) compares the same way.
@@ -109,7 +109,11 @@ The three fit together: F1 and F2 make the proof fail moves it cannot cure, and 
 - *Scope.* Lane SIMUL-EDGE, work branch `claude/lane-simul-edge-se2-proven-check`, one draft pull request when the coordinator releases it. The setting as built, with cancel, plus O1 items that are byte-identical.
   - A7 and A6 are local to `MoveCheck`.
   - A2 is in `gap.rs`.
-  - OI-2286 is in SIMUL-EDGE's files. The coordinator assigned it to SE-2 under O1 (29 Nov 2026, 11:12Z), to keep two branches out of the same code; SE-PERF supplies its counting-surface test and the seed-drop evidence. Test: a counting surface (no line dropped on twice for one seed) plus byte-identical programs.
+  - OI-2286 is in SIMUL-EDGE's files. The coordinator assigned it to SE-2 under O1 (29 Nov 2026, 11:12Z), to keep two branches out of the same code; SE-PERF supplies its counting-surface test and the seed-drop evidence.
+  - #1017, the shank-clearance comparison with exact contact on, goes with OI-2286 (the coordinator, 12:40Z) as a separate commit with its own test.
+    - The test compares like with like on the same surface: a public STEP case with a shank wider than the cutter if one exists, otherwise a case built in code.
+    - It restores uncut surface, so it is NOT byte-identical. It is kept out of O1's byte-identical claim, and the pull request and the record say so.
+    - Goldens on STEP parts with a shanked tool may move, under Q-1014-C-style approval. Test: a counting surface (no line dropped on twice for one seed) plus byte-identical programs.
 - *Exit.*
   - Byte-identical G-code with the check off and on, on the six cases, before and after O1.
   - The full suite and the xtask checks pass.
