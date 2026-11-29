@@ -61,7 +61,7 @@ fn click(rig: &mut Rig, label: &str) {
 
 /// Draws until the copy job has ended and its result is stored.
 fn copied(rig: &mut Rig) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + crate::testing::wait_limit(60);
     while rig.shell.copy_job.is_some() {
         rig.frame(Vec::new());
         assert!(std::time::Instant::now() < deadline, "the copy timed out");
@@ -124,7 +124,7 @@ fn req_prj_02_not_now_keeps_the_link_marked_with_a_way_to_copy_it() {
     assert!(model(&rig, id).path.is_outside_project());
     // The tree's row says so in words as well as by its mark (UI-11).
     rig.settle();
-    assert!(rig.shows(tree::LINKED_CHIP));
+    assert!(chip_shown(&rig));
     // The Model inspector says where the file is, with the action.
     rig.shell.selected = Some(Selection::Model(id));
     rig.settle();
@@ -138,15 +138,23 @@ fn req_prj_02_not_now_keeps_the_link_marked_with_a_way_to_copy_it() {
         copied.path.as_str()
     );
     assert!(rig.shows("cube.stl, stored in the project folder (models/"));
-    assert!(!rig.shows(tree::LINKED_CHIP));
+    assert!(!chip_shown(&rig));
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// Whether the tree's "linked" chip is drawn: the project, named "linked",
+/// is in the title bar too, so only text below the title bar counts.
+fn chip_shown(rig: &Rig) -> bool {
+    rig.text_rects()
+        .iter()
+        .any(|(t, r)| t == tree::LINKED_CHIP && r.top() > super::frame::TITLE_BAR)
 }
 
 /// Opens the import dialog on `file` and waits for its check.
 fn import(rig: &mut Rig, file: PathBuf) {
     let app = rig.shell.app.as_ref().unwrap();
     rig.shell.import = Some(crate::import_panel::ImportSession::new(app, file));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + crate::testing::wait_limit(60);
     while rig.shell.import.as_ref().unwrap().preview.is_none() {
         rig.frame(Vec::new());
         assert!(std::time::Instant::now() < deadline, "the check timed out");
