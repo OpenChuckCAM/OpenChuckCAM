@@ -4,9 +4,9 @@
 - **Number:** provisional (CI-HYGIENE-A); the coordinator assigns the decision number at release. No open item, no project schema number, no spike.
 - **Date:** 28 Nov 2026.
 - **Lane:** CI-HYGIENE, branch `claude/lane-ci-hygiene`, from `main` at `f906fa5`.
-- **Issues:** #983, #974, #982, and the nightly-coverage issue #170.
+- **Issues:** #983, #974, #982, the nightly-coverage issue #170, and as riders #461, #941 and item 1 of #984 (added 29 Nov 2026 at the coordinator's word).
 - **Requirements:** none changed. The changes keep CI's existing checks working (verification plan section 8; decisions 0102 and 0516). `docs/requirements.md` and `docs/architecture.md` are not edited.
-- **Amends:** `docs/ci-performance.md`. It adds a line to *Keep each test short* (the test waits) and one to the workflow checklist (the apt source). Edited in this pull request.
+- **Amends:** `docs/ci-performance.md`. It adds a line to *Keep each test short* (the test waits) and one to the workflow checklist (the apt source). Also item 3 of [decision 0490](0490-opencascade-type-registry-built-first-on-linux.md): the `only` input becomes a choice (#461); the item carries an amendment note. Both are edited in this pull request.
 
 ## Context
 
@@ -37,6 +37,11 @@
    - Durations that are not wait limits are unchanged: product limits such as the graphics stall limit and the bench scene limit, and the simulated `tick` durations of the checkpoint tests.
    - `cfg(coverage)` is declared in the workspace's `unexpected_cfgs` check-cfg list. No test changes what it checks, and none moves between nextest profiles.
 4. **`openchuck-buildinfo` is gated.** It is listed in `gated` in `xtask/coverage.toml`, since its own tests alone reach 97.1% of lines, above the 95% target.
+5. **The nightly `only` input is a choice (#461).** Its options are `all` (the default), `fuzz`, `step-mutations`, `sanitizer`, `long-tests` and `beta`. Each heavy job runs when there are no inputs (the schedule), on `all`, or on its own name. A typo can no longer skip every job and show green.
+6. **The recovery test waits allow 300 s (#941).**
+   - What failed: `open_recovery_tests`' helper waited at most 60 s for a recovery session to report Ready, and failed on a loaded runner. The same happened to `req_prj_08_req_nfr_07_a_failed_keep_saved_still_keeps_the_requested_project` on #987's run.
+   - The change: both waits in that file allow 300 s, still through `wait_limit`. It is a hang guard only: a working session reports Ready in well under a second, and a real hang still fails.
+7. **Each checkpoint wait has its own deadline (#984, item 1).** In `shell/checkpoints.rs`, the publication and retirement waits had reused an earlier wait's deadline, so their "within 60 s" messages could overstate their budget. Each now starts its own 60 s; the limits themselves are unchanged.
 
 ## Alternatives considered
 
