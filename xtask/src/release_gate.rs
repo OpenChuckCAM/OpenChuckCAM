@@ -348,4 +348,30 @@ mod tests {
             );
         }
     }
+
+    /// Forms of a release-candidate tag that no choice of the rc spelling (decision 0717, options
+    /// A and B) accepts: a library tag never takes a candidate suffix, a candidate number is a
+    /// positive integer with no leading zero in lower case, and the version before it is still
+    /// the workspace version.
+    #[test]
+    fn release_candidate_tags_that_are_always_refused() {
+        for bad in [
+            "app-v0.8.0-rc0",
+            "app-v0.8.0-rc01",
+            "app-v0.8.0-RC1",
+            "app-v0.8.0-rc",
+            "app-v0.8.0-rc-1",
+            "app-v0.8.0-rc1-x",
+            "app-v0.8.0-rc1.5",
+            "lib-v0.8.0-rc1",
+            "lib-v0.8.0-rc.1",
+            "app-v0.8.1-rc1",
+            "app-v0.9.0-rc1",
+        ] {
+            assert!(
+                !tag_findings(bad, "0.8.0").is_empty(),
+                "'{bad}' was accepted"
+            );
+        }
+    }
 }
