@@ -37,6 +37,8 @@
 //!    programmed and an information [`Notice`] says so. Moves without a contact
 //!    (rapids, plunges, retracts) use the tool tip for the length.
 
+mod beside;
+pub(crate) use beside::Allowance;
 mod entry;
 mod pass_shape;
 mod path_ramp;
@@ -519,10 +521,12 @@ pub fn assemble_with_entry(
 /// [`assemble_with_entry`], with every cutting move inside a pass that goes
 /// down along the tool axis slowed, where needed, so its tip goes down no
 /// faster than `descent_limit` (the plunge feed; decision record 0548).
-/// `beside` is the faces next to the face set
-/// ([`RegionConstraint::neighbours`](crate::RegionConstraint::neighbours)),
-/// which the entry and exit moves are checked against as well as the
-/// finished surface (decision record 0682).
+/// `beside` is the faces a lead or helix is checked against as well as the
+/// finished surface, with their allowance: swarf's faces next to the face set
+/// ([`RegionConstraint::neighbours`](crate::RegionConstraint::neighbours),
+/// decision record 0682), or every other strategy's faces outside the
+/// selection ([`RegionConstraint::outside`](crate::RegionConstraint::outside),
+/// decision record 0701).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assemble_limited(
     passes: &[Pass],
@@ -530,7 +534,7 @@ pub(crate) fn assemble_limited(
     common: &CommonParameters,
     entry: &EntryParameters,
     descent_limit: Option<FeedRate>,
-    beside: Option<&dyn SurfaceSource>,
+    beside: Option<(&dyn SurfaceSource, beside::Allowance)>,
     context: &JobContext<'_>,
 ) -> Result<GeneratedPath> {
     let rotary = input.rotary;
@@ -561,6 +565,7 @@ pub(crate) fn assemble_limited(
     let mut plunge_fed: Vec<Vec<usize>> = Vec::new();
     let mut helical_starts = Vec::new();
     let mut low_links = Vec::new();
+    let mut turns_above = Vec::new();
     let mut previous = Degrees(0.0);
     for (i, pass) in passes.iter().enumerate() {
         if pass.points.is_empty() {
@@ -606,6 +611,7 @@ pub(crate) fn assemble_limited(
         plunge_fed.push(pass.plunge_fed.clone());
         helical_starts.push(pass.helical_pass_start);
         low_links.push(pass.low_link);
+        turns_above.push(pass.turn_above);
     }
     let Some(first) = placed.first().and_then(|p| p.first()).copied() else {
         return Err(PathError::refused(
@@ -661,6 +667,7 @@ pub(crate) fn assemble_limited(
             &mut plunge_fed,
             &mut helical_starts,
             &mut low_links,
+            &mut turns_above,
         );
     }
     let total = placed.len() as u64;
@@ -714,6 +721,15 @@ pub(crate) fn assemble_limited(
                 _ => None,
             };
             let height = local.unwrap_or(link_height);
+            // A link that turns A into a pass that says how far from the
+            // axis to turn rises there first (issue #880).
+            let turn_above = turns_above
+                .get(i)
+                .copied()
+                .flatten()
+                .filter(|_| head.a != b.pose.a);
+            let above = |height: f64| turn_above.map_or(height, |r| height.max(r));
+            let height = above(height);
             let link = |b: &mut Builder<'_>, resets: &mut Vec<usize>, height: f64| -> Result<()> {
                 leave(b, view(&stocks, i - 1, input), common, height)?;
                 b.retract(height)?;
@@ -767,7 +783,7 @@ pub(crate) fn assemble_limited(
                 b.contact = mark.3;
                 rotary_reset_after.truncate(mark.4);
                 kept_high += 1;
-                linked = link(&mut b, &mut rotary_reset_after, link_height);
+                linked = link(&mut b, &mut rotary_reset_after, above(link_height));
             }
             linked?;
         }
@@ -826,9 +842,11 @@ pub(crate) fn assemble_limited(
         let low = b.nubs.iter().map(|n| n.0).fold(f64::INFINITY, f64::min);
         let high = b.nubs.iter().map(|n| n.1).fold(f64::NEG_INFINITY, f64::max);
         let text = format!(
-            "the nub no wider than {width:.3} mm round the rotary axis at X {low:.3} to \
-             {high:.3} mm is removed by {made} {} instead of ring layers",
-            if made == 1 { "plunge" } else { "plunges" }
+            "the nub no wider than {width:.3} mm round the rotary axis at {xp1} to \
+             {xp2} mm is removed by {made} {} instead of ring layers",
+            if made == 1 { "plunge" } else { "plunges" },
+            xp1 = crate::words::x(low),
+            xp2 = crate::words::n(high)
         );
         b.notes
             .insert(0, Notice::information(text).about(topic::FACE_NUBS));
@@ -1557,16 +1575,18 @@ fn view<'a>(stocks: &'a [Option<PassStock>], i: usize, input: &'a StrategyInput<
 fn split_nubs(
     b: &Builder<'_>,
     input: &StrategyInput<'_>,
-    entry: &entry::Entry,
+    entry: &entry::Entry<'_>,
     placed: &mut Vec<Vec<CutPoint>>,
     stocks: &mut Vec<Option<PassStock>>,
     rapids: &mut Vec<Vec<usize>>,
     plunge_fed: &mut Vec<Vec<usize>>,
     helical_starts: &mut Vec<bool>,
     low_links: &mut Vec<bool>,
+    turns_above: &mut Vec<Option<f64>>,
 ) {
     let radius = entry.nub_radius();
     let mut out = (
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
@@ -1581,6 +1601,7 @@ fn split_nubs(
         let fed = plunge_fed.get(i).cloned().unwrap_or_default();
         let helical = helical_starts.get(i).copied().unwrap_or(false);
         let low = low_links.get(i).copied().unwrap_or(false);
+        let turn_above = turns_above.get(i).copied().flatten();
         let mut pieces: Vec<Vec<CutPoint>> = Vec::new();
         // A pass with rapids or plunge-fed points (decision 0547) keeps its
         // indices as they are: it is not split.
@@ -1631,6 +1652,7 @@ fn split_nubs(
             out.3.push(helical);
             out.4.push(low);
             out.5.push(fed);
+            out.6.push(turn_above);
         } else {
             for (n, piece) in pieces.into_iter().enumerate() {
                 out.0.push(piece);
@@ -1639,6 +1661,7 @@ fn split_nubs(
                 out.3.push(helical && n == 0);
                 out.4.push(low);
                 out.5.push(Vec::new());
+                out.6.push(turn_above);
             }
         }
     }
@@ -1649,6 +1672,7 @@ fn split_nubs(
         *helical_starts,
         *low_links,
         *plunge_fed,
+        *turns_above,
     ) = out;
 }
 

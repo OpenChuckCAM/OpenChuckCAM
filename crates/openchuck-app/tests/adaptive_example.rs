@@ -133,6 +133,9 @@ fn req_op_04_req_nfr_12_the_tutorial_piece_is_finished_to_a_point() {
             n[at..].split(' ').next()?.parse().ok()
         })
         .unwrap();
+    // The note writes the face from the setup's work zero (decision record 0699); the cut is
+    // measured in the setup frame.
+    let face = face + app.project().setups()[0].frame.work_offset.x.0;
     let r = 3.175 / 2.0;
     let xs: Vec<f64> = [0.25, 0.5, 0.75, 1.0, 1.25]
         .iter()
