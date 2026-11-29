@@ -1596,11 +1596,12 @@ pub(crate) fn setup_warning_in_form(
     setup: &str,
     warning: &SetupWarning,
     reference_x: Option<f64>,
+    frame: openchuck_types::position::WorkFrame,
 ) -> String {
     crate::lead_in::in_form(
         setup_topic(&warning.kind),
         &Context::setup(setup),
-        &setup_warning_text(warning, reference_x),
+        &setup_warning_text(warning, reference_x, frame),
     )
 }
 
@@ -1676,7 +1677,11 @@ fn part_of(kind: &SetupWarningKind) -> Option<SetupPart> {
 /// A setup warning in the user's words: the library's text, with the machine
 /// values it used named as the machine panel names them, not by their names
 /// in the profile file (specification section 15).
-pub(crate) fn setup_warning_text(warning: &SetupWarning, reference_x: Option<f64>) -> String {
+pub(crate) fn setup_warning_text(
+    warning: &SetupWarning,
+    reference_x: Option<f64>,
+    frame: openchuck_types::position::WorkFrame,
+) -> String {
     let mut plain = warning.clone();
     plain.unconfirmed.clear();
     let mut text = match (&warning.kind, reference_x) {
@@ -1687,6 +1692,7 @@ pub(crate) fn setup_warning_text(warning: &SetupWarning, reference_x: Option<f64
                 value,
                 min,
                 max,
+                ..
             },
             Some(reference),
         ) if what.starts_with("the start of")
@@ -1695,7 +1701,9 @@ pub(crate) fn setup_warning_text(warning: &SetupWarning, reference_x: Option<f64
         {
             travel_along_text(what, *value, *min, *max, reference)
         }
-        _ => plain.to_string(),
+        // Every other position along the rotary axis is written from the setup's work zero
+        // (decision record 0699).
+        _ => plain.text(frame),
     };
     if !warning.unconfirmed.is_empty() {
         let names: Vec<&str> = warning
@@ -2649,7 +2657,12 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
             for w in &found.warnings {
                 let part = part_of(&w.kind);
                 let target = part.map_or(setup, at);
-                let text = sentence(&setup_warning_in_form(&s.name, w, found.rotary_reference_x));
+                let text = sentence(&setup_warning_in_form(
+                    &s.name,
+                    w,
+                    found.rotary_reference_x,
+                    openchuck_types::position::WorkFrame::of_setup(&s.frame),
+                ));
                 // A possible collision must be acknowledged before the
                 // program is written (decision record 0538).
                 let collision = crate::setup::is_possible_collision(&w.kind);

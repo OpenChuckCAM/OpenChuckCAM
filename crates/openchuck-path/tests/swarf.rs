@@ -986,7 +986,10 @@ fn req_op_07_req_op_12_material_left_is_silent_within_the_tolerance_noted_within
     // place and the limit.
     let noted = with(0.05);
     assert!(noted.refusal(LIMIT).is_none());
-    let note = noted.note(TOL, LIMIT);
+    let note = openchuck_path::settle(
+        &noted.note(TOL, LIMIT),
+        openchuck_types::position::WorkFrame::default(),
+    );
     assert!(
         note.contains("leaves up to 0.0500 mm beyond the stock to leave at (1.000, 2.000, 3.000)"),
         "{note}"
@@ -998,7 +1001,10 @@ fn req_op_07_req_op_12_material_left_is_silent_within_the_tolerance_noted_within
     // Beyond the limit: refused, naming the amount, the place, the limit
     // and what to change.
     let refused = with(0.2);
-    let why = refused.refusal(LIMIT).unwrap();
+    let why = openchuck_path::settle(
+        &refused.refusal(LIMIT).unwrap(),
+        openchuck_types::position::WorkFrame::default(),
+    );
     assert!(
         why.contains("would leave 0.2000 mm beyond the stock to leave at (1.000, 2.000, 3.000)"),
         "{why}"
@@ -2955,6 +2961,25 @@ fn req_op_07_req_op_12_req_nfr_12_a_floor_a_ball_cuts_into_is_measured_and_warne
         warning.setting.as_deref(),
         Some(swarf::parameter::TIP_EXTENSION)
     );
+    // Decision record 0699 (CodeRabbit on #987): the point it names has its X from the work zero.
+    let framed = run(|ctx| {
+        let framed = ctx.with_work_frame(openchuck_types::position::WorkFrame::new(5.0));
+        generate_in_region(&Swarf, &f.input(), &region, &values(&[]), &framed)
+    })
+    .unwrap();
+    let in_work = framed
+        .warnings()
+        .into_iter()
+        .find(|w| w.text.contains("into face 1"))
+        .unwrap();
+    assert!(
+        in_work
+            .text
+            .contains(&format!("({:.3}, ", cut[0].at.x - 5.0)),
+        "{} for the cut at {:?}",
+        in_work.text,
+        cut[0].at
+    );
     // The side of the tool meets another face of the part: a possible
     // collision, to acknowledge before writing (decision record 0538).
     assert_eq!(
@@ -3333,5 +3358,39 @@ fn req_op_11_req_op_12_req_nfr_07_a_floor_the_pass_cuts_does_not_excuse_a_lead_o
         let made = made_beside(&f, &neighbours, &[(names::ENTRY, text(style))]).unwrap();
         let cut = entry_exit_cut(&f.tool, &made.group, &wall);
         assert!(cut <= TOL + CHECKER_SLACK, "{style}: {cut}");
+    }
+}
+
+#[test]
+fn req_op_11_req_op_12_swarf_keeps_its_own_allowance_beside_the_faces_outside_its_selection() {
+    // Decision record 0701 (the owner's answer to issue #957: swarf keeps
+    // its mechanism): the host gives swarf the faces outside its face set
+    // too, as it gives every strategy, but swarf's entries and exits are
+    // still measured against the faces next to the face set, with the
+    // pass's own cut allowed (decision 0682). The ball's pass cuts the
+    // floor about a ball radius deep; its ramp and helix are made, as with
+    // the faces next to the face set alone, and the program is the same.
+    let wall = end_wall(1);
+    let model = joined_models(&[wall, numbered(floor_model(), 2)]);
+    let neighbours = BrepSurface::new(&model).unwrap();
+    let f = Fixture::brep(&limit_wall(), ball());
+    for style in ["ramp", "helix"] {
+        let alone = made_beside(&f, &neighbours, &[(names::ENTRY, text(style))]).unwrap();
+        let region = RegionConstraint {
+            neighbours: Some(&neighbours),
+            outside: Some(&neighbours),
+            ..RegionConstraint::default()
+        };
+        let both = run(|ctx| {
+            generate_in_region(
+                &Swarf,
+                &f.input(),
+                &region,
+                &values(&[(names::ENTRY, text(style))]),
+                ctx,
+            )
+        })
+        .unwrap();
+        assert_eq!(alone.group, both.group, "{style}");
     }
 }
