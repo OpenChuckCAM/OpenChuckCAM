@@ -13,6 +13,8 @@ Cited by the follow-up section of [decision 0277](../../decisions/0277-exact-bal
 | `subby-fix-edge-and-cone-counters.txt` | The fix's rule: the trim-edge search's counters and why cells have no cone (first minute). |
 | `step-ball-counters.txt` | The repository's STEP test part with a 3 mm ball, for comparison. |
 | `step-ball-identity.txt` | That part's program under `main`'s rule, the fix's rule and control polygons throughout: lines and hash (the first time includes another job). |
-| `subby-times.txt` | Generation times of the propeller case, 1 hour limit (`rc=124` is the limit). |
+| `subby-fix-simulate-0.1mm.txt` | Simulate at a 0.1 mm cell of the propeller case with the fix (`main` at `f6b9a5b` with it, a plain build), exact contact on: the summary lines. The time includes generating the path again. |
+| `subby-shank-check-trace.txt` | A print added to `shank_clashes` (counting build, the fix's rule): for the first calls, whether each profile has an exact drop and the body's offset less the ball's, in bins, with sample poses. |
+| `subby-times.txt` | Generation times of the propeller case, 1 hour limit (`rc=124` is the limit); the last two lines are the fix's run (115 minute limit) and its Simulate. |
 
 The counters print lines starting `DS`: `bucket phaseP subS` is the caller (phase 1 finding the faces across the axis, 2 seeding, 3 refinement; sub 1 `Plan::node`, 2 `Plan::shank_at`), `looked` counts hull cells and trim-edge pieces, `raised` drops that ran out of budget, `repeats` drops on a line and radius already dropped on, bit for bit.
