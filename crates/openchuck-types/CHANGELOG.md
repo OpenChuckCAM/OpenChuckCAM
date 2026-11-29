@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.78.0
+
+- **Family release (0.78.0; PATH-QUALITY; issues #880 and #996):** `openchuck-path` adds `Pass::turn_above` and `FacingGeometry::Round::above` (breaking), raises Round facing's links that turn A above the setup, and leaves Round unfaced where the part stands above the finished radius; no change to this crate.
+
 ## 0.77.0
 
 - **Family release (0.77.0; PATH-QUALITY; issues #967 and #971):** `openchuck-path` faces an end with a lip down to the lip, reads whether a tab meets an end against the part alone, and counts indexed finishing's run-outs and the steps between rings past a point towards the most points; no change to this crate.
