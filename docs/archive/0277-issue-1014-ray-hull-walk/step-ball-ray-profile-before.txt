@@ -1,0 +1,12 @@
+DS  faces_tried=8218229 nurbs_calls=4604972 caphits=0 stored=19322936 splits=7015478 restrej=1842355 trimrej=80844 contacts=616900 leaves=0 celltops=0 seglook=0 depthsum=23021678 depthmax=20 boundary_s=15.8 nurbs_s=71.8 quad_s=4.5
+DS  nurbs_ray by phase(0 before faces,1 faces,2 seeding,3 refine): calls=[0, 652974, 12616, 1542584] cpu_s=[0.0, 143.5, 2.6, 487.9] | grid points looked=1839408942 newton solves=13181005 not converged=6609229 duplicate roots=6376758 hits kept=188677
+DS   face 9: nurbs_s=9.9 cells=3366732 caphits=0 best_on_it=57797 deg=1x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=368353
+DS   face 10: nurbs_s=7.4 cells=2630712 caphits=0 best_on_it=44861 deg=1x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=279367
+DS   face 7: nurbs_s=7.4 cells=2558757 caphits=0 best_on_it=38961 deg=1x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=243230
+DS   face 14: nurbs_s=7.1 cells=2594237 caphits=0 best_on_it=42804 deg=1x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=261969
+DS   face 22: nurbs_s=7.1 cells=2582314 caphits=0 best_on_it=44040 deg=1x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=267756
+DS   face 21: nurbs_s=7.0 cells=2660181 caphits=0 best_on_it=59439 deg=1x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=279276
+DS   face 19: nurbs_s=7.0 cells=2552204 caphits=0 best_on_it=42751 deg=1x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=265465
+DS   face 18: nurbs_s=6.6 cells=2513743 caphits=0 best_on_it=59403 deg=1x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=252554
+DS   face 13: nurbs_s=6.3 cells=2466937 caphits=0 best_on_it=58596 deg=1x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=256010
+DS   face 24: nurbs_s=5.9 cells=2264345 caphits=0 best_on_it=52213 deg=1x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=213001

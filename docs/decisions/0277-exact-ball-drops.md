@@ -198,3 +198,29 @@ Built on the follow-up above (branch `claude/lane-se-perf-1014-local-edge-bounds
 - An outline tool on a B-spline face with trims (the outline drop reads the same bounds; its tests pass).
 - Generated G-code remains the user's to verify (NFR-12).
 
+## Follow-up, 29 Nov 2026 (third): a ray cast on a B-spline face walks the face's cells (issue #1014, lane SE-PERF)
+
+Built on the two follow-ups above (branch `claude/lane-se-perf-1014-ray-hull-walk`, stacked on `claude/lane-se-perf-1014-local-edge-bounds`). Not the exact drop, but the same faces and the same cells, and the larger cost of a STEP job.
+
+**The defect.** `ExactFace::nurbs_ray` started a damped Newton solve (up to 120 steps) from every point of the face's grid that the ray passed near, then dropped the roots found twice. Profiled on the STEP blisk with a 3 mm ball and exact contact on: 634 of the job's 791 CPU seconds, 80%. In 2.2 million calls it started 13.2 million solves; half did not converge, 6.4 million ended on a root already found, and 188,677 hits were kept: 70 solves a hit, and 12 calls in 13 returned nothing, having paid for the solves. All the exact ball drops of that job together took about 92 s.
+
+**The change.** The ray is walked through the face's hull cells (decision 0260's, which every B-spline face has). A cell whose boxes the ray misses holds no crossing, since the cell's surface lies in both boxes, and is passed over with its children (`Bound::ray_span`, a slab test on the axis-aligned and the oriented box). A solve is started only from the middle of a leaf cell the ray passes through. Where that solve does not end in the cell, the cell is halved, and the halves the ray still passes through are tried, three times at most (`RAY_SPLITS`). A root is kept wherever it lies, as before, and a root found twice once. The grid is kept for a face without cells.
+
+Not taken: one solve from the ray's hit on the tessellation (review lane B's suggestion). `ray_hits` answers every crossing and `cast_ray` the first on the exact faces; a start from the mesh's first hit can end on another crossing or miss one near a silhouette, and nothing bounds that.
+
+**What it proves and what it does not.** That a cell the ray misses has no crossing is proven. That a crossing in a cell the ray passes through is found is not: it rests on Newton from a start within a cell (or an eighth of one) of the root, as it rested before on a start within a grid step. The test below checks it against an independent finder.
+
+**Verification.**
+
+- Test, written first: `openchuck-path` `brep::tests::req_imp_02_a_ray_finds_every_crossing_of_a_b_spline_face_with_few_solves`: 540 rays at a rational face closed in one piece and eight random rational patches. Every crossing of a fine mesh of the surface (96 by 96, built from the surface's own evaluation) that the ray meets squarely has a hit beside it (330 crossings); every hit is a point of the surface on the ray; and no more than 4 solves a ray are started. On the old code the crossings are all found and the count fails: "13715 solves for 540 rays and 330 crossings". 0.2 s.
+- Suites, release, in a target directory of their own: `openchuck-path` 169 library and 959 integration tests pass; `openchuck-app` 324 and 672; `openchuck-cli` 7, 35 and 50 end to end (one of the 50 failed in a first run when the container's disk filled, and passes run again with space). No golden file changed. `cargo fmt --check`, `cargo clippy -p openchuck-path --all-targets`, `cargo xtask deps`, `licences`, `records` and `trace` pass.
+- The six reference cases are byte-identical to the second follow-up's programs, the two STEP cases included (the lobed part, the crankshaft, the STL blisk with a ball end and with a flat end, the STEP blisk with a ball end and with a flat end). So no pose moves, and the owner's rule for these changes (29 Nov 2026: no pose by more than 0.0001 mm) is met with nothing to weigh.
+- Times, each alone on the machine, 4 threads, without and with the change: the STEP blisk with a ball end 278.9 s and 78.7 s; with a flat end 221.2 s and 59.1 s. The same programs, by their hashes.
+- The propeller case of issue #801, exact contact on, with the three follow-ups of this record and issue #1023's fix to the replay check together (a local build of the four; that fix is on its own branch, `claude/lane-se-perf-1023-replay-combined-rotation`): generated in 966 s, and the program is written: 15,790 moves, "replay matches the toolpath (tip 0.0008 mm, A 0.0005 deg)". The 904.2 s with exact contact off was measured on `main`, before this change made ray casts cheaper for that run too, so 966 against 904 is not the ratio OI-835 asks for; the run with exact contact off on the same build is reported with the pull request. The path still breaks at 3,200 places for shank clearance: the false breaks of the first follow-up, not changed here.
+- The STEP-kernel tests ran no tests in the container: CI shows them. Coverage was not measured there.
+
+**Not verified.**
+
+- A face whose crossings the old grid found and this walk does not, or the reverse, outside the test's patches and the six programs.
+- Generated G-code remains the user's to verify (NFR-12).
+

@@ -420,6 +420,109 @@ fn req_imp_02_cell_derivative_bounds_hold_over_the_cell() {
     }
 }
 
+/// Where the ray from `o` along `d` crosses the triangle, as its distance
+/// along the ray (Moller and Trumbore).
+fn crosses(o: Point3, d: openchuck_types::geometry::Vec3, t: [Point3; 3]) -> Option<f64> {
+    let (e1, e2) = (t[1] - t[0], t[2] - t[0]);
+    let p = d.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-14 {
+        return None;
+    }
+    let s = o - t[0];
+    let u = s.dot(p) / det;
+    let q = s.cross(e1);
+    let v = d.dot(q) / det;
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then(|| e2.dot(q) / det)
+}
+
+/// IMP-02 (issue #1014): a ray cast on a B-spline face finds every place
+/// the ray crosses the surface squarely, reports only points of the surface
+/// on the ray, and starts few solves: only where the ray passes through the
+/// face's cells, not from every point of a grid near it.
+#[test]
+fn req_imp_02_a_ray_finds_every_crossing_of_a_b_spline_face_with_few_solves() {
+    use openchuck_types::geometry::Vec3;
+    let mut seed = 71;
+    let mut faces = vec![trimmed(ring(), 90)];
+    for _ in 0..8 {
+        faces.push(trimmed(patch(&mut seed), 60));
+    }
+    let (mut rays, mut found, mut solves) = (0usize, 0usize, 0usize);
+    for f in &faces {
+        let super::Geometry::Nurbs(n, g) = &f.geometry else {
+            panic!("a B-spline face");
+        };
+        // The surface as a fine mesh, to find the crossings independently.
+        let m = 96;
+        let at = |i: usize, j: usize| f.eval(i as f64 / m as f64, j as f64 / m as f64).unwrap();
+        let mut mesh = Vec::new();
+        for i in 0..m {
+            for j in 0..m {
+                let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+                mesh.push([a, b, c]);
+                mesh.push([a, c, d]);
+            }
+        }
+        let b = f.bounding_box();
+        let centre = Point3::new(
+            0.5 * (b.min.x + b.max.x),
+            0.5 * (b.min.y + b.max.y),
+            0.5 * (b.min.z + b.max.z),
+        );
+        let size = (b.max - b.min).length();
+        for _ in 0..60 {
+            let dir = Vec3::new(
+                lcg(&mut seed) - 0.5,
+                lcg(&mut seed) - 0.5,
+                lcg(&mut seed) - 0.5,
+            );
+            let dir = dir * (1.0 / dir.length());
+            let aim = centre
+                + Vec3::new(
+                    lcg(&mut seed) - 0.5,
+                    lcg(&mut seed) - 0.5,
+                    lcg(&mut seed) - 0.5,
+                ) * (0.4 * size);
+            let o = aim + dir * (-1.5 * size);
+            rays += 1;
+            let before = super::RAY_SOLVES.with(std::cell::Cell::get);
+            let hits = f.nurbs_ray(n, g, o, dir, 3.0 * size);
+            solves += super::RAY_SOLVES.with(std::cell::Cell::get) - before;
+            for &(t, u, v, p) in &hits {
+                assert!(p.distance(o + dir * t) < 1e-7, "a hit off the ray");
+                assert!(
+                    f.eval(u, v).unwrap().distance(p) < 1e-9,
+                    "a hit off the surface"
+                );
+            }
+            for tri in &mesh {
+                let Some(t) = crosses(o, dir, *tri) else {
+                    continue;
+                };
+                let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]);
+                let square = normal.dot(dir).abs() / normal.length().max(1e-300);
+                // A grazing crossing of the mesh need not be one of the
+                // surface: only the square ones are asked for.
+                if !(0.0..=3.0 * size).contains(&t) || square < 0.3 {
+                    continue;
+                }
+                found += 1;
+                assert!(
+                    hits.iter().any(|h| (h.0 - t).abs() < 0.02 * size),
+                    "no hit near the crossing at {t:.4} (hits at {:?})",
+                    hits.iter().map(|h| h.0).collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+    assert!(found > 150, "only {found} crossings in {rays} rays");
+    assert!(
+        solves <= 4 * rays,
+        "{solves} solves for {rays} rays and {found} crossings"
+    );
+}
+
 #[test]
 fn req_imp_02_normal_cone_holds_the_normals_of_every_cell() {
     // Lane STEPALL-X2, decision 0277: the exact drop passes over a cell

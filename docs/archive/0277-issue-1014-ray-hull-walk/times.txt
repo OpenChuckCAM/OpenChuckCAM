@@ -1,0 +1,8 @@
+idle_step_ball_e85b rc=0 278.947155646 s sha=7325fe2002d5a717
+idle_step_ball_ray rc=0 78.748839194 s sha=7325fe2002d5a717
+idle_step_flat_e85b rc=0 221.168621169 s sha=d614b2107a2d90a8
+idle_step_flat_ray rc=0 59.079675190 s sha=d614b2107a2d90a8
+tips_combo (A + edge bounds + ray walk + replay fix, exact on) rc=0 966 s lines=15803
+tips_off rc=0 904.2 s peakMB=1165 workerMB=284 lines=8477
+tips_a (main f6b9a5b + change A, exact on) rc=0 3261 s lines=20017
+tips_e85 (main f6b9a5b + change A + local edge bounds, exact on) rc=1 1587 s lines=0

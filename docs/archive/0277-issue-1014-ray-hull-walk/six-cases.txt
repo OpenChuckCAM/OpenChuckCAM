@@ -1,0 +1,6 @@
+step_ball_ray rc=0 95 s lines=93760 sha=7325fe2002d5a717 e85=7325fe2002d5a717
+step_flat_ray rc=0 67 s lines=79825 sha=d614b2107a2d90a8 e85=d614b2107a2d90a8
+lobed_ray rc=0 3 s lines=1818 sha=31b862560ea4bd9b e85=31b862560ea4bd9b
+crank_stl_ray rc=0 3 s lines=20506 sha=0e047fd2786eb38c e85=0e047fd2786eb38c
+blisk_ball_ray rc=0 89 s lines=129862 sha=f770b151ece9f62e e85=f770b151ece9f62e
+blisk_flat_ray rc=0 17 s lines=98644 sha=b55acd39271b0989 e85=b55acd39271b0989
