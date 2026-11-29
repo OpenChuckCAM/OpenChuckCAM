@@ -141,9 +141,7 @@ fn req_set_01_the_settings_files_are_in_the_application_folder() {
     if let Some(settings) = openchuck_app::settings::SettingsFile::default_location() {
         assert!(settings.file().ends_with(folder.join("settings.toml")));
     }
-    if let Some(acknowledgements) =
-        openchuck_app::acknowledgement::Acknowledgements::default_location()
-    {
+    if let Some(acknowledgements) = openchuck_app::Acknowledgements::default_location() {
         assert!(
             acknowledgements
                 .file()
