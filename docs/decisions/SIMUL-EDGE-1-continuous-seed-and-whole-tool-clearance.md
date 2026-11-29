@@ -1,6 +1,6 @@
 # SIMUL-EDGE-1: Simultaneous finishing that never cuts into a sharp edge: a continuous seed and a gap test of the whole tool (OP-05, OP-06, OP-12, OP-14, OP-20, NFR-04, NFR-06, NFR-07, NFR-12, GC-07; issues #914, #710; lane SIMUL-EDGE)
 
-- **Status:** Accepted by the project owner on 25 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane SIMUL-EDGE on 25 Nov 2026; the owner answered all seven questions the same day, each as recommended (A), with three additions (see *The owner's answers* below), and accepted the record as updated to them, including the name *tool gap* (`SurfaceSource::tool_gap`, `ToolGap`).
+- **Status:** Accepted by the project owner on 25 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane SIMUL-EDGE on 25 Nov 2026; the owner answered all seven questions the same day, each as recommended (A), with three additions (see *The owner's answers* below), and accepted the record as updated to them, including the name *tool gap* (`SurfaceSource::tool_gap`, `ToolGap`). **Amended 29 Nov 2026 by lane SIMUL-EDGE, proposed:** the Thorough gouge check, OP-12's guarantee for the default, and the exact-part measure shelved (see *Later answers* and *The exact-part measure (shelved)*). The owner chose A on 29 Nov 2026 to each question asked (relayed). The acceptance of the record as amended is the owner's (OI-9975).
 - **Date:** 25 Nov 2026.
 - **Starts from:** the owner's answer to Q1 of the proposed record [PATH-QUALITY-1](https://github.com/openchuckcam/openchuckcam/blob/docs/decision-PATH-QUALITY-1-finishing-and-ramps/docs/decisions/PATH-QUALITY-1-finishing-edges-points-and-ramps.md) (draft pull request #913, on branch `docs/decision-PATH-QUALITY-1-finishing-and-ramps`), relayed by the coordinator on 25 Nov 2026: **option C, in its own lane** (this one). Option C is the general continuous seed of OI-337 item 1, and a clearance test of the whole tool at every test point, so that simultaneous finishing never cuts into the part, instead of only catching the cut (option A) or only rolling round edges (option B).
 - **Issues:** #914 (simultaneous finishing cuts the public blisk's blade tips; sev2), #710 (simultaneous finishing over sharp edges and walls facing along the axis). Open items OI-318 and OI-337 (`main`); OI-9992 and OI-9996 (provisional, on PATH-QUALITY-1's unmerged branch), which this lane's work takes up.
@@ -36,6 +36,544 @@ What the record asked, for reference:
 7. **Q7: the order of the work.** Recommended: **A**, four pull requests; the second (the proven check) stops the blade-tip cuts on its own and may merge before the third (the continuous seed), which finishes the tips.
 
 And what to look at: the three figures below. The measured cuts are in PATH-QUALITY-1's evidence ([its archive on that branch](https://github.com/openchuckcam/openchuckcam/tree/docs/decision-PATH-QUALITY-1-finishing-and-ramps/docs/archive/PATH-QUALITY-1-phase-1)); this record measured nothing new (see *Verification*).
+
+## Later answers (27 to 29 Nov 2026, relayed)
+
+Recorded as relayed by the coordinator (decision 0049). Each amends the answers above where it says so.
+
+**The measure on exact parts, 27 Nov 2026 (Q-A to Q-G).** The owner had the measure on exact (STEP) parts redesigned, then shelved the redesign on 29 Nov 2026. The answers, the design and the evidence are in *The exact-part measure (shelved)* below.
+
+**The Thorough gouge check, 29 Nov 2026.**
+
+- *First answer (A: build it).* The owner judged the time significant and the gain marginal, so the proven check became a per-operation setting, **Thorough gouge check** in the Advanced section of simultaneous finishing, off by default.
+- *New evidence the same day* (lane SE-PERF, release build, Simulate at a 0.1 mm cell, the STEP ball-end blisk):
+  - Off, the strategy as on `main` (`e24ea63`) overcuts by up to 0.907 mm. 109,680 of 4,044,878 surface samples are beyond one cell, and generation gives no warning.
+  - The cause is about ten fed moves inside a pass that still jump between surfaces after every halving (5.6 to 26.5 mm, A turning up to 90 degrees). They are tested at their middle pose only and kept.
+  - With the proven check on (the earlier rule, tier B, `23fab1bd`), the worst overcut is 0.051 mm and no sample is beyond one cell. 163 areas are left uncut.
+- *Second answer (Q1 A).* The redesign (tier C) is shelved. The check behind the setting is the earlier rule, tier B. A fix to the default for such jumps is lane SE-PERF's, under issue #1009. The setting's shape and default are the owner's question 2, not answered yet.
+- *Messages.* An area is called a gouge, "cutting about {depth} mm into it", only where a real tool point is confirmed that deep inside the part, by its own distance to the surface. The measure's depth below one face is not that distance at a part edge, as the 363 replays showed. Every other area left out reads "could not be shown to stay within the tolerance". The concave tool's text and the thin-wall text are kept.
+- *Stored and command line.* The setting is the optional `thorough_check` (project schema 30); an older operation has none, so it is off. `--thorough-gouge-check` on `regenerate` and `simulate` turns it on for one run.
+- *Q5 amended.* With the setting off, saved operations keep their programs, except where the fix under #1009 changes them.
+
+**OP-12, 29 Nov 2026 (A: a decision record, no change to OP-12 or `docs/requirements.md`).** With the setting off, simultaneous finishing meets OP-12 as the verification plan already tests it:
+
+- the property tests and the simulation;
+- the tool-contact check of every fed pose, and of the quarter, middle and three-quarter points of every fed move (decisions 0115, 0133, 0209 item 4.1 and 0255);
+- the chord splits;
+- Simulate.
+
+The Thorough gouge check is an optional stronger guarantee: the whole move proven within the tolerance, or the place listed. The owner chose A on 29 Nov 2026 (relayed); the acceptance of this record as amended is the owner's, given through the coordinator (OI-9975, provisional).
+
+### What each setting guarantees
+
+Neither setting says a program is safe (NFR-12). Both are about the surface the program was made from, within the tolerance.
+
+| | Off (the default) | On |
+| --- | --- | --- |
+| What is checked | Each pose is dropped onto the surface, so the tool touches it there. Each move is tested at its middle and quarter points, and along a move longer than the tool's reach at poses a quarter of the reach apart (decisions 0133 and 0363 item 2). A move whose test pose leaves the straight move by more than the chord limit is halved, then raised at its middle. | Every move, with the whole tool over its whole length: samples of the tool grown by up to half the tolerance, close enough that no tool point moves more than twice the growth between them, and each failure checked again finer three times. A STEP part is measured on its tessellation, refined until each triangle is within a quarter of the tolerance of its face, with each triangle's error taken off both ways. |
+| What it guarantees | No cut beyond the tolerance at the poses tested. **Between them nothing is proven.** A thin feature, a sharp edge, or a move that jumps from one surface to another between two tested poses can be cut into. Until the fix under #1009, such a jump inside a pass is kept; on the STEP blisk it overcut by up to 0.9 mm, which only Simulate showed. | Every kept move is proven within the tolerance against the surface measured. |
+| Where it cannot keep a move | On a surface the drive sees, the operation is refused, naming the place. On a hidden surface, the pass breaks there. | The pass breaks, the place is marked and listed: as a gouge only where a cut is confirmed, otherwise as "could not be shown"; a wall thinner than the layer has its own warning. |
+| Time (release build, 4 threads) | `main` (25 Nov 2026): `lobed` 1.7 s, `crank_stl` 1.7 s, `blisk_flat` 7.8 s, `blisk_ball` 40.7 s, `step_flat` 140 s, `step_ball` 168 s. | Tier B, measured by SE-PERF: the STEP ball-end blisk 257 s to 518 s (2 times), the STL ball-end blisk 1.3 times, the STL flat-end blisk 13.3 s to 865.5 s (65 times, almost all failed checks on the hidden surfaces' passes). The final head is timed before the guide gives a figure. |
+
+## The exact-part measure (shelved)
+
+The owner shelved this on 29 Nov 2026 (relayed). It is specified here in full, at the owner's requirement, so it can be rebuilt from this record if the branches holding it are deleted.
+
+### The problem and the requirements it answered
+
+- **The problem.** On a STEP part, the proven check (tier B) measures the gap on the tessellation and takes each triangle's error against its exact face off the answer, both ways. Where the error is a sizeable part of the tolerance, it left out moves for the error, not for a cut. On `step_ball` it left 163 areas, and lane SE-PERF found no real tool point deeper than 0.0099 mm in any of them (`docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-replay.txt`).
+- **Requirements.** OP-12 (no cut beyond the tolerance), NFR-06 and GC-07 (the same answer at any thread count), NFR-07, NFR-12.
+- **The rule of 26 Nov 2026** (the owner's option A on the convex-edge flaw; see *Overcut depth* under *Terms*). Below a face, a tool point counts only where it is also at least the acceptance below the plane of each face that meets it at a convex edge or corner. Above a face, the tool is counted without the clips.
+- **The owner's answers of 27 Nov 2026** (relayed), in the coordinator's words:
+  - **Q-A = A:** "accept the per-clip threshold rule (error into each clip threshold before the rule: same face max(0,(tol-e_T-eps)cos theta); real edge max(GAP_ACCURACY, tol-e_N-eps); meshes unchanged and byte-identical), closing the soundness gap."
+  - **Q-B = B:** "the owner REQUIRES the band within 2e of the tolerance to be REMOVED NOW (not accepted as a price)".
+  - **Q-C = yes** (by implication of Q-B): "measure a ONE-SIDED error per triangle at load (exact face above or below T) so only the error in the dangerous direction is subtracted (halves the band), plus exact bounds below; say plainly in the plan if a residual band remains and how large (do not claim it is gone if it is not), and report the load-time cost."
+  - **Q-D = B:** the warning's first sentence "... would gouge (overcut) the finished surface by more than the tolerance, or could not be shown to stay within it:"; the reason text when no real deeper point was found: "left uncut: following the surface here could not be shown to stay within the tolerance of {tolerance} mm of the finished surface; no cut deeper than that was found, but the check could not rule one out"; the concave tool's approved text 2 kept for both cases. **Kept in the product.**
+  - **Q-E = A:** "a temporary environment switch for old/new measurement, REMOVED before the pull request." Removed.
+  - **Q-F = B:** "exact lowest-point bounds for BALL, FLAT and BULL-NOSE tools now (the bull nose needs the torus tube closed form and its tests); tapered, custom profiles and a concave tool's hull keep today's planes (sound, may false-alarm)."
+  - **Q-G = A:** "ACCEPTED eps_band = GAP_ACCURACY = 0.0001 mm as the residual band after local refinement on failure (capped; past the cap the area is left out with the 'could not be shown' wording; never a pass)."
+
+### The design in full
+
+This section describes the exact-part measure (tier C) as it stands at commit `23c5cc2c4bd391aeb3ce0df8a4985db4ee611412` on `claude/lane-simul-edge-se2-exact-measure-shelved`. Paths are under `crates/openchuck-path/src/`. It covers OP-12 (no gouge beyond the tolerance) and keeps NFR-06 (one query runs on one thread; triangles in index order; pieces leave the queue by bound, then triangle index, then the order they were made). Each step is labelled **Proof** where the code's argument is a proof (relative to the measure as defined), and **Judgement** where it is not.
+
+#### The measure in one paragraph
+
+The tool is its cutting profile revolved about its axis and capped flat at the profile's top (`gap.rs`, `Outline::new`). A face is a triangle wound counter-clockwise seen from outside, with outward unit normal `m`, plane `m . y = d`, and three sides `n . y <= b` (`n` square to `m`, pointing out; `Face::new`). A face counts a tool point `y` whose foot on the plane lies on the triangle, at height `m . y - d`. It counts no point deeper than the query's `limit` below it (the *layer*). A point below the plane counts only if it also lies below each *clip* (see 2). The gap is the least counted height over all faces and, for a moving query, over all poses. The answer is an interval `ToolGap { lower, upper, at }`: `lower` is proven, `upper` is the height of a real tool point at one pose over the face point `at`.
+
+#### 1. One-sided error bands per triangle
+
+**Data.** `gap.rs`, `struct Band { above, below }`. `above` is how far the exact face may lie outside the triangle (where it reads the tool deeper than the triangle does). `below` is how far it may lie inside. `Band::even(e)` sets both to `e`. `Band::most()` is `max(above, below)`. A mesh is its own surface, so its band is `Band::default()` (both zero).
+
+**Measurement.** `brep.rs`, `ExactFace::triangle_band(t)` calls `signed_extent(t)`, which returns `(lo, hi)`, the least and most signed distance of a triangle point from the face, positive outside the material. Then `above = max(-lo, 0)` and `below = max(hi, 0)`. If no outward side is found, the band is `Band::even(unsigned_error(t))`.
+
+- The sign comes from the face's outward normal at the face point nearest the triangle's centroid. The implicit function `g` is stepped `±1e-6 (1 + |foot|)` along that normal to see which way it grows.
+- Plane: `g(p) = (p - o) . z` at the three corners (exact, since `g` is affine).
+- Sphere: `(near - r, far - r)`, where `near` is the distance from the centre to the triangle and `far` is the largest corner distance (exact, since distance from a point is convex and its most is at a corner).
+- Cylinder: the same, after projecting the triangle onto the plane square to the axis.
+- Cone: `g(p) = radial - (r + h tan a)`. The most is at a corner. The least comes from nested golden-section searches (`golden_least`). Both are scaled by `cos a`.
+- Torus and B-spline face: sampled by `sampled_range` at `SAMPLE_STEPS = 6` steps per side (28 points), starting from `lo = hi = 0`, then multiplied by `SAMPLED_SAFETY = 2.0`. For a B-spline face each sample is the closest-point distance, signed by the side of the face's normal.
+
+**Proof** for plane, sphere, cylinder and cone (convexity of the distance function). **Judgement** for torus and B-spline faces: the `SAMPLED_SAFETY` factor is a measurement, not a bound (the doc comment says so).
+
+**Code and comments differ slightly.** The `Band` doc says the band is measured "along the triangle's outward normal". `signed_extent` measures the signed closest-point distance of triangle points from the face, not a distance along the triangle's normal. The two differ by a second-order term in the face's curvature. The search uses the band as a shift along the triangle's normal.
+
+**How the search uses a band** (`gap.rs`, `search`, `Search::push`, `Search::bound`, `Search::measure*`):
+- Pruning and the first bound of a queued piece subtract `most()`: `far - most > limit` drops the piece, and `lower = dual_over(...).max(-limit) - most`.
+- Every later bound, and every found value, subtracts `above`. The best is stored as `(h - above, point, band)`.
+- The answer's `upper` is `found + above + below`, which is the tool point's height `h` plus `below`.
+- **Proof** (given the band): the exact face lies at most `above` outside the triangle, so a counted point's height over it is at least `h - above`. It lies at most `below` inside, so the height is at most `h + below`.
+
+**Where bands come from.** `brep.rs`, `BrepSurface::gap_data` computes one band per triangle of the outward-wound tessellation (`oriented`, see 8), in parallel, in input order (`parallel::map_in_order`). A triangle with no face gets `Band::even(deflection)`. `largest` is the most of all `most()`. `tool_gap_accuracy()` returns `largest`. The trait `SurfaceSource::tool_gap` of a `BrepSurface` (`brep.rs`, `impl ... tool_gap`) first sets `target = 0.25 * query.limit`. When `largest > target`, it uses the whole tessellation refined to that target (`refined_for(target)`, cached per `target.to_bits()` in a `Mutex<Vec<..>>`; see 4).
+
+#### 2. The measure and the clip thresholds
+
+**Neighbours.** `gap.rs`, `convex_neighbours(mesh)` returns, for each triangle `i`, a `Vec<Neighbour>` in index order, where `type Neighbour = (Vec3 normal, f64 offset, bool convex, u32 index, f64 rise)`.
+
+- Corners are matched by bit-equal coordinates, with `-0` taken as `0` (`(x + 0.0).to_bits()`).
+- A neighbour is any other triangle sharing a corner.
+- A neighbour whose normal is within `m . n > 1 - 1e-12` of the triangle's own is skipped (coplanar).
+- `eps = 1e-9 * max(1, largest |coordinate| of any vertex)`.
+- `rise(pts, n, d) = max(0, max over the corners of n . p - d)`.
+- The pair is convex when `rise(neighbour's corners, own plane) <= eps` and `rise(own corners, neighbour's plane) <= eps`: each triangle lies on or below the other's plane.
+- The stored `rise` is 0 for a convex pair. Otherwise it is how far this triangle's highest corner is above the neighbour's plane.
+
+`MeshSurface` (`surface.rs`) finds these lazily in a `OnceLock` (`neighbours()`). It then applies an optional `NeighbourRule` (`type NeighbourRule = Arc<dyn Fn(&TriangleMesh, &mut [Vec<Neighbour>]) + Send + Sync>`, set by `with_neighbour_rule`), or uses a list given whole by `with_neighbours`. `convex_neighbour_indices(i)` lists the `index` of every entry with `convex == true`.
+
+**The rule of 26 Nov 2026 (option A, the depth into the material).** This is the `Face` doc in `gap.rs`. A face counts a tool point below its plane only where the point also lies at least the query's acceptance below the plane of every convex neighbour. **Proof** (on a mesh): a point within that of a neighbour's plane is within it of the surface, the material being below both planes at a convex edge. So that point is no cut deeper than the acceptance.
+
+The acceptance enters as `inside` (`search`):
+- `inside = max(-accept, GAP_ACCURACY)` when `accept` is finite;
+- `inside = GAP_ACCURACY` otherwise.
+
+`GAP_ACCURACY = 1e-4` mm. The move check asks `accept = -allowed`, so `inside` is the tolerance.
+
+**Thresholds with the error (owner's Q-A, 27 Nov 2026).** `gap.rs`, `clip_depth(inside, same_face, m_normal, n_normal, above_m, above_n, rise)`. Let `cos = m_normal . n_normal`.
+
+- **Tessellation edge.** If `same_face && cos >= CREASE_COS`, the depth is `max((inside - above_m) * cos, 0)`. `CREASE_COS = 0.866_025_403_784_438_6` (cos 30°).
+  - **Proof** (from the comment): a point not counted is less than `(inside - above_m)/cos * cos`, so less than `inside - above_m`, below `m`'s plane. Over `m`'s footprint, `n`'s plane lies above `m`'s at a convex edge, and the point is at least `h cos θ` below `n`'s plane. So its depth below the exact face is at most that plus `above_m`, which is less than `inside`.
+- **Part edge, crease or mesh.** Otherwise the depth is `max(inside - above_n - rise, GAP_ACCURACY)`.
+  - This applies at an edge between faces, at a crease sharper than 30° within one face, or on a mesh (where `faces` gives `None`, so `same_face` is false).
+  - On a mesh, `above_n = rise = 0` and the depth is `inside`, as before.
+
+**The crease rule** (commit `49d03a9f`). At the blisk's blade tips, the tip and the blade side can be one exact face meeting at about 87°. There `inside * cos θ` was near zero, so a tool within the tolerance of the side read as cut to the layer below the tip. A same-face pair turning more than 30° therefore takes the part-edge threshold.
+
+**Where the thresholds are applied.** `gap.rs`, `Search::face(corners, m, triangle)`.
+
+1. Per triangle, cached in `Search::clips: BTreeMap<u32, FaceClips>` with `type FaceClips = (Vec<(Vec3, f64, f64)>, Vec<Vec3>)`, it builds, for each convex neighbour, the clip `(n, d - depth, depth)` with `same = faces(i).is_some() && faces(j) == faces(i)`. It also keeps every neighbour's normal (for `Face::around`).
+2. Per piece, it keeps only the *relevant* clips: those that some piece corner, or some corner moved `limit` down along `-m` (the floor), lies beyond, using `n . p > b - 1e-9 (1 + |corner 0|)`. **Proof:** the region between face and floor is the convex hull of those six points, so a clip all six satisfy cuts nothing off.
+3. `Face::inside` is set to the least depth among the relevant clips, starting from `Search::inside`.
+
+**Code and comment differ.** The part-edge floor at `GAP_ACCURACY` is not covered by the comment's argument. Where `above_n + rise > inside - GAP_ACCURACY`, the threshold is held at `GAP_ACCURACY`, and a point that deep below `n`'s plane may be deeper than `inside` below `n`'s exact face.
+
+#### 3. Bounds and the search
+
+**The open and clipped regions.** In `Search::bound` and `Search::measure`, `open` is the piece's prism without clips and `clipped` is the prism with them. The piece's value is the open region's least height where that is not below the face, else the clipped region's, else 0. The proven bound is `max(open_lower, min(0, clipped_lower))`.
+
+**The `Face::inside` shortcut.** The clipped region is worked out only where `open_lower < -face.inside`. Where `open_lower >= -face.inside`, `clipped_lower = min(0, max(open_lower, -inside))`. The same gate appears as `reaches(lower) = lower - above >= target && lower >= -clipped.inside`, and in `measure` as `short`. **Proof:** the clipped region is a subset of the open region, so its least is never below the open one. Skipping it only loses tightness.
+
+**The dual.** `Face::dual(lam)` returns `w = m + Σ λ_i n_i` and `c = d + Σ λ_i b_i` over the sides then the clips (`Face::constraints`). `Body::dual_over(w, c, s0, s1)` bounds `min over the tool of w . y`, less `c`, over the fractions `s0..s1` of the move. At a single pose it is `lowest_first(w) - c`, where `lowest_first(w) = w . tip - reach_along(-w)`. **Proof** (Lagrangian weak duality): every `λ >= 0` gives a proven bound, and the best `λ` give the exact least.
+
+**Exact support for ball, flat and bull-nose ends.** `reach_along(v)` is `outline.support(|v - axis (axis . v)|, axis . v)`, held at 0 or more. `Outline::support(a, b)` (with `a >= 0`) is the largest of:
+- the tip `(0, 0)`;
+- `a r + b z` at each end of each profile piece;
+- for each convex arc whose angle range contains `atan2(b, a)`, the value `a r_c + b z_c + radius * hypot(a, b)`.
+
+`Outline::support_point` returns where that largest value is reached.
+
+**Proof:** a solid of revolution's support along `v` is reached with the radial direction along `v`'s radial part, which reduces it to the profile's support in the half-plane. Every profile is lines and convex arcs (the cap line is added by `Outline::new`), so the largest is at a vertex or at an arc's tangent point:
+- a flat end has its corners;
+- a ball end has its arc;
+- a bull nose has its corner arc (a torus in 3-D) between two lines.
+
+A profile that is not convex is first replaced by its convex hull (see 8).
+
+**Multipliers.** `Body::multipliers(face, f, highest)` tries candidates and keeps the one with the highest dual. Each one-side multiplier is found by bisection of the slope `beyond(support_point(-(m + n λ)), i)`:
+- the bracket is grown ×4 from `1e-3` up to `MAX_MULTIPLIER = 1e9`;
+- then `MULTIPLIER_STEPS = 60` bisection steps follow;
+- both ends of the last bracket are tried.
+
+The steps are:
+1. Zero multipliers, when the tool's lowest point along `-m` is inside every side.
+2. One side at a time.
+3. Two sides at a corner, from the tool's normal where the corner's column meets it (`corner_multipliers`).
+
+**Dual ascent with exact support (owner's Q-F).** `Body::ascend(face, start)` does coordinate ascent at a single pose for at most `ASCENT_ROUNDS = 40` rounds. Each multiplier in turn is moved by bracket and bisection to where the slope `n . support_point(-w) - b` is zero. The ascent stops when a round gains no more than `ASCENT_GAIN = 1e-9` mm. **Proof:** any `λ` is a proven bound, and the ascent only raises it. Its limit is the exact least where the region holds the tool's lowest point (strong duality).
+
+The ascent runs in `Search::bound` only when all of these hold:
+- the query is at a single pose;
+- `band.most() > 0` (an exact part; a mesh keeps its answers);
+- the bound so far, `bound.max(-limit) - above`, is below `-Search::inside`.
+
+It runs on the clipped face capped to `MOST_CLIPS` clips (`clipped.bounding().get(3..)`). It starts from `multipliers(capped, 0, false)`, unless `Body::beside(capped)` already shows the region empty.
+
+**Polytope bound and `MOST_CLIPS`.** `Body::polytope_bound` intersects the region's sides, the floor `(-m, limit - d)`, a cap `(m, d + cap)` and one tool plane at a time. It takes the least of `m . y` over the corners (`polytope_lowest`, every three planes intersected, with tolerance `1e-10 * scale`). An empty polytope gives `INFINITY`. The tool planes come from `Body::cheap_planes` (moving) or `Body::lower_surface` (single pose; `LEAN_STEPS = 40`, `NEAREST_STEPS = 24`, `MOVING_LEAN_STEPS = 14`, `LEANS = [0, 0.05, 0.15, 0.3, 0.5, 0.75, 1.05, 1.35]` radians).
+
+The work grows with the fourth power of the number of planes. So `Face::bounding()` keeps the three sides and at most `MOST_CLIPS = 24` clips: those with the least `b - n . centroid` (nearest the piece's centre), with ties broken by index. **Proof:** fewer clips give a larger region, so its least is still a lower bound, and where it is empty so is the clipped region (commit `23a58c97`; the case is the pole of a sphere of revolution).
+
+**The search.** `gap.rs`, `search(body, triangles, limit, accept, budget, error, neighbours, faces)`.
+
+1. Drop non-finite or degenerate triangles. `cap = min(budget, MAX_PIECES)` with `MAX_PIECES = 200_000`.
+2. With a finite `accept`, run `Search::prove(triangles, accept + GAP_ACCURACY)`. This is bounds only, with the latest `KEPT = 8` proving planes reused across triangles. If every triangle is proven, or `cap == 0`, return `ToolGap { lower: least, upper: INF, at: tip }`, or `None` if `least > limit`.
+3. Queue every triangle with `push` (span `(0, 1)`).
+4. Loop, popping the least bound:
+   - **Early break with a piece budget** (`budget.is_some()`): if a best value exists with `value + 2 * band.most() < accept`, break. **Proof:** `upper = value + above + below <= value + 2 most < accept`, so no bound can reach the acceptance.
+   - If `piece.lower >= found - GAP_ACCURACY`, `>= accept` or `> limit`, finish. If `piece.lower < accept`, note the triangle short.
+   - Measure the piece once if it is unmeasured.
+   - Split it in two, either along the move (when the tool travels across it by at least a tenth of the deficit, or by at least the piece's length when nothing is found) or at its longest side. Pieces shorter than `MIN_PIECE = 1e-9` mm and spans shorter than `MIN_SPAN = 1e-9` are not split.
+   - When `pieces >= cap`, stop.
+5. Every piece left in the queue with `lower < accept` is noted short.
+6. With nothing found and the cap reached, return `lower` with `upper = INF`.
+7. Otherwise return `lower = min(lower, found)` and `upper = found + above + below`.
+
+`SIDE_MARGIN = 1e-7` mm is the margin within which a tool touching a side is taken as off the face (`Body::beside`, `Body::over`).
+
+**Short triangles.** A thread-local `SHORT: RefCell<Option<Vec<u32>>>` collects them while `collect_short(f)` runs. `note_short(t)` pushes `t` only when a collection is open. `collect_short` returns `(f(), sorted dedup list)` and restores any outer collection.
+
+**`Search::measure_single`** handles a single pose without the dual:
+- The bound is `Search::bound`'s.
+- Real values are the columns (`Body::column`, `COLUMN_STEPS = 50`) through the piece's centre and corners, plus the polytopes' lowest corners and the tool's free lowest point (`Body::found`).
+- The clipped region gives the value below the face, held at 0 or less.
+
+**`Search::measure`** handles a moving query:
+- It uses poses `s0`, mid, `s1` and the hint.
+- It takes the dual at each pose with multipliers scaled by `MULTIPLIER_SCALES = [1e4, 1e3, 1e2, 30, 10, 3, 1]` (`scaled`).
+- `MAX_PART_TURN = 1.0` radian is the most a part may turn for `dual_over` to bound it.
+
+#### 4. Recheck of short triangles and refinement by quarters
+
+**Constants** (`brep.rs`):
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `RECHECK_BAND` | `1e-4` mm | Band width (both sides together) the recheck refines towards |
+| `RECHECK_TRIANGLES` | `2_000` | Most starting triangles |
+| `RECHECK_ROUNDS` | `8` | Most rounds |
+| `RECHECK_PATCH` | `20_000` | Most triangles in the patch |
+
+**Trigger** (`BrepSurface::tool_gap`). The search runs under `collect_short`. The answer `g` *fails* when `accept` is finite and `a - 2 * largest - GAP_ACCURACY <= g.lower < a`. The recheck runs only when all of these hold:
+- the answer fails;
+- `query.pieces` is `None`;
+- the query is a single pose (sweep length 0 and no rotation);
+- `query.skip_walls_thinner_than` is `None`;
+- `largest > 0.5 * RECHECK_BAND`.
+
+A `Some` answer from the recheck replaces `g`.
+
+**Code and comment differ.** The comment says the band takes "at most the error off each clip's threshold". Since the rise allowance (5 and 7), a part-edge threshold can drop by `above_n + rise`, with `rise` up to the two triangles' band widths summed. A failure more than `2 * largest` short could then still come from the tessellation.
+
+**`BrepSurface::recheck`**:
+
+1. `near` = the short triangles plus their convex neighbours on the first surface, sorted and deduplicated. If it is empty or longer than `RECHECK_TRIANGLES`, return `None`.
+2. Copy those triangles into a patch with remapped vertices, keeping each triangle's face and band. A missing band becomes `Band::even(deflection)`. `origin[k]` records each patch triangle's index in the first surface.
+3. For each of up to `RECHECK_ROUNDS` rounds:
+   1. Compute `convex_neighbours(patch)`.
+   2. Apply `exact_convex` (see 5), with the source's `outside_pairs` and `edge_reach()`.
+   3. Apply `inherited` (see 6) to make a `MeshSurface`.
+   4. Ask it with `tool_gap_with` under `collect_short`, with the patch's bands and `largest`.
+   5. If the answer is `None`, stop. Otherwise keep it as `answer`. If `answer.lower >= accept`, stop.
+   6. `wanted` = the short triangles plus their convex neighbours in the patch, kept only where `above + below > RECHECK_BAND`. If it is empty, stop.
+   7. `target = max(0.25 * widest, 0.5 * RECHECK_BAND)`, where `widest` is the largest `most()` among the wanted triangles.
+   8. Run `refine::refine_only(faces, patch, face_of, bands, target, deflection, wanted)`. If the result has more than `RECHECK_PATCH` triangles, stop with the last answer.
+   9. Map `origin` through `Refined::parents` and continue.
+4. Return the last `answer`, which may still fail.
+
+**Why the neighbours are wanted** (commit `4feea559`). A neighbour's `above` sets how deep below its plane a point must be for the short triangle to count it. A planar blade side with no error was left short by wide curved tip triangles that were never refined.
+
+**Proof:** the first search proved every other triangle at least the acceptance by its own bound, and each bound is sound alone. A neighbour left out of the patch loses only its clip, which makes the patch count more, never less.
+
+**Refinement** (`refine.rs`, `refine` and `refine_only`):
+- Vertices repeated at face boundaries are merged by bit-equal coordinates.
+- In each of up to `MAX_ROUNDS = 24` rounds, every wanted triangle with error (`Band::most`) over `target` is split by longest-edge bisection (Rivara's LEPP, `Work::refine`). The neighbour across the longest side is split first until it shares that side as its own longest. A guard stops after 10,000 steps.
+- `Work::split(a, b)` splits every triangle on the side at its midpoint, keeping each triangle's winding (`[p, m, r]` and `[m, q, r]`).
+- The midpoint is projected onto the face of each triangle using the side. With two or more faces (a shared edge), it is projected onto each in turn for up to `BOUNDARY_STEPS = 50` rounds, until it moves less than `1e-12`. A projection is accepted only within `|pa - pb|` of the chord midpoint.
+- Sides shorter than `MIN_SIDE = 1e-5` mm are not split. Splitting stops at `MAX_TRIANGLES = 4_000_000`; a triangle left over its target keeps its measured band.
+- New triangles are measured with `triangle_band` in parallel, in index order. A split child inherits `want` and `parent` from the triangle it came from.
+- The result is `Refined { mesh, faces, bands, largest, parents }`.
+
+**Doc and code differ.** The doc of `Work::split` says the point is "placed on the exact face of the lowest-numbered of their faces". The code projects onto all of them in turn.
+
+#### 5. Exact-edge convexity
+
+**Outside pairs.** `brep_edges.rs`, `outside_pairs(edges, faces) -> PartEdges`, where `type PartEdges = BTreeMap<(u32, u32), Vec<Vec<Point3>>>`. For each edge, examined in parallel in model order, it pairs `edge_pairs(edge, faces)` with the edge's points: the exact curve's samples (`exact_points`) where they agree with the polyline, else the kernel polyline. `fold_pairs` keeps a pair only if every edge it shares is outward. `edge_pairs` gives:
+- **One face** (a boundary or a seam): no pair.
+- **Two faces**, with a polyline of at least two points longer than `WELD = 1e-5` mm, and both faces found: one pair, outward if `outward_throughout`.
+- **Three or more faces**, a degenerate edge, or a face not found: every pair, marked not outward. Such a pair can then never be in `PartEdges`.
+
+`outward_throughout(a, b, polyline)` checks the places from `samples_along` (the midpoints of up to `MAX_SAMPLES = 32` evenly spread segments of the kernel polyline). At each place:
+1. Both closest points must be found.
+2. The faces must turn by more than `SIDE_DEGREES = 0.5°`, that is `na . nb <= cos 0.5°`.
+3. `into_face` must find the direction into each face: square to the edge in the tangent plane, stepped `PROBE = 0.05` mm in `(u, v)` and kept on the face by its trim test.
+4. The edge must be outward: `nb . into_a < 0` and `na . into_b < 0`.
+
+**Judgement** (the doc says so): the places are samples. An edge is not proven outward between them. The argument is that an edge turning inward between two outward places must pass through tangency there.
+
+**Upgrade.** `brep.rs`, `exact_convex(mesh, neighbours, faces, bands, pairs, near)` marks an entry `(i, j)` convex when all of these hold:
+1. It is not already convex, and `faces[i] != faces[j]`.
+2. The face pair (smaller number first) is in `pairs`.
+3. A corner of `i` bit-equal to a corner of `j` (`same_point`) lies within `near` of a segment of one of that pair's edge lines (`distance_to_segment`).
+4. `error = width(i) + width(j)` is finite, with `width = above + below`.
+5. `j`'s corners are no more than `error` above `i`'s plane, and `i`'s corners no more than `error` above `j`'s plane. Here the heights are not clamped at zero.
+
+The entry's `rise` from `convex_neighbours` is kept, so its clip is lowered by it (see 2).
+
+`near` is `BrepSurface::edge_reach() = 2 * deflection + 1e-3` mm: the edge is sampled at the model's tolerance and its faces' tessellations are within it, so twice the stated deviation plus a micrometre. `BrepSurface::convex_rule(pairs, faces, bands)` wraps `exact_convex` as a `NeighbourRule`. It is set on the load-time surface (`gap_data`) and on each refined surface (`refined_for`).
+
+The shared-corner condition (commit `9554c585`, lane SE-PERF's review) keeps out triangles that meet only at a point reached through a third face, or that are welded across a sliver.
+
+#### 6. Option A inheritance
+
+`brep.rs`, `inherited(source, mesh, faces, origin, neighbours) -> Option<MeshSurface>`. For each patch triangle `t` with origin `from` and face `f`, each non-convex entry `j` is marked convex when all of these hold:
+- `origin[j] != from`;
+- `faces[j] != f`;
+- `origin[j]` is in `source.convex_neighbour_indices(from)`, cached per `from`.
+
+The result is `MeshSurface::new(mesh).with_neighbours(neighbours)`. The clips use the children's own planes, and the entry keeps the `rise` that `convex_neighbours` gave.
+
+**Why.** Refining a curved part edge leaves children that share only a midpoint. A new corner on the edge's curve can lie a hair outside a curved neighbour's chord. The mesh alone then loses the edge and its clip, and counts the tool beyond it (the blisk's blade tips, commit `a2bcb638`). This is "option A" (the owner's answer of 26 Nov 2026) carried through refinement.
+
+#### 7. The curved-concave rise allowance
+
+**What the code does.** For an upgraded or inherited pair, `clip_depth` subtracts `rise`, the height of the counting triangle's highest corner above the neighbour's plane, from the part-edge threshold.
+
+**The argument** (the `clip_depth` doc; lane SE-PERF's caution of 28 Nov 2026):
+- At a part edge whose faces meet at outside corners, `m`'s corners on the edge lie on `n`'s face.
+- Beyond `n`'s footprint, `n`'s plane can pass below `n`'s face where that face curves the concave way along the edge.
+- Over `m`'s footprint, the face's distance above `n`'s plane is taken to be at most its value at `m`'s corners, which is `rise`.
+
+**Judgement, not a proof.** The bound holds for a face that curves one way along the edge. It is not shown for a face with an inflection along the edge, for a face that twists across it, or for corners of `m` that are not on the edge. The gate `rise <= width(i) + width(j)` (see 5) limits how far the allowance can go, but it is a tessellation-error gate, not part of a proof. The test `req_op_12_a_far_neighbour_at_a_concavely_curved_part_edge_hides_no_cut` pins one case: faces `z = k x²` and `y = k x²` with `k = 0.004`. A ball pressed 0.011 mm in reads below the tolerance; one pressed 0.008 mm in passes. The record SIMUL-EDGE-1 is to state this judgement.
+
+#### 8. Winding and the convex hull of a concave tool (both KEPT in the product)
+
+**Winding.** `brep.rs`, `oriented(faces, mesh, face_of)` runs in parallel, per triangle, in order. A triangle is turned over (corners 1 and 2 swapped) when its normal points against the exact face's outward normal at the face point nearest its centroid (`closest_within(centre, f64::MAX)`). A triangle with no face or no nearest point keeps its winding. `gap_data` uses the oriented mesh for bands, refinement and the gap surface. Refinement keeps each child's winding. **Kept in the product** after the shelving (archive README, `tier-b-to-shelved-head.diff`).
+
+**Convex hull of a concave tool** (owner's "Concave Q1 B", 27 Nov 2026):
+- `cutter.rs`, `convex_hull_profile(p)` returns the profile itself when convex. Otherwise it replaces each convex arc (one bulging into the tool) by its chord and validates the result. It returns `None` if the result is still not convex.
+- `convex_cover(p)` is the hull, or else the cylinder of the cutting radius from the tip to the top.
+- `gap.rs`, `Outline::new` uses the hull, and its own bounding cylinder when the hull is `None`.
+- `simultaneous.rs` grows the move check's tools from `convex_cover(&grown)` (see 9).
+- **Proof:** the hull holds the tool, so a gap proven for it holds for the tool.
+- **Kept in the product.**
+
+**Docs and code differ.** The module doc of `gap.rs` (lines 8 to 11) and the doc of `SurfaceSource::tool_gap` in `surface.rs` still say a non-convex profile is replaced by the cylinder.
+
+#### 9. The move check that calls it
+
+**`simultaneous.rs`**:
+- `LAYER = 1.25`: faces count the tool to `1.25 * allowed` below them.
+- `move_query(sweep, allowed) = GapQuery::swept(sweep, LAYER * allowed).accept_above(-allowed)`.
+- `proven(g, allowed)` is `g.lower >= -allowed`. Here `allowed` is the operation's tolerance.
+
+**Grown tools.** With the Thorough check on:
+- `checks[l] = (d_l, grow_profile(convex_cover(grown), d_l))` for `l = 0..CHECK_LEVELS`;
+- `CHECK_LEVELS = 4`;
+- `d_l = CHECK_GROWTH * tolerance / 4^l`, with `CHECK_GROWTH = 0.5`;
+- so the growths are 0.5, 0.125, 0.03125 and 0.0078125 times the tolerance.
+
+**Comment and code differ.** The comment above that code says "a tenth of the allowance, then each a quarter". The constant is a half.
+
+**`check_motion` and `MoveCheck::span(f0, f1, level, asked)`**:
+- `n = ceil((f1 - f0) * travel / (2 * grow))` samples, each at the middle of one of `n` equal steps. `travel` bounds how far any tool point moves over the whole move.
+- So between a sample and the midpoints to its neighbours, no tool point moves more than `grow`, and between samples no more than `2 * grow`.
+- Each sample asks `tool_gap(profile_l, grown(line, grow), move_query(0, allowed))`. `grown` moves the tip `grow` back along the axis.
+- The pieces are `within_pieces(SAMPLE_PIECES = 4096)` except at the last level, which has the search's whole cap.
+- A failed sample is checked again over its own step at `level + 1`. At the last level a failure is the move's.
+- **Proof:** every pose between lies inside the grown tool (its Minkowski sum with a ball of radius `grow`). Each face's counted set for a larger tool holds the smaller tool's, so the measure reads no shallower. A move whose every sample is proven is therefore proven.
+
+**Stretches** (owner's method 2):
+- When the motion is given and `n <= STRETCH_MOST = 2^20`, runs of at least `STRETCH_MIN = 2` samples are first asked whole with `within_pieces(0)` (bounds only).
+- An undecided run is asked once more with the finest growth.
+- If still undecided, it is halved.
+- Runs shorter than `STRETCH_MIN` are sampled.
+
+**Thin walls.** `MeshSurface::walls()` is lazy (`OnceLock`). It samples `wall_at` at each triangle's centre and halfway to each corner, along `-n`. The first face hit counts as the back of a wall only if its normal makes more than 60° with the ray (`m . d > 0.5`). `GapQuery::skip_walls_thinner_than(w)` drops triangles whose wall is thinner than `w` (`near_triangles`).
+
+After a failure, `thin_wall(line, query, g, profile)` works like this:
+1. It projects `g.at` and casts a ray inward from `START = 1e-6` mm inside, to at most the layer.
+2. If `wall < -g.upper` and `wall < layer`, it asks again with `skip_walls_thinner_than(layer)`.
+3. If that answer is `None` or proven, the failure is a thin wall `(wall, face)`.
+
+Either way the move is left out. A recheck (see 4) never runs on a query with `skip_walls_thinner_than` set.
+
+**After a failure.**
+- A cut is called *found* only when `g.upper < -allowed` and `depth_inside` confirms that a real tool point, less its growth, is deeper than `allowed` by its own distance to the surface.
+- Otherwise the move is "not proven" (owner's answer of 29 Nov 2026).
+- `GOUGE_SPLITS = 32` caps how many times one move may be split because its proof failed.
+
+#### Tests that pin each rule
+
+1. **Bands:**
+   - `brep::tests::req_op_12_a_triangle_s_band_holds_its_face_on_the_side_it_bends`
+   - `tool_gap::req_op_12_tool_gap_of_an_exact_part_takes_its_error_one_way`
+   - `tool_gap::req_op_12_tool_gap_of_an_exact_part_states_its_tessellation`
+2. **Measure and thresholds:**
+   - `gap::tests::req_op_12_a_cut_past_the_tolerance_beside_a_near_level_edge_is_not_passed`
+   - `gap::tests::req_op_12_a_cut_well_within_the_tolerance_on_a_curved_face_passes`
+   - `gap::tests::req_op_12_the_gap_over_a_curved_face_never_passes_a_cut_past_the_tolerance` (proptest, 64 cases)
+   - `gap::tests::req_op_12_a_tool_beside_a_sharp_crease_within_one_face_reads_no_false_cut` (crease rule)
+   - `tool_gap::req_op_12_tool_gap_of_a_ball_resting_beside_a_square_edge_reads_no_cut`
+   - `tool_gap::req_op_12_tool_gap_of_a_ball_plunged_at_a_square_edge_is_a_cut`
+3. **Bounds and search:**
+   - `tool_gap::req_op_12_tool_gap_at_a_corner_where_hundreds_of_faces_meet_is_answered_and_agrees` (`MOST_CLIPS`)
+   - `tool_gap::req_op_12_tool_gap_within_no_pieces_is_from_the_bounds_alone`
+   - `tool_gap::req_op_12_tool_gap_within_pieces_found_deeper_than_accepted_answers_with_what_it_has` (early break)
+   - `tool_gap::req_op_12_tool_gap_of_a_bull_nose_on_a_slope`
+   - `tool_gap::req_op_12_tool_gap_agrees_with_the_independent_checker`
+4. **Recheck and refinement:**
+   - `tool_gap::req_op_12_a_failed_pose_on_an_exact_part_is_rechecked_on_finer_triangles`
+   - `tool_gap::req_op_12_a_tool_within_the_tolerance_of_a_curved_face_beside_a_part_edge_passes` (neighbours wanted)
+   - `refine::tests::req_op_12_refined_triangles_are_within_the_target_and_the_mesh_has_no_new_cracks`
+   - `refine::tests::req_op_12_refining_chosen_triangles_leaves_the_rest_as_they_were`
+5. **Exact-edge convexity:**
+   - `brep_edges::pair_tests::req_op_12_only_faces_meeting_at_outside_corners_are_convex_pairs`
+   - `brep_edges::pair_tests::req_op_12_a_face_pair_with_one_inside_edge_is_not_convex`
+   - `brep_edges::pair_tests::req_op_12_an_edge_of_three_faces_or_a_damaged_edge_makes_no_convex_pair`
+   - `brep::tests::req_op_12_triangles_across_an_outside_part_edge_clip_within_their_error`
+   - `brep::tests::req_op_12_a_concave_part_edge_never_clips` (pairs, band gate, one face, shared-corner condition)
+   - `brep::tests::req_op_12_an_inside_corner_of_a_part_never_clips_and_its_outside_corners_do`. This test reads `surface.fallback`, a `MeshSurface` with no neighbour rule, so it checks the mesh-alone neighbours, not `exact_convex`.
+6. **Inheritance:** `brep::tests::req_op_12_a_recheck_patch_keeps_the_convex_part_edges_it_came_from`
+7. **Rise allowance:** `gap::tests::req_op_12_a_far_neighbour_at_a_concavely_curved_part_edge_hides_no_cut`
+8. **Winding and hull:**
+   - `tool_gap::req_op_12_tool_gap_of_an_exact_part_does_not_depend_on_its_triangles_winding`
+   - `tool_gap::req_op_12_tool_gap_of_a_profile_that_is_not_convex_is_its_hull`
+   - `simultaneous::tests::req_op_12_req_nfr_12_a_concave_tool_s_areas_say_its_hollow_was_counted_as_solid`
+9. **Move check:**
+   - `simultaneous::tests::req_op_12_a_move_the_check_proves_cuts_no_deeper_at_any_pose`
+   - `simultaneous::tests::req_op_12_a_sample_the_coarse_growth_fails_is_proven_finer`
+   - `simultaneous::tests::req_op_12_a_move_along_a_face_is_proven_by_stretches_with_few_queries`
+   - `simultaneous::tests::req_op_12_the_move_check_finds_a_cut_deeper_than_its_layer`
+   - `simultaneous::tests::req_op_12_req_nfr_12_a_cut_is_found_only_where_the_tool_point_is_that_deep_inside`
+   - `simultaneous_walls::req_op_12_a_wall_thinner_than_the_layer_is_reported_as_a_thin_wall_not_a_gouge`
+
+#### Where the shelved code and its comments disagree
+
+Found while writing this specification. Each would need fixing in a rebuild:
+
+1. **Non-convex profile.** The module doc of `gap.rs` and the doc of `SurfaceSource::tool_gap` still say a profile that is not convex is taken as the cylinder. The code takes the convex hull first (`convex_hull_profile`), and uses the cylinder only when the hull is not convex.
+2. **Growth of the check's tools.** A comment in `simultaneous.rs` says "a tenth of the allowance, then each a quarter". `CHECK_GROWTH` is 0.5, so the growths are 0.5, 0.125, 0.03125 and 0.0078125 times the tolerance.
+3. **Where a midpoint goes.** The doc of `refine.rs` `Work::split` says the midpoint is placed on the lowest-numbered face. The code projects it onto each face in turn, for up to `BOUNDARY_STEPS` = 50 rounds.
+4. **The recheck trigger.** The trigger `g.lower >= a − 2·largest − GAP_ACCURACY` is justified by each clip threshold losing at most the error. With the rise allowance a part-edge threshold can drop by `above_n + rise`, up to about 4 × largest, so some failures the error could explain are never rechecked.
+5. **The `GAP_ACCURACY` floor** of the part-edge threshold, `max(inside − above_n − rise, GAP_ACCURACY)`, is not covered by the doc's argument once `above_n + rise > inside − GAP_ACCURACY`.
+6. **How a band is measured.** `Band`'s doc says "along the triangle's outward normal". `triangle_band` measures the signed closest-point distance from the face instead. The two differ to second order in curvature.
+7. **The inside-corner test.** `req_op_12_an_inside_corner_of_a_part_never_clips_and_its_outside_corners_do` reads the mesh's own neighbours (`surface.fallback`, with no neighbour rule), not the ones `exact_convex` upgrades. Its name claims more than it tests.
+
+Readings with no comment to confirm them: the clips of inherited and upgraded pairs are lowered by their `rise`; and the recheck returns its last round's answer, which may still fail, in place of the first answer (sound, since both are proven).
+
+### The lane's judgements, and their status
+
+None of these is a proof. Each was the lane's call while building, told to the coordinator.
+
+| Judgement | What it is | Status |
+| --- | --- | --- |
+| Crease | Within one exact face, a crease sharper than CREASE between neighbouring triangles is a part edge, as a boundary between faces is. On the public blisk the blade tip and side can be one face. | Built (`49d03a9f`); the angle is a judgement |
+| Sampled edges | A face pair meets at an outside corner only where every shared edge is outside at every sampled place along it (a turn over 0.5 degrees each time, every sample told). Between samples it is assumed. | Built (`825f7052`); not proven between samples |
+| Rise allowance | Across an outside part edge on a face curving one way, a far chord's gap is taken to be at most the rise at the corners. | Built (`9554c585`); reasoned, not proven |
+| GAP_ACCURACY | 0.0001 mm, the search's own accuracy and the residual band (Q-G). | Accepted by the owner (Q-G) |
+| RECHECK_BAND | 0.0001 mm, the band each refined triangle near a failing pose is refined to. | The lane's value, told to the coordinator; not changed without telling them |
+| Winding | A STEP tessellation is rewound outwards from its exact faces before the gap is asked (found by SE-PERF). | Kept in the product |
+
+### The evidence
+
+All measurements: release build, 4 threads, this container.
+
+- **The 37-pose subset** (`docs/archive/SIMUL-EDGE-1-shelved-exact-measure/evidence/`). These are 37 of SE-PERF's 363 hard poses, in groups: layer readers 13, hair-short 10, in-between 10, cuts 4. Each is replayed alone.
+
+  | Head | Pass of 37 | Time | Refined triangles |
+  | --- | --- | --- | --- |
+  | `825f7052` | 4 | 1,502.6 s | not counted |
+  | `9554c585` | 3 (layer 2, 50; cut 288) | 1,580.4 s | not counted |
+  | `143db5f7`, control | 3 | 1,596.4 s | 23,215 |
+  | E1, the same-face upgrade | 3 | 1,583.3 s | 23,814 |
+  | E2, a band a tenth of RECHECK_BAND next to clipping triangles | 5 (adds hair 4, cut 253) | 2,336.8 s | 38,030 |
+  | E3, ten times finer search accuracy | estimate only: at most 13 to 16 | not run | not run |
+
+  E2 also found, on mid pose 41, a witness at −0.0124 mm where the control found −0.0100 mm. Whether that is a real excess or a mesh effect was not settled. 21 of the 37 cannot pass under any of the three: their found value is below −0.01 mm.
+- **The 363 replays** (`docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/new-rule-gouge-replay*.txt`, SE-PERF, 801 s). The independent checker with its edge rule for tessellated exact parts (`b16f0f67`) reads 345 within the tolerance, 9 at it and 9 undecided, and none as a cut. The checker can only confirm a pass at a curved part's real edge (`21f6df6a`).
+- **The fuzz** (`docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/exact-edge-fuzz-test.diff`, SE-PERF). 1,400 poses near the exact edges, 700 with the fillet in 4 steps (1,505 s) and 700 in 16 steps (2,170 s). There was no break either way.
+- **Pose 288** (`docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/pose-288/`). It at first looked like a hidden cut. SE-PERF adjudicated it as not a cut: the checker's reading is a mesh artefact (`a3415505`).
+- **Timings of the whole `step_ball` case:** `main` 257 s, tier B 518 s to 535 s, the redesign 3,150 s to 3,375 s (`8ad1fff8` and later).
+- **Withdrawn claims.** Each was withdrawn when the evidence did not hold it up:
+  - that pose 288 hid a cut (it did not);
+  - that 4feea559's wider recheck was sound in every case (the side branch's note marks it suspect, `47018966`);
+  - that a found value below the tolerance is a gouge ("cutting about 0.013 mm"): replaced by the confirmed-cut rule.
+
+### Why it was shelved
+
+- It cost 6.5 times tier B on `step_ball` (3,375 s against 518 s).
+- It removed no measured overcut. Tier B already leaves none beyond one cell on the STEP blisk.
+- It left about as many areas out as tier B (170 against 163), mostly turning reports the checker reads as within the tolerance into passes on a few poses.
+- The default's real overcuts (0.9 mm) come from moves the default never checks, not from the measure.
+
+### What would have to be true to revive it
+
+- A use where tier B's false reports on exact parts cost the user real material or time, measured, not estimated.
+- A way to pass the classes that can never pass now:
+  - *The 21 poses with a found value below −0.01 mm.* These need a measure that is not the depth below one face at a part edge, or an exact-face query (OI-9973).
+  - *Hair-short:* the deciding triangle is planar with band 0. The clips come from the neighbouring face at about 90 degrees, with depth 0.00993 to 0.00998 mm: the tolerance less that face's `above` of 1.8 to 7.2e-5 mm, amplified about ten times by the geometry, plus GAP_ACCURACY.
+  - *Layer readers:* same-face facets that are genuinely concave (rises of 0.0009 to 0.007 mm on face 18 of the blisk). E1 changed nothing there.
+- A time within the owner's budget (Q6: 2 to 3 times today's).
+
+### References
+
+- **Branches:**
+  - `claude/lane-simul-edge-se2-exact-measure-shelved` at `23c5cc2c4bd391aeb3ce0df8a4985db4ee611412` (pushed 29 Nov 2026), the shelved head;
+  - `claude/lane-simul-edge-se2-exact-edges-wip` at `470189664854f1b3a7563508813d91771979579e`, the side branch for SE-PERF;
+  - `claude/lane-simul-edge-se2-proven-check`, the lane's work branch, which goes on with tier B from `aa458842`.
+- **Tags:** annotated, made on 29 Nov 2026:
+  - `shelved/se2-exact-measure-2026-11-29` (at `23c5cc2c`);
+  - `shelved/se2-exact-measure-experiments-2026-11-28` (at `143db5f7`);
+  - `shelved/se2-exact-edges-wip-2026-11-28` (at `47018966`).
+
+  The lane's session could not push tags (its proxy refused them), so they were pushed from another session or are still to be pushed (OI-9976, provisional).
+- **Archive:** `docs/archive/SIMUL-EDGE-1-shelved-exact-measure/`, which holds:
+  - the 39 patches from `ebcbac3f` to `143db5f7`;
+  - the diff from tier B (`23fab1bd`) to the shelved head;
+  - the subset replays and traces.
+- **The shelved commits**, oldest first:
+
+  | Commit | What it did |
+  | --- | --- |
+  | `92da36fad328c227d37137ca7380dd971b33a9d6` | A STEP triangle's error taken one way |
+  | `48c08da8907789db2447a0b4e99c8e621d1c9c24` | The gap takes a triangle's error only the way its face lies |
+  | `4f7d4dd07b4eba649647efc4de97d733b4f3f434` | The error in the clip thresholds, a tighter clipped bound, and a recheck on finer triangles |
+  | `c69809750d9e1f63fc0102f19378cc9e386770d3` | The temporary old/new switch and sample dump (removed) |
+  | `43d0bbdaf999102112c825e05dbe710dec693d3e` | Winding each triangle outwards (kept) |
+  | `5ff04d6ac66a17717043cea82586aa17e78c1f2a` | A concave tool checked as its convex hull, and the owner's wording (kept) |
+  | `30befaccf86bfae2b3d53bf88467f8cdaf80cd3b` | Recheck only failures the error could explain, and counters |
+  | `a06f4b6364ebd490db92ab47c7a7e9e1319fe5ce` | The recheck refines only the triangles that decide a failed pose |
+  | `1853b7db7d77f9d59b53c61949959b13f40eb15e` | Recheck only the triangles left short and their clipping neighbours |
+  | `8ad1fff811d2ad1a1818df2c66863d70b0496ee1` | The recheck refines by quarters, round by round |
+  | `49d03a9f7834aa106cf6f070a390e30c4b0ec10f` | A sharp crease within one exact face is a part edge |
+  | `2cba3f00886feeeddaf0250561b2dffb137b844e` | A temporary trace of the triangle and clips behind a failing answer, and a part-edge test |
+  | `4feea5591b00252ff2f17adcbd10fabe5b0dfd8e` | The recheck also refines the wide neighbours that set a short triangle's threshold, and a pose replay |
+  | `a2bcb638c62e0d99e87dbea190b6ec8ce31917e2` | A recheck's refined patch keeps its source's convex part edges (option A inheritance) |
+  | `825f7052516ce885b9de61a053d85a3adab7bbe8` | Triangles across an outside part edge clip within their error (exact-edge convexity) |
+  | `9554c5850a44e6215a5d6c2a98f6de43da63bdee` | An upgraded part-edge clip allows for its rise, and meets at the edge |
+  | `143db5f7c0998956132e70bc90bb94ccd46abefe` | Experiments E1 and E2 behind temporary switches (measured, not built) |
+
+## Design-time verification methods
+
+The owner asked (29 Nov 2026) that the test methods this lane and SE-PERF used become part of how a strategy is designed. They found the weaknesses and validated the design, but each is far too slow to run inside the product. Each is described below: what it is, its cost, what it found and what it cannot show.
+
+1. **Pose replay.** The tool poses a check failed on are written out (the grown tool's tip and axis) and asked again, alone, on the same surface, under a changed rule or setting. This compares rules without regenerating.
+   - *Cost:* about 1,600 s per variant for the 37 hardest STEP poses, release build, 4 threads.
+   - *Found:* that the redesign proved 3 of 37 hard poses. It also separated the experiments E1 to E3.
+   - *Cannot show:* poses the strategy never reaches under another rule.
+   - *Code:* the replay and dump code is archived in `docs/archive/SIMUL-EDGE-1-se2-handover/` (`se2-replay.rs.txt`); it was removed from the product.
+2. **An independent brute-force oracle.** `openchuck_testkit::contact` measures the same gap by its own code (pair-by-pair convex planes, its own polytope corners), sharing no code with the product. With SE-PERF's edge rule it reads tessellated exact parts too.
+   - *Cost:* seconds per pose; the 363 reports took minutes.
+   - *Found:* that the measure's depth below one face is not the depth at a part edge (pose 288 and the 21 others). None of the 363 reports was a cut by the checker.
+   - *Cannot show:* a cut on a curved STEP part's real edge. It can only confirm a pass there, not a failure.
+3. **Fuzzing near edges.** Random poses near the part edges of public models, comparing the product's verdict with the oracle's.
+   - *Cost:* SE-PERF's run of 1,400 poses (its time to be confirmed by SE-PERF).
+   - *Found:* no pose the product passed that the oracle failed, and none the other way.
+   - *Cannot show:* edges the generator does not sample.
+4. **Generating with the check off and on, and comparing Simulate.** The same project is regenerated both ways and simulated, and the stock against the part is compared.
+   - *Cost:* the generation time of both settings plus two simulations: hours on a bladed part.
+   - *Found:* SE-PERF's measurement is running; its numbers go in *Verification (SE-2)*.
+   - *Cannot show:* anything smaller than the simulation cell (0.1 mm by default, 0.025 mm at the finest), so it cannot confirm the 0.01 mm tolerance.
+
+**Where this belongs.** A new section of the verification plan, *Design-time verification of a strategy*, after section 4. It would list these methods as what a strategy's design is validated with before it is built into the product's own checks, with their costs and limits, and leave the product's tests as they are. This is proposed and waits for the owner's agreement; the verification plan is not edited here.
 
 ## Terms
 
@@ -251,6 +789,9 @@ Added (provisional numbers):
   - *Independence kept:* the mesh poses are judged on the tessellation, which the independent checker evaluates by its own code. B's re-check uses the product's own exact-face evaluators (`brep.rs`: closed forms and de Boor subdivision), while the checker keeps its own rational Bézier hulls (decision 0255); the two share no crate, only the mathematics of the B-spline hull property. New tests compare the two on the public STEP blisk.
   - *Determinism of the trigger:* the trigger is a pure function of the face's measured error, the tolerance and the pose's interval; faces are measured in face order, ties are broken in index order, and pieces have fixed budgets with no time limits, so the same answer comes at any thread count (GC-07, NFR-06). A STEP case joins the thread tests.
   - *Not yet answered:* three recommendations sent with the answers on 25 Nov 2026 (a proven freeform bound by convex-hull subdivision at load; refining a face's triangles at load until its bound is at most a quarter of the tolerance, since at the defaults the blades' error is about half the tolerance and B would run on nearly every blade move; and shipping SE-2 only with the refinement or B). They wait for the owner.
+
+- **OI-9975** (29 Nov 2026): the owner's acceptance of this record as amended on 29 Nov 2026. Open.
+- **OI-9976** (29 Nov 2026): the annotated tags that keep the shelved measure, which the lane's session could not push. Open.
 
 To update in the first build pull request after PATH-QUALITY-1 merges: OI-318 and OI-337 (the owner's choice and this record).
 
