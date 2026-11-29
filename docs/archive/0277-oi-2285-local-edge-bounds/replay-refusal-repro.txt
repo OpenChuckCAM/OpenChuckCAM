@@ -1,0 +1,20 @@
+The export refusal on the propeller case, reproduced on the replay comparison alone
+(crates/openchuck-gcode, unchanged by this branch; run on the tree of the first follow-up,
+which has main's openchuck-gcode at f6b9a5b), as a temporary test beside
+tests/rotary_runs.rs's helpers (not committed):
+
+    for step in [0.001, 0.002, 0.003] {
+        let toolpath = path(&[(step, 30.0), (2.0 * step, 30.0)]);   // two fed A-only moves at one point
+        let text = format!("{HEAD}G1 A{:.3} F{:.4}\nM2\n", 2.0 * step, 2.0 * step * 30.0);   // written as one block
+        check(&text, &toolpath)
+    }
+
+    step 0.001: Err(Structure("the G-code ends before the IR does: group 0 needs a move to tip (0.000, 0.001, 30.000) A 0.002"))
+    step 0.002: Ok(3 poses)
+    step 0.003: Ok(3 poses)
+
+compare.rs takes a pose for a point on the way along a combined pure-A block only when it is
+more than the A tolerance short of the block's end (`(block.to[3] - counter).abs() > tolerances.a_deg`),
+and the A tolerance at three decimals is 0.001 degrees (Tolerances::for_decimals). A pose one written
+unit (0.001 degrees) before the end is therefore taken for the block's end, and the pose after it
+finds no block.

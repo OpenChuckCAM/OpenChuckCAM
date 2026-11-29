@@ -124,6 +124,23 @@ impl Net {
         lu >= lv
     }
 
+    /// Bounds on the first and second derivatives of the patch over this
+    /// cell, in the patch's own parameters: the bounds of the `bound`
+    /// module on the cell's own net, a Bezier piece over its parameter box.
+    /// The net is an exact piece of the patch, so they hold on the cell, and
+    /// they are of the cell's own size where the whole patch's are not
+    /// (OI-2285).
+    pub fn derivatives(&self) -> super::bound::Derivatives {
+        let [u0, u1, v0, v1] = self.uv;
+        let knots = |p: usize, a: f64, b: f64| [vec![a; p + 1], vec![b; p + 1]].concat();
+        super::bound::derivatives(
+            (self.du, self.dv),
+            (self.du + 1, self.dv + 1),
+            (&knots(self.du, u0, u1), &knots(self.dv, v0, v1)),
+            &self.pts,
+        )
+    }
+
     /// A cone that holds the patch's normals `S_u x S_v` (up to sign and
     /// length): its unit axis and the sine of half its angle. The patch is
     /// taken as polynomial, which holds when its weights are equal; `None`
@@ -686,6 +703,28 @@ impl HullTree {
         }
         tree.root = tree.join(&mut tops);
         Some(tree)
+    }
+
+    /// The nets of the leaf cells whose parameter boxes meet the box `b`
+    /// (touching counts), in the tree's order, added to `out`.
+    pub fn leaves_meeting(&self, b: [f64; 4], out: &mut Vec<u32>) {
+        let mut stack = vec![self.root];
+        while let Some(i) = stack.pop() {
+            let Some(node) = self.nodes.get(i as usize) else {
+                continue;
+            };
+            let [u0, u1, v0, v1] = node.uv;
+            if u1 < b[0] || u0 > b[1] || v1 < b[2] || v0 > b[3] {
+                continue;
+            }
+            if let Some(k) = node.net {
+                out.push(k);
+            }
+            if let Some((x, y)) = node.children {
+                stack.push(y);
+                stack.push(x);
+            }
+        }
     }
 
     fn push(&mut self, node: Node) -> u32 {

@@ -245,6 +245,181 @@ fn req_imp_02_a_piece_closed_on_itself_is_cut_across() {
     assert!(net.bound().size() < 1e-3, "{} mm", net.bound().size());
 }
 
+/// A rational patch closed on itself in one piece (issue #1014).
+fn ring() -> BSplinePatch {
+    use std::f64::consts::TAU;
+    let (nu, nv) = (7usize, 4usize);
+    let mut poles = Vec::new();
+    let mut weights = Vec::new();
+    for i in 0..nu {
+        let a = TAU * (i % 6) as f64 / 6.0;
+        for j in 0..nv {
+            let r = 9.0 + 0.8 * ((j as f64) * 1.3).sin();
+            poles.push(Point3::new(10.0 * j as f64, r * a.cos(), 0.6 * r * a.sin()));
+            weights.push(1.0 + 0.4 * ((i % 6 + j) % 3) as f64);
+        }
+    }
+    BSplinePatch {
+        degree_u: 6,
+        degree_v: 3,
+        knots_u: [vec![0.0; 7], vec![1.0; 7]].concat(),
+        knots_v: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+        poles_u: 7,
+        poles_v: 4,
+        poles,
+        weights,
+    }
+}
+
+/// A trimmed face of `p`: a wavy loop of `n` segments about the middle of
+/// the unit parameter box.
+fn trimmed(p: BSplinePatch, n: usize) -> super::ExactFace {
+    use openchuck_types::brep::{BrepFace, FaceId, Surface, TrimLoop, UvPoint};
+    use std::f64::consts::TAU;
+    let geometry = Surface::BSpline(p);
+    let outer = (0..n)
+        .map(|i| {
+            let a = TAU * i as f64 / n as f64;
+            let k = 0.42 * (1.0 + 0.08 * (5.0 * a).sin());
+            UvPoint {
+                u: 0.5 + k * a.cos(),
+                v: 0.5 + k * a.sin(),
+            }
+        })
+        .collect();
+    super::ExactFace::new(&BrepFace {
+        id: FaceId(7),
+        surface: geometry.kind(),
+        body: 0,
+        edges: vec![],
+        geometry,
+        reversed: false,
+        uv_bounds: [0.0, 1.0, 0.0, 1.0],
+        trims: vec![TrimLoop(outer)],
+        tessellation: openchuck_types::mesh::TriangleMesh {
+            vertices: vec![
+                Point3::new(0.0, 0.0, 0.0),
+                Point3::new(1.0, 0.0, 0.0),
+                Point3::new(0.0, 1.0, 0.0),
+            ],
+            triangles: vec![[0, 1, 2]],
+        },
+    })
+    .unwrap()
+}
+
+/// The image of a loop segment at `t` of its length.
+fn image(f: &super::ExactFace, s: &super::trim::Segment, t: f64) -> Point3 {
+    f.eval(s.a.0 + t * (s.b.0 - s.a.0), s.a.1 + t * (s.b.1 - s.a.1))
+        .unwrap()
+}
+
+/// IMP-02 (OI-2285): the ball and the bend that bound a trim segment's
+/// image hold it, whichever cells the bounds were taken from.
+#[test]
+fn req_imp_02_trim_segment_bounds_hold_their_images() {
+    let mut seed = 29;
+    let mut faces = vec![trimmed(ring(), 90)];
+    for _ in 0..25 {
+        faces.push(trimmed(patch(&mut seed), 60));
+    }
+    for f in &faces {
+        for s in &f.trim.segments {
+            let chord = |t: f64| s.ends.0 + (s.ends.1 - s.ends.0) * t;
+            for k in 0..=32 {
+                let t = f64::from(k) / 32.0;
+                let p = image(f, s, t);
+                assert!(
+                    p.distance(s.centre) <= s.radius * (1.0 + 1e-9) + 1e-9,
+                    "a point {} from the middle of a ball of radius {}",
+                    p.distance(s.centre),
+                    s.radius
+                );
+                if s.bend.is_finite() {
+                    assert!(
+                        p.distance(chord(t)) <= s.bend / 8.0 * (1.0 + 1e-9) + 1e-9,
+                        "a point {} off the chord, bend bound {}",
+                        p.distance(chord(t)),
+                        s.bend / 8.0
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// IMP-02 (OI-2285): a trim segment's ball is of the segment's own size.
+/// Bounds taken over the whole patch made it many times larger on a
+/// rational patch, so the boundary search could pass over almost nothing.
+#[test]
+fn req_imp_02_trim_segment_bounds_are_of_the_segments_own_size() {
+    let f = trimmed(ring(), 90);
+    let (mut balls, mut lengths) = (0.0, 0.0);
+    for s in &f.trim.segments {
+        balls += 2.0 * s.radius;
+        lengths += (0..32)
+            .map(|k| {
+                image(&f, s, f64::from(k) / 32.0).distance(image(&f, s, f64::from(k + 1) / 32.0))
+            })
+            .sum::<f64>();
+    }
+    assert!(
+        balls < 3.0 * lengths,
+        "balls {balls:.1} mm across for {lengths:.1} mm of edge"
+    );
+}
+
+/// IMP-02 (OI-2285): a cell's own derivative bounds hold over the cell.
+#[test]
+fn req_imp_02_cell_derivative_bounds_hold_over_the_cell() {
+    let mut seed = 5;
+    let mut patches = vec![ring()];
+    for _ in 0..12 {
+        patches.push(patch(&mut seed));
+    }
+    for p in patches {
+        let n = Nurbs::new(0, &p).unwrap();
+        let tree = hull::HullTree::new(
+            (n.pu, n.pv),
+            (n.nu, n.nv),
+            (&n.uk, &n.vk),
+            &n.poles,
+            &n.w,
+            [0.0, 1.0, 0.0, 1.0],
+            4.0,
+            5,
+        )
+        .unwrap();
+        for net in tree.nets.iter().step_by(3) {
+            let b = net.derivatives();
+            let [u0, u1, v0, v1] = net.uv;
+            let h = 1e-6 * (u1 - u0).min(v1 - v0);
+            let ok = |got: f64, bound: f64| got <= bound * (1.0 + 1e-5) + 1e-6;
+            for i in 0..=8 {
+                for j in 0..=8 {
+                    let t = |k: usize| 0.02 + 0.96 * k as f64 / 8.0;
+                    let (u, v) = (u0 + (u1 - u0) * t(i), v0 + (v1 - v0) * t(j));
+                    let (_, du, dv) = n.d1(u, v).unwrap();
+                    let (_, du1, dv1) = n.d1(u + h, v).unwrap();
+                    let (_, du0, dv0) = n.d1(u - h, v).unwrap();
+                    let (_, du2, dv2) = n.d1(u, v + h).unwrap();
+                    let (_, du3, dv3) = n.d1(u, v - h).unwrap();
+                    assert!(ok(du.length(), b.u), "|S_u| {} over {}", du.length(), b.u);
+                    assert!(ok(dv.length(), b.v), "|S_v| {} over {}", dv.length(), b.v);
+                    let suu = ((du1 - du0) * (0.5 / h)).length();
+                    let suv = ((du2 - du3) * (0.5 / h))
+                        .length()
+                        .max(((dv1 - dv0) * (0.5 / h)).length());
+                    let svv = ((dv2 - dv3) * (0.5 / h)).length();
+                    assert!(ok(suu, b.uu), "|S_uu| {suu} over {}", b.uu);
+                    assert!(ok(suv, b.uv), "|S_uv| {suv} over {}", b.uv);
+                    assert!(ok(svv, b.vv), "|S_vv| {svv} over {}", b.vv);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn req_imp_02_normal_cone_holds_the_normals_of_every_cell() {
     // Lane STEPALL-X2, decision 0277: the exact drop passes over a cell
