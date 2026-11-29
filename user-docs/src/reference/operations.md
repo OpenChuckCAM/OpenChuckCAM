@@ -243,7 +243,18 @@ Turns the part while the tool moves, so the tool meets the surface from differen
 
 Also: **Exact STEP surface contact** (on), **Pass order** and **Links between passes**, and with the axial pattern **Adaptive spacing**. It has no Extend past the stock.
 
-**Thorough gouge check.** Off, simultaneous finishing places the tool touching the surface at each point of a pass and checks each move at points along it; a narrow feature or a sharp edge between those points is not checked. On, it checks every move along its whole length, for the whole tool, to within the tolerance. A place it finds cut deeper is left uncut and listed as a gouge, with about how deep. A place it cannot show to stay within the tolerance is left uncut and listed as such, with no depth. A wall thinner than a quarter more than the tolerance is listed on its own, as too thin to prove. Generation takes much longer with it on, most of all on surfaces a straight approach cannot see and on STEP parts whose curved faces meet at sharp edges. The command line's `--thorough-gouge-check` turns it on for one run of `regenerate` or `simulate` without saving it. Either way, check the toolpath and run the simulation before running the program: the simulation shows an overcut only beyond one cell (0.1 mm by default), much more than this check's tolerance.
+**Thorough gouge check.** Off, simultaneous finishing places the tool touching the surface at each point of a pass and checks each move at points along it; between those points nothing is checked, so a narrow feature, a sharp edge or a move from one surface to another between them can be cut into. On, it checks every move along its whole length, for the whole tool, to within the tolerance. A place it finds cut deeper is left uncut and listed as a gouge, with about how deep. A place it cannot show to stay within the tolerance is left uncut and listed as such, with no depth. A wall thinner than a quarter more than the tolerance is listed on its own, as too thin to prove. The command line's `--thorough-gouge-check` turns it on for one run of `regenerate` or `simulate` without saving it. Either way, check the toolpath and run the simulation before running the program: the simulation shows an overcut only beyond one cell (0.1 mm by default), much more than this check's tolerance.
+
+With the check on, generation can take much longer, and how much depends most on the tool. A tool with a flat bottom has a corner where the bottom meets the side. Beside a wall, on surfaces a straight approach cannot see, that corner sits at the depth the check measures to, and its checks fail and are retried. A round tool has no such corner. On a STEP part, curved faces meeting at sharp edges add time, and places there are more often listed as not shown. What was measured on test parts, against the same operation with the check off:
+
+| Tool | Extra time with the check on | Places listed as not shown |
+| --- | --- | --- |
+| Ball end | 1.3 times on a mesh part, 2 times on a STEP part | 163 on the STEP part, where curved faces meet at sharp edges; no cut deeper than the tolerance was found in any of them |
+| Flat end | up to 65 times on a mesh part with surfaces hidden from a straight approach | not measured |
+| Bull nose | not measured | not measured |
+| Tapered ball | not measured | not measured |
+| V-bit, chamfer | not measured | not measured |
+| A custom profile | not measured; a profile that is not convex is checked as its convex hull, so places it would clear can be listed | not measured |
 
 ## Rest machining
 
