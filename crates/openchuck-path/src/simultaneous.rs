@@ -447,11 +447,11 @@ fn thorough_check_spec() -> ParameterSpec {
         label: "Thorough gouge check".to_owned(),
         description: "Checks every move against the part along its whole length, for the whole \
                       tool, to within the tolerance, and leaves out and lists the places that \
-                      could not be shown to stay within it. Generation takes much longer, most of \
-                      all on surfaces hidden from a straight approach and on STEP parts whose \
-                      curved faces meet at sharp edges. Off, each move is checked at points \
-                      along it. Either way, check the toolpath and the simulation before running \
-                      the program."
+                      could not be shown to stay within it. Generation can take much longer, \
+                      most of all with a flat end mill on surfaces hidden from a straight \
+                      approach, and on STEP parts whose curved faces meet at sharp edges. Off, \
+                      each move is checked at points along it, and nothing between them. Either \
+                      way, check the toolpath and the simulation before running the program."
             .to_owned(),
         kind: ParameterKind::Flag { default: false },
     }
