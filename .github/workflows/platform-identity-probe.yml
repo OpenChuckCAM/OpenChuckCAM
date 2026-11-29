@@ -20,8 +20,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Hash tables
+      - name: Default build
         shell: bash
         run: |
-          uname -m || true
-          cargo test -p openchuck-path --test integration platform_identity -- --nocapture --test-threads=1 2>&1 | tee probe.log
+          echo "VARIANT default $(uname -m)"
+          cargo test -p openchuck-path --test integration platform_identity -- --nocapture --test-threads=1 2>&1 | tee probe-default.log
+      - name: parry enhanced-determinism
+        if: always()
+        shell: bash
+        run: |
+          echo "VARIANT enhanced-determinism"
+          sed -i 's/features = \["std", "alloc", "dim3", "f64"\]/features = ["std", "alloc", "dim3", "f64", "enhanced-determinism"]/' Cargo.toml
+          grep -n "parry3d-f64 =" Cargo.toml
+          cargo test -p openchuck-path --test integration platform_identity -- --nocapture --test-threads=1 2>&1 | tee probe-ed.log

@@ -2418,6 +2418,7 @@ name = "openchuck-path"
 version = "0.79.0"
 dependencies = [
  "cavalier_contours",
+ "libm",
  "openchuck-testkit",
  "openchuck-types",
  "parry3d-f64",

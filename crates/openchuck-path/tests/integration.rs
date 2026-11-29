@@ -114,6 +114,8 @@ mod lead_follows;
 mod pass_order;
 #[path = "pathing.rs"]
 mod pathing;
+#[path = "platform_identity_libm.rs"]
+mod platform_identity_libm;
 #[path = "platform_identity.rs"]
 mod platform_identity;
 #[path = "program.rs"]
