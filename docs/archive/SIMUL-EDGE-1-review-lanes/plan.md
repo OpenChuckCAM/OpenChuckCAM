@@ -169,6 +169,7 @@ The three fit together: F1 and F2 make the proof fail moves it cannot cure, and 
   - O2 is built for the check-on case, with the switch to "always" kept separate and easy to flip.
   - Idle whole-job times for the six cases, off and on, with O2 in both modes (a local build for "always"), go to the owner, who then decides "always".
   - "Always" is not on by default before that.
+- **Q-O2, the placement for the check-on case:** (i) the exact outline drop, or (ii) the refined tessellation the check measures. Both were measured on 29 Nov 2026. The owner answered C (relayed): investigate first. The two unexplained samples of (ii) (−0.0164 mm, and one at +18.6 mm) are traced, and (ii)'s per-drop time is measured with the mesh built beforehand, before the owner chooses. Nothing for O2 is built until then.
 - **Q-1010:** revisited after step 2, if E2 is sound and leaves less material.
 - **Q-THOROUGH-FLAT:** after step 2's idle times.
 - **Q-1014-C:** may STEP programs change within the drop tolerance, for OI-2285?
