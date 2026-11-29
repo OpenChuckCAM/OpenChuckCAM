@@ -171,3 +171,30 @@ Two sev3 findings from CodeRabbit's second review of #968 (lane PATH-QUALITY), b
 **Open items:** none raised or closed.
 
 Not done: no air or wood cut. Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
+
+## Verification (review finding of #986, issue #1011)
+
+A sev3 finding from CodeRabbit's review of #986 (lane PATH-QUALITY), fixed in its own small pull request. No new decision number was needed.
+
+**The finding.** The end's nearest point is read at five planes. At each plane, the thin probe's drop gives `near`, and the first material the ray along the tool's line meets below it gives the inner edge. Where the probe met the part but the ray found no interval under `near` (a boundary within the probe's footprint of the plane), the inner edge fell back to 0. That sample then took the last layer down to the rotary axis without a ray to show material there. The fallback came with #968; #986's extra planes made the case a little more likely.
+
+**The fix.** In that case the probe's drop is the plane's inner edge, so nothing is faced below where the part was met. Where the ray finds material, nothing changes, including material that goes on across the axis (still 0). It also covers CodeRabbit's later point: a tool radius below 0.04 mm puts the quarter plane within the probe's half-width of the face.
+
+**Test** (written first, seen failing on the old code):
+- `helical_faces::req_op_04_req_nfr_07_a_free_end_is_not_faced_to_the_axis_without_ray_evidence`.
+- Setup: the pin at 90° on a surface whose part-only rays meet nothing (`RayBlind`), while the probe still drops onto it.
+- Before: the end was faced to the axis ("0 below 2.5").
+- Now: the end is still faced, down to 7.5 mm (where the probe met the pin), never below the pin's nearest point of 2.5 mm.
+
+**Results** (release, on `main` `f6b9a5bf`, in this lane's cloud container):
+- `openchuck-path`: 164 unit and 959 integration tests pass.
+- `openchuck-app`: 324 unit (1 ignored) and 672 integration tests pass.
+- With `--features kernel-tests`, the STEP binaries pass.
+- `openchuck-cli`: 7, 35 and 50 pass.
+- No shipped example or golden test changes.
+
+**Not verified:** nothing was cut or air-cut.
+
+**Open items:** none raised or closed.
+
+Generated G-code remains the user's to verify before it is run on a machine (NFR-12).

@@ -2822,3 +2822,83 @@ fn req_nfr_07_the_point_limit_beside_an_end_counts_the_arcs_own_work() {
     );
     assert!(started.elapsed().as_secs() < 60);
 }
+
+/// A mesh part whose part-only rays meet nothing: the thin probe drops onto
+/// it, but no ray along the tool's line gives an interval under the drop,
+/// as where a boundary lies within the probe's footprint of a sampled plane
+/// (CodeRabbit on #986, issue #1011).
+#[derive(Debug)]
+struct RayBlind(MeshSurface);
+
+impl SurfaceSource for RayBlind {
+    fn bounds(&self) -> openchuck_types::geometry::Aabb {
+        self.0.bounds()
+    }
+    fn project(&self, p: Point3) -> Option<openchuck_path::SurfacePoint> {
+        self.0.project(p)
+    }
+    fn cast_ray(
+        &self,
+        o: Point3,
+        d: openchuck_types::geometry::UnitVec3,
+        max: f64,
+    ) -> Option<openchuck_path::RayHit> {
+        self.0.cast_ray(o, d, max)
+    }
+    fn tessellation(&self) -> &TriangleMesh {
+        self.0.tessellation()
+    }
+    fn drop_tool(
+        &self,
+        profile: &RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+    ) -> Option<openchuck_path::Contact> {
+        self.0.drop_tool(profile, line)
+    }
+    fn drop_tool_above(
+        &self,
+        profile: &RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+        at_least: f64,
+    ) -> Option<openchuck_path::Contact> {
+        self.0.drop_tool_above(profile, line, at_least)
+    }
+    fn drop_accuracy(&self) -> f64 {
+        self.0.drop_accuracy()
+    }
+    fn cast_ray_on_part(
+        &self,
+        _: Point3,
+        _: openchuck_types::geometry::UnitVec3,
+        _: f64,
+    ) -> Option<openchuck_path::RayHit> {
+        None
+    }
+}
+
+#[test]
+fn req_op_04_req_nfr_07_a_free_end_is_not_faced_to_the_axis_without_ray_evidence() {
+    // Issue #1011: where the thin probe meets the part at a plane but the
+    // ray along the tool's line finds no material under it, the end's inner
+    // edge there is not taken to be the axis. The probe's drop bounds it, so
+    // no layer goes below where the part was met.
+    let mut job = off_axis_job(&pin_at(90.0), false);
+    job.surface = Box::new(RayBlind(MeshSurface::new(&pin_at(90.0)).unwrap()));
+    let path = job.path(&HelicalFinishing, &[("stepdown", 0.5)]);
+    let lowest = moves_at(&path, NEAR_END)
+        .iter()
+        .map(|(_, b)| height_of(b))
+        .fold(f64::INFINITY, f64::min);
+    // The pin at 90 degrees comes no nearer the axis than its own nearest
+    // point; the old fallback faced the end down to the axis.
+    let nearest = pin_at(90.0)
+        .vertices
+        .iter()
+        .filter(|v| v.x.abs() < 1e-9)
+        .map(|v| v.y.hypot(v.z))
+        .fold(f64::INFINITY, f64::min);
+    // The end is still faced, down to where the probe met the part (the
+    // pin's top along each line), never below the part's nearest point.
+    assert!(lowest.is_finite(), "the end is not faced");
+    assert!(lowest >= nearest - TOLERANCE, "{lowest} below {nearest}");
+}

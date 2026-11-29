@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.79.0 (PATH-QUALITY; issue #1011; review finding of #986; not breaking, output change in rare cases; version provisional)
+
+- **Changed output (Face free ends, ends that do not reach round the rotary axis):** where the thin probe meets the end at one of the planes it is read at, but the ray along the tool's line finds no material under the probe, that plane's inner edge is now the probe's drop, not the rotary axis. The last layer no longer goes down to the axis without a ray to show material there. An end that every ray reads is unchanged.
+
 ## 0.78.0 (PATH-QUALITY; issues #880 and #996; decisions 0713 and 0714, proposed; breaking, output change)
 
 - **Added (breaking):** `Pass::turn_above: Option<f64>`, how far from the rotary axis a link into the pass must be before it turns A. The assembler's link rises there first, turns A, and comes down; a link that does not turn A, or is already above it, is unchanged. A struct literal of `Pass` must now give it (`None` keeps today's links).

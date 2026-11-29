@@ -174,6 +174,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Round facing between arcs.** Round facing over the part's extent on box stock, which cuts arcs where the corners stand out, was refused with "rapid move N has no continuous complete-tool separation". The tool now rises above everything the setup turns before turning the part from one arc to the next, so it generates (#880).
 - **Round facing where the part stands above the finished size.** Where the part with its stock to leave stands further from the rotary axis than the finished radius, as the Baluster example's beads do, Round facing was refused. It now leaves those stretches unfaced, goes past them above the setup, and says in a note which stretches are left and what Finished size or Stock to leave would face them (#996).
 - **Fixed: Round facing beside a grip with a stock to leave.** The stock to leave was kept round the held region too, so the ring Round turns beside the grip was lifted off the face and left out, and the operation was refused. The stock to leave is now kept from the part and its tabs only, so the ring is cut; the tool still keeps 0.5 mm clear of the grip (#996).
+- **Fixed: an end faced too deep in rare cases.** With **Face free ends** on, where an end does not reach round the rotary axis, the end could in rare cases be faced down to the axis at an angle where the part was found only at the edge of a measurement. It is now faced only down to where the part was found (#1011).
 
 ### Simulation
 
