@@ -1,6 +1,6 @@
 # 0719: Cross-platform bit identity on the release platforms: what is identical, what is not, and the golden-file policy (lane PLATFORM-IDENTITY; issue #695; OI-28, OI-64, OI-75)
 
-- **Status:** proposed. The owner chose option B on 29 Nov 2026 (relayed by the coordinator, decision 0049); the record itself is accepted only by the owner. Questions 1 and 2 under *Owner questions* are still open (OI-2290).
+- **Status:** proposed. The owner chose option B on 29 Nov 2026 (relayed by the coordinator, decision 0049); the record itself is accepted only by the owner. Question 1 under *Owner questions* is answered (macOS means the arm64 runner; Intel macOS support is removed) and question 2 (`libm`) is still open (OI-2290).
 - **Date:** 29 Nov 2026.
 - **Lane:** PLATFORM-IDENTITY, `lane/platform-identity-695` (milestone 2026.2).
 - **Issue:** #695 (narrowed by the owner to the x86-64 platforms the release ships; arm64 is #1020, milestone 2027.1).
@@ -54,8 +54,8 @@ Also: the first fixture, whose pose inputs came from the platform's `sin` and `c
 
 ## Owner questions (parked, one at a time)
 
-1. Does the owner want x86-64 macOS measured (an Intel runner, about 10 to 15 runner-minutes per push to `main` plus a workflow change), or is the arm64 runner the macOS leg? (OI-2290.)
-2. If the platform-maths tables are to be bit-identical, is adopting the `libm` crate (option A) pre-approved?
+1. (Answered 29 Nov 2026, relayed: option A.) "macOS" in this policy means the arm64 runner the CI has, and the owner removed Intel macOS support: the macOS build is Apple silicon only. No Intel macOS leg is added and x86-64 macOS is not measured, by decision, not by omission.
+2. (Open, OI-2290.) If the platform-maths tables are to be bit-identical, is adopting the `libm` crate (option A) pre-approved?
 3. (Answered 29 Nov 2026: B.) The wording of decision item 2 in the verification plan still needs the owner's agreement before that document is edited; this change does not edit it.
 
 ## Verification
@@ -63,7 +63,7 @@ Also: the first fixture, whose pose inputs came from the platform's `sin` and `c
 - **Commands.** `cargo test -p openchuck-path --test integration platform_identity -- --nocapture` on Linux x86-64 (developer container, then the runners). Results in the table above; raw lines in the archive folder.
 - **Environment.** Runs 46278376867 (commit 1767eb39) and 46279889541 (commit 775f17bf) on the throwaway branch `scratch/platform-identity-run`, rust 1.97.0 (the repository's pin), debug build, one test thread.
 - **What the fixture proves and does not.** It proves bit identity of the platform's `std` maths, the `libm` crate and parry3d-f64's `cast_ray` and `project` at fixed inputs, on the three runners. It does not prove whole-program output (the goldens cover that, decision 0113), other meshes, other parry calls, or any other platform.
-- **Not verified.** macOS here means arm64: x86-64 macOS (no such runner) was not measured, and the macOS arm64 run of the `enhanced-determinism` variant was **not run** (a BSD `sed -i` error in the throwaway step; the answer to OI-64 does not depend on it); the macOS arm64 run of the `enhanced-determinism` variant; Windows or Linux on arm64 (issue #1020); whether routing the library through `libm` keeps the goldens' bytes on Linux (it would change them; not tried).
+- **Not verified.** macOS here means arm64: x86-64 macOS was not measured (Intel macOS support is removed, by the owner's decision of 29 Nov 2026), and the macOS arm64 run of the `enhanced-determinism` variant was **not run** (a BSD `sed -i` error in the throwaway step; the answer to OI-64 does not depend on it); the macOS arm64 run of the `enhanced-determinism` variant; Windows or Linux on arm64 (issue #1020); whether routing the library through `libm` keeps the goldens' bytes on Linux (it would change them; not tried).
 - **Tests.** `platform_identity::req_gc_07_req_nfr_06_evaluator_and_pose_hashes_match_the_committed_ones` and `req_gc_07_hashes_are_repeatable`; both run in under 2 s uninstrumented; no long-running test. The test adds no product code, so there are no new product lines to cover.
 
 ## Consequences
