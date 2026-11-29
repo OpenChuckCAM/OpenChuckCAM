@@ -2251,11 +2251,29 @@ impl Plan<'_> {
             .surface
             .drop_tool(self.drop_profile, &line)
             .map(|c| {
+                // Experiment E2 (review lane C; for the comparison with
+                // #1010, not a product change): the cut is also read at the
+                // face the dropped tool rests on, its drop times the cosine
+                // between the axis and that face's normal, on every pass.
+                let at_contact = || {
+                    let cos = self
+                        .input
+                        .surface
+                        .project(c.contact)
+                        .map_or(1.0, |sp| line.axis.get().dot(sp.normal.get()).abs());
+                    c.offset * cos
+                };
                 if track.contour.is_some() && c.offset > 0.0 {
                     let d = c.contact - line.origin;
                     let along = d.dot(line.axis.get());
                     let across = (d - line.axis.get() * along).length();
-                    return hidden::to_tool(self.drop_profile, across, along).min(c.offset);
+                    return hidden::to_tool(self.drop_profile, across, along)
+                        .min(c.offset)
+                        .max(at_contact());
+                }
+                if c.offset > 0.0 {
+                    let along = line.axis.get().dot(at.normal.get()).max(0.0);
+                    return (c.offset * along.max(MIN_ALONG)).max(at_contact());
                 }
                 let along = line.axis.get().dot(at.normal.get()).max(0.0);
                 // A cut in is never read at less than half its depth along
