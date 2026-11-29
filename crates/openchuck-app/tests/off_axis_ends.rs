@@ -223,6 +223,39 @@ fn missed(app: &Application, run: &openchuck_app::Regeneration) -> Vec<String> {
         .collect()
 }
 
+/// Decision record 0699 (CodeRabbit on #987): both ends of the span the part is cut free over are
+/// written from the setup's work zero, so a work zero moves the span and does not widen it.
+#[test]
+fn req_ui_12_the_tab_miss_warning_writes_both_ends_of_its_span_from_the_work_zero() {
+    let span = |zero: f64| {
+        let mut built = build(&format!("zero-{zero}"), &[]);
+        let mut setup = built.app.project().setups()[0].clone();
+        setup.frame.work_offset.x = openchuck_types::units::Millimetres(zero);
+        built
+            .app
+            .execute(Command::Replace(Item::Setup(setup)))
+            .unwrap();
+        let run = post(&mut built.app);
+        let found = missed(&built.app, &run);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let after = found[0]
+            .split("cuts the part free of the tab from X ")
+            .nth(1)
+            .unwrap();
+        let (a, rest) = after.split_once(" to ").unwrap();
+        let b: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
+            .collect();
+        (a.parse::<f64>().unwrap(), b.parse::<f64>().unwrap())
+    };
+    let ((a0, b0), (a1, b1)) = (span(0.0), span(5.0));
+    assert!(
+        (a0 - a1 - 5.0).abs() < 1e-9 && (b0 - b1 - 5.0).abs() < 1e-9,
+        "{a0} to {b0}; {a1} to {b1}"
+    );
+}
+
 #[test]
 fn req_set_09_req_gc_16_a_saved_project_whose_tab_misses_an_end_asks_for_acknowledgement() {
     // A project saved with no Cutting direction (and Face free ends left at

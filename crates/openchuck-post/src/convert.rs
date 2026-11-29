@@ -258,6 +258,25 @@ pub fn to_machine_program<F: AsRotaryFrame>(
                         reason: format!("the feed worked out is {f}, which cannot be written"),
                     });
                 }
+                // Issue #998: an F word rounded up to the written decimals
+                // makes the block faster than the time the path gave it, and
+                // an axis the path held to its limit goes over it (A, on a
+                // move whose linear change is tiny, so its F is small and one
+                // decimal is a large part of it). Write the largest F not
+                // above the exact one, after the max-feed clamp.
+                let lowered = lower_feed(feed_number(feed), options.feed_decimals)
+                    .ok_or_else(|| PostError::Feed {
+                        group: g,
+                        segment: s,
+                        reason: format!(
+                            "the feed worked out is {}, too small to write with this post's feed decimals",
+                            feed_number(feed)
+                        ),
+                    })?;
+                feed = match feed {
+                    FeedWord::PerMinute(_) => FeedWord::PerMinute(lowered),
+                    FeedWord::InverseTime(_) => FeedWord::InverseTime(lowered),
+                };
                 // Exact: the written linear words are identical, so the tool
                 // stays at one machine point while A turns, in one block or
                 // in many.
@@ -414,31 +433,25 @@ fn written_feed(feed: FeedWord, decimals: Option<u32>) -> Result<f64> {
     }
 }
 /// Rounding an F word upward would undercut the requested duration. Select
-/// the nearest representable lower feed and then use its actual duration.
-fn lower_feed(value: f64, decimals: Option<u32>) -> Result<f64> {
+/// the largest feed the post can write that is not above `value`, or `None`
+/// when even the smallest one it writes is above it. A written value above
+/// `value` by float noise only (a relative 1e-10, far below any machine's
+/// timing) counts as `value`, so a feed already on a written value keeps it.
+fn lower_feed(value: f64, decimals: Option<u32>) -> Option<f64> {
+    const NOISE: f64 = 1e-10;
     let Some(d) = decimals else {
-        return Ok(value);
+        return Some(value);
     };
     let text = crate::feed_str(value, d as usize);
-    let rounded = text.parse::<f64>().map_err(|_| PostError::Setting {
-        name: "feed".into(),
-        reason: "cannot read rendered feed".into(),
-    })?;
-    let result = if rounded > value {
+    let rounded = text.parse::<f64>().ok()?;
+    let result = if rounded > value * (1.0 + NOISE) {
         let places = text.split_once('.').map_or(0, |(_, digits)| digits.len());
         let unit = (0..places).fold(1.0, |v, _| v / 10.0);
         rounded - unit
     } else {
         rounded
     };
-    if result.is_finite() && result > 0.0 {
-        Ok(result)
-    } else {
-        Err(PostError::Setting {
-            name: "min_block_ms".into(),
-            reason: "requires a feed too small to write; reduce the minimum block time".into(),
-        })
-    }
+    (result.is_finite() && result > 0.0).then_some(result)
 }
 
 fn manage_group(
@@ -492,7 +505,12 @@ fn manage_group(
         for (b, time) in run.iter().zip(times) {
             let mut posted_seconds = b.seconds;
             if time > b.seconds {
-                let number = lower_feed(b.amount / time, decimals)?;
+                let number =
+                    lower_feed(b.amount / time, decimals).ok_or_else(|| PostError::Setting {
+                        name: "min_block_ms".into(),
+                        reason: "requires a feed too small to write; reduce the minimum block time"
+                            .into(),
+                    })?;
                 posted_seconds = b.amount / number;
                 report.added_seconds += posted_seconds - b.seconds;
                 report.slowed_moves += 1;

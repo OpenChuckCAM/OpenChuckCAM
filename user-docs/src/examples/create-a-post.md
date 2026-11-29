@@ -100,7 +100,7 @@ G1 {{ at }} F{{ it.feed.value|feed(opt.decimals.f) }}
 {% endfor %}
 ```
 
-It writes the opening comments, the header and the work offset, then one line or more for each step of the program, then the footer. Unlike the built-in posts it writes every axis word on every move, which makes a longer file that is easier to read. `fixed(3)` writes a number with three decimal places, and `feed(1)` writes the feed with at least three significant figures. The `st.at` variable remembers the last position, so a move that would go nowhere is left out (see [Common errors](#common-errors)).
+It writes the opening comments, the header and the work offset, then one line or more for each step of the program, then the footer. Unlike the built-in posts it writes every axis word on every move, which makes a longer file that is easier to read. `fixed(3)` writes a number with three decimal places, and `feed(1)` writes the feed with at least four significant figures. The `st.at` variable remembers the last position, so a move that would go nowhere is left out (see [Common errors](#common-errors)).
 
 ## 2. Make your own copy
 
