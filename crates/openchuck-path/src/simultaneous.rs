@@ -519,7 +519,9 @@ fn thorough_check_spec() -> ParameterSpec {
                       without the check, most of all with a flat end mill or bull nose, and on \
                       a STEP part. Exact \
                       STEP surface contact says where the tool rests; this check says how the \
-                      moves between rests are checked. Off, \
+                      moves between rests are checked. With it on, on a STEP part, a tool that \
+                      Exact STEP surface contact does not place rests within a third of the \
+                      tolerance of the exact faces, on the surface this check measures. Off, \
                       each move is checked at points along it, and nothing between them. Either \
                       way, check the toolpath and the simulation before running the program."
             .to_owned(),

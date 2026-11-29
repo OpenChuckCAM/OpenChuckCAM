@@ -217,6 +217,15 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
         "{}",
         spec.description
     );
+    // With the check on, a tool the contact does not place rests close to
+    // the exact faces, not on them (decision record SIMUL-EDGE-1, Q-O2; the
+    // project owner's answer A of 29 Nov 2026, relayed).
+    assert!(
+        spec.description
+            .contains("within a third of the tolerance of the exact faces"),
+        "{}",
+        spec.description
+    );
     let exact = &schema.parameters[contact].description;
     assert!(
         exact.contains("Thorough gouge check says how the moves between those places are checked"),
