@@ -42,6 +42,10 @@
    - What failed: `open_recovery_tests`' helper waited at most 60 s for a recovery session to report Ready, and failed on a loaded runner. The same happened to `req_prj_08_req_nfr_07_a_failed_keep_saved_still_keeps_the_requested_project` on #987's run.
    - The change: both waits in that file allow 300 s, still through `wait_limit`. It is a hang guard only: a working session reports Ready in well under a second, and a real hang still fails.
 7. **Each checkpoint wait has its own deadline (#984, item 1).** In `shell/checkpoints.rs`, the publication and retirement waits had reused an earlier wait's deadline, so their "within 60 s" messages could overstate their budget. Each now starts its own 60 s; the limits themselves are unchanged.
+8. **The CLI interrupted-run test resets SIGINT for the tool it interrupts.** This is `openchuck-cli` e2e `req_ui_09_req_gc_11_an_interrupted_cli_run_writes_nothing_and_changes_nothing`.
+   - What failed: it failed locally for lane WORDING-DOCS with `exit status: 0`. The tool had run to completion despite the interrupt.
+   - The cause was neither load nor a race. A test run started as a background job of a non-interactive shell inherits SIGINT as ignored, and passes that on to the tool. The tool installs no SIGINT handler, so the interrupt did nothing.
+   - The change: on Linux the tool is now started through `env --default-signal=INT`, so it meets the interrupt as a terminal's Ctrl-C would. On other systems a normal exit after the interrupt fails with a message naming this cause. It is a test-only change.
 
 ## Alternatives considered
 
