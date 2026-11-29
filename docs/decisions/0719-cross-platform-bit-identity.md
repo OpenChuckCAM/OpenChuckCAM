@@ -54,7 +54,7 @@ Also: the first fixture, whose pose inputs came from the platform's `sin` and `c
 
 ## Owner questions (parked, one at a time)
 
-1. (Answered 29 Nov 2026, relayed: option A.) "macOS" in this policy means the arm64 runner the CI has, and the owner removed Intel macOS support: the macOS build is Apple silicon only. No Intel macOS leg is added and x86-64 macOS is not measured, by decision, not by omission.
+1. (Answered 29 Nov 2026, relayed: option A.) "macOS" in this policy means the arm64 runner the CI has, and the owner removed Intel macOS support (decision [0731](0731-intel-macos-dropped.md)): the macOS build is Apple silicon only. No Intel macOS leg is added and x86-64 macOS is not measured, by decision, not by omission.
 2. (Answered 29 Nov 2026, relayed: option A, on a trigger.) The `libm` crate is **pre-approved for the differing operations only** (entry arcs, lead angles, `a_facing`, the kinematics' `sin_cos`, as needed) **if the platform guard ever shows a real golden difference between the runners**. It is **not adopted now**: policy B stands and there is no code change. If the guard fires, the lane or its successor tells the coordinator first, writes the NFR-14 justification (`libm` is outside the crate selection) and a decision record for the owner to accept, and re-blesses only the goldens that depend on those operations.
 3. (Answered 29 Nov 2026: B.) The wording of decision item 2 in the verification plan still needs the owner's agreement before that document is edited; this change does not edit it.
 
