@@ -1100,8 +1100,11 @@ fn run(
     // the project owner's answer of 29 Nov 2026).
     let checks = if thorough {
         let cover = cutter::convex_cover(&grown).ok_or_else(|| {
-            PathError::Surface(
-                "the tool's profile has no convex cover to check its moves with".to_owned(),
+            PathError::refused(
+                crate::topic::SIMULTANEOUS_FINISHING,
+                "the Thorough gouge check cannot check this tool's moves: its profile has no \
+                 convex cover to check them with. Turn the check off or choose another tool"
+                    .to_owned(),
             )
         })?;
         (0..CHECK_LEVELS)
