@@ -1,6 +1,6 @@
 # 0731: Intel macOS is dropped; macOS is Apple silicon only (OI-103, OI-135; lane RELEASE-TOOLING)
 
-- **Status:** Proposed by lane RELEASE-TOOLING on 29 Nov 2026. It records the owner's decision of 29 Nov 2026 (Q-PLAT-2 A: "remove Intel Mac support and close associated tickets"), relayed by the coordinator (decision 0049). The owner agreed the architecture and NFR-02 edits of items 3 and 4 (Q-INTEL-1, answer A, relayed by the coordinator on 29 Nov 2026) and they are made in the same pull request; the guide line of item 5 is still the owner's (Q-INTEL-2). Only the project owner accepts this record.
+- **Status:** Proposed by lane RELEASE-TOOLING on 29 Nov 2026. It records the owner's decision of 29 Nov 2026 (Q-PLAT-2 A: "remove Intel Mac support and close associated tickets"), relayed by the coordinator (decision 0049). The owner agreed the architecture and NFR-02 edits of items 3 and 4 (Q-INTEL-1, answer A, relayed by the coordinator on 29 Nov 2026) and they are made in the same pull request; the owner's answer on the guide wording is item 5 (Q-INTEL-2, B). Only the project owner accepts this record.
 - **Date:** 29 Nov 2026.
 - **Requirements:** NFR-02 (Windows, macOS and Linux). No code or test changes.
 - **Amends, if accepted:** [decision 0023](0023-nightly-builds.md) (open question 1), [decision 0031](0031-slice-20-packaging-and-trial-documents.md) (item 5 and open question 2) and [decision 0541](0541-macos-app-bundle-linux-glibc-floor-and-release-tags.md), each for Intel macOS only. Edits `docs/architecture.md` section 12 (the application binaries paragraph) and `docs/requirements.md` NFR-02, as the owner agreed (item 3, item 4); NFR-02 keeps its ID.
@@ -17,7 +17,7 @@ Intel macOS was never built, tested or shipped: every workflow row uses `macos-l
 2. **OI-103 is Linux arm64 only** (tracked by #1019, milestone 2027.1). OI-135 keeps the Windows installer (#697) and signing (#696). Intel macOS leaves both.
 3. **Architecture section 12 (agreed by the owner, relayed 29 Nov 2026).** In the application binaries paragraph, "; Intel macOS and Linux arm64 are not built for the first release." becomes ". macOS is built for Apple silicon only; Intel macOS is not supported (owner's decision of 29 Nov 2026). Linux arm64 is a later addition (OI-103)." Every other word of the paragraph is unchanged.
 4. **NFR-02 (agreed by the owner, relayed 29 Nov 2026; Q-INTEL-1 A).** "Runs on Windows, macOS and Linux, with 3D rendering through each platform's native graphics support." becomes "Runs on Windows, on macOS on Apple silicon, and on Linux, with 3D rendering through each platform's native graphics support." The ID and priority (P1) are unchanged.
-5. **User-facing wording (Q-INTEL-2, still the owner's).** The README, the install page and the limitations page already say "Apple silicon". Whether they also say "Intel Macs are not supported" is the owner's choice; that line is not in this change.
+5. **User-facing wording (Q-INTEL-2, answered B, relayed 29 Nov 2026).** The README, the install page and the limitations page already say "Apple silicon", and the owner chose not to add an explicit "Intel Macs are not supported" line to the guide or the README, and no release-note bullet. They are unchanged.
 
 ## Alternatives considered
 
