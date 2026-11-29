@@ -219,3 +219,5 @@ The owner chose (c) on 29 Nov 2026 (relayed by the coordinator session, session_
 - A ball end has the same blindness above its hemisphere (OI-2287). On the three ball-end cases measured nothing is beyond one cell; that is evidence on those parts, not a proof.
 - The STEP test files ran no tests (no STEP kernel in the container): CI shows them. Coverage was not measured (`cargo-llvm-cov` is not installed there).
 - Generated G-code remains the user's to verify (NFR-12).
+
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
