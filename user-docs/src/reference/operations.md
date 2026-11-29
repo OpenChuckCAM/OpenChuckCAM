@@ -239,8 +239,11 @@ Turns the part while the tool moves, so the tool meets the surface from differen
 | Largest tilt | 10° | From 0° to 30°. How far the tool may lean away from the normal so that A turns smoothly. A larger value cuts with more of the tool's side. |
 | Largest lean on hidden surfaces | 90° | From 0° to 90°. Where the tool is placed to reach a surface a straight approach cannot see, every 0.2 mm along each pass, it aims at the normal plus the lead and leans from that as little as the part lets it, never more than this angle from the normal itself; between those places the tool axis turns evenly. 0 keeps it on the normal there and also holds back the lead. Anything that needs more is left uncut and listed in a warning. |
 | Passes | Spiral | Spiral pattern: **Spiral** or **Rings**. |
+| Thorough gouge check | Off | In the **Advanced** section. See below. |
 
 Also: **Exact STEP surface contact** (on), **Pass order** and **Links between passes**, and with the axial pattern **Adaptive spacing**. It has no Extend past the stock.
+
+**Thorough gouge check.** Off, simultaneous finishing places the tool touching the surface at each point of a pass and checks each move at points along it; a narrow feature or a sharp edge between those points is not checked. On, it checks every move along its whole length, for the whole tool, to within the tolerance. A place it finds cut deeper is left uncut and listed as a gouge, with about how deep. A place it cannot show to stay within the tolerance is left uncut and listed as such, with no depth. A wall thinner than a quarter more than the tolerance is listed on its own, as too thin to prove. Generation takes much longer with it on, most of all on surfaces a straight approach cannot see and on STEP parts whose curved faces meet at sharp edges. The command line's `--thorough-gouge-check` turns it on for one run of `regenerate` or `simulate` without saving it. Either way, check the toolpath and run the simulation before running the program: the simulation shows an overcut only beyond one cell (0.1 mm by default), much more than this check's tolerance.
 
 ## Rest machining
 
