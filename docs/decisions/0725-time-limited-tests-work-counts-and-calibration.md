@@ -1,19 +1,8 @@
 # 0725: time-limited tests check counted work where it can be counted, calibrated against the time it stands for; the rest keep a time check that a coverage build only prints (lane CI-HYGIENE)
 
-## For the owner
-
-- **What it decides:** how tests with a time limit work, following your six answers of 29 Nov 2026.
-  - Where the work can be counted, the test checks the count instead of the time: the rough-scan edge picks, and the flute checks with their 512 readings a step.
-  - The other speed tests keep their time check, but a coverage build only prints it, and each runs alone.
-  - The refusal tests' limits are only hang guards.
-- **What it changes:** the picking, flute, helical, playback, simulation-budget and refusal tests; a counted variant of the two pick functions (`openchuck-geom`, not the published library family); test helpers in `openchuck-testkit`; `.config/nextest.toml`; and `nightly.yml`. Decision 0025 is amended: the budget test is no longer ignored.
-- **The nightly flag:** a calibration check compares each counted unit's time with its recorded value. A drift past twice that value opens one issue instead of failing the night.
-- **What it costs:** about 10 s a night for the new no-build job, plus 1 to 1.5 min inside the long-tests job. No job is added to pull-request runs.
-- **Open items:** OI-2291, your acceptance of this record (closed: accepted 29 Nov 2026). OI-2292, values still to measure: the runner's from the first nightly, and your reference figures from `cargo run --release --locked -p openchuck-geom --example pick_calibration` on an idle machine.
-- **To accept:** the treatment of each test in the table below, the margin of 2, and the nightly flag.
-
-- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane CI-HYGIENE on 29 Nov 2026. It is built to the project owner's answers of 29 Nov 2026 to the timing questions, relayed by the coordinator: Q1 C, Q2 A, Q3 A, Q4 B, Q5 A and Q6 A. Accepted by the owner on 29 Nov 2026 (OI-2291, closed).
-- **Number:** 0725, assigned by the coordinator at release (provisional `CI-HYGIENE-E` until then). Open items: adds OI-2291 (acceptance; closed 29 Nov 2026) and OI-2292 (the calibration values still to measure), and updates OI-2031. No schema number.
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane CI-HYGIENE on 29 Nov 2026, built to the owner's answers of 29 Nov 2026 to the timing questions (Q1 C, Q2 A, Q3 A, Q4 B, Q5 A and Q6 A), relayed by the coordinator.
+- **Number:** 0725, assigned by the coordinator on 29 Nov 2026 from the lane's allocation 0721 to 0727. No schema number.
+- **Open items:** OI-2291 (the owner's acceptance; opened and closed on 29 Nov 2026); OI-2292 (the calibration values still to measure, open); OI-2031 updated.
 - **Date:** 29 Nov 2026.
 - **Lane:** CI-HYGIENE, branch `claude/lane-ci-hygiene-timing`, from `main` at `d9fd5dd`.
 - **Issues:** #700 (OI-2031), #666 (and its duplicate #1015), #669, #170.
@@ -78,7 +67,7 @@ Until those are measured, the values below say so (OI-2292).
 | app `playback` `req_ui_09_req_nfr_04_polling_a_running_job_never_blocks_the_interface_thread` | p95 < 17 ms | Time (Q6): a poll does no countable work. Runs alone. Its 120 s loop guard is a hang guard. |
 | app `playback` `req_ui_09_cancel_stops_a_run_within_two_seconds_and_leaves_no_partial_result` | < 2 s, and worst < whole ÷ 4 | Time (Q6) for the 2 s, plus the kept relative check. Runs alone. |
 
-Hang guards in the UI tests use `testing::wait_limit` (record CI-HYGIENE-A). Tests that only print a time are unchanged:
+Hang guards in the UI tests use `testing::wait_limit` (decision [0721](0721-ci-setup-and-test-wait-limits.md)). Tests that only print a time are unchanged:
 - sim `simulation` `req_sim_07_finer_resolution_...`;
 - app `step_strategies`.
 
