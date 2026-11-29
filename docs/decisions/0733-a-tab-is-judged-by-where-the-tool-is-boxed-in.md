@@ -63,4 +63,12 @@
 
 ## Verification
 
-Filled in when the lane's last run is made; see the pull request for the head and the commands.
+Run here (Linux container, 29 Nov 2026), uninstrumented, on the lane's local head (the commit after `41ebd32f`, from `main` `80e87962`), all in the foreground of a script or the shell:
+
+- `cargo fmt --all -- --check` and `cargo clippy -p openchuck-app -p openchuck-ui -p openchuck-cli --all-targets`: clean.
+- `cargo test -p openchuck-app` in full: 350 library and 682 integration tests passed. New: `tab_section::tests` (7: a cylinder, a frustum and an off-axis pin by degree, a plane that misses, a vertex on the plane, a bad triangle, determinism), `workholding::tests` (the boxed notes: all round, a cone's point, part of the turn at about 60 to 100 degrees, the head zone, the stock's end, round-axis tabs, a long enough tab and the NFR-12 wording; the finding of a tab that holds nothing: an on-axis tab against an off-axis end, a part about the axis, a tab short of the end in the work frame, round-axis tabs, no claim of safety and a missing part), and in `tests/off_axis_ends.rs` the tick of its own, a tab that meets the end, Setup and Messages, the setup report and an automatic tab; `tests/tab_scope.rs` and `tests/workholding.rs` now read the tab-length finding as a note.
+- `cargo test -p openchuck-ui` in full: 844 passed. The export panel's new tick is the collision tick's pattern; it has no test of its own (the panel has none for the collision tick either), and the acknowledgement it passes on is tested in the application.
+- `cargo test -p openchuck-cli --test e2e` in full, in the foreground: 51 passed in 415 s, including `req_gc_16_req_op_21_cli_writes_a_tab_that_holds_nothing_only_when_acknowledged` (about 56 s on its own, under the one-minute mark that lists a test in `.config/nextest.toml`).
+- `cargo xtask deps`, `licences`, `records`, `trace`, `messages` and `topics`: ok (the raw-position baseline of `workholding.rs` is lowered from 8 to 7).
+
+Not run: coverage (`cargo-llvm-cov` is not installed here; the new lines are reached by the tests above), `cargo-semver-checks` (not installed; no library-family crate changed), a screenshot of the new export tick and Messages row (no display here), and the user's `bug2.zip` (HTTP 403). The user guide's tabs example and its two screenshots still describe the old warning (OI-2302).
