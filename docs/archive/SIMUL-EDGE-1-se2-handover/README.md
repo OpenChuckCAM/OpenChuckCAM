@@ -228,7 +228,7 @@ Branch `claude/lane-se-perf`, from `906f49c` above. A performance lane only: the
 
 ### The gouge areas the blisks report (replayed through the independent checker)
 
-- **`blisk_flat` (4 areas).** Of 10,532 failed samples logged before the retries, 28 were replayed (`se-perf/stl-flat-gouge-replay.txt`). The 10 deepest are real overcuts: the checker reads them at or beyond the layer. The other 18 are undecided by both: the product's bound is 0.0101 to 0.0125 mm and the checker runs out of 200,000 cells.
+- **`blisk_flat` (4 areas).** Of 10,532 failed samples logged before the retries, 28 were replayed (`se-perf/stl-flat-gouge-replay.txt`). The 10 deepest are real overcuts: the checker reads them at or beyond the layer. The other 18 are undecided by both: the product's bound is 0.0101 to 0.0125 mm and the checker runs out of 200,000 cells. **Withdrawn on 29 Nov 2026:** by brute force over the triangles the tool's corner is 0.0099 to 0.0100 mm below the surface at all 28 poses, so none of the 28 is an overcut beyond the tolerance (see *29 Nov 2026* below).
 - **`step_ball` (163 areas).** Of 791 failed samples, none has a real tool point found deeper than 0.0099 mm. 20 were replayed (`se-perf/step-ball-gouge-replay.txt`): on the mesh alone, with no triangle error, the product proves all 20, and the checker reads all 20 within the tolerance. The reports come from the measure on an exact part, not from this lane's changes:
   - the bound of a face beside an almost level convex neighbour is the tool's depth below the face's own plane (0.0082 to 0.0087 mm in four traced samples, where the checker reads 0 to 0.0073 mm), and the triangle's error (OI-9974) is then taken off it;
   - three remedies were measured with switches, none built in (`se-perf/step-ball-remedies.txt`, `se-perf/step-ball-refinement-targets.txt`): refining to an eighth and a sixteenth of the layer (164 and 165 areas, 543 and 688 s, 280 and 481 MB); the fitter keeping a move only when its error is at most the tolerance less the stated accuracy (163 areas, 391 s); the bound not taking its shortcut in that band (166 areas);
@@ -286,6 +286,30 @@ Branch `claude/lane-simul-edge-se2-exact-edges-wip` at `825f705`, at the coordin
 - **Fuzz** (`se-perf/exact-edge-fuzz-test.diff`, a test against that branch, not in this tree): a ball of radius 0.5 to 3 mm at random leans near every edge of the shouldered shaft, 0.013 mm into the surface to 0.004 mm clear; the product's `BrepSurface::tool_gap` against `contact.rs` `face_gap` on a mesh of the exact shape made for the test (1,024 columns a turn, the fillet in 64 steps). 700 poses with the model's fillet in 4 steps and the same 700 with it in 16: each time 231 proven by the product, 410 failed, 59 with nothing within the layer. Poses the product proves while the checker finds a cut deeper than 0.0105 mm: 0. Poses the product fails while the checker proves no deeper than 0.0095 mm: 0.
 - **Reading the code:** the upgrade's own test (no corner above the other's plane by more than the two bands together) passes at any angle once the triangles are as small as their bands, so then only the face-pair set guards it. That is enough while two faces of a pair meet only along their shared edges; it is not for two faces that share an outside edge and also touch at a separate point, or whose triangles the vertex weld joins across a sliver. Suggested: also require a shared vertex on the pair's shared edge. Not built by SIMUL-EDGE yet. Nothing thread-dependent was found.
 - **A caution on clips in general** (found at pose 288): a clip uses a neighbour triangle's plane beyond that triangle; on a side face curving the concave way along the edge a neighbour further along reads a point shallower than it is (0.0098 against 0.0124 mm on the sixteenth mesh), and its band does not cover that.
+
+### 29 Nov 2026: what the check is worth, measured with Simulate, and what followed
+
+A working note, as the rest of this file. Each case was run alone, release, 4 threads, in this container. Not a verification of generated G-code (NFR-12).
+
+- **Head `23fab1b` re-run.** `lobed` and `crank_stl` are byte-identical at 1, 2 and 8 threads, `blisk_ball` at 1 and 8, and `blisk_flat` at 8 gives the 4-thread program. The `openchuck-path` integration target: 896 pass and 2 fail, the two inherited failures above. `step_ball` 518.1 s, 95,222 lines, 163 areas. `step_flat` was not timed again.
+- **Commit `357c65d`** (not described above): a search given a number of pieces stops as soon as a real tool point is below its acceptance, since the answer can then not be a pass. A failed sample stays failed and a proven one proven; the last level is unchanged.
+- **Three tiers compared.** A is `main` (`e24ea63`: the middle and quarter tests of a move only). B is this branch (the proven check, old rule). With the proven check switched off, this branch gives `main`'s Simulate figures on `step_ball`.
+
+  | Case | A: time | A: deepest overcut at a 0.1 mm cell | A: samples beyond one cell | B: time | B: deepest | B: beyond one cell |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | `step_ball` | 257.3 s | 0.9069 mm | 109,680 of 4,044,878 | 518.1 s | 0.0508 mm | 0 |
+  | `blisk_ball` | 63.7 s | 0.0581 mm | 0 | 81.0 s | 0.0556 mm | 0 |
+  | `blisk_flat` | 13.3 s | 1.9884 mm | 360,422 | 865.5 s | 0.0522 mm | 0 |
+  | `crank_stl` | 2.6 s | 0.0459 mm | 0 | 7.5 s | 0.0459 mm (the same program) | 0 |
+  | `lobed` | 2.6 s | not simulated | | 3.2 s | not simulated | |
+
+  At a 0.025 mm cell: `blisk_flat` on `main` 2.0310 mm (4,934,227 of 23,838,407 samples beyond one cell); `crank_stl` 0.0157 mm, none beyond. Tier B was not simulated at 0.025 mm. Simulate counts an overcut only beyond one cell.
+- **So `main` cuts into two of the parts, and the proven check hides it at a high price.** Both cuts were traced to the refinement, not to the check, and fixed on branches of their own from `main`:
+  - Issue #1009, branch `claude/lane-se-perf-1009-unraisable-jump` (decision 0363's follow-up): a move with no tool found at its middle was kept however far it travelled. `step_ball` then reads 0.0940 mm, none beyond one cell, in 238.8 s.
+  - Issue #1010, branch `claude/lane-se-perf-1010-hidden-surface-jump`, stacked on the first: with a flat-bottomed tool on a hidden-surface pass the move test reads nothing for a contact on the tool's straight side, so a far-travelling move is now broken there. `blisk_flat` then reads 0.0522 mm, none beyond one cell, in 10.6 s; at 0.025 mm, 0.0286 mm at 43 samples. A bull nose is measured, not traced (0.0158 mm in a keyway, with and without the rule). The record's follow-up waits for the owner's choice between this rule, the proof, or both.
+- **The owner's decision, relayed by the coordinator:** the proven check becomes a per-operation "Thorough gouge check", off by default; off is `main` with the fixes above. Not built on this branch.
+- **Corrections to this note.** The "10 deepest are real overcuts" of the flat-end blisk is withdrawn (above). An earlier explanation that `main` keeps long moves because a jump cannot be raised was wrong: the cause was the arm for no tool at the middle (#1009).
+- **Subby "Propeller tips" (issue #801), exact contact.** With Exact STEP surface contact on, `main` does not finish in an hour; off, 904.2 s (8,477 lines; Simulate at 0.1 mm: 0.0457 mm, none beyond one cell). Tier B with it off does not finish in an hour. The cause is in the exact drop on rational B-spline faces that close on themselves (issue #1014): a plan is with the coordinator, nothing is built.
 
 ### The measurement switches
 
