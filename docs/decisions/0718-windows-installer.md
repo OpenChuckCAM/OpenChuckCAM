@@ -25,7 +25,7 @@ The application writes its logs to `%LOCALAPPDATA%\OpenChuckCAM\logs` and its to
 | 4. An NSIS `setup.exe` (proposed) | A wizard; a per-user folder, no administrator; Start Menu shortcut; uninstaller and a Settings entry | `makensis` on `windows-latest` is not checked; its script language is its own; no group-policy deployment |
 | 5. MSIX | A store-style install | Windows refuses an unsigned package, so it cannot ship while signing is out of scope |
 
-## Decision (proposed)
+## Decision
 
 The form (owner's choice, Q4, relayed 29 Nov 2026):
 
