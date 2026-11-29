@@ -915,7 +915,7 @@ fn req_gc_12_req_set_09_req_op_21_the_sheet_shows_each_setups_held_regions_and_t
     let first = facts(&sheet, "Setup: Setup 1");
     assert_eq!(
         fact(&first, "Held at the start"),
-        "1 mm of the stock, X -7 to -6 mm, at the stock's own section"
+        "1 mm of the stock, X -7.000 to -6.000 mm, at the stock's own section"
     );
     assert_eq!(fact(&first, "Held at the end"), "none");
     assert_eq!(fact(&first, "Tabs"), "2, listed under Tabs: Setup 1");
@@ -977,7 +977,7 @@ fn req_gc_12_req_set_09_a_holding_diameter_is_named_on_the_sheet() {
     let sheet = app.setup_sheet(None);
     assert_eq!(
         fact(&facts(&sheet, "Setup: Setup 1"), "Held at the end"),
-        "2 mm of the stock, X 5 to 7 mm, at diameter 12 mm"
+        "2 mm of the stock, X 5.000 to 7.000 mm, at diameter 12 mm"
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
