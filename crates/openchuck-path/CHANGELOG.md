@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (SE-PERF; issue #1009; decision 0363 item 2, follow-up; not breaking, output change; the version number is set at the release push)
+
+- **Fixed output (simultaneous finishing, passes over the surfaces the drive reaches):** a move between two tool positions with no tool position at its middle (no drive point there, no planned angle, or the dropped tool meets nothing, as an exact part's drop can between two faces) was kept as one fed move with no test of it, however far apart its ends were. Where the two ends were on different surfaces it cut into the part: up to 0.91 mm on the STEP blisk, on moves up to 31 mm long with A turning up to 90 degrees. Such a move that travels further than the tool's cutting radius now breaks the pass, and the two ends are linked as the ends of any two passes are. A shorter one is kept as before, and so is every move that has a tool position at its middle. Passes on hidden surfaces and in a limited region already broke there. No public API change.
+
 ## 0.75.0 (PATH-QUALITY; issue #957; decision 0701, proposed; not breaking, output change: new refusals)
 
 - **New refusal (Entry Lead and Helix, every strategy but swarf, an operation limited to a selection):** a lead or helix is measured against the part's faces outside the selection (`RegionConstraint::outside`) that it comes near: the faces whose box meets the box the tool's cutting part sweeps over the entry, sampled lazily as swarf samples its faces next to the face set. One that would cut such a face deeper than the tolerance and the sampling slack is refused, naming the face. Where the pass itself cuts the face where the move meets it, the refusal says so. Plunge and Ramp, swarf (decision 0682, unchanged) and faces with no exact form (a mesh) are not measured.

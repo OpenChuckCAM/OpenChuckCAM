@@ -2539,6 +2539,16 @@ impl Plan<'_> {
                 out.breaks.extend(shank_mid);
                 out.points.push(None);
             }
+            // No tool at the middle of a move that travels further than the
+            // tool reaches: nothing tests the straight move, and its two
+            // ends can be on different surfaces (a jump of the drive that
+            // its seeds straddle), so it is not fed. The pass breaks there
+            // and the two ends are linked (OP-12; issue #1009). On the STEP
+            // blisk such moves, up to 31 mm long with A turning up to 90
+            // degrees, cut up to 0.9 mm into the part.
+            None if self.travel(a, b) > self.reach => out.points.push(None),
+            // A shorter one is kept: a middle with nothing under it (a hole
+            // or a seam narrower than the tool) is no reason to break.
             None => {}
         }
         out.points.push(Some(*b));
