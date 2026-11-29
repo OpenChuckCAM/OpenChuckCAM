@@ -136,6 +136,13 @@ fn entry_spans(lines: &[&str], start: usize, end: usize) -> Vec<(usize, usize)> 
             if is_bullet(line(i)) || line(i).starts_with("<!--") || line(i).starts_with('#') {
                 break;
             }
+            // An indented comment is part of the entry to its closing line, whatever it holds
+            // (issue #912: a blank line then unindented text inside it must not end the entry).
+            if opens_comment(line(i)) {
+                i = comment_end(lines, i, end) + 1;
+                last = i;
+                continue;
+            }
             if is_blank(line(i)) {
                 let mut j = i;
                 while j < end && is_blank(line(j)) {
