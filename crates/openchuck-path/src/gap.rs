@@ -2404,7 +2404,7 @@ pub(crate) fn search(
         if budget.is_some()
             && state
                 .best
-                .is_some_and(|(value, _, e)| value + 2.0 * e < accept)
+                .is_some_and(|(value, _, e)| value + 2.0 * e.most() < accept)
         {
             break piece.lower.min(found);
         }
