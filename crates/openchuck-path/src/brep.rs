@@ -3108,14 +3108,15 @@ impl SurfaceSource for BrepSurface {
         // Where the host placed drops on the refined tessellation, any tool
         // but a ball drops there instead (decision record SIMUL-EDGE-1,
         // Q-O2).
-        let refined = self.placement_mesh();
+        // The refined tessellation is not built for a ball that drops onto
+        // the exact faces.
         if self.exact_drops
-            && (refined.is_none() || ball_radius(profile).is_some())
+            && (self.placement.is_none() || ball_radius(profile).is_some())
             && let Some(d) = self.drop_exact(profile, line)
         {
             return Some(d.contact);
         }
-        match &refined {
+        match &self.placement_mesh() {
             Some(r) => r.1.drop_tool(profile, line),
             None => self.fallback.as_ref()?.drop_tool(profile, line),
         }
