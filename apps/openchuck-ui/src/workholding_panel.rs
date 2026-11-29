@@ -184,12 +184,8 @@ impl std::fmt::Debug for WorkholdingPanel {
     }
 }
 
-fn mm(v: f64) -> String {
-    field_row::number(v, Some(3))
-}
-
-/// A computed length shown to the 3 places of 14.3. A stored value uses [`mm`], which adds places
-/// so it is never misread; a default tab's size is only a proposal.
+/// A computed length shown to the 3 places of 14.3. A stored value is shown by the field row, which
+/// adds places so it is never misread; a default tab's size is only a proposal.
 fn mm_fixed(v: f64) -> String {
     format!("{v:.3}")
 }
