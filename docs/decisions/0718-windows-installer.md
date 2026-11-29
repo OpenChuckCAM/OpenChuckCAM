@@ -59,17 +59,7 @@ Channels (the owner's requirement, relayed 29 Nov 2026: nightly installers exist
     - Release channel: refuse an older version, allow the same version (decision item 13, Q8).
     - Pre-release channel: never refuse. It says which build it replaces and which it installs ("replacing nightly 28 Nov (abc1234) with release candidate 1"), and where the build it replaces is newer by that order, it says so and asks to continue (silent: continues). A pre-release is replaced by whatever the user chooses to install. Same commit: a repair.
     - The Settings entry's version reads the plain version for a release, and "<plain version> nightly <date> (<commit>)" or "<plain version> release candidate <N>" for the Pre-release channel.
-18. **User data (recommendation: kept in common by default; owner's choice, question 9).** Today logs go to `%LOCALAPPDATA%\OpenChuckCAM\logs`; the machine profiles, the tool library and `settings.toml` go to `%APPDATA%\OpenChuckCAM`; both come from one constant (`APP_FOLDER`, `crates/openchuck-app/src/library.rs`) and have no channel. What the files do when two builds share them:
-    - **Tool library and machine files:** each file declares the lowest schema that holds it, and an older build refuses a file by its number or an unknown field with a clear message, without changing it (`LIBRARY_SCHEMA`, decision 0703, issue #864). A pre-release that writes a newer schema leaves those files unreadable to the release until the release is updated: the release then shows fewer tools and a message, and nothing is lost.
-    - **`settings.toml`:** has no version number; the fields are additive and default when missing, and a build writes only its own table and keeps the rest (`settings.rs`), so a pre-release's new keys survive a release's save. Not tested here: that two builds with different tables never overwrite each other's choices.
-    - **Projects:** a project file declares its schema and an older build refuses a newer one ("a newer OpenChuckCAM", `req_prj_04_newer_schema_is_refused`). A project saved by a pre-release can then not be opened by the release. This does not depend on the channels: it is the user's file.
-    - **Logs:** two channels write to one log folder; the log lines would need the build named (the log header names the commit today? to check).
-    - Option **shared (recommended):** no application change; the schema checks above protect the release, and the Release channel shows a message not corruption. The risk is the release showing fewer tools after a pre-release writes a newer one.
-    - Option **separate per channel:** the Pre-release channel uses `OpenChuckCAM Pre-release` folders (logs and library). It needs the application to know its channel at run time: a build-time channel from `openchuck-buildinfo` (the same mechanism as the release candidate's About text, decision 0717), and the data folder taking it from the front ends, because `openchuck-app` may not use the build-information crate (decision 0151, the `deps` rule). It changes shipped code and the `xtask` dependency table, and the Pre-release channel starts with an empty tool library. Cost: a code change in `openchuck-app`, `openchuck-ui` and `openchuck-cli` with tests, and a decision on copying the release's library the first time.
-    - The About box shows the build's channel and commit: the commit is shown today; the channel line ("Release", "Pre-release: nightly 20261129" or "Pre-release: release candidate 1") needs the build-time channel of the separate option, or of decision 0717's candidate text, and is not built.
-
-The check (OI-2289):
-
+18. **User data: separate per channel** (the owner's answer to Q9, relayed 29 Nov 2026). The Pre-release channel has its own settings, machine profiles, tool library and log folders (`%APPDATA%\OpenChuckCAM-Prerelease`, `%LOCALAPPDATA%\OpenChuckCAM-Prerelease\logs`). The application change, the per-location table and the first-run copy are decision 0732. The installer neither creates nor removes these folders, and an uninstall leaves them. Projects stay the user's files.
 19. **`cargo xtask windows-installer check`** reads the packed file list and the generated script and fails on a missing program or notice, a version that is not the workspace version, or wording that implies the G-code is verified. On `windows-latest` an update test then runs, on two installers built from the same tree, the second with a higher fixture version, one added file and one file the first shipped and the second does not:
     - silent-install the first (`/S`, an install folder in a temporary place, and again once with no folder given, to read the remembered one);
     - plant a user file in the install folder and sentinel files for the logs and the tool library;
@@ -88,10 +78,9 @@ Options 1, 2, 3 and 5 above. MSI is the choice if group-policy deployment is wan
 
 7. The wording of the installer's first-run steps, with signing out of scope.
 8. Release channel: refuse an older version (recommended) and allow the same version as a repair (recommended)? The Pre-release channel never refuses (item 17).
-9. User data: shared by both channels (recommended, no application change) or separate for the Pre-release channel (an application change)?
 10. The Pre-release channel's name: "Pre-release" (recommended: it holds candidates too) or "Nightly"; and whether a release candidate installs into it (recommended) or into the Release channel.
 Q-RC-ABOUT (decision 0717): whether a release candidate's installer title and file name carry "release candidate N".
-Decided: the form (Q4), per user, nightly installers in a separate location (Q6, relayed).
+Decided: the form (Q4), per user, nightly installers in a separate location (Q6) and separate data per channel (Q9), all relayed. The application change for separate data is decision 0732, which comes first.
 
 ## Cost (to be measured)
 
