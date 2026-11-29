@@ -797,7 +797,7 @@ Added (provisional numbers):
 
 - **OI-9975** (29 Nov 2026): the owner's acceptance of this record as amended on 29 Nov 2026. Open.
 - **OI-9976** (29 Nov 2026): the annotated tags that keep the shelved measure, which the lane's session could not push. Open.
-- **OI-9977** (29 Nov 2026): the owner's approval of the plan that follows the review of the Thorough gouge check (Q-PLAN). The plan and its evidence are in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`. It raises Q-MEASURE, Q-PLACE, Q-1014-C and Q-1014-TARGET, and holds Q-1010 and Q-THOROUGH-FLAT until its step 2. Open.
+- **OI-9977** (29 Nov 2026): the owner's approval of the plan that follows the review of the Thorough gouge check (Q-PLAN). The plan and its evidence are in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`. It raises Q-MEASURE, Q-PLACE, Q-1014-C and Q-1014-TARGET, and holds Q-1010 and Q-THOROUGH-FLAT until its step 2. **Accepted by the owner on 29 Nov 2026 (relayed by the coordinator), option A:** steps 1 to 4 as written; step 5 comes back to the owner after the measure answer. O2 is built for the check-on case, with the always-on switch kept separate until Q-PLACE is answered. Closed.
 
 To update in the first build pull request after PATH-QUALITY-1 merges: OI-318 and OI-337 (the owner's choice and this record).
 
@@ -859,5 +859,5 @@ Work branch `claude/lane-simul-edge-se2-proven-check`, local at the time of writ
   - On a STEP part, a flat end is placed on the import tessellation but checked against the refined one.
   - With a flat end, the fitter reads the cut at the wrong point.
 
-  The proof does work that cannot change its answer. A cheaper proof is possible in either measure. The options and the proposed plan, with all the evidence, are in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`. Nothing in the plan is built until the owner approves it (OI-9977). The guide's two "to be decided" cells wait for its step 2.
+  The proof does work that cannot change its answer. A cheaper proof is possible in either measure. The options and the proposed plan, with all the evidence, are in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`. The owner approved it on 29 Nov 2026, option A, steps 1 to 4 (relayed; OI-9977). The guide's two "to be decided" cells wait for its step 2.
 - **Open items:** OI-9975 (acceptance), OI-9976 (the tags) and OI-9977 (the plan). The owner's questions on flat-bottomed tools and on the work limit are held in the plan.
