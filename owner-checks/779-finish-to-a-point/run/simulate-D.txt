@@ -1,0 +1,18 @@
+D: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+note: Feed limit (operation 'Rough'): 9536 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 11.0 mm/min to stay within the machine's capabilities.
+note: Feed limit (operation 'Finish'): 46744 moves were limited by the machine's feed limits. In the worst case the target was 500.0 mm/min, but the move was reduced to 0.5 mm/min to stay within the machine's capabilities.
+note: Shoulders (operation 'Rough'): the part has a step across the rotary axis (a shoulder facing along X): the tool makes one extra turn round the axis, without moving along it, at X 49.889, so the shoulder keeps only the stock to leave.
+note: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): the heaviest cut removes 3.84 mm² per millimetre of travel (limit 6.35), with up to 4.46 mm of flute in the material; removal rate 550 mm³/min on average over the cutting time, 1158 mm³/min at most.
+note: Adaptive spacing (operation 'Finish'): 73 passes added where more than the allowed excess of 0.010 mm was left or could not be ruled out, the closest 0.028 mm from its neighbour; measuring and fitting them made 461871 geometry queries.
+note: Held region (operation 'Finish'): no part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear.
+note: Tool load (operation 'Finish', tool 'Z1 ball 3.175x22'): the heaviest cut removes 5.10 mm² per millimetre of travel (limit 6.35), with up to 3.82 mm of flute in the material; removal rate 39 mm³/min on average over the cutting time, 892 mm³/min at most.
+note: Tool load: the removal rate over the job is 184 mm³/min on average over the cutting time, 1158 mm³/min at most (operation 'Rough').
+  setup 'Setup 1': 630 x 241 columns, 5.3 MB; material 28502.9 -> 14269.4 mm3
+    operation 'Rough': 9946 moves, 102664 poses, removed 12099.6 mm3
+      tool load: heaviest cut section 3.84 mm2 (limit 6.35, 0 stretches past it); removal rate 550 mm3/min on average over the cutting time, 1158 at most
+    operation 'Finish': 48141 moves, 331429 poses, removed 2133.9 mm3
+      tool load: heaviest cut section 5.10 mm2 (limit 6.35, 0 stretches past it); removal rate 39 mm3/min on average over the cutting time, 892 at most
+    against the part: 1578540 surface samples, 1381167 counted
+      most material left: 1.3203 mm at (78.670, -0.181, 1.701)
+      deepest overcut: 0.0502 mm at (33.970, 10.955, 0.630)
+simulated in 23.2 s
