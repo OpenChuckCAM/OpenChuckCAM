@@ -1,6 +1,6 @@
 # 0719: Cross-platform bit identity on the release platforms: what is identical, what is not, and the golden-file policy (lane PLATFORM-IDENTITY; issue #695; OI-28, OI-64, OI-75)
 
-- **Status:** proposed. The owner chose option B on 29 Nov 2026 (relayed by the coordinator, decision 0049); the record itself is accepted only by the owner. Questions 1 (macOS means the arm64 runner; Intel macOS support is removed) and 2 (`libm` pre-approved on a trigger, below) are answered; OI-2290 stays open as the trigger.
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PLATFORM-IDENTITY. The owner chose option B on 29 Nov 2026 (relayed, decision 0049). Questions 1 (macOS means the arm64 runner; Intel macOS support is removed) and 2 (`libm` pre-approved on a trigger, below) were answered the same day; OI-2290 stays open as the trigger. The verification plan's policy 7 is not edited by this record.
 - **Date:** 29 Nov 2026.
 - **Lane:** PLATFORM-IDENTITY, `lane/platform-identity-695` (milestone 2026.2).
 - **Issue:** #695 (narrowed by the owner to the x86-64 platforms the release ships; arm64 is #1020, milestone 2027.1).
