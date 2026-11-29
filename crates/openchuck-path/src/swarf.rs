@@ -974,10 +974,15 @@ impl FacePath {
                     segment: None,
                     text: format!(
                         "Swarf on face {} cuts {:.3} mm into face {}, which meets it {meets}, at \
-                         ({:.3}, {:.3}, {:.3}), more than this operation's tolerance of \
+                         ({}, {:.3}, {:.3}), more than this operation's tolerance of \
                          {tolerance} mm.{change} The program is made with this cut in it: check \
                          the program and the simulation before running it.",
-                        self.number, cut.depth, cut.face, cut.at.x, cut.at.y, cut.at.z
+                        self.number,
+                        cut.depth,
+                        cut.face,
+                        crate::words::n(cut.at.x),
+                        cut.at.y,
+                        cut.at.z
                     ),
                     setting: parameter.map(str::to_owned),
                     // The side of the tool meets another face of the part

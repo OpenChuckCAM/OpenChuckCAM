@@ -336,6 +336,25 @@ pub fn string_literals(code: &str) -> Vec<String> {
                         }
                     }
                 }
+                '/' if chars.peek() == Some(&'*') => {
+                    // A block comment ends at its matching `*/`; they nest.
+                    chars.next();
+                    let mut depth = 1;
+                    while depth > 0 {
+                        match chars.next() {
+                            Some('/') if chars.peek() == Some(&'*') => {
+                                chars.next();
+                                depth += 1;
+                            }
+                            Some('*') if chars.peek() == Some(&'/') => {
+                                chars.next();
+                                depth -= 1;
+                            }
+                            Some(_) => {}
+                            None => break,
+                        }
+                    }
+                }
                 '\'' => {
                     // A character literal, such as '"', is not a string; a
                     // lifetime ('a) is left as it is.
@@ -684,6 +703,15 @@ mod tests {
         assert_eq!(positions_in("the end face at {xp1} has nothing"), 0);
         let code = "let s = format!(\"at X {:.3}\");\n// X {:.3} in a comment\n";
         assert_eq!(position_count(code), 1);
+        // CodeRabbit on #987: a block comment, nested ones included, holds no text.
+        let block = "/* format!(\"at X {:.3}\", x); */ let a = 1;";
+        assert_eq!(position_count(block), 0);
+        assert_eq!(
+            position_count("/* a /* nested \" */ still comment \" */ f(\"at X {x}\");"),
+            1
+        );
+        assert_eq!(position_count("f(\"at X {x}\"); /* done */"), 1);
+        assert_eq!(string_literals("/* \"x\" */ \"y\""), vec!["y".to_owned()]);
     }
 
     #[test]

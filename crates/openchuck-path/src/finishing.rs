@@ -715,12 +715,13 @@ fn loose_warnings(
                 text: format!(
                     "the end face at {xp1} has a tab past it that does not meet the face, \
                      so the turn beside the face cuts the part free of the tab from {xp2} \
-                     to {to:.3}, and nothing in this setup holds the part on its other side (no \
+                     to {xp3}, and nothing in this setup holds the part on its other side (no \
                      held region at its other end, and no tab joining it to one), so the part \
                      can be cut free there and thrown while the rotary axis turns. Before \
                      running this program, check the stock and the workholding on the machine",
                     xp1 = crate::words::x(face),
-                    xp2 = crate::words::x(from)
+                    xp2 = crate::words::x(from),
+                    xp3 = crate::words::n(to)
                 ),
                 setting: None,
                 // The part cut free can be thrown into the tool: a possible
