@@ -739,7 +739,7 @@ fn req_ui_03_req_op_24_baluster_box_labels_are_short_and_say_what_they_measure()
         );
         assert_eq!(
             of(FacingLabel::Stop),
-            ["Faced from X 25.490 (held start)"],
+            [format!("Faced from X {} (held start)", w(25.49))],
             "{what}"
         );
         assert!(of(FacingLabel::Margin).is_empty(), "{what}");
@@ -812,7 +812,7 @@ fn req_ui_03_req_op_24_the_generated_flat_stop_marker_is_where_its_cut_stops() {
     };
     assert_eq!(
         stops(&draft),
-        [format!("Faced from X {limit:.3} (held start)")]
+        [format!("Faced from X {} (held start)", w(limit))]
     );
     let note = grip_note(&run);
     let at = note.find("finished from X ").unwrap() + "finished from X ".len();
@@ -822,10 +822,12 @@ fn req_ui_03_req_op_24_the_generated_flat_stop_marker_is_where_its_cut_stops() {
         .unwrap()
         .parse()
         .unwrap();
-    // The note writes the stop from the work zero (decision record 0699); the marker, a label of
-    // the view, still reads the setup's X.
-    let x = x + ZERO;
-    assert!(x > limit + 0.5, "the cut stops past the limit here: {x}");
+    // The note and the marker's label both write the stop from the work zero (decision record
+    // 0699).
+    assert!(
+        x + ZERO > limit + 0.5,
+        "the cut stops past the limit here: {x} from the work zero"
+    );
     let labels = stops(&generated);
     assert_eq!(labels.len(), 1, "{labels:?}");
     let shown: f64 = labels[0]
@@ -849,7 +851,11 @@ fn req_ui_03_req_op_24_the_generated_flat_stop_marker_is_where_its_cut_stops() {
         .collect();
     assert_eq!(stop_lines.len(), 1, "{stop_lines:?}");
     assert!(
-        stop_lines[0].points.iter().all(|p| (p.x - x).abs() < 1e-3),
+        // The marker's line is geometry in the setup frame; its label is from the work zero.
+        stop_lines[0]
+            .points
+            .iter()
+            .all(|p| (p.x - (x + ZERO)).abs() < 1e-3),
         "{stop_lines:?}"
     );
     // The draft is said once, in a note, until the operation is generated.
