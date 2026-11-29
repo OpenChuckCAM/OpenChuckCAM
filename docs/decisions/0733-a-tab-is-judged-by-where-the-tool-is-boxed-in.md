@@ -40,7 +40,7 @@
 - **A one-degree measure.** The part's reach is taken in one-degree bins, and the tool's window is its half width at the tab's surface radius, rounded up to a whole degree and no more than 90. Where the part's section is thinner than a bin, or the window decides, a degree counts as boxed: the measure is conservative, a note too many and never one too few.
 - **The part's end face is one section.** The tool's walls are read at the part's end face and the held end; another tab beside the tab, or a step in the part a little way in, is not a wall. A tab in the middle of a long zone is judged with the part's end as its wall.
 - **The stock beyond the tab is taken as the far wall.** Its radius is not compared with the tab's.
-- **Round-axis wordings.** The variants for tabs round the axis (a count and how far short the nearest is) were worded for this record from the owner's three and are for the owner to read.
+- **Round-axis wordings.** The variants for tabs round the axis (a count and how far short the nearest is, and one tab off the axis) were worded for this record from the owner's three; **approved by the owner on 29 Nov 2026 (relayed by the coordinator, decision 0049), as built; the owner's own third text ("No tab meets the part at its tail end: …") is not used.**
 - **The Workholding section's own note is unchanged.** "Tab N is D mm long along X, shorter than the tool … Make the tab longer or use a smaller tool." and the "Length vs tools" row still compare length with the tool without the part (OI-2301).
 - **A tab that meets the part only at the faces' outlines.** A section is cut a thousandth of a millimetre inside the face; a face that is not flat within that is read at its section there.
 
