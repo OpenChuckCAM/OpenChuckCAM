@@ -1,6 +1,6 @@
 # 0719: Cross-platform bit identity on the release platforms: what is identical, what is not, and the golden-file policy (lane PLATFORM-IDENTITY; issue #695; OI-28, OI-64, OI-75)
 
-- **Status:** proposed. Guidance only until the project owner accepts it. The policy choice (items 3 and 4) and the questions under *Owner questions* are the owner's.
+- **Status:** proposed. The owner chose option B on 29 Nov 2026 (relayed by the coordinator, decision 0049); the record itself is accepted only by the owner. Questions 1 and 2 under *Owner questions* are still open (OI-2290).
 - **Date:** 29 Nov 2026.
 - **Lane:** PLATFORM-IDENTITY, `lane/platform-identity-695` (milestone 2026.2).
 - **Issue:** #695 (narrowed by the owner to the x86-64 platforms the release ships; arm64 is #1020, milestone 2027.1).
@@ -43,20 +43,20 @@ Also: the first fixture, whose pose inputs came from the platform's `sin` and `c
 - **B. Keep exact-text goldens and the tie-robust choices; guard with the hash test; record the policy.** The libm-free tables must match on every runner (a failure is a real parry or arithmetic difference); the platform-maths tables are reported against the `ubuntu-latest` baseline; a per-platform golden is allowed only with a recorded reason (verification plan policy 7). *Proves:* what the CI sees today, and detects a future change in parry or the toolchain. *Costs:* no change to the product; the evaluators' last bits remain platform-dependent.
 - **C. A tolerance on non-analytic faces.** Not adopted: no golden needs it (finding 3). Revisit at the first tessellation-dependent golden.
 
-**Proposed: B now, A for the evaluators the owner wants bit-exact later.** Under B nothing is changed in the product; the test and this record are the deliverable.
+**Chosen by the owner (relayed, 29 Nov 2026): B.** A stays the fallback. Under B nothing is changed in the product; the test and this record are the deliverable.
 
-## Decision (proposed)
+## Decision
 
 1. Adopt option B: the hash test stays in `crates/openchuck-path/tests/platform_identity.rs`, with the `ubuntu-latest` runner's values as its baseline; its libm-free tables fail on any runner that differs.
 2. State in the verification plan (when the owner agrees to edit it) that the release platforms are Linux x86-64, Windows x86-64 and macOS arm64, that bit identity of G-code is checked by the goldens on all three, and that evaluator values through the platform's `libm` are not promised to be bit-identical.
 3. Option C is not adopted. Option A is the recorded fallback if a golden ever differs between platforms again.
-4. Close OI-64; narrow OI-75 to the platform-`libm` evaluators and the choice of A; close OI-28 as no user today. These closings wait for the owner's acceptance.
+4. OI-64 and OI-28 are closed and OI-75 is narrowed to the evaluators that use std transcendentals, in the same pull request, on the owner's choice of B (29 Nov 2026, relayed). The `libm` crate for those evaluators is not adopted unless the owner says so or the guard shows a real difference in a golden.
 
 ## Owner questions (parked, one at a time)
 
 1. Does the owner want x86-64 macOS measured (an Intel runner, about 10 to 15 runner-minutes per push to `main` plus a workflow change), or is the arm64 runner the macOS leg? (OI-2290.)
 2. If the platform-maths tables are to be bit-identical, is adopting the `libm` crate (option A) pre-approved?
-3. Does the owner accept B and the wording of decision item 2?
+3. (Answered 29 Nov 2026: B.) The wording of decision item 2 in the verification plan still needs the owner's agreement before that document is edited; this change does not edit it.
 
 ## Verification
 
