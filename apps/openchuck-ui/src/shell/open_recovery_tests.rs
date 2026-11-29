@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 fn crashed(folder: &Path, config: &Path, name: &str) {
     file::save(&Project::new(format!("{name} saved")), folder).unwrap();
     let mut session = Session::open(folder.to_owned(), config.to_owned(), 3).unwrap();
-    let deadline = Instant::now() + crate::testing::wait_limit(60);
+    // A hang guard only (issue #941): on a loaded runner the session took over 60 s to
+    // report Ready, so the limit is 300 s; a real hang still fails.
+    let deadline = Instant::now() + crate::testing::wait_limit(300);
     while !session
         .poll(Duration::ZERO)
         .iter()
@@ -53,7 +55,7 @@ fn launch(root: &Path, config: &Path, folder: Option<PathBuf>) -> Rig {
 }
 
 fn until(rig: &mut Rig, what: &str, mut done: impl FnMut(&Rig) -> bool) {
-    let deadline = Instant::now() + crate::testing::wait_limit(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(300);
     while !done(rig) {
         rig.frame(Vec::new());
         assert!(Instant::now() < deadline, "timed out waiting for {what}");

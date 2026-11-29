@@ -1090,6 +1090,8 @@ mod tests {
                 true,
             );
         }
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         let mut during = Duration::ZERO;
         let mut frames = 0;
         loop {
@@ -1191,6 +1193,8 @@ mod tests {
             );
         }
         let folder = rig.shell.app.as_ref().unwrap().location().to_owned();
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         loop {
             rig.frame(Vec::new());
             if Catalog::read(&folder)
@@ -1212,6 +1216,8 @@ mod tests {
             .session_id
             .clone();
         assert!(rig.shell.save());
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while !Catalog::read(&folder).unwrap().snapshots[0].retired {
             rig.frame(Vec::new());
             assert!(
