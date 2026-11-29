@@ -8,8 +8,12 @@
   - NFR-04: the time it may cost.
   - NFR-06 and GC-07: determinism.
 - **Runs after:** step 2 of the plan is merged (the placement of a flat end on a STEP part's checked surface, and the fitter's reading at the contact), so that the STEP cases' moves can be proven at all.
+- **Builds on:** decision record SIMUL-EDGE-1 (the Thorough gouge check, its plan step 4) and accepted [decision 0255](0255-bounded-tool-contact-checker.md) (the independent checker). Amends nothing.
+- **Open items:** adds OI-9978 (provisional; listed under *Open items* below).
 
-## Question
+## Context
+
+### Question
 
 Can the Thorough gouge check prove every move within the tolerance for the whole tool at a small fraction of today's cost? The spike answers it in each of two measures, so that the owner can decide which measure the check uses on numbers:
 
@@ -18,7 +22,11 @@ Can the Thorough gouge check prove every move within the tolerance for the whole
 
 **Which measure the check uses is the owner's decision (Q-MEASURE, OI-9978), not this lane's.** The spike gives the numbers. The review found that the two measures disagree on about 0.4% of moves, and by up to about 1.41 times at a flat end's sharp rim and at a part's sharp edge (derived for a plane and a 90° edge only). The evidence is in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`.
 
-## Candidates
+## Decision
+
+The spike is run as follows.
+
+### Candidates
 
 - **O4a (M-C).** Second-order stretches inside today's gap query (review lane B, 3.3). A move is cut into stretches by the turn's sagitta e = f²/8 · (θ²ρ + 2|θ||s|), not by first-order travel. Each stretch is asked as one swept query, with the allowance less e.
 - **O4b (M-C).** Separation against per-triangle slabs (lane B, 3.2). Each triangle's measure-C slab, a convex polytope, is built once. The swept, grown tool (the hull of two poses, grown by e) is tested against it by GJK.
@@ -28,7 +36,7 @@ Can the Thorough gouge check prove every move within the tolerance for the whole
   - the ball, bull nose and tapered ball as closed-form supports.
 - **O5b (M-T).** One drop of the tool shrunk by t per sample (lane C, form B), with today's sampling rule.
 
-## Throwaway build
+### Throwaway build
 
 The spike crate depends on `openchuck-path`, `openchuck-types` and `openchuck-testkit` by path, at the SE-2 head. It replays moves logged from the product: lane B's counter format, generated with `--thorough-gouge-check` on the archive's cases. Each candidate gives, per move, proven or failed, and the queries or tests it used.
 
@@ -39,7 +47,7 @@ Cases:
 - a bull-nose case: a 6 mm keyway with a 0.5 mm corner;
 - a synthetic set: a plane at several leans, a 90° edge, a thin wall, and the closed forms of decision 0255.
 
-## Pass criteria
+### Pass criteria
 
 1. **Soundness**, judged by the checker in the candidate's own measure (`face_gap` for O4, `clearance` for O5):
    - of the moves a candidate proves, no pose sampled at 64 points along the move is deeper than t, within the checker's interval;
@@ -51,7 +59,7 @@ Cases:
 4. **The 1.41 relation** between M-C and M-T: a property test on flat ends over planes at random leans and 90° edges shows the ratio of the two depths, or refutes the bound.
 5. **Determinism:** the same verdicts at 1, 2 and N threads.
 
-## If it fails
+### If it fails
 
 - If no candidate is sound, the proof stays as tier B, with the plan's steps 1 to 3.
 - If only the M-T candidates are cheap enough, the owner decides Q-MEASURE with that cost difference stated.
