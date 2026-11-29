@@ -28,7 +28,7 @@ Requirements touched: NFR-02 (Windows, macOS, Linux), NFR-10 (licence notices wi
    - **macOS:** an `.app` bundle for `openchuck-ui` (a directory with `Info.plist` and the executable), built by a small `cargo xtask` command from a template, so no dependency is added. The CLI stays a plain executable in the archive. Without the bundle, opening the UI starts a terminal window and the system treats it as a document, so this is proposed as needed.
    - **Windows:** the `.zip` with a single `openchuck-ui.exe`. An installer (MSI or similar) is **not proposed** for the first release: the egui app is one executable and needs no registry entries or file associations yet. Add one only on a user request, and assess the tool under NFR-14 then.
    - **Linux:** the `.tar.gz`. No package format (deb, rpm, AppImage, Flatpak) for the first release.
-5. **Platform coverage (OI-103).** Build the Linux archive on the oldest runner image that GitHub still offers (or in a container with an older glibc) and state the glibc floor in the README. Intel macOS and Linux arm64 are not built for the first release; each can be added as a matrix row later. The owner decides whether either is wanted.
+5. **Platform coverage (OI-103).** Build the Linux archive on the oldest runner image that GitHub still offers (or in a container with an older glibc) and state the glibc floor in the README. Intel macOS and Linux arm64 are not built for the first release; each can be added as a matrix row later. The owner decides whether either is wanted. *Update, 29 Nov 2026:* Intel macOS is dropped ([decision 0731](0731-intel-macos-dropped.md)); Linux arm64 stays open (OI-103).
 6. **Signing (OI-104).** Not decided here: signing and notarisation need certificates the project does not have (an Apple Developer ID for notarisation; a code-signing certificate for Windows). The first release can ship unsigned with README instructions for the macOS quarantine flag and the Windows SmartScreen warning, or the owner can obtain certificates first. This is the owner's call.
 
 ### 2. Tag schemes (item 8)
@@ -70,5 +70,5 @@ Gate 5, the 3-axis repeatability cut, the G93 recheck and the tool change test r
 | # | Item | Decide in | Needs |
 | --- | --- | --- | --- |
 | 1 | Accept or amend the packaging route and tag schemes above (OI-134) | Closed 14 Oct 2026: accepted | Project owner |
-| 2 | macOS bundle: is a bundle without notarisation acceptable for the first release, and are Intel macOS or Linux arm64 wanted? (OI-103, OI-104, OI-135) | Slice 20 | Project owner; signing certificates if wanted |
+| 2 | macOS bundle: is a bundle without notarisation acceptable for the first release, and are Intel macOS or Linux arm64 wanted? (OI-103, OI-104, OI-135; Intel macOS dropped on 29 Nov 2026, [decision 0731](0731-intel-macos-dropped.md)) | Slice 20 | Project owner; signing certificates if wanted |
 | 3 | The Z1 operator reviews the safe-practice checklist and the air-cut procedure and corrects them (OI-133) | Closed 14 Oct 2026: reviewed and accepted without changes | The Z1 operator |
