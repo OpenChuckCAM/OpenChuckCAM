@@ -1,6 +1,14 @@
 # CI-HYGIENE-B: wgpu 30.0.2, uuid 1.29.3 and clap 4.6.10, the patch updates of the Dependabot round of November 2026 (lane CI-HYGIENE)
 
-- **Status:** Proposed by lane CI-HYGIENE on 28 Nov 2026, under [decision 0687](0687-monthly-dependabot-updates-taken-by-a-lane.md) (accepted), which sets how a lane takes Dependabot's updates. It records the verification only; no new choice is made.
+## For the owner
+
+- **What it decides:** takes three patch releases from Dependabot's November round, under decision 0687: wgpu 30.0.2, uuid 1.29.3 and clap 4.6.10.
+- **What it changes:** the pins in `Cargo.toml`, both lock files, and the three rows in `docs/dependencies.md`. No crate is added or removed, and no licence changes.
+- **Evidence:** the golden programs are byte-identical at 1, 2 and N threads, the command line's help and parsing are unchanged, and the UI tests pass. The uuid change does not apply: its serde feature is off.
+- **Open items:** none.
+- **To accept:** the three updates.
+
+- **Status:** Proposed by lane CI-HYGIENE on 28 Nov 2026; awaiting the project owner's acceptance before its pull request merges (the owner's rule of 29 Nov 2026). Under [decision 0687](0687-monthly-dependabot-updates-taken-by-a-lane.md) (accepted), which sets how a lane takes Dependabot's updates. It records the verification only; no new choice is made.
 - **Number:** provisional (CI-HYGIENE-B), assigned by the coordinator at release. No open item, no schema number, no spike.
 - **Date:** 28 Nov 2026.
 - **Lane:** CI-HYGIENE, branch `claude/lane-ci-hygiene-deps-a`, from `main` at `f906fa5`.
