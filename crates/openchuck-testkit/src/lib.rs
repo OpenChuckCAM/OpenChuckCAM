@@ -22,6 +22,8 @@
 //!   1M-triangle benchmark model (NFR-08, NFR-03).
 //! - [`brep`] and [`ruled`]: closed-form B-rep models for the drilling and
 //!   swarf tests (OP-10, OP-07).
+//! - [`hang_limit`]: the wall-clock limit of a hang guard, longer in a
+//!   coverage build (issue #700).
 
 #![warn(missing_docs)]
 
@@ -35,3 +37,26 @@ pub mod oracle;
 pub mod parts;
 pub mod region;
 pub mod ruled;
+
+/// The wall-clock limit of a hang guard (issues #700 and #982): `seconds` as
+/// written, and ten times that in a build instrumented for coverage
+/// (`cfg(coverage)`, which cargo-llvm-cov sets), whose hot loops run 6 to 11
+/// times slower. A hang guard only stops a test that would never end; it is
+/// not a speed requirement, and a test's cost is timed uninstrumented
+/// (AGENTS.md).
+pub fn hang_limit(seconds: u64) -> std::time::Duration {
+    const SLOWDOWN: u64 = if cfg!(coverage) { 10 } else { 1 };
+    std::time::Duration::from_secs(seconds.saturating_mul(SLOWDOWN))
+}
+
+#[cfg(test)]
+mod hang_limit_tests {
+    #[test]
+    fn hang_limit_is_longer_only_in_a_coverage_build() {
+        let expected = if cfg!(coverage) { 600 } else { 60 };
+        assert_eq!(
+            super::hang_limit(60),
+            std::time::Duration::from_secs(expected)
+        );
+    }
+}

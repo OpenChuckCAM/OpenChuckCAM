@@ -2784,7 +2784,10 @@ fn req_nfr_07_a_stepdown_that_would_make_too_many_points_is_refused() {
             text.contains("Stepdown") && text.contains("too many points"),
             "{name}: {text}"
         );
-        assert!(started.elapsed().as_secs() < 60, "{name}");
+        assert!(
+            started.elapsed() < openchuck_testkit::hang_limit(60),
+            "{name}"
+        );
     }
 }
 
@@ -2838,7 +2841,7 @@ fn req_nfr_07_the_point_limit_beside_an_end_counts_the_arcs_own_work() {
         text.contains("Stepdown") && text.contains("too many points"),
         "{text}"
     );
-    assert!(started.elapsed().as_secs() < 60);
+    assert!(started.elapsed() < openchuck_testkit::hang_limit(60));
 }
 
 /// Decision record 0699: what the path tells the user about a place along the
