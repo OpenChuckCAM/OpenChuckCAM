@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (SE-PERF; issue #1023; the follow-up of 29 Nov 2026 to decision 0506; the version is the coordinator's to assign at release)
+## 0.80.0 (SE-PERF; issue #1023; the follow-up of 29 Nov 2026 to decision 0506; not breaking)
 
 - **Fixed:** `compare` and `compare_with_moves` accept a fed block that turns A alone through IR poses a single written unit of A apart (0.001 degree at three decimals). The pose before the block's end, which is within the A tolerance of it, was taken for the end, and the comparison then failed with "the G-code ends before the IR does" on a correct file. A pose within the tolerance of the end is now on the way when the next pose lies on the block beyond it. No API change; a comparison that passed still passes.
 
