@@ -101,6 +101,8 @@ Not a new decision: item 2's rule ("a refusal must not become a gouge", OP-12) a
 
 **Still open.** The flat end on the STL blisk (1.99 mm on `main`) is a different defect, on the passes over hidden surfaces: issue #1010.
 
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
+
 ## Open items
 
 | # | Item | Decide in | Needs |
