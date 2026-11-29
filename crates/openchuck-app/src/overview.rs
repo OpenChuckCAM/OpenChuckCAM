@@ -1097,6 +1097,9 @@ struct RecordState {
     /// Each setup's warning about material no tool can reach, from the last
     /// simulation of it (issue 478); shown while that simulation is current.
     enclosed: BTreeMap<SetupId, String>,
+    /// Each setup's closed pockets too small to measure, from the last
+    /// simulation of it (issue 849); shown while that simulation is current.
+    too_small: BTreeMap<SetupId, crate::simulation::TooSmallSummary>,
 }
 
 /// What a pipeline run is doing with the operation it has reached
@@ -1284,6 +1287,14 @@ impl GenerationRecord {
                     }
                     None => {
                         s.enclosed.remove(&setup.id);
+                    }
+                }
+                match setup.reach.as_ref().and_then(|r| r.too_small) {
+                    Some(summary) => {
+                        s.too_small.insert(setup.id, summary);
+                    }
+                    None => {
+                        s.too_small.remove(&setup.id);
                     }
                 }
             }
@@ -1590,11 +1601,12 @@ pub(crate) fn setup_warning_in_form(
     setup: &str,
     warning: &SetupWarning,
     reference_x: Option<f64>,
+    frame: openchuck_types::position::WorkFrame,
 ) -> String {
     crate::lead_in::in_form(
         setup_topic(&warning.kind),
         &Context::setup(setup),
-        &setup_warning_text(warning, reference_x),
+        &setup_warning_text(warning, reference_x, frame),
     )
 }
 
@@ -1670,7 +1682,11 @@ fn part_of(kind: &SetupWarningKind) -> Option<SetupPart> {
 /// A setup warning in the user's words: the library's text, with the machine
 /// values it used named as the machine panel names them, not by their names
 /// in the profile file (specification section 15).
-pub(crate) fn setup_warning_text(warning: &SetupWarning, reference_x: Option<f64>) -> String {
+pub(crate) fn setup_warning_text(
+    warning: &SetupWarning,
+    reference_x: Option<f64>,
+    frame: openchuck_types::position::WorkFrame,
+) -> String {
     let mut plain = warning.clone();
     plain.unconfirmed.clear();
     let mut text = match (&warning.kind, reference_x) {
@@ -1681,6 +1697,7 @@ pub(crate) fn setup_warning_text(warning: &SetupWarning, reference_x: Option<f64
                 value,
                 min,
                 max,
+                ..
             },
             Some(reference),
         ) if what.starts_with("the start of")
@@ -1689,7 +1706,9 @@ pub(crate) fn setup_warning_text(warning: &SetupWarning, reference_x: Option<f64
         {
             travel_along_text(what, *value, *min, *max, reference)
         }
-        _ => plain.to_string(),
+        // Every other position along the rotary axis is written from the setup's work zero
+        // (decision record 0699).
+        _ => plain.text(frame),
     };
     if !warning.unconfirmed.is_empty() {
         let names: Vec<&str> = warning
@@ -2411,30 +2430,50 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
     for s in project.setups() {
         let setup = ItemRef::Setup(s.id);
         let at = |part| ItemRef::SetupPart(s.id, part);
-        // Material no tool can reach, while the simulation that found it is
-        // current for every enabled operation of the setup (issue 478;
-        // NFR-12): a warning in Messages, on the setup.
-        if let Some(text) = record.enclosed.get(&s.id) {
+        // Whether the simulation that found the material no tool can reach
+        // (issue 478; NFR-12) or the pockets too small to measure (issue 849)
+        // is current for every enabled operation of the setup.
+        let simulation_current = || {
             let mut operations = project
                 .operations()
                 .iter()
                 .filter(|o| o.setup == s.id && o.enabled)
                 .peekable();
-            let current = operations.peek().is_some()
+            operations.peek().is_some()
                 && operations.all(|o| {
                     matches!(
                         (keys.get(&o.id), record.simulated.get(&o.id)),
                         (Some(k), Some(simulated)) if k.chained == *simulated
                     )
-                });
-            if current {
-                messages.push(Message::formed(
-                    Severity::Warning,
-                    text.clone(),
-                    Some((setup, s.name.clone())),
-                    Some(MessageAction::ReviewSetup(s.id)),
-                ));
-            }
+                })
+        };
+        // Material no tool can reach: a warning in Messages, on the setup.
+        if let Some(text) = record.enclosed.get(&s.id)
+            && simulation_current()
+        {
+            messages.push(Message::formed(
+                Severity::Warning,
+                text.clone(),
+                Some((setup, s.name.clone())),
+                Some(MessageAction::ReviewSetup(s.id)),
+            ));
+        }
+        // Closed pockets too small to measure: always told, as a note, and a
+        // warning when they are a share of the surface that matters (issue
+        // 849).
+        if let Some(summary) = record.too_small.get(&s.id)
+            && simulation_current()
+        {
+            messages.push(Message::formed(
+                if summary.is_warning() {
+                    Severity::Warning
+                } else {
+                    Severity::Info
+                },
+                summary.message(&s.name, s.frame.work_offset.x.0),
+                Some((setup, s.name.clone())),
+                Some(MessageAction::ReviewSetup(s.id)),
+            ));
         }
         match project.machine() {
             None => {
@@ -2629,7 +2668,12 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
             for w in &found.warnings {
                 let part = part_of(&w.kind);
                 let target = part.map_or(setup, at);
-                let text = sentence(&setup_warning_in_form(&s.name, w, found.rotary_reference_x));
+                let text = sentence(&setup_warning_in_form(
+                    &s.name,
+                    w,
+                    found.rotary_reference_x,
+                    openchuck_types::position::WorkFrame::of_setup(&s.frame),
+                ));
                 // A possible collision must be acknowledged before the
                 // program is written (decision record 0538).
                 let collision = crate::setup::is_possible_collision(&w.kind);
