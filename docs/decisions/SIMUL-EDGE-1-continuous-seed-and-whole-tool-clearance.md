@@ -839,9 +839,9 @@ Work branch `claude/lane-simul-edge-se2-proven-check`, local at the time of writ
   | `blisk_ball` | 1, 248,024 | 283, 302, 3,441 | 4, 130, 3,584 |
   | `step_ball` | 9, 12,824, 81,887 | 277, 491, 2,091 | 1, 134, 9,524 |
   | `blisk_flat` | 1, 707,990 | 665, 1,037, 30,305 | 5, 649, 26,075 |
-  | `step_flat` | to be added when the run ends | | |
+  | `step_flat` | 8 so far: median 84,287, max 820,580 (1,592,332 in all) | none reached | 62, 1,714, 35,791 (2,780 moves) |
 
-  A pass of the drive can be a whole spiral, so a budget per pass would have to sit far above what any one move needs. A budget per move fits the numbers better.
+  The `step_flat` run was stopped by the session's two-hour limit about 62 minutes into the case, before any hidden pass. Its time goes on the drive's visible passes: they ask twice as many queries as all of `blisk_flat`'s, and each query on the STEP part costs more than one on a mesh. That corrects an earlier message of this lane to the coordinator, which put the time on the hidden passes. A pass of the drive can be a whole spiral, so a budget per pass would have to sit far above what any one move needs. A budget per move fits the numbers better: the worst move on a part that finished asked 26,075 queries (`blisk_flat`), and `step_flat`'s worst so far asked 35,791.
 - **Not verified:**
   - the guide's times on an idle machine at the final head;
   - `step_flat` to its end;
