@@ -218,23 +218,83 @@ fn tag_check(root: &Path, tag: &str) -> Result<Findings> {
     Ok(tag_findings(tag, &manifest.workspace.package.version))
 }
 
+/// A release tag taken apart: `lib-v<version>` or `app-v<version>[-rc<N>]` (decisions 0031, 0717).
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReleaseTag<'a> {
+    /// `true` for an `app-v` tag.
+    pub app: bool,
+    /// The version the tag names, without a candidate suffix.
+    pub version: &'a str,
+    /// The release candidate number, for an `app-v` tag that has one.
+    pub candidate: Option<u32>,
+}
+
+impl ReleaseTag<'_> {
+    /// Whether the release made from this tag is a pre-release (decision 0717 item 3).
+    pub fn prerelease(&self) -> bool {
+        self.candidate.is_some()
+    }
+}
+
+/// Takes a release tag apart, or says why it is not one. Option A of decision 0717: the
+/// candidate suffix is `-rc<N>`, N a positive integer with no leading zero, on an `app-v` tag.
+pub fn parse_tag(tag: &str) -> Result<ReleaseTag<'_>, String> {
+    let (app, rest) = if let Some(rest) = tag.strip_prefix("app-v") {
+        (true, rest)
+    } else if let Some(rest) = tag.strip_prefix("lib-v") {
+        (false, rest)
+    } else {
+        return Err(format!(
+            "'{tag}' is not a release tag: use lib-v<version> or app-v<version> (decision 0031)"
+        ));
+    };
+    if app && let Some((version, number)) = rest.split_once("-rc") {
+        let valid = !number.is_empty()
+            && number.bytes().all(|b| b.is_ascii_digit())
+            && !number.starts_with('0');
+        return match number.parse::<u32>() {
+            Ok(candidate) if valid => Ok(ReleaseTag {
+                app,
+                version,
+                candidate: Some(candidate),
+            }),
+            _ => Err(format!(
+                "'{tag}': a release candidate suffix is -rc<N>, N a positive whole number with no leading zero (decision 0717)"
+            )),
+        };
+    }
+    Ok(ReleaseTag {
+        app,
+        version: rest,
+        candidate: None,
+    })
+}
+
 /// Checks `tag` against the workspace `version`.
 fn tag_findings(tag: &str, version: &str) -> Findings {
-    let Some(tagged) = tag
-        .strip_prefix("lib-v")
-        .or_else(|| tag.strip_prefix("app-v"))
-    else {
-        return vec![format!(
-            "'{tag}' is not a release tag: use lib-v<version> or app-v<version> (decision 0031)"
-        )];
+    let parsed = match parse_tag(tag) {
+        Ok(parsed) => parsed,
+        Err(finding) => return vec![finding],
     };
-    if tagged == version {
+    if parsed.version == version {
         Vec::new()
     } else {
         vec![format!(
-            "the tag '{tag}' names version {tagged}, but the workspace version is {version}"
+            "the tag '{tag}' names version {}, but the workspace version is {version}",
+            parsed.version
         )]
     }
+}
+
+/// `cargo xtask release-plan <tag>`: what the release workflow's plan job needs to know about the
+/// tag, as `name=value` lines for `$GITHUB_OUTPUT` (decision 0717 item 3).
+pub fn plan_lines(tag: &str) -> Result<String, String> {
+    let parsed = parse_tag(tag)?;
+    Ok(format!(
+        "prerelease={}\ncandidate={}\n",
+        parsed.prerelease(),
+        parsed.candidate.map_or(String::new(), |n| n.to_string())
+    ))
 }
 
 #[cfg(test)]
@@ -373,5 +433,41 @@ mod tests {
                 "'{bad}' was accepted"
             );
         }
+    }
+
+    #[test]
+    fn release_candidate_tags_are_accepted_for_the_application_only() {
+        assert!(tag_findings("app-v0.8.0-rc1", "0.8.0").is_empty());
+        assert!(tag_findings("app-v0.8.0-rc12", "0.8.0").is_empty());
+        assert_eq!(
+            parse_tag("app-v0.8.0-rc3"),
+            Ok(ReleaseTag {
+                app: true,
+                version: "0.8.0",
+                candidate: Some(3)
+            })
+        );
+        assert!(!parse_tag("app-v0.8.0").unwrap().prerelease());
+        assert!(!parse_tag("lib-v0.8.0").unwrap().prerelease());
+    }
+
+    #[test]
+    fn the_plan_says_prerelease_only_for_a_candidate() {
+        assert_eq!(
+            plan_lines("app-v0.8.0-rc2").unwrap(),
+            "prerelease=true\ncandidate=2\n"
+        );
+        assert_eq!(
+            plan_lines("app-v0.8.0").unwrap(),
+            "prerelease=false\ncandidate=\n"
+        );
+        assert_eq!(
+            plan_lines("lib-v0.8.0").unwrap(),
+            "prerelease=false\ncandidate=\n"
+        );
+        assert!(plan_lines("app-v0.8.0-rc0").is_err());
+        assert!(plan_lines("nightly").is_err());
+        // A number too large for the type is refused, not wrapped.
+        assert!(plan_lines("app-v0.8.0-rc99999999999").is_err());
     }
 }
