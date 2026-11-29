@@ -1,7 +1,7 @@
 # CI-HYGIENE-G: Gate 3 samples the simulator's position every servo period (lane CI-HYGIENE)
 
 - **Status:** Proposed by lane CI-HYGIENE on 29 Nov 2026. The coordinator agreed the change on 29 Nov 2026, after the local spike. No requirement or behaviour of the product changes.
-- **Number:** provisional (CI-HYGIENE-G); the coordinator assigns the decision number at release. It closes OI-2030 and opens OI-9882, a provisional number. No schema number.
+- **Number:** provisional (CI-HYGIENE-G); the coordinator assigns the decision number at release. It closes OI-2030 and opens OI-2299. No schema number.
 - **Date:** 29 Nov 2026.
 - **Lane:** CI-HYGIENE, branch `claude/lane-ci-hygiene-gate3`, from `main` at `d9fd5dd`.
 - **Issues:** #771 (OI-2030).
@@ -24,7 +24,7 @@ The comparison bridges a gap only when the target lies on the straight line betw
 2. **A lost sample fails the run.** halsampler numbers each sample it takes. A gap in the numbers (a FIFO overrun), an overrun reported by halsampler, or no samples at all is an error in the report, so a gap is never passed over. The FIFO holds 65,536 samples, about 65 s.
 3. **Line 0 is no program line.** Samples taken before the program starts or after it ends are not a row.
 4. **No image change.** The published image `openchuck-linuxcnc:2.9.10` already has `sampler.so` and `halsampler`.
-5. **Not in this change.** Packing the five shares onto fewer runners needs the share times of a few runs with the new sampling, so it is OI-9882.
+5. **Not in this change.** Packing the five shares onto fewer runners needs the share times of a few runs with the new sampling, so it is OI-2299.
 
 ## Alternatives considered
 
