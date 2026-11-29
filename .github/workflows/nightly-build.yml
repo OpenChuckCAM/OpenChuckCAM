@@ -172,7 +172,7 @@ jobs:
         run: |
           ls -l dist
           count=$(find dist -maxdepth 1 -type f -name 'openchuckcam-nightly-*' | wc -l)
-          [ "$count" -eq 4 ] || { echo "expected 4 files (3 archives and the examples zip), found $count"; exit 1; }
+          [ "$count" -eq 5 ] || { echo "expected 5 files (3 archives, the examples zip and the Windows installer), found $count"; exit 1; }
           # The notes, made by the `changes` job from this commit (decision record 0678).
           notes=nightly-notes/notes.md
           [ -s "$notes" ] || { echo "the notes made by the changes job are missing"; exit 1; }
@@ -188,7 +188,7 @@ jobs:
             --draft --target "$SHA" --prerelease \
             --title "Nightly build $DATE ($SHORT)" --notes-file "$notes"
           assets=$(gh release view "$staging" -R "$REPO" --json assets --jq '.assets | length')
-          [ "$assets" -eq 4 ] || { echo "the draft holds $assets files, expected 4"; exit 1; }
+          [ "$assets" -eq 5 ] || { echo "the draft holds $assets files, expected 5"; exit 1; }
           # Swap: remove the old release, then the tag on its own (it can
           # outlive its release, and publishing onto an existing tag would keep
           # the old commit), then publish the draft as `nightly`, which creates

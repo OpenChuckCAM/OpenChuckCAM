@@ -51,6 +51,7 @@ mod replay;
 mod testdata;
 mod topics;
 mod trace;
+mod windows_installer;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -201,6 +202,12 @@ enum Check {
         #[arg(long, conflicts_with = "out")]
         check: Option<PathBuf>,
     },
+    /// The Windows installer (decision 0718, issue #697): build it from the staged Windows archive,
+    /// check it, or run the update test on a Windows runner. Not part of `all`.
+    WindowsInstaller {
+        #[command(subcommand)]
+        command: InstallerCommand,
+    },
     /// The changelog since the last release: the *Development version* section of
     /// `user-docs/src/release-notes.md` (decision record 0678).
     Changelog {
@@ -209,6 +216,49 @@ enum Check {
     },
     /// Every check.
     All,
+}
+
+#[derive(Debug, Subcommand)]
+enum InstallerCommand {
+    /// Make the NSIS installer of a staged archive folder (needs `makensis`, or `MAKENSIS`).
+    Build {
+        /// The staged Windows archive folder: what the installer installs.
+        #[arg(long)]
+        stage: PathBuf,
+        /// `release` for a release, `prerelease` for a nightly build or a release candidate.
+        #[arg(long)]
+        channel: String,
+        /// The workspace version (X.Y.Z).
+        #[arg(long)]
+        version: String,
+        /// The commit time in seconds, which orders two builds of one version.
+        #[arg(long)]
+        commit_time: u64,
+        /// What the Settings entry and the installer's messages call this build.
+        #[arg(long)]
+        label: String,
+        /// The installer to write.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Check the staged folder, the installer and the script against decision 0718.
+    Check {
+        #[arg(long)]
+        stage: PathBuf,
+        /// The installer that was built.
+        #[arg(long)]
+        installer: PathBuf,
+        /// The workspace version (X.Y.Z).
+        #[arg(long)]
+        version: String,
+    },
+    /// Install, update and remove two fixture installers on a Windows runner (OI-2289). It
+    /// installs for real: it runs only on Windows and only where `CI` is set.
+    UpdateTest {
+        /// A scratch folder for the fixtures and the installs.
+        #[arg(long)]
+        work: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -375,6 +425,42 @@ fn run() -> Result<bool> {
             examples_zip::run(&root, &name, out.as_ref(), check.as_ref())?;
             vec![]
         }
+        Check::WindowsInstaller { command } => match command {
+            InstallerCommand::Build {
+                stage,
+                channel,
+                version,
+                commit_time,
+                label,
+                out,
+            } => {
+                let installer = windows_installer::build(
+                    &root,
+                    &windows_installer::BuildOptions {
+                        stage,
+                        channel: windows_installer::Channel::parse(&channel)?,
+                        version,
+                        commit_time,
+                        label,
+                        out,
+                    },
+                )?;
+                println!("wrote {}", installer.display());
+                vec![]
+            }
+            InstallerCommand::Check {
+                stage,
+                installer,
+                version,
+            } => vec![(
+                "windows-installer",
+                windows_installer::check(&root, &stage, &installer, &version)?,
+            )],
+            InstallerCommand::UpdateTest { work } => {
+                windows_installer::update_test(&root, &work)?;
+                vec![]
+            }
+        },
         Check::Changelog { command } => match command {
             ChangelogCommand::NightlyNotes {
                 sha,

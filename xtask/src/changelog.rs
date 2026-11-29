@@ -613,7 +613,9 @@ pub fn nightly_notes_preparing(
         "## Downloads".to_string(),
         String::new(),
         "Each archive holds `openchuck-cli`, `openchuck-ui`, the licence, the third-party notices and a README. \
-         `openchuckcam-nightly-*-examples.zip` holds the example projects. The binaries are not signed: macOS \
+         `openchuckcam-nightly-*-examples.zip` holds the example projects. \
+         `openchuckcam-nightly-*-x86_64-pc-windows-msvc-setup.exe` is the Windows installer for the Pre-release channel: it \
+         installs beside a release without sharing its settings. The binaries and the installer are not signed: macOS \
          quarantines them and Windows SmartScreen may warn (see the README in each archive)."
             .to_string(),
         String::new(),

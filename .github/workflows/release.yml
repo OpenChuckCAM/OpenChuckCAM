@@ -341,9 +341,13 @@ jobs:
           check aarch64-apple-darwin tar.gz ""
           check x86_64-pc-windows-msvc zip .exe
           count=$(find dist -maxdepth 1 -type f -name "$NAME-*" | wc -l)
-          [ "$count" -eq 4 ] || { echo "expected 4 files (3 archives and the examples zip), found $count"; exit 1; }
+          [ "$count" -eq 5 ] || { echo "expected 5 files (3 archives, the examples zip and the Windows installer), found $count"; exit 1; }
           unzip -tq "dist/$NAME-examples.zip"
-          echo "The three archives and the examples zip are complete, with the STEP reader and the OpenCASCADE notice (OCCT $occt)." >> "$GITHUB_STEP_SUMMARY"
+          # The Windows installer (decision 0718): there, and a Windows program (it starts with MZ).
+          setup="dist/$NAME-x86_64-pc-windows-msvc-setup.exe"
+          [ -s "$setup" ] || { echo "no Windows installer: $setup"; exit 1; }
+          [ "$(head -c 2 "$setup")" = "MZ" ] || { echo "$setup is not a Windows program"; exit 1; }
+          echo "The three archives, the examples zip and the Windows installer are complete, with the STEP reader and the OpenCASCADE notice (OCCT $occt)." >> "$GITHUB_STEP_SUMMARY"
 
   # The application release for the existing app-v tag: a GitHub release, or for a release
   # candidate (app-v<version>-rc<N>, decision 0717) a GitHub pre-release that says so.
@@ -401,15 +405,15 @@ jobs:
             echo
             echo "Makera Z1 machine values that have not been confirmed on the machine are labelled unconfirmed in the application. The Z1 air cut is a manual release step, recorded in the project's decision records (decision 0106)."
             echo
-            echo "Each archive holds \`openchuck-cli\`, the desktop application (\`openchuck-ui\`; on macOS \`OpenChuckCAM.app\`), the STEP reader, the licences, the third-party notices, the tool data credits and a README. \`$NAME-examples.zip\` holds the example projects."
+            echo "Each archive holds \`openchuck-cli\`, the desktop application (\`openchuck-ui\`; on macOS \`OpenChuckCAM.app\`), the STEP reader, the licences, the third-party notices, the tool data credits and a README. \`$NAME-examples.zip\` holds the example projects. \`$NAME-x86_64-pc-windows-msvc-setup.exe\` is the Windows installer: it installs for you only, needs no administrator rights, updates an older install in place and leaves your projects, settings and libraries alone."
             echo
-            echo "**The programs are not signed or notarised.** macOS blocks them the first time and Windows SmartScreen may warn; the README in each archive says how to open them. The Linux archive's README names the oldest glibc it needs; the macOS archive is for Apple silicon only."
+            echo "**The programs are not signed or notarised.** macOS blocks them the first time and Windows SmartScreen may warn, for the installer too; the README in each archive says how to open them. The Linux archive's README names the oldest glibc it needs; the macOS archive is for Apple silicon only."
           } > notes.md
           # Upload to a draft first, so the release appears only once it holds all three archives.
           gh release create "$TAG" dist/"$NAME"-* -R "$REPO" --verify-tag --draft \
             --title "$title" --notes-file notes.md
           assets=$(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets | length')
-          [ "$assets" -eq 4 ] || { echo "the draft holds $assets files, expected 4 (3 archives and the examples zip); it is left as a draft"; exit 1; }
+          [ "$assets" -eq 5 ] || { echo "the draft holds $assets files, expected 5 (3 archives, the examples zip and the Windows installer); it is left as a draft"; exit 1; }
           gh release edit "$TAG" -R "$REPO" --draft=false --prerelease="$PRERELEASE"
           if [ -n "$CANDIDATE" ]; then
             echo "Published the pre-release $TAG (release candidate $CANDIDATE)." >> "$GITHUB_STEP_SUMMARY"
