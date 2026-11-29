@@ -798,6 +798,7 @@ Added (provisional numbers):
 - **OI-9975** (29 Nov 2026): the owner's acceptance of this record as amended on 29 Nov 2026. Open.
 - **OI-9976** (29 Nov 2026): the annotated tags that keep the shelved measure, which the lane's session could not push. Open.
 - **OI-9977** (29 Nov 2026): the owner's approval of the plan that follows the review of the Thorough gouge check (Q-PLAN). The plan and its evidence are in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`. It raises Q-MEASURE, Q-PLACE, Q-1014-C and Q-1014-TARGET, and holds Q-1010 and Q-THOROUGH-FLAT until its step 2. **Accepted by the owner on 29 Nov 2026 (relayed by the coordinator), option A:** steps 1 to 4 as written; step 5 comes back to the owner after the measure answer. O2 is built for the check-on case, with the always-on switch kept separate until Q-PLACE is answered. Closed.
+  - **Q-PLACE, answered C by the owner on 29 Nov 2026 (relayed).** O2 (a flat end or bull nose on a STEP part placed on the surface the check measures) is built for the check-on case, with the switch to "always" kept separate. The owner decides "always" after seeing the idle whole-job times of the six cases with O2 in both modes. "Always" is not on by default before then.
 
 To update in the first build pull request after PATH-QUALITY-1 merges: OI-318 and OI-337 (the owner's choice and this record).
 
