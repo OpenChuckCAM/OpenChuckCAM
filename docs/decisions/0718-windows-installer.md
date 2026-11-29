@@ -1,6 +1,6 @@
 # 0718: A Windows installer beside the zip (issue #697, OI-135; lane RELEASE-TOOLING)
 
-- **Status:** Draft, Proposed by lane RELEASE-TOOLING on 29 Nov 2026 (the owner's channel requirement, nightly installers in a separate location, relayed 29 Nov 2026, is items 16 to 18). Built on 29 Nov 2026 (the script, the tools and the workflow steps; not run on Windows: see *Verification*). The owner chose the form (Q4: an NSIS `setup.exe`, per user, with an uninstaller and a Settings entry) and added the requirement that the installer supports updating an existing install (both relayed by the coordinator, 29 Nov 2026). Questions 6 and 7 and the update questions in *Owner questions* are open. Only the project owner accepts this record (decision 0049).
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane RELEASE-TOOLING on 29 Nov 2026 (the owner's channel requirement, nightly installers in a separate location, relayed 29 Nov 2026, is items 16 to 18). Built on 29 Nov 2026 (the script, the tools and the workflow steps; not run on Windows: see *Verification*). The owner chose the form (Q4: an NSIS `setup.exe`, per user, with an uninstaller and a Settings entry) and added the requirement that the installer supports updating an existing install (both relayed by the coordinator, 29 Nov 2026). The owner also answered Q6 to Q10 (nightly installers in a separate channel, the SmartScreen wording, older and same versions, separate data, the channel's name); see *Owner questions*.
 - **Date:** 29 Nov 2026.
 - **Issue:** #697, narrowed by the owner to the Windows installer only (Intel macOS and Linux arm64 moved to 2027.1 under #1019). Signing is #696 and is not in scope.
 - **Requirements:** NFR-02 (runs on Windows), NFR-10 (licences and notices ship), NFR-12 (no wording implies the G-code is verified), NFR-06 (the same commit gives the same files).
@@ -86,10 +86,10 @@ Options 1, 2, 3 and 5 above. MSI is the choice if group-policy deployment is wan
 
 ## Owner questions
 
-7. The wording of the installer's first-run steps, with signing out of scope.
+Q7, answered A (relayed 29 Nov 2026): the guide says it explicitly, in a note on the install page about Windows SmartScreen for the unsigned installer and in a release-notes bullet that the installer is new and not signed; the checksum sentence was dropped (releases publish no checksum file).
 Q8, answered A (relayed 29 Nov 2026): the Release channel refuses an older version and allows the same version as a repair; the Pre-release channel never refuses (item 17).
 Q10, answered A (relayed 29 Nov 2026): the channel is "Pre-release", holding nightlies and release candidates.
-Q-RC-ABOUT (decision 0717): whether a release candidate's installer title and file name carry "release candidate N".
+Q-RC-ABOUT (decision 0717, answer A): the candidate's marker is in the program's About text; a candidate's installer is for the Pre-release channel and its label is "release candidate N".
 Decided: Q8, the form (Q4), per user, nightly installers in a separate location (Q6) and separate data per channel (Q9), all relayed. The application change for separate data is decision 0732, which comes first.
 
 ## Cost (to be measured)
