@@ -227,6 +227,10 @@ enum ChangelogCommand {
         /// Write the notes here (default: standard output).
         #[arg(long)]
         out: Option<PathBuf>,
+        /// The version in Cargo.toml has no release yet: when it is also the newest section of the
+        /// release notes, say it is being prepared (a release candidate cycle, decision 0717).
+        #[arg(long)]
+        preparing: bool,
     },
     /// Check a pull request: a Development version entry (and a library crate's CHANGELOG.md),
     /// or a line "No user-visible change: <reason>" in its description, read from `$PR_BODY`.
@@ -242,6 +246,11 @@ enum ChangelogCommand {
     StartRelease {
         /// The version being released (X.Y.Z).
         version: String,
+        /// Add the Development version's entries to the version's section that already exists
+        /// (made for a release candidate), instead of making a new one: run it again before the
+        /// final tag. The version must be the newest section.
+        #[arg(long)]
+        into_existing: bool,
     },
     /// The release-notes checks of a release: the version's section is written and the
     /// Development version is empty.
@@ -372,9 +381,16 @@ fn run() -> Result<bool> {
                 date,
                 repo,
                 out,
+                preparing,
             } => {
-                let notes =
-                    changelog::write_nightly_notes(&root, &sha, &date, &repo, out.as_deref())?;
+                let notes = changelog::write_nightly_notes(
+                    &root,
+                    &sha,
+                    &date,
+                    &repo,
+                    out.as_deref(),
+                    preparing,
+                )?;
                 if out.is_none() {
                     print!("{notes}");
                 }
@@ -390,13 +406,24 @@ fn run() -> Result<bool> {
                 }
                 vec![("changelog", findings)]
             }
-            ChangelogCommand::StartRelease { version } => {
-                let moved = changelog::start_release_file(&root, &version)?;
-                println!(
-                    "Moved {} into a draft section for {version} in {}. Write the section, then delete its draft comment.",
-                    changelog::entries_in_words(moved),
-                    changelog::NOTES_PATH
-                );
+            ChangelogCommand::StartRelease {
+                version,
+                into_existing,
+            } => {
+                let moved = changelog::start_release_file(&root, &version, into_existing)?;
+                if into_existing {
+                    println!(
+                        "Added {} to the section for {version} in {}. Check where they stand, and that the fixes are last.",
+                        changelog::entries_in_words(moved),
+                        changelog::NOTES_PATH
+                    );
+                } else {
+                    println!(
+                        "Moved {} into a draft section for {version} in {}. Write the section, then delete its draft comment.",
+                        changelog::entries_in_words(moved),
+                        changelog::NOTES_PATH
+                    );
+                }
                 return Ok(true);
             }
             ChangelogCommand::CheckRelease { version } => {

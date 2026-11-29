@@ -88,10 +88,23 @@ jobs:
           SHA: ${{ github.sha }}
           DATE: ${{ steps.check.outputs.date }}
           REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           mkdir -p nightly-notes
-          cargo xtask changelog nightly-notes --sha "$SHA" --date "$DATE" --repo "$REPO" --out nightly-notes/notes.md
+          # While a release is being prepared (a release candidate is out, the release is not), the
+          # notes say so instead of calling that version "the last release" (decision 0717 item 8).
+          # The release is out when GitHub has a published release for app-v<version> (a draft is
+          # not returned) that is not a pre-release; only a 404 counts as not out, any other answer
+          # (a network error) leaves the notes as they were.
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          preparing=""
+          if answer=$(gh api "repos/$REPO/releases/tags/app-v$version" --jq '.prerelease' 2>&1); then
+            [ "$answer" = "false" ] || preparing="--preparing"
+          elif printf '%s' "$answer" | grep -q "HTTP 404"; then
+            preparing="--preparing"
+          fi
+          cargo xtask changelog nightly-notes --sha "$SHA" --date "$DATE" --repo "$REPO" $preparing --out nightly-notes/notes.md
           {
             echo
             echo "### Notes of the pre-release"
