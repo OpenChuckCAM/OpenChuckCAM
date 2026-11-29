@@ -1,6 +1,6 @@
 # 0715: Each release's copy of the user guide links that release, not the nightly build (lane WORDING-DOCS; issue #1004)
 
-- **Status:** Proposed; the plan was checked and its answers given by the owner (Q-A and Q-B A, and the addition of the latest-release link), relayed by the coordinator on 28 Nov 2026 (decision 0049). The record itself is not accepted until the owner says so.
+- **Status:** Proposed by lane WORDING-DOCS on 28 Nov 2026. The plan was checked and its answers given by the owner (Q-A and Q-B A, and the addition of the latest-release link), relayed by the coordinator on 28 Nov 2026 (decision 0049). The record itself is not accepted until the owner says so.
 - **Date:** 28 Nov 2026.
 - **Lane:** WORDING-DOCS, `claude/lane-1004-guide-links`, from `main`.
 - **Issue:** #1004 (the pull request says "Refs #1004" only).
