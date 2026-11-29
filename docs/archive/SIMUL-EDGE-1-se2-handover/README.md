@@ -6,6 +6,7 @@ Files:
 
 - `README.md`: this note.
 - `timed.sh`: the timing script.
+- `se2-replay.rs.txt`: the pose replay and the all-sample dump (the temporary SE2-SWITCH code, removed from the product on 29 Nov 2026), kept as a design-time verification method that the record names. They were functions of `crates/openchuck-path/src/simultaneous.rs` at commit `143db5f7`.
 - `cases/`: the project files of five of the six timing cases, without their models (see *How to run the six cases*).
 
 ## Where the work is
