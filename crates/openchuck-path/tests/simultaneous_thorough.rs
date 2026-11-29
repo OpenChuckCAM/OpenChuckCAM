@@ -18,6 +18,7 @@ use openchuck_path::{
     UnreachedReason,
 };
 use openchuck_types::geometry::{Aabb, Point3, UnitVec3};
+use openchuck_types::job::{CancelToken, JobContext, NoProgress};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::RevolvedProfile;
 
@@ -27,11 +28,26 @@ use support::{Fixture, ball, generate, run};
 const TOLERANCE: f64 = 0.01;
 
 /// A mesh surface that counts the gap queries asked of it and answers
-/// every query as the mesh does.
+/// every query as the mesh does. With `cancel` set, it cancels the token
+/// when the given number of queries have been asked, and counts those
+/// asked after that.
 #[derive(Debug)]
 struct Counted {
     inner: MeshSurface,
     gaps: AtomicU64,
+    cancel: Option<(u64, CancelToken)>,
+    after: AtomicU64,
+}
+
+impl Counted {
+    fn new(inner: MeshSurface, cancel: Option<(u64, CancelToken)>) -> Self {
+        Self {
+            inner,
+            gaps: AtomicU64::new(0),
+            cancel,
+            after: AtomicU64::new(0),
+        }
+    }
 }
 
 impl SurfaceSource for Counted {
@@ -73,7 +89,14 @@ impl SurfaceSource for Counted {
         line: &ToolLine,
         query: &GapQuery,
     ) -> Option<ToolGap> {
-        self.gaps.fetch_add(1, Ordering::Relaxed);
+        let asked = self.gaps.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some((at, token)) = &self.cancel {
+            if token.is_cancelled() {
+                self.after.fetch_add(1, Ordering::Relaxed);
+            } else if asked >= *at {
+                token.cancel();
+            }
+        }
         self.inner.tool_gap(profile, line, query)
     }
     fn tool_gap_accuracy(&self) -> f64 {
@@ -120,10 +143,7 @@ fn tube(wall: f64) -> TriangleMesh {
 /// check as `thorough` says (`None`: not set), and how many gaps it asked.
 fn finish(thorough: Option<bool>) -> (GeneratedPath, u64) {
     let f = Fixture::new(MeshSurface::new(&tube(0.004)).unwrap(), 9.0, &ball(3.0));
-    let counted = Counted {
-        inner: MeshSurface::new(&tube(0.004)).unwrap(),
-        gaps: AtomicU64::new(0),
-    };
+    let counted = Counted::new(MeshSurface::new(&tube(0.004)).unwrap(), None);
     let input = StrategyInput {
         surface: &counted,
         ..f.input()
@@ -224,4 +244,49 @@ fn req_op_12_with_the_check_on_every_move_is_proven_or_listed() {
     let (on, gaps) = finish(Some(true));
     assert!(gaps > 0);
     assert!(checked_areas(&on) > 0, "{:?}", on.unreached);
+}
+
+#[test]
+fn req_op_12_req_nfr_07_a_cancel_stops_the_thorough_check_within_one_gap_query() {
+    // The check can run for a long time on one pass, so a cancel must not
+    // wait for the pass to end (the coordinator's agreement of 29 Nov 2026,
+    // item a): once the token is set, each thread finishes at most the gap
+    // query it is in, and generation ends with Cancelled. Cancelled half
+    // way through the queries a whole run asks.
+    let (_, total) = finish(Some(true));
+    assert!(total > 8, "{total}");
+    let f = Fixture::new(MeshSurface::new(&tube(0.004)).unwrap(), 9.0, &ball(3.0));
+    let token = CancelToken::new();
+    let counted = Counted::new(
+        MeshSurface::new(&tube(0.004)).unwrap(),
+        Some((total / 2, token.clone())),
+    );
+    let input = StrategyInput {
+        surface: &counted,
+        ..f.input()
+    };
+    let v: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, ParameterValue::Number(2.0)),
+        (names::TOLERANCE, ParameterValue::Number(TOLERANCE)),
+        (names::FEED, ParameterValue::Number(300.0)),
+        (names::PLUNGE_FEED, ParameterValue::Number(100.0)),
+        (parameter::THOROUGH_CHECK, ParameterValue::Flag(true)),
+    ]
+    .into_iter()
+    .map(|(k, x)| (k.to_owned(), x))
+    .collect();
+    let context = JobContext::new(&token, &NoProgress);
+    let result = generate(&SimultaneousFinishing, &input, &v, &context);
+    assert!(
+        matches!(result, Err(openchuck_path::PathError::Cancelled)),
+        "{result:?}"
+    );
+    // A query already running on another thread when the token was set may
+    // still ask its gaps; no thread starts a new one.
+    let after = counted.after.load(Ordering::Relaxed);
+    let threads = rayon::current_num_threads() as u64;
+    assert!(
+        after <= threads,
+        "{after} gap queries after the cancel, {threads} threads"
+    );
 }

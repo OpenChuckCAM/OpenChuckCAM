@@ -68,7 +68,7 @@
 
 use crate::notice::{Level, Notice, topic};
 use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
-use openchuck_types::job::JobContext;
+use openchuck_types::job::{CancelToken, JobContext};
 use openchuck_types::tool::profile::RevolvedProfile;
 use openchuck_types::units::Degrees;
 
@@ -176,6 +176,19 @@ type Stretch<'a> = dyn Fn(f64, f64) -> (ToolLine, GapQuery) + 'a;
 /// and its profile.
 type Failed<'p> = (crate::gap::ToolGap, ToolLine, &'p RevolvedProfile);
 
+/// [`check_motion_until`] with no cancel, for the unit tests.
+#[cfg(test)]
+fn check_motion<'p>(
+    surface: &dyn crate::surface::SurfaceSource,
+    checks: &'p [(f64, RevolvedProfile)],
+    allowed: f64,
+    travel: f64,
+    pose: &dyn Fn(f64) -> ToolLine,
+    stretch: Option<&Stretch<'_>>,
+) -> Option<Failed<'p>> {
+    check_motion_until(surface, checks, allowed, travel, pose, stretch, None)
+}
+
 /// The move check over a move (decision record SIMUL-EDGE-1, Q3, the method
 /// the owner confirmed on 27 Nov 2026): `pose(f)` is the tool's line at the
 /// fraction `f` of the move, and no tool point moves more than `travel`
@@ -203,13 +216,18 @@ type Failed<'p> = (crate::gap::ToolGap, ToolLine, &'p RevolvedProfile);
 ///
 /// The move is taken in order, each failed sample checked finer before
 /// the next (NFR-06), so the first place it fails ends the check.
-fn check_motion<'p>(
+///
+/// Once `cancel` is set it asks no further gap (the coordinator's agreement
+/// of 29 Nov 2026, item a): what it answers then means nothing, and the
+/// caller returns [`PathError::Cancelled`].
+fn check_motion_until<'p>(
     surface: &dyn crate::surface::SurfaceSource,
     checks: &'p [(f64, RevolvedProfile)],
     allowed: f64,
     travel: f64,
     pose: &dyn Fn(f64) -> ToolLine,
     stretch: Option<&Stretch<'_>>,
+    cancel: Option<&CancelToken>,
 ) -> Option<Failed<'p>> {
     MoveCheck {
         surface,
@@ -218,6 +236,7 @@ fn check_motion<'p>(
         travel,
         pose,
         stretch,
+        cancel,
     }
     .span(0.0, 1.0, 0, false)
 }
@@ -230,6 +249,8 @@ struct MoveCheck<'a, 'p> {
     travel: f64,
     pose: &'a dyn Fn(f64) -> ToolLine,
     stretch: Option<&'a Stretch<'a>>,
+    /// Once set, no further gap is asked.
+    cancel: Option<&'a CancelToken>,
 }
 
 impl<'p> MoveCheck<'_, 'p> {
@@ -306,6 +327,9 @@ impl<'p> MoveCheck<'_, 'p> {
         f: f64,
         pieces: Option<usize>,
     ) -> Option<(crate::gap::ToolGap, ToolLine)> {
+        if self.cancelled() {
+            return None;
+        }
         let (grow, profile) = self.checks.get(level)?;
         let line = grown(&(self.pose)(f), *grow);
         let query = move_query(Vec3::ZERO, self.allowed);
@@ -319,6 +343,9 @@ impl<'p> MoveCheck<'_, 'p> {
     /// proven whole by the faces' own bounds, for the tool grown as
     /// `level`'s samples are: no deeper than allowed at every pose of it.
     fn bounded(&self, motion: &Stretch<'_>, level: usize, a: f64, b: f64) -> bool {
+        if self.cancelled() {
+            return true;
+        }
         let Some((grow, profile)) = self.checks.get(level) else {
             return false;
         };
@@ -326,6 +353,10 @@ impl<'p> MoveCheck<'_, 'p> {
         self.surface
             .tool_gap(profile, &grown(&line, *grow), &query.within_pieces(0))
             .is_none_or(|g| proven(&g, self.allowed))
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.is_some_and(CancelToken::is_cancelled)
     }
 }
 
@@ -807,6 +838,9 @@ struct Plan<'a> {
     /// The tool grown for the move check's samples, each with how much,
     /// coarsest first ([`CHECK_LEVELS`]); none with the check off.
     checks: &'a [(f64, RevolvedProfile)],
+    /// The job's cancel, which the Thorough gouge check looks at before each
+    /// gap it asks: one pass can take long with it on.
+    cancel: &'a CancelToken,
     /// Radius from which drive rays start.
     outside: f64,
     /// The X zones and the centres their drive rays aim at (OP-26).
@@ -1100,6 +1134,7 @@ fn run(
         allowed: tolerance,
         thorough,
         checks: &checks,
+        cancel: context.cancel,
         outside: radius + 1.0,
         sense,
         zones: &zones,
@@ -2184,6 +2219,7 @@ fn adaptive_passes(
             allowed: plan.allowed,
             thorough: plan.thorough,
             checks: plan.checks,
+            cancel: plan.cancel,
             outside: plan.outside,
             zones: plan.zones,
             sense: plan.sense,
@@ -3276,9 +3312,9 @@ impl Plan<'_> {
         // whole move cuts no deeper than allowed. One that fails is halved,
         // then raised at its middle; after that it is left out and the place
         // marked.
-        if let Some((cut, deepest, thin, found)) =
-            self.thorough.then(|| self.gouges(a, b)).flatten()
-        {
+        let proof = self.thorough.then(|| self.gouges(a, b)).flatten();
+        self.cancel.check()?;
+        if let Some((cut, deepest, thin, found)) = proof {
             // A thin wall stays thin however the move is split.
             if thin.is_none() && depth < MAX_DEPTH + RAISES && out.gouge_splits > 0 {
                 out.gouge_splits -= 1;
@@ -3382,13 +3418,14 @@ impl Plan<'_> {
         });
         let travel = sweep.length() + angle.abs() * furthest;
         let pose = |f: f64| part(f, f).0;
-        let (g, grown, profile) = check_motion(
+        let (g, grown, profile) = check_motion_until(
             self.input.surface,
             self.checks,
             self.allowed,
             travel,
             &pose,
             Some(&part),
+            Some(self.cancel),
         )?;
         let query = move_query(Vec3::ZERO, self.allowed);
         let thin = self.thin_wall(&grown, &query, &g, profile);
@@ -3444,7 +3481,7 @@ impl Plan<'_> {
             + surface
                 .cast_ray(g.at + inward.get() * START, inward, layer)?
                 .distance;
-        if !(wall < -g.upper && wall < layer) {
+        if !(wall < -g.upper && wall < layer) || self.cancel.is_cancelled() {
             return None;
         }
         let rest = surface.tool_gap(profile, line, &query.skip_walls_thinner_than(layer));
