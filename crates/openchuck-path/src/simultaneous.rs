@@ -167,10 +167,10 @@ const EDGE_STEPS: u32 = 12;
 /// is well over the query's own accuracy at the smallest tolerance.
 const LAYER: f64 = 1.25;
 
-/// Whether a flat end or bull nose on a STEP part rests on the refined
-/// tessellation with the Thorough gouge check off too. Off: the project owner
-/// decides "always" from the whole-job times of both modes (decision record
-/// SIMUL-EDGE-1, Q-PLACE, answered C on 29 Nov 2026).
+/// Whether a tool on a STEP part rests on the refined tessellation with the
+/// Thorough gouge check off too. Off: with the check off, tools are placed as
+/// before (decision record SIMUL-EDGE-1, Q-PLACE; the project owner's answer
+/// A of 29 Nov 2026, from the whole-job times of both modes).
 pub const PLACE_ON_CHECKED_SURFACE_ALWAYS: bool = false;
 
 /// The refinement target of the surface the Thorough gouge check measures for
