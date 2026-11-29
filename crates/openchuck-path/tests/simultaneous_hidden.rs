@@ -1228,3 +1228,43 @@ fn req_op_12_req_op_20_a_flat_end_is_not_fed_through_a_blade_on_a_hidden_pass() 
     // moves, not left out.
     assert!(most <= LEFT, "{most}");
 }
+
+/// A flat-bottomed tool in the 6 mm keyway (issue #1010): how much is left
+/// on the walls, the deepest cut on them and anywhere on the part, and the
+/// unreached areas.
+fn flat_bottomed_in_a_keyway(shape: ToolShape) -> (f64, f64, f64, usize) {
+    let (mesh, section) = keyway(6.0);
+    let name = format!("{shape:?}");
+    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 14.0, &tool(shape, 3.0));
+    let path = generate_on(&f, &f.input(), &[]);
+    let outline = Outline::new(&f.tool);
+    let poses = poses_along(&path, &f.rotary, 4);
+    let x = (3.0, 17.0);
+    // The walls above the strip beside the slot's bottom corner and below
+    // their top edge, as the ball's test takes them.
+    let mut walls = on_segment((3.0, 7.2), (3.0, 9.4), x, 0.2);
+    walls.extend(on_segment((-3.0, 7.2), (-3.0, 9.4), x, 0.2));
+    let (most, on_walls) = extremes(&left_on(&outline, &poses, &walls, 3.0));
+    let all = on_polygon(&section, x, 0.5);
+    let (_, anywhere) = extremes(&left_on(&outline, &poses, &all, 3.0));
+    eprintln!(
+        "{name} in the keyway: walls most left {most:.4} mm, deepest {on_walls:.4} mm; \
+         deepest anywhere {anywhere:.4} mm; {} unreached",
+        path.unreached.len()
+    );
+    (most, on_walls, anywhere, path.unreached.len())
+}
+
+#[test]
+fn req_op_12_req_op_20_a_flat_end_finishes_a_keyways_walls_and_cuts_nothing_in() {
+    // Issue #1010: the walls of a slot along X are hidden from the drive and
+    // finished with the tool leaning far. Before, a flat end finished them
+    // and cut 0.25 mm into the part on the way, on moves between two nearby
+    // positions with A turning far. Those moves are no longer fed; the walls
+    // are finished as before and nothing is reported unreached.
+    let (most, on_walls, anywhere, unreached) = flat_bottomed_in_a_keyway(ToolShape::FlatEnd);
+    assert!(most <= LEFT, "{most}");
+    assert!(on_walls >= -TOLERANCE, "{on_walls}");
+    assert!(anywhere >= -TOLERANCE, "{anywhere}");
+    assert_eq!(unreached, 0);
+}
