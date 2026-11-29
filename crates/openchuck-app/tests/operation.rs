@@ -1817,6 +1817,66 @@ fn req_op_11_a_new_ring_operation_blends_its_steps() {
 }
 
 #[test]
+fn req_op_09_a_new_pencil_operation_starts_its_shortest_cut_at_tool_diameter() {
+    // Issue #892 (the owner's answer A): a new pencil clean-up is written
+    // with Shortest cut Tool diameter, which follows the operation's tool;
+    // a number the user sets is kept, and other strategies get no value.
+    use openchuck_path::pencil::pencil_parameter::MIN_LENGTH;
+    let (dir, mut app, op) = project("pencil-shortest-cut");
+    let setup = app.project().operation(op).unwrap().setup;
+    let tool = app.project().operation(op).unwrap().tool;
+    let value = |app: &Application, id, name: &str| {
+        app.project()
+            .operation(id)
+            .unwrap()
+            .parameters
+            .get(name)
+            .cloned()
+    };
+    let added = app
+        .add_operation("pencil", openchuck_path::pencil::NAME, setup, tool)
+        .unwrap();
+    let word = ParameterValue::Text(openchuck_path::params::TOOL_DIAMETER.into());
+    assert_eq!(value(&app, added, MIN_LENGTH), Some(word.clone()));
+    // The form offers it as a length or Tool diameter, with the tool's
+    // diameter to show beside it.
+    let diameter = app
+        .project()
+        .tools()
+        .iter()
+        .find(|t| Some(t.id) == tool)
+        .map(|t| t.tool.diameter.0)
+        .unwrap();
+    let form = app.parameter_form(added).unwrap();
+    let field = form.fields.iter().find(|f| f.name == MIN_LENGTH).unwrap();
+    assert_eq!(field.label, "Shortest cut");
+    match &field.kind {
+        openchuck_app::form::FieldKind::LengthOrTool {
+            min, tool_diameter, ..
+        } => {
+            assert_eq!(*min, Some(0.0));
+            assert!((tool_diameter.unwrap() - diameter).abs() < 1e-9);
+        }
+        other => panic!("{other:?}"),
+    }
+    // A number is kept as it is, and the word can be chosen again.
+    app.set_parameter(added, MIN_LENGTH, Some(ParameterValue::Number(2.5)))
+        .unwrap();
+    assert_eq!(
+        value(&app, added, MIN_LENGTH),
+        Some(ParameterValue::Number(2.5))
+    );
+    app.set_parameter(added, MIN_LENGTH, Some(word.clone()))
+        .unwrap();
+    assert_eq!(value(&app, added, MIN_LENGTH), Some(word));
+    let helical = app
+        .add_operation("helical_finishing", "helical_finishing", setup, tool)
+        .unwrap();
+    assert_eq!(value(&app, helical, MIN_LENGTH), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn req_op_28_a_new_face_flow_operation_stays_down_blends_its_ring_steps_and_sets_its_shortest_cut()
 {
     // Issue #854 (the owner's answers of 23 Nov 2026, Q2 and the ring
@@ -2694,7 +2754,7 @@ impl Strategy for OnePoint {
 
 /// Decision 0543 D7 (the owner's answer) and decision 0544 item 7: a
 /// single-point pass under a ramp is refused, naming the setting, unless
-/// Allow single-point plunge is on; on, it is plunged, with a note; a tool
+/// Plunge where no ramp fits is on; on, it is plunged, with a note; a tool
 /// that cannot plunge is then refused by name, under a ramp or a lead. A
 /// saved operation without the setting reads it as off.
 #[test]
@@ -2721,7 +2781,7 @@ fn req_op_11_req_nfr_07_allow_single_point_plunge_decides_a_single_point_pass() 
         .iter()
         .find(|f| f.name == names::ALLOW_SINGLE_POINT_PLUNGE)
         .unwrap();
-    assert_eq!(field.label, "Allow single-point plunge");
+    assert_eq!(field.label, "Plunge where no ramp fits");
     assert_eq!(field.value, Some(ParameterValue::Flag(false)));
     assert_eq!(
         field.section,
@@ -2729,7 +2789,7 @@ fn req_op_11_req_nfr_07_allow_single_point_plunge_decides_a_single_point_pass() 
     );
     let e = app.start_regenerate().wait().unwrap_err().to_string();
     assert!(
-        e.contains("is a single point") && e.contains("Turn on Allow single-point plunge"),
+        e.contains("is a single point") && e.contains("Turn on Plunge where no ramp fits"),
         "{e}"
     );
     // In the one form of decision 0536: the topic, then the operation.
@@ -2822,7 +2882,7 @@ impl Strategy for OneLine {
 /// not a plunge into the stock: such a tool generates a ramp on a line or
 /// round a ring.
 #[test]
-fn req_op_11_a_tool_that_cannot_plunge_still_leads_and_ramps_where_nothing_plunges_into_stock() {
+fn req_op_11_a_tool_that_cannot_plunge_still_ramps_where_nothing_plunges_into_stock() {
     let (dir, mut app, op) = project("no-plunge-lead-ramp");
     app.register_strategy(Arc::new(OneRing)).unwrap();
     app.register_strategy(Arc::new(OneLine)).unwrap();
@@ -2939,5 +2999,536 @@ fn req_ui_07_every_link_parameter_is_in_the_links_section() {
         }
     }
     assert!(seen >= 3, "axial, indexed and facing offer it: {seen}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A strategy whose path depends on something the cache key does not hold:
+/// a stand-in for a change that should make an operation stale but does not
+/// (issue #559).
+#[derive(Debug)]
+struct HiddenRing(Arc<std::sync::atomic::AtomicU32>);
+
+impl Strategy for HiddenRing {
+    fn name(&self) -> &str {
+        "hidden_ring"
+    }
+    fn label(&self) -> &str {
+        "Hidden ring"
+    }
+    fn description(&self) -> &str {
+        "A strategy for tests whose path depends on a value outside its key."
+    }
+    fn schema(&self) -> ParameterSchema {
+        ParameterSchema::with_common(Vec::new())
+    }
+    fn passes(
+        &self,
+        input: &StrategyInput<'_>,
+        parameters: &Parameters,
+        context: &JobContext<'_>,
+    ) -> openchuck_path::Result<Vec<Pass>> {
+        let steps = self.0.load(std::sync::atomic::Ordering::Relaxed);
+        let mut passes = OneRing.passes(input, parameters, context)?;
+        for pass in &mut passes {
+            pass.points.truncate(37 - steps as usize);
+        }
+        Ok(passes)
+    }
+}
+
+/// "Regenerate all" (issue #559, decision 0711) makes every operation
+/// again whatever the cache holds, with the same toolpath when nothing was
+/// missed (GC-07), and warns, naming the operation and what a report needs,
+/// when a kept toolpath differs from the one made again: a change the key
+/// did not notice. The new toolpath is the one kept from then on.
+#[test]
+fn req_ui_09_req_gc_07_regenerate_all_makes_every_operation_again_and_says_when_one_differs() {
+    let (dir, mut app, ring) = project("regenerate-all");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut second = app.project().operation(ring).unwrap().clone();
+    second.id = OperationId::new();
+    second.name = "Hidden".into();
+    second.strategy = "hidden_ring".into();
+    app.execute(Command::Add {
+        item: Item::Operation(second.clone()),
+        placement: Placement::End,
+    })
+    .unwrap();
+    let first = app.regenerate().unwrap();
+    assert_eq!(first.generated.len(), 2);
+    assert!(app.regenerate().unwrap().generated.is_empty());
+
+    // Nothing missed: both made again, the same toolpath, no warning.
+    let all = app.start_regenerate_all().wait().unwrap();
+    assert_eq!(all.generated, vec![ring, second.id]);
+    assert!(all.reused.is_empty());
+    assert_eq!(all.toolpath, first.toolpath);
+    assert!(
+        !all.warnings.iter().any(|w| w.contains("not noticed")),
+        "{:?}",
+        all.warnings
+    );
+
+    // A change the key does not see: generating reuses the old path ...
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    let stale = app.regenerate().unwrap();
+    assert!(stale.generated.is_empty());
+    assert_eq!(stale.toolpath, first.toolpath);
+    // ... and Regenerate all makes it again and says so, for that one only.
+    let forced = app.start_regenerate_all().wait().unwrap();
+    assert_ne!(forced.toolpath, first.toolpath);
+    let said: Vec<&String> = forced
+        .warnings
+        .iter()
+        .filter(|w| w.contains("not noticed"))
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    let warning = said[0];
+    assert!(
+        warning.starts_with("Regenerate all (operation 'Hidden'): "),
+        "{warning}"
+    );
+    assert!(warning.contains("Please report it"), "{warning}");
+    assert!(warning.contains(env!("CARGO_PKG_VERSION")), "{warning}");
+    assert!(warning.contains("moves kept"), "{warning}");
+    // The new path is the one kept from then on.
+    let after = app.regenerate().unwrap();
+    assert!(after.generated.is_empty());
+    assert_eq!(after.toolpath, forced.toolpath);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// When "Regenerate all" makes a toolpath differently under the same key,
+/// the files posted from the old toolpath are dropped, with or without a post
+/// chosen for that run, so posting afterwards makes them again from the new
+/// one (decision 0711; GC-07). A run that makes every toolpath the same
+/// drops nothing.
+#[test]
+fn req_gc_07_req_ui_09_a_toolpath_made_differently_drops_the_files_posted_from_the_old_one() {
+    let (dir, mut app, ring) = project("regenerate-all-posted");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut operation = app.project().operation(ring).unwrap().clone();
+    operation.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    let post = openchuck_app::PostSelection::parse("linuxcnc");
+    app.set_post(Some(post.clone()));
+    let first = app.regenerate().unwrap();
+    assert!(!first.gcode.is_empty());
+    let posts = app.posts_made();
+    let replaced = app.toolpaths_replaced();
+
+    // The same toolpaths: nothing dropped, the posted files reused after.
+    app.set_post(None);
+    app.start_regenerate_all().wait().unwrap();
+    assert_eq!(app.toolpaths_replaced(), replaced);
+    app.set_post(Some(post.clone()));
+    assert_eq!(app.regenerate().unwrap().gcode, first.gcode);
+    assert_eq!(app.posts_made(), posts, "reused");
+
+    // A change the key does not see, made again with no post chosen ...
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    app.set_post(None);
+    let forced = app.start_regenerate_all().wait().unwrap();
+    assert!(forced.gcode.is_empty());
+    assert_eq!(app.toolpaths_replaced(), replaced + 1);
+    // ... is not posted from the old files.
+    app.set_post(Some(post));
+    let again = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), posts + 1, "posted again");
+    assert_ne!(again.gcode, first.gcode, "from the new toolpath");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// When "Regenerate all" makes a toolpath differently, a disabled later
+/// operation's kept result, made on the old toolpath's stock under a key
+/// that is still equal, is dropped, so enabling it makes it again (decision
+/// 0711). When every toolpath comes out the same, nothing is dropped: the
+/// disabled operation's result is reused.
+#[test]
+fn req_ui_09_req_gc_07_a_toolpath_made_differently_drops_a_disabled_operation_made_on_it() {
+    let (dir, mut app, ring) = project("regenerate-all-disabled");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut first = app.project().operation(ring).unwrap().clone();
+    first.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(first)))
+        .unwrap();
+    let mut later = app.project().operation(ring).unwrap().clone();
+    later.id = OperationId::new();
+    later.name = "Later".into();
+    later.strategy = "one_ring".into();
+    app.execute(Command::Add {
+        item: Item::Operation(later.clone()),
+        placement: Placement::End,
+    })
+    .unwrap();
+    let set_enabled = |app: &mut Application, enabled: bool| {
+        let mut op = app.project().operation(later.id).unwrap().clone();
+        op.enabled = enabled;
+        app.execute(Command::Replace(Item::Operation(op))).unwrap();
+    };
+    assert_eq!(app.regenerate().unwrap().generated.len(), 2);
+    set_enabled(&mut app, false);
+
+    // Nothing differs: the disabled operation's result is kept.
+    app.start_regenerate_all().wait().unwrap();
+    set_enabled(&mut app, true);
+    let same = app.regenerate().unwrap();
+    assert_eq!(same.reused, vec![ring, later.id], "nothing dropped");
+    set_enabled(&mut app, false);
+
+    // The first toolpath comes out differently: the later one is dropped.
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    app.start_regenerate_all().wait().unwrap();
+    set_enabled(&mut app, true);
+    let after = app.regenerate().unwrap();
+    assert_eq!(after.reused, vec![ring], "the new first toolpath is kept");
+    assert_eq!(
+        after.generated,
+        vec![later.id],
+        "made again on the new stock"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A "Regenerate all" with nothing kept to compare for an operation (its
+/// result was dropped for newer ones) cannot say the toolpath is the same, so
+/// it drops the files posted before too (decision 0711; GC-07).
+#[test]
+fn req_gc_07_req_ui_09_regenerate_all_with_nothing_kept_to_compare_drops_the_posted_files() {
+    let (dir, mut app, ring) = project("regenerate-all-evicted");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut operation = app.project().operation(ring).unwrap().clone();
+    operation.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    app.set_cache_versions(1);
+    let post = openchuck_app::PostSelection::parse("linuxcnc");
+    app.set_post(Some(post.clone()));
+    let first = app.regenerate().unwrap();
+    let posts = app.posts_made();
+    // A newer result takes the one place, then the project goes back.
+    app.set_post(None);
+    app.set_parameter(ring, "stepover", Some(ParameterValue::Number(1.1)))
+        .unwrap();
+    app.regenerate().unwrap();
+    assert!(app.undo().unwrap());
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    let replaced = app.toolpaths_replaced();
+    app.start_regenerate_all().wait().unwrap();
+    assert_eq!(app.toolpaths_replaced(), replaced + 1);
+    app.set_post(Some(post));
+    let again = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), posts + 1, "posted again");
+    assert_ne!(again.gcode, first.gcode, "from the new toolpath");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A run made with caching off compares nothing, so it cannot tell that a
+/// toolpath came out differently: the files posted before it are not reused
+/// once caching is on again (decision 0711; GC-07).
+#[test]
+fn req_gc_07_files_posted_before_caching_was_off_are_not_reused_after() {
+    let (dir, mut app, ring) = project("regenerate-all-uncached");
+    let hidden = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    app.register_strategy(Arc::new(OneRing)).unwrap();
+    app.register_strategy(Arc::new(HiddenRing(Arc::clone(&hidden))))
+        .unwrap();
+    let mut operation = app.project().operation(ring).unwrap().clone();
+    operation.strategy = "hidden_ring".into();
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    let post = openchuck_app::PostSelection::parse("linuxcnc");
+    app.set_post(Some(post.clone()));
+    let first = app.regenerate().unwrap();
+    let posts = app.posts_made();
+    let versions = app.cache_versions();
+    app.set_cache_versions(0);
+    hidden.store(6, std::sync::atomic::Ordering::Relaxed);
+    app.set_post(None);
+    let replaced = app.toolpaths_replaced();
+    app.start_regenerate_all().wait().unwrap();
+    assert_eq!(
+        app.toolpaths_replaced(),
+        replaced + 1,
+        "it compared nothing"
+    );
+    app.set_cache_versions(versions);
+    app.set_post(Some(post));
+    let again = app.regenerate().unwrap();
+    assert_eq!(app.posts_made(), posts + 1, "posted again");
+    assert_ne!(again.gcode, first.gcode, "from the new toolpath");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn req_op_11_a_new_operation_allows_single_point_plunge_and_a_steeper_ramp_near_the_axis() {
+    // Decision 0695, Q4 (iii), the owner's answer: a new
+    // operation whose Entry offers Ramp is written with Plunge where no ramp
+    // fits (stored as `allow_single_point_plunge`) and Steeper ramp near the
+    // axis on, so a Ramp entry plunges only the passes with no room to
+    // ramp; one saved without them keeps them off (the schema's default),
+    // and so its program (decision 0545 D3's pattern). Radial drilling
+    // offers only Plunge and gets neither.
+    use openchuck_path::params::names::{ALLOW_SINGLE_POINT_PLUNGE, RAMP_STEEPER_NEAR_AXIS};
+    let (dir, mut app, op) = project("ramp-defaults");
+    let setup = app.project().operation(op).unwrap().setup;
+    let tool = app.project().operation(op).unwrap().tool;
+    let value = |app: &Application, id, name: &str| {
+        app.project()
+            .operation(id)
+            .unwrap()
+            .parameters
+            .get(name)
+            .cloned()
+    };
+    for strategy in ["rotary_roughing", "helical_finishing", "indexed_finishing"] {
+        let added = app.add_operation(strategy, strategy, setup, tool).unwrap();
+        for name in [ALLOW_SINGLE_POINT_PLUNGE, RAMP_STEEPER_NEAR_AXIS] {
+            assert_eq!(
+                value(&app, added, name),
+                Some(ParameterValue::Flag(true)),
+                "{strategy} {name}"
+            );
+        }
+    }
+    // Drilling needs a STEP part.
+    let mut model = app.project().models()[0].clone();
+    model.path = openchuck_app::project::RelativePath::new("models/part.step").unwrap();
+    app.execute(Command::Replace(Item::Model(model))).unwrap();
+    let drill = app
+        .add_operation(
+            openchuck_path::drill::NAME,
+            openchuck_path::drill::NAME,
+            setup,
+            tool,
+        )
+        .unwrap();
+    assert_eq!(value(&app, drill, ALLOW_SINGLE_POINT_PLUNGE), None);
+    assert_eq!(value(&app, drill, RAMP_STEEPER_NEAR_AXIS), None);
+    // The operation the project was made with stands for one saved before:
+    // without the settings, so off.
+    assert_eq!(value(&app, op, ALLOW_SINGLE_POINT_PLUNGE), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn req_op_04_finish_to_a_point_is_on_for_a_new_operation_and_off_for_a_saved_one() {
+    // Decision 0695, Q2 (a) A, the owner's answer: a new helical, axial or
+    // indexed finishing operation is written with Finish to a point on, so
+    // a part that ends in a point is cut to the point; one saved without
+    // it reads the schema's default, off, and keeps its program (decision
+    // 0545 D3's pattern). Strategies without the setting get none.
+    use openchuck_path::finishing::parameter::FINISH_TO_A_POINT;
+    let (dir, mut app, op) = project("point-defaults");
+    let setup = app.project().operation(op).unwrap().setup;
+    let tool = app.project().operation(op).unwrap().tool;
+    let value = |app: &Application, id, name: &str| {
+        app.project()
+            .operation(id)
+            .unwrap()
+            .parameters
+            .get(name)
+            .cloned()
+    };
+    for strategy in ["helical_finishing", "axial_finishing", "indexed_finishing"] {
+        let added = app.add_operation(strategy, strategy, setup, tool).unwrap();
+        assert_eq!(
+            value(&app, added, FINISH_TO_A_POINT),
+            Some(ParameterValue::Flag(true)),
+            "{strategy}"
+        );
+    }
+    for strategy in [
+        "rotary_roughing",
+        "simultaneous_finishing",
+        "rest_machining",
+    ] {
+        let added = app.add_operation(strategy, strategy, setup, tool).unwrap();
+        assert_eq!(value(&app, added, FINISH_TO_A_POINT), None, "{strategy}");
+    }
+    // The operation the project was made with stands for one saved before:
+    // without the setting, so off.
+    assert_eq!(value(&app, op, FINISH_TO_A_POINT), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn req_op_04_req_gc_07_a_saved_finishing_operation_without_finish_to_a_point_keeps_its_program() {
+    // Issue #959, item 1 (CodeRabbit on #956; decision 0545 D3's pattern):
+    // a helical, axial or indexed finishing operation saved before Finish to
+    // a point existed has no such setting. Opened again, it reads the
+    // setting as off and makes the same program as with it set off; set on,
+    // its program changes, so the part (a cylinder ending in a cone to a
+    // point inside the stock) is one the setting acts on.
+    use openchuck_path::finishing::parameter::FINISH_TO_A_POINT;
+    let profile = [(0.0, 5.0), (10.0, 5.0), (14.0, 0.0)];
+    for strategy in ["helical_finishing", "axial_finishing", "indexed_finishing"] {
+        // Face free ends off where the strategy has it, so the point is
+        // what changes the program.
+        let mut parameters: BTreeMap<String, ParameterValue> =
+            [("adaptive_spacing".to_owned(), ParameterValue::Flag(false))].into();
+        if strategy != "indexed_finishing" {
+            parameters.insert("face_free_ends".into(), ParameterValue::Flag(false));
+        }
+        let (dir, app) =
+            super::walls::build_with(strategy, &profile, (5.0, 6.0), strategy, parameters);
+        app.save().unwrap();
+        let mut app = Application::open(&dir, Threads::Exactly(2)).unwrap();
+        app.set_post(Some(openchuck_app::PostSelection::parse("linuxcnc")));
+        let op = app.project().operations()[0].id;
+        let saved = app.project().operation(op).unwrap().clone();
+        assert_eq!(saved.parameters.get(FINISH_TO_A_POINT), None, "{strategy}");
+        let program = |app: &Application| app.regenerate().unwrap().gcode;
+        let before = program(&app);
+        assert!(!before.is_empty(), "{strategy}: a program");
+        let set = |app: &mut Application, on: bool| {
+            let mut changed = saved.clone();
+            changed
+                .parameters
+                .insert(FINISH_TO_A_POINT.into(), ParameterValue::Flag(on));
+            app.execute(Command::Replace(Item::Operation(changed)))
+                .unwrap();
+        };
+        set(&mut app, false);
+        assert_eq!(program(&app), before, "{strategy}: off is as saved");
+        set(&mut app, true);
+        assert_ne!(program(&app), before, "{strategy}: on acts on this part");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// Decision 0695, Q9 (the owner's answer B, with A's
+/// regrouping): the basic entry settings (Entry, Ramp angle and Plunge where
+/// no ramp fits, stored as before as `allow_single_point_plunge`) stay in
+/// the Entry, links and retract section; the rest of the ramp, helix and
+/// lead settings, with the new Largest depth per traverse (0, the tool
+/// radius, by default), are in Advanced (UI-07).
+#[test]
+fn req_op_11_req_ui_07_the_basic_entry_settings_stay_in_entry_and_the_rest_are_in_advanced() {
+    use openchuck_app::form::{FormSection, Source};
+    let (dir, mut app, op) = project("entry-groups");
+    app.register_strategy(Arc::new(OneLine)).unwrap();
+    let mut operation = app.project().operation(op).unwrap().clone();
+    operation.strategy = "one_line".into();
+    operation
+        .parameters
+        .insert(names::ENTRY.into(), ParameterValue::Text("ramp".into()));
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    let form = app.parameter_form(op).unwrap();
+    let field = |name: &str| {
+        form.fields
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    for name in [
+        names::ENTRY,
+        names::RAMP_ANGLE,
+        names::ALLOW_SINGLE_POINT_PLUNGE,
+    ] {
+        assert_eq!(
+            field(name).section,
+            FormSection::EntryLinksAndRetract,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        names::ALLOW_SINGLE_POINT_PLUNGE,
+        "allow_single_point_plunge"
+    );
+    assert_eq!(
+        field(names::ALLOW_SINGLE_POINT_PLUNGE).label,
+        "Plunge where no ramp fits"
+    );
+    for name in [
+        names::RAMP_STEEPER_NEAR_AXIS,
+        names::RAMP_ANGLE_MAX,
+        names::PLUNGE_FACE_NUBS,
+        names::FACE_NUB_DIAMETER,
+        names::HELIX_DIAMETER,
+        names::LEAD_RADIUS,
+        names::RAMP_DEPTH_PER_TRAVERSE,
+    ] {
+        assert_eq!(field(name).section, FormSection::Advanced, "{name}");
+    }
+    let depth = field(names::RAMP_DEPTH_PER_TRAVERSE);
+    assert_eq!(depth.label, "Largest depth per traverse");
+    assert_eq!(depth.value, Some(ParameterValue::Number(0.0)));
+    assert_eq!(depth.source, Source::Default);
+    assert!(
+        depth
+            .description
+            .contains("0 uses the tool's cutting radius")
+            && depth.description.contains("a larger value is held to it")
+            && depth
+                .description
+                .contains("A whole ring whose one turn round itself would go deeper is ramped back and forth over itself")
+            && depth
+                .description
+                .contains("A descent on the rotary axis is not held to it"),
+        "{}",
+        depth.description
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Decision 0695, Q9: an operation saved before Largest
+/// depth per traverse existed opens without it, reads the default (the tool
+/// radius) and keeps its program, the same as one that sets 0; a value
+/// below the radius changes the ramp (GC-07).
+#[test]
+fn req_op_11_req_gc_07_a_saved_operation_without_largest_depth_per_traverse_keeps_its_program() {
+    let (dir, mut app, op) = project("depth-saved");
+    app.register_strategy(Arc::new(OneLine)).unwrap();
+    let mut operation = app.project().operation(op).unwrap().clone();
+    operation.strategy = "one_line".into();
+    operation
+        .parameters
+        .insert(names::ENTRY.into(), ParameterValue::Text("ramp".into()));
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    let saved = app.start_regenerate().wait().unwrap().toolpath;
+    app.save().unwrap();
+    let mut again = Application::open(&dir, Threads::Exactly(3)).unwrap();
+    again.register_strategy(Arc::new(OneLine)).unwrap();
+    assert!(
+        !again
+            .project()
+            .operation(op)
+            .unwrap()
+            .parameters
+            .contains_key(names::RAMP_DEPTH_PER_TRAVERSE)
+    );
+    assert_eq!(again.start_regenerate().wait().unwrap().toolpath, saved);
+    again
+        .set_parameter(
+            op,
+            names::RAMP_DEPTH_PER_TRAVERSE,
+            Some(ParameterValue::Number(0.0)),
+        )
+        .unwrap();
+    assert_eq!(again.start_regenerate().wait().unwrap().toolpath, saved);
+    again
+        .set_parameter(
+            op,
+            names::RAMP_DEPTH_PER_TRAVERSE,
+            Some(ParameterValue::Number(0.2)),
+        )
+        .unwrap();
+    assert_ne!(again.start_regenerate().wait().unwrap().toolpath, saved);
     std::fs::remove_dir_all(&dir).unwrap();
 }

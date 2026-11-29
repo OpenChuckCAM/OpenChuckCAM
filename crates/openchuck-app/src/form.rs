@@ -84,6 +84,9 @@ pub enum Source {
     Default,
     /// Nothing gives it, and it is required.
     Missing,
+    /// Worked out by the application from other values, said in these
+    /// words (the tool-load limit from the tool's stepdown, SIM-16).
+    Derived(&'static str),
 }
 
 /// The section of the operation inspector a field is shown in (interface
@@ -145,19 +148,17 @@ impl FormSection {
             | "max_tilt" | "axis_tolerance" | "max_angle_step" | "tip_end" | "tip_extension" => {
                 Self::ToolAxisAndA
             }
+            // The basic entry settings (decision 0695, Q9,
+            // A's regrouping): Entry, Ramp angle and Plunge where no ramp
+            // fits; the rest of the ramp, helix and lead settings are in
+            // Advanced, below.
             "retract"
             | "link_height"
             | "approach_distance"
             | "entry"
             | "ramp_back_and_forth"
             | "allow_single_point_plunge"
-            | "ramp_steeper_near_axis"
-            | "ramp_angle_max"
-            | "plunge_face_nubs"
-            | "face_nub_diameter"
             | "ramp_angle"
-            | "helix_diameter"
-            | "lead_radius"
             | "reentry_clearance"
             | "retract_height"
             | "chip_break_retract"
@@ -170,6 +171,15 @@ impl FormSection {
             "diameter_tolerance" | "crease_angle" | "min_length" | "min_remaining" | "min_cut"
             | "max_material_left" | "through_allowance" | "max_step" | "max_x_step"
             | "depth_reference" | "exact_contact" | "thorough_check" => Self::Advanced,
+            // The entry settings past the basic ones (decision
+            // 0695, Q9).
+            "ramp_steeper_near_axis"
+            | "ramp_angle_max"
+            | "plunge_face_nubs"
+            | "face_nub_diameter"
+            | "ramp_depth_per_traverse"
+            | "helix_diameter"
+            | "lead_radius" => Self::Advanced,
             _ => Self::PatternAndTolerance,
         }
     }
@@ -331,7 +341,17 @@ pub fn parameter_form(
                         max: *max,
                         tool_diameter,
                     },
-                    Some(from_path(&default.stored())),
+                    // Where the application's default is the tool's own size
+                    // (pencil's Shortest cut, decision 0684 item 3), it is
+                    // shown as Tool diameter: it follows the tool (issue
+                    // #892).
+                    Some(
+                        if crate::operation::default_override(project, op, &spec.name).is_some() {
+                            ParameterValue::Text(openchuck_path::params::TOOL_DIAMETER.to_owned())
+                        } else {
+                            from_path(&default.stored())
+                        },
+                    ),
                 ),
                 // A kind added to the library later shows as text.
                 _ => (
@@ -361,6 +381,7 @@ pub fn parameter_form(
                             names::RAMP_ANGLE_MAX,
                             names::PLUNGE_FACE_NUBS,
                             names::FACE_NUB_DIAMETER,
+                            names::RAMP_DEPTH_PER_TRAVERSE,
                         ]
                         .contains(&spec.name.as_str()))
                 {
@@ -380,12 +401,56 @@ pub fn parameter_form(
                 },
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let mut fields = fields;
+    if let Some(field) = tool_load_field(project, op) {
+        fields.push(field);
+    }
     Ok(ParameterForm {
         operation,
         strategy: op.strategy.clone(),
         fields,
         notes,
+    })
+}
+
+/// The operation's Largest cut section (SIM-16; decision record 0698,
+/// Q3): the most material the tool should remove per millimetre of travel,
+/// above which the simulation warns. Empty, it shows the limit that applies
+/// and where it comes from, as the cutting-data fields do. `None` with no
+/// tool, as there is nothing to measure against.
+fn tool_load_field(project: &Project, op: &Operation) -> Option<Field> {
+    use crate::tool_load::{LARGEST_CUT_SECTION, LimitSource};
+    let limit = crate::tool_load::limit(project, op)?;
+    let set = op.parameters.get(LARGEST_CUT_SECTION).cloned();
+    let source = match (&set, &limit.source) {
+        (Some(_), _) | (None, LimitSource::Operation) => Source::Operation,
+        (None, other) => Source::Derived(match other {
+            LimitSource::TwiceTheSlot { .. } => "twice the slot at the tool's stepdown",
+            _ => "the tool's diameter squared",
+        }),
+    };
+    Some(Field {
+        name: LARGEST_CUT_SECTION.to_owned(),
+        label: "Largest cut section".to_owned(),
+        description: "The most material this tool should remove per millimetre it travels: \
+                      about the depth of cut times the width of cut. The simulation warns \
+                      where a cut removes more. Empty, it is twice a full-width slot at the \
+                      stepdown of the tool's cutting data for the stock material. A nominal \
+                      value: a heavier cut is not said to be unacceptable, nor a lighter one \
+                      to be acceptable, for your tool and machine."
+            .to_owned(),
+        kind: FieldKind::Number {
+            unit: "mm²",
+            min: Some(0.0),
+            min_exclusive: true,
+            max: None,
+        },
+        value: Some(set.clone().unwrap_or(ParameterValue::Number(limit.value))),
+        set,
+        source,
+        section: FormSection::ToolAndFeeds,
+        problem: None,
     })
 }
 
@@ -454,6 +519,22 @@ pub(crate) fn check_parameter(
     let op = project
         .operation(operation)
         .ok_or_else(|| AppError::UnknownOperation(operation.to_string()))?;
+    // The application's own Largest cut section (SIM-16): a number above
+    // zero, checked here, as no strategy takes it.
+    if name == crate::tool_load::LARGEST_CUT_SECTION {
+        return match value {
+            None => Ok(()),
+            Some(ParameterValue::Number(v)) if v.is_finite() && *v > 0.0 => Ok(()),
+            #[allow(clippy::cast_precision_loss)]
+            Some(ParameterValue::Integer(v)) if *v > 0 => Ok(()),
+            Some(_) => Err(AppError::refused(
+                openchuck_path::topic::SETTING,
+                &op.name,
+                "parameter largest_cut_section: the largest cut section must be a number \
+                 of mm² greater than 0",
+            )),
+        };
+    }
     let strategy = registry.get(&op.strategy)?;
     let schema = strategy.schema();
     let mut proposed = crate::operation::stored_values(op);
@@ -518,6 +599,9 @@ pub fn choice_label(name: &str, value: &str) -> Option<&'static str> {
         ("direction", "climb") => "Climb",
         ("direction", "conventional") => "Conventional",
         ("direction", "meander") => "Meander",
+        ("free_end_direction", "meander") => "Meander",
+        ("free_end_direction", "climb") => "Climb",
+        ("free_end_direction", "conventional") => "Conventional",
         ("direction", "forward") => "Forward",
         ("direction", "reverse") => "Reverse",
         ("direction", "usual for the form") => "Usual for the form",
@@ -569,6 +653,25 @@ mod section_tests {
         assert_eq!(FormSection::of("min_length"), FormSection::Advanced);
         assert_eq!(FormSection::of("exact_contact"), FormSection::Advanced);
         assert_eq!(FormSection::of("thorough_check"), FormSection::Advanced);
+        assert_eq!(
+            FormSection::of("ramp_angle"),
+            FormSection::EntryLinksAndRetract
+        );
+        assert_eq!(
+            FormSection::of("allow_single_point_plunge"),
+            FormSection::EntryLinksAndRetract
+        );
+        for name in [
+            "ramp_steeper_near_axis",
+            "ramp_angle_max",
+            "plunge_face_nubs",
+            "face_nub_diameter",
+            "ramp_depth_per_traverse",
+            "helix_diameter",
+            "lead_radius",
+        ] {
+            assert_eq!(FormSection::of(name), FormSection::Advanced, "{name}");
+        }
         assert_eq!(
             FormSection::of("stepover"),
             FormSection::PatternAndTolerance
