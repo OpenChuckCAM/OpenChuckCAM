@@ -56,7 +56,7 @@ fn folders(rig: &Rig) -> Vec<PathBuf> {
 fn checked(rig: &mut Rig) {
     rig.shell.recent_checked_at = None;
     rig.frame(Vec::new());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + crate::testing::wait_limit(10);
     while rig.shell.recent_check.is_some() {
         assert!(
             std::time::Instant::now() < deadline,

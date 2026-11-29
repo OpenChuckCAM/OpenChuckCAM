@@ -2813,6 +2813,11 @@ impl Shell {
                 crate::pending_edits::clear(ctx);
                 self.start_import = None;
                 self.new_name = None;
+                // The drop's note was allowed to outlive the open this
+                // dialog would have made; the next open removes it (#958).
+                if let Some((_, opens)) = &mut self.drop_note {
+                    *opens = 0;
+                }
             }
             let deferred_ctx = ctx.clone();
             if !crate::pending_edits::entries(ctx).is_empty() {
@@ -3313,7 +3318,7 @@ mod tests {
         // Every generation simulates the stock now (issue 214), and Simulate
         // prepares the cut part: about 8 s uninstrumented, several times that
         // in the instrumented coverage run, so the bound leaves room for it.
-        let deadline = Instant::now() + Duration::from_secs(300);
+        let deadline = Instant::now() + crate::testing::wait_limit(300);
         let wait = |shell: &mut Shell, done: &dyn Fn(&Shell) -> bool| {
             while !done(shell) {
                 assert!(Instant::now() < deadline, "timed out");

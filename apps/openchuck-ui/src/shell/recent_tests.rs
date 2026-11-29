@@ -59,7 +59,7 @@ fn req_ui_15_req_prj_08_open_recent_opens_the_dialog_on_the_chosen_folder() {
 
 /// Waits until the background folder check has answered.
 fn checked(rig: &mut Rig) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + crate::testing::wait_limit(10);
     while rig.shell.recent_check.is_some() || rig.shell.recent_checked_at.is_none() {
         assert!(
             std::time::Instant::now() < deadline,
@@ -280,7 +280,7 @@ fn req_ui_15_a_late_folder_check_does_not_forget_a_project_added_meanwhile() {
     );
     // The held answer (only job-0 was looked at) now arrives.
     drop(held);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + crate::testing::wait_limit(10);
     while rig.shell.recent_check.is_some() {
         assert!(
             std::time::Instant::now() < deadline,

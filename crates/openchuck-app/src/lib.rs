@@ -1146,6 +1146,7 @@ impl Application {
                 part,
                 notes,
                 rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
+                work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
             });
         }
         Ok(reports)

@@ -1016,7 +1016,7 @@ mod tests {
         // The install adopts the writer, and its failure is the error.
         rig.shell.recovery.attach(&folder, 0, 3);
         rig.shell.recovery.finish_install();
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig.shell.recovery.write_failed.is_none() {
             rig.frame(Vec::new());
             assert!(
@@ -1061,7 +1061,7 @@ mod tests {
                 .unwrap();
         }
         rig.settle();
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig
             .shell
             .recovery
@@ -1092,6 +1092,8 @@ mod tests {
                 true,
             );
         }
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         let mut during = Duration::ZERO;
         let mut frames = 0;
         loop {
@@ -1158,7 +1160,7 @@ mod tests {
     fn req_prj_08_reopening_the_same_project_starts_a_new_revision_namespace() {
         let mut rig = ready_project("checkpoint-reopen");
         click(&mut rig, "Keep saved project");
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig
             .shell
             .recovery
@@ -1193,6 +1195,8 @@ mod tests {
             );
         }
         let folder = rig.shell.app.as_ref().unwrap().location().to_owned();
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         loop {
             rig.frame(Vec::new());
             if Catalog::read(&folder)
@@ -1214,6 +1218,8 @@ mod tests {
             .session_id
             .clone();
         assert!(rig.shell.save());
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while !Catalog::read(&folder).unwrap().snapshots[0].retired {
             rig.frame(Vec::new());
             assert!(
@@ -1226,7 +1232,7 @@ mod tests {
         // Reopening drops the old session and starts the new one only after a
         // background read of the folder lands on a later frame, so wait for
         // that state (its own deadline: a loaded runner is slow here).
-        let reopen_deadline = Instant::now() + Duration::from_secs(60);
+        let reopen_deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig
             .shell
             .recovery
@@ -1260,7 +1266,7 @@ mod tests {
                 true,
             );
         }
-        let publish_deadline = Instant::now() + Duration::from_secs(60);
+        let publish_deadline = Instant::now() + crate::testing::wait_limit(60);
         loop {
             rig.frame(Vec::new());
             let catalog = Catalog::read(&folder).unwrap();
