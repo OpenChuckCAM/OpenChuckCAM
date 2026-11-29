@@ -68,6 +68,7 @@ impl Section {
     }
 
     /// True when the plane cuts nothing: it misses the part.
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.segments.is_empty()
     }
@@ -103,36 +104,35 @@ impl Section {
 
     /// The distance from the rotary axis to the nearest point of the part's
     /// section, 0 when the axis lies in it, or `None` when the plane misses
-    /// the part. A section of a closed mesh is closed, so the axis is in it
-    /// when a ray from the axis crosses its outline an odd number of times.
+    /// the part.
+    #[cfg(test)]
     pub(crate) fn nearest(&self) -> Option<f64> {
+        self.distance_from((0.0, 0.0))
+    }
+
+    /// The distance from the (Y, Z) point `from` to the nearest point of the
+    /// section, 0 when the point lies in it, or `None` when the plane misses
+    /// the part. A section of a closed mesh is closed, so the point is in it
+    /// when a ray from it crosses the outline an odd number of times.
+    pub(crate) fn distance_from(&self, from: (f64, f64)) -> Option<f64> {
         if self.segments.is_empty() {
             return None;
         }
-        if self.holds_axis() {
-            return Some(0.0);
-        }
-        self.segments
-            .iter()
-            .map(|&[a, b]| distance_to_segment(a, b))
-            .min_by(f64::total_cmp)
-    }
-
-    /// Whether the rotary axis lies inside the section (a ray along +Y from
-    /// the axis crosses the outline an odd number of times).
-    fn holds_axis(&self) -> bool {
+        let moved = |p: (f64, f64)| (p.0 - from.0, p.1 - from.1);
         let mut crossings = 0usize;
+        let mut nearest = f64::INFINITY;
         for &[a, b] in &self.segments {
+            let (a, b) = (moved(a), moved(b));
+            nearest = nearest.min(distance_to_segment(a, b));
             // Half-open in Z, so a vertex on the ray is counted once.
-            if (a.1 > 0.0) == (b.1 > 0.0) {
-                continue;
-            }
-            let t = a.1 / (a.1 - b.1);
-            if a.0 + t * (b.0 - a.0) > 0.0 {
-                crossings += 1;
+            if (a.1 > 0.0) != (b.1 > 0.0) {
+                let t = a.1 / (a.1 - b.1);
+                if a.0 + t * (b.0 - a.0) > 0.0 {
+                    crossings += 1;
+                }
             }
         }
-        crossings % 2 == 1
+        Some(if crossings % 2 == 1 { 0.0 } else { nearest })
     }
 }
 

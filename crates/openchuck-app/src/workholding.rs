@@ -491,6 +491,40 @@ pub(crate) fn reach_warnings_of(
     Ok(selection_reach_notes(project, operation, &mesh, &solids))
 }
 
+/// [`unheld_tabs`] for `setup` of `project`, reading and placing its part:
+/// the sentences of the tabs that do not meet it (issue #963; decision 0733).
+/// A setup with no tab, or no part, has none.
+pub(crate) fn unheld_tabs_of(
+    root: &std::path::Path,
+    project: &openchuck_project::Project,
+    setup: &openchuck_project::Setup,
+    context: &openchuck_types::job::JobContext<'_>,
+) -> Result<Vec<String>, AppError> {
+    if setup.workholding.tabs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(model) = setup
+        .part
+        .and_then(|id| project.models().iter().find(|m| m.id == id))
+    else {
+        return Ok(Vec::new());
+    };
+    let mesh = crate::model::setup_mesh(root, model, setup, context)?;
+    let Some(part) = openchuck_geom::part_extent(&mesh) else {
+        return Ok(Vec::new());
+    };
+    Ok(unheld_tabs(
+        &setup.workholding,
+        setup.stock.as_ref(),
+        &part,
+        &mesh,
+        openchuck_types::position::WorkFrame::of_setup(&setup.frame),
+    )
+    .into_iter()
+    .map(|t| t.text)
+    .collect())
+}
+
 /// The words every warning of a tab shorter than the tool starts with, so a
 /// host can tell it apart (decision 0523).
 pub const TAB_LENGTH_LEAD: &str = "Tab length: ";
@@ -724,6 +758,144 @@ fn tab_boxing(tab: &Tab, radius: f64, reach: &[f64], tool_diameter: f64) -> Boxi
         }
     }
     boxing
+}
+
+/// A retaining tab that joins nothing (OP-21, SET-09; issue #963; decision
+/// 0733), with the sentence that says so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnheldTab {
+    /// The tab, from zero, as the list resolves it.
+    pub tab: usize,
+    /// The sentence, naming the tab by its number from 1, in the work frame.
+    pub text: String,
+}
+
+/// The tabs of `workholding` that do not meet the placed part at its end, so
+/// hold nothing there (OP-21, SET-09; issue #963; decision 0733). A tab meets
+/// the part when it reaches the part's end face along X and its disc overlaps
+/// the part's section at the face (read just inside it, [`Section`]); one
+/// short of the face, or beside it with the part standing off the tab's disc,
+/// joins nothing, and the part may drop or shift when it is cut free. Tabs
+/// round the axis count as one when none of their discs meets the section.
+/// The message gives the tab's size and where the part is, never that the
+/// setup is safe (NFR-12). A tab whose place depends on a part or stock that
+/// is not known is left out, as the length check leaves it.
+pub fn unheld_tabs(
+    workholding: &Workholding,
+    stock: Option<&Stock>,
+    part: &PartExtent,
+    mesh: &TriangleMesh,
+    frame: openchuck_types::position::WorkFrame,
+) -> Vec<UnheldTab> {
+    let resolved = workholding.resolved(stock, Some(part));
+    let skip = unresolved_tabs(workholding, stock, Some(part));
+    let (part_low, part_high) = (part.bounds.min.x, part.bounds.max.x);
+    let middle = 0.5 * (part_low + part_high);
+    let mut sections: [Option<crate::tab_section::Section>; 2] = [None, None];
+    let mut out = Vec::new();
+    for (i, tab) in resolved.tabs.iter().enumerate() {
+        if skip.contains(&i) {
+            continue;
+        }
+        let (lo, d) = (tab.x_start.0, tab.length.0);
+        let hi = lo + d;
+        let head = 0.5 * (lo + hi) < middle;
+        let end = if head { "head" } else { "tail" };
+        let number = i + 1;
+        let gap = if head { part_low - hi } else { lo - part_high };
+        if gap > 1e-6 {
+            let (verb, at) = if head {
+                ("starts", part_low)
+            } else {
+                ("ends", part_high)
+            };
+            out.push(UnheldTab {
+                tab: i,
+                text: format!(
+                    "Tab {number} ({}) does not meet the part: the part {verb} at {}, so the tab \
+                     holds nothing and the part may drop or shift when it is cut free. Make the \
+                     tab longer or move it.",
+                    frame.x_span(lo, hi),
+                    frame.x(at),
+                ),
+            });
+            continue;
+        }
+        let section = sections[usize::from(!head)].get_or_insert_with(|| {
+            let x = if head {
+                part_low + crate::tab_section::INSIDE_FACE
+            } else {
+                part_high - crate::tab_section::INSIDE_FACE
+            };
+            crate::tab_section::Section::of(mesh, x)
+        });
+        let face_diameter = match tab.shape {
+            TabShape::Cylinder { diameter } => diameter.0,
+            TabShape::Frustum {
+                start_diameter,
+                end_diameter,
+            } => {
+                if head {
+                    end_diameter.0
+                } else {
+                    start_diameter.0
+                }
+            }
+            _ => tab.shape.max_diameter().0,
+        };
+        let radius = 0.5 * face_diameter;
+        let centres: Vec<(f64, f64)> = match tab.layout {
+            TabLayout::AroundAxis {
+                count,
+                start_angle,
+                radial_offset,
+            } => (0..count)
+                .map(|k| {
+                    let a = (start_angle.0 + 360.0 * f64::from(k) / f64::from(count.max(1)))
+                        .to_radians();
+                    (radial_offset.0 * a.cos(), radial_offset.0 * a.sin())
+                })
+                .collect(),
+            _ => vec![(0.0, 0.0)],
+        };
+        // The nearest any of the tab's discs comes to the part's section, as
+        // the gap between the disc's edge and the part, 0 or less when it
+        // meets it. A plane that misses the part leaves nothing to judge.
+        let Some(nearest) = centres
+            .iter()
+            .filter_map(|c| section.distance_from(*c))
+            .min_by(f64::total_cmp)
+        else {
+            continue;
+        };
+        if nearest <= radius + 1e-9 {
+            continue;
+        }
+        let text = match tab.layout {
+            TabLayout::AroundAxis { count, .. } if count > 1 => format!(
+                "Tab {number} ({count} tabs round the axis, diameter {face_diameter:.3} mm) \
+                 does not meet the part at its {end} end: the nearest of them is {:.3} mm short \
+                 of the part there, so the tabs hold nothing and the part may drop or shift \
+                 when it is cut free. Make the tabs wider or move them.",
+                nearest - radius,
+            ),
+            TabLayout::AroundAxis { .. } => format!(
+                "Tab {number} (diameter {face_diameter:.3} mm, round the axis) does not meet \
+                 the part at its {end} end: it is {:.3} mm short of the part there, so the tab \
+                 holds nothing and the part may drop or shift when it is cut free. Make the \
+                 tab wider or move it.",
+                nearest - radius,
+            ),
+            _ => format!(
+                "Tab {number} (diameter {face_diameter:.3} mm) does not meet the part at its \
+                 {end} end: the part's nearest point there is {nearest:.3} mm from the axis, \
+                 so the tab holds nothing there and the part may drop or shift when it is cut \
+                 free. Make the tab wider or move it.",
+            ),
+        };
+        out.push(UnheldTab { tab: i, text });
+    }
+    out
 }
 
 /// How far past a tab's farthest radius, mm, a tip may stand and still count
@@ -2182,6 +2354,142 @@ mod tests {
             !text.contains("safe") && !text.contains("verified"),
             "{text}"
         );
+    }
+
+    fn unheld_on(
+        w: &Workholding,
+        extent: &PartExtent,
+        mesh: &TriangleMesh,
+        zero: f64,
+    ) -> Vec<UnheldTab> {
+        unheld_tabs(
+            w,
+            Some(&stock()),
+            extent,
+            mesh,
+            openchuck_types::position::WorkFrame::new(zero),
+        )
+    }
+
+    /// A pin 7.5 mm in radius whose axis is 10 mm off the rotary axis, the
+    /// ends of the crankshaft of issue 834: its end face lies 2.5 to 17.5 mm
+    /// from the axis.
+    fn crank_pin() -> TriangleMesh {
+        crate::tab_section::fixtures::prism(20.0, 78.0, 7.5, 7.5, (10.0, 0.0), 360)
+    }
+
+    /// Issue 963 (decision 0733): an on-axis tab narrower than the gap between
+    /// the axis and an off-axis end misses it and holds nothing; the message
+    /// gives the end, the tab's diameter and the part's nearest distance.
+    #[test]
+    fn req_op_21_req_set_09_an_on_axis_tab_narrower_than_an_off_axis_end_gap_holds_nothing() {
+        let extent = part(20.0, 78.0);
+        let mut w = cylinder_tab(3.0, 4.0);
+        w.tabs[0].x_start = Millimetres(78.0);
+        let found = unheld_on(&w, &extent, &crank_pin(), 0.0);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].tab, 0);
+        assert_eq!(
+            found[0].text,
+            "Tab 1 (diameter 4.000 mm) does not meet the part at its tail end: the part's \
+             nearest point there is 2.500 mm from the axis, so the tab holds nothing there and \
+             the part may drop or shift when it is cut free. Make the tab wider or move it."
+        );
+        // 8 mm across reaches 2.5 mm: it meets the end.
+        w.tabs[0].shape = TabShape::Cylinder {
+            diameter: Millimetres(8.0),
+        };
+        assert!(unheld_on(&w, &extent, &crank_pin(), 0.0).is_empty());
+    }
+
+    /// A part about the axis has its axis in the section: any tab on it meets.
+    #[test]
+    fn req_op_21_req_set_09_a_part_about_the_axis_is_met_by_any_tab_on_it() {
+        let extent = part(20.0, 78.0);
+        let mut w = cylinder_tab(3.0, 1.0);
+        w.tabs[0].x_start = Millimetres(78.0);
+        assert!(unheld_on(&w, &extent, &cylinder_part(&extent), 0.0).is_empty());
+    }
+
+    /// A tab short of the part's end, in the work frame, in either zone.
+    #[test]
+    fn req_op_21_req_set_09_a_tab_beyond_the_end_of_the_part_holds_nothing() {
+        let extent = part(20.0, 78.0);
+        let mesh = cylinder_part(&extent);
+        // The tail tab at X 80 to 83; a work zero of 10 mm.
+        let found = unheld_on(&cylinder_tab(3.0, 6.0), &extent, &mesh, 10.0);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            found[0].text,
+            "Tab 1 (X 70.000 to 73.000) does not meet the part: the part ends at X 68.000, so \
+             the tab holds nothing and the part may drop or shift when it is cut free. Make \
+             the tab longer or move it."
+        );
+        let mut head = cylinder_tab(2.0, 6.0);
+        head.tabs[0].x_start = Millimetres(10.0);
+        let found = unheld_on(&head, &extent, &mesh, 0.0);
+        assert!(
+            found[0].text.contains("the part starts at X 20.000"),
+            "{found:?}"
+        );
+        // Touching the end is meeting it.
+        head.tabs[0].x_start = Millimetres(18.0);
+        assert!(unheld_on(&head, &extent, &mesh, 0.0).is_empty());
+    }
+
+    /// Tabs round the axis are judged by their discs: all missing is a
+    /// finding, one meeting is none.
+    #[test]
+    fn req_op_21_req_set_09_tabs_round_the_axis_that_all_miss_are_told_of() {
+        let extent = part(20.0, 78.0);
+        let round = |offset: f64| {
+            let mut w = tab_of(
+                3.0,
+                TabShape::Cylinder {
+                    diameter: Millimetres(1.0),
+                },
+                TabLayout::AroundAxis {
+                    count: 2,
+                    start_angle: openchuck_types::units::Degrees(0.0),
+                    radial_offset: Millimetres(offset),
+                },
+            );
+            w.tabs[0].x_start = Millimetres(78.0);
+            w
+        };
+        // The pin's face is 2.5 to 17.5 mm out along +Y. Discs at 1 mm out
+        // (0.5 mm radius) stop 1.5 mm short of it.
+        let found = unheld_on(&round(1.0), &extent, &crank_pin(), 0.0);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0]
+                .text
+                .starts_with("Tab 1 (2 tabs round the axis, diameter 1.000 mm) does not meet the part at its tail end"),
+            "{found:?}"
+        );
+        assert!(found[0].text.contains("1.000 mm short"), "{found:?}");
+        // At 8 mm out one disc stands in the pin's face (the other, on the far
+        // side, misses it): the tabs hold something.
+        assert!(unheld_on(&round(8.0), &extent, &crank_pin(), 0.0).is_empty());
+    }
+
+    /// NFR-12: the finding never says the setup is safe, and a tab whose end
+    /// has no section to judge (a plane that misses the part) is left out.
+    #[test]
+    fn req_nfr_12_req_op_21_the_unheld_tab_message_claims_nothing_and_a_missing_part_is_left_out() {
+        let extent = part(20.0, 78.0);
+        let mut w = cylinder_tab(3.0, 4.0);
+        w.tabs[0].x_start = Millimetres(78.0);
+        let text = unheld_on(&w, &extent, &crank_pin(), 0.0)[0]
+            .text
+            .to_lowercase();
+        assert!(
+            !text.contains("safe") && !text.contains("verified"),
+            "{text}"
+        );
+        let elsewhere =
+            crate::tab_section::fixtures::prism(200.0, 210.0, 7.5, 7.5, (10.0, 0.0), 90);
+        assert!(unheld_on(&w, &extent, &elsewhere, 0.0).is_empty());
     }
 
     fn auto_head_tab(stored_length: f64) -> Workholding {

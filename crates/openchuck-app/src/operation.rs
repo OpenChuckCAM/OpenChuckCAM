@@ -322,6 +322,11 @@ pub struct OperationPath {
     /// on the part. They go with the path, so a path from the cache brings
     /// the areas it was made with.
     pub unreached: std::sync::Arc<[openchuck_path::Unreached]>,
+    /// The setup's tabs that do not meet the part, each as the sentence that
+    /// says so (issue #963; decision 0733), made with the path so a path from
+    /// the cache brings what it was made with. Writing waits for their
+    /// acknowledgement ([`crate::OutputPlan::unheld_tabs`]).
+    pub unheld_tabs: Vec<String>,
     /// Immutable whole-setup inputs for Facing's actual connected-path checks.
     /// None preserves legacy default Facing and every other strategy.
     pub facing: Option<crate::facing::FacingVerification>,
@@ -770,6 +775,8 @@ fn generate_unnamed(
     // A tab shorter than the tool, told by where the tool is boxed in
     // (decision 0733, amending 0523).
     let mut tab_notes: Vec<String> = Vec::new();
+    // The tabs that join nothing (issue #963; decision 0733).
+    let mut unheld_tabs: Vec<String> = Vec::new();
     let work_frame = openchuck_types::position::WorkFrame::of_setup(&setup.frame);
     // No part of the tool reaches over a gripped length while it cuts
     // (SET-09; decision 0161): each held region widened by the tool's largest
@@ -813,6 +820,16 @@ fn generate_unnamed(
             2.0 * profile.cutting_radius(),
             &|_| !limited,
         );
+        unheld_tabs = crate::workholding::unheld_tabs(
+            &setup.workholding,
+            setup.stock.as_ref(),
+            &part,
+            mesh,
+            work_frame,
+        )
+        .into_iter()
+        .map(|t| t.text)
+        .collect();
         let labelled =
             crate::workholding::labelled_solids(&setup.workholding, setup.stock.as_ref(), &part)
                 .map_err(|e| {
@@ -1353,6 +1370,7 @@ fn generate_unnamed(
             warnings
         },
         unreached: path.unreached.into(),
+        unheld_tabs,
     })
 }
 
