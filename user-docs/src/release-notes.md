@@ -183,6 +183,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Deviation colours on the part.** Simulating again when nothing that the comparison depends on has changed no longer works the part's deviation colours out again: they show at once.
 - **Fixed: hidden moves shown briefly in a new simulation.** Kinds of toolpath move you have hidden, such as Rapid, stay hidden when a new simulation is shown, instead of appearing for a moment first (#938).
 - **Fixed: the Legend button in a very small Simulate view.** In a very small view, where the path legend is already a **Legend** button, opening it no longer moves the button, so a second click at the same place closes the legend again (#946).
+- **Hairline gaps in a model no longer count as enclosed material.** A slit or fold in the model that the simulation cannot read (a closed gap under about two simulation cells thick, 0.2 mm at the default) is no longer called enclosed material and no longer lands in the results table, the histogram or the worst material left. It is drawn as *Not measured* on the cut part, and each setup with any gets a note in Messages saying how many places, how much surface and where (X from the work zero and a share of the part's length), with a hint to fix it in the model; the note is a warning when they are one percent or more of the surface. Real small cavities still warn as enclosed.
 
 ### G-code generation and posts
 
@@ -200,6 +201,8 @@ The *latest* version of this guide describes the nightly build, the [development
 ### User guide and examples
 
 - **What has changed.** The page of the `nightly` pre-release now lists what has changed since the last release, grouped by what the changes concern, as this section does; each group folds, with the number of its changes in its title, and its fixes come last. See [Install and first run](start/install.md#download-a-development-build).
+- **Writing a post-processor.** The guide to writing your own post now explains how a post writes a G code or axis word only when it changes, how A is wrapped or has whole turns dropped, and how the feed modes work. It ends with a worked example that changes the Makera Z1 post to number the lines and turn flood coolant on. See [Writing a post-processor](reference/writing-a-post.md).
+- **A video of the crankshaft example.** The simultaneous finishing example and the project's front page on GitHub now link to a video run through of machining the crankshaft part, on YouTube (an external link, made with version 0.55.0). See [Simultaneous finishing](examples/simultaneous-finishing.md).
 
 <!-- Add a bullet at the end of its section above, not here. -->
 

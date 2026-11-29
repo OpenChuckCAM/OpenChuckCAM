@@ -45,6 +45,8 @@ const FAMILY: [&str; 4] = [
 ];
 /// The escape hatch, a line of its own in the pull request description.
 const HATCH: &str = "no user-visible change:";
+/// The start of the line that says the user guide was updated, or why not (issue #441).
+const GUIDE_LINE: &str = "user guide:";
 /// The first words of the comment `start-release` puts in a draft section.
 const DRAFT_MARKER: &str = "<!-- release-notes draft";
 /// The closing reminder of a section when the page has none to copy (NFR-12).
@@ -907,6 +909,51 @@ fn hatch_reason(body: &str) -> Option<String> {
     })
 }
 
+/// The reason given on a `User guide:` line of the description, if there is one. The placeholder
+/// `<updated, or why not>` is not a reason.
+fn guide_line(body: &str) -> Option<String> {
+    body.lines().find_map(|line| {
+        let plain: String = line
+            .chars()
+            .filter(|c| !matches!(c, '*' | '_' | '`'))
+            .collect();
+        let plain = plain.trim();
+        let plain = match plain.strip_prefix(['-', '*', '+']) {
+            Some(rest) if rest.starts_with(char::is_whitespace) => rest.trim_start(),
+            _ => plain,
+        };
+        if !plain.to_lowercase().starts_with(GUIDE_LINE) {
+            return None;
+        }
+        let reason = plain.get(GUIDE_LINE.len()..).unwrap_or("").trim();
+        (!reason.is_empty() && !reason.starts_with('<')).then(|| reason.to_string())
+    })
+}
+
+/// Whether a file is a page of the user guide, not the release notes (which the changelog rule
+/// covers) and not a screenshot record.
+fn is_guide_page(path: &str) -> bool {
+    path.starts_with("user-docs/src/") && triggers(path)
+}
+
+/// The sentence to add when a change to the program, a post or an example says nothing about the
+/// user guide: no guide page changed and the description has no `User guide:` line. Only
+/// the files that are not themselves guide pages count as the change (issue #441).
+fn guide_problem(files: &[String], body: &str) -> Option<String> {
+    let changes_program = files
+        .iter()
+        .any(|f| triggers(f) && !f.starts_with("user-docs/src/"));
+    if !changes_program || files.iter().any(|f| is_guide_page(f)) || guide_line(body).is_some() {
+        return None;
+    }
+    Some(
+        "this pull request changes the program, a post or an example, and neither changes a page of the user \
+         guide (user-docs/src/) nor says why not: update the guide in the same change, or put a line \
+         'User guide: <updated, or why not>' in the pull request description"
+            .to_string(),
+    )
+}
+
 fn plural_entries(n: usize) -> String {
     if n == 1 {
         "1 entry".to_string()
@@ -975,6 +1022,7 @@ pub fn pr_problems(files: &[String], base_text: &str, head_text: &str, body: &st
                 .any(|f| *f == format!("crates/{c}/CHANGELOG.md"))
         })
         .collect();
+    problems.extend(guide_problem(files, body));
     if !new_entries.is_empty() && missing.is_empty() {
         return problems;
     }
