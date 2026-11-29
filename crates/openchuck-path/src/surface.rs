@@ -730,3 +730,86 @@ pub(crate) fn ray_triangle(o: Point3, d: Vec3, t: &[Point3; 3]) -> Option<f64> {
     let dist = e2.dot(q) * inv;
     (dist >= 0.0).then_some(dist)
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod gap_with_error_tests {
+    use super::*;
+    use crate::gap::GAP_ACCURACY;
+    use openchuck_types::tool::profile::{ProfilePoint, ProfileSegment, ToolProfile};
+
+    /// Four uneven triangles (the tool-gap tests' `uneven`, seed 0.3, 0.7,
+    /// 0.2, 0.9).
+    fn uneven() -> MeshSurface {
+        let v = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+        MeshSurface::new(&TriangleMesh {
+            vertices: vec![
+                v(-4.0, -4.0, -1.7),
+                v(0.21, -4.0, 0.0),
+                v(4.0, -4.0, -0.8),
+                v(-4.0, 4.0, -1.1),
+                v(-0.21, 4.0, 0.06),
+                v(4.0, 4.0, -1.4),
+            ],
+            triangles: vec![[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]],
+        })
+        .unwrap()
+    }
+
+    /// A bull nose of radius 1.5 and corner 0.4, 10 mm of flute.
+    fn bull() -> RevolvedProfile {
+        ToolProfile {
+            segments: vec![
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.1, 0.0),
+                },
+                ProfileSegment::Arc {
+                    to: ProfilePoint::new(1.5, 0.4),
+                    centre: ProfilePoint::new(1.1, 0.4),
+                },
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.5, 10.0),
+                },
+            ],
+        }
+        .validate()
+        .unwrap()
+    }
+
+    #[test]
+    fn req_op_12_a_budgeted_query_stops_once_its_answer_cannot_be_a_pass() {
+        // A caller that gives the search a number of pieces only asks
+        // whether the gap is above its acceptance. Where each triangle
+        // stands for its face within a stated error, a value found less
+        // that error below the acceptance already decides it: the answer's
+        // lower bound is at most that value, so the search stops there
+        // instead of narrowing (the review of 29 Nov 2026, lane A finding
+        // 2). The error is chosen so that the value found is below the
+        // acceptance while the value plus twice the error is above it:
+        // no real point is confirmed below the acceptance, but none can
+        // be proven above it either.
+        let surface = uneven();
+        let tool = bull();
+        let line = ToolLine {
+            origin: Point3::new(0.3, -0.2, -0.3),
+            axis: UnitVec3::new(Vec3::new(0.3, 0.2, 1.0)).unwrap(),
+        };
+        let accept = -0.01;
+        let query = GapQuery::pose(4.0).accept_above(accept);
+        let exact = surface.tool_gap(&tool, &line, &query).unwrap();
+        assert!(exact.upper < accept, "{exact:?}");
+        // value = gap - error < accept < gap + error.
+        let error = accept - exact.upper + 1e-3;
+        let short = surface
+            .tool_gap_with(&tool, &line, &query.within_pieces(4096), &|_| error, error)
+            .unwrap();
+        assert!(short.lower < accept, "{short:?}");
+        // The value found is the answer's upper less twice the error; a
+        // search narrowed to the accuracy has its lower within that of it.
+        let found = short.upper - 2.0 * error;
+        assert!(
+            found - short.lower > 10.0 * GAP_ACCURACY,
+            "{short:?} was narrowed although it could not pass (error {error}, exact {exact:?})"
+        );
+    }
+}

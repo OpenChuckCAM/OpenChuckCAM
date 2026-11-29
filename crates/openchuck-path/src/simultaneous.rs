@@ -271,17 +271,21 @@ impl<'p> MoveCheck<'_, 'p> {
             let (a, b) = (f0 + step * f64::from(lo), f0 + step * f64::from(hi));
             if let Some(motion) = motion {
                 let whole = (lo, hi) == (0, count);
-                if hi - lo >= STRETCH_MIN && self.bounded(motion, level, a, b) {
-                    continue;
-                }
                 // Where the tool cuts deeper than this level's growth
                 // leaves room for, no stretch at this level is proven,
-                // however short: the run is asked once more with the
-                // finest growth, which proves the tool itself at every
-                // pose of it, as the finest samples would, and is enough
-                // whatever the levels between would say.
+                // however short: the run is asked with the finest growth
+                // too, which proves the tool itself at every pose of it,
+                // as the finest samples would, and is enough whatever the
+                // levels between would say. The run is proven when either
+                // answer proves it. The finest is asked first, as it
+                // proves most of the runs either proves (the review of 29
+                // Nov 2026, lane A finding 6; the plan's step 1): the two
+                // are pure, so the order changes no answer.
                 let finest = self.checks.len() - 1;
                 if level < finest && !(asked && whole) && self.bounded(motion, finest, a, b) {
+                    continue;
+                }
+                if hi - lo >= STRETCH_MIN && self.bounded(motion, level, a, b) {
                     continue;
                 }
                 if hi - lo >= STRETCH_MIN {
@@ -2865,7 +2869,10 @@ impl Plan<'_> {
         // The shank, where wider than the cutting part, must not meet the
         // part: the pass breaks there (decision record 0368, the owner's
         // answer on OI-1456).
-        if track.contour.is_none() && self.body.is_some() && self.shank_clashes(&line, None) {
+        if track.contour.is_none()
+            && self.body.is_some()
+            && self.shank_clashes_over(Some(&contact), &line, None)
+        {
             return None;
         }
         // On a hidden surface the tool must rest on its drive point, not on
@@ -2877,7 +2884,7 @@ impl Plan<'_> {
             let along = d.dot(axis_dir.get());
             let across = (d - axis_dir.get() * along).length();
             if hidden::to_tool(self.drop_profile, across, along) > self.tolerance
-                || self.shank_clashes(&line, Some(0.0))
+                || self.shank_clashes_over(Some(&contact), &line, Some(0.0))
             {
                 return None;
             }

@@ -1057,15 +1057,37 @@ impl Plan<'_> {
     /// `at_least`, where known, is where the tool rests at least (see
     /// [`SurfaceSource::drop_tool_above`](crate::surface::SurfaceSource::drop_tool_above)).
     pub(super) fn shank_clashes(&self, line: &ToolLine, at_least: Option<f64>) -> bool {
+        if self.body.is_none() {
+            return false;
+        }
+        let surface = self.input.surface;
+        let cutting = match at_least {
+            Some(floor) => surface.drop_tool_above(self.drop_profile, line, floor),
+            None => surface.drop_tool(self.drop_profile, line),
+        };
+        self.shank_clashes_over(cutting.as_ref(), line, at_least)
+    }
+
+    /// [`Self::shank_clashes`] where the cutting part's drop on `line`,
+    /// with the same `at_least`, is already known: `cutting`. A caller
+    /// that has just dropped it passes it in rather than dropping it again
+    /// (OI-2286, the plan's step 1): the drop is a pure function of the
+    /// profile, the line and the floor, so the answer is the same.
+    pub(super) fn shank_clashes_over(
+        &self,
+        cutting: Option<&crate::cutter::Contact>,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> bool {
         let Some(body) = self.body else {
             return false;
         };
         let surface = self.input.surface;
-        let drop = |profile: &RevolvedProfile| match at_least {
-            Some(floor) => surface.drop_tool_above(profile, line, floor),
-            None => surface.drop_tool(profile, line),
+        let shank = match at_least {
+            Some(floor) => surface.drop_tool_above(body, line, floor),
+            None => surface.drop_tool(body, line),
         };
-        match (drop(self.drop_profile), drop(body)) {
+        match (cutting, shank) {
             (Some(c), Some(b)) => b.offset > c.offset + SHANK_SLACK * self.tolerance,
             _ => false,
         }

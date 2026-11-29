@@ -2116,15 +2116,15 @@ pub(crate) fn search(
             break found;
         };
         // A caller that gave a number of pieces only asks whether the gap
-        // is above its acceptance (lane SE-PERF). A real point found below
-        // it settles that: the exact gap is at most the value found, so no
-        // bound of it can reach the acceptance, and the answer is what the
-        // search has, not narrowed further.
-        if budget.is_some()
-            && state
-                .best
-                .is_some_and(|(value, _, e)| value + 2.0 * e < accept)
-        {
+        // is above its acceptance (lane SE-PERF). A value found below it
+        // settles that: the answer's lower bound is at most the value
+        // found, kept less its triangle's error, so it can no longer reach
+        // the acceptance whatever the search does next, and the answer is
+        // what the search has, not narrowed further. Where the triangle's
+        // error is not zero this stops before a real point is confirmed
+        // below the acceptance: the answer is unproven either way (the
+        // review of 29 Nov 2026, lane A finding 2; the plan's step 1).
+        if budget.is_some() && state.best.is_some_and(|(value, _, _)| value < accept) {
             break piece.lower.min(found);
         }
         if piece.lower >= found - GAP_ACCURACY || piece.lower >= accept || piece.lower > limit {
