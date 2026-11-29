@@ -2,8 +2,9 @@
 //! Gathers the build facts for `openchuck-buildinfo` (NFR-16, decision 0151) with `git` and
 //! `rustc` only, offline (NFR-09). A fact it cannot find is passed on empty and reads `unknown`.
 
-// The build script reports through cargo's `cargo:` lines on standard output.
-#![allow(clippy::print_stdout)]
+// The build script reports through cargo's `cargo:` lines on standard output, and a refused channel on
+// standard error.
+#![allow(clippy::print_stdout, clippy::print_stderr)]
 
 #[path = "src/probe.rs"]
 mod probe;
@@ -35,8 +36,14 @@ fn main() {
         .collect::<Vec<_>>()
         .join(";");
 
-    let channel = probe::channel(std::env::var("OPENCHUCK_RELEASE_CHANNEL").ok().as_deref())
-        .unwrap_or_else(|message| panic!("{message}"));
+    // A misspelt channel stops the build: a nightly must not be made with the release's folders.
+    let channel = match probe::channel(std::env::var("OPENCHUCK_RELEASE_CHANNEL").ok().as_deref()) {
+        Ok(channel) => channel,
+        Err(message) => {
+            eprintln!("error: {message}");
+            std::process::exit(1);
+        }
+    };
 
     let set = |key: &str, value: Option<String>| {
         println!("cargo:rustc-env={key}={}", value.unwrap_or_default());

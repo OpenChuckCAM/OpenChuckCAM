@@ -69,7 +69,18 @@ mod window_start;
 mod window_title;
 mod workholding_panel;
 
+/// Names the release channel's folders before anything reads or writes a user file: the
+/// settings, the machine and tool libraries and the log (decision 0732). A refused name, which
+/// cannot happen for the two built-in ones, leaves the release folders.
+fn choose_channel_folders() {
+    let channel = openchuck_buildinfo::Channel::current();
+    if let Err(error) = openchuck_app::library::set_app_folder(channel.app_folder()) {
+        eprintln!("error: {error}");
+    }
+}
+
 fn main() -> ExitCode {
+    choose_channel_folders();
     logging::attach_parent_console();
     graphics::init_logging();
     logging::install_panic_hook();
