@@ -64,6 +64,11 @@ Recorded as relayed by the coordinator (decision 0049). Each amends the answers 
 
 The Thorough gouge check is an optional stronger guarantee: the whole move proven within the tolerance, or the place listed. The owner chose A on 29 Nov 2026 (relayed); the acceptance of this record as amended is the owner's, given through the coordinator (OI-9975, provisional).
 
+**Tool types, 29 Nov 2026 (the owner's addition to Q2 A).** The guide's text under the setting says what to expect for each tool type simultaneous finishing takes: flat end, ball end, bull nose, tapered ball, V-bit, chamfer and a custom profile. It gives the measured numbers where there are any and says "not measured" elsewhere. Lane SE-PERF is measuring the bull nose and the flat end on the STEP part, and the ball end on the flat-end mesh case, so that the factors per tool type are on the same parts. The numbers go in *Verification (SE-2)*.
+
+- *Why the tool matters.* A flat end's or bull nose's corner, beside a wall on surfaces hidden from a straight approach, sits at the layer's floor. Those checks fail and are retried. A ball end has no such corner.
+- *Proposed, for the owner: a note at the setting.* With the box ticked and a flat end or bull nose as the tool, a line under the row would say "With a flat end or bull nose this check can take many times longer, most of all on surfaces hidden from a straight approach." It is a note, not a warning, and blocks nothing. It is not built until the owner agrees.
+
 ### What each setting guarantees
 
 Neither setting says a program is safe (NFR-12). Both are about the surface the program was made from, within the tolerance.
