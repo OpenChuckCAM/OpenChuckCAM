@@ -44,7 +44,7 @@ Updating an existing install (the owner's requirement, relayed 29 Nov 2026). The
 10. **User data is left alone,** by update and by uninstall: logs under `%LOCALAPPDATA%\OpenChuckCAM\logs`, the tool library under `%APPDATA%`, and every project file. The uninstaller says so.
 11. **One Settings entry.** The update rewrites the same key: `DisplayVersion` becomes the new version and `DisplayName`, the uninstaller and the Start Menu shortcut are replaced at the same place. The entry count stays one.
 12. **The application running.** Before changing anything the installer tests whether it can replace `openchuck-ui.exe`, `openchuck-cli.exe` and `openchuck-step-worker.exe` (a rename within the folder). If one is in use, an interactive install shows a plain message asking the user to close OpenChuckCAM, with Retry and Cancel; a silent install (`/S`) exits with a non-zero code and writes the reason to the installer's log, and changes nothing. It never ends a process.
-13. **Same version and older version** (recommended, the owner's choice: question 8). Same version: allowed, as a repair or a reinstall of another build of that version (a release candidate and its release have the same plain version, and a nightly has the workspace version too), and the installer says "Reinstalling". Older version: the installer refuses, saying that a newer OpenChuckCAM is installed and naming both versions, and how to remove the new one first; a silent install exits non-zero. The reason: an older build may not open what a newer one wrote, and the newer file list is not known to it.
+13. **Same version and older version** (the owner's Q8, answer A, relayed 29 Nov 2026: this design as written). Same version: allowed, as a repair or a reinstall of another build of that version (a release candidate and its release have the same plain version, and a nightly has the workspace version too), and the installer says "Reinstalling". Older version: the installer refuses, saying that a newer OpenChuckCAM is installed and naming both versions, and how to remove the new one first; a silent install exits non-zero. The reason: an older build may not open what a newer one wrote, and the newer file list is not known to it.
 14. **A failed or cancelled update leaves the old install working.** Nothing is changed until the in-use test (item 12) passes. The installer then moves the old files into `<install folder>\.update-backup`, writes the new ones, and on any failure puts the backup back; it deletes the backup when the update has succeeded. Cancelling before the copy changes nothing. This is not a transaction: a power cut or a killed installer part-way can leave a mixed folder, and running the installer again repairs it (the backup folder is then used or removed first). This is to be proved by a test (item 19).
 15. **The version shown matches the About text.** The installer's title, the Settings entry and the file name show the workspace version, the same as the About box's first line; a release candidate's marker follows Q-RC-ABOUT.
 
@@ -77,10 +77,10 @@ Options 1, 2, 3 and 5 above. MSI is the choice if group-policy deployment is wan
 ## Owner questions
 
 7. The wording of the installer's first-run steps, with signing out of scope.
-8. Release channel: refuse an older version (recommended) and allow the same version as a repair (recommended)? The Pre-release channel never refuses (item 17).
+Q8, answered A (relayed 29 Nov 2026): the Release channel refuses an older version and allows the same version as a repair; the Pre-release channel never refuses (item 17).
 Q10, answered A (relayed 29 Nov 2026): the channel is "Pre-release", holding nightlies and release candidates.
 Q-RC-ABOUT (decision 0717): whether a release candidate's installer title and file name carry "release candidate N".
-Decided: the form (Q4), per user, nightly installers in a separate location (Q6) and separate data per channel (Q9), all relayed. The application change for separate data is decision 0732, which comes first.
+Decided: Q8, the form (Q4), per user, nightly installers in a separate location (Q6) and separate data per channel (Q9), all relayed. The application change for separate data is decision 0732, which comes first.
 
 ## Cost (to be measured)
 
