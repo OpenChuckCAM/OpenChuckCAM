@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.0
+
+- **Family release (0.80.0; PATH-QUALITY; issue #1013):** `openchuck-path` clips Round facing's unfaced stretches to the faced span and measures them there; no change to this crate.
+
 ## 0.78.0
 
 - **Family release (0.78.0; PATH-QUALITY; issues #880 and #996):** `openchuck-path` adds `Pass::turn_above` and `FacingGeometry::Round::above` (breaking), raises Round facing's links that turn A above the setup, and leaves Round unfaced where the part stands above the finished radius; no change to this crate.

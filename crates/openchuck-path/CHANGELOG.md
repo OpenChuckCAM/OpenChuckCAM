@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.80.0 (PATH-QUALITY; issue #1013; review findings of #1012; not breaking, output change in rare cases; version provisional)
+
+- **Changed note (Facing, Round where the part stands above the finished radius):** the unfaced stretches the note names are clipped to the faced span and joined where they meet, as the completion check leaves them; the reach, and the Finished size it suggests, are measured within the faced span.
+- **Changed output (Facing, Round, a stock to leave at or past the finished radius):** the part's own stretches are left unfaced, each with its own reach, instead of the whole span with an infinite reach.
+- **Faster, same output:** the stretches are taken from the faced span, and each slab's cuts are read by the completion check, in one ordered sweep.
+
 ## 0.78.0 (PATH-QUALITY; issues #880 and #996; decisions 0713 and 0714, proposed; breaking, output change)
 
 - **Added (breaking):** `Pass::turn_above: Option<f64>`, how far from the rotary axis a link into the pass must be before it turns A. The assembler's link rises there first, turns A, and comes down; a link that does not turn A, or is already above it, is unchanged. A struct literal of `Pass` must now give it (`None` keeps today's links).
