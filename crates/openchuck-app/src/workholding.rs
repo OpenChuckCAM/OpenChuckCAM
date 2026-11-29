@@ -880,10 +880,11 @@ pub fn unheld_tabs(
         }
         let text = match tab.layout {
             TabLayout::AroundAxis { count, .. } if count > 1 => format!(
-                "Tab {number} ({count} tabs round the axis, diameter {face_diameter:.3} mm) \
+                "Tab {number} ({} round the axis, diameter {face_diameter:.3} mm) \
                  does not meet the part at its {end} end: the nearest of them is {:.3} mm short \
                  of the part there, so the tabs hold nothing and the part may drop or shift \
                  when it is cut free. Make the tabs wider or move them.",
+                openchuck_path::counted(count as usize, "tab", "tabs"),
                 nearest - radius,
             ),
             TabLayout::AroundAxis { .. } => format!(

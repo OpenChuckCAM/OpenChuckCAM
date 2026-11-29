@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The part's cross-section at one X, as the tab checks need it (OP-21,
 //! SET-09; decision record 0733).
 //!
