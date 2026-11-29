@@ -1,6 +1,6 @@
 # 0719: Cross-platform bit identity on the release platforms: what is identical, what is not, and the golden-file policy (lane PLATFORM-IDENTITY; issue #695; OI-28, OI-64, OI-75)
 
-- **Status:** proposed. The owner chose option B on 29 Nov 2026 (relayed by the coordinator, decision 0049); the record itself is accepted only by the owner. Question 1 under *Owner questions* is answered (macOS means the arm64 runner; Intel macOS support is removed) and question 2 (`libm`) is still open (OI-2290).
+- **Status:** proposed. The owner chose option B on 29 Nov 2026 (relayed by the coordinator, decision 0049); the record itself is accepted only by the owner. Questions 1 (macOS means the arm64 runner; Intel macOS support is removed) and 2 (`libm` pre-approved on a trigger, below) are answered; OI-2290 stays open as the trigger.
 - **Date:** 29 Nov 2026.
 - **Lane:** PLATFORM-IDENTITY, `lane/platform-identity-695` (milestone 2026.2).
 - **Issue:** #695 (narrowed by the owner to the x86-64 platforms the release ships; arm64 is #1020, milestone 2027.1).
@@ -55,7 +55,7 @@ Also: the first fixture, whose pose inputs came from the platform's `sin` and `c
 ## Owner questions (parked, one at a time)
 
 1. (Answered 29 Nov 2026, relayed: option A.) "macOS" in this policy means the arm64 runner the CI has, and the owner removed Intel macOS support: the macOS build is Apple silicon only. No Intel macOS leg is added and x86-64 macOS is not measured, by decision, not by omission.
-2. (Open, OI-2290.) If the platform-maths tables are to be bit-identical, is adopting the `libm` crate (option A) pre-approved?
+2. (Answered 29 Nov 2026, relayed: option A, on a trigger.) The `libm` crate is **pre-approved for the differing operations only** (entry arcs, lead angles, `a_facing`, the kinematics' `sin_cos`, as needed) **if the platform guard ever shows a real golden difference between the runners**. It is **not adopted now**: policy B stands and there is no code change. If the guard fires, the lane or its successor tells the coordinator first, writes the NFR-14 justification (`libm` is outside the crate selection) and a decision record for the owner to accept, and re-blesses only the goldens that depend on those operations.
 3. (Answered 29 Nov 2026: B.) The wording of decision item 2 in the verification plan still needs the owner's agreement before that document is edited; this change does not edit it.
 
 ## Verification
