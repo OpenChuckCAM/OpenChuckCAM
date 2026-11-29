@@ -807,3 +807,45 @@ To update in the first build pull request after PATH-QUALITY-1 merges: OI-318 an
 - **Terms (the owner's addition 3):** the names under *Terms* were checked against TOOL-LOAD-1 (branch `docs/decision-TOOL-LOAD-1-managing-tool-load` at `0792f7fb`: *cut section*, *engaged length*, *width of cut*, *Limit tool load*), PATH-QUALITY-1's PQ-2 (branch `claude/lane-path-quality-pq2-ramps` at `8db9f4cd`: *depth per traverse*), and `main`, where "clearance" is already the linking distance; none is reused with another meaning.
 - **Not verified:** that the continuous seed gives the finish on the blade tips in simulation (SE-3 shows it); the cost of the proven check (SE-1 and SE-2 measure it); no owner project was used.
 - **The figures** are schematics drawn from the code and the measured case.
+
+## Verification (SE-2: the Thorough gouge check)
+
+Work branch `claude/lane-simul-edge-se2-proven-check`, local at the time of writing; the commits named are on it. Release builds, 4 threads, in this lane's container, 29 Nov 2026. Nothing here verifies generated G-code for a machine (NFR-12).
+
+- **What was built.** Simultaneous finishing's Advanced setting **Thorough gouge check** (`thorough_check`, a flag, off by default), directly under **Exact STEP surface contact**, each tooltip naming the other. Behind it is the earlier rule, tier B (lane SE-PERF's `23fab1bd`), with the concave tool's convex hull, the outward winding, the lazy STEP gap data and the confirmed-cut wording. Project schema 30 stores it only when set. `--thorough-gouge-check` on `regenerate` and `simulate` turns it on for one run without saving it. Lane SE-PERF's #1009 fix is merged in (`7b935152`); at release it comes from `main` instead (the coordinator's order of 29 Nov 2026).
+- **Off is the default and machines as before.** Six cases were compared, off against `main`: `lobed`, `crank_stl`, `blisk_flat`, `blisk_ball`, `step_flat` and `step_ball`. Before #1009 was merged, the G-code was byte-identical apart from the version header, and each case took the same time or less (`step_ball` 138.4 s against 162.6 s). The evidence is in `docs/archive/SIMUL-EDGE-1-se2-handover/off-vs-main.txt`. The tests `req_op_12_req_gc_07_with_the_check_off_no_move_is_proven_and_nothing_is_reported` and `req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default` hold this. With #1009 merged, off changes only where #1009 changes it.
+- **On, every kept move is proven or listed:** `req_op_12_with_the_check_on_every_move_is_proven_or_listed`, the thin-tube case. The tier B tests come back (simultaneous walls with the check on, the tool-gap suite less two tier C tests).
+- **Cancel** (the coordinator's agreement of 29 Nov 2026, item a; `72060c8e`). The move check, the thin-wall query and `refine_from` look at the token before each gap they ask. Test-first: `req_op_12_req_nfr_07_a_cancel_stops_the_thorough_check_within_one_gap_query` cancels half way through a run's queries. Before the change, 1,424 queries were asked after the cancel; after it, at most one per thread. No output changes.
+- **Clippy clean with no output change** (`6325b95e`): HashMap became BTreeMap, used only for lookups, and indexing became `get`. With the check on, `lobed`, `crank_stl`, `blisk_ball` and `step_ball` give byte-identical G-code at `1276bb5e` and at `72060c8e`, apart from the header.
+- **Checks at `1276bb5e`:** `cargo fmt --all --check`, `cargo clippy --workspace --all-targets` (no findings), and `cargo xtask deps`, `licences`, `records` and `trace` (106 of 106 P1 requirements have tests) pass. The tests of `openchuck-path`, `openchuck-project`, `openchuck-app` and `openchuck-cli` gave 2,461 passed and 2 skipped at `22ffad14`. `openchuck-path` alone gave 1,169 passed and 1 skipped at `6325b95e`.
+- **Time with the check on** (the record's *What each setting guarantees* table has the off times):
+
+  | Case (tool) | Off | On | Machine |
+  | --- | --- | --- | --- |
+  | `lobed` (ball) | 1.5 s | 2.6 s | other work running |
+  | `crank_stl` (ball) | 1.6 s | 6.4 s | other work running |
+  | `blisk_ball`, STL (ball) | 33.1 s | 74.3 s | other work running |
+  | `step_ball`, STEP (ball) | 138.4 s | 326.2 s | other work running |
+  | `blisk_flat`, STL (flat) | 6.3 s | 1,452 s; SE-PERF, idle machine: 865.5 s | other work running |
+  | `step_flat`, STEP (flat) | 119.5 s | **more than 7,000 s, no program**, at `22ffad14` | idle |
+
+  The guide's time figure waits for runs on an idle machine at the final head (the coordinator's order). The flat end on a STEP part's hidden surfaces is the owner's question (Q-THOROUGH-FLAT, with the coordinator). Until it is answered, the guide's two cells for flat-bottomed tools on STEP hidden surfaces read "to be decided", **and must not ship as they are.**
+- **The work a limit would bound** (gap queries, with the check on, an instrumented copy of `72060c8e`; the numbers for the owner's choice of item c):
+
+  | Case | Visible passes: count, median, max | Hidden passes: count, median, max | Per move: median, p90, max |
+  | --- | --- | --- | --- |
+  | `lobed` | 1, 4,522 | none | 1, 6, 13 |
+  | `crank_stl` | 9, 10,995, 11,967 | 97, 83, 89 | 6, 18, 77 |
+  | `blisk_ball` | 1, 248,024 | 283, 302, 3,441 | 4, 130, 3,584 |
+  | `step_ball` | 9, 12,824, 81,887 | 277, 491, 2,091 | 1, 134, 9,524 |
+  | `blisk_flat` | 1, 707,990 | 665, 1,037, 30,305 | 5, 649, 26,075 |
+  | `step_flat` | to be added when the run ends | | |
+
+  A pass of the drive can be a whole spiral, so a budget per pass would have to sit far above what any one move needs. A budget per move fits the numbers better.
+- **Not verified:**
+  - the guide's times on an idle machine at the final head;
+  - `step_flat` to its end;
+  - the bull nose, tapered ball, V-bit, chamfer and custom profiles (the guide says "not measured");
+  - Simulate with the check on at this head (lane SE-PERF measured it at `23fab1bd`: the worst overcut was 0.051 mm on the STEP ball blisk and 0.0522 mm on the STL flat blisk);
+  - coverage of the changed crates (to run before the push).
+- **Open items:** OI-9975 (acceptance) and OI-9976 (the tags). The owner's questions on flat-bottomed tools and on the work limit are with the coordinator; no `OI-` number has been taken for them yet.
