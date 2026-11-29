@@ -1,6 +1,6 @@
 # decision 0719: cross-platform hashes of the evaluators and the mesh queries
 
-Raw evidence for [decision 0719](../../decisions/0719-cross-platform-bit-identity.md) (its *Verification* section). Produced by lane PLATFORM-IDENTITY (issue #695) on 29 Nov 2026 by the test `platform_identity` in `crates/openchuck-path/tests/platform_identity.rs` (commit `lane/platform-identity-695`), run on the GitHub-hosted runners by a throwaway workflow on the never-merged branch `scratch/platform-identity-run` (workflow `platform-identity-probe.yml`; the branch is deleted once the record is accepted). The runners: `ubuntu-latest` x86-64, `windows-latest` x86-64 (MSVC), `macos-latest` **arm64** (aarch64-apple-darwin). No x86-64 macOS runner exists in the CI.
+Raw evidence for [decision 0719](../../decisions/0719-cross-platform-bit-identity.md) (its *Verification* section). Produced by lane PLATFORM-IDENTITY (issue #695) on 29 Nov 2026 by the test `platform_identity` in `crates/openchuck-path/tests/platform_identity.rs` (commit `lane/platform-identity-695`), run on the GitHub-hosted runners by a throwaway workflow on the never-merged branch `scratch/platform-identity-run` (workflow `platform-identity-probe.yml`; the branch was deleted after the measurements were recorded here, its commits are 1767eb39 and 775f17bf). The runners: `ubuntu-latest` x86-64, `windows-latest` x86-64 (MSVC), `macos-latest` **arm64** (aarch64-apple-darwin). No x86-64 macOS runner exists in the CI.
 
 | File | What it is |
 | --- | --- |
