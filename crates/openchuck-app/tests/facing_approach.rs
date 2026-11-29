@@ -30,6 +30,19 @@ const RADIUS: f64 = 3.175 / 2.;
 /// 71.4 in the owner's layout, 16.990234375 to 89.390234375 here.
 const STOCK_END: f64 = 89.390_234_375;
 const STOCK_TOP: f64 = 17.5;
+/// The example's work zero (Zero at X), in the setup frame: the notes write every position from
+/// it (decision record 0699), the owner's layout of the part.
+const ZERO: f64 = 17.990_234_375;
+
+/// `x`, a setup-frame position, as a note writes it: from the work zero, to three decimals.
+fn w(x: f64) -> String {
+    let text = format!("{:.3}", x - ZERO);
+    if text == "-0.000" {
+        "0.000".to_owned()
+    } else {
+        text
+    }
+}
 
 /// A copy of the Baluster example with the owner's End facing set-up, in a
 /// folder of its own. `extra` adds lines to the operation's parameters.
@@ -448,8 +461,8 @@ fn grip_note(run: &Regeneration) -> String {
 #[test]
 fn req_op_24_req_set_09_baluster_box_facing_stops_short_of_the_held_start() {
     for (extent, left, length) in [
-        ("whole_stock", "16.990", "8.500"),
-        ("part", "17.990", "7.500"),
+        ("whole_stock", 16.990_234_375, "8.500"),
+        ("part", 17.990_234_375, "7.500"),
     ] {
         let runs = facing_beside_the_grip(
             "box",
@@ -460,10 +473,14 @@ fn req_op_24_req_set_09_baluster_box_facing_stops_short_of_the_held_start() {
             assert_clear_of_the_grip(run);
             let note = grip_note(run);
             for part in [
-                "held start (X 16.990 to 24.990)".to_string(),
+                format!("held start (X {} to {})", w(HELD_END - 8.0), w(HELD_END)),
                 "within 0.500 mm".into(),
-                "finished from X 25.490".into(),
-                format!("X {left} to 25.490 ({length} mm along X)"),
+                format!("finished from X {}", w(HELD_END + HELD_CLEAR)),
+                format!(
+                    "X {} to {} ({length} mm along X)",
+                    w(left),
+                    w(HELD_END + HELD_CLEAR)
+                ),
                 "left unfaced".into(),
             ] {
                 assert!(note.contains(&part), "{extent}: {part} not in {note}");
@@ -593,10 +610,12 @@ fn req_op_24_req_set_09_baluster_flat_part_extent_stops_short_of_the_held_start(
         );
         let note = grip_note(run);
         for part in [
-            "held start (X 16.990 to 24.990)".to_string(),
-            format!("finished from X {first:.3}"),
+            format!("held start (X {} to {})", w(HELD_END - 8.0), w(HELD_END)),
+            format!("finished from X {}", w(first)),
             format!(
-                "X 17.990 to {first:.3} ({:.3} mm along X)",
+                "X {} to {} ({:.3} mm along X)",
+                w(17.990_234_375),
+                w(first),
                 first - 17.990_234_375
             ),
             "its passes along X end there".into(),
@@ -803,10 +822,22 @@ fn req_ui_03_req_op_24_the_generated_flat_stop_marker_is_where_its_cut_stops() {
         .unwrap()
         .parse()
         .unwrap();
+    // The note writes the stop from the work zero (decision record 0699); the marker, a label of
+    // the view, still reads the setup's X.
+    let x = x + ZERO;
     assert!(x > limit + 0.5, "the cut stops past the limit here: {x}");
-    assert_eq!(
-        stops(&generated),
-        [format!("Faced from X {x:.3} (held start)")]
+    let labels = stops(&generated);
+    assert_eq!(labels.len(), 1, "{labels:?}");
+    let shown: f64 = labels[0]
+        .trim_start_matches("Faced from X ")
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        (shown - x).abs() < 2e-3 && labels[0].ends_with("(held start)"),
+        "{labels:?} against the note's {x}"
     );
     let stop_lines: Vec<_> = generated
         .lines
@@ -1078,8 +1109,8 @@ fn round_on_the_bar_generates(size: f64, leave: f64) {
                         assert!(
                             stretches
                                 .iter()
-                                .any(|(a, b)| a - 1e-3 <= *x && *x <= b + 1e-3),
-                            "{case}: X {x} stands above the finished radius outside {stretches:?}"
+                                .any(|(a, b)| a - 1e-3 <= *x - ZERO && *x - ZERO <= b + 1e-3),
+                            "{case}: X {x} stands above the finished radius outside {stretches:?} (from the work zero)"
                         );
                     }
                 }
