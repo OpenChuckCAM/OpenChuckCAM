@@ -24,12 +24,15 @@
 //!   swarf tests (OP-10, OP-07).
 //! - [`picking`]: the picking workloads of the budget tests, shared with
 //!   the calibration of their work counts (issue #700).
+//! - [`calibration`]: time budgets that are not asserted under coverage, and
+//!   the nightly check of the work units' calibrated times (issue #700).
 //! - [`hang_limit`]: the wall-clock limit of a hang guard, longer in a
 //!   coverage build (issue #700).
 
 #![warn(missing_docs)]
 
 pub mod brep;
+pub mod calibration;
 pub mod contact;
 pub mod determinism;
 pub mod engagement;
