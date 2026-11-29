@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased (PROJECT-UX-B; issue #705; decision 0712, accepted)
+
+- **Added:** the undo history as the user sees it: `Application::undo_history()` gives every step, oldest first, named in words with its item and value ("Set stepover 1.2 mm (Roughing)"), how long ago it was made, whether it is undone, the project as opened, created or recovered, and where the project was last saved in this session (`history::UndoHistory`, `HistoryStep`, `SavedMark`). `Application::go_to_step(n)` returns to a step by undoing or redoing; a step that does not exist is refused with `AppError::NoHistoryStep` and nothing changes. Each step is named when it runs; the project format and the log lines are unchanged.
+
+## Unreleased (SIM-UX; issue #559; decision 0711, accepted)
+
+- **Added:** `Application::start_regenerate_all`, which makes every enabled operation again whatever the cache holds and simulates as `start_generate` does. An operation whose new toolpath differs from the one kept for the same key gets a run warning ("Regenerate all (operation '<name>'): … a change was not noticed … Please report it …") with the build, the start of the key, the move counts and the first move that differs. The G-code of an operation that was up to date is unchanged.
+- **Changed:** "Regenerate all" posts again rather than reuse the files kept for the same keys (decision 0710), and keeps what it posts.
+- **Added:** `Application::toolpaths_replaced`, the number of times "Regenerate all" has made a kept toolpath again differently. Such a run also drops the posted files kept from the old toolpath, with or without a post chosen. The hidden `note_toolpath_replaced_for_tests` is for a host's tests.
+- **Changed:** posted files are not kept from a run that overlapped one that made a kept toolpath again differently; a "Regenerate all" with no kept result to compare counts as such a run; and `set_cache_versions(0)` drops the posted files.
+- **Changed:** such a "Regenerate all" also drops every kept result it did not make itself, with its stock, and a result or stock from a run that started before it is not kept.
+
+## Unreleased (SIM-UX; issue #698; decision 0710, accepted)
+
+- **Changed:** a run with a post reuses the files posted by an earlier run when every operation's cache key, the project, the post as loaded (a post folder is read again each run), the grouping and the cache's generation are equal; the files, reports, notes, warnings, posted toolpath and times are the same. The last posted files are kept in memory with the pipeline cache and dropped when it is cleared. `Application::posts_made` (hidden) counts the posts made, for tests.
+
 ## Unreleased (SIM-UX; issue #699; decision 0708, accepted)
 
 - **Changed:** `SetupSimulation::deviation` is an `Option<Arc<Deviation>>`: a run that takes the comparison kept with a cached stock shares it instead of copying it (decision 0217).

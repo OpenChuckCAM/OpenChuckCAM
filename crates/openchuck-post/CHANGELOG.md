@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.83.0 (provisional; SEV1-929; issue #998; not breaking, output change)
+## 0.76.0 (SEV1-929; issue #998; not breaking, output change)
 
 - **Fixed (F words never rounded up; decision 0076 amendment 1, the owner's answer B):** every fed F word, per minute (G94) and inverse time (G93), is written as the largest value the `feed` filter writes that is not above the exact feed, after the max-feed clamp. An F word rounded to the nearest value could be rounded up, so the written block was faster than the time the path gave it; on the LinuxCNC post, a move with a tiny X change and a turn of A held to A's limit then went over A's limit, and the Facing written-motion check refused it. `FEED_SIGNIFICANT_FIGURES` is now 4 (was 3): one unit of the fourth figure is at most 0.1 % of the feed, so a block is at most 0.1 % slower than its path time. F words below 100 gain a digit; no position, A word or move count changes. A feed already on a written value keeps it (float noise up to a relative 1e-10 is ignored). An F too small to write is refused with a clear error. No API change beyond the constant's value.
 
