@@ -290,3 +290,76 @@ fn req_op_12_req_nfr_07_a_cancel_stops_the_thorough_check_within_one_gap_query()
         "{after} gap queries after the cancel, {threads} threads"
     );
 }
+
+/// The tube of `finish` with a wall 3 mm thick and, standing on its
+/// outside along X from 0.5 to 1.5 at A 0, a fin `width` wide and `height`
+/// tall, a closed box of its own.
+fn finned(width: f64, height: f64) -> TriangleMesh {
+    let mut mesh = tube(3.0);
+    let base = u32::try_from(mesh.vertices.len()).unwrap();
+    let (x0, x1, y0, y1, z0, z1) = (0.5, 1.5, -0.5 * width, 0.5 * width, 7.9, 8.0 + height);
+    for &(x, y, z) in &[
+        (x0, y0, z0),
+        (x1, y0, z0),
+        (x1, y1, z0),
+        (x0, y1, z0),
+        (x0, y0, z1),
+        (x1, y0, z1),
+        (x1, y1, z1),
+        (x0, y1, z1),
+    ] {
+        mesh.vertices.push(Point3::new(x, y, z));
+    }
+    for t in [
+        [0, 2, 1],
+        [0, 3, 2],
+        [4, 5, 6],
+        [4, 6, 7],
+        [0, 1, 5],
+        [0, 5, 4],
+        [1, 2, 6],
+        [1, 6, 5],
+        [2, 3, 7],
+        [2, 7, 6],
+        [3, 0, 4],
+        [3, 4, 7],
+    ] {
+        mesh.triangles.push([base + t[0], base + t[1], base + t[2]]);
+    }
+    mesh
+}
+
+/// The finned tube finished with a 3 mm flat end mill, the check as
+/// `thorough` says.
+fn finish_fin(thorough: bool) -> GeneratedPath {
+    let tool = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.0);
+    let f = Fixture::new(MeshSurface::new(&finned(0.3, 0.6)).unwrap(), 9.5, &tool);
+    let v: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, ParameterValue::Number(2.0)),
+        (names::TOLERANCE, ParameterValue::Number(TOLERANCE)),
+        (names::FEED, ParameterValue::Number(300.0)),
+        (names::PLUNGE_FEED, ParameterValue::Number(100.0)),
+        (parameter::THOROUGH_CHECK, ParameterValue::Flag(thorough)),
+    ]
+    .into_iter()
+    .map(|(k, x)| (k.to_owned(), x))
+    .collect();
+    let input = f.input();
+    run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap()
+}
+
+#[test]
+fn req_op_12_with_the_check_on_a_move_that_cuts_in_is_split_and_kept_where_its_halves_hold() {
+    // A flat end's corner over a narrow fin: a move between two poses that
+    // each touch the part cuts into the fin's edge. With the check on it is
+    // halved, or raised at its middle, and checked again (decision record
+    // SIMUL-EDGE-1, Q3 and Q4), so the path differs from the default's, and
+    // here every half holds: no area is left out.
+    let on = finish_fin(true);
+    assert_eq!(checked_areas(&on), 0, "{:?}", on.unreached);
+    let off = finish_fin(false);
+    assert_ne!(
+        on.group, off.group,
+        "the check changes the moves over the fin"
+    );
+}
