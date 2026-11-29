@@ -1,7 +1,7 @@
-# CI-HYGIENE-A: the Microsoft apt source is dropped before `apt-get update`, Gate 3's replay step has its own limit, test waits in `openchuck-ui` scale with coverage, and `openchuck-buildinfo` is gated (lane CI-HYGIENE)
+# 0721: the Microsoft apt source is dropped before `apt-get update`, Gate 3's replay step has its own limit, test waits in `openchuck-ui` scale with coverage, and `openchuck-buildinfo` is gated (lane CI-HYGIENE)
 
 - **Status:** Proposed by lane CI-HYGIENE on 28 Nov 2026, built to the plan the coordinator accepted on 28 Nov 2026. No owner decision was needed: no check leaves a run, no test is moved off a profile, and no new job is added.
-- **Number:** provisional (CI-HYGIENE-A); the coordinator assigns the decision number at release. No open item, no project schema number, no spike.
+- **Number:** 0721, assigned by the coordinator at release (provisional `CI-HYGIENE-A` until then). No open item, no project schema number, no spike.
 - **Date:** 28 Nov 2026.
 - **Lane:** CI-HYGIENE, branch `claude/lane-ci-hygiene`, from `main` at `f906fa5`.
 - **Issues:** #983, #974, #982, the nightly-coverage issue #170, and as riders #461, #941 and item 1 of #984 (added 29 Nov 2026 at the coordinator's word).
