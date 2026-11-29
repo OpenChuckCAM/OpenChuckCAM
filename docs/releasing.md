@@ -4,6 +4,7 @@ Two kinds of release, each started by a tag: the library family on crates.io (`l
 
 - [The library family on crates.io](#the-library-family-on-cratesio)
 - [Each application release](#each-application-release)
+- [Release candidates](#release-candidates)
 - [What the application archives hold](#what-the-application-archives-hold)
 - [Protect the release tags](#protect-the-release-tags)
 - [One-time setup for the documentation site](#one-time-setup-for-the-documentation-site)
@@ -81,6 +82,17 @@ A released version of the guide is never changed. If one holds an error that mat
 3. adds a line to that release's notes giving the new manifest's SHA-256.
 
 The next deploy publishes the change. Nothing else ever writes that branch.
+
+## Release candidates
+
+[Decision 0717](decisions/0717-release-candidates.md) (issue #777). A release candidate is a pre-release of the version about to be released, for testing before the release.
+
+- **The tag:** `app-v<version>-rc<N>`, `<version>` the workspace version in `Cargo.toml` (it is not changed for a candidate) and N a positive whole number without a leading zero: `app-v0.56.0-rc1`, then `-rc2`. A library tag takes no suffix.
+- **What the run does:** the same as for a release: the release gate (it checks the tag's form and version), the archives and their checks, the user guide built and checked at the candidate's tag, and the release notes check (the version's section must exist, as for a release; whether a candidate may do without it is not decided, decision 0717 question 2). The archives are named `openchuckcam-<version>-rc<N>-<target>`.
+- **What is different:** the GitHub release is a **pre-release** titled "OpenChuckCAM <version> release candidate <N>", whose notes say it is a candidate and not the release. The programs say "OpenChuckCAM <version> release candidate <N>" in Help > About, in `openchuck-cli --version` and in Results; they are built for the Pre-release channel, so they keep their settings, machine profiles, tool library and log in `OpenChuckCAM-Prerelease` folders, apart from a release's (decision 0732). **No guide is published** (`publish-docs` is skipped), so the site's version list shows releases only. crates.io is not reached: only a `lib-v` tag run can publish crates.
+- **What is not different:** the generated G-code. It carries the plain version, so a candidate and the release write the same program for the same project, post and version (GC-07, NFR-06). The notice that generated G-code must be verified before it is run on a machine (NFR-12) is in a candidate's notes as in a release's.
+- **The release after it** is a new tag, `app-v<version>`, on the commit to release: a candidate is never promoted by editing its release.
+- **First use:** the candidate path of the workflow runs for the first time on a real candidate tag; the owner's first test is in a private copy of the repository, not in this one (decision 0717 question 3). A dry run (`dry_run` ticked) does not reach `publish-app`, so it does not prove this path.
 
 ## What the application archives hold
 
