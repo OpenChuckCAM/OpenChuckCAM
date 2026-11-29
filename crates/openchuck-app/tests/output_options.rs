@@ -685,10 +685,10 @@ fn req_gc_12_the_sheet_describes_each_setups_stock_and_work_offset() {
     assert_eq!(fact("Part"), "models/cube.stl");
     assert_eq!(
         fact("Stock"),
-        "cylinder, diameter 20 mm, length 14 mm, from X -7 mm"
+        "cylinder, diameter 20 mm, length 14 mm, from X -7.000 mm"
     );
     assert_eq!(fact("Stock material"), "oak");
-    assert!(fact("Work offset").starts_with("G54, work zero at model X 0 mm"));
+    assert!(fact("Work offset").starts_with("G54, work zero 0 mm from the rotary reference point"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -926,8 +926,8 @@ fn req_gc_12_req_set_09_req_op_21_the_sheet_shows_each_setups_held_regions_and_t
         [
             [
                 "1",
-                "-6",
-                "0",
+                "-6.000",
+                "0.000",
                 "cylinder",
                 "6",
                 "on the axis",
@@ -935,8 +935,8 @@ fn req_gc_12_req_set_09_req_op_21_the_sheet_shows_each_setups_held_regions_and_t
             ],
             [
                 "2",
-                "5",
-                "7",
+                "5.000",
+                "7.000",
                 "frustum",
                 "6 to 10",
                 "on the axis",
