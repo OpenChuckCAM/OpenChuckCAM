@@ -118,6 +118,8 @@ Branch `claude/lane-wf-2a`, local until released; the application, command line 
 - **Guard.** `xtask/messages.toml` `[raw_positions]` falls from 44 to 22 raw sites in 7 fewer files; what is left is the setup fields' own texts (the setup form, the workholding view and panel, the command line's `setup` printout), the formatter, the labelled stock start, and the overlay labels' one helper (it converts with the formatter's frame and fits the decimals to the label's 32 characters).
 - **Left for WF-2b.** The setup fields (Start X, X from and X to, the held regions, the tabs, the grips and the Position row) typed and shown in work-zero X and converted at the edge, the command line's `setup` options and printout, the workholding view and panel.
 
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
+
 ## Verification
 
 Docs only. The inventory was read from the code at `main` (17dcdded) with one search pass of `crates/` and `apps/` and a check of the key claims: the work zero marker's place (`scene.rs`), `RotaryFrame::work` and the G-code conversion (`convert.rs`), the playback line and cursor readout (`playback_panel.rs`, `viewport_overlays.rs`), and `SetupFrame` and decision 0201. The counts are by site, approximate. Not verified: no program was run; the 52.900 and 34.910 figures are the PATH-QUALITY lane's, not re-measured; the "last bit" risk of Option C is a reading, not a measurement.
