@@ -29,7 +29,7 @@ fn surface_fixture(name: &str) -> (Rig, Arc<openchuck_app::stockplay::StockSurfa
     // #454).
     rig.shell.play.set_bands_on(true);
     rig.shell.play.go_to_end();
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(120);
     while rig
         .shell
         .viewport

@@ -1576,7 +1576,7 @@ fn req_nfr_04_a_path_of_two_million_moves_is_displayed_within_its_budget() {
 /// Only the cut part at the end of a setup's program carries deviation
 /// colours, and only when they are asked for: an interim cut part and a
 /// playing frame are plain (the owner's decision A of 26 Nov 2026, issue
-/// #454; decision SIM-UX-A).
+/// #454; decision 0740).
 #[test]
 fn req_sim_05_req_nfr_04_only_the_cut_part_at_a_setups_end_is_coloured() {
     let (dir, app, _) = project("colours-at-end");
@@ -1644,7 +1644,7 @@ fn req_sim_05_req_nfr_04_only_the_cut_part_at_a_setups_end_is_coloured() {
 
 /// The sample index is built when colours are first made, not by preparing
 /// playback, and the final coloured cut part is made once and kept
-/// (issues #538 and #454; decision SIM-UX-A).
+/// (issues #538 and #454; decision 0740).
 #[test]
 fn req_sim_05_req_nfr_04_the_sample_index_and_the_final_colours_are_made_once_when_needed() {
     let (dir, app, _) = project("colours-lazy");

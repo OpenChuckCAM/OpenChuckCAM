@@ -302,7 +302,7 @@ Technology choices (crates, geometry kernel, rendering stack) are made in the ar
 | ID | Requirement | Priority |
 |---|---|---|
 | NFR-01 | Written in Rust, with the engine (import, toolpaths, simulation, post-processing) in a library separate from the UI, so it can run headless and be tested without a window. | P1 |
-| NFR-02 | Runs on Windows, macOS and Linux, with 3D rendering through each platform's native graphics support. | P1 |
+| NFR-02 | Runs on Windows, on macOS on Apple silicon, and on Linux, with 3D rendering through each platform's native graphics support. | P1 |
 | NFR-03 | Orbit, pan and zoom stay smooth (target 30 frames per second or better) on models of up to 1 million triangles. | P1 |
 | NFR-04 | Toolpath generation and simulation use multiple CPU cores, and never block the UI. | P1 |
 | NFR-05 | Geometry and toolpaths are computed in double precision, with a default toolpath tolerance of 0.01 mm that the user can change. | P1 |
