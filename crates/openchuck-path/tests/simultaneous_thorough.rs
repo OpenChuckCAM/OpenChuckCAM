@@ -650,3 +650,56 @@ fn req_op_20_a_seed_s_shank_check_does_not_drop_the_cutting_part_again() {
         "{again} of {drops} cutting-part drops repeat the one just made on the same line"
     );
 }
+
+#[test]
+fn req_op_12_the_refined_placement_is_asked_for_only_with_the_check_on() {
+    // Decision record SIMUL-EDGE-1, Q-O2 and Q-PLACE (the project owner's
+    // answers of 29 Nov 2026): a STEP part's drops are placed on the surface
+    // the check measures, refined to a quarter of its limit (1.25 times the
+    // tolerance), only with the Thorough gouge check on.
+    use openchuck_path::params::ParameterValue;
+    use openchuck_path::strategy::Strategy;
+    let strategy = openchuck_path::SimultaneousFinishing;
+    let with = |pairs: &[(&str, ParameterValue)]| {
+        let values: BTreeMap<String, ParameterValue> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect();
+        strategy.refined_placement(&values)
+    };
+    let on = (parameter::THOROUGH_CHECK, ParameterValue::Flag(true));
+    // Off by default, and off when stored off.
+    assert_eq!(with(&[]), None);
+    assert_eq!(
+        with(&[(parameter::THOROUGH_CHECK, ParameterValue::Flag(false))]),
+        None
+    );
+    // (The owner's answer A: the switch to "always" stays off.)
+    const { assert!(!openchuck_path::simultaneous::PLACE_ON_CHECKED_SURFACE_ALWAYS) };
+    // On, from the stored tolerance, or the default 0.01 mm.
+    let close = |got: Option<f64>, want: f64| {
+        assert!(
+            got.is_some_and(|g| (g - want).abs() < 1e-12),
+            "{got:?} for {want}"
+        );
+    };
+    close(with(std::slice::from_ref(&on)), 0.003125);
+    close(
+        with(&[on.clone(), (names::TOLERANCE, ParameterValue::Number(0.02))]),
+        0.00625,
+    );
+    close(
+        with(&[on.clone(), (names::TOLERANCE, ParameterValue::Integer(1))]),
+        0.3125,
+    );
+    // A tolerance that is no tolerance asks for nothing.
+    assert_eq!(
+        with(&[on.clone(), (names::TOLERANCE, ParameterValue::Number(-1.0))]),
+        None
+    );
+    // Another strategy asks for nothing.
+    assert_eq!(
+        openchuck_path::HelicalFinishing.refined_placement(&BTreeMap::new()),
+        None
+    );
+}
