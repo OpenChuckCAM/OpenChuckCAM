@@ -892,7 +892,7 @@ Work branch `claude/lane-simul-edge-se2-proven-check`, local at the time of writ
   - **`351ebfb8`, OI-2286 continued:**
     - `node_or_lost` gives the node and, where the node is lost, the shank break, both from one drop.
     - A test pose's deviation and its shank check read one drop.
-    - Test first: `req_op_20_oi_2286_a_seed_s_shank_check_does_not_drop_the_cutting_part_again`. The drops repeated at once on the same line were 631 of 10,587 before, 214 after `7cf4bcbb`, and 0 now (9,842 drops).
+    - Test first: `req_op_20_a_seed_s_shank_check_does_not_drop_the_cutting_part_again`. The drops repeated at once on the same line were 631 of 10,587 before, 214 after `7cf4bcbb`, and 0 now (9,842 drops).
   - **Not built:** lane A's finding 7, the duplicate stretch query. The child range is recomputed, so the query is not bit-identical, and skipping it could change a verdict at rounding level. It was 2 to 3% of queries.
   - **Byte-identity:** G-code identical apart from the header to `1276bb5e`, at `7cf4bcbb` and again at `351ebfb8`. That holds on all six cases with the check off, and on `lobed`, `crank_stl`, `blisk_ball`, `step_ball` and `blisk_flat` with it on. `step_flat` with the check on does not finish, so it is not compared.
   - **`be1401ca`, issue #1017, NOT byte-identical.**
