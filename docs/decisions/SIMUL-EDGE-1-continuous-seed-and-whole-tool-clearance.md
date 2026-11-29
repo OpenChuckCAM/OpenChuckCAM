@@ -797,6 +797,7 @@ Added (provisional numbers):
 
 - **OI-9975** (29 Nov 2026): the owner's acceptance of this record as amended on 29 Nov 2026. Open.
 - **OI-9976** (29 Nov 2026): the annotated tags that keep the shelved measure, which the lane's session could not push. Open.
+- **OI-2298** (29 Nov 2026): whether the product's Exact STEP surface contact meets the rim-on-edge ties found in the O2 trace (a flat end's exact drop that finds nothing, or the far side of the part, where its rim lies exactly on an edge), outside the Thorough gouge check, where the drop then falls back to the import tessellation. Open.
 - **OI-9977** (29 Nov 2026): the owner's approval of the plan that follows the review of the Thorough gouge check (Q-PLAN). The plan and its evidence are in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`. It raises Q-MEASURE, Q-PLACE, Q-1014-C and Q-1014-TARGET, and holds Q-1010 and Q-THOROUGH-FLAT until its step 2. **Accepted by the owner on 29 Nov 2026 (relayed by the coordinator), option A:** steps 1 to 4 as written; step 5 comes back to the owner after the measure answer. O2 is built for the check-on case, with the always-on switch kept separate until Q-PLACE is answered. Closed.
   - **Q-PLACE, answered C by the owner on 29 Nov 2026 (relayed).** O2 (a flat end or bull nose on a STEP part placed on the surface the check measures) is built for the check-on case, with the switch to "always" kept separate. The owner decides "always" after seeing the idle whole-job times of the six cases with O2 in both modes. "Always" is not on by default before then.
 
@@ -910,9 +911,21 @@ Work branch `claude/lane-simul-edge-se2-proven-check`, local at the time of writ
 
   Placement against the exact drop, sampled every 25th drop (negative means deeper):
   - today's placement: median −0.0018 mm, p10 −0.0113 mm, worst −0.179 mm;
-  - (ii): median −0.0002 mm, p10 −0.0021 mm, with untraced tails at −0.0164 mm and +18.6 mm.
+  - (ii): median −0.0002 mm, p10 −0.0021 mm, with tails at −0.0164 mm and +18.6 mm, traced below.
 
-  The owner answered C on 29 Nov 2026 (relayed): investigate first. (ii)'s two unexplained samples are traced, and its per-drop time is measured with the mesh built beforehand, before the owner chooses (i) or (ii). Nothing for O2 is built until then. E2 (the fitter reading the cut at the face it rests on) was measured by lane SE-PERF on `blisk_flat` with the check off, against #1010:
+  The owner answered C on 29 Nov 2026 (relayed): investigate first. The trace was run the same day: the same case and build, with each sample more than 0.0035 mm from the exact drop logged with its line, both placements, the face and each contact's distance to the exact faces. The mesh was built before any drop was timed.
+
+  | Placement | Moves failing | Gap queries | Mean drop | Check time, 3,000 moves | Whole run to the 3,000th move |
+  | --- | --- | --- | --- | --- | --- |
+  | (i) Exact outline drop | 26 | 42,767 | 137.9 µs | 8.9 s | 132.9 s |
+  | (ii) Refined tessellation | 24 | 44,859 | 15.9 µs | 8.0 s | 64.6 s, building the mesh included |
+
+  The difference in whole-run time before the check is measured but was not traced. (ii) against the exact drop, along the drop line, 1,581 samples: median −0.00023 mm, p10 −0.0023 mm, p90 +0.00025 mm, worst −0.0193 mm and +18.57 mm.
+  - **The deep samples (−0.0164 mm, −0.0193 mm in this run)** are on drop lines that meet the face at a grazing angle. Every refined contact of the 148 logged samples lies within 0.0027 mm of the exact faces, inside the refinement bound of 0.003125 mm. For example, −0.01687 mm along the line on face 23 with the contact 0.00213 mm off the face is a line about 83° from the face's normal. The depth of the exact surface inside the tool at these poses was not measured with the checker; step 2's tests measure it.
+  - **The +18.57 mm sample is a tangency tie.** At tip X 79.49, axis (0, 0.866, −0.5), the rim of the 3 mm flat end lies exactly on the edge circle of a shoulder (face 15, X 77.99). The refined mesh rests the tool on that edge (offset 9.00, its contact on the faces); the exact drop passes it and finds the far side of the part (offset −9.57). At the exact pose the mesh's contact point is 1.5000 mm from the tool's axis, the tool's radius, so it is on the tool's side, not inside it. The +0.111 mm sample (axis (0, −0.866, −0.5)) is the same edge, at 1.50001 mm. Neither placement puts the tool into the part by more than rounding.
+  - **The exact drop at these ties** often finds nothing: 12 times in the exact run and 9 in the refined run, at offsets near 9.0 and 20.0, the shoulders' radii. Under (i) those drops fall back to the import tessellation. Whether the product's Exact STEP surface contact meets the same ties outside the check is OI-2298.
+
+  **The owner answered A on 29 Nov 2026 (relayed by the coordinator):** with the Thorough gouge check on, a flat end or bull nose on a STEP part is placed on the refined tessellation, (ii). Its placement is as accurate as the refinement bound (about 0.003 mm), not exact. The switch to "always" stays separate (Q-PLACE C). Step 2 builds it, with the two tie poses and the grazing pose as regression cases against `Geometry::of_faces` and `Geometry::clearance`, and archives the raw logs. E2 (the fitter reading the cut at the face it rests on) was measured by lane SE-PERF on `blisk_flat` with the check off, against #1010:
   - the same 0.0522 mm overcut at 0.1 mm cells;
   - 0.0262 mm at 23 samples at 0.025 mm cells, against #1010's 0.0286 mm at 43;
   - 402,949 samples left over 0.1 mm, against #1010's 405,081;
