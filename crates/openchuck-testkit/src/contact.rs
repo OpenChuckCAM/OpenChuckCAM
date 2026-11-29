@@ -2175,11 +2175,39 @@ fn corners_least(planes: &[(Vec3, f64)], m: Vec3) -> Option<f64> {
     least
 }
 
+/// Which triangles of a tessellation of a curved exact part meet at a real
+/// outside edge, for [`Geometry::face_gap_at_edges`] (lane SE-PERF, 28 Nov
+/// 2026). The facets' corners lie on the curved edge, a hair outside a
+/// curved neighbour's chord, so the mesh alone does not show such a pair
+/// convex. The rule uses nothing of the exact part or of the product's own
+/// classification of its edges, only the two triangles: where their normals
+/// turn by more than `turn`, a corner of one may be up to `slack` above the
+/// other's plane and the pair still meets at a convex edge. `slack` is the
+/// tessellation's error, mm; it must be far smaller than the triangles, or
+/// a sharp inside corner between two triangles that small would pass too.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeRule {
+    /// How far a corner may be above the other triangle's plane, mm.
+    pub slack: f64,
+    /// The least turn between the two normals for the slack to apply,
+    /// radians.
+    pub turn: f64,
+}
+
+impl EdgeRule {
+    /// The mesh alone: no slack at any turn ([`Geometry::face_gap`]).
+    pub const MESH: Self = Self {
+        slack: 0.0,
+        turn: std::f64::consts::PI,
+    };
+}
+
 /// The planes `(n, d)` of the triangles meeting triangle `i` of `triangles`
 /// at a convex edge or corner: those with a corner at one of its corners,
-/// not in its plane, each with every corner on or below the other's plane.
+/// not in its plane, each with every corner on or below the other's plane
+/// (or within the slack of `edges` above it, where they turn sharply).
 /// Found pair by pair, by distance.
-fn convex_planes(triangles: &[[Point3; 3]], i: usize) -> Vec<(Vec3, f64)> {
+fn convex_planes(triangles: &[[Point3; 3]], i: usize, edges: EdgeRule) -> Vec<(Vec3, f64)> {
     let plane = |t: &[Point3; 3]| {
         let n = (t[1] - t[0]).cross(t[2] - t[0]);
         let len = n.length();
@@ -2211,6 +2239,13 @@ fn convex_planes(triangles: &[[Point3; 3]], i: usize) -> Vec<(Vec3, f64)> {
         if nq.dot(n) > 1.0 - 1e-12 {
             continue;
         }
+        // Across an edge the faces turn sharply at, a corner may rise the
+        // rule's slack above the other's plane ([`EdgeRule`]).
+        let near = if nq.dot(n) < edges.turn.cos() {
+            near.max(edges.slack)
+        } else {
+            near
+        };
         let under =
             |pts: &[Point3; 3], n: Vec3, d: f64| pts.iter().all(|p| n.dot(p.to_vec()) - d <= near);
         if under(q, n, d) && under(t, nq, dq) {
@@ -2231,6 +2266,18 @@ impl Geometry {
     /// below the plane of each face meeting it at a convex edge or corner
     /// (the depth into the material: a point that near a neighbour's plane
     /// is that near the surface).
+    ///
+    /// **Not an oracle for a cut at a real edge of a curved part's
+    /// tessellation** (lane SE-PERF, 28 Nov 2026). Which neighbours clip is
+    /// decided from the mesh alone ([`convex_planes`]: every corner of each
+    /// triangle on or below the other's plane). On a tessellation of an
+    /// exact part the facets' corners lie on the curved edge, a hair
+    /// outside a curved neighbour's chord (0.000065 mm at a blade tip of
+    /// the blisk), so a pair across a real outside edge can fail that test,
+    /// lose its clip, and the face then counts the tool beyond the edge
+    /// down to the layer. A missing clip only counts more, so an answer
+    /// within the tolerance is proven; an answer deeper than it at such an
+    /// edge is not a proven cut: ask [`Self::face_gap_at_edges`].
     pub fn face_gap(
         &self,
         tool: &ConvexTool,
@@ -2238,6 +2285,25 @@ impl Geometry {
         axis: Vec3,
         layer: f64,
         inside: f64,
+        settings: &Settings,
+    ) -> Result<Bounded, ContactError> {
+        self.face_gap_at_edges(tool, tip, axis, layer, inside, EdgeRule::MESH, settings)
+    }
+
+    /// [`Self::face_gap`] for a tessellation of a curved exact part: the
+    /// faces that clip are those the mesh shows convex and those `edges`
+    /// takes as meeting at a real outside edge ([`EdgeRule`]). With it an
+    /// answer deeper than the tolerance at such an edge is a cut by the
+    /// measure, to within the tessellation's error.
+    #[allow(clippy::too_many_arguments)]
+    pub fn face_gap_at_edges(
+        &self,
+        tool: &ConvexTool,
+        tip: Point3,
+        axis: Vec3,
+        layer: f64,
+        inside: f64,
+        edges: EdgeRule,
         settings: &Settings,
     ) -> Result<Bounded, ContactError> {
         let Settings {
@@ -2288,7 +2354,7 @@ impl Geometry {
             let n = (p[1] - p[0]).cross(p[2] - p[0]);
             let len = n.length();
             if len > 0.0 {
-                let clips = convex_planes(&self.triangles, i)
+                let clips = convex_planes(&self.triangles, i, edges)
                     .into_iter()
                     .map(|(n, d)| (n, d - inside))
                     .collect();

@@ -2396,6 +2396,18 @@ pub(crate) fn search(
         let Some(piece) = state.queue.pop() else {
             break found;
         };
+        // A caller that gave a number of pieces only asks whether the gap
+        // is above its acceptance (lane SE-PERF). A real point found below
+        // it settles that: the exact gap is at most the value found, so no
+        // bound of it can reach the acceptance, and the answer is what the
+        // search has, not narrowed further.
+        if budget.is_some()
+            && state
+                .best
+                .is_some_and(|(value, _, e)| value + 2.0 * e < accept)
+        {
+            break piece.lower.min(found);
+        }
         if piece.lower >= found - GAP_ACCURACY || piece.lower >= accept || piece.lower > limit {
             if piece.lower < accept {
                 note_short(piece.triangle);

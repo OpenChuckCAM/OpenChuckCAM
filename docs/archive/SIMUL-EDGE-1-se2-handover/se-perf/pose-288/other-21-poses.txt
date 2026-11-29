@@ -1,0 +1,63 @@
+logged [-0.01253,-0.01247] | mesh-convex (zero tolerance) | deepest counted -0.00998 at [ 40.8204  -7.935  -18.3476] tri err 0.0002518001687406013
+logged [-0.01253,-0.01247] | real edges convex, clip at 0.0100 | deepest counted -0.00996 at [ 40.8226  -7.936  -18.3472] tri err 0.0002518001687406013
+logged [-0.01253,-0.01247] | real edges convex, clip at 0.0070 | deepest counted -0.01250 at [ 40.8554  -7.9788 -18.3301] tri err 0.0004876862575166522
+logged [-0.01269,-0.01244] | mesh-convex (zero tolerance) | deepest counted -0.00997 at [42.2318 -2.3381 19.8528] tri err 0.0002523042553583821
+logged [-0.01269,-0.01244] | real edges convex, clip at 0.0100 | deepest counted -0.00996 at [42.2329 -2.337  19.8529] tri err 0.0002523042553583821
+logged [-0.01269,-0.01244] | real edges convex, clip at 0.0070 | deepest counted -0.01250 at [42.2842 -2.2679 19.8635] tri err 0.0007750799327460005
+logged [-0.01255,-0.01244] | mesh-convex (zero tolerance) | deepest counted -0.01009 at [ 45.0688 -18.4437   7.7093] tri err 0.0005836479194833914
+logged [-0.01255,-0.01244] | real edges convex, clip at 0.0100 | deepest counted -0.01009 at [ 45.0688 -18.4437   7.7093] tri err 0.0005836479194833914
+logged [-0.01255,-0.01244] | real edges convex, clip at 0.0070 | deepest counted -0.01248 at [ 45.1072 -18.4266   7.7543] tri err 0.0005836479194833914
+logged [-0.01256,-0.01244] | mesh-convex (zero tolerance) | deepest counted 0.00000 at None tri err None
+logged [-0.01256,-0.01244] | real edges convex, clip at 0.0100 | deepest counted 0.00000 at None tri err None
+logged [-0.01256,-0.01244] | real edges convex, clip at 0.0070 | deepest counted -0.01250 at [ 48.1346 -16.5121  11.2697] tri err 0.0005220063513303574
+logged [-0.01261,-0.01245] | mesh-convex (zero tolerance) | deepest counted -0.00999 at [46.2757  3.2479 19.7243] tri err 0.00025143981581976504
+logged [-0.01261,-0.01245] | real edges convex, clip at 0.0100 | deepest counted -0.00999 at [46.2757  3.2479 19.7243] tri err 0.00025143981581976504
+logged [-0.01261,-0.01245] | real edges convex, clip at 0.0070 | deepest counted -0.01249 at [46.3303  3.3161 19.7154] tri err 0.00045720556860228355
+logged [-0.01255,-0.01247] | mesh-convex (zero tolerance) | deepest counted -0.00988 at [49.5058 19.9567 -1.152 ] tri err 0.00023513568731559076
+logged [-0.01255,-0.01247] | real edges convex, clip at 0.0100 | deepest counted -0.00988 at [49.5058 19.9567 -1.152 ] tri err 0.00023513568731559076
+logged [-0.01255,-0.01247] | real edges convex, clip at 0.0070 | deepest counted -0.01250 at [49.4685 19.9615 -1.1018] tri err 0.0004163733101824673
+logged [-0.01252,-0.01246] | mesh-convex (zero tolerance) | deepest counted 0.00000 at None tri err None
+logged [-0.01252,-0.01246] | real edges convex, clip at 0.0100 | deepest counted 0.00000 at None tri err None
+logged [-0.01252,-0.01246] | real edges convex, clip at 0.0070 | deepest counted -0.01249 at [56.1754 -9.5386 17.5675] tri err 0.00027174876852103066
+logged [-0.01231,-0.01222] | mesh-convex (zero tolerance) | deepest counted -0.00998 at [56.3776 13.9187 14.3481] tri err 0.0002452293425179164
+logged [-0.01231,-0.01222] | real edges convex, clip at 0.0100 | deepest counted -0.00995 at [56.3755 13.9156 14.3511] tri err 0.0002452293425179164
+logged [-0.01231,-0.01222] | real edges convex, clip at 0.0070 | deepest counted -0.01250 at [56.3315 13.8819 14.3858] tri err 0.0002946604802551626
+logged [-0.01216,-0.01203] | mesh-convex (zero tolerance) | deepest counted 0.00000 at None tri err None
+logged [-0.01216,-0.01203] | real edges convex, clip at 0.0100 | deepest counted 0.00000 at None tri err None
+logged [-0.01216,-0.01203] | real edges convex, clip at 0.0070 | deepest counted -0.01249 at [ 52.1233 -13.2705  14.9501] tri err 0.0002429616947574942
+logged [-0.01256,-0.01245] | mesh-convex (zero tolerance) | deepest counted -0.01000 at [64.2256 -2.1384 19.8753] tri err 0.00022648259830759798
+logged [-0.01256,-0.01245] | real edges convex, clip at 0.0100 | deepest counted -0.01000 at [64.2256 -2.1384 19.8753] tri err 0.00022648259830759798
+logged [-0.01256,-0.01245] | real edges convex, clip at 0.0070 | deepest counted -0.01249 at [64.2912 -2.083  19.8839] tri err 0.0007225140473064498
+logged [-0.01263,-0.01244] | mesh-convex (zero tolerance) | deepest counted -0.00996 at [60.207  -5.7401 19.1481] tri err 0.0002382744837206019
+logged [-0.01263,-0.01244] | real edges convex, clip at 0.0100 | deepest counted -0.00995 at [60.2059 -5.7422 19.1475] tri err 0.0002382744837206019
+logged [-0.01263,-0.01244] | real edges convex, clip at 0.0070 | deepest counted -0.01249 at [60.184  -5.7644 19.1412] tri err 0.0007391861276613887
+logged [-0.01253,-0.01246] | mesh-convex (zero tolerance) | deepest counted -0.00997 at [ 60.6088  15.6606 -12.4234] tri err 0.00023563736252896206
+logged [-0.01253,-0.01246] | real edges convex, clip at 0.0100 | deepest counted -0.00997 at [ 60.6132  15.6586 -12.426 ] tri err 0.0002300133782391356
+logged [-0.01253,-0.01246] | real edges convex, clip at 0.0070 | deepest counted -0.01249 at [ 60.6515  15.6383 -12.4532] tri err 0.00032775272898475803
+logged [-0.01169,-0.01156] | mesh-convex (zero tolerance) | deepest counted -0.01006 at [54.5589 18.732  -6.9791] tri err 0.00028246610452764087
+logged [-0.01169,-0.01156] | real edges convex, clip at 0.0100 | deepest counted -0.01006 at [54.5589 18.732  -6.9791] tri err 0.00028246610452764087
+logged [-0.01169,-0.01156] | real edges convex, clip at 0.0070 | deepest counted -0.01250 at [54.6014 18.718  -7.0205] tri err 0.00028246610452764087
+logged [-0.01254,-0.01248] | mesh-convex (zero tolerance) | deepest counted -0.01035 at [ 76.0971 -16.1789  11.7407] tri err 0.0006913800572947797
+logged [-0.01254,-0.01248] | real edges convex, clip at 0.0100 | deepest counted -0.01000 at [ 76.0971 -16.1789  11.7407] tri err 0.00019499870831296562
+logged [-0.01254,-0.01248] | real edges convex, clip at 0.0070 | deepest counted -0.01249 at [ 76.0696 -16.1896  11.7268] tri err 0.0006898573010555387
+logged [-0.01009,-0.00997] | mesh-convex (zero tolerance) | deepest counted -0.00949 at [75.8214  4.0229 19.5807] tri err 0.00030478010676896573
+logged [-0.01009,-0.00997] | real edges convex, clip at 0.0100 | deepest counted -0.00949 at [75.8214  4.0229 19.5807] tri err 0.00030478010676896573
+logged [-0.01009,-0.00997] | real edges convex, clip at 0.0070 | deepest counted -0.01250 at [75.8117  4.0147 19.5801] tri err 6.681916128314924e-05
+logged [-0.01004,-0.00998] | mesh-convex (zero tolerance) | deepest counted -0.01006 at [70.8357 19.2254  5.4745] tri err 0.0005480950893215208
+logged [-0.01004,-0.00998] | real edges convex, clip at 0.0100 | deepest counted -0.00978 at [70.8348 19.2244  5.4752] tri err 0.0003558384592989291
+logged [-0.01004,-0.00998] | real edges convex, clip at 0.0070 | deepest counted -0.01248 at [70.8237 19.2203  5.4833] tri err 0.0005480950893215208
+logged [-0.01012,-0.01002] | mesh-convex (zero tolerance) | deepest counted -0.01032 at [ 70.7924 -12.3109 -15.7487] tri err 0.00046023282463991677
+logged [-0.01012,-0.01002] | real edges convex, clip at 0.0100 | deepest counted -0.01000 at [ 70.7933 -12.3113 -15.7482] tri err 0.0003558384592335878
+logged [-0.01012,-0.01002] | real edges convex, clip at 0.0070 | deepest counted -0.01250 at [ 70.7924 -12.3093 -15.7472] tri err 0.00046023282463991677
+logged [-0.01267,-0.01245] | mesh-convex (zero tolerance) | deepest counted -0.00997 at [75.2923  5.7338 19.15  ] tri err 0.00019533195026610883
+logged [-0.01267,-0.01245] | real edges convex, clip at 0.0100 | deepest counted -0.00996 at [75.2912  5.7328 19.1503] tri err 0.00019533195026610883
+logged [-0.01267,-0.01245] | real edges convex, clip at 0.0070 | deepest counted -0.01249 at [75.324   5.7486 19.146 ] tri err 0.0006727055633703837
+logged [-0.01000,-0.00993] | mesh-convex (zero tolerance) | deepest counted -0.01004 at [70.0841 -0.3363 12.2579] tri err 0.0005162741584239888
+logged [-0.01000,-0.00993] | real edges convex, clip at 0.0100 | deepest counted -0.01004 at [70.0841 -0.3363 12.2579] tri err 0.0005162741584239888
+logged [-0.01000,-0.00993] | real edges convex, clip at 0.0070 | deepest counted -0.01004 at [70.0841 -0.3363 12.2579] tri err 0.0005162741584239888
+logged [-0.01073,-0.01065] | mesh-convex (zero tolerance) | deepest counted -0.00969 at [ 67.6355  11.2151 -16.5478] tri err 0.0004947258311069902
+logged [-0.01073,-0.01065] | real edges convex, clip at 0.0100 | deepest counted -0.00963 at [ 67.6355  11.217  -16.5466] tri err 0.0004947258311069902
+logged [-0.01073,-0.01065] | real edges convex, clip at 0.0070 | deepest counted -0.01249 at [ 67.641   11.2142 -16.5484] tri err 0.00025597201519517485
+logged [-0.01253,-0.01248] | mesh-convex (zero tolerance) | deepest counted -0.01247 at [70.4566 19.1519  5.7398] tri err 0.000448265764883951
+logged [-0.01253,-0.01248] | real edges convex, clip at 0.0100 | deepest counted 0.00000 at None tri err None
+logged [-0.01253,-0.01248] | real edges convex, clip at 0.0070 | deepest counted -0.01249 at [70.353  19.1273  5.813 ] tri err 0.00035537365785406243

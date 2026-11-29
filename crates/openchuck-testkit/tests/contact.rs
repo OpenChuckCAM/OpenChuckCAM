@@ -14,7 +14,7 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use openchuck_testkit::contact::{Bounded, ContactError, ConvexTool, Geometry, Settings};
+use openchuck_testkit::contact::{Bounded, ContactError, ConvexTool, EdgeRule, Geometry, Settings};
 use openchuck_types::brep::{
     BSplinePatch, BrepFace, BrepModel, FaceId, Frame, Surface, SurfaceKind, TrimLoop, UvPoint,
 };
@@ -1062,4 +1062,91 @@ fn req_op_12_face_gap_beside_a_square_edge_is_the_depth_into_the_material() {
         .face_gap(&t, Point3::new(0.0, 0.0, -1.0), up, layer, inside, &s)
         .unwrap();
     holds_face(&plunged, -layer);
+}
+
+/// A real outside edge whose mesh pair is not convex by a hair, as at the
+/// curved edge of a tessellated exact part: a top face in z = 0 and a side
+/// face in y = 0 (facing -Y) meeting at (0.5, 0, 0), with one corner of the
+/// top's triangle `hair` outside the side's plane.
+fn hair_edge(hair: f64) -> TriangleMesh {
+    TriangleMesh {
+        vertices: vec![
+            Point3::new(0.5, 0.0, 0.0),
+            Point3::new(1.5, 1.0, 0.0),
+            Point3::new(-0.5, -hair, 0.0),
+            Point3::new(0.0, 0.0, -1.0),
+            Point3::new(1.0, 0.0, -1.0),
+        ],
+        triangles: vec![[0, 1, 2], [3, 4, 0]],
+    }
+}
+
+#[test]
+fn req_op_12_face_gap_at_edges_clips_across_an_edge_the_mesh_shows_a_hair_concave() {
+    // A ball of radius 1 over the top face, 0.0065 mm into it, 0.05 mm in
+    // from the edge. The top counts it 0.0065 deep. The side would count the
+    // ball's points up to the layer inside it, but they are less than the
+    // acceptance below the top, so the top's clip leaves it nothing: by the
+    // measure the pose is within a tolerance of 0.01 (lane SE-PERF's pose
+    // 288 of 28 Nov 2026). With a corner of the top's triangle 0.0001 mm
+    // outside the side's plane the mesh alone does not show the pair
+    // convex, the clip is lost and the side reads the layer; the edge rule
+    // keeps the clip. With no hair both read the same.
+    let t = ConvexTool::new(&ball2()).unwrap();
+    let tip = Point3::new(0.5, 0.05, -0.0065);
+    let rule = EdgeRule {
+        slack: 2e-4,
+        turn: 20.0_f64.to_radians(),
+    };
+    let s = face_settings();
+    let hair = Geometry::of_mesh(&hair_edge(1e-4)).unwrap();
+    let alone = hair.face_gap(&t, tip, up(), 0.0125, 0.01, &s).unwrap();
+    assert!(alone.upper < -0.012, "{alone:?}");
+    let ruled = hair
+        .face_gap_at_edges(&t, tip, up(), 0.0125, 0.01, rule, &s)
+        .unwrap();
+    holds_face(&ruled, -0.0065);
+    let exact = Geometry::of_mesh(&hair_edge(0.0)).unwrap();
+    holds_face(
+        &exact.face_gap(&t, tip, up(), 0.0125, 0.01, &s).unwrap(),
+        -0.0065,
+    );
+    holds_face(
+        &exact
+            .face_gap_at_edges(&t, tip, up(), 0.0125, 0.01, rule, &s)
+            .unwrap(),
+        -0.0065,
+    );
+}
+
+#[test]
+fn req_op_12_face_gap_at_edges_never_clips_across_an_inside_corner() {
+    // A floor in z = 0 and a wall in x = 0 rising from it: a square inside
+    // corner. The wall's far corner is 1 mm above the floor's plane, far
+    // more than the slack, so the rule adds no clip and the answer is the
+    // mesh's own: the ball 0.006 mm into the floor beside the wall is
+    // counted whole.
+    let mesh = TriangleMesh {
+        vertices: vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(3.0, 0.0, 0.0),
+            Point3::new(0.0, 3.0, 0.0),
+            Point3::new(0.0, 0.0, 1.0),
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+    };
+    let g = Geometry::of_mesh(&mesh).unwrap();
+    let t = ConvexTool::new(&ball2()).unwrap();
+    let tip = Point3::new(1.002, 0.8, -0.006);
+    let rule = EdgeRule {
+        slack: 2e-4,
+        turn: 20.0_f64.to_radians(),
+    };
+    let s = face_settings();
+    let alone = g.face_gap(&t, tip, up(), 0.0125, 0.01, &s).unwrap();
+    let ruled = g
+        .face_gap_at_edges(&t, tip, up(), 0.0125, 0.01, rule, &s)
+        .unwrap();
+    holds_face(&alone, -0.006);
+    holds_face(&ruled, -0.006);
 }

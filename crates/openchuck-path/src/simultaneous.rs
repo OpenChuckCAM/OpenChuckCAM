@@ -1302,30 +1302,58 @@ fn run(
     let reach = hidden_reach(&plan);
     let hidden_count = plan.contours.len() as u64;
     let mut hidden_x = (f64::INFINITY, f64::NEG_INFINITY);
+    for c in &plan.contours {
+        hidden_x = (hidden_x.0.min(c.x), hidden_x.1.max(c.x));
+    }
+    // Each contour's passes are much work and independent of the others',
+    // so each is its own task (lane SE-PERF; as issue #252). What each
+    // finds is taken in afterwards in the contours' order, so the result
+    // is the one the contours give one after another, whatever the thread
+    // count (NFR-06).
+    context.report(
+        "simultaneous finishing: surfaces hidden from the drive",
+        0,
+        Some(hidden_count),
+    );
+    let done = std::sync::atomic::AtomicU64::new(0);
+    let indices: Vec<usize> = (0..plan.contours.len()).collect();
+    let cuts: Vec<Result<Option<(Vec<Pass>, Findings)>>> =
+        parallel::map_each_in_order(&indices, |&k| {
+            context.check_cancelled()?;
+            let Some(c) = plan.contours.get(k) else {
+                return Ok(None);
+            };
+            let track = Track {
+                x0: c.x,
+                x1: c.x,
+                th0: 0.0,
+                th1: 0.0,
+                seeds: (c.length() / hidden::CONTOUR_SEED).ceil().max(1.0) as usize,
+                samples: c.samples.len(),
+                zone: 0,
+                contour: Some(k),
+            };
+            let axis = contour_axis_plan(c);
+            let mut found = Findings::default();
+            let cut = plan.track_passes(&track, &axis, 0.0, &mut found, context)?;
+            let finished = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            context.report(
+                "simultaneous finishing: surfaces hidden from the drive",
+                finished,
+                Some(hidden_count),
+            );
+            Ok(Some((cut, found)))
+        });
     let mut area = None;
-    for k in 0..plan.contours.len() {
-        context.check_cancelled()?;
-        context.report(
-            "simultaneous finishing: surfaces hidden from the drive",
-            k as u64,
-            Some(hidden_count),
-        );
+    for (k, cut) in cuts.into_iter().enumerate() {
+        let Some((cut, found)) = cut? else {
+            continue;
+        };
         let Some(c) = plan.contours.get(k) else {
             continue;
         };
-        hidden_x = (hidden_x.0.min(c.x), hidden_x.1.max(c.x));
-        let track = Track {
-            x0: c.x,
-            x1: c.x,
-            th0: 0.0,
-            th1: 0.0,
-            seeds: (c.length() / hidden::CONTOUR_SEED).ceil().max(1.0) as usize,
-            samples: c.samples.len(),
-            zone: 0,
-            contour: Some(k),
-        };
-        let axis = contour_axis_plan(c);
-        let cut = plan.track_passes(&track, &axis, 0.0, &mut findings, context)?;
+        findings.merge(&found);
+        findings.gouges.extend(found.gouges);
         match groups.last_mut() {
             Some(group) if area == Some(c.area) => group.extend(cut),
             _ => groups.push(cut),
@@ -3522,10 +3550,15 @@ impl Plan<'_> {
         for piece in &pieces {
             context.check_cancelled()?;
             let intervals: Vec<(&Node, &Node)> = piece.iter().zip(piece.iter().skip(1)).collect();
-            let refined: Vec<Result<Refined>> = parallel::map_in_order(&intervals, |(a, b)| {
-                let mut out = Refined::default();
-                self.refine(track, axis, a, b, 0, &mut out).map(|()| out)
-            });
+            // Each interval is much work (its moves are checked, split and
+            // checked again), and a pass between two blades has few of
+            // them: in chunks they would all stay on one thread (lane
+            // SE-PERF; as issue #252 for the passes of axial finishing).
+            let refined: Vec<Result<Refined>> =
+                parallel::map_each_in_order(&intervals, |(a, b)| {
+                    let mut out = Refined::default();
+                    self.refine(track, axis, a, b, 0, &mut out).map(|()| out)
+                });
             let mut points = Vec::new();
             let mut breaks = Vec::new();
             let offset = lead * track.travel();
