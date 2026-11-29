@@ -1,0 +1,16 @@
+schema = 29
+id = "0c0c0786-0000-4000-8000-000000000400"
+order = "U"
+name = "Rough, along"
+setup = "d0105e0c-47ff-475f-88bd-00172cfdc9ed"
+strategy = "rotary_roughing"
+tool = "c0de0001-0000-4000-8000-000000000104"
+selections = []
+
+[parameters]
+adaptive_spacing = false
+allow_single_point_plunge = true
+direction = "along the length of the part"
+entry = "ramp"
+ramp_steeper_near_axis = true
+stock_to_leave = 0.3

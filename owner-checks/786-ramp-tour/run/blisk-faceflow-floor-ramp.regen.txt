@@ -1,0 +1,16 @@
+The program will use these tool numbers, in order of first use:
+  T2   3 mm ball
+warning: Unreached areas (operation 'Face flow, hub floor'): face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 282 (173.8 mm2), a neighbouring face is in the way of the tool; check them in the simulation before running the program.
+note: Face-flow finishing (operation 'Face flow, hub floor'): cuts 12 passes on 1 face.
+note: Face-flow finishing (operation 'Face flow, hub floor'): face 20 is cut from its guide, edge 65 (49.1 mm long), towards the opposite side in 17 passes up to 0.953 mm apart along the face; 12 of them cut and the rest are left out: along them the tool reaches no part of the face it may cut.
+note: Ramp entry (operation 'Face flow, hub floor'): passes 2, 4, 6, 8, 10 and 12 drop more steeply than the ramp angle just before their first point, so their ramps follow that drop there, as the passes themselves do.
+note: Ramp entry (operation 'Face flow, hub floor'): 12 passes, from pass 1 to pass 12 (1, 2, 3 ... 10, 11, 12): their ramps go back and forth over each pass's own path, reversing A 204 times in all during the entries.
+note: Ramp entry (operation 'Face flow, hub floor'): 12 passes are ramped at 3.00 degrees along the tip's path, back and forth in up to 18 legs; the deepest depth per traverse is 1.500 mm, at pass 1, within the tool radius (1.500 mm).
+short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
+  01-setup-1-face-flow-hub-floor.ngc: 11690 moves; replay matches the toolpath (tip 0.0008 mm, A 0.0005 deg; cut 1119.8 s, toolpath 1119.5 s)
+checks before writing the G-code:
+warning: Unreached areas (operation 'Face flow, hub floor'): face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 282 (173.8 mm2), a neighbouring face is in the way of the tool; check them in the simulation before running the program.
+warning: Operation 'Face flow, hub floor' has not been simulated. Run the simulation to see what it removes.
+blisk-faceflow-floor-ramp: 1 toolpath groups, 1 G-code files
+Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
+regen exit 0

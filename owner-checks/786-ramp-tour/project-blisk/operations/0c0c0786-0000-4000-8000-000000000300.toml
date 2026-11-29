@@ -1,0 +1,14 @@
+schema = 29
+id = "0c0c0786-0000-4000-8000-000000000300"
+order = "U"
+name = "Rough"
+setup = "b1150000-0000-4000-8000-000000000002"
+strategy = "rotary_roughing"
+tool = "b1150000-0000-4000-8000-000000000101"
+selections = []
+
+[parameters]
+allow_single_point_plunge = true
+entry = "ramp"
+ramp_steeper_near_axis = true
+stock_to_leave = 0.3

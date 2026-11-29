@@ -1,0 +1,13 @@
+The program will use these tool numbers, in order of first use:
+  T2   3 mm ball
+warning: Unreached areas (operation 'Face flow, hub floor'): face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 282 (173.8 mm2), a neighbouring face is in the way of the tool; check them in the simulation before running the program.
+note: Face-flow finishing (operation 'Face flow, hub floor'): cuts 12 passes on 1 face.
+note: Face-flow finishing (operation 'Face flow, hub floor'): face 20 is cut from its guide, edge 65 (49.1 mm long), towards the opposite side in 17 passes up to 0.953 mm apart along the face; 12 of them cut and the rest are left out: along them the tool reaches no part of the face it may cut.
+short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
+  01-setup-1-face-flow-hub-floor.ngc: 2306 moves; replay matches the toolpath (tip 0.0008 mm, A 0.0005 deg; cut 167.7 s, toolpath 167.7 s)
+checks before writing the G-code:
+warning: Unreached areas (operation 'Face flow, hub floor'): face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 282 (173.8 mm2), a neighbouring face is in the way of the tool; check them in the simulation before running the program.
+warning: Operation 'Face flow, hub floor' has not been simulated. Run the simulation to see what it removes.
+blisk-faceflow-floor-plunge: 1 toolpath groups, 1 G-code files
+Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
+regen exit 0

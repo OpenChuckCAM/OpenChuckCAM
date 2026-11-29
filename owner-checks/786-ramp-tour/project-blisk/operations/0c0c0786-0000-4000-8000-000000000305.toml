@@ -1,0 +1,13 @@
+schema = 29
+id = "0c0c0786-0000-4000-8000-000000000305"
+order = "Z"
+name = "Swarf, blade wall"
+setup = "b1150000-0000-4000-8000-000000000002"
+strategy = "swarf"
+tool = "b1150000-0000-4000-8000-000000000101"
+selections = ["0c0c0786-0000-4000-8000-000000000219"]
+
+[parameters]
+allow_single_point_plunge = true
+entry = "ramp"
+ramp_steeper_near_axis = true

@@ -1,0 +1,13 @@
+schema = 29
+id = "0c0c0786-0000-4000-8000-000000000301"
+order = "V"
+name = "Face flow, hub floor"
+setup = "b1150000-0000-4000-8000-000000000002"
+strategy = "face_flow"
+tool = "b1150000-0000-4000-8000-000000000102"
+selections = ["0c0c0786-0000-4000-8000-000000000220"]
+
+[parameters]
+allow_single_point_plunge = true
+entry = "ramp"
+ramp_steeper_near_axis = true

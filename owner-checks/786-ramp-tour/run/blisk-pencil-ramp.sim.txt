@@ -1,0 +1,20 @@
+blisk-pencil-ramp: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+warning: Earlier operations (operation 'Pencil, whole part'): pencil clean-up cleans up material that earlier operations left, and no earlier operation of this setup has cut: the setup's own stock is taken, so all of the part counts as having material left.
+warning: Tool load (operation 'Pencil, whole part', tool '3 mm ball'): 1553 stretches of the path remove more than 6.00 mm² per millimetre of travel, the limit from twice a full-width slot at this tool's 1.00 mm stepdown in oak. The heaviest removes 36.09 mm² per millimetre at X 77.134, A -191.6 (move 12564), with 12.35 mm of the 16.00 mm flute in the material. A cut like this can be far heavier than the tool and the machine are meant to take. Rough the setup first, use Finishing layers where the operation has them, take a smaller Stepdown or Stepover, or set this operation's Largest cut section if you judge the load acceptable, and check the cut in the simulation. Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
+note: Feed limit (operation 'Pencil, whole part'): 236 moves were limited by the machine's feed limits. In the worst case the target was 480.0 mm/min, but the move was reduced to 14.2 mm/min to stay within the machine's capabilities.
+note: Exact contact (operation 'Pencil, whole part'): pencil clean-up follows the STEP part's inside corners on its exact edges, and drops the ball-end tool on the STEP part's tessellation, made at a deflection of 0.01 mm, not on its exact faces: Exact STEP surface contact is off for this operation.
+note: Pencil clean-up (operation 'Pencil, whole part'): 25 concave creases along the part's edges, 20 passes; it follows creases only and leaves the part's end faces as earlier operations left them: face them with helical finishing, rest machining or Facing.
+note: Pencil clean-up (operation 'Pencil, whole part'): pencil clean-up left 10 stretches uncut, each a single point or shorter than the shortest cut (3 mm): at X 23.750, A 107.1; at X 23.750, A 47.2; at X 23.750, A 35.1; at X 23.750, A 335.2; at X 23.750, A 323.1; and 5 more. Lower min_length to cut the longer ones.
+note: Ramp entry (operation 'Pencil, whole part'): passes 2, 14, 16, 18 and 20 drop more steeply than the ramp angle just before their first point, so their ramps follow that drop there, as the passes themselves do.
+note: Ramp entry (operation 'Pencil, whole part'): 20 passes, from pass 1 to pass 20 (1, 2, 3 ... 18, 19, 20): their ramps go back and forth over each pass's own path, reversing A 356 times in all during the entries.
+note: Ramp entry (operation 'Pencil, whole part'): 20 passes are ramped at 3.00 degrees along the tip's path, back and forth in up to 26 legs; the deepest depth per traverse is 1.500 mm, at pass 1, within the tool radius (1.500 mm).
+note: Tool load (operation 'Pencil, whole part', tool '3 mm ball'): the heaviest cut removes 36.09 mm² per millimetre of travel (limit 6.00), with up to 12.48 mm of flute in the material; removal rate 853 mm³/min on average over the cutting time, 17387 mm³/min at most.
+note: Tool load: the removal rate over the job is 853 mm³/min on average over the cutting time, 17387 mm³/min at most (operation 'Pencil, whole part').
+  setup 'Setup 1': 520 x 420 columns, 12.3 MB; material 72045.6 -> 57039.5 mm3
+    operation 'Pencil, whole part': 16070 moves, 59463 poses, removed 15006.1 mm3
+      tool load: heaviest cut section 36.09 mm2 (limit 6.00, 1553 stretches past it); removal rate 853 mm3/min on average over the cutting time, 17387 at most
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 3.0000 mm at (37.990, 12.662, 11.298), at least
+      deepest overcut: 0.0483 mm at (52.940, -12.748, 0.454)
+simulated in 14.8 s
+simulate exit 0

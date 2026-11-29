@@ -1,0 +1,18 @@
+The program will use these tool numbers, in order of first use:
+  T2   3 mm ball
+warning: Earlier operations (operation 'Pencil, whole part'): pencil clean-up cleans up material that earlier operations left, and no earlier operation of this setup has cut: the setup's own stock is taken, so all of the part counts as having material left.
+note: Feed limit (operation 'Pencil, whole part'): 236 moves were limited by the machine's feed limits. In the worst case the target was 480.0 mm/min, but the move was reduced to 14.2 mm/min to stay within the machine's capabilities.
+note: Exact contact (operation 'Pencil, whole part'): pencil clean-up follows the STEP part's inside corners on its exact edges, and drops the ball-end tool on the STEP part's tessellation, made at a deflection of 0.01 mm, not on its exact faces: Exact STEP surface contact is off for this operation.
+note: Pencil clean-up (operation 'Pencil, whole part'): 25 concave creases along the part's edges, 20 passes; it follows creases only and leaves the part's end faces as earlier operations left them: face them with helical finishing, rest machining or Facing.
+note: Pencil clean-up (operation 'Pencil, whole part'): pencil clean-up left 10 stretches uncut, each a single point or shorter than the shortest cut (3 mm): at X 23.750, A 107.1; at X 23.750, A 47.2; at X 23.750, A 35.1; at X 23.750, A 335.2; at X 23.750, A 323.1; and 5 more. Lower min_length to cut the longer ones.
+note: Ramp entry (operation 'Pencil, whole part'): passes 2, 14, 16, 18 and 20 drop more steeply than the ramp angle just before their first point, so their ramps follow that drop there, as the passes themselves do.
+note: Ramp entry (operation 'Pencil, whole part'): 20 passes, from pass 1 to pass 20 (1, 2, 3 ... 18, 19, 20): their ramps go back and forth over each pass's own path, reversing A 356 times in all during the entries.
+note: Ramp entry (operation 'Pencil, whole part'): 20 passes are ramped at 3.00 degrees along the tip's path, back and forth in up to 26 legs; the deepest depth per traverse is 1.500 mm, at pass 1, within the tool radius (1.500 mm).
+short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
+  01-setup-1-pencil-whole-part.ngc: 16071 moves; replay matches the toolpath (tip 0.0009 mm, A 0.0005 deg; cut 1484.6 s, toolpath 1484.2 s)
+checks before writing the G-code:
+warning: Earlier operations (operation 'Pencil, whole part'): pencil clean-up cleans up material that earlier operations left, and no earlier operation of this setup has cut: the setup's own stock is taken, so all of the part counts as having material left.
+warning: Operation 'Pencil, whole part' has not been simulated. Run the simulation to see what it removes.
+blisk-pencil-ramp: 1 toolpath groups, 1 G-code files
+Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
+regen exit 0

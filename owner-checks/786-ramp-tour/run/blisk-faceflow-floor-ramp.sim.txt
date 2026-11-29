@@ -1,0 +1,18 @@
+blisk-faceflow-floor-ramp: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+warning: Unreached areas (operation 'Face flow, hub floor'): face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 282 (173.8 mm2), a neighbouring face is in the way of the tool; check them in the simulation before running the program.
+warning: Tool load (operation 'Face flow, hub floor', tool '3 mm ball'): 1402 stretches of the path remove more than 6.00 mm² per millimetre of travel, the limit from twice a full-width slot at this tool's 1.00 mm stepdown in oak. The heaviest removes 37.16 mm² per millimetre at X 77.494, A 2.6 (move 961), with 11.91 mm of the 16.00 mm flute in the material. A cut like this can be far heavier than the tool and the machine are meant to take. Rough the setup first, use Finishing layers where the operation has them, take a smaller Stepdown or Stepover, or set this operation's Largest cut section if you judge the load acceptable, and check the cut in the simulation. Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
+note: Face-flow finishing (operation 'Face flow, hub floor'): cuts 12 passes on 1 face.
+note: Face-flow finishing (operation 'Face flow, hub floor'): face 20 is cut from its guide, edge 65 (49.1 mm long), towards the opposite side in 17 passes up to 0.953 mm apart along the face; 12 of them cut and the rest are left out: along them the tool reaches no part of the face it may cut.
+note: Ramp entry (operation 'Face flow, hub floor'): passes 2, 4, 6, 8, 10 and 12 drop more steeply than the ramp angle just before their first point, so their ramps follow that drop there, as the passes themselves do.
+note: Ramp entry (operation 'Face flow, hub floor'): 12 passes, from pass 1 to pass 12 (1, 2, 3 ... 10, 11, 12): their ramps go back and forth over each pass's own path, reversing A 204 times in all during the entries.
+note: Ramp entry (operation 'Face flow, hub floor'): 12 passes are ramped at 3.00 degrees along the tip's path, back and forth in up to 18 legs; the deepest depth per traverse is 1.500 mm, at pass 1, within the tool radius (1.500 mm).
+note: Tool load (operation 'Face flow, hub floor', tool '3 mm ball'): the heaviest cut removes 37.16 mm² per millimetre of travel (limit 6.00), with up to 11.98 mm of flute in the material; removal rate 431 mm³/min on average over the cutting time, 17764 mm³/min at most.
+note: Tool load: the removal rate over the job is 431 mm³/min on average over the cutting time, 17764 mm³/min at most (operation 'Face flow, hub floor').
+  setup 'Setup 1': 520 x 420 columns, 9.0 MB; material 72045.6 -> 66408.0 mm3
+    operation 'Face flow, hub floor': 11694 moves, 36657 poses, removed 5637.6 mm3
+      tool load: heaviest cut section 37.16 mm2 (limit 6.00, 1402 stretches past it); removal rate 431 mm3/min on average over the cutting time, 17764 at most
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 3.0000 mm at (37.990, 14.676, -4.509), at least
+      deepest overcut: 0.0455 mm at (55.644, -12.345, 0.384)
+simulated in 24.8 s
+simulate exit 0
