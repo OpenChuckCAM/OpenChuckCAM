@@ -667,8 +667,8 @@ mod tests {
 /// inward between two places told outward must pass through tangency
 /// there). Each edge is examined alone, in parallel, in model order
 /// (NFR-06).
-pub(crate) fn outside_pairs(model: &BrepModel, faces: &[ExactFace]) -> PartEdges {
-    let lines = parallel::map_each_in_order(&model.edges, |edge| {
+pub(crate) fn outside_pairs(edges: &[BrepEdge], faces: &[ExactFace]) -> PartEdges {
+    let lines = parallel::map_each_in_order(edges, |edge| {
         let line = exact_points(edge).unwrap_or_else(|| edge.polyline.clone());
         edge_pairs(edge, faces)
             .into_iter()
@@ -766,7 +766,7 @@ mod pair_tests {
         // tangent boundaries (edges 4 and 5) do not, and the seams (one face
         // each) make no pair.
         let model = shouldered_shaft(4);
-        let pairs = outside_pairs(&model, &exact(&model));
+        let pairs = outside_pairs(&model.edges, &exact(&model));
         assert_eq!(
             pairs.keys().copied().collect::<Vec<_>>(),
             vec![(0, 1), (2, 3), (3, 4), (6, 7)]
@@ -812,7 +812,7 @@ mod pair_tests {
         for p in &mut model.edges[2].polyline {
             p.x += 6.0;
         }
-        let pairs = outside_pairs(&model, &exact(&model));
+        let pairs = outside_pairs(&model.edges, &exact(&model));
         assert_eq!(
             pairs.keys().copied().collect::<Vec<_>>(),
             vec![(3, 4), (6, 7)]

@@ -3,7 +3,7 @@
 //! (OP-12; decision record SIMUL-EDGE-1, Terms: *Layer* and *Thin wall*,
 //! the owner's instruction of 26 Nov 2026): the moves are left out, as for
 //! a gouge, but the warning says the wall is too thin, not that the tool
-//! would gouge it.
+//! would gouge it. These are the Thorough gouge check's, so it is on.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::collections::BTreeMap;
@@ -63,7 +63,7 @@ fn finish(wall: f64) -> GeneratedPath {
         outer + 1.0,
         &ball(3.0),
     );
-    let v: BTreeMap<String, ParameterValue> = [
+    let mut v: BTreeMap<String, ParameterValue> = [
         (names::STEPOVER, 2.0),
         (names::TOLERANCE, TOLERANCE),
         (names::FEED, 300.0),
@@ -72,6 +72,11 @@ fn finish(wall: f64) -> GeneratedPath {
     .into_iter()
     .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
     .collect();
+    // The walls are the Thorough gouge check's to report.
+    v.insert(
+        openchuck_path::simultaneous::parameter::THOROUGH_CHECK.to_owned(),
+        ParameterValue::Flag(true),
+    );
     run(|ctx| generate(&SimultaneousFinishing, &f.input(), &v, ctx)).unwrap()
 }
 

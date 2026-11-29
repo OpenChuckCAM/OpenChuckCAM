@@ -52,6 +52,34 @@ fn req_nfr_01_cli_regenerates_an_empty_project_headless() {
 }
 
 #[test]
+fn req_op_12_req_prj_04_cli_turns_the_thorough_gouge_check_on_for_one_run_only() {
+    // The Thorough gouge check (decision record SIMUL-EDGE-1; the project
+    // owner's answer of 29 Nov 2026): `--thorough-gouge-check` turns it on
+    // for the run's simultaneous finishing operations and says so; the
+    // project's files are not changed.
+    let project = empty_project("thorough");
+    let before = std::fs::read_to_string(project.join("project.toml")).unwrap();
+    for command in ["regenerate", "simulate"] {
+        let out = run(&[
+            command.as_ref(),
+            project.as_os_str(),
+            "--thorough-gouge-check".as_ref(),
+        ]);
+        assert_eq!(out.code, Some(0), "{command}: {}", out.stderr);
+        assert!(
+            out.stderr.contains(
+                "thorough gouge check on for 0 simultaneous finishing operations (this run \
+                 only, not saved)"
+            ),
+            "{command}: {}",
+            out.stderr
+        );
+    }
+    let after = std::fs::read_to_string(project.join("project.toml")).unwrap();
+    assert_eq!(after, before);
+}
+
+#[test]
 fn req_nfr_12_cli_prints_the_verify_notice_on_regenerate() {
     let project = empty_project("notice");
     let out = run(&["regenerate".as_ref(), project.as_os_str()]);

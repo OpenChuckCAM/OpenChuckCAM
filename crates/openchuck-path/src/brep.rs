@@ -2674,17 +2674,33 @@ pub struct BrepSurface {
     /// The tessellation's stated largest deviation from the faces, mm (the
     /// import's linear deflection).
     deflection: f64,
-    /// Each tessellation triangle's measured error against its face
-    /// ([`ExactFace::triangle_error`]), and the largest of them.
-    triangle_bands: Vec<crate::gap::Band>,
-    largest_error: f64,
-    /// The pairs of exact faces that meet only at outside corners
-    /// ([`crate::brep_edges::outside_pairs`]): their triangles clip each
-    /// other where the mesh alone would not ([`exact_convex`]).
-    outside_pairs: std::sync::Arc<crate::brep_edges::PartEdges>,
+    /// The model's edges, for the face pairs that meet only at outside
+    /// corners, found on the first gap query ([`BrepSurface::gap_data`]).
+    edges: Vec<openchuck_types::brep::BrepEdge>,
+    /// What only the gap queries use (the Thorough gouge check of
+    /// simultaneous finishing), built on the first one, so a run that asks
+    /// none loads and drops as before the check (decision record
+    /// SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
+    gap: std::sync::OnceLock<GapData>,
     /// The tessellation refined for a target error, kept per target (the
     /// bits of the target): built on the first gap query that needs it.
     refined: std::sync::Mutex<Vec<(u64, RefinedSurface)>>,
+}
+
+/// What a [`BrepSurface`]'s gap queries use: the tessellation wound
+/// outwards ([`oriented`]), each triangle's measured error against its face
+/// ([`ExactFace::triangle_error`]) and the largest of them, the face pairs
+/// that meet only at outside corners ([`crate::brep_edges::outside_pairs`],
+/// whose triangles clip each other where the mesh alone would not, see
+/// [`exact_convex`]), and the mesh surface over the tessellation with that
+/// rule.
+#[derive(Debug)]
+struct GapData {
+    mesh: TriangleMesh,
+    surface: Option<MeshSurface>,
+    bands: Vec<crate::gap::Band>,
+    largest: f64,
+    outside_pairs: std::sync::Arc<crate::brep_edges::PartEdges>,
 }
 
 /// A refined tessellation and the mesh surface over it, shared by queries.
@@ -2700,7 +2716,7 @@ impl BrepSurface {
             .collect::<Result<Vec<_>>>()?;
         let (mesh, face_of_triangle) = model.joined_tessellation();
         Self::assemble(faces, mesh, face_of_triangle, find_holes(model)).map(|s| {
-            s.with_outside_pairs(model)
+            s.with_edges(model)
                 .with_deflection(model.tessellation.linear)
         })
     }
@@ -2738,16 +2754,15 @@ impl BrepSurface {
             .filter(|h| h.faces.iter().any(|f| ids.contains(f)))
             .collect();
         Self::assemble(faces, mesh, face_of_triangle, holes).map(|s| {
-            s.with_outside_pairs(model)
+            s.with_edges(model)
                 .with_deflection(model.tessellation.linear)
         })
     }
 
-    /// This source with the pairs of its faces that meet only at outside
-    /// corners of `model`'s edges.
-    fn with_outside_pairs(mut self, model: &BrepModel) -> Self {
-        self.outside_pairs =
-            std::sync::Arc::new(crate::brep_edges::outside_pairs(model, &self.faces));
+    /// This source with `model`'s edges, for the pairs of its faces that
+    /// meet only at outside corners.
+    fn with_edges(mut self, model: &BrepModel) -> Self {
+        self.edges.clone_from(&model.edges);
         self
     }
 
@@ -2756,13 +2771,11 @@ impl BrepSurface {
     /// `faces[i]` with band `bands[i]`.
     fn convex_rule(
         &self,
+        pairs: &std::sync::Arc<crate::brep_edges::PartEdges>,
         faces: Vec<FaceId>,
         bands: Vec<crate::gap::Band>,
     ) -> crate::surface::NeighbourRule {
-        let (pairs, near) = (
-            std::sync::Arc::clone(&self.outside_pairs),
-            self.edge_reach(),
-        );
+        let (pairs, near) = (std::sync::Arc::clone(pairs), self.edge_reach());
         std::sync::Arc::new(move |mesh, neighbours| {
             exact_convex(mesh, neighbours, &faces, &bands, &pairs, near);
         })
@@ -2784,7 +2797,7 @@ impl BrepSurface {
         } else {
             0.0
         };
-        self.with_errors()
+        self
     }
 
     fn assemble(
@@ -2809,7 +2822,6 @@ impl BrepSurface {
                 a.max.z.max(b.max.z),
             ),
         });
-        let mesh = oriented(&faces, mesh, &face_of_triangle);
         let fallback = if mesh.triangles.is_empty() {
             None
         } else {
@@ -2824,9 +2836,8 @@ impl BrepSurface {
             holes,
             exact_drops: false,
             deflection: 0.0,
-            triangle_bands: Vec::new(),
-            largest_error: 0.0,
-            outside_pairs: std::sync::Arc::default(),
+            edges: Vec::new(),
+            gap: std::sync::OnceLock::new(),
             refined: std::sync::Mutex::new(Vec::new()),
         })
     }
@@ -2916,7 +2927,7 @@ impl BrepSurface {
                 &mut found,
                 &face_of,
                 &bands,
-                &self.outside_pairs,
+                &self.gap_data().outside_pairs,
                 self.edge_reach(),
             );
             let fine = inherited(surface, &mesh, &face_of, &origin, found)?;
@@ -3002,53 +3013,74 @@ impl BrepSurface {
         if let Some((_, r)) = kept.iter().find(|(k, _)| *k == key) {
             return Some(std::sync::Arc::clone(r));
         }
+        let gap = self.gap_data();
         let r = crate::refine::refine(
             &self.faces,
-            &self.mesh,
+            &gap.mesh,
             &self.face_of_triangle,
-            &self.triangle_bands,
+            &gap.bands,
             target,
             self.deflection,
         );
         let surface = MeshSurface::new(&r.mesh)
             .ok()?
-            .with_neighbour_rule(self.convex_rule(r.faces.clone(), r.bands.clone()));
+            .with_neighbour_rule(self.convex_rule(
+                &gap.outside_pairs,
+                r.faces.clone(),
+                r.bands.clone(),
+            ));
         let made = std::sync::Arc::new((r, surface));
         kept.push((key, std::sync::Arc::clone(&made)));
         Some(made)
     }
 
-    /// This source with each triangle's error against its face measured.
-    fn with_errors(mut self) -> Self {
-        let by_number: std::collections::BTreeMap<u32, usize> = self
-            .faces
-            .iter()
-            .enumerate()
-            .map(|(i, f)| (f.number(), i))
-            .collect();
-        // Each triangle alone, in input order (NFR-06).
-        let indices: Vec<usize> = (0..self.mesh.triangles.len()).collect();
-        self.triangle_bands = crate::parallel::map_in_order(&indices, |&i| {
-            let face = self
-                .face_of_triangle
-                .get(i)
-                .and_then(|id| by_number.get(&id.0))
-                .and_then(|&k| self.faces.get(k));
-            match (face, self.mesh.triangle(i)) {
-                (Some(f), Some(t)) => f.triangle_band(&t),
-                _ => crate::gap::Band::even(self.deflection),
+    /// What the gap queries use ([`GapData`]), built on the first: the
+    /// tessellation wound outwards, each of its triangles' error against
+    /// its face, the face pairs meeting only at outside corners, and the
+    /// mesh surface with that rule.
+    fn gap_data(&self) -> &GapData {
+        self.gap.get_or_init(|| {
+            let mesh = oriented(&self.faces, self.mesh.clone(), &self.face_of_triangle);
+            let by_number: std::collections::BTreeMap<u32, usize> = self
+                .faces
+                .iter()
+                .enumerate()
+                .map(|(i, f)| (f.number(), i))
+                .collect();
+            // Each triangle alone, in input order (NFR-06).
+            let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
+            let bands = crate::parallel::map_in_order(&indices, |&i| {
+                let face = self
+                    .face_of_triangle
+                    .get(i)
+                    .and_then(|id| by_number.get(&id.0))
+                    .and_then(|&k| self.faces.get(k));
+                match (face, mesh.triangle(i)) {
+                    (Some(f), Some(t)) => f.triangle_band(&t),
+                    _ => crate::gap::Band::even(self.deflection),
+                }
+            });
+            let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
+            let outside_pairs =
+                std::sync::Arc::new(crate::brep_edges::outside_pairs(&self.edges, &self.faces));
+            let surface = (!mesh.triangles.is_empty())
+                .then(|| MeshSurface::new(&mesh).ok())
+                .flatten()
+                .map(|m| {
+                    m.with_neighbour_rule(self.convex_rule(
+                        &outside_pairs,
+                        self.face_of_triangle.clone(),
+                        bands.clone(),
+                    ))
+                });
+            GapData {
+                mesh,
+                surface,
+                bands,
+                largest,
+                outside_pairs,
             }
-        });
-        self.largest_error = self
-            .triangle_bands
-            .iter()
-            .map(|b| b.most())
-            .fold(0.0, f64::max);
-        if let Some(fallback) = self.fallback.take() {
-            let rule = self.convex_rule(self.face_of_triangle.clone(), self.triangle_bands.clone());
-            self.fallback = Some(fallback.with_neighbour_rule(rule));
-        }
-        self
+        })
     }
 
     /// This source with drops onto the exact faces (`true`) or onto the
@@ -3585,7 +3617,8 @@ impl SurfaceSource for BrepSurface {
         // Nov 2026): a tessellation further than that is refined first.
         let target = 0.25 * query.limit;
         let even = crate::gap::Band::even(self.deflection);
-        let refined = (target.is_finite() && target > 0.0 && self.largest_error > target)
+        let gap = self.gap_data();
+        let refined = (target.is_finite() && target > 0.0 && gap.largest > target)
             .then(|| self.refined_for(target))
             .flatten();
         let (surface, bands, faces, largest): (
@@ -3596,10 +3629,10 @@ impl SurfaceSource for BrepSurface {
         ) = match &refined {
             Some(r) => (&r.1, &r.0.bands, r.0.faces.clone(), r.0.largest),
             None => (
-                self.fallback.as_ref()?,
-                &self.triangle_bands,
+                gap.surface.as_ref()?,
+                &gap.bands,
                 self.face_of_triangle.clone(),
-                self.largest_error,
+                gap.largest,
             ),
         };
         let (g, short) = crate::gap::collect_short(|| {
@@ -3644,7 +3677,7 @@ impl SurfaceSource for BrepSurface {
     }
 
     fn tool_gap_accuracy(&self) -> f64 {
-        self.largest_error
+        self.gap_data().largest
     }
 
     fn drop_accuracy(&self) -> f64 {

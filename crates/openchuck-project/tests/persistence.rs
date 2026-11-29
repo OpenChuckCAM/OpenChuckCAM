@@ -2231,7 +2231,9 @@ fn req_op_12_req_prj_04_req_gc_07_the_thorough_gouge_check_is_new_in_schema_30()
     p.replace(Item::Operation(op.clone())).unwrap();
     let off = temp_dir_saved(&p, "thorough-off");
     assert!(
-        !read_tree(&off).values().any(|t| t.contains("thorough_check")),
+        !read_tree(&off)
+            .values()
+            .any(|t| t.contains("thorough_check")),
         "an operation that never set it stores none"
     );
     let older = copy_tree_with(&read_tree(&off), "thorough-29", |_, text| {
@@ -2239,7 +2241,11 @@ fn req_op_12_req_prj_04_req_gc_07_the_thorough_gouge_check_is_new_in_schema_30()
     });
     let opened = file::load(&older).unwrap();
     assert_eq!(
-        opened.operation(op_id(101)).unwrap().parameters.get("thorough_check"),
+        opened
+            .operation(op_id(101))
+            .unwrap()
+            .parameters
+            .get("thorough_check"),
         None,
         "an older operation has the check off"
     );

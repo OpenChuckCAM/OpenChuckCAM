@@ -115,6 +115,11 @@ pub mod parameter {
     /// The spiral pattern's passes: a spiral or rings, as helical
     /// finishing's (decision records 0390 and 0497).
     pub const PASS_SHAPE: &str = crate::helical::parameter::PASS_SHAPE;
+    /// The Thorough gouge check: whether every move is proven within the
+    /// tolerance for the whole tool (decision record SIMUL-EDGE-1; the
+    /// project owner's answer of 29 Nov 2026). Off by default and for an
+    /// operation saved before it (project schema 30).
+    pub const THOROUGH_CHECK: &str = "thorough_check";
 }
 
 /// How far apart the drive samples are round the axis, in degrees, where
@@ -357,6 +362,22 @@ fn move_query(sweep: Vec3, allowed: f64) -> GapQuery {
     GapQuery::swept(sweep, LAYER * allowed).accept_above(-allowed)
 }
 
+/// How deep inside the part the tool point of `g`'s found value is: the
+/// point `g.upper` along the normal of the face point `g.at`, measured by
+/// its own distance to the nearest surface point, which must face it from
+/// outside. `None` when the point is not inside, or `surface` does not say
+/// (decision record SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
+fn depth_inside(
+    surface: &dyn crate::surface::SurfaceSource,
+    g: &crate::gap::ToolGap,
+) -> Option<f64> {
+    let under = surface.project(g.at)?;
+    let point = g.at + under.normal.get() * g.upper;
+    let near = surface.project(point)?;
+    let off = point - near.point;
+    (off.dot(near.normal.get()) < 0.0).then(|| off.length())
+}
+
 /// Whether the answer proves the move cuts no deeper than `allowed`.
 fn proven(g: &crate::gap::ToolGap, allowed: f64) -> bool {
     g.lower >= -allowed
@@ -415,6 +436,24 @@ fn degrees_spec(
             max,
             default: Some(default),
         },
+    }
+}
+
+/// The Thorough gouge check, an Advanced setting off by default (decision
+/// record SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
+fn thorough_check_spec() -> ParameterSpec {
+    ParameterSpec {
+        name: parameter::THOROUGH_CHECK.to_owned(),
+        label: "Thorough gouge check".to_owned(),
+        description: "Checks every move against the part along its whole length, for the whole \
+                      tool, to within the tolerance, and leaves out and lists the places that \
+                      could not be shown to stay within it. Generation takes much longer, most of \
+                      all on surfaces hidden from a straight approach and on STEP parts whose \
+                      curved faces meet at sharp edges. Off, each move is checked at points \
+                      along it. Either way, check the toolpath and the simulation before running \
+                      the program."
+            .to_owned(),
+        kind: ParameterKind::Flag { default: false },
     }
 }
 
@@ -549,6 +588,7 @@ impl Strategy for SimultaneousFinishing {
         .chain(adaptive::specs())
         .chain(std::iter::once(crate::order::spec()))
         .chain(std::iter::once(crate::axial::link_height_spec()))
+        .chain(std::iter::once(thorough_check_spec()))
         .collect())
         })
     }
@@ -735,8 +775,13 @@ struct Plan<'a> {
     /// on: the tolerance less the source's stated accuracy (decision record
     /// SIMUL-EDGE-1, Q2 and Q3).
     allowed: f64,
+    /// Whether the Thorough gouge check is on ([`parameter::THOROUGH_CHECK`]):
+    /// every kept move proven within the tolerance for the whole tool.
+    /// Off, each move is tested at its middle and quarter points, and along
+    /// a long move, as before it (decision record SIMUL-EDGE-1).
+    thorough: bool,
     /// The tool grown for the move check's samples, each with how much,
-    /// coarsest first ([`CHECK_LEVELS`]).
+    /// coarsest first ([`CHECK_LEVELS`]); none with the check off.
     checks: &'a [(f64, RevolvedProfile)],
     /// Radius from which drive rays start.
     outside: f64,
@@ -825,6 +870,7 @@ fn run(
     let lead = parameters.number(parameter::LEAD_ANGLE)?;
     let max_tilt = parameters.number(parameter::MAX_TILT)?;
     let max_lean = parameters.number(parameter::MAX_HIDDEN_LEAN)?;
+    let thorough = parameters.flag(parameter::THOROUGH_CHECK)?;
     // Adaptive spacing of the axial pattern (decision record 0239).
     let adaptive = if pattern == "axial" {
         adaptive::Settings::read(parameters, parameter::SCALLOP)?
@@ -992,17 +1038,23 @@ fn run(
     // A tool whose profile is not convex is checked as its convex hull,
     // which holds it (the project owner's answer of 27 Nov 2026, "Concave
     // Q1 B", relayed): the grown tools are grown from that.
-    let cover = cutter::convex_cover(&grown).ok_or_else(|| {
-        PathError::Surface(
-            "the tool's profile has no convex cover to check its moves with".to_owned(),
-        )
-    })?;
-    let checks = (0..CHECK_LEVELS)
-        .map(|l| {
-            let d = CHECK_GROWTH * tolerance / 4_f64.powi(l as i32);
-            cutter::grow_profile(&cover, d).map(|p| (d, p))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    // Only with the Thorough gouge check on (decision record SIMUL-EDGE-1;
+    // the project owner's answer of 29 Nov 2026).
+    let checks = if thorough {
+        let cover = cutter::convex_cover(&grown).ok_or_else(|| {
+            PathError::Surface(
+                "the tool's profile has no convex cover to check its moves with".to_owned(),
+            )
+        })?;
+        (0..CHECK_LEVELS)
+            .map(|l| {
+                let d = CHECK_GROWTH * tolerance / 4_f64.powi(l as i32);
+                cutter::grow_profile(&cover, d).map(|p| (d, p))
+            })
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        Vec::new()
+    };
     let mut plan = Plan {
         input,
         region,
@@ -1022,6 +1074,7 @@ fn run(
         // surface off its answer (OI-9974), so the whole tolerance is the
         // check's.
         allowed: tolerance,
+        thorough,
         checks: &checks,
         outside: radius + 1.0,
         sense,
@@ -2105,6 +2158,7 @@ fn adaptive_passes(
             tolerance: plan.tolerance,
             chord: plan.chord,
             allowed: plan.allowed,
+            thorough: plan.thorough,
             checks: plan.checks,
             outside: plan.outside,
             zones: plan.zones,
@@ -3123,7 +3177,28 @@ impl Plan<'_> {
                         self.refine_from(track, axis, a, &raised, depth + 1, None, out)?;
                         return self.refine_from(track, axis, &raised, b, depth + 1, None, out);
                     }
-                    if error > self.tolerance {
+                    if error > self.tolerance && !self.thorough {
+                        // Without the Thorough gouge check, as before it: a
+                        // pass on a hidden surface breaks where it cannot be
+                        // kept within the tolerance (OP-20), and any other is
+                        // refused.
+                        if track.contour.is_none() {
+                            return Err(PathError::refused(
+                                crate::topic::SIMULTANEOUS_FINISHING,
+                                format!(
+                                    "simultaneous finishing cannot keep the move to X {:.3}, A \
+                                     {:.3} within the tolerance: it would cut {error:.4} mm into \
+                                     the surface; the tool jumps between two surfaces there (a \
+                                     sharp edge, or a wall the drive meets), so a smaller largest \
+                                     tilt or angle step does not help: limit the operation to a \
+                                     region away from it, or finish that part with helical \
+                                     finishing",
+                                    b.contact.tip.x, b.a.0
+                                ),
+                            ));
+                        }
+                        out.points.push(None);
+                    } else if error > self.tolerance {
                         // The pass breaks where it cannot be kept within the
                         // tolerance, on every pass (OP-20; decision record
                         // SIMUL-EDGE-1, Q4): the move is left out and the
@@ -3162,11 +3237,14 @@ impl Plan<'_> {
             }
             None => {}
         }
-        // The proof (decision record SIMUL-EDGE-1, Q3): the move is kept
-        // only when the whole tool over the whole move cuts no deeper than
-        // allowed. One that fails is halved, then raised at its middle;
-        // after that it is left out and the place marked.
-        if let Some((cut, deepest, thin, found)) = self.gouges(a, b) {
+        // The proof (decision record SIMUL-EDGE-1, Q3), with the Thorough
+        // gouge check on: the move is kept only when the whole tool over the
+        // whole move cuts no deeper than allowed. One that fails is halved,
+        // then raised at its middle; after that it is left out and the place
+        // marked.
+        if let Some((cut, deepest, thin, found)) =
+            self.thorough.then(|| self.gouges(a, b)).flatten()
+        {
             // A thin wall stays thin however the move is split.
             if thin.is_none() && depth < MAX_DEPTH + RAISES && out.gouge_splits > 0 {
                 out.gouge_splits -= 1;
@@ -3280,10 +3358,29 @@ impl Plan<'_> {
         )?;
         let query = move_query(Vec3::ZERO, self.allowed);
         let thin = self.thin_wall(&grown, &query, &g, profile);
-        // A real point deeper than allowed was found, or only the bound
-        // fell short of proving the move.
-        let found = g.upper < -self.allowed;
-        Some((-g.upper.min(g.lower.max(-self.allowed)), g.at, thin, found))
+        // A cut is called found only when a real tool point is confirmed
+        // inside the part, deeper than allowed, by its own distance to the
+        // surface: the measure's depth below one face is not that distance
+        // at a part's edge (lane SE-PERF's replay of the 363 reports, 28
+        // Nov 2026), so a measured point alone is a move not proven, not a
+        // gouge (the project owner's answer of 29 Nov 2026). The real tool
+        // is the checked one less its growth.
+        let growth = self
+            .checks
+            .iter()
+            .find(|(_, p)| std::ptr::eq(p, profile))
+            .map_or(0.0, |c| c.0);
+        let confirmed = (g.upper < -self.allowed)
+            .then(|| depth_inside(self.input.surface, &g))
+            .flatten()
+            .map(|d| d - growth)
+            .filter(|d| *d > self.allowed);
+        Some((
+            confirmed.unwrap_or(self.allowed),
+            g.at,
+            thin,
+            confirmed.is_some(),
+        ))
     }
 
     /// Whether a move part the check failed (`g`, from `query` on `line`)
@@ -3760,6 +3857,62 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("cutting about 0.030 mm into it"), "{text}");
+    }
+
+    /// A box 10 mm a side, from the origin, wound outwards.
+    fn cube() -> TriangleMesh {
+        let v = |x: f64, y: f64, z: f64| Point3::new(10.0 * x, 10.0 * y, 10.0 * z);
+        TriangleMesh {
+            vertices: vec![
+                v(0.0, 0.0, 0.0),
+                v(1.0, 0.0, 0.0),
+                v(1.0, 1.0, 0.0),
+                v(0.0, 1.0, 0.0),
+                v(0.0, 0.0, 1.0),
+                v(1.0, 0.0, 1.0),
+                v(1.0, 1.0, 1.0),
+                v(0.0, 1.0, 1.0),
+            ],
+            triangles: vec![
+                [0, 2, 1],
+                [0, 3, 2],
+                [4, 5, 6],
+                [4, 6, 7],
+                [0, 1, 5],
+                [0, 5, 4],
+                [1, 2, 6],
+                [1, 6, 5],
+                [2, 3, 7],
+                [2, 7, 6],
+                [3, 0, 4],
+                [3, 4, 7],
+            ],
+        }
+    }
+
+    #[test]
+    fn req_op_12_req_nfr_12_a_cut_is_found_only_where_the_tool_point_is_that_deep_inside() {
+        // The project owner's answer of 29 Nov 2026: a move is called a
+        // gouge only for a real tool point confirmed deeper than allowed, by
+        // its own distance to the surface. 0.02 mm below the middle of the
+        // top it is 0.02 mm inside; 0.02 mm below the top 0.005 mm from its
+        // edge it is only 0.005 mm inside, the side being nearer (the
+        // measure's depth below one face is not the depth at a part's
+        // edge); above the top it is not inside at all.
+        let surface = crate::surface::MeshSurface::new(&cube()).unwrap();
+        let gap = |at: Point3, upper: f64| crate::gap::ToolGap {
+            lower: upper,
+            upper,
+            at,
+        };
+        let middle = depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0), -0.02)).unwrap();
+        assert!((middle - 0.02).abs() < 1e-9, "{middle}");
+        let edge = depth_inside(&surface, &gap(Point3::new(9.995, 5.0, 10.0), -0.02)).unwrap();
+        assert!((edge - 0.005).abs() < 1e-9, "{edge}");
+        assert_eq!(
+            depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0), 0.02)),
+            None
+        );
     }
 
     #[test]

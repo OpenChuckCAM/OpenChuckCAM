@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The Thorough gouge check of simultaneous finishing (OP-12; decision
+//! record SIMUL-EDGE-1, the project owner's answer of 29 Nov 2026): an
+//! Advanced setting, off by default. Off, the strategy is as it was before
+//! the check: it asks the surface no gap and reports no gouge or thin wall.
+//! On, every kept move is proven within the tolerance for the whole tool,
+//! and the places that cannot be are left out and listed.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use openchuck_path::params::names;
+use openchuck_path::simultaneous::parameter;
+use openchuck_path::{
+    Contact, GapQuery, GeneratedPath, MeshSurface, ParameterKind, ParameterValue, RayHit,
+    SimultaneousFinishing, Strategy, StrategyInput, SurfacePoint, SurfaceSource, ToolGap, ToolLine,
+    UnreachedReason,
+};
+use openchuck_types::geometry::{Aabb, Point3, UnitVec3};
+use openchuck_types::mesh::TriangleMesh;
+use openchuck_types::tool::RevolvedProfile;
+
+mod support;
+use support::{Fixture, ball, generate, run};
+
+const TOLERANCE: f64 = 0.01;
+
+/// A mesh surface that counts the gap queries asked of it and answers
+/// every query as the mesh does.
+#[derive(Debug)]
+struct Counted {
+    inner: MeshSurface,
+    gaps: AtomicU64,
+}
+
+impl SurfaceSource for Counted {
+    fn bounds(&self) -> Aabb {
+        self.inner.bounds()
+    }
+    fn project(&self, point: Point3) -> Option<SurfacePoint> {
+        self.inner.project(point)
+    }
+    fn distance(&self, point: Point3) -> Option<f64> {
+        self.inner.distance(point)
+    }
+    fn within(&self, point: Point3, max_distance: f64) -> bool {
+        self.inner.within(point, max_distance)
+    }
+    fn cast_ray(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<RayHit> {
+        self.inner.cast_ray(origin, direction, max_distance)
+    }
+    fn tessellation(&self) -> &TriangleMesh {
+        self.inner.tessellation()
+    }
+    fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.inner.drop_tool(profile, line)
+    }
+    fn drop_tool_above(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: f64,
+    ) -> Option<Contact> {
+        self.inner.drop_tool_above(profile, line, at_least)
+    }
+    fn drop_accuracy(&self) -> f64 {
+        self.inner.drop_accuracy()
+    }
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &GapQuery,
+    ) -> Option<ToolGap> {
+        self.gaps.fetch_add(1, Ordering::Relaxed);
+        self.inner.tool_gap(profile, line, query)
+    }
+    fn tool_gap_accuracy(&self) -> f64 {
+        self.inner.tool_gap_accuracy()
+    }
+    fn drop_on_part(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.inner.drop_on_part(profile, line)
+    }
+}
+
+/// A tube along X from 0 to 2: outer radius 8, wall `wall` thick, its ends
+/// closed by rings, 96 facets round, wound counter-clockwise seen from
+/// outside the material.
+fn tube(wall: f64) -> TriangleMesh {
+    let (outer, length, around) = (8.0, 2.0, 96_u32);
+    let inner = outer - wall;
+    let mut vertices = Vec::new();
+    for (r, x) in [(outer, 0.0), (outer, length), (inner, 0.0), (inner, length)] {
+        for i in 0..around {
+            let t = std::f64::consts::TAU * f64::from(i) / f64::from(around);
+            vertices.push(Point3::new(x, r * t.cos(), r * t.sin()));
+        }
+    }
+    let at = |ring: u32, i: u32| ring * around + i % around;
+    let mut triangles = Vec::new();
+    for i in 0..around {
+        let j = i + 1;
+        triangles.push([at(0, i), at(0, j), at(1, j)]);
+        triangles.push([at(0, i), at(1, j), at(1, i)]);
+        triangles.push([at(2, i), at(3, j), at(2, j)]);
+        triangles.push([at(2, i), at(3, i), at(3, j)]);
+        triangles.push([at(0, i), at(2, j), at(0, j)]);
+        triangles.push([at(0, i), at(2, i), at(2, j)]);
+        triangles.push([at(1, i), at(1, j), at(3, j)]);
+        triangles.push([at(1, i), at(3, j), at(3, i)]);
+    }
+    TriangleMesh {
+        vertices,
+        triangles,
+    }
+}
+
+/// The tube with a wall 0.004 mm thick, finished on its outside with the
+/// check as `thorough` says (`None`: not set), and how many gaps it asked.
+fn finish(thorough: Option<bool>) -> (GeneratedPath, u64) {
+    let f = Fixture::new(MeshSurface::new(&tube(0.004)).unwrap(), 9.0, &ball(3.0));
+    let counted = Counted {
+        inner: MeshSurface::new(&tube(0.004)).unwrap(),
+        gaps: AtomicU64::new(0),
+    };
+    let input = StrategyInput {
+        surface: &counted,
+        ..f.input()
+    };
+    let mut v: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, 2.0),
+        (names::TOLERANCE, TOLERANCE),
+        (names::FEED, 300.0),
+        (names::PLUNGE_FEED, 100.0),
+    ]
+    .into_iter()
+    .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
+    .collect();
+    if let Some(on) = thorough {
+        v.insert(
+            parameter::THOROUGH_CHECK.to_owned(),
+            ParameterValue::Flag(on),
+        );
+    }
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
+    (path, counted.gaps.load(Ordering::Relaxed))
+}
+
+fn checked_areas(path: &GeneratedPath) -> usize {
+    path.unreached
+        .iter()
+        .filter(|u| {
+            matches!(
+                u.reason,
+                UnreachedReason::ThinWall { .. } | UnreachedReason::WouldGouge { .. }
+            )
+        })
+        .count()
+}
+
+#[test]
+fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
+    let schema = SimultaneousFinishing.schema();
+    let spec = schema
+        .parameters
+        .iter()
+        .find(|p| p.name == parameter::THOROUGH_CHECK)
+        .expect("simultaneous finishing offers the Thorough gouge check");
+    assert_eq!(spec.label, "Thorough gouge check");
+    assert!(
+        matches!(spec.kind, ParameterKind::Flag { default: false }),
+        "{:?}",
+        spec.kind
+    );
+    // The description says what it costs and makes no safety claim (NFR-12).
+    let text = spec.description.to_lowercase();
+    assert!(text.contains("longer"), "{text}");
+    assert!(!text.contains("safe"), "{text}");
+}
+
+#[test]
+fn req_op_12_req_gc_07_with_the_check_off_no_move_is_proven_and_nothing_is_reported() {
+    // Off, as before the check: no gap is asked, and the outside of a tube
+    // too thin to prove is cut with no gouge or thin-wall area. Not set and
+    // set off are the same path.
+    let (unset, gaps) = finish(None);
+    assert_eq!(gaps, 0, "the check is off by default");
+    assert_eq!(checked_areas(&unset), 0, "{:?}", unset.unreached);
+    let (off, gaps) = finish(Some(false));
+    assert_eq!(gaps, 0);
+    assert_eq!(off, unset);
+}
+
+#[test]
+fn req_op_12_with_the_check_on_every_move_is_proven_or_listed() {
+    // On, the same tube's outside cannot be proven clear of the bore within
+    // the layer, so its moves are left out and listed as thin walls.
+    let (on, gaps) = finish(Some(true));
+    assert!(gaps > 0);
+    assert!(checked_areas(&on) > 0, "{:?}", on.unreached);
+}

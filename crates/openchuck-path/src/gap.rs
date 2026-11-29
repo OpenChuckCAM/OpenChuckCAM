@@ -2705,9 +2705,7 @@ impl Search<'_, '_> {
             // dual, raised by ascent, may show it holds no point that deep
             // (the shortcut above takes the open region's depth for it). A
             // mesh keeps its answers as they were.
-            if !self.body.moves()
-                && band.most() > 0.0
-                && bound.max(-self.limit) - e < -self.inside
+            if !self.body.moves() && band.most() > 0.0 && bound.max(-self.limit) - e < -self.inside
             {
                 // At most MOST_CLIPS of the clips, as the other bounds over
                 // the clipped region take (lane SE-PERF): fewer clips only
