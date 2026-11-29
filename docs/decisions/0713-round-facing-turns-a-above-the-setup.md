@@ -7,7 +7,7 @@
 - **Amends:** nothing. Facing's rapid check (`facing/motion.rs`, `verify_rapid_clearance`) is unchanged.
 - **Open items:** none added.
 
-Numbering: provisional 0711, renumbered 0713 at the release push by the coordinator, in merge order (main's highest was 0712). No project schema number is needed.
+Numbering: decision 0713, assigned by the coordinator at the release push, in merge order. No project schema number is needed.
 
 ## Context
 
