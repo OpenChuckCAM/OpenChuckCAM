@@ -167,6 +167,19 @@ const EDGE_STEPS: u32 = 12;
 /// is well over the query's own accuracy at the smallest tolerance.
 const LAYER: f64 = 1.25;
 
+/// Whether a flat end or bull nose on a STEP part rests on the refined
+/// tessellation with the Thorough gouge check off too. Off: the project owner
+/// decides "always" from the whole-job times of both modes (decision record
+/// SIMUL-EDGE-1, Q-PLACE, answered C on 29 Nov 2026).
+pub const PLACE_ON_CHECKED_SURFACE_ALWAYS: bool = false;
+
+/// The refinement target of the surface the Thorough gouge check measures for
+/// an operation `tolerance`: a quarter of the gap queries' limit, which is
+/// [`LAYER`] times the tolerance (OI-9974).
+fn placement_target(tolerance: f64) -> f64 {
+    0.25 * LAYER * tolerance
+}
+
 /// The motion of a move from one fraction of it to another, for the move
 /// check: the tool's line at the first and the query for the same motion
 /// from there (see [`check_motion`]).
@@ -531,6 +544,25 @@ impl Strategy for SimultaneousFinishing {
     /// measured within the limits of OI-835 (decision 0277).
     fn exact_contact(&self) -> Option<crate::contact::ExactContact> {
         Some(crate::contact::ExactContact::Ball)
+    }
+
+    /// With the Thorough gouge check on, the refinement target its tool gap
+    /// queries use: a quarter of their limit (OI-9974). A flat end or bull
+    /// nose then rests on the surface its moves are checked against
+    /// (decision record SIMUL-EDGE-1, Q-O2 and Q-PLACE; the project owner's
+    /// answers of 29 Nov 2026). With the check off, only when
+    /// [`PLACE_ON_CHECKED_SURFACE_ALWAYS`] is set.
+    fn refined_placement(
+        &self,
+        values: &std::collections::BTreeMap<String, crate::params::ParameterValue>,
+    ) -> Option<f64> {
+        let parameters = self.schema().resolve(values).ok()?;
+        let thorough = parameters.flag(parameter::THOROUGH_CHECK).ok()?;
+        if !thorough && !PLACE_ON_CHECKED_SURFACE_ALWAYS {
+            return None;
+        }
+        let tolerance = parameters.number(names::TOLERANCE).ok()?;
+        Some(placement_target(tolerance))
     }
 
     fn name(&self) -> &str {
@@ -3076,11 +3108,28 @@ impl Plan<'_> {
         contact: Option<Contact>,
     ) -> Option<f64> {
         contact.map(|c| {
+            // A cut in is also read at the face the dropped tool rests on:
+            // its drop along the axis times the cosine between the axis and
+            // that face's normal, on every pass. The readings below are at
+            // the drive point, or at the rest point's depth inside the tool,
+            // which is nothing at a flat end's rim, so a move that cuts in
+            // with the rim passed them (decision record SIMUL-EDGE-1, plan
+            // step 2, O3; review finding F2).
+            let at_contact = || {
+                let cos = self
+                    .input
+                    .surface
+                    .project(c.contact)
+                    .map_or(1.0, |sp| line.axis.get().dot(sp.normal.get()).abs());
+                c.offset * cos
+            };
             if track.contour.is_some() && c.offset > 0.0 {
                 let d = c.contact - line.origin;
                 let along = d.dot(line.axis.get());
                 let across = (d - line.axis.get() * along).length();
-                return hidden::to_tool(self.drop_profile, across, along).min(c.offset);
+                return hidden::to_tool(self.drop_profile, across, along)
+                    .min(c.offset)
+                    .max(at_contact());
             }
             let along = line.axis.get().dot(at.normal.get()).max(0.0);
             // A cut in is never read at less than half its depth along
@@ -3089,7 +3138,7 @@ impl Plan<'_> {
             // of a millimetre read as thousandths (decision record 0363
             // item 2). A wall the tool only slides on is a wall move.
             if c.offset > 0.0 {
-                c.offset * along.max(MIN_ALONG)
+                (c.offset * along.max(MIN_ALONG)).max(at_contact())
             } else {
                 c.offset * along
             }

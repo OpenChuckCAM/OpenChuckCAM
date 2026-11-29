@@ -2378,6 +2378,9 @@ pub struct BrepSurface {
     /// The tessellation refined for a target error, kept per target (the
     /// bits of the target): built on the first gap query that needs it.
     refined: std::sync::Mutex<Vec<(u64, RefinedSurface)>>,
+    /// The target error of the refined tessellation that drops are placed
+    /// on, when the host asked for it ([`Self::with_refined_placement`]).
+    placement: Option<f64>,
 }
 
 /// A refined tessellation and the mesh surface built on it, shared by the
@@ -2482,6 +2485,7 @@ impl BrepSurface {
             deflection: 0.0,
             gap: std::sync::OnceLock::new(),
             refined: std::sync::Mutex::new(Vec::new()),
+            placement: None,
         })
     }
 
@@ -2567,6 +2571,42 @@ impl BrepSurface {
     /// Whether drops use the exact faces.
     pub fn exact_drops(&self) -> bool {
         self.exact_drops
+    }
+
+    /// This source with its drops placed on the tessellation refined until
+    /// each triangle is within `target` of its face (`Some`), the surface the
+    /// tool gap measures for a limit of four times `target`; or on the
+    /// import's tessellation (`None`, the default). A ball with exact drops
+    /// ([`Self::with_exact_drops`]) still drops onto the exact faces. A host
+    /// sets it where the strategy asks for it
+    /// ([`Strategy::refined_placement`](crate::strategy::Strategy::refined_placement)):
+    /// simultaneous finishing with the Thorough gouge check on, so that a
+    /// flat end or bull nose rests on the surface its moves are checked
+    /// against (decision record SIMUL-EDGE-1, Q-O2; the project owner's
+    /// answer of 29 Nov 2026). A placement is then within the target of the
+    /// exact faces, not on them.
+    #[must_use]
+    pub fn with_refined_placement(mut self, target: Option<f64>) -> Self {
+        self.placement = target.filter(|t| t.is_finite() && *t > 0.0);
+        self
+    }
+
+    /// The target error of the tessellation drops are placed on, if not the
+    /// import's ([`Self::with_refined_placement`]).
+    pub fn refined_placement(&self) -> Option<f64> {
+        self.placement
+    }
+
+    /// The mesh drops are placed on when it is not the import's: the
+    /// refined tessellation of [`Self::with_refined_placement`], when the
+    /// import's is not already within its target (then the tool gap
+    /// measures the import's triangles too).
+    fn placement_mesh(&self) -> Option<RefinedSurface> {
+        let target = self.placement?;
+        if self.gap_data().largest <= target {
+            return None;
+        }
+        self.refined_for(target)
     }
 
     /// The faces, in model order.
@@ -3065,12 +3105,20 @@ impl SurfaceSource for BrepSurface {
         // where the operation's Exact STEP surface contact is on and applies
         // to the tool (`contact::exact_drops`). Any other tool, or a face
         // without an exact drop, drops onto the tessellation (OI-81, OI-1350).
+        // Where the host placed drops on the refined tessellation, any tool
+        // but a ball drops there instead (decision record SIMUL-EDGE-1,
+        // Q-O2).
+        let refined = self.placement_mesh();
         if self.exact_drops
+            && (refined.is_none() || ball_radius(profile).is_some())
             && let Some(d) = self.drop_exact(profile, line)
         {
             return Some(d.contact);
         }
-        self.fallback.as_ref()?.drop_tool(profile, line)
+        match &refined {
+            Some(r) => r.1.drop_tool(profile, line),
+            None => self.fallback.as_ref()?.drop_tool(profile, line),
+        }
     }
 
     fn tool_gap(
@@ -3118,7 +3166,13 @@ impl SurfaceSource for BrepSurface {
         line: &ToolLine,
         at_least: Option<f64>,
     ) -> Option<Contact> {
-        let mesh = self.fallback.as_ref()?;
+        // The triangles drops are placed on: the refined ones where the host
+        // asked for them.
+        let refined = self.placement_mesh();
+        let mesh = match &refined {
+            Some(r) => &r.1,
+            None => self.fallback.as_ref()?,
+        };
         match at_least {
             Some(floor) => mesh.drop_tool_above(profile, line, floor),
             None => mesh.drop_tool(profile, line),

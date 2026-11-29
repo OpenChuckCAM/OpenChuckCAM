@@ -266,6 +266,17 @@ pub trait Strategy: Send + Sync + std::fmt::Debug {
         None
     }
 
+    /// The target error of the refined tessellation a host places this
+    /// operation's drops on, for an operation with `values`: a STEP part's
+    /// surface is then made with
+    /// [`BrepSurface::with_refined_placement`](crate::BrepSurface::with_refined_placement).
+    /// `None`, the default, keeps the drops on the import's tessellation (or
+    /// the exact faces, as [`Self::exact_contact`] says).
+    fn refined_placement(&self, values: &BTreeMap<String, ParameterValue>) -> Option<f64> {
+        let _ = values;
+        None
+    }
+
     /// The parameters, including the common ones
     /// ([`ParameterSchema::with_common`]).
     fn schema(&self) -> ParameterSchema;

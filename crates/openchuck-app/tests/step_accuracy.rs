@@ -323,3 +323,99 @@ fn req_imp_06_m1_cannot_skip_a_bad_triangle_on_a_large_face() {
     );
     assert_eq!(plane.measured, plane.triangles);
 }
+
+/// The public blisk (`testdata/step/valid/blisk.step`) as lane SIMUL-EDGE's
+/// `step_flat` case places it: centred on the rotary axis and moved 10 mm
+/// along it.
+fn blisk() -> BrepModel {
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/step/valid/blisk.step"),
+    )
+    .unwrap();
+    let cancel = CancelToken::new();
+    let imported = StepImporter::new()
+        .import(
+            &bytes,
+            &ImportOptions::default(),
+            &JobContext::new(&cancel, &NoProgress),
+        )
+        .unwrap();
+    let ModelGeometry::Brep(model) = imported.geometry else {
+        panic!("not a B-rep");
+    };
+    let transform = [
+        TransformStep::CentreOnRotaryAxis,
+        TransformStep::Translate {
+            x: 10.0,
+            y: 0.0,
+            z: 0.0,
+        },
+    ];
+    let map = brep_placement(&model, &transform).unwrap();
+    transform_brep(&model, &map).unwrap()
+}
+
+fn flat_end(diameter: f64) -> Tool {
+    Tool {
+        shape: ToolShape::FlatEnd,
+        diameter: Millimetres(diameter),
+        flute_length: Millimetres(16.0),
+        overall_length: Millimetres(45.0),
+        shank_diameter: Millimetres(diameter),
+        flute_count: 2,
+        material: None,
+        centre_cutting: Some(true),
+        stick_out: None,
+    }
+}
+
+#[test]
+fn explore_placement() {
+    use openchuck_path::surface::SurfaceSource;
+    use openchuck_path::{BrepSurface, ToolLine};
+    use openchuck_types::geometry::UnitVec3;
+    let model = blisk();
+    let tool = flat_end(3.0);
+    let profile = tool.profile().unwrap();
+    let convex = ConvexTool::new(&profile).unwrap();
+    let exact = Geometry::of_faces(&model).unwrap();
+    let import = BrepSurface::new(&model).unwrap();
+    let refined = BrepSurface::new(&model)
+        .unwrap()
+        .with_refined_placement(Some(0.003125));
+    let poses = [
+        ((79.490233, 0.0, 0.0), (0.0, 0.866025, -0.5), -9.571242),
+        ((79.490186, 0.0, 0.0), (0.0, -0.866025, -0.5), 9.571250),
+        (
+            (41.266417, -2.008165, -15.885710),
+            (0.0, 0.970823, -0.239796),
+            0.016871,
+        ),
+    ];
+    for (o, a, logged) in poses {
+        let line = ToolLine {
+            origin: Point3::new(o.0, o.1, o.2),
+            axis: UnitVec3::new(Vec3::new(a.0, a.1, a.2)).unwrap(),
+        };
+        let e = import.drop_exact(&profile, &line).map(|d| d.contact);
+        let i = import.drop_tool(&profile, &line);
+        let r = refined.drop_tool(&profile, &line);
+        println!(
+            "logged exact {logged}: exact {:?} import {:?} refined {:?}",
+            e.map(|c| c.offset),
+            i.map(|c| c.offset),
+            r.map(|c| c.offset)
+        );
+        for (name, c) in [("exact", e), ("import", i), ("refined", r)] {
+            if let Some(c) = c {
+                let b = exact
+                    .clearance(&convex, c.tip, line.axis.get(), &settings())
+                    .unwrap();
+                println!(
+                    "  {name}: clearance [{:.6}, {:.6}] at {:?}",
+                    b.lower, b.upper, b.at
+                );
+            }
+        }
+    }
+}

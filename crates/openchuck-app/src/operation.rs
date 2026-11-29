@@ -745,13 +745,25 @@ fn generate_unnamed(
     // Face-flow finishing chooses its own faces and drops onto the whole part
     // (OP-28; decision 0525), so its entries, exits and links are checked
     // against the whole part too, walls its face set leaves out included.
+    // A strategy may place its drops on a STEP part's tessellation refined
+    // to the surface it checks moves against: simultaneous finishing with
+    // the Thorough gouge check on (decision record SIMUL-EDGE-1, Q-O2).
+    let refined = strategy.refined_placement(&stored_values(operation));
     let model_surface: Arc<dyn SurfaceSource> = match (&placed.brep, &brep_choice) {
         (Some(brep), Some(choice))
             if !choice.faces.is_empty() && operation.strategy != face_flow::NAME =>
         {
-            Arc::new(BrepSurface::with_faces(brep, &choice.faces)?.with_exact_drops(exact))
+            Arc::new(
+                BrepSurface::with_faces(brep, &choice.faces)?
+                    .with_exact_drops(exact)
+                    .with_refined_placement(refined),
+            )
         }
-        (Some(brep), _) => Arc::new(BrepSurface::new(brep)?.with_exact_drops(exact)),
+        (Some(brep), _) => Arc::new(
+            BrepSurface::new(brep)?
+                .with_exact_drops(exact)
+                .with_refined_placement(refined),
+        ),
         (None, _) => Arc::new(MeshSurface::new(mesh)?),
     };
     // The whole placed part, not the selected faces: bounding-box stock and
