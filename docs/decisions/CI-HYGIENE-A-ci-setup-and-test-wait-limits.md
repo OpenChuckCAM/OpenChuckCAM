@@ -93,6 +93,15 @@ Environment: the lane's cloud container, Linux x86-64, 4 cores, Rust 1.97.0, car
   - `cargo fmt --all` and `cargo clippy -p openchuck-ui --all-targets`: no warning.
   - `cargo xtask deps`, `licences`, `records` and `trace`: all ok.
   - `bash tools/ci/main-run-mode.test.sh`: ok. The job layout is unchanged.
+- **Riders (29 Nov 2026, after merging `main` at `d9fd5dd`):**
+  - **Recovery and checkpoint waits:** `cargo nextest run -p openchuck-ui -E 'test(/^shell::open_recovery_tests::/) | test(/^shell::checkpoints::/) | test(/^shell::checkpoint_tests::/)'`: 26 passed.
+  - **Whole UI crate:** `cargo nextest run --locked -p openchuck-ui`: 845 passed, 1 skipped, in 728 s.
+  - **Repository checks:** `cargo xtask records`, `licences` and `deps`, `tools/ci/main-run-mode.test.sh` and `changelog check-pr`: all ok.
+- **The CLI interrupted-run test (item 8):**
+  - **The failure, as captured.** Lane WORDING-DOCS captured it with `RUST_BACKTRACE=1 cargo test -p openchuck-cli --test e2e -- --nocapture` on 4 cores, in two runs from a script, and it failed both times. The panic was at `apps/openchuck-cli/tests/e2e.rs:1302:5` with the message `exit status: 0`. The test had checked that the tool was still running, sent SIGINT, and the tool then finished normally. That lane had seen the same failure in three earlier scripted runs.
+  - **The cause.** A process started as a background job of a non-interactive shell has `SigIgn: 0000000000000006` in `/proc/<pid>/status`, that is SIGINT and SIGQUIT ignored, and everything it starts inherits that. The CLI installs no SIGINT handler, so the interrupt was ignored. The CI test steps run in the foreground, which is why CI never failed this test.
+  - **Reproduction before the change.** `cargo test -p openchuck-cli --test e2e -- req_ui_09_req_gc_11_an_interrupted` passes in the foreground (48 s). Started as `bash -c '... & wait'`, it fails every time with `exit status: 0` (46 s).
+  - **After the change.** It passes both ways: 47 s in the foreground and 45 s as a background job. `cargo clippy -p openchuck-cli --all-targets` gives no warning.
 - **Not verified here.**
   - The nightly Coverage run (the first night after merge shows whether the issue closes).
   - The `wait_limit` waits in the other `openchuck-ui` modules under instrumentation (the nightly run covers them).
