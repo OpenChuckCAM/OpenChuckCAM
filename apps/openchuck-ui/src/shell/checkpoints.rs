@@ -1014,7 +1014,7 @@ mod tests {
         // The install adopts the writer, and its failure is the error.
         rig.shell.recovery.attach(&folder, 0, 3);
         rig.shell.recovery.finish_install();
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig.shell.recovery.write_failed.is_none() {
             rig.frame(Vec::new());
             assert!(
@@ -1059,7 +1059,7 @@ mod tests {
                 .unwrap();
         }
         rig.settle();
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig
             .shell
             .recovery
@@ -1090,9 +1090,8 @@ mod tests {
                 true,
             );
         }
-        // Each wait has its own 60 s, so its message says how long it waited
-        // (issue #984).
-        let published = Instant::now() + Duration::from_secs(60);
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         let mut during = Duration::ZERO;
         let mut frames = 0;
         loop {
@@ -1104,7 +1103,7 @@ mod tests {
                 break;
             }
             assert!(
-                Instant::now() < published,
+                Instant::now() < deadline,
                 "no checkpoint was published within 60 s"
             );
             std::thread::sleep(Duration::from_millis(1));
@@ -1159,7 +1158,7 @@ mod tests {
     fn req_prj_08_reopening_the_same_project_starts_a_new_revision_namespace() {
         let mut rig = ready_project("checkpoint-reopen");
         click(&mut rig, "Keep saved project");
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig
             .shell
             .recovery
@@ -1194,7 +1193,8 @@ mod tests {
             );
         }
         let folder = rig.shell.app.as_ref().unwrap().location().to_owned();
-        let first = Instant::now() + Duration::from_secs(60);
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         loop {
             rig.frame(Vec::new());
             if Catalog::read(&folder)
@@ -1206,7 +1206,7 @@ mod tests {
                 break;
             }
             assert!(
-                Instant::now() < first,
+                Instant::now() < deadline,
                 "the first checkpoint (revision 1) was not published within 60 s"
             );
             std::thread::sleep(Duration::from_millis(1));
@@ -1216,11 +1216,12 @@ mod tests {
             .session_id
             .clone();
         assert!(rig.shell.save());
-        let retired = Instant::now() + Duration::from_secs(60);
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while !Catalog::read(&folder).unwrap().snapshots[0].retired {
             rig.frame(Vec::new());
             assert!(
-                Instant::now() < retired,
+                Instant::now() < deadline,
                 "the saved checkpoint was not retired within 60 s"
             );
             std::thread::sleep(Duration::from_millis(1));
@@ -1229,7 +1230,7 @@ mod tests {
         // Reopening drops the old session and starts the new one only after a
         // background read of the folder lands on a later frame, so wait for
         // that state (its own deadline: a loaded runner is slow here).
-        let reopen_deadline = Instant::now() + Duration::from_secs(60);
+        let reopen_deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig
             .shell
             .recovery
@@ -1263,7 +1264,7 @@ mod tests {
                 true,
             );
         }
-        let publish_deadline = Instant::now() + Duration::from_secs(60);
+        let publish_deadline = Instant::now() + crate::testing::wait_limit(60);
         loop {
             rig.frame(Vec::new());
             let catalog = Catalog::read(&folder).unwrap();
