@@ -1,6 +1,6 @@
 # 0490: OpenCASCADE's type registry is built first on Linux, the STEP kernel's Linux leg returns to ubuntu-latest, and a nightly job can be run alone (lane SANITIZER; issue #369; OI-1003)
 
-- **Status:** accepted by the project owner on 1 Nov 2026, relayed by the coordinator (decision 0049). The owner chose option A for the fix and option A (both proofs) for its verification the same day, relayed the same way.
+- **Status:** accepted by the project owner on 1 Nov 2026, relayed by the coordinator (decision 0049). The owner chose option A for the fix and option A (both proofs) for its verification the same day, relayed the same way. Amendments and addenda merged on 25 Nov 2026 (#877) and 29 Nov 2026 (#1032) were accepted by the project owner on 29 Nov 2026 (relayed) on the same instruction.
 - **Date:** 1 Nov 2026.
 - **Lane:** SANITIZER, `claude/lane-sanitizer`.
 - **Issue:** #369 (Nightly: the AddressSanitizer run failed, every night since 27 Oct 2026).
