@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The file for a bug report (NFR-20; decision PROJUX-B-4): one zip, written
+//! The file for a bug report (NFR-20; decision 0739): one zip, written
 //! on the user's computer, that holds the build information (NFR-16) and the
 //! diagnostic log with its action list (NFR-17, NFR-18) and, only when the
 //! user ticks them, the project's own files, its model files and its program

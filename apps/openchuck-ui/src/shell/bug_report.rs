@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Help > Save files for a bug report… (NFR-20; decision PROJUX-B-4): what
+//! Help > Save files for a bug report… (NFR-20; decision 0739): what
 //! the file will hold, ticked by the user, listed in full before it is
 //! written, then one zip on this computer. Nothing is sent anywhere (NFR-09).
 

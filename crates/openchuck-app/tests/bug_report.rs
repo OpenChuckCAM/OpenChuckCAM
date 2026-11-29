@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The file for a bug report (NFR-20; decision PROJUX-B-4): what it holds by
+//! The file for a bug report (NFR-20; decision 0739): what it holds by
 //! default and by choice, the home folder read as "~", the list shown before
 //! saving, and a zip any tool reads. Generated folders and texts only.
 

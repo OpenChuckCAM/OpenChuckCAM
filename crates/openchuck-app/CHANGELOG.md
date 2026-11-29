@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (PROJECT-UX-B, B4; issue #754; record PROJUX-B-4, proposed)
+## Unreleased (PROJECT-UX-B, B4; issue #754; record 0739, proposed)
 
 - **Added:** `bug_report`: `Sources`, `Choice`, `entries` (build information, logs, and the project's own files, model files and program files when chosen, with `contents.txt`), `without_home` (the home folder as "~"), `preview`, `crc32`, `zip_bytes` and `write_zip` (a stored zip written through a temporary file), `home_folder`.
 

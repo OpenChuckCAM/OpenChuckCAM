@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Help > Save files for a bug report… through real frames (NFR-20;
-//! decision PROJUX-B-4): the dialog lists what the file will hold, and saves
+//! decision 0739): the dialog lists what the file will hold, and saves
 //! it with the defaults or with more ticked.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
