@@ -52,7 +52,7 @@ Channels (the owner's requirement, relayed 29 Nov 2026: nightly installers exist
 
 16. **Two channels, each its own install.**
     - **Release:** a release's installer. Name "OpenChuckCAM". Identity key `{BD1B9FE3-9CE0-4780-AF24-760FAD715CA8}`, settings under `HKCU\Software\OpenChuckCAM`, default folder `%LOCALAPPDATA%\Programs\OpenChuckCAM`, Start Menu shortcut "OpenChuckCAM".
-    - **Pre-release:** the nightly installers and the release candidates' installers (proposed; the owner's words were "full and pre-releases", and a candidate shares its release's plain version). Name "OpenChuckCAM Pre-release" (the owner may prefer "Nightly"; it holds candidates too). Identity key `{145DA40E-DEF6-4D85-9CC6-CD48D6792E45}`, settings under `HKCU\Software\OpenChuckCAM-Prerelease`, default folder `%LOCALAPPDATA%\Programs\OpenChuckCAM Pre-release`, shortcut "OpenChuckCAM Pre-release", and a Settings entry of that name, so both appear in Settings, Apps. Each channel's two keys are fixed for ever.
+    - **Pre-release:** the nightly installers and the release candidates' installers (the owner's Q10 A, relayed 29 Nov 2026: a candidate installs beside the full release as the Pre-release channel). Name "OpenChuckCAM Pre-release" (the owner's Q10 A, relayed 29 Nov 2026). Identity key `{145DA40E-DEF6-4D85-9CC6-CD48D6792E45}`, settings under `HKCU\Software\OpenChuckCAM-Prerelease`, default folder `%LOCALAPPDATA%\Programs\OpenChuckCAM Pre-release`, shortcut "OpenChuckCAM Pre-release", and a Settings entry of that name, so both appear in Settings, Apps. Each channel's two keys are fixed for ever.
     - An update replaces only the same channel's install. A candidate installed into the Pre-release channel leaves the release installed beside it. The programs have no file associations and register no handler today (none found in the source), so nothing clashes; if one is added later it belongs to the Release channel only.
     - The installer file name takes the archive's name, `<archive name>-x86_64-pc-windows-msvc-setup.exe` (`openchuckcam-<version>-...` for a release, `openchuckcam-nightly-<date>-<commit>-...` for a nightly, and, if decision 0717's candidate name is adopted, `openchuckcam-<version>-rc<N>-...`).
 17. **Ordering inside a channel.** A nightly has the workspace version, so the version cannot order two of them. The installer records the build's commit time (`git log -1 --format=%ct`, as the archives' file times, so it is the same for the same commit, NFR-06) beside the plain version, and orders builds by version and then commit time.
@@ -78,7 +78,7 @@ Options 1, 2, 3 and 5 above. MSI is the choice if group-policy deployment is wan
 
 7. The wording of the installer's first-run steps, with signing out of scope.
 8. Release channel: refuse an older version (recommended) and allow the same version as a repair (recommended)? The Pre-release channel never refuses (item 17).
-10. The Pre-release channel's name: "Pre-release" (recommended: it holds candidates too) or "Nightly"; and whether a release candidate installs into it (recommended) or into the Release channel.
+Q10, answered A (relayed 29 Nov 2026): the channel is "Pre-release", holding nightlies and release candidates.
 Q-RC-ABOUT (decision 0717): whether a release candidate's installer title and file name carry "release candidate N".
 Decided: the form (Q4), per user, nightly installers in a separate location (Q6) and separate data per channel (Q9), all relayed. The application change for separate data is decision 0732, which comes first.
 
