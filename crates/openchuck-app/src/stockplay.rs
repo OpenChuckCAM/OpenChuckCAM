@@ -540,7 +540,7 @@ impl Application {
                 let without_small;
                 let measured = match result.reach.as_ref() {
                     Some(r) if r.classes.contains(&ReachClass::TooSmall) => {
-                        let mut copy = deviation.clone();
+                        let mut copy = openchuck_sim::Deviation::clone(deviation);
                         for (p, c) in copy.points.iter_mut().zip(&r.classes) {
                             if *c == ReachClass::TooSmall {
                                 p.on = openchuck_sim::SampleOn::Inside;
@@ -549,7 +549,7 @@ impl Application {
                         without_small = copy;
                         &without_small
                     }
-                    _ => deviation,
+                    _ => &**deviation,
                 };
                 let mut worst = triangle_worst(measured, &target, options.spacing)?;
                 worst.truncate(model_triangles);

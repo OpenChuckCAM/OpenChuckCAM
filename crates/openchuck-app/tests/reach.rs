@@ -562,7 +562,7 @@ fn req_sim_05_req_nfr_12_a_hairline_gap_is_a_note_not_enclosed_and_says_where() 
     for words in [
         "Mesh check (setup 'Setup 1'): ",
         "1 place too narrow to measure",
-        "from X ",
+        "at X ",
         "of the part's length)",
         "fix it in the model",
     ] {

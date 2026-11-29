@@ -198,27 +198,17 @@ impl TooSmallSummary {
     /// work zero and shares of the part's length) and what to do.
     #[must_use]
     pub fn message(&self, setup: &str, work_zero: f64) -> String {
-        let x = |v: f64| {
-            let text = format!("{:.3}", v - work_zero);
-            if text == "-0.000" {
-                "0.000".to_owned()
-            } else {
-                text
-            }
-        };
+        // From the work zero, written as every position in a message is (decision record 0699):
+        // "X 2.010 to 6.010", or "X 2.010" for a gap at one X.
+        let at = openchuck_types::position::WorkFrame::new(work_zero).x_span(self.x.0, self.x.1);
         let place = openchuck_path::counted(self.places, "place", "places");
-        let at = if x(self.x.0) == x(self.x.1) {
-            format!("at X {}", x(self.x.0))
-        } else {
-            format!("from X {} to X {}", x(self.x.0), x(self.x.1))
-        };
         let left_out = if self.is_warning() {
             "This is a noticeable part of the surface, so check the results with care. "
         } else {
             ""
         };
         let text = format!(
-            "{place} too narrow to measure in the part's surface (about {} of it, {}), {at} \
+            "{place} too narrow to measure in the part's surface (about {} of it, {}), at {at} \
              ({:.0}% to {:.0}% of the part's length). The simulation cannot tell how much \
              material is left in a closed gap this narrow, so it is not counted in the results \
              and is drawn as not measured. {left_out}A hairline slit or fold in the model is \
@@ -802,7 +792,7 @@ mod tests {
             "Mesh check (setup 'Setup 1'): ",
             "1 place too narrow to measure",
             "(about 0.4 mm² of it, 0.4% of the surface)",
-            "from X 2.010 to X 6.010 (20% to 40% of the part's length)",
+            "at X 2.010 to 6.010 (20% to 40% of the part's length)",
             "fix it in the model",
         ] {
             assert!(one.contains(words), "{words:?} not in {one:?}");

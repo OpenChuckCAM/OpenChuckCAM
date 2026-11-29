@@ -25,7 +25,7 @@ The enclosure test (0513) floods the grid from its border; an empty region that 
 
 - A gap thinner than the grid reads is seen only where a grid point falls inside it: at one alignment of a 0.08 mm slot to the grid the slot holds no point and its samples stay undecided (the Undecided count still reports them). A finer grid is a simulation-cell choice, not part of this decision.
 - The place count joins samples within four cells of each other in a chain; a long slit is one place.
-- The note prints X from the work zero with a local three-decimal formatter; lane WORK-FRAME (decision 0699, WF-1) introduces the shared formatter, and a later change moves this text to it (OI-2273).
+- The note writes X from the work zero with the shared formatter of decision 0699 (`WorkFrame::x_span`), after WF-1 merged.
 - On the stock surface's probe (the hover value on the cut stock) a `TooSmall` sample gives no value, so the face over it reads "not measured" where nothing else is near.
 
 ## Verification
