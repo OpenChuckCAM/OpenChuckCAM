@@ -165,7 +165,10 @@ The three fit together: F1 and F2 make the proof fail moves it cannot cure, and 
 
 **Owner questions this plan raises:**
 - **Q-MEASURE:** SIMUL-EDGE-1 Q2, measure C or the tool-side measure, with the 1.41 factor and the 0.4% disagreement. Asked after step 4.
-- **Q-PLACE:** O2 with the check on only, or always.
+- **Q-PLACE:** O2 with the check on only, or always. **Answered C by the owner on 29 Nov 2026 (relayed):**
+  - O2 is built for the check-on case, with the switch to "always" kept separate and easy to flip.
+  - Idle whole-job times for the six cases, off and on, with O2 in both modes (a local build for "always"), go to the owner, who then decides "always".
+  - "Always" is not on by default before that.
 - **Q-1010:** revisited after step 2, if E2 is sound and leaves less material.
 - **Q-THOROUGH-FLAT:** after step 2's idle times.
 - **Q-1014-C:** may STEP programs change within the drop tolerance, for OI-2285?
