@@ -1,6 +1,6 @@
-# SIMUL-EDGE-2: SP-16, a cheaper proof for the Thorough gouge check (OP-12, NFR-04, NFR-06; provisional number)
+# 0730: SP-16, a cheaper proof for the Thorough gouge check (OP-12, NFR-04, NFR-06)
 
-- **Status:** Proposed by lane SIMUL-EDGE on 29 Nov 2026. It is the spike of step 4 of the plan that followed the review of the Thorough gouge check (decision record SIMUL-EDGE-1, OI-9977). The project owner approved that plan on 29 Nov 2026, option A, steps 1 to 4, relayed by the coordinator (decision 0049). The coordinator approved this spike's plan on the same day. Only the project owner accepts this record.
+- **Status:** Proposed by lane SIMUL-EDGE on 29 Nov 2026. It is the spike of step 4 of the plan that followed the review of the Thorough gouge check (decision 0729, OI-9977). The project owner approved that plan on 29 Nov 2026, option A, steps 1 to 4, relayed by the coordinator (decision 0049). The coordinator approved this spike's plan on the same day. Only the project owner accepts this record.
 - **Date:** 29 Nov 2026.
 - **Spike branch:** `spike/sp-16-cheaper-move-proof`. The code is in `spikes/sp16-move-proof/`, a separate Cargo project with an empty `[workspace]` table, and the write-up is in `RESULT.md` beside it. It is never merged.
 - **Requirements:**
@@ -8,8 +8,9 @@
   - NFR-04: the time it may cost.
   - NFR-06 and GC-07: determinism.
 - **Runs after:** step 2 of the plan is merged (the placement of a flat end on a STEP part's checked surface, and the fitter's reading at the contact), so that the STEP cases' moves can be proven at all.
-- **Builds on:** decision record SIMUL-EDGE-1 (the Thorough gouge check, its plan step 4) and accepted [decision 0255](0255-bounded-tool-contact-checker.md) (the independent checker). Amends nothing.
+- **Builds on:** decision 0729 (the Thorough gouge check, its plan step 4) and accepted [decision 0255](0255-bounded-tool-contact-checker.md) (the independent checker). Amends nothing.
 - **Open items:** adds OI-9978 (provisional; listed under *Open items* below).
+- **Number:** 0730, assigned by the coordinator on 29 Nov 2026 (rechecked at release). Until then the record was named after the lane (SIMUL-EDGE-2). Its open item OI-9978 stays provisional until release.
 
 ## Context
 
@@ -17,7 +18,7 @@
 
 Can the Thorough gouge check prove every move within the tolerance for the whole tool at a small fraction of today's cost? The spike answers it in each of two measures, so that the owner can decide which measure the check uses on numbers:
 
-- **M-C, tier B's measure C** (the owner's answer to SIMUL-EDGE-1 Q2, 26 Nov 2026): no tool point lies deeper than the tolerance t under a face, along the face's normal, within the face's prism and under its convex neighbours' clip planes.
+- **M-C, tier B's measure C** (the owner's answer to 0729 Q2, 26 Nov 2026): no tool point lies deeper than the tolerance t under a face, along the face's normal, within the face's prism and under its convex neighbours' clip planes.
 - **M-T, the independent checker's tool-side measure** (decision 0255, `Geometry::clearance`): no surface point lies deeper than t inside the tool.
 
 **Which measure the check uses is the owner's decision (Q-MEASURE, OI-9978), not this lane's.** The spike gives the numbers. The review found that the two measures disagree on about 0.4% of moves, and by up to about 1.41 times at a flat end's sharp rim and at a part's sharp edge (derived for a plane and a 90° edge only). The evidence is in `docs/archive/SIMUL-EDGE-1-review-lanes/` on `claude/simul-edge-review-lanes-plan`.
