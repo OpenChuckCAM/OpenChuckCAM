@@ -1,19 +1,6 @@
 # 0721: the Microsoft apt source is dropped before `apt-get update`, Gate 3's replay step has its own limit, test waits in `openchuck-ui` scale with coverage, and `openchuck-buildinfo` is gated (lane CI-HYGIENE)
 
-## For the owner
-
-- **What it decides:** five CI and test fixes that change no product behaviour.
-  - Steps that run `apt-get update` on a hosted Ubuntu runner first drop the unused Microsoft package source, whose 403 failed the UI smoke test (#983).
-  - Gate 3's replay step stops after 30 minutes (#974).
-  - Test waits in `openchuck-ui` are ten times longer in a coverage build (#982), and the recovery test waits allow 300 s (#941).
-  - The nightly `only` input is a fixed list (#461).
-  - The CLI interrupted-run test gives the tool a default Ctrl-C.
-- **What it changes:** `ci.yml`, `ui-smoke.yml` and `nightly.yml`; the test waits in `openchuck-ui`; one CLI test; `xtask/coverage.toml`, where `openchuck-buildinfo` is gated (#170); `docs/ci-performance.md`; and decision 0490 item 3, which carries an amendment note.
-- **What it costs:** no job added and no check moved off a run. The apt step takes under a second; the step limit saves time only on a hang.
-- **Open items:** none of its own. The rest of #984 item 1 is #1033, fixed in PR 4.
-- **To accept:** the five fixes above, and the two rules added to `docs/ci-performance.md`: the wait helper for UI tests, and the apt source removed in any new apt step.
-
-- **Status:** Proposed by lane CI-HYGIENE on 28 Nov 2026, built to the plan the coordinator accepted on 28 Nov 2026. Merged with #1032 on 29 Nov 2026; awaiting the project owner's acceptance (the owner's rule of 29 Nov 2026: a record is run past the owner before its pull request merges; this one merged before the rule).
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049), on the owner's instruction "Mark the already merged decision records as accepted". It was proposed by lane CI-HYGIENE on 28 Nov 2026, built to the plan the coordinator accepted on 28 Nov 2026. No owner decision was needed: no check leaves a run, no test is moved off a profile, and no new job is added.
 - **Number:** 0721, assigned by the coordinator at release (provisional `CI-HYGIENE-A` until then). No open item, no project schema number, no spike.
 - **Date:** 28 Nov 2026.
 - **Lane:** CI-HYGIENE, branch `claude/lane-ci-hygiene`, from `main` at `f906fa5`.
