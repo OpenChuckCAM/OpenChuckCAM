@@ -147,6 +147,13 @@ enum Check {
         #[arg(long)]
         tag: Option<String>,
     },
+    /// What the release workflow's plan job needs to know about a release tag, as `name=value`
+    /// lines (`prerelease`, `candidate`): `app-v<version>-rc<N>` is a release candidate and
+    /// publishes a pre-release (decision 0717). Fails on a tag that is not a release tag.
+    ReleasePlan {
+        /// The tag, for example `app-v0.56.0-rc1`.
+        tag: String,
+    },
     /// The application icon (decision 0542): render `apps/openchuck-ui/assets/icon/icon.svg`
     /// to the committed PNG sizes and write `icon.ico` and `icon.res` from them.
     Icon {
@@ -333,6 +340,13 @@ fn run() -> Result<bool> {
                 tag,
             },
         ),
+        Check::ReleasePlan { tag } => {
+            print!(
+                "{}",
+                release_gate::plan_lines(&tag).map_err(anyhow::Error::msg)?
+            );
+            vec![]
+        }
         Check::MacosApp {
             ui,
             worker,
