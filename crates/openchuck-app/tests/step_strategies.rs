@@ -1482,10 +1482,12 @@ fn req_op_28_face_flow_cuts_a_step_face_that_closes_round_on_itself_in_rings() {
     let rim = cut(&blisk_on_axis(), 1).unwrap();
     let notes = rim.notes().join("\n");
     assert!(notes.contains("cuts 52 passes on 1 face"), "{notes}");
-    // Issue #854 (decision 0686 item 2): the blisk's outside face, whose
-    // rings break at every blade, follows its outline with Automatic, and
-    // with Stay down between passes it is a few runs, not a run per piece
-    // of ring as above, every contact on the face.
+    // Issue #854 (decision 0686 item 2), as issue #1029 amends it (the
+    // owner's answer A): the blisk's outside face, whose rings break at
+    // every blade, is cut with Automatic in rings round its band and then
+    // each blade's tip on its own, and with Stay down between passes it is
+    // a run for the band and one for each tip, not a run per piece of ring
+    // as above, every contact on the face.
     use openchuck_path::face_flow::parameter as ff;
     let mut automatic = values.clone();
     automatic.insert(
@@ -1498,10 +1500,13 @@ fn req_op_28_face_flow_cuts_a_step_face_that_closes_round_on_itself_in_rings() {
     );
     let outline = cut_with(&blisk_on_axis(), 1, &automatic).unwrap();
     let notes = outline.notes().join("\n");
-    assert!(notes.contains("face 1 follows its outline"), "{notes}");
-    assert!(outline.passes.len() <= 20, "{} runs", outline.passes.len());
     assert!(
-        outline.passes.len() * 10 < rim.passes.len(),
+        notes.contains("face 1 closes round on itself, so it is cut in"),
+        "{notes}"
+    );
+    assert!(outline.passes.len() <= 6, "{} runs", outline.passes.len());
+    assert!(
+        outline.passes.len() * 5 < rim.passes.len(),
         "{} runs against {}",
         outline.passes.len(),
         rim.passes.len()
@@ -1519,6 +1524,359 @@ fn req_op_28_face_flow_cuts_a_step_face_that_closes_round_on_itself_in_rings() {
         assert!(
             err.contains("closes round on itself with no end edge"),
             "{part}: {err}"
+        );
+    }
+}
+
+/// Face flow with Pattern Automatic and Stay down on the public blisk's
+/// face 1 (stepover 1 mm, tolerance 0.01 mm), with `tool`: the face that
+/// closes round on itself, a ring band from X 10 to 20 with the tips of the
+/// five blades running on from it to X 60 (issue #1029).
+fn blisk_face_1_automatic(
+    tool: &openchuck_types::tool::RevolvedProfile,
+) -> openchuck_path::StrategyOutput {
+    blisk_face_1(tool, openchuck_path::face_flow::parameter::AUTOMATIC)
+}
+
+/// As [`blisk_face_1_automatic`], with the Pattern `pattern`.
+fn blisk_face_1(
+    tool: &openchuck_types::tool::RevolvedProfile,
+    pattern: &str,
+) -> openchuck_path::StrategyOutput {
+    use std::sync::Arc;
+
+    use openchuck_path::face_flow::FaceFlow;
+    use openchuck_path::face_flow::parameter as ff;
+    use openchuck_path::params::names;
+    use openchuck_path::{
+        AcceptAll, AnalyticStock, ParameterValue, RotaryMapping, Strategy, StrategyInput,
+    };
+    use openchuck_types::brep::FaceId;
+    use openchuck_types::ir::PathTags;
+    use openchuck_types::machine::Clearance;
+
+    let model = blisk_on_axis();
+    let machine = builtin("makera-z1").unwrap().unwrap();
+    let tags = PathTags {
+        operation: "op".into(),
+        setup: "setup".into(),
+        tool: "tool".into(),
+    };
+    let mut values: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, 1.0),
+        (names::TOLERANCE, 0.01),
+        (names::FEED, 300.0),
+        (names::PLUNGE_FEED, 100.0),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), ParameterValue::Number(v)))
+    .collect();
+    values.insert(
+        ff::PATTERN.to_owned(),
+        ParameterValue::Text(pattern.to_owned()),
+    );
+    values.insert(ff::STAY_DOWN.to_owned(), ParameterValue::Flag(true));
+    let surface = BrepSurface::new(&model).unwrap();
+    let stock = AnalyticStock::Cylinder {
+        radius: 30.0,
+        x_start: -60.0,
+        x_end: 120.0,
+    };
+    let input = StrategyInput {
+        surface: &surface,
+        stock: &stock,
+        collision: &AcceptAll,
+        tool,
+        rotary: RotaryMapping::of_profile(&machine),
+        clearance: Clearance {
+            radius: Millimetres(36.0),
+            safe_z: Millimetres(46.0),
+        },
+        max_feeds: machine.max_feeds,
+        tags: &tags,
+        facing: None,
+        keep_out: &[],
+        shank: None,
+    };
+    let strategy = FaceFlow::on_brep(Arc::new(model.clone()), vec![FaceId(1)], Vec::new());
+    let parameters = strategy.resolve_parameters(&values).unwrap();
+    let cancel = CancelToken::new();
+    strategy
+        .passes_with_notes(
+            &input,
+            None,
+            &parameters,
+            &JobContext::new(&cancel, &NoProgress),
+        )
+        .unwrap()
+}
+
+/// Issue #1029, the owner's answer A (29 Nov 2026): Automatic on a face that
+/// closes round on itself, where some rings break, cuts the band where the
+/// rings go whole round in rings, and then each remaining piece (each blade
+/// tip) on its own, out along it and back, one tip after another in order
+/// round A: no run mixes the band and a tip, or two tips, and the band comes
+/// first.
+#[test]
+fn req_op_28_automatic_rings_the_band_then_cuts_each_tip_on_its_own() {
+    let out = blisk_face_1_automatic(&ball().tool.profile().unwrap());
+    // The same toolpath every time (GC-07; face flow cuts on one thread).
+    let again = blisk_face_1_automatic(&ball().tool.profile().unwrap());
+    assert_eq!(format!("{:?}", out.passes), format!("{:?}", again.passes));
+    // Where each run is: on the band (X 10 to 20) or past it on a tip.
+    const BAND_END: f64 = 20.0;
+    let mut tips_started = false;
+    let mut tip_starts: Vec<f64> = Vec::new();
+    for (k, run) in out.passes.iter().enumerate() {
+        // A ring runs up to the band's end (X 20) and a tip from it: a run
+        // with points well inside both mixes them.
+        let on_band = run
+            .points
+            .iter()
+            .filter(|c| c.contact.x < BAND_END - 0.25)
+            .count();
+        let on_tip = run
+            .points
+            .iter()
+            .filter(|c| c.contact.x > BAND_END + 0.25)
+            .count();
+        assert!(
+            on_band == 0 || on_tip == 0,
+            "run {k} mixes the band ({on_band} points) and the tips ({on_tip})"
+        );
+        if on_tip == 0 {
+            assert!(!tips_started, "run {k} is on the band after a tip");
+            continue;
+        }
+        tips_started = true;
+        // On one tip only: at each mm along X its points lie within a few
+        // degrees of each other (the tips are 72 degrees apart, 2 mm wide).
+        let mut by_x: BTreeMap<i64, (f64, f64)> = BTreeMap::new();
+        for c in &run.points {
+            let a = c.contact.z.atan2(c.contact.y).to_degrees();
+            let e = by_x.entry(c.contact.x.floor() as i64).or_insert((a, a));
+            let near = a + ((e.0 - a) / 360.0).round() * 360.0;
+            e.0 = e.0.min(near);
+            e.1 = e.1.max(near);
+        }
+        for (x, (lo, hi)) in &by_x {
+            assert!(
+                hi - lo < 20.0,
+                "run {k} spans {:.1} degrees at X {x}",
+                hi - lo
+            );
+        }
+        // Where the tip leaves the band: its angle nearest X 20.
+        let first = run
+            .points
+            .iter()
+            .min_by(|a, b| a.contact.x.total_cmp(&b.contact.x))
+            .unwrap();
+        tip_starts.push(
+            first
+                .contact
+                .z
+                .atan2(first.contact.y)
+                .to_degrees()
+                .rem_euclid(360.0),
+        );
+    }
+    assert!(tips_started, "no run on the tips");
+    // One tip after another in order round A: the angle where each run meets
+    // the band changes by a whole tip (72 degrees) or not at all, the same
+    // way round, and never comes back to a tip already cut.
+    let mut seen: Vec<f64> = Vec::new();
+    for a in &tip_starts {
+        let tip = seen.iter().position(|s| {
+            let d = (a - s).rem_euclid(360.0);
+            d.min(360.0 - d) < 20.0
+        });
+        match tip {
+            Some(i) => assert_eq!(
+                i,
+                seen.len() - 1,
+                "a run goes back to an earlier tip: {tip_starts:?}"
+            ),
+            None => seen.push(*a),
+        }
+    }
+    assert_eq!(seen.len(), 5, "the five tips: {tip_starts:?}");
+    let steps: Vec<f64> = seen
+        .windows(2)
+        .map(|w| (w[1] - w[0]).rem_euclid(360.0))
+        .collect();
+    // Each time on to the next tip, a fifth of a turn, the same way round.
+    assert!(
+        steps.iter().all(|d| (d - steps[0]).abs() < 20.0)
+            && ((steps[0] - 72.0).abs() < 20.0 || (steps[0] - 288.0).abs() < 20.0),
+        "the tips are not cut in order round A: {seen:?}"
+    );
+}
+
+/// Issue #1029, the owner's answer B = C (29 Nov 2026): with a 3.175 mm flat
+/// end on the blisk's face 1, the tool's centre stays on the face: inset by
+/// the flat's radius from an open edge where the face is wide enough, and on
+/// a strip narrower than the flat (each blade tip is 2 mm wide) one pass down
+/// its middle, with a note per strip that the tool is wider than it.
+#[test]
+fn req_op_28_req_nfr_07_a_flat_end_keeps_its_centre_on_the_face_and_names_a_narrower_strip() {
+    use openchuck_path::SurfaceSource;
+
+    let flat = Tool {
+        shape: ToolShape::FlatEnd,
+        diameter: Millimetres(3.175),
+        flute_length: Millimetres(25.0),
+        overall_length: Millimetres(40.0),
+        shank_diameter: Millimetres(3.175),
+        flute_count: 2,
+        material: None,
+        centre_cutting: Some(true),
+        stick_out: None,
+    };
+    let out = blisk_face_1_automatic(&flat.profile().unwrap());
+    let surface = BrepSurface::new(&blisk_on_axis()).unwrap();
+    let mut beyond = 0;
+    let mut worst: f64 = 0.0;
+    let mut all = 0;
+    for c in out.passes.iter().flat_map(|p| &p.points) {
+        all += 1;
+        // The tool's centre, the middle of its flat end at the tip: how far
+        // it is beyond face 1 along the face (its offset from the face's
+        // nearest point across the normal), not how far it stands above it
+        // (a lead tilts the flat end, which then touches with its rim).
+        let near = surface.project(c.tip).unwrap();
+        let on_face_1 = near.position.is_some_and(|q| q.face == 1);
+        let off = c.tip - near.point;
+        let n = near.normal.get();
+        let d = (off - n * off.dot(n)).length();
+        if !on_face_1 || d > 0.01 {
+            beyond += 1;
+            worst = worst.max(d);
+        }
+    }
+    assert!(all > 0, "nothing cut");
+    assert_eq!(
+        beyond, 0,
+        "{beyond} of {all} centres off face 1, up to {worst:.3} mm"
+    );
+    let notes = out.notes().join("\n");
+    let strips = notes
+        .matches("narrower than the tool's flat end (3.175 mm across), so it is cut in one pass down its middle")
+        .count();
+    assert_eq!(strips, 5, "{notes}");
+    // The width each note gives is the strip's own, to its three decimals:
+    // its least and most across it (or the one width where they round the
+    // same), against the distance from one long edge's middle third to the
+    // other edge.
+    let model = blisk_on_axis();
+    let to_line = |p: Point3, line: &[Point3]| {
+        line.windows(2)
+            .map(|w| {
+                let ab = w[1] - w[0];
+                let t = ((p - w[0]).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0);
+                p.distance(w[0] + ab * t)
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    for note in out
+        .notes()
+        .iter()
+        .filter(|n| n.contains("narrower than the tool's flat end"))
+    {
+        let words: Vec<&str> = note.split_whitespace().collect();
+        let at = words.iter().position(|w| *w == "edges").unwrap();
+        let e1: usize = words[at + 1].parse().unwrap();
+        let e2: usize = words[at + 3].parse().unwrap();
+        let wide = words.iter().position(|w| *w == "wide,").unwrap();
+        let most: f64 = words[wide - 2].parse().unwrap();
+        let least: f64 = if words[wide - 3] == "to" {
+            words[wide - 4].parse().unwrap()
+        } else {
+            most
+        };
+        let (a, b) = (&model.edges[e1].polyline, &model.edges[e2].polyline);
+        let across: Vec<f64> = a[a.len() / 3..2 * a.len() / 3]
+            .iter()
+            .map(|p| to_line(*p, b))
+            .collect();
+        for own in across {
+            assert!(
+                own > least - 0.0005 && own < most + 0.0005,
+                "the strip is {own:.4} mm across, outside the note's {least:.3} to {most:.3}: {note}"
+            );
+        }
+    }
+}
+
+/// Issue #1029, the owner's answer A to Q3: where a face's passes run the
+/// tool's centre beyond the face's edge by more than the tolerance, one
+/// information note for the face says on how many passes, how far at most
+/// and where. Follow the outline with a flat end on the blisk's face 1 does
+/// (its first offsets run along the tips' edges); Automatic, which keeps
+/// the flat end's centre on the face, and a ball do not.
+#[test]
+fn req_op_28_req_nfr_07_a_note_names_the_tool_centre_beyond_the_face_edge() {
+    use openchuck_path::SurfaceSource;
+    use openchuck_path::face_flow::parameter as ff;
+
+    let flat = Tool {
+        shape: ToolShape::FlatEnd,
+        diameter: Millimetres(3.175),
+        flute_length: Millimetres(25.0),
+        overall_length: Millimetres(40.0),
+        shank_diameter: Millimetres(3.175),
+        flute_count: 2,
+        material: None,
+        centre_cutting: Some(true),
+        stick_out: None,
+    }
+    .profile()
+    .unwrap();
+    let out = blisk_face_1(&flat, ff::OUTLINE);
+    let notes = out.notes();
+    let beyond: Vec<&&str> = notes
+        .iter()
+        .filter(|n| n.contains("beyond the face's edge"))
+        .collect();
+    assert_eq!(beyond.len(), 1, "{notes:#?}");
+    let note = beyond[0];
+    assert!(
+        note.starts_with("face 1: on ")
+            && note.ends_with(
+                "; the tool still cuts the face with the part of its end that is over it, and \
+                 past the edge it is over the neighbouring faces or the air"
+            ),
+        "{note}"
+    );
+    // How far it says, against the centres measured here on face 1.
+    let surface = BrepSurface::new(&blisk_on_axis()).unwrap();
+    let mut worst: f64 = 0.0;
+    for c in out.passes.iter().flat_map(|p| &p.points) {
+        let near = surface.project(c.tip).unwrap();
+        if near.position.is_some_and(|q| q.face == 1) {
+            let off = c.tip - near.point;
+            let n = near.normal.get();
+            worst = worst.max((off - n * off.dot(n)).length());
+        }
+    }
+    let words: Vec<&str> = note.split_whitespace().collect();
+    let at = words.iter().position(|w| *w == "to").unwrap();
+    let said: f64 = words[at + 1].parse().unwrap();
+    assert!(
+        said > 1.0 && said >= worst - 0.001,
+        "{said} against {worst}: {note}"
+    );
+    for (name, out) in [
+        ("automatic, flat end", blisk_face_1_automatic(&flat)),
+        (
+            "automatic, ball",
+            blisk_face_1_automatic(&ball().tool.profile().unwrap()),
+        ),
+    ] {
+        let notes = out.notes();
+        assert!(
+            !notes.iter().any(|n| n.contains("beyond the face's edge")),
+            "{name}: {notes:#?}"
         );
     }
 }

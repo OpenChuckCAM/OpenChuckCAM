@@ -42,5 +42,5 @@ Requirements touched: NFR-02 (Linux, Windows and macOS), NFR-10 (licence notices
 
 | # | Item | Decide in | Needs |
 | --- | --- | --- | --- |
-| 1 | Platform coverage of the binaries: the Linux build links the glibc of `ubuntu-latest` and will not start on older distributions; there is no Intel macOS or Linux arm64 build (OI-103) | Slice 20 | The packaging route |
+| 1 | Platform coverage of the binaries: the Linux build links the glibc of `ubuntu-latest` and will not start on older distributions; there is no Intel macOS or Linux arm64 build (OI-103; Intel macOS dropped on 29 Nov 2026, [decision 0731](0731-intel-macos-dropped.md)) | Slice 20 | The packaging route |
 | 2 | Code signing and notarisation: the nightly binaries are unsigned, so macOS quarantines them and Windows SmartScreen warns (OI-104) | Slice 20 | Signing certificates; the packaging route |

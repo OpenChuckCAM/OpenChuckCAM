@@ -119,6 +119,7 @@ jobs:
     with:
       name: openchuckcam-nightly-${{ needs.changes.outputs.date }}-${{ needs.changes.outputs.short }}
       kind: nightly
+      channel: prerelease
 
   # The rolling `nightly` pre-release: replaced on each build, so it always
   # holds one complete set of archives from one commit.
