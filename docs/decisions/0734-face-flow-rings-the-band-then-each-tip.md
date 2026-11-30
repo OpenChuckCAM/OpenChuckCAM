@@ -83,6 +83,19 @@ Made in the pull request's one release push, within item 1 and item 2 as accepte
 - **Refusals before work:** the band's ring count is checked against the pass limit before the rings are laid out, and a face that does not close round one way is passed over before its edges are read or its grid built.
 - Tests strengthened: the blisk's tips are each a fifth of a turn on from the last; a wide crown tip must be cut at all; the walled band's rings from two spacings out are each required.
 
+### Refinements after the re-review (#1076, pull request #1084)
+
+Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PATH-QUALITY at the owner's request (Q-0734-VERIF, answer A). This note is within items 1 to 3 as accepted, and does not change them.
+
+- **Notes follow Shortest cut.** A strip's note (Note 1), and the note for the tool's centre beyond a face's edge (Note 2), are given only while what they are about still cuts after Shortest cut. Note 2 is measured on the points that are left. Test: `face_flow::req_op_28_a_strip_note_is_given_only_while_its_pass_still_cuts`, on the narrow-tip crown. It gives four notes with Shortest cut off and none at 11 mm, where the tips' passes are left out; before the change it gave four at 11 mm too. On the blisk, `req_op_28_req_nfr_07_a_note_names_the_tool_centre_beyond_the_face_edge` now checks Note 2's figure both ways against the centres measured on face 1 itself.
+- **Rising walls read from the triangles** (item 2's convex rule). The next face is sampled over its mesh's triangles, no more than half the reach apart, not only at its vertices. So a wall meshed with points beyond the reach still reads as rising. Test: `face_flow::req_op_28_a_rising_wall_meshed_coarsely_is_still_a_rising_wall`, on the walled crown with its cone meshed in two boundary rows. Before the change, the band's first ring was the flat's radius in from the wall, at X 1.588.
+- **The strip note only when narrower** (Note 1). A tip found narrow on the grid is named "narrower than the tool's flat end" only when its measured width is below the flat's diameter. Test: `face_flow::req_op_28_a_tip_just_wider_than_the_flat_end_is_not_named_narrower`, with a 3.25 mm tip and a 3.175 mm flat end. Before the change the note said "3.249 mm wide, narrower than the tool's flat end ... reaches 0.000 mm past each side".
+- **Also in #1084.**
+  - Unreached areas on two pieces are listed apart: `face_flow::tests::req_op_28_unreached_stretches_of_two_pieces_are_two_areas`.
+  - A narrow piece's middle pass counts against the pass limit.
+  - A piece's outline levels are traced from the cells touching it (same output).
+  - Stronger tests: Stay down joins a run across the seam; a narrow tip is cut in one track down its middle; the blisk's band is cut before any tip.
+
 Face flow cuts on one thread, so the thread count does not change its output (GC-07).
 
 Not verified: no air or wood cut.
