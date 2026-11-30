@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.0 (provisional; SEV1-929, issue #940; decision 0692 amendment 3, proposed; not breaking, output change)
+
+- **Changed output (each axis timed as written):** a fed move's time now gives each axis's own change the same written allowance as the line (a written unit and the shift from writing A), so a move whose time an axis's own limit sets is never written faster than that axis's limit. Short Z-limited moves take a little longer (F words up to about 3 % lower); no position changes. No API change.
+
 ## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking only through `openchuck-types`)
 
 - **Changed output:** every position along the rotary axis in a warning, a note or a refusal (finishing end faces, shoulders and held faces, the unreached areas of simultaneous finishing, facing's held regions, rest machining's rings, swarf's and edge following's points, flutes, pencil) is written from the work zero of the `JobContext` it is given (`JobContext::with_work_frame`), settled once at the end of `generate`, `generate_in_region` and `generate_in_zones`. With a work zero of 0, which `JobContext::new` gives, every text is as before; the moves never depend on it. The refusal for a connection outside the machine's travel says "machine X", "Y" and "Z" before its numbers.

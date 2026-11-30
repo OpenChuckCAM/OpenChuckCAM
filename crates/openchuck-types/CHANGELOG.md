@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.0
+
+- **Family release (0.80.0, provisional; SEV1-929; issue #940):** `openchuck-path` times each axis's own change of a fed move as written (changed output: some F words of short Z-limited moves lower); no change to this crate.
+
 ## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking)
 
 - **Breaking, added:** a position along the rotary axis in a message is written from the setup's work zero (decision 0699).
