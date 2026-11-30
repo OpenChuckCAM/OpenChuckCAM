@@ -174,6 +174,8 @@ Not done: no air or wood cut. Generated G-code remains the user's to verify befo
 
 ## Verification (review finding of #986, issue #1011)
 
+**Status of this addendum:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PATH-QUALITY.
+
 A sev3 finding from CodeRabbit's review of #986 (lane PATH-QUALITY), fixed in its own small pull request. No new decision number was needed.
 
 **The finding.** The end's nearest point is read at five planes. At each plane, the thin probe's drop gives `near`, and the first material the ray along the tool's line meets below it gives the inner edge. Where the probe met the part but the ray found no interval under `near` (a boundary within the probe's footprint of the plane), the inner edge fell back to 0. That sample then took the last layer down to the rotary axis without a ray to show material there. The fallback came with #968; #986's extra planes made the case a little more likely.
