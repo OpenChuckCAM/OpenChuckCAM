@@ -1,8 +1,16 @@
 # Changelog
 
+## 0.84.0 (PATH-QUALITY; issue #1013; review findings of #1012; decision 0714 addendum, accepted; not breaking, notice and refusal change in rare cases; G-code unchanged)
+
+- **Changed note (Facing, Round where the part stands above the finished radius):** the unfaced stretches the note names are clipped to the faced span and joined where they meet, as the completion check leaves them; the reach, and the Finished size it suggests, are measured within the faced span.
+- **Changed note and check (Facing, Round, a stock to leave at or past the finished radius):** the part's own stretches are left unfaced, each with its own reach, instead of the whole span with an infinite reach; the completion check now requires the rest of the span, so it can refuse where it accepted before.
+- **Faster, same output:** the stretches are taken from the faced span, and each slab's cuts are read by the completion check, in one ordered sweep.
+- The toolpaths and G-code do not change; the notices and, in that one case, the refusals do.
+
 ## 0.83.0 (PATH-QUALITY; issue #1011; review finding of #986; decision 0700 addendum, accepted; not breaking, output change in rare cases)
 
 - **Changed output (Face free ends, ends that do not reach round the rotary axis):** where the thin probe meets the end at one of the planes it is read at, but the ray along the tool's line finds no material under the probe, that plane's inner edge is now the probe's drop, not the rotary axis. The last layer no longer goes down to the axis without a ray to show material there. An end that every ray reads is unchanged.
+
 ## 0.82.0 (SEV1-929, issue #940; decision 0692 amendment 3, accepted; not breaking, output change)
 
 - **Changed output (each axis timed as written):** a fed move's time now gives each axis's own change the same written allowance as the line (a written unit and the shift from writing A), so a move whose time an axis's own limit sets is never written faster than that axis's limit. Short Z-limited moves take a little longer (F words up to about 3 % lower); no position changes. No API change.
@@ -391,6 +399,7 @@
   - Off, every path is byte-identical; saved operations keep their settings. No API change.
 - **Changed wording (OI-1800):** a free end with no Stepdown says "Set Stepdown to the depth of each layer, or add cutting data for this tool and material in the tool library and then choose Update from library in the operation's tool section: the project keeps its own copy of the tool, so a change in the library reaches it only then."
 - **Tests (#467):** the B-spline closest-point property is held to `brep::SEARCH_TOLERANCE`, the search's stated tolerance; beside the seam of a patch closed on itself without a period the answer may lie on the patch's edge, 8.9e-8 mm off at the saved input (OI-2012).
+
 ## 0.36.0
 
 - **Breaking (FACEAPPROACH, issue #499, decision 0501, accepted):** End facing keeps the approach distance from the end face, covers the face for written motion, and End and Box facing can keep their links low.
