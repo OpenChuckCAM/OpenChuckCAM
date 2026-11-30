@@ -1,11 +1,11 @@
 # 0736: New rotary roughing and Facing operations start with a Ramp entry; every other strategy keeps Plunge (OP-11, NFR-07, NFR-12, GC-07; issue #1035; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 29 Nov 2026. It records the owner's answers on issue #1035, relayed by the coordinator (decision 0049): Q-RAMP-COST, "D then B and C", and Q-1035-D = A, "D as proposed". Only the project owner accepts this record (decision 0049).
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PATH-QUALITY on 29 Nov 2026. It records the owner's answers on issue #1035, relayed by the coordinator (decision 0049): Q-RAMP-COST, "D then B and C", and Q-1035-D = A, "D as proposed".
 - **Date:** 29 Nov 2026.
 - **Issue:** #1035 (the length of ramped programs; Refs #786).
 - **Requirements:** OP-11 (entry and exit moves), NFR-07, NFR-12, GC-07 and NFR-06 (determinism).
 - **Amends:** accepted [decision 0695](0695-finishing-edges-points-and-ramps.md) Q4 (iii), which writes Plunge where no ramp fits and Steeper ramp near the axis into every new operation whose Entry offers Ramp: a new rotary roughing or Facing operation now also gets Entry Ramp. [Decision 0543](0543-a-ramp-entry-follows-the-toolpath.md) is unchanged: the Entry setting's default stays Plunge.
-- **Number:** 0736, given by the coordinator on 29 Nov 2026, to be rechecked across `main` and the unmerged branches at the release push. No project schema number is needed: nothing new is stored, and the schema's defaults do not change.
+- **Number:** 0736, given by the coordinator on 29 Nov 2026, rechecked across `main` (61b2f777) and the unmerged branches on 29 Nov 2026. No project schema number is needed: nothing new is stored, and the schema's defaults do not change.
 - **Open items:** none added. Parts B and C of the owner's answer (a ramp above the material this operation has already cut, and no new entry where the pass before ends beside it) are planned only, each for its own record.
 
 ## Context
