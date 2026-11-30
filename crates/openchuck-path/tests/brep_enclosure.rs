@@ -552,7 +552,11 @@ fn req_nfr_07_a_face_too_large_to_bound_is_refused_before_its_points_are_built()
     let start = std::time::Instant::now();
     let e = enclose(&model).unwrap_err().to_string();
     assert!(e.contains("face 0") && e.contains("work limit"), "{e}");
-    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    assert!(
+        start.elapsed() < openchuck_testkit::hang_limit(20),
+        "{:?}",
+        start.elapsed()
+    );
 }
 
 #[test]
@@ -676,5 +680,9 @@ fn req_nfr_07_a_patch_with_too_many_pieces_is_refused_before_its_pieces_are_buil
     let start = std::time::Instant::now();
     let e = enclose(&model).unwrap_err().to_string();
     assert!(e.contains("face 0") && e.contains("work limit"), "{e}");
-    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    assert!(
+        start.elapsed() < openchuck_testkit::hang_limit(20),
+        "{:?}",
+        start.elapsed()
+    );
 }

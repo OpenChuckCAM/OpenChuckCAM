@@ -51,6 +51,11 @@ pub struct SetupReport {
     /// a tab narrower than a tool; each in the one form (decision record
     /// 0644).
     pub notes: Vec<String>,
+    /// The setup's tabs that do not meet the part and so hold nothing (issue
+    /// #963; decision 0733), as the sentences that say so, written in the
+    /// work frame. Each is a warning to acknowledge before the program is
+    /// written; [`SetupReport::warning_lines`] gives them in the one form.
+    pub unheld_tabs: Vec<String>,
     /// The machine X of the profile's rotary reference point, the setup's
     /// X 0, when the project has a machine: the travel warnings along the
     /// rotary axis give the setup's X from it (decision record 0672).
@@ -88,6 +93,13 @@ impl SetupReport {
         self.warnings
             .iter()
             .map(|w| crate::overview::setup_warning_in_form(&self.name, w, self.words()))
+            .chain(self.unheld_tabs.iter().map(|tab| {
+                crate::lead_in::in_form(
+                    crate::lead_in::topic::TAB,
+                    &crate::lead_in::Context::setup(&self.name),
+                    tab,
+                )
+            }))
             .collect()
     }
 }

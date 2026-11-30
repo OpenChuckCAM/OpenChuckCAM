@@ -1036,23 +1036,31 @@ struct SetupChecked {
     notes: Vec<String>,
     /// Why the stored workholding cannot be built, if it cannot.
     unbuildable: Option<String>,
+    /// The setup's tabs that do not meet the part and so hold nothing (issue
+    /// #963; decision 0733), as the sentences that say so, in the work frame
+    /// the checks ran with.
+    unheld_tabs: Vec<String>,
     has_machine: bool,
     /// The machine's rotary reference X the checks ran with, so that
     /// checks from an earlier revision still convert their machine
     /// coordinates with the reference they were made against.
     rotary_reference_x: Option<f64>,
+    /// The setup's work zero the checks ran with: the positions in their warnings are written from
+    /// it, also while a change of **Zero at X** has made the checks old (decision record 0699).
+    work_frame: openchuck_types::position::WorkFrame,
     /// The checked setup's stock is a bounding box, which follows the part
     /// (issue #850).
     stock_follows_part: bool,
 }
 
 impl SetupChecked {
-    /// What its warnings need to know about the setup it checked.
-    fn words(&self, frame: openchuck_types::position::WorkFrame) -> WarningWords {
+    /// What its warnings need to know about the setup it checked, in the
+    /// work frame the checks ran with.
+    fn words(&self) -> WarningWords {
         WarningWords {
             reference_x: self.rotary_reference_x,
             stock_follows_part: self.stock_follows_part,
-            frame,
+            frame: self.work_frame,
         }
     }
 }
@@ -1109,6 +1117,10 @@ struct RecordState {
     /// Each setup's closed pockets too small to measure, from the last
     /// simulation of it (issue 849); shown while that simulation is current.
     too_small: BTreeMap<SetupId, crate::simulation::TooSmallSummary>,
+    /// The operations each setup's last simulation ran (issue 1018): what it
+    /// found about the part holds for the setup's enabled operations only
+    /// while they are these.
+    simulated_operations: BTreeMap<SetupId, Vec<OperationId>>,
 }
 
 /// What a pipeline run is doing with the operation it has reached
@@ -1290,6 +1302,8 @@ impl GenerationRecord {
             // Material no tool can reach, by setup (issue 478): a simulated
             // run replaces what its setups said before.
             for setup in run.simulation.iter().flat_map(|r| r.setups.iter()) {
+                s.simulated_operations
+                    .insert(setup.id, setup.operation_ids.clone());
                 match setup.reach.as_ref().and_then(|r| r.enclosed.as_ref()) {
                     Some(summary) => {
                         s.enclosed.insert(setup.id, summary.warning(&setup.setup));
@@ -1485,13 +1499,21 @@ pub(crate) fn run_checks(
             }
             _ => None,
         };
+        // A part that cannot be read is reported by its model.
+        let unheld_tabs = match crate::workholding::unheld_tabs_of(location, project, s, context) {
+            Ok(found) => found,
+            Err(e) if e.is_cancelled() => return Err(e),
+            Err(_) => Vec::new(),
+        };
         checks.setups.push(SetupChecked {
             setup: s.id,
             warnings,
             notes,
             unbuildable,
+            unheld_tabs,
             has_machine: project.machine().is_some(),
             rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
+            work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
             stock_follows_part: crate::setup::stock_follows_part(s.stock.as_ref()),
         });
     }
@@ -2497,17 +2519,27 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
         let at = |part| ItemRef::SetupPart(s.id, part);
         // Whether the simulation that found the material no tool can reach
         // (issue 478; NFR-12) or the pockets too small to measure (issue 849)
-        // is current for every enabled operation of the setup.
+        // is current for every enabled operation of the setup, and for no
+        // others: a run that also simulated an operation since turned off
+        // found them with it (issue 1018).
         let simulation_current = || {
-            let mut operations = project
+            let enabled: Vec<OperationId> = project
                 .operations()
                 .iter()
                 .filter(|o| o.setup == s.id && o.enabled)
-                .peekable();
-            operations.peek().is_some()
-                && operations.all(|o| {
+                .map(|o| o.id)
+                .collect();
+            !enabled.is_empty()
+                && record.simulated_operations.get(&s.id).is_some_and(|ran| {
+                    let mut ran = ran.clone();
+                    ran.sort_unstable();
+                    let mut enabled = enabled.clone();
+                    enabled.sort_unstable();
+                    ran == enabled
+                })
+                && enabled.iter().all(|id| {
                     matches!(
-                        (keys.get(&o.id), record.simulated.get(&o.id)),
+                        (keys.get(id), record.simulated.get(id)),
                         (Some(k), Some(simulated)) if k.chained == *simulated
                     )
                 })
@@ -2731,7 +2763,7 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
         }
         if let Some(found) = checks.and_then(|c| c.setups.iter().find(|c| c.setup == s.id)) {
             for w in &found.warnings {
-                let words = found.words(openchuck_types::position::WorkFrame::of_setup(&s.frame));
+                let words = found.words();
                 let part = setup_part_of(&w.kind, words);
                 let target = part.map_or(setup, at);
                 let text = sentence(&setup_warning_in_form(&s.name, w, words));
@@ -2794,6 +2826,36 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
                     Some((at(SetupPart::Workholding), s.name.clone())),
                     Some(MessageAction::EditWorkholding(s.id)),
                 ));
+                setup_checks.push(SetupCheck {
+                    setup: s.id,
+                    passed: false,
+                    text,
+                    action: Some(MessageAction::EditWorkholding(s.id)),
+                });
+            }
+            // A tab that holds nothing is a warning to acknowledge before the
+            // program is written, with a tick of its own (issue #963; decision
+            // 0733).
+            for tab in &found.unheld_tabs {
+                let text = sentence(&crate::lead_in::in_form(
+                    topic::TAB,
+                    &Context::setup(&s.name),
+                    tab,
+                ));
+                raise(
+                    &mut items,
+                    at(SetupPart::Workholding),
+                    ItemStatus::needs_acknowledging(&text),
+                );
+                messages.push(
+                    Message::formed(
+                        Severity::Warning,
+                        text.clone(),
+                        Some((at(SetupPart::Workholding), s.name.clone())),
+                        Some(MessageAction::EditWorkholding(s.id)),
+                    )
+                    .to_acknowledge(),
+                );
                 setup_checks.push(SetupCheck {
                     setup: s.id,
                     passed: false,
@@ -3553,6 +3615,7 @@ mod tests {
                 },
                 warnings: Vec::new(),
                 rapid_cuts: Vec::new(),
+                unheld_tabs: Vec::new(),
             }],
             ..crate::Regeneration::default()
         };
@@ -3699,6 +3762,7 @@ mod tests {
                 },
                 warnings,
                 rapid_cuts,
+                unheld_tabs: Vec::new(),
             }],
             ..crate::Regeneration::default()
         };
@@ -3879,6 +3943,7 @@ mod tests {
                         .with_setting("tolerance".to_owned()),
                 ],
                 rapid_cuts: Vec::new(),
+                unheld_tabs: Vec::new(),
             }],
             ..crate::Regeneration::default()
         };
