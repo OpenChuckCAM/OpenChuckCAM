@@ -117,7 +117,11 @@ fn run_app(folder: Option<std::path::PathBuf>) -> ExitCode {
     // TL-12: a new user's tool library starts with the default tools. A
     // failure is reported in a dialog, never fatal (NFR-07); a missing
     // configuration folder (`None`) is a supported absence and stays silent.
-    if let Some(Err(e)) = openchuck_app::library::install_default_tools_in_default_folder() {
+    // While the pre-release channel's first-run question is pending the default tools wait for
+    // the answer (decision 0732 item 6), or they would hide the question.
+    let installed = openchuck_app::first_run_copy::channel_folders()
+        .and_then(|(release, own)| openchuck_app::first_run_copy::start_up_tools(&release, &own));
+    if let Some(Err(e)) = installed {
         eprintln!("warning: could not install the default tools: {e}");
         logging::to_file(
             log::Level::Warn,

@@ -15,7 +15,7 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::library::{LibraryFolders, folders_in};
 
@@ -113,11 +113,15 @@ pub fn remember(own_app: &Path, answer: Answer) -> io::Result<()> {
 }
 
 /// Copies the files of `from` into `to`, keeping the folders, unchanged. A file that exists in
-/// `to` is left as it is, and a symbolic link is not followed or copied. Returns the number of
-/// files copied.
-fn copy_tree(from: &Path, to: &Path) -> io::Result<usize> {
-    let Ok(entries) = fs::read_dir(from) else {
-        return Ok(0);
+/// `to` is left as it is, and a symbolic link is not followed or copied. `created` collects each
+/// file as it is made, so a failure can take them back. A missing `from` is no files; any other
+/// error reading it is an error, and a `to` that is a symbolic link is refused, so a copy cannot
+/// write through it into another tree (the release's).
+fn copy_tree(from: &Path, to: &Path, created: &mut Vec<PathBuf>) -> io::Result<usize> {
+    let entries = match fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
     };
     let mut copied = 0;
     for entry in entries {
@@ -125,8 +129,14 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<usize> {
         let kind = entry.file_type()?;
         let target = to.join(entry.file_name());
         if kind.is_dir() {
-            copied += copy_tree(&entry.path(), &target)?;
+            copied += copy_tree(&entry.path(), &target, created)?;
         } else if kind.is_file() {
+            if fs::symlink_metadata(to).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(io::Error::other(format!(
+                    "{} is a symbolic link, so nothing is written through it",
+                    to.display()
+                )));
+            }
             fs::create_dir_all(to)?;
             let mut source = fs::File::open(entry.path())?;
             match fs::OpenOptions::new()
@@ -135,6 +145,7 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<usize> {
                 .open(&target)
             {
                 Ok(mut file) => {
+                    created.push(target);
                     io::copy(&mut source, &mut file)?;
                     copied += 1;
                 }
@@ -152,12 +163,24 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<usize> {
 ///
 /// # Errors
 ///
-/// The error of reading a source file or writing a copy; the answer is then not remembered, so
-/// the question is asked again, and files copied before the error stay.
+/// The error of reading a source file or writing a copy; the files this attempt wrote are
+/// removed and the answer is not remembered, so the question is asked again.
 pub fn copy_from_release(release_app: &Path, own_app: &Path) -> io::Result<CopyReport> {
     let (from, to) = (folders_in(release_app), folders_in(own_app));
-    let machines = copy_tree(&from.machines, &to.machines)?;
-    let tools = copy_tree(&from.tools, &to.tools)?;
+    let mut created = Vec::new();
+    let copied = copy_tree(&from.machines, &to.machines, &mut created)
+        .and_then(|machines| Ok((machines, copy_tree(&from.tools, &to.tools, &mut created)?)));
+    let (machines, tools) = match copied {
+        Ok(counts) => counts,
+        Err(error) => {
+            // Take back what this attempt wrote, a truncated file included, so the folders are
+            // as they were and the question comes again.
+            for file in &created {
+                let _ = fs::remove_file(file);
+            }
+            return Err(error);
+        }
+    };
     let machine_problems = openchuck_project::machines::list_library(&to.machines)
         .map_or(0, |list| {
             list.iter().filter(|(_, entry)| entry.is_err()).count()
@@ -170,6 +193,52 @@ pub fn copy_from_release(release_app: &Path, own_app: &Path) -> io::Result<CopyR
         tools,
         unreadable: machine_problems + tool_problems,
     })
+}
+
+/// Installs the default tools (TL-12) into the pre-release's own library at start-up, except
+/// while the first-run question is pending: they would make the library non-empty and the
+/// question would never be asked. `None` when the question is pending. The default tools then
+/// install after the answer ([`install_default_tools_after_answer`]).
+#[must_use]
+pub fn start_up_tools(
+    release_app: &Path,
+    own_app: &Path,
+) -> Option<Result<openchuck_project::tools::InstallReport, openchuck_project::ProjectError>> {
+    if offer_due(release_app, own_app) {
+        return None;
+    }
+    Some(crate::library::install_default_tools(
+        &folders_in(own_app).tools,
+    ))
+}
+
+/// Installs the default tools into `own_app`'s library after the first-run answer; the ones a
+/// copied library already holds or had before are left alone.
+///
+/// # Errors
+///
+/// The error of installing.
+pub fn install_default_tools_after_answer(
+    own_app: &Path,
+) -> Result<openchuck_project::tools::InstallReport, openchuck_project::ProjectError> {
+    crate::library::install_default_tools(&folders_in(own_app).tools)
+}
+
+/// The release's and this channel's application folders, when the configuration folder is
+/// found: where the first-run question looks.
+#[must_use]
+pub fn channel_folders() -> Option<(PathBuf, PathBuf)> {
+    let folder_of = |name: &str| {
+        crate::library::app_folder_from(
+            crate::library::Platform::current(),
+            |n| std::env::var_os(n),
+            name,
+        )
+    };
+    Some((
+        folder_of(crate::library::APP_FOLDER)?,
+        folder_of(crate::library::app_folder())?,
+    ))
 }
 
 #[cfg(test)]
@@ -409,5 +478,102 @@ mod tests {
         let result = copy_from_release(&s.release(), &s.own());
         assert!(result.is_err());
         assert!(!s.own().join(ANSWER_FILE).exists());
+    }
+
+    /// Decision 0732 item 6, in the order the program starts: the default tools (TL-12) are not
+    /// installed into a pre-release library that is about to be offered a copy, so they do not
+    /// make it non-empty and hide the question; they install after the answer.
+    #[test]
+    fn req_set_01_req_tl_12_the_default_tools_wait_for_the_first_run_answer() {
+        let s = Scratch::new("startup");
+        release_with_files(&s);
+        let release_before = tree(&s.release());
+        // The program's start-up step comes before the window and its question.
+        let report = start_up_tools(&s.release(), &s.own());
+        assert!(
+            report.is_none(),
+            "no default tools while the offer is pending"
+        );
+        assert!(
+            offer_due(&s.release(), &s.own()),
+            "the question is still asked"
+        );
+        // After the answer the default tools install into the pre-release's own library.
+        remember(&s.own(), Answer::StartEmpty).unwrap();
+        let installed = install_default_tools_after_answer(&s.own()).unwrap();
+        assert!(!installed.installed.is_empty(), "{installed:?}");
+        assert!(has_libraries(&folders_in(&s.own())));
+        // Nothing was written to the release.
+        assert_eq!(tree(&s.release()), release_before);
+        // With no offer pending, the start-up step installs them as it always did (TL-12).
+        let plain = Scratch::new("startup-plain");
+        let report = start_up_tools(&plain.release(), &plain.own());
+        assert!(matches!(report, Some(Ok(r)) if !r.installed.is_empty()));
+    }
+
+    /// A copy that fails part way takes back what it wrote, so the folders are as they were and
+    /// the question comes again: no partial library hides it, and no truncated file is left for a
+    /// retry to skip.
+    #[test]
+    fn req_set_01_req_nfr_07_a_failed_copy_leaves_the_pre_release_as_it_was() {
+        let s = Scratch::new("rollback");
+        release_with_files(&s);
+        write(&s.release().join("tools/sub/deep.toml"), "deep\n");
+        // A file where the pre-release's `sub` folder must be: the copy fails after others.
+        write(&s.own().join("tools/sub"), "in the way\n");
+        let before = tree(&s.own());
+        assert!(copy_from_release(&s.release(), &s.own()).is_err());
+        assert_eq!(tree(&s.own()), before);
+        // Without the obstacle the question is due again after a failure.
+        let t = Scratch::new("rollback-due");
+        release_with_files(&t);
+        write(&t.release().join("tools/sub/deep.toml"), "deep\n");
+        fs::create_dir_all(t.own().join("tools")).unwrap();
+        write(&t.own().join("tools-obstacle"), "x\n");
+        write(&t.own().join("machines"), "a file where the folder goes\n");
+        assert!(copy_from_release(&t.release(), &t.own()).is_err());
+        assert!(!t.own().join("tools/t1.toml").exists());
+        assert!(!t.own().join(ANSWER_FILE).exists());
+    }
+
+    /// A source folder that cannot be read is an error, not "no files" (NFR-07).
+    #[test]
+    fn req_set_01_req_nfr_07_an_unreadable_source_folder_is_an_error() {
+        let s = Scratch::new("unreadable");
+        write(&s.release().join("tools"), "a file where the folder goes\n");
+        write(&s.release().join("machines/m.toml"), "m\n");
+        let result = copy_from_release(&s.release(), &s.own());
+        assert!(result.is_err());
+        assert!(tree(&s.own()).is_empty(), "{:?}", tree(&s.own()));
+        assert!(!s.own().join(ANSWER_FILE).exists());
+        // A source folder that is simply absent is fine: a release with no machine profiles.
+        let t = Scratch::new("absent");
+        write(&t.release().join("tools/t1.toml"), "t\n");
+        assert_eq!(copy_from_release(&t.release(), &t.own()).unwrap().tools, 1);
+    }
+
+    /// A pre-release folder that is a symbolic link is not written through, so a copy cannot
+    /// reach the release's tree (decision 0732: nothing is written to the release's folders).
+    #[cfg(unix)]
+    #[test]
+    fn req_set_01_a_copy_does_not_write_through_a_link_in_the_pre_release() {
+        let s = Scratch::new("destlink");
+        release_with_files(&s);
+        let target = s.0.join("elsewhere");
+        fs::create_dir_all(&target).unwrap();
+        fs::create_dir_all(s.own()).unwrap();
+        std::os::unix::fs::symlink(&target, s.own().join("tools")).unwrap();
+        let before = tree(&s.release());
+        assert!(copy_from_release(&s.release(), &s.own()).is_err());
+        assert!(tree(&target).is_empty(), "{:?}", tree(&target));
+        assert_eq!(tree(&s.release()), before);
+        // The same link pointing into the release's own tools folder.
+        let t = Scratch::new("destlink-release");
+        release_with_files(&t);
+        fs::create_dir_all(t.own()).unwrap();
+        std::os::unix::fs::symlink(t.release().join("tools"), t.own().join("tools")).unwrap();
+        let before = tree(&t.release());
+        assert!(copy_from_release(&t.release(), &t.own()).is_err());
+        assert_eq!(tree(&t.release()), before);
     }
 }
