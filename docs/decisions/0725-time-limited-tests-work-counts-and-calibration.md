@@ -52,7 +52,7 @@ The owner's figures were measured on 29 Nov 2026 (below). The runner's values wa
 
 | Test | Before | Now |
 | --- | --- | --- |
-| geom `pick` `req_ui_04_picking_a_million_triangles_stays_within_its_budget`: build, p95 pick | ≤ 2 s, ≤ 1 ms (×5 on CI) | Time (Q6): a pick makes about 2 counted ray–triangle tests at 516 ns each, the rest being parry's hierarchy walk, which is not exposed. Runs alone. |
+| geom `pick` `req_ui_04_picking_a_million_triangles_stays_within_its_budget`: build, p95 pick | ≤ 2 s, ≤ 1 ms (×5 on CI) | Time (Q6): a pick makes about 2 counted ray–triangle tests at 668 ns each on the owner's reference machine, the rest being parry's hierarchy walk, which is not exposed. Runs alone. |
 | geom `pick` `req_ui_04_picking_edges_of_a_million_triangle_part_stays_within_its_budget`: the model's rims, build and p95 | ≤ 2 s, ≤ 1 ms (×5 on CI) | Time (Q6): 3 units a pick is too little work to stand for the time. Runs alone. |
 | the same test: the rough scan, build | ≤ 2 s (×5 on CI) | Time (Q6). |
 | the same test: the rough scan, p95 pick | ≤ 1 ms (×5 on CI) | **Work**: at most 6,379 boxes and segments tested at p95 (1 ms ÷ 78.37 ns ÷ 2, the owner's reference machine). Now 679. |
