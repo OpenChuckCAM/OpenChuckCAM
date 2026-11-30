@@ -1,17 +1,17 @@
 # 0738: The project is saved automatically when the user turns on Auto-save, a switch in the title bar (PRJ-08, PRJ-05, UI-07, UI-14, NFR-07; issue #702; lane PROJECT-UX-B)
 
-- **Status:** Proposed by lane PROJECT-UX-B on 28 Nov 2026. It is built as the project owner answered on 25 Nov 2026, relayed by the coordinator (decision 0049):
+- **Status:** Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PROJECT-UX-B on 28 Nov 2026. It was built as the project owner answered on 25 Nov 2026, relayed by the coordinator (decision 0049):
   - Q3 B: opt-in auto-save, off by default, with the interval in Settings.
   - The owner added an Auto-save switch in the window, like Office's.
   - The lane's two points stand: turning it on saves at once, and after a recovery it waits for one File > Save.
   - The owner agreed the specification's section 10, 3 and 13 wording.
 
-  The owner has not yet accepted the record itself (OI-9947).
+  The acceptance closes OI-9947.
 - **Date:** 28 Nov 2026.
 - **Requirements:** PRJ-08 (autosave and crash recovery, P2), PRJ-05 (Git-friendly project files), UI-07 and decision 0233 (unconfirmed fields), UI-14 and decision 0677 (keyboard, tooltips on focus), NFR-07 (a clear message).
 - **Builds on:** [decision 0302](0302-first-run-rough-edges.md) item 4 (the save state reads "Edited, not saved"), [decision 0243](0243-project-recovery-checkpoints.md) (recovery checkpoints; item 8: only an explicit Save writes a recovered state), [decision 0460](0460-recovery-offered-only-for-the-opened-project.md), [decision 0712](0712-undo-history-list.md) (the title bar, the "how long ago" times; accepted).
 - **Amends:** the specification's section 10 ("Nothing saves the project by itself" gains "unless the user turns on Auto-save", in the owner's agreed wording), section 3 (the title bar row) and section 13 (the interval). OI-1232 (auto-save deferred by decision 0302 item 4) is closed by this record.
-- **Open items:** closes OI-1232. Adds OI-9947 (the owner's acceptance) and OI-9948 (the owner's check on a native build). The OI numbers are provisional; the coordinator gives them at release, in merge order.
+- **Open items:** closes OI-1232. Adds OI-9947 (the owner's acceptance, closed on 30 Nov 2026) and OI-9948 (the owner's check on a native build). The OI numbers are provisional; the coordinator gives them at release, in merge order.
 - **Number:** 0738, allocated by the coordinator on 29 Nov 2026. The open items keep provisional numbers until release.
 
 No project schema number: the switch and the interval are per-user settings (`UserSettings::auto_save`, `auto_save_minutes`; a settings file without them reads as off and 5). No library-family change, so no version bump. No change to the recovery format.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (PROJECT-UX-B, B3; issue #702; record 0738, proposed)
+## Unreleased (PROJECT-UX-B, B3; issue #702; decision 0738, accepted)
 
 - **Added:** auto-save (`shell::autosave`): the title bar's switch before the project's name, File > Save automatically, the Settings interval, the save-state texts while it waits or after it saved, and one Messages warning while saves fail. A save by hand restarts its clock.
 - **Fixed:** a very long project name pushed the title bar's save state, Undo, Redo and history button out of the window; the name is now cut short to the width they leave (#1003).

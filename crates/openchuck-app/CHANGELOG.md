@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (PROJECT-UX-B, B3; issue #702; record 0738, proposed)
+## Unreleased (PROJECT-UX-B, B3; issue #702; decision 0738, accepted)
 
 - **Added:** `autosave`: `Schedule` (when to save: at once when turned on with changes, then an interval after the first unsaved change; waits for typing, a dialog or an unsaved recovery; a failure said once and retried), `Frame`, `Step`, `Wait`, `MINUTES`. `UserSettings::auto_save` (off by default) and `auto_save_minutes` (1 to 30, default 5).
 
