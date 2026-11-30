@@ -1747,19 +1747,21 @@ pub(crate) fn setup_warning_text(warning: &SetupWarning, words: WarningWords) ->
             )
         }
         // A bounding-box stock has no Start X: the part moves it (issue
-        // #850). The library's words name the stock's own fields.
-        (SetupWarningKind::StartsBehindReference { what, x }, _)
+        // #850). The library's words say where the stock starts and how to
+        // measure the grip, then name the stock's own fields; only that fix
+        // is said again here.
+        (SetupWarningKind::StartsBehindReference { what, .. }, _)
             if *what == "the stock" && words.stock_follows_part =>
         {
-            format!(
-                "the stock starts at X {x:.3} {}, {:.3} mm inside the headstock (that point is \
-                 the headstock face on the Makera Z1). Measure from the headstock face to where \
-                 your chuck grips, with your jaws fitted; a bounding-box stock follows the part, \
-                 so set the part's Offset along X so that the stock starts at least that far \
-                 along; move the work zero (Zero at X) with it",
-                openchuck_types::position::label::FROM_ROTARY_REFERENCE_POINT,
-                -x
-            )
+            let library = plain.text(words.frame);
+            match library.split_once(", and set the stock's Start X") {
+                Some((measured, _)) => format!(
+                    "{measured}; a bounding-box stock follows the part, so set the part's Offset \
+                     along X so that the stock starts at least that far along; move the work \
+                     zero (Zero at X) with it"
+                ),
+                None => library,
+            }
         }
         // Every other position along the rotary axis is written from the setup's work zero
         // (decision record 0699).
