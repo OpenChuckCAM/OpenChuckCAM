@@ -514,8 +514,10 @@ fn thorough_check_spec() -> ParameterSpec {
         name: parameter::THOROUGH_CHECK.to_owned(),
         label: "Thorough gouge check".to_owned(),
         description: "Checks every move against the part along its whole length, for the whole \
-                      tool, to within the tolerance, and leaves out and lists the places that \
-                      could not be shown to stay within it. Generation takes longer than without \
+                      tool, to within the tolerance measured into the part along each face's \
+                      normal, and leaves out and lists the places that could not be shown to \
+                      stay within it. Beside a sharp edge, the tool can come a little nearer \
+                      than the tolerance measured another way. Generation takes longer than without \
                       the check: on test parts, 1.6 to 1.8 times with a ball end and 2.5 to 19 \
                       times with a flat end; no bull nose was measured. Exact \
                       STEP surface contact says where the tool rests; this check says how the \
