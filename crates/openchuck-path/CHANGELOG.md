@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.80.0 (provisional; SEV1-929, issue #940; decision 0692 amendment 3, proposed; not breaking, output change)
+## 0.82.0 (provisional; SEV1-929, issue #940; decision 0692 amendment 3, accepted; not breaking, output change)
 
 - **Changed output (each axis timed as written):** a fed move's time now gives each axis's own change the same written allowance as the line (a written unit and the shift from writing A), so a move whose time an axis's own limit sets is never written faster than that axis's limit. Short Z-limited moves take a little longer (F words up to about 3 % lower); no position changes. No API change.
+
+## 0.80.0
+
+- **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
 
 ## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking only through `openchuck-types`)
 
