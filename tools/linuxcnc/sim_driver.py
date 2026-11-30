@@ -28,13 +28,8 @@ SAMPLES = os.path.join(os.path.dirname(REPORT), "servo_samples.txt")
 
 def start_sampler():
     """Loads HAL's sampler into the servo thread and starts halsampler writing to SAMPLES."""
-    for args in (["loadrt", "sampler", "depth=65536", "cfg=ffffs"],
-                 ["addf", "sampler.0", "servo-thread"],
-                 ["net", "oc-x", "axis.x.pos-cmd", "sampler.0.pin.0"],
-                 ["net", "oc-y", "axis.y.pos-cmd", "sampler.0.pin.1"],
-                 ["net", "oc-z", "axis.z.pos-cmd", "sampler.0.pin.2"],
-                 ["net", "oc-a", "axis.a.pos-cmd", "sampler.0.pin.3"],
-                 ["net", "oc-line", "motion.program-line", "sampler.0.pin.4"]):
+    from servo_samples import sampler_commands
+    for args in sampler_commands():
         subprocess.run(["halcmd", *args], check=True)
     out = open(SAMPLES, "w", encoding="utf-8")
     err = open(SAMPLES + ".err", "w", encoding="utf-8")
@@ -117,8 +112,13 @@ def main():
             break
         time.sleep(0.001)
 
-    # Let the FIFO drain, then stop halsampler and use its samples.
+    # Let the FIFO drain, then stop halsampler and use its samples. A sample the
+    # full FIFO refused is counted only by the sampler's overruns pin.
     time.sleep(0.5)
+    from servo_samples import overrun_error
+    overruns = subprocess.run(["halcmd", "getp", "sampler.0.overruns"],
+                              capture_output=True, text=True)
+    lost_in_fifo = overrun_error(overruns.stdout if overruns.returncode == 0 else overruns.stderr)
     sampler.terminate()
     sampler.wait()
     sampler_out.close()
@@ -130,6 +130,8 @@ def main():
         errors.append(f"halsampler: {overrun}")
     if lost:
         errors.append(f"halsampler lost {lost} servo samples")
+    if lost_in_fifo:
+        errors.append(lost_in_fifo)
     if not samples:
         errors.append("halsampler wrote no samples")
     if expected and len(boundary_states) != len(expected['states']):
