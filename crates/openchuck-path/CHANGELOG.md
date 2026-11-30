@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.83.0 (PATH-QUALITY; issue #1011; review finding of #986; decision 0700 addendum, accepted; not breaking, output change in rare cases)
+
+- **Changed output (Face free ends, ends that do not reach round the rotary axis):** where the thin probe meets the end at one of the planes it is read at, but the ray along the tool's line finds no material under the probe, that plane's inner edge is now the probe's drop, not the rotary axis. The last layer no longer goes down to the axis without a ray to show material there. An end that every ray reads is unchanged.
 ## 0.82.0 (SEV1-929, issue #940; decision 0692 amendment 3, accepted; not breaking, output change)
 
 - **Changed output (each axis timed as written):** a fed move's time now gives each axis's own change the same written allowance as the line (a written unit and the shift from writing A), so a move whose time an axis's own limit sets is never written faster than that axis's limit. Short Z-limited moves take a little longer (F words up to about 3 % lower); no position changes. No API change.
