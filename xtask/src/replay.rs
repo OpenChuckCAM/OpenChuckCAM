@@ -482,6 +482,7 @@ fn run_once(
         "sim.tbl",
         "sim_driver.py",
         "boundary_checks.py",
+        "servo_samples.py",
     ] {
         std::fs::copy(config.join(file), work.join(file))
             .with_context(|| format!("cannot copy {file}"))?;
@@ -517,6 +518,7 @@ fn run_once(
             "checks.ini",
             "sim.tbl",
             "boundary_checks.py",
+            "servo_samples.py",
             "boundaries.json",
         ] {
             let path = work.join(file);
