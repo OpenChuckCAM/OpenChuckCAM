@@ -7,6 +7,10 @@
 - **Added note (face flow, every pattern):** where a face's passes run the tool's centre beyond the face's edge by more than the tolerance, one information note for the face: "face N: on K passes the tool's centre runs up to D mm beyond the face's edge (X a to b near A c to d); the tool still cuts the face with the part of its end that is over it, and past the edge it is over the neighbouring faces or the air".
 - **Changed output (Follow the outline):** a grid point or step that lies exactly on the seam a face closes round at is taken a hair inside it, so a pass or a Stay down step across the seam is no longer broken there; a Stay down step allows 1e-6° of rounding beyond the tilt band (was 1e-9°).
 
+## 0.80.0
+
+- **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
+
 ## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking only through `openchuck-types`)
 
 - **Changed output:** every position along the rotary axis in a warning, a note or a refusal (finishing end faces, shoulders and held faces, the unreached areas of simultaneous finishing, facing's held regions, rest machining's rings, swarf's and edge following's points, flutes, pencil) is written from the work zero of the `JobContext` it is given (`JobContext::with_work_frame`), settled once at the end of `generate`, `generate_in_region` and `generate_in_zones`. With a work zero of 0, which `JobContext::new` gives, every text is as before; the moves never depend on it. The refusal for a connection outside the machine's travel says "machine X", "Y" and "Z" before its numbers.

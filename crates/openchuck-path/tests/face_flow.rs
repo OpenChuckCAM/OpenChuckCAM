@@ -2993,7 +2993,11 @@ fn req_op_28_req_nfr_07_an_outline_needing_too_many_levels_is_refused() {
         .output(&rig.strategy(&[0], &[]), &v)
         .expect_err("refused");
     assert!(e.to_string().contains("raise the stepover"), "{e}");
-    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < openchuck_testkit::hang_limit(20),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 #[test]
