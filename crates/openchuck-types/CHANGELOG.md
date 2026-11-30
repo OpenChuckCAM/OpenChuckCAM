@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.0
+
+- **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
+
 ## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking)
 
 - **Breaking, added:** a position along the rotary axis in a message is written from the setup's work zero (decision 0699).

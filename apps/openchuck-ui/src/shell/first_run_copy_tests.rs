@@ -140,7 +140,16 @@ fn req_set_01_start_empty_copies_nothing_and_is_not_asked_again() {
     rig.shell.offer_first_run_copy(&release, &own);
     click(&mut rig, "Start empty");
     assert!(rig.shell.dialog.is_none());
-    assert!(!own.join("tools").exists());
+    // Nothing of the release's is copied; the default tools (TL-12) were left out of start-up
+    // while the question was pending and install now.
+    assert!(!own.join("tools/t1.toml").exists());
+    assert!(
+        std::fs::read_dir(own.join("tools"))
+            .unwrap()
+            .next()
+            .is_some(),
+        "the default tools install after the answer"
+    );
     assert!(own.join(ANSWER_FILE).is_file());
     rig.shell.offer_first_run_copy(&release, &own);
     assert!(rig.shell.dialog.is_none(), "not asked again");

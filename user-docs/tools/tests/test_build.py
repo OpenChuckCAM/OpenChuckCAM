@@ -61,6 +61,9 @@ class Procedures(unittest.TestCase):
 TEMPLATE = ('<meta name="docs-version" content="@@DOCS_VERSION@@">'
             '<a class="version">@@VERSION_LABEL@@</a>'
             '<!--latest-banner--><div class="banner">development <span data-newest-release></span></div><!--/latest-banner-->'
+            '<!--latest-only--><p>latest text: <a href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly">nightly</a>, '
+            '<a href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/latest">latest release</a></p><!--/latest-only-->'
+            '<!--release-only--><p>release text: <a href="@@DOWNLOAD_URL@@">this release</a></p><!--/release-only-->'
             '<footer class="site-footer"><p class="notice">@@GCODE_NOTICE@@</p><p class="stamp">@@STAMP@@</p></footer>')
 NOTICE = "Generated G-code must be verified by the user before it is run on a machine."
 
@@ -125,6 +128,58 @@ class Stamp(unittest.TestCase):
 
 def _h3(name, slug):
     return f'<h3 id="{slug}"><a class="header" href="#{slug}">{name}</a></h3>'
+
+
+class DownloadLinks(unittest.TestCase):
+    """Issue 1004: each copy of the guide links the downloads that match what it describes."""
+
+    def build(self, **kw):
+        base = dict(version=None, tag=None, commit="abc1234", date="2026-11-02", notice=NOTICE)
+        return build.fill(TEMPLATE, **{**base, **kw})
+
+    def test_req_nfr_19_a_release_copy_links_its_own_release_and_not_the_nightly_build(self):
+        html = self.build(version="0.31.0", tag="app-v0.31.0")
+        self.assertIn('href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v0.31.0"', html)
+        self.assertIn("release text", html)
+        self.assertNotIn("releases/tag/nightly", html)
+        self.assertNotIn("latest text", html)
+        self.assertNotIn("<!--", html.replace("<!--latest-banner-->", ""), "no marker is left behind")
+        self.assertNotIn("@@", html)
+
+    def test_req_nfr_19_the_latest_copy_links_the_nightly_build_and_the_latest_release(self):
+        for nightly in (None, "2026-11-03"):
+            html = self.build(nightly=nightly)
+            self.assertIn("releases/tag/nightly", html)
+            self.assertIn("https://github.com/OpenChuckCAM/OpenChuckCAM/releases/latest", html)
+            self.assertNotIn("release text", html)
+            self.assertNotIn("app-v", html)
+            self.assertNotIn("@@", html)
+
+    def test_req_nfr_19_the_download_link_names_the_tag_of_the_version(self):
+        self.assertEqual(build.download_url("0.31.0"), "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v0.31.0")
+        self.assertEqual(build.download_url(None), "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly")
+
+    # mdBook rewrites a link whose target is a bare placeholder as a relative path (the print page
+    # prefixes it with a chapter folder), so the guide writes the whole address and fills the tag.
+    PAGE = ('<!--latest-only--><h2 id="download-a-development-build">Download a development build</h2>'
+            '<a href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@">p</a><!--/latest-only-->'
+            '<!--release-only--><h2 id="download-release">Download release</h2>'
+            '<a href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@">p</a><!--/release-only-->')
+
+    def test_req_nfr_19_the_tag_in_an_address_is_the_release_or_the_nightly_build(self):
+        release = build.fill(self.PAGE, version="0.31.0", tag="app-v0.31.0", commit="c", date="d", notice=NOTICE)
+        self.assertIn("releases/tag/app-v0.31.0", release)
+        latest = build.fill(self.PAGE, version=None, tag=None, commit="c", date="d", notice=NOTICE)
+        self.assertIn("releases/tag/nightly", latest)
+        self.assertNotIn("@@", release + latest)
+
+    def test_req_nfr_19_the_download_heading_keeps_one_id_in_both_copies(self):
+        # The release notes and the published address link install.html#download-a-development-build.
+        release = build.fill(self.PAGE, version="0.31.0", tag="app-v0.31.0", commit="c", date="d", notice=NOTICE)
+        latest = build.fill(self.PAGE, version=None, tag=None, commit="c", date="d", notice=NOTICE)
+        self.assertEqual(release.count('id="download-a-development-build"'), 1)
+        self.assertEqual(latest.count('id="download-a-development-build"'), 1)
+        self.assertNotIn("download-release", release + latest)
 
 
 class ChangeSections(unittest.TestCase):
