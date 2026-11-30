@@ -986,7 +986,10 @@ fn req_op_07_req_op_12_material_left_is_silent_within_the_tolerance_noted_within
     // place and the limit.
     let noted = with(0.05);
     assert!(noted.refusal(LIMIT).is_none());
-    let note = noted.note(TOL, LIMIT);
+    let note = openchuck_path::settle(
+        &noted.note(TOL, LIMIT),
+        openchuck_types::position::WorkFrame::default(),
+    );
     assert!(
         note.contains("leaves up to 0.0500 mm beyond the stock to leave at (1.000, 2.000, 3.000)"),
         "{note}"
@@ -998,7 +1001,10 @@ fn req_op_07_req_op_12_material_left_is_silent_within_the_tolerance_noted_within
     // Beyond the limit: refused, naming the amount, the place, the limit
     // and what to change.
     let refused = with(0.2);
-    let why = refused.refusal(LIMIT).unwrap();
+    let why = openchuck_path::settle(
+        &refused.refusal(LIMIT).unwrap(),
+        openchuck_types::position::WorkFrame::default(),
+    );
     assert!(
         why.contains("would leave 0.2000 mm beyond the stock to leave at (1.000, 2.000, 3.000)"),
         "{why}"
@@ -2954,6 +2960,25 @@ fn req_op_07_req_op_12_req_nfr_12_a_floor_a_ball_cuts_into_is_measured_and_warne
     assert_eq!(
         warning.setting.as_deref(),
         Some(swarf::parameter::TIP_EXTENSION)
+    );
+    // Decision record 0699 (CodeRabbit on #987): the point it names has its X from the work zero.
+    let framed = run(|ctx| {
+        let framed = ctx.with_work_frame(openchuck_types::position::WorkFrame::new(5.0));
+        generate_in_region(&Swarf, &f.input(), &region, &values(&[]), &framed)
+    })
+    .unwrap();
+    let in_work = framed
+        .warnings()
+        .into_iter()
+        .find(|w| w.text.contains("into face 1"))
+        .unwrap();
+    assert!(
+        in_work
+            .text
+            .contains(&format!("({:.3}, ", cut[0].at.x - 5.0)),
+        "{} for the cut at {:?}",
+        in_work.text,
+        cut[0].at
     );
     // The side of the tool meets another face of the part: a possible
     // collision, to acknowledge before writing (decision record 0538).
