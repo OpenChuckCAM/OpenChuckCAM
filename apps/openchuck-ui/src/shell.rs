@@ -390,17 +390,7 @@ impl Shell {
     pub fn new(viewport_available: bool, folder: Option<PathBuf>) -> Self {
         let mut shell =
             Self::with_settings(viewport_available, folder, SettingsFile::default_location());
-        let folder_of = |name: &str| {
-            openchuck_app::library::app_folder_from(
-                openchuck_app::library::Platform::current(),
-                |n| std::env::var_os(n),
-                name,
-            )
-        };
-        if let (Some(release), Some(own)) = (
-            folder_of(openchuck_app::library::APP_FOLDER),
-            folder_of(openchuck_app::library::app_folder()),
-        ) {
+        if let Some((release, own)) = openchuck_app::first_run_copy::channel_folders() {
             shell.offer_first_run_copy(&release, &own);
         }
         shell
@@ -423,7 +413,10 @@ impl Shell {
     /// stays for the next start.
     fn copy_first_run(&mut self, release: PathBuf, own: PathBuf) {
         let result = match openchuck_app::first_run_copy::copy_from_release(&release, &own) {
-            Ok(report) => report.message(),
+            Ok(report) => {
+                Self::install_default_tools_after_answer(&own);
+                report.message()
+            }
             Err(error) => format!(
                 "The files could not be copied: {error}. Nothing in OpenChuckCAM was changed, and you will be asked again the next time this version starts."
             ),
@@ -433,6 +426,15 @@ impl Shell {
             own,
             result: Some(result),
         });
+    }
+
+    /// The default tools (TL-12) install into the pre-release's own library once the first-run
+    /// question is answered; the start-up step left them out while it was pending. Best effort,
+    /// as at start-up: a failure is logged, never fatal (NFR-07).
+    fn install_default_tools_after_answer(own: &Path) {
+        if let Err(error) = openchuck_app::first_run_copy::install_default_tools_after_answer(own) {
+            log::warn!("could not install the default tools: {error}");
+        }
     }
 
     /// A shell whose settings live in `settings` (none: defaults, never
@@ -2590,6 +2592,7 @@ impl Shell {
                                     &own,
                                     openchuck_app::first_run_copy::Answer::StartEmpty,
                                 );
+                                Self::install_default_tools_after_answer(&own);
                             }));
                         }
                     });
