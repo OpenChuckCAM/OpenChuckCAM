@@ -368,10 +368,14 @@ priority = 79
 # the Baluster's round bar, each generated held and not held and posted through both
 # built-in posts, alone on one test thread in release (8 vCPU): 86, 99, 113, 106, 114 and
 # 112 s (sizes 22 and 23.5 with 1, 0.5 and 0 mm to leave); about 60 s with one post.
+# PATH-QUALITY 29 Nov 2026 (issue #1013): its thread-count test, which also compares the
+# posted bytes through both posts at 1, 2 and 8 threads, 110 s alone in release (19 s
+# when it compared toolpaths only).
 # STALETAB 6 Nov 2026 (issue #558): stale_setup_edits' free end held and generated again,
 # 67.6 s uninstrumented beside the file's other eleven tests (58.7 s with fewer alongside).
 default-filter = '''not (
     test(~finest_setting_is_within)
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count))
   | (binary_id(=openchuck-geom::pick) & test(=calibration::req_ui_04_work_units_keep_their_calibrated_time))
   | (binary_id(=openchuck-sim::budget) & test(=req_sim_03_req_nfr_04_reference_job_meets_the_budget))
   | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_1_mm_to_leave_on_the_baluster_bar_generates))
@@ -482,9 +486,11 @@ default-filter = '''not (
 # Existing CLI blisk_helical_2 / cone_held_tabs end-to-end: 78.996 / 131.726 s.
 # 67.238 s uninstrumented; see the coverage profile above.
 # PATH-QUALITY 29 Nov 2026: facing_approach's six Round cases on the Baluster bar, 86 to 114 s (see the coverage profile).
+# PATH-QUALITY 29 Nov 2026 (issue #1013): facing_approach's thread-count test of Round on the Baluster bar, 110 s (see the coverage profile).
 # TABS-CHECK 1 Nov 2026: the sixteen tests added to the coverage profile above (times there).
 default-filter = '''
     test(~finest_setting_is_within)
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count))
   | (binary_id(=openchuck-geom::pick) & test(=calibration::req_ui_04_work_units_keep_their_calibrated_time))
   | (binary_id(=openchuck-sim::budget) & test(=req_sim_03_req_nfr_04_reference_job_meets_the_budget))
   | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_1_mm_to_leave_on_the_baluster_bar_generates))

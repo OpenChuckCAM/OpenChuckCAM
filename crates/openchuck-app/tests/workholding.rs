@@ -605,18 +605,21 @@ fn req_op_21_a_tab_outside_the_end_zones_is_refused_and_one_shorter_than_the_too
         .app
         .regenerate()
         .unwrap_or_else(|e| panic!("refused, not warned: {e}"));
-    let warning = run
-        .groups
-        .iter()
-        .flat_map(|g| g.warnings.iter())
-        .find(|w| w.topic.as_deref() == Some(openchuck_app::lead_in::topic::TAB_LENGTH))
-        .unwrap_or_else(|| panic!("no tab warning"));
+    // Information since decision 0733: a note of the run, no warning of the
+    // operation, so nothing to acknowledge before writing.
     assert!(
-        warning.text.contains("shorter than the tool is wide"),
-        "{}",
-        warning.text
+        run.groups
+            .iter()
+            .flat_map(|g| g.warnings.iter())
+            .all(|w| w.topic.as_deref() != Some(openchuck_app::lead_in::topic::TAB_LENGTH))
     );
-    assert!(warning.text.contains("tab 1 ("), "{}", warning.text);
+    let text = run
+        .notes
+        .iter()
+        .find(|n| n.starts_with("Tab length ("))
+        .unwrap_or_else(|| panic!("no tab note in {:?}", run.notes));
+    assert!(text.contains("shorter than the tool is wide"), "{text}");
+    assert!(text.contains("tab 1 ("), "{text}");
     std::fs::remove_dir_all(&b.dir).unwrap();
 }
 
