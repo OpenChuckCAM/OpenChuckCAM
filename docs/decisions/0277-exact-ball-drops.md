@@ -129,7 +129,7 @@ With exact contacts the dropped poses lie within the checker's resolution of the
 
 ## Follow-up, 30 Nov 2026: a ray that meets a face on its edge meets the face (issue #1043, lane SE-PERF)
 
-Proposed. Branch `claude/lane-se-perf-1043-ray-on-edge`, from `main` at `61b2f777`. Requirements IMP-02 and OP-20.
+Proposed. Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049). Branch `claude/lane-se-perf-1043-ray-on-edge`, from `main` at `61b2f777`. Requirements IMP-02 and OP-20.
 
 **The defect.** `BrepSurface::cast_ray` keeps a crossing of a face's surface when the even-odd trim test puts its (u, v) inside the face's loops. On a loop that test's answer is a matter of rounding, and a loop's points carry the kernel's rounding. On the propeller of issue #801 the hub is one closed cylinder face (u from 0 to a whole turn) with its seam in its outer loop: the edge at a whole turn is exact, and the edge at 0 runs from (0, 0) to (4.14e-13, 10). That leaves a sliver up to 4e-13 of a radian wide (2e-12 mm on the part) that is outside the loop from both sides of the seam: wrapped to a whole turn a point there is on the far edge, which the strict comparison does not count as inside, and at 0 it is short of the leaning edge. A ray aimed at the seam itself (u = -3.6e-16) fell in it and found nothing between the outside and the part's middle.
 
