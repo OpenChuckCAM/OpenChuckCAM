@@ -840,7 +840,13 @@ pub(in crate::face_flow) fn cut_split(
                 edges.sort_unstable();
                 let width = strip_width(model, &edges, xy.iter().filter_map(|q| point_of(*q)))
                     .unwrap_or((2.0 * deepest, 2.0 * deepest));
-                narrow.insert(ordered.len() + paths.len(), (edges, width));
+                // Named only where it is measured narrower than the flat
+                // end: a piece found narrow on the grid can measure up to a
+                // quarter grid spacing wider each side (CodeRabbit on
+                // #1044).
+                if width.0 < 2.0 * rf {
+                    narrow.insert(ordered.len() + paths.len(), (edges, width));
+                }
             }
             paths.push(Path {
                 xy,
@@ -878,6 +884,11 @@ pub(in crate::face_flow) fn cut_split(
         groups.extend(std::iter::repeat_n(group + 1, cut.len()));
         let n = cut.len();
         fixed.extend((0..n).map(|k| k + 1 == n));
+        // A narrow piece's middle pass counts against the pass limit too
+        // (CodeRabbit on #1044).
+        if ordered.len() + cut.len() > MAX_PASSES {
+            return Err(too_many(id));
+        }
         ordered.append(&mut cut);
     }
     // A flat end's axis stays on the face's normal: any lean puts its rim

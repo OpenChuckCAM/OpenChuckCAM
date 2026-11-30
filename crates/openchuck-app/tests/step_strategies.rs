@@ -1626,6 +1626,7 @@ fn req_op_28_automatic_rings_the_band_then_cuts_each_tip_on_its_own() {
     // Where each run is: on the band (X 10 to 20) or past it on a tip.
     const BAND_END: f64 = 20.0;
     let mut tips_started = false;
+    let mut band_cut = false;
     let mut tip_starts: Vec<f64> = Vec::new();
     for (k, run) in out.passes.iter().enumerate() {
         // A ring runs up to the band's end (X 20) and a tip from it: a run
@@ -1646,8 +1647,12 @@ fn req_op_28_automatic_rings_the_band_then_cuts_each_tip_on_its_own() {
         );
         if on_tip == 0 {
             assert!(!tips_started, "run {k} is on the band after a tip");
+            band_cut |= on_band > 0;
             continue;
         }
+        // The band is cut first, by a run with points on it (not only at
+        // its end, X 20; CodeRabbit on #1044).
+        assert!(band_cut, "run {k} cuts a tip before any run cuts the band");
         tips_started = true;
         // On one tip only: at each mm along X its points lie within a few
         // degrees of each other (the tips are 72 degrees apart, 2 mm wide).

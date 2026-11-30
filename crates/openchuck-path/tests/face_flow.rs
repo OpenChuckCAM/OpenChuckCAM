@@ -3956,3 +3956,29 @@ fn req_op_28_a_short_lug_beyond_the_band_is_cut_all_over() {
         }
     }
 }
+
+/// Issue #1029 (CodeRabbit on #1044): a tip found narrow on the grid but
+/// measured a little wider than the flat end (3.25 mm, against 3.175 mm)
+/// is cut down its middle all the same, and is not named as narrower than
+/// the flat end.
+#[test]
+fn req_op_28_a_tip_just_wider_than_the_flat_end_is_not_named_narrower() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let rig = Rig::new(crown(3.25), &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let notes = out.notes();
+    assert!(
+        !notes
+            .iter()
+            .any(|n| n.contains("narrower than the tool's flat end")),
+        "{notes:#?}"
+    );
+}
