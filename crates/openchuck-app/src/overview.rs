@@ -1036,6 +1036,10 @@ struct SetupChecked {
     notes: Vec<String>,
     /// Why the stored workholding cannot be built, if it cannot.
     unbuildable: Option<String>,
+    /// The setup's tabs that do not meet the part and so hold nothing (issue
+    /// #963; decision 0733), as the sentences that say so, in the work frame
+    /// the checks ran with.
+    unheld_tabs: Vec<String>,
     has_machine: bool,
     /// The machine's rotary reference X the checks ran with, so that
     /// checks from an earlier revision still convert their machine
@@ -1480,11 +1484,18 @@ pub(crate) fn run_checks(
             }
             _ => None,
         };
+        // A part that cannot be read is reported by its model.
+        let unheld_tabs = match crate::workholding::unheld_tabs_of(location, project, s, context) {
+            Ok(found) => found,
+            Err(e) if e.is_cancelled() => return Err(e),
+            Err(_) => Vec::new(),
+        };
         checks.setups.push(SetupChecked {
             setup: s.id,
             warnings,
             notes,
             unbuildable,
+            unheld_tabs,
             has_machine: project.machine().is_some(),
             rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
             work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
@@ -2749,6 +2760,36 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
                     action: Some(MessageAction::EditWorkholding(s.id)),
                 });
             }
+            // A tab that holds nothing is a warning to acknowledge before the
+            // program is written, with a tick of its own (issue #963; decision
+            // 0733).
+            for tab in &found.unheld_tabs {
+                let text = sentence(&crate::lead_in::in_form(
+                    topic::TAB,
+                    &Context::setup(&s.name),
+                    tab,
+                ));
+                raise(
+                    &mut items,
+                    at(SetupPart::Workholding),
+                    ItemStatus::needs_acknowledging(&text),
+                );
+                messages.push(
+                    Message::formed(
+                        Severity::Warning,
+                        text.clone(),
+                        Some((at(SetupPart::Workholding), s.name.clone())),
+                        Some(MessageAction::EditWorkholding(s.id)),
+                    )
+                    .to_acknowledge(),
+                );
+                setup_checks.push(SetupCheck {
+                    setup: s.id,
+                    passed: false,
+                    text,
+                    action: Some(MessageAction::EditWorkholding(s.id)),
+                });
+            }
             if let Some(reason) = &found.unbuildable {
                 let text = format!(
                     "the stored workholding cannot be built, so operations of this setup cannot be generated: {reason}"
@@ -3501,6 +3542,7 @@ mod tests {
                 },
                 warnings: Vec::new(),
                 rapid_cuts: Vec::new(),
+                unheld_tabs: Vec::new(),
             }],
             ..crate::Regeneration::default()
         };
@@ -3647,6 +3689,7 @@ mod tests {
                 },
                 warnings,
                 rapid_cuts,
+                unheld_tabs: Vec::new(),
             }],
             ..crate::Regeneration::default()
         };
@@ -3827,6 +3870,7 @@ mod tests {
                         .with_setting("tolerance".to_owned()),
                 ],
                 rapid_cuts: Vec::new(),
+                unheld_tabs: Vec::new(),
             }],
             ..crate::Regeneration::default()
         };
