@@ -38,6 +38,7 @@ mod error;
 mod export;
 pub mod facing;
 pub mod facing_labels;
+pub mod first_run_copy;
 pub mod form;
 pub mod history;
 mod jobs;

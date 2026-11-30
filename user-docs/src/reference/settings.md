@@ -43,6 +43,8 @@ All of the above is in one file, `settings.toml`:
 | Windows | `%APPDATA%\OpenChuckCAM\settings.toml` |
 | macOS | `~/Library/Application Support/OpenChuckCAM/settings.toml` |
 
+A nightly build uses `OpenChuckCAM-Prerelease` in place of `OpenChuckCAM`, so its settings are separate from a release's.
+
 The same file records that you confirmed, before your first export on this computer, that you will verify the G-code before running it. The same folder holds the [tool library](tool-library.md) (`tools/`) and your [machine profiles](machine-profiles.md) (`machines/`).
 
 Changes are saved about a second after you make them. If the file is missing, the program uses the defaults. If it cannot be read, the program says so, uses the defaults, and keeps the old file as `settings.toml.bad` when it next saves. A value outside its range is brought back into range.

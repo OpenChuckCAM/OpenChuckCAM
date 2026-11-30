@@ -74,6 +74,8 @@ mod autosave_tests;
 #[cfg(test)]
 mod checkpoint_tests;
 #[cfg(test)]
+mod first_run_copy_tests;
+#[cfg(test)]
 mod history_tests;
 #[cfg(test)]
 mod open_recovery_tests;
@@ -178,6 +180,14 @@ enum Dialog {
     /// The opened project has models outside its folder: ask, each time it
     /// is opened, whether to copy them in (decision record 0307 item 5).
     CopyLinked(usize),
+    /// The first run of the pre-release channel: ask once whether to copy the release's machine
+    /// profiles and tool library (decision record 0732 item 6). After the copy `result` holds
+    /// what it did.
+    FirstRunCopy {
+        release: PathBuf,
+        own: PathBuf,
+        result: Option<String>,
+    },
     /// Adaptive spacing is being turned on for an operation saved with a
     /// Scallop height of 0: ask for the Allowed excess first (decision
     /// record 0239 item 5). `height` is the typed text.
@@ -383,7 +393,53 @@ impl Shell {
     /// eframe runs without wgpu. The per-user settings are read from the
     /// configuration folder.
     pub fn new(viewport_available: bool, folder: Option<PathBuf>) -> Self {
-        Self::with_settings(viewport_available, folder, SettingsFile::default_location())
+        let mut shell =
+            Self::with_settings(viewport_available, folder, SettingsFile::default_location());
+        if let Some((release, own)) = openchuck_app::first_run_copy::channel_folders() {
+            shell.offer_first_run_copy(&release, &own);
+        }
+        shell
+    }
+
+    /// Asks, once, whether to copy the release's machine profiles and tool library, when this is
+    /// the first run of the pre-release channel: its folders are empty, the release's hold files
+    /// and no answer is kept (decision record 0732 item 6). Never when a dialog is open.
+    pub(crate) fn offer_first_run_copy(&mut self, release: &Path, own: &Path) {
+        if self.dialog.is_none() && openchuck_app::first_run_copy::offer_due(release, own) {
+            self.dialog = Some(Dialog::FirstRunCopy {
+                release: release.to_path_buf(),
+                own: own.to_path_buf(),
+                result: None,
+            });
+        }
+    }
+
+    /// Does the copy the user chose and shows what it did; a failure is said and the question
+    /// stays for the next start.
+    fn copy_first_run(&mut self, release: PathBuf, own: PathBuf) {
+        let result = match openchuck_app::first_run_copy::copy_from_release(&release, &own) {
+            Ok(report) => {
+                Self::install_default_tools_after_answer(&own);
+                report.message()
+            }
+            Err(error) => format!(
+                "The files could not be copied: {error}. Nothing in OpenChuckCAM was changed, and you will be asked again the next time this version starts."
+            ),
+        };
+        self.dialog = Some(Dialog::FirstRunCopy {
+            release,
+            own,
+            result: Some(result),
+        });
+    }
+
+    /// The default tools (TL-12) install into the pre-release's own library once the first-run
+    /// question is answered; the start-up step left them out while it was pending. Best effort,
+    /// as at start-up: a failure is logged, never fatal (NFR-07).
+    fn install_default_tools_after_answer(own: &Path) {
+        if let Err(error) = openchuck_app::first_run_copy::install_default_tools_after_answer(own) {
+            log::warn!("could not install the default tools: {error}");
+        }
     }
 
     /// A shell whose settings live in `settings` (none: defaults, never
@@ -2508,6 +2564,49 @@ impl Shell {
                         close = true;
                     }
                 });
+            }
+            Dialog::FirstRunCopy {
+                release,
+                own,
+                result,
+            } => {
+                if let Some(text) = result {
+                    ui.label(text);
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                } else {
+                    ui.label("Copy your machine profiles and tool library from OpenChuckCAM?");
+                    ui.label(
+                        egui::RichText::new(
+                            "This is a pre-release build and keeps its own settings, machine \
+                             profiles and tools, so they start empty. Your projects and the \
+                             files of OpenChuckCAM are not changed, and your settings are not \
+                             copied.",
+                        )
+                        .color(DARK.muted),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui.button("Copy").clicked() {
+                            close = true;
+                            let (release, own) = (release.clone(), own.clone());
+                            action = Some(Box::new(move |s: &mut Self| s.copy_first_run(release, own)));
+                        }
+                        if ui.button("Start empty").clicked() {
+                            close = true;
+                            let own = own.clone();
+                            action = Some(Box::new(move |_: &mut Self| {
+                                // Best effort: if the answer cannot be kept, the question comes
+                                // again at the next start.
+                                let _ = openchuck_app::first_run_copy::remember(
+                                    &own,
+                                    openchuck_app::first_run_copy::Answer::StartEmpty,
+                                );
+                                Self::install_default_tools_after_answer(&own);
+                            }));
+                        }
+                    });
+                }
             }
             Dialog::OfferCreate { folder } => {
                 ui.label(format!(
