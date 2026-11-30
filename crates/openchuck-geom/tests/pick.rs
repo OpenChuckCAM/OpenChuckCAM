@@ -11,10 +11,14 @@
     clippy::float_cmp
 )]
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use openchuck_geom::pick::{EdgePicker, MeshPicker, PickTolerance};
+use openchuck_testkit::calibration::{MARGIN, assert_time_budget};
 use openchuck_testkit::parts::{Cylinder, RadialPart, Sphere, benchmark_model_1m};
+use openchuck_testkit::picking::{
+    rays_onto_the_rough_scan, rays_towards_the_axis, rough_scan_edges,
+};
 use openchuck_types::geometry::{Point3, Vec3};
 use openchuck_types::mesh::TriangleMesh;
 
@@ -268,28 +272,23 @@ fn req_ui_04_picking_a_million_triangles_stays_within_its_budget() {
     let started = Instant::now();
     let picker = MeshPicker::new(&mesh).unwrap();
     let build = started.elapsed().as_secs_f64();
-    assert!(
-        build <= 2.0 * relax,
-        "building the hierarchy took {build:.3} s"
+    assert_time_budget(
+        "building the hierarchy",
+        Duration::from_secs_f64(build),
+        Duration::from_secs_f64(2.0 * relax),
     );
 
     // 1,024 rays on a fixed grid, from outside the part towards its axis.
     let mut times = Vec::with_capacity(1024);
     let mut hits = 0;
-    for i in 0..32 {
-        for j in 0..32 {
-            let angle = std::f64::consts::TAU * f64::from(i) / 32.0 + 0.0137;
-            let x = 100.0 * (f64::from(j) + 0.37) / 32.0;
-            let origin = p(x, 80.0 * angle.cos(), 80.0 * angle.sin());
-            let direction = v(0.0, -angle.cos(), -angle.sin());
-            let t = Instant::now();
-            let hit = picker.pick(origin, direction).unwrap();
-            times.push(t.elapsed().as_secs_f64());
-            if let Some(hit) = hit {
-                hits += 1;
-                let radius = hit.point.y.hypot(hit.point.z);
-                assert!((radius - 25.0).abs() < 0.01, "{hit:?}");
-            }
+    for (origin, direction) in rays_towards_the_axis() {
+        let t = Instant::now();
+        let hit = picker.pick(origin, direction).unwrap();
+        times.push(t.elapsed().as_secs_f64());
+        if let Some(hit) = hit {
+            hits += 1;
+            let radius = hit.point.y.hypot(hit.point.z);
+            assert!((radius - 25.0).abs() < 0.01, "{hit:?}");
         }
     }
     assert!(hits > 900, "{hits} of 1024 rays hit the part");
@@ -301,7 +300,11 @@ fn req_ui_04_picking_a_million_triangles_stays_within_its_budget() {
         times.len(),
         mesh.triangles.len()
     );
-    assert!(p95 <= 1e-3 * relax, "p95 ray cast {:.1} us", p95 * 1e6);
+    assert_time_budget(
+        "p95 ray cast",
+        Duration::from_secs_f64(p95),
+        Duration::from_secs_f64(1e-3 * relax),
+    );
 }
 
 /// The twelve edges of the 10 mm cube as two-point polylines, in a fixed
@@ -460,60 +463,22 @@ fn req_ui_04_picking_edges_of_a_million_triangle_part_stays_within_its_budget() 
         .iter()
         .map(|[a, b]| vec![mesh.vertices[*a as usize], mesh.vertices[*b as usize]])
         .collect();
-    let rays = (0..32).flat_map(|i| {
-        (0..32).map(move |j| {
-            let angle = std::f64::consts::TAU * f64::from(i) / 32.0 + 0.0137;
-            let x = 100.0 * (f64::from(j) + 0.37) / 32.0;
-            (
-                p(x, 80.0 * angle.cos(), 80.0 * angle.sin()),
-                v(0.0, -angle.cos(), -angle.sin()),
-            )
-        })
-    });
-    edge_budget("benchmark model", lines, rays.collect(), reach, relax);
+    edge_budget(
+        "benchmark model",
+        lines,
+        rays_towards_the_axis(),
+        reach,
+        PickCheck::Time(relax),
+    );
 
-    // A rough scan: a 601 x 601 lattice 100 mm across with a pseudo-random
-    // height at each node, so every lattice edge turns and is drawn.
-    let n = 601_usize;
-    let height = |i: usize, j: usize| {
-        let h = (i as u64)
-            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            .wrapping_add((j as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
-        ((h >> 40) as f64 / (1u64 << 24) as f64) * 3.0
-    };
-    let node = |i: usize, j: usize| {
-        p(
-            100.0 * i as f64 / (n - 1) as f64,
-            100.0 * j as f64 / (n - 1) as f64,
-            height(i, j),
-        )
-    };
-    let mut lines = Vec::with_capacity(2 * n * (n - 1));
-    for i in 0..n {
-        for j in 0..n {
-            if i + 1 < n {
-                lines.push(vec![node(i, j), node(i + 1, j)]);
-            }
-            if j + 1 < n {
-                lines.push(vec![node(i, j), node(i, j + 1)]);
-            }
-        }
-    }
-    let rays: Vec<(Point3, Vec3)> = (0..32)
-        .flat_map(|i| {
-            (0..32).map(move |j| {
-                (
-                    p(
-                        100.0 * (f64::from(i) + 0.37) / 32.0,
-                        100.0 * (f64::from(j) + 0.61) / 32.0,
-                        80.0,
-                    ),
-                    v(0.0, 0.0, -1.0),
-                )
-            })
-        })
-        .collect();
-    edge_budget("rough scan", lines, rays, reach, relax);
+    // A rough scan whose 720,000 lattice edges all turn and are drawn.
+    edge_budget(
+        "rough scan",
+        rough_scan_edges(),
+        rays_onto_the_rough_scan(),
+        reach,
+        PickCheck::Work(rough_scan_work_limit()),
+    );
 }
 
 #[allow(clippy::print_stderr)]
@@ -522,36 +487,121 @@ fn edge_budget(
     lines: Vec<Vec<Point3>>,
     rays: Vec<(Point3, Vec3)>,
     reach: PickTolerance,
-    relax: f64,
+    check: PickCheck,
 ) {
     let count = lines.len();
     let started = Instant::now();
     let picker = EdgePicker::new(lines).unwrap();
     let build = started.elapsed().as_secs_f64();
-    assert!(build <= 2.0 * relax, "{what}: build took {build:.3} s");
+    let relax = match check {
+        PickCheck::Time(relax) => relax,
+        PickCheck::Work(_) => 1.0,
+    };
+    assert_time_budget(
+        &format!("{what}: building the edge hierarchy"),
+        Duration::from_secs_f64(build),
+        Duration::from_secs_f64(2.0 * relax),
+    );
     let mut times = Vec::with_capacity(rays.len());
+    let mut work = Vec::with_capacity(rays.len());
     let mut hits = 0;
     for (origin, direction) in &rays {
         let t = Instant::now();
-        let hit = picker
-            .pick(*origin, *direction, reach, f64::INFINITY)
+        let (hit, done) = picker
+            .pick_counted(*origin, *direction, reach, f64::INFINITY)
             .unwrap();
         times.push(t.elapsed().as_secs_f64());
+        work.push(done.tests);
         hits += usize::from(hit.is_some());
     }
     times.sort_by(f64::total_cmp);
+    work.sort_unstable();
     let p95 = times[(times.len() * 95).div_ceil(100) - 1];
+    let p95_work = work[(work.len() * 95).div_ceil(100) - 1];
     eprintln!(
-        "edge pick budget, {what}: {count} edges, build {build:.3} s, p95 {:.1} us, max {:.1} us, {hits} of {} rays hit",
+        "edge pick budget, {what}: {count} edges, build {build:.3} s, p95 {:.1} us ({p95_work} boxes and segments), max {:.1} us, {hits} of {} rays hit",
         p95 * 1e6,
         times[times.len() - 1] * 1e6,
         rays.len()
     );
-    assert!(
-        p95 <= 1e-3 * relax,
-        "{what}: p95 edge pick {:.1} us",
-        p95 * 1e6
-    );
+    match check {
+        PickCheck::Time(relax) => assert_time_budget(
+            &format!("{what}: p95 edge pick"),
+            Duration::from_secs_f64(p95),
+            Duration::from_secs_f64(1e-3 * relax),
+        ),
+        PickCheck::Work(limit) => assert!(
+            p95_work <= limit,
+            "{what}: p95 edge pick tested {p95_work} boxes and segments, past {limit}"
+        ),
+    }
+}
+
+/// How a picking budget is checked (the owner's answers to the timing
+/// question, 29 Nov 2026; decision record 0725).
+#[derive(Debug, Clone, Copy)]
+enum PickCheck {
+    /// The time, with this relax factor (5 on hosted CI): the work of these
+    /// picks cannot be counted, or is too little to stand for their time.
+    Time(f64),
+    /// The work of a pick at the 95th percentile, at most this many boxes and
+    /// segments tested.
+    Work(u64),
+}
+
+/// One box or segment tested by an edge pick on the rough scan, in
+/// nanoseconds: the calibration of 29 Nov 2026 (`pick_calibration`, release,
+/// the lane's 4-core container: 70.31 ns, 68.86 to 73.34 over five passes).
+/// The owner's reference value is pending; the record lists both.
+const NS_PER_EDGE_UNIT: f64 = 70.31;
+
+/// The rough scan's work limit: the 1 ms budget (decision record 0066 item 5)
+/// in units of [`NS_PER_EDGE_UNIT`], with the margin of 2: 7,110 boxes and
+/// segments tested at the 95th percentile.
+fn rough_scan_work_limit() -> u64 {
+    (1e6 / NS_PER_EDGE_UNIT / MARGIN) as u64
+}
+
+/// Issue #700: the work a pick counts is the same on every run, for both
+/// pickers, and a counted pick gives the same hit as a plain one, so a work
+/// limit can stand for a time limit (the time per unit is calibrated in the
+/// decision record).
+#[test]
+fn req_ui_04_req_nfr_06_a_pick_counts_the_same_work_every_time() {
+    let mesh = Cylinder {
+        radius: 25.0,
+        length: 100.0,
+    }
+    .mesh(200, 400);
+    let surface = MeshPicker::new(&mesh).unwrap();
+    let again = MeshPicker::new(&mesh).unwrap();
+    let edges = EdgePicker::new(rough_scan_edges()).unwrap();
+    let reach = PickTolerance {
+        base: 0.5,
+        per_distance: 0.0,
+    };
+    for (origin, direction) in rays_towards_the_axis().into_iter().take(64) {
+        let (hit, work) = surface.pick_counted(origin, direction).unwrap();
+        assert!(work.tests > 0);
+        assert_eq!(again.pick_counted(origin, direction).unwrap(), (hit, work));
+        assert_eq!(surface.pick(origin, direction).unwrap(), hit);
+    }
+    for (origin, direction) in rays_onto_the_rough_scan().into_iter().take(64) {
+        let counted = edges
+            .pick_counted(origin, direction, reach, f64::INFINITY)
+            .unwrap();
+        assert!(counted.1.tests > 0);
+        assert_eq!(
+            edges
+                .pick_counted(origin, direction, reach, f64::INFINITY)
+                .unwrap(),
+            counted
+        );
+        assert_eq!(
+            edges.pick(origin, direction, reach, f64::INFINITY).unwrap(),
+            counted.0
+        );
+    }
 }
 
 /// The hierarchy changes how fast an edge is found, not which: on a lattice
@@ -622,4 +672,52 @@ fn req_ui_04_req_nfr_06_the_edge_hierarchy_agrees_with_testing_every_edge() {
         }
     }
     assert!(agreed_hits > 100, "{agreed_hits} rays hit an edge");
+}
+
+/// The nightly check that the counted work units keep the time they were
+/// calibrated at (issue #700; decision record 0725). It runs in the
+/// nightly `long` profile only, uninstrumented, and never fails on drift: it
+/// writes it to the report the nightly job turns into one issue.
+mod calibration {
+    use super::*;
+    use openchuck_testkit::calibration::check_unit;
+
+    /// One box or segment tested by an edge pick on the rough scan, as the
+    /// hosted Ubuntu runner measures it in the nightly long profile's build:
+    /// pending the first nightly run, which prints it.
+    const RUNNER_NS_PER_EDGE_UNIT: Option<f64> = None;
+
+    #[test]
+    fn req_ui_04_work_units_keep_their_calibrated_time() {
+        let picker = EdgePicker::new(rough_scan_edges()).unwrap();
+        let rays = rays_onto_the_rough_scan();
+        let reach = PickTolerance {
+            base: 0.5,
+            per_distance: 0.0,
+        };
+        let pick = |(o, d): &(Point3, Vec3)| {
+            picker
+                .pick_counted(*o, *d, reach, f64::INFINITY)
+                .unwrap()
+                .1
+                .tests
+        };
+        let units: u64 = rays.iter().map(pick).sum();
+        let mut per_unit: Vec<f64> = (0..5)
+            .map(|_| {
+                let started = Instant::now();
+                for r in &rays {
+                    std::hint::black_box(pick(r));
+                }
+                started.elapsed().as_secs_f64() * 1e9 / units as f64
+            })
+            .collect();
+        per_unit.sort_by(f64::total_cmp);
+        check_unit(
+            "edge pick, rough scan: a box or segment tested",
+            "ns",
+            per_unit[2],
+            RUNNER_NS_PER_EDGE_UNIT,
+        );
+    }
 }

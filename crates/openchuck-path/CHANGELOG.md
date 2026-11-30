@@ -29,6 +29,18 @@
 ## Unreleased (SE-PERF; issue #1009; decision 0363 item 2, follow-up; not breaking, output change; the version number is set at the release push)
 
 - **Fixed output (simultaneous finishing, passes over the surfaces the drive reaches):** a move between two tool positions with no tool position at its middle (no drive point there, no planned angle, or the dropped tool meets nothing, as an exact part's drop can between two faces) was kept as one fed move with no test of it, however far apart its ends were. Where the two ends were on different surfaces it cut into the part: up to 0.91 mm on a STEP test part, on moves up to 31 mm long with A turning up to 90 degrees. Such a move that travels further than the tool's cutting radius now breaks the pass, and the two ends are linked as the ends of any two passes are. A shorter one is kept as before, and so is every move that has a tool position at its middle. Passes on hidden surfaces and in a limited region already broke there. No public API change.
+
+## 0.81.0 (PATH-QUALITY; issue #1029; decision 0734, accepted; not breaking, output change)
+
+- **Changed output (face flow, Automatic, a face that closes round on itself whose rings would break):** the band where the rings go whole round is cut in rings, then each piece beyond it on its own (its edges out and back, then down its middle), one piece after another round the rotary axis, with Stay down joining passes within the band and within a piece only. Before, the whole face followed its outline. The face's note reads "face N closes round on itself, so it is cut in R rings round its band, then each of P pieces beyond the band on its own, ...".
+- **Changed output (the same, with a flat end or bull-nose):** the first pass is the tool's flat radius in from an edge where the face turns down; a piece narrower than the flat end is cut in one pass down its middle, and a band narrower than it in one ring down its middle, each with an information note naming it; and A is not smoothed by tilting there, so the flat end's centre stays on the face.
+- **Added note (face flow, every pattern):** where a face's passes run the tool's centre beyond the face's edge by more than the tolerance, one information note for the face: "face N: on K passes the tool's centre runs up to D mm beyond the face's edge (X a to b near A c to d); the tool still cuts the face with the part of its end that is over it, and past the edge it is over the neighbouring faces or the air".
+- **Changed output (Follow the outline):** a grid point or step that lies exactly on the seam a face closes round at is taken a hair inside it, so a pass or a Stay down step across the seam is no longer broken there; a Stay down step allows 1e-6° of rounding beyond the tilt band (was 1e-9°).
+
+## 0.80.0
+
+- **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
+
 ## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking only through `openchuck-types`)
 
 - **Changed output:** every position along the rotary axis in a warning, a note or a refusal (finishing end faces, shoulders and held faces, the unreached areas of simultaneous finishing, facing's held regions, rest machining's rings, swarf's and edge following's points, flutes, pencil) is written from the work zero of the `JobContext` it is given (`JobContext::with_work_frame`), settled once at the end of `generate`, `generate_in_region` and `generate_in_zones`. With a work zero of 0, which `JobContext::new` gives, every text is as before; the moves never depend on it. The refusal for a connection outside the machine's travel says "machine X", "Y" and "Z" before its numbers.
