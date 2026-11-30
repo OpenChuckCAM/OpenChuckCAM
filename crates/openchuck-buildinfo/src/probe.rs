@@ -119,3 +119,17 @@ pub fn build_time(source_date_epoch: Option<&str>, now: std::time::SystemTime) -
     };
     Some(iso_utc(seconds))
 }
+
+/// The release channel a build names (decision 0732, owner's Q10 A): `OPENCHUCK_RELEASE_CHANNEL`
+/// is `release` or `prerelease`; unset or empty is `release`, so a developer build is the release
+/// channel. Any other value is refused, so a misspelt channel stops the build instead of
+/// putting a nightly's data in the release's folders.
+pub fn channel(value: Option<&str>) -> Result<&'static str, String> {
+    match value.map(str::trim) {
+        None | Some("" | "release") => Ok("release"),
+        Some("prerelease") => Ok("prerelease"),
+        Some(other) => Err(format!(
+            "OPENCHUCK_RELEASE_CHANNEL is '{other}': it must be release or prerelease"
+        )),
+    }
+}
