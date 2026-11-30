@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.81.0
+
+- **Family release (0.81.0; PATH-QUALITY, issue #1029):** `openchuck-path` changes how face flow cuts a face that closes round on itself and adds two notes; no change to this crate.
+
 ## 0.80.0
 
 - **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
