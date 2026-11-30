@@ -83,7 +83,11 @@ Environment: managed Linux x86_64 container, Rust 1.97.0, debug builds. Tests we
     - The switch's focus ring, drawn only while the switch has keyboard focus; no auto-save test tabs to it. Whether the rest of the suite reaches it is not checked here.
     - Clearing the failure warning after an automatic retry that works. A retry comes an interval after the failure, at least a minute of real time, which the frame tests do not wait. The schedule's side of it (`saved` ends a failure) is covered by `req_prj_08_a_save_by_hand_restarts_the_clock_and_ends_a_failure`, and the window's side is the owner's check (OI-9948).
 
-This branch sits on top of PR #904 (B1), because both change the title bar, and is rebased once #904 has merged.
+### Results on `main` `61b2f777` (#904 merged as decision 0712), 30 Nov 2026
+
+- The branch's own commits were replayed on `main`, and the result was recorded as a merge, so the push is a fast-forward.
+- `cargo nextest run -p openchuck-ui -p openchuck-app`: 1868 of 1868 passed, 2 skipped, in 2643 s. This includes `req_ui_08_req_ui_22_a_long_project_name_keeps_the_title_bar_controls_in_the_window` (#1003).
+- `cargo clippy -p openchuck-ui -p openchuck-app --all-targets`: no warnings. `cargo xtask records` passes.
 
 Not verified here: native drawing, keys and file locking on Windows, and Git status in a repository folder, which are the owner's check (OI-9948).
 
