@@ -3982,3 +3982,35 @@ fn req_op_28_a_tip_just_wider_than_the_flat_end_is_not_named_narrower() {
         "{notes:#?}"
     );
 }
+
+/// Issue #1029 (CodeRabbit on #1044): a strip's note says its tip was cut
+/// down its middle; where Shortest cut leaves that pass out, the note is
+/// not given, as the toolpath no longer cuts it. With Shortest cut off the
+/// same tips are named.
+#[test]
+fn req_op_28_a_strip_note_is_given_only_while_its_pass_still_cuts() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let rig = Rig::new(crown(2.0), &flat);
+    let strips = |shortest: f64| {
+        let out = rig
+            .output(
+                &rig.strategy(&[0], &[]),
+                &values(
+                    1.0,
+                    &[
+                        (p::PATTERN, text(p::AUTOMATIC)),
+                        (p::STAY_DOWN, flag(true)),
+                        (p::SHORTEST_CUT, num(shortest)),
+                    ],
+                ),
+            )
+            .unwrap_or_else(|e| panic!("refused: {e}"));
+        out.notes()
+            .iter()
+            .filter(|n| n.contains("narrower than the tool's flat end"))
+            .count()
+    };
+    assert_eq!(strips(0.0), 4);
+    // The tips' passes are about 10 mm long; the band's rings are longer.
+    assert_eq!(strips(11.0), 0);
+}
