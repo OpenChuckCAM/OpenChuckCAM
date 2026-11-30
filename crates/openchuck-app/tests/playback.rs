@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use openchuck_testkit::calibration::assert_time_budget;
+
 use openchuck_app::gcode::{Dialect, read, replay};
 use openchuck_app::model::TransformStep;
 use openchuck_app::pathview::{
@@ -1270,7 +1272,7 @@ fn req_ui_09_req_nfr_04_polling_a_running_job_never_blocks_the_interface_thread(
         // A frame's worth of other work between polls.
         std::thread::sleep(Duration::from_millis(2));
         assert!(
-            started.elapsed() < Duration::from_secs(120),
+            started.elapsed() < openchuck_testkit::hang_limit(120),
             "the job never finished"
         );
     }
@@ -1295,10 +1297,10 @@ fn req_ui_09_req_nfr_04_polling_a_running_job_never_blocks_the_interface_thread(
     // of NFR-03). The 95th percentile, so that a thread switched out once by a
     // loaded machine does not decide it; a poll that waited would put most
     // polls far over the limit.
-    assert!(
-        p95 < Duration::from_millis(17),
-        "95% of polls took under {p95:?}"
-    );
+    // A time check kept (decision record 0725: a poll does no
+    // countable work): strict in pull request and long runs, printed in a
+    // coverage build; the test runs alone in its share (`.config/nextest.toml`).
+    assert_time_budget("p95 poll", p95, Duration::from_millis(17));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1333,9 +1335,13 @@ fn req_ui_09_cancel_stops_a_run_within_two_seconds_and_leaves_no_partial_result(
             Ok(_) => {}
             Err(e) => assert!(e.is_cancelled(), "{e}"),
         }
-        assert!(
-            took < Duration::from_secs(2),
-            "cancel asked at {delay} ms took {took:?}"
+        // A time check kept (decision record 0725): strict in pull
+        // request and long runs, printed in a coverage build, where the check
+        // below against the whole run still holds.
+        assert_time_budget(
+            &format!("cancel asked at {delay} ms"),
+            took,
+            Duration::from_secs(2),
         );
     }
     eprintln!("cancel: worst stop {worst:?}, whole run {whole:?}");
