@@ -512,9 +512,14 @@ pub(crate) fn free_ends(
             out.notes.push(
                 Notice::information(format!(
                     "the end face at {xp1} has nothing beyond it and does not reach round \
-                     the rotary axis (its nearest point is {:.3} mm from it): the tool goes down \
+                     the rotary axis ({} {:.3} mm from it): the tool goes down \
                      beside it in {} of {stepdown} mm to {:.3} mm from the axis, in arcs over \
                      the angles where the face is",
+                    if arcs.probed {
+                        "the probe meets it"
+                    } else {
+                        "its nearest point is"
+                    },
                     arcs.nearest,
                     crate::counted(arcs.layers, "layer", "layers"),
                     arcs.last,
@@ -835,6 +840,10 @@ struct Arcs {
     last: f64,
     /// The face's nearest point to the axis, mm, as the samples found it.
     nearest: f64,
+    /// Whether only the thin probe found that nearest sample, with no ray
+    /// under it: then it bounds where the tool stops, and is not the face's
+    /// measured nearest point (issue #1083).
+    probed: bool,
 }
 
 /// How far from the rotary axis anything in `bounds` can be: the radial
@@ -972,7 +981,9 @@ fn arcs(
     // under it (a boundary within the probe's footprint), the probe's drop
     // is the inner edge: nothing is faced below where the part was met
     // without a ray to show it (issue #1011).
-    let samples: Vec<Option<f64>> = (0..n)
+    // Each sample also says whether only the probe found it (no ray under
+    // the drop).
+    let samples: Vec<Option<(f64, bool)>> = (0..n)
         .map(|k| {
             let a = start + da * k as f64;
             planes
@@ -982,17 +993,38 @@ fn arcs(
                     let inner = occupied(input, x, a, reach, true)
                         .into_iter()
                         .find(|&(lo, hi)| hi > 0.0 && lo < near)
-                        .map_or(near, |(lo, _)| lo);
-                    Some(inner.clamp(0.0, near))
+                        .map(|(lo, _)| lo);
+                    Some(inner.map_or((near, true), |lo| (lo.clamp(0.0, near), false)))
                 })
-                .reduce(f64::min)
+                .reduce(|p, q| if q.0 < p.0 { q } else { p })
         })
         .collect();
-    let Some(nearest) = samples.iter().flatten().copied().reduce(f64::min) else {
+    let Some((nearest, probed)) = samples
+        .iter()
+        .flatten()
+        .copied()
+        .reduce(|p, q| if q.0 < p.0 { q } else { p })
+    else {
         return Ok(None);
     };
-    let layer_of = |b: f64| ((b - lift).max(0.0) / stepdown + 1e-9).floor() * stepdown;
-    let last = layer_of(nearest);
+    // A sample's last layer: the first whole Stepdown at or below it, as
+    // decision 0700 sets; one the probe alone found is never faced to the
+    // axis, but at least one Stepdown above it (the owner's answer B on
+    // #1083, 30 Nov 2026, relayed).
+    let grid = |b: f64| ((b - lift).max(0.0) / stepdown + 1e-9).floor() * stepdown;
+    let layer_of = |(b, probe_only): (f64, bool)| {
+        if probe_only {
+            grid(b).max(stepdown)
+        } else {
+            grid(b)
+        }
+    };
+    let last = samples
+        .iter()
+        .flatten()
+        .copied()
+        .map(layer_of)
+        .fold(f64::INFINITY, f64::min);
     let first = ((top / stepdown).ceil() - 1.0).max(0.0) * stepdown;
     let first = first.max(last);
     let layers = ((first - last) / stepdown).round() as usize + 1;
@@ -1073,6 +1105,7 @@ fn arcs(
         layers,
         last,
         nearest,
+        probed,
     }))
 }
 
