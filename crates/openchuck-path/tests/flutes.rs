@@ -61,6 +61,116 @@ fn fixture(stock: AnalyticStock, flutes: f64) -> Fixture {
     f
 }
 
+/// The budget of stock readings of one step between two places read, as in
+/// `openchuck_path::flutes` (`STEP_BUDGET`, decision record 0509).
+const STEP_BUDGET: u64 = 256;
+
+/// The most readings a step may take in the bounded-work tests (the owner's
+/// answer to the timing question, 29 Nov 2026: a work bound, no time): one
+/// budget of halvings plus the readings at the step's own places, so twice
+/// the budget. Before decision 0509's fix a flush step was halved to about a
+/// million readings (2^18 for a cut exactly at the flutes on 6580f9b), so a
+/// regression to that is thousands of times past this bound.
+const READINGS_PER_STEP: u64 = 2 * STEP_BUDGET;
+
+/// A stock model that counts every reading of the stock it wraps (issue #700:
+/// the work of a flute check, counted, in place of its time).
+#[derive(Debug)]
+struct Counting<'a> {
+    inner: &'a dyn StockModel,
+    readings: std::sync::atomic::AtomicU64,
+}
+
+impl<'a> Counting<'a> {
+    fn new(inner: &'a dyn StockModel) -> Self {
+        Self {
+            inner,
+            readings: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn count(&self) {
+        self.readings
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn readings(&self) -> u64 {
+        self.readings.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl StockModel for Counting<'_> {
+    fn contains(&self, point: Point3) -> bool {
+        self.count();
+        self.inner.contains(point)
+    }
+    fn ray_entry(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<f64> {
+        self.count();
+        self.inner.ray_entry(origin, direction, max_distance)
+    }
+    fn max_radius(&self) -> Option<f64> {
+        self.inner.max_radius()
+    }
+    fn x_extent(&self) -> Option<(f64, f64)> {
+        self.inner.x_extent()
+    }
+    fn left_by_earlier_operations(&self) -> bool {
+        self.inner.left_by_earlier_operations()
+    }
+    fn describe(&self) -> Option<String> {
+        self.inner.describe()
+    }
+    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
+        self.count();
+        self.inner.top_over_disc(centre, axis, radius)
+    }
+    fn turns_unchanged(&self) -> bool {
+        self.inner.turns_unchanged()
+    }
+}
+
+/// The steps the check reads `passes` in, as `openchuck_path::flutes` cuts
+/// each move: enough that A turns at most 0.5 degree and the tip moves at
+/// most 0.5 mm (`A_STEP`, `LENGTH_STEP`), at least one, at most 10,000.
+fn steps(input: &openchuck_path::StrategyInput<'_>, passes: &[Pass]) -> u64 {
+    passes
+        .iter()
+        .flat_map(|p| p.points.windows(2))
+        .map(|w| {
+            let (p, q) = (
+                input.rotary.to_axis(w[0].tip, w[0].a),
+                input.rotary.to_axis(w[1].tip, w[1].a),
+            );
+            let length = (q.along - p.along)
+                .hypot(q.across - p.across)
+                .hypot(q.height - p.height);
+            let turn = (w[1].a.0 - w[0].a.0).abs();
+            ((turn / 0.5).max(length / 0.5).ceil() as u64).clamp(1, 10_000)
+        })
+        .sum()
+}
+
+/// Checks `passes` against `stock`, counting its readings, and asserts the
+/// work stayed within [`READINGS_PER_STEP`] a step.
+fn bounded_check(
+    input: &openchuck_path::StrategyInput<'_>,
+    passes: &[Pass],
+) -> Option<openchuck_path::Notice> {
+    let counting = Counting::new(input.stock);
+    let input = openchuck_path::StrategyInput {
+        stock: &counting,
+        ..*input
+    };
+    let result = check(&input, passes, None);
+    let (readings, steps) = (counting.readings(), steps(&input, passes));
+    eprintln!("flute check: {readings} readings over {steps} steps");
+    assert!(
+        readings <= READINGS_PER_STEP * steps.max(1),
+        "{readings} readings over {steps} steps, past {READINGS_PER_STEP} a step"
+    );
+    result
+}
+
 /// One turn of A at model X 10 with the tip `height` above the axis, every
 /// 10 degrees (the measure reads between the points).
 fn turn(f: &Fixture, height: f64) -> Vec<Pass> {
@@ -1252,14 +1362,9 @@ fn req_tl_04_req_nfr_07_stock_flush_with_the_flutes_is_settled_in_bounded_work()
     // so a straight cut at one height under a flat top is settled with no
     // halving and accepted; and a step has a budget of readings, past which
     // its bound is kept and the cut refused as a bound, never accepted
-    // unread. Each case takes well under a second.
-    let timed = |f: &Fixture, passes: &[Pass]| {
-        let started = std::time::Instant::now();
-        let result = check(&f.input(), passes, None);
-        let took = started.elapsed().as_secs_f64();
-        assert!(took < 1.0, "{took} s");
-        result
-    };
+    // unread. Each case is held to a bound on its readings, not a time
+    // (issue #700; [`READINGS_PER_STEP`]).
+    let timed = |f: &Fixture, passes: &[Pass]| bounded_check(&f.input(), passes);
 
     // A straight cut 10 mm along X at A 0 under a flat face 10 mm above the
     // tip, with 10 mm of flute: flush, accepted.
@@ -1326,15 +1431,11 @@ fn req_tl_04_req_nfr_07_stock_flush_with_the_flutes_is_settled_in_bounded_work()
             inner: f.stock,
             turned: 0.0,
         };
-        let started = std::time::Instant::now();
         let input = openchuck_path::StrategyInput {
             stock: &stock,
             ..f.input()
         };
-        let result = check(&input, &turn(&f, BAR), None).map(|w| w.text);
-        let took = started.elapsed().as_secs_f64();
-        assert!(took < 1.0, "{took} s");
-        result
+        bounded_check(&input, &turn(&f, BAR)).map(|w| w.text)
     };
     let e = bounded(12.5).unwrap();
     assert!(e.contains("may stand up to 12.50"), "{e}");
@@ -1444,7 +1545,8 @@ fn req_tl_04_req_nfr_07_a_cut_exactly_at_the_flutes_is_read_in_bounded_work() {
     // exactly 10 mm above the tip all along. On 6580f9b each 0.5 mm step was
     // halved to about 2^18 readings. A move along the tool's side under the
     // top of round stock adds nothing to the step's bound, so it is settled
-    // with no halving: accepted, in well under a second. With 9.99 mm of
+    // with no halving: accepted, within a bound on its readings (issue #700).
+    // With 9.99 mm of
     // flute it is refused at 10 mm.
     let round = AnalyticStock::Cylinder {
         radius: 17.5,
@@ -1469,11 +1571,7 @@ fn req_tl_04_req_nfr_07_a_cut_exactly_at_the_flutes_is_read_in_bounded_work() {
             )
         };
         let passes = through(&[at(0.0), at(100.0)], a);
-        let started = std::time::Instant::now();
-        let result = check(&f.input(), &passes, None).map(|w| w.text);
-        let took = started.elapsed().as_secs_f64();
-        assert!(took < 1.0, "{took} s");
-        result
+        bounded_check(&f.input(), &passes).map(|w| w.text)
     };
     assert!(cut(10.0).is_none());
     let e = cut(9.99).unwrap();
