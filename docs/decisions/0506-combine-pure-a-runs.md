@@ -96,3 +96,4 @@ Found by the review of the follow-up above, and reproduced. The test that the ne
 - Not verified: a posted file with a Facing operation and such a run, end to end. No machine run. Coverage was not measured in the container.
 - Generated G-code remains the user's to verify (NFR-12).
 
+Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049).
