@@ -1,6 +1,6 @@
 # 0714: Round facing keeps the stock to leave from the part only, and leaves unfaced where the part stands above the finished radius (OP-24, SET-09, NFR-07, NFR-12, GC-07; issue #996; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answers on issue #996, relayed by the coordinator (decision 0049):
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049), on the owner's instruction "Mark the already merged decision records as accepted". It was proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answers on issue #996, relayed by the coordinator (decision 0049):
   - H1: Round's stock to leave is kept from the part, not from the held region;
   - O3, built as F: where the part with its stock to leave stands above the finished radius, Round leaves the face unfaced there and says so, instead of being refused;
   - the note's wording, the owner's answer C;

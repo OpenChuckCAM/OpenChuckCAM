@@ -579,7 +579,7 @@ fn above_note(
     let left = description::unfaced_above(faced, above, description::above_grow(leave, stepover));
     let spans: Vec<String> = left
         .iter()
-        .map(|a| format!("X {:.3} to {:.3}", a.x.0, a.x.1))
+        .map(|a| crate::words::x_span(a.x.0, a.x.1))
         .collect();
     let spans = match spans.as_slice() {
         [one] => one.clone(),
@@ -689,16 +689,18 @@ mod above_note_tests {
             x: (x0, x1),
             reach: 11.5,
         };
-        let t = above_note(
-            &[near(10.0, 11.0), near(20.0, 21.0), near(25.0, 26.0)],
-            (10.0, 40.0),
-            22.0,
-            1.0,
-            2.0,
-            Some(12.0),
-        )
-        .unwrap()
-        .text;
+        let t = crate::words::plain(
+            &above_note(
+                &[near(10.0, 11.0), near(20.0, 21.0), near(25.0, 26.0)],
+                (10.0, 40.0),
+                22.0,
+                1.0,
+                2.0,
+                Some(12.0),
+            )
+            .unwrap()
+            .text,
+        );
         assert!(
             t.starts_with(
                 "Round facing leaves X 10.000 to 14.051 and X 16.949 to 29.051 unfaced at the \

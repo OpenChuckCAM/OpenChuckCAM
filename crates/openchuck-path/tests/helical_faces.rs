@@ -305,6 +305,20 @@ impl Job {
         words: &[(&str, &str)],
         keep: &[(f64, f64)],
     ) -> GeneratedPath {
+        self.path_framed(strategy, extra, words, keep, 0.0)
+    }
+
+    /// [`Self::path_kept`] for a setup whose work zero (Zero at X) is at
+    /// setup-frame X `zero_x`: what it tells the user is written from there
+    /// (decision record 0699).
+    fn path_framed(
+        &self,
+        strategy: &dyn Strategy,
+        extra: &[(&str, f64)],
+        words: &[(&str, &str)],
+        keep: &[(f64, f64)],
+        zero_x: f64,
+    ) -> GeneratedPath {
         let tag = tags();
         let mut input = input_for(
             self.surface.as_ref(),
@@ -331,7 +345,11 @@ impl Job {
         for (k, w) in words {
             values.insert((*k).to_owned(), ParameterValue::Text((*w).to_owned()));
         }
-        run(|ctx| generate(strategy, &input, &values, ctx)).unwrap()
+        run(|ctx| {
+            let framed = ctx.with_work_frame(openchuck_types::position::WorkFrame::new(zero_x));
+            generate(strategy, &input, &values, &framed)
+        })
+        .unwrap()
     }
 
     /// What `path` leaves on each group of points, capped at `cap` mm.
@@ -1552,16 +1570,105 @@ fn req_nfr_07_req_tl_04_a_free_end_flush_with_the_flutes_on_round_stock_is_faced
     // the axis at every A, so a tool with exactly 10.3 mm of flute faces
     // the free end down to the axis; the turn is measured exactly, not
     // refused as a bound, and quickly.
-    let job = free_end(false, 10.3);
-    let started = std::time::Instant::now();
+    // "Quickly" is held as a bound on the stock's readings, not a time (the
+    // owner's answer to the timing question, issue #666): each step of the
+    // path may take at most `READINGS_PER_STEP`, as in the flute tests.
+    let mut job = free_end(false, 10.3);
+    let readings = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    job.stock = Box::new(CountedStock {
+        inner: job.stock,
+        readings: std::sync::Arc::clone(&readings),
+    });
     let path = job.path(&HelicalFinishing, &[("stepdown", 2.0)]);
-    assert!(started.elapsed().as_secs_f64() < 5.0);
+    let (readings, steps) = (
+        readings.load(std::sync::atomic::Ordering::Relaxed),
+        path_steps(&path),
+    );
+    eprintln!("free end flush: {readings} readings over {steps} steps");
+    assert!(
+        readings <= READINGS_PER_STEP * steps.max(1),
+        "{readings} readings over {steps} steps, past {READINGS_PER_STEP} a step"
+    );
     let x = -(0.5 * DIAMETER) - 0.1 * TOLERANCE;
     let turns = turns_in_place(&path)
         .into_iter()
         .filter(|t| (t - x).abs() < 1e-6)
         .count();
     assert_eq!(turns, 6);
+}
+
+/// The budget of stock readings of one step of the flute check
+/// (`openchuck_path::flutes`, `STEP_BUDGET`, decision record 0509), and the
+/// most a step may take in the bounded-work tests: one budget of halvings
+/// plus the readings at the step's own places (as in `tests/flutes.rs`).
+const READINGS_PER_STEP: u64 = 2 * 256;
+
+/// A stock model that counts every reading of the stock it holds (issue #666).
+#[derive(Debug)]
+struct CountedStock {
+    inner: Box<dyn StockModel>,
+    readings: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl CountedStock {
+    fn count(&self) {
+        self.readings
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl StockModel for CountedStock {
+    fn contains(&self, point: Point3) -> bool {
+        self.count();
+        self.inner.contains(point)
+    }
+    fn ray_entry(
+        &self,
+        origin: Point3,
+        direction: openchuck_types::geometry::UnitVec3,
+        max_distance: f64,
+    ) -> Option<f64> {
+        self.count();
+        self.inner.ray_entry(origin, direction, max_distance)
+    }
+    fn max_radius(&self) -> Option<f64> {
+        self.inner.max_radius()
+    }
+    fn x_extent(&self) -> Option<(f64, f64)> {
+        self.inner.x_extent()
+    }
+    fn left_by_earlier_operations(&self) -> bool {
+        self.inner.left_by_earlier_operations()
+    }
+    fn describe(&self) -> Option<String> {
+        self.inner.describe()
+    }
+    fn top_over_disc(
+        &self,
+        centre: Point3,
+        axis: openchuck_types::geometry::UnitVec3,
+        radius: f64,
+    ) -> Option<f64> {
+        self.count();
+        self.inner.top_over_disc(centre, axis, radius)
+    }
+    fn turns_unchanged(&self) -> bool {
+        self.inner.turns_unchanged()
+    }
+}
+
+/// The steps of `path`'s moves as the flute check cuts them: enough that A
+/// turns at most 0.5 degree and the tip moves at most 0.5 mm, at least one.
+fn path_steps(path: &GeneratedPath) -> u64 {
+    let mut from = path.group.start;
+    let mut steps = 0;
+    for s in &path.group.segments {
+        let length = s.end.tip.distance(from.tip);
+        let turn = (s.end.a.0 - from.a.0).abs();
+        steps += ((turn / 0.5).max(length / 0.5).ceil() as u64).clamp(1, 10_000);
+        from = s.end;
+    }
+    steps
 }
 
 /// Stock left by earlier operations with no exact answer over the tool's
@@ -2766,7 +2873,10 @@ fn req_nfr_07_a_stepdown_that_would_make_too_many_points_is_refused() {
             text.contains("Stepdown") && text.contains("too many points"),
             "{name}: {text}"
         );
-        assert!(started.elapsed().as_secs() < 60, "{name}");
+        assert!(
+            started.elapsed() < openchuck_testkit::hang_limit(60),
+            "{name}"
+        );
     }
 }
 
@@ -2820,5 +2930,146 @@ fn req_nfr_07_the_point_limit_beside_an_end_counts_the_arcs_own_work() {
         text.contains("Stepdown") && text.contains("too many points"),
         "{text}"
     );
-    assert!(started.elapsed().as_secs() < 60);
+    assert!(started.elapsed() < openchuck_testkit::hang_limit(60));
+}
+
+/// Decision record 0699: what the path tells the user about a place along the
+/// rotary axis is written from the setup's work zero, and only the words
+/// change: the moves are the same for any Zero at X (GC-07). The end face, the
+/// held region, the free end and the shoulder notes are each run with a Zero
+/// at X of 0 and of 7.5.
+#[test]
+fn req_ui_12_req_gc_07_the_positions_in_the_notices_are_written_from_the_work_zero() {
+    let same_moves = |a: &GeneratedPath, b: &GeneratedPath| {
+        assert_eq!(
+            format!("{:?}", a.group),
+            format!("{:?}", b.group),
+            "the moves do not depend on Zero at X"
+        );
+    };
+    // The end face of an off-axis pin (the finishing end-face notes).
+    let job = off_axis_job(&pin_at(90.0), false);
+    let at_zero = job.path(&HelicalFinishing, &[("stepdown", 2.0)]);
+    let moved = job.path_framed(&HelicalFinishing, &[("stepdown", 2.0)], &[], &[], 7.5);
+    same_moves(&at_zero, &moved);
+    let (plain, work) = (messages(&at_zero), messages(&moved));
+    assert!(
+        plain.contains("the end face at X 0.000 has nothing beyond it"),
+        "{plain}"
+    );
+    assert!(
+        work.contains("the end face at X -7.500 has nothing beyond it"),
+        "{work}"
+    );
+    assert!(!work.contains("X 0.000 has nothing beyond it"), "{work}");
+
+    // A free end with no Stepdown (the free end note names the face).
+    let job = free_end(true, 12.0);
+    let at_zero = job.path(&HelicalFinishing, &[]);
+    let moved = job.path_framed(&HelicalFinishing, &[], &[], &[], 7.5);
+    same_moves(&at_zero, &moved);
+    assert!(messages(&at_zero).contains("X 0.000"));
+    assert!(
+        messages(&moved).contains("X -7.500"),
+        "{}",
+        messages(&moved)
+    );
+
+    // A face the held region keeps the tool from (the held-face warning).
+    let job = short_tabs();
+    let keep_out = [(30.5, 40.0)];
+    let at_zero = job.path_kept(&HelicalFinishing, &[], &[], &keep_out);
+    let moved = job.path_framed(&HelicalFinishing, &[], &[], &keep_out, 10.0);
+    same_moves(&at_zero, &moved);
+    assert!(
+        messages(&at_zero).contains("X 31.589"),
+        "{}",
+        messages(&at_zero)
+    );
+    assert!(
+        messages(&moved).contains("X 21.589"),
+        "{}",
+        messages(&moved)
+    );
+    assert!(!messages(&moved).contains("31.589"), "{}", messages(&moved));
+}
+
+/// A mesh part whose part-only rays meet nothing: the thin probe drops onto
+/// it, but no ray along the tool's line gives an interval under the drop,
+/// as where a boundary lies within the probe's footprint of a sampled plane
+/// (CodeRabbit on #986, issue #1011).
+#[derive(Debug)]
+struct RayBlind(MeshSurface);
+
+impl SurfaceSource for RayBlind {
+    fn bounds(&self) -> openchuck_types::geometry::Aabb {
+        self.0.bounds()
+    }
+    fn project(&self, p: Point3) -> Option<openchuck_path::SurfacePoint> {
+        self.0.project(p)
+    }
+    fn cast_ray(
+        &self,
+        o: Point3,
+        d: openchuck_types::geometry::UnitVec3,
+        max: f64,
+    ) -> Option<openchuck_path::RayHit> {
+        self.0.cast_ray(o, d, max)
+    }
+    fn tessellation(&self) -> &TriangleMesh {
+        self.0.tessellation()
+    }
+    fn drop_tool(
+        &self,
+        profile: &RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+    ) -> Option<openchuck_path::Contact> {
+        self.0.drop_tool(profile, line)
+    }
+    fn drop_tool_above(
+        &self,
+        profile: &RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+        at_least: f64,
+    ) -> Option<openchuck_path::Contact> {
+        self.0.drop_tool_above(profile, line, at_least)
+    }
+    fn drop_accuracy(&self) -> f64 {
+        self.0.drop_accuracy()
+    }
+    fn cast_ray_on_part(
+        &self,
+        _: Point3,
+        _: openchuck_types::geometry::UnitVec3,
+        _: f64,
+    ) -> Option<openchuck_path::RayHit> {
+        None
+    }
+}
+
+#[test]
+fn req_op_04_req_nfr_07_a_free_end_is_not_faced_to_the_axis_without_ray_evidence() {
+    // Issue #1011: where the thin probe meets the part at a plane but the
+    // ray along the tool's line finds no material under it, the end's inner
+    // edge there is not taken to be the axis. The probe's drop bounds it, so
+    // no layer goes below where the part was met.
+    let mut job = off_axis_job(&pin_at(90.0), false);
+    job.surface = Box::new(RayBlind(MeshSurface::new(&pin_at(90.0)).unwrap()));
+    let path = job.path(&HelicalFinishing, &[("stepdown", 0.5)]);
+    let lowest = moves_at(&path, NEAR_END)
+        .iter()
+        .map(|(_, b)| height_of(b))
+        .fold(f64::INFINITY, f64::min);
+    // The pin at 90 degrees comes no nearer the axis than its own nearest
+    // point; the old fallback faced the end down to the axis.
+    let nearest = pin_at(90.0)
+        .vertices
+        .iter()
+        .filter(|v| v.x.abs() < 1e-9)
+        .map(|v| v.y.hypot(v.z))
+        .fold(f64::INFINITY, f64::min);
+    // The end is still faced, down to where the probe met the part (the
+    // pin's top along each line), never below the part's nearest point.
+    assert!(lowest.is_finite(), "the end is not faced");
+    assert!(lowest >= nearest - TOLERANCE, "{lowest} below {nearest}");
 }

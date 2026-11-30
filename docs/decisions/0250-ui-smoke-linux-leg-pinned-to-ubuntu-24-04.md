@@ -1,6 +1,6 @@
 # 0250: Pin the Linux leg of the UI smoke test to the ubuntu-24.04 runner image
 
-- **Status:** proposed (27 Oct 2026). The project owner instructed the task on 27 Oct 2026; the owner has not yet accepted this record. It amends [decision 0052](0052-ci-speed-up.md) and [decision 0101](0101-ui-smoke-of-the-built-archives.md) only in which runner image the Linux leg of `UI smoke test` uses, and it changes no job name, no test and no Rust code.
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049), on the owner's instruction "Mark the already merged decision records as accepted". It was proposed on 27 Oct 2026; the project owner instructed the task on 27 Oct 2026. It amends [decision 0052](0052-ci-speed-up.md) and [decision 0101](0101-ui-smoke-of-the-built-archives.md) only in which runner image the Linux leg of `UI smoke test` uses, and it changes no job name, no test and no Rust code.
 - **Date:** 27 Oct 2026.
 - **Lane:** CIMESA, `claude/ci-mesa-llvmpipe-fix`.
 - **Requirements:** none directly; the job is the CI proof of UI-01 and NFR-02 (verification plan 4.2, decision 0029, OI-129, OI-320).

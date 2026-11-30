@@ -271,7 +271,7 @@ fn req_nfr_07_req_sim_07_a_surface_too_fine_to_compare_is_refused_with_a_clear_e
             "{message}"
         );
         assert!(peak < 1 << 20, "{peak} bytes");
-        assert!(started.elapsed().as_secs() < 10);
+        assert!(started.elapsed() < openchuck_testkit::hang_limit(10));
     }
 }
 

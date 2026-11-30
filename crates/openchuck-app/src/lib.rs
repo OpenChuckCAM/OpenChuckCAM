@@ -37,6 +37,7 @@ mod error;
 mod export;
 pub mod facing;
 pub mod facing_labels;
+pub mod first_run_copy;
 pub mod form;
 pub mod history;
 mod jobs;
@@ -1145,6 +1146,7 @@ impl Application {
                 part,
                 notes,
                 rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
+                work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
             });
         }
         Ok(reports)

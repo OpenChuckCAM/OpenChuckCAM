@@ -907,14 +907,14 @@ impl FacePath {
             ),
         };
         Some(format!(
-            "Swarf on face {} cuts into the finished surface by {:.4} mm at ({:.3}, {:.3}, \
+            "Swarf on face {} cuts into the finished surface by {:.4} mm at ({}, {:.3}, \
              {:.3}), more than this operation's tolerance of {tolerance} mm.{}{}{own}{accept} To \
              cut less into the face, use a tool with a smaller tool radius or the taper named \
              here, or machine this face with another strategy. The program is made with this cut \
              in it: check the program and the simulation before running it.",
             self.number,
             self.gouge,
-            self.gouge_at.x,
+            crate::words::n(self.gouge_at.x),
             self.gouge_at.y,
             self.gouge_at.z,
             self.describe_twist(),
@@ -974,10 +974,15 @@ impl FacePath {
                     segment: None,
                     text: format!(
                         "Swarf on face {} cuts {:.3} mm into face {}, which meets it {meets}, at \
-                         ({:.3}, {:.3}, {:.3}), more than this operation's tolerance of \
+                         ({}, {:.3}, {:.3}), more than this operation's tolerance of \
                          {tolerance} mm.{change} The program is made with this cut in it: check \
                          the program and the simulation before running it.",
-                        self.number, cut.depth, cut.face, cut.at.x, cut.at.y, cut.at.z
+                        self.number,
+                        cut.depth,
+                        cut.face,
+                        crate::words::n(cut.at.x),
+                        cut.at.y,
+                        cut.at.z
                     ),
                     setting: parameter.map(str::to_owned),
                     // The side of the tool meets another face of the part
@@ -1003,12 +1008,12 @@ impl FacePath {
                     .to_owned()
             };
             return Some(format!(
-                "swarf on face {} would leave {:.4} mm beyond the stock to leave at ({:.3}, \
+                "swarf on face {} would leave {:.4} mm beyond the stock to leave at ({}, \
                  {:.3}, {:.3}), more than the max_material_left of {max_material_left} \
                  mm.{}{}{change}",
                 self.number,
                 self.left,
-                self.left_at.x,
+                crate::words::n(self.left_at.x),
                 self.left_at.y,
                 self.left_at.z,
                 self.describe_twist(),
@@ -1026,9 +1031,12 @@ impl FacePath {
         let fit = self.detection.fit(self.family);
         let left = if self.left > tolerance {
             format!(
-                " It leaves up to {:.4} mm beyond the stock to leave at ({:.3}, {:.3}, {:.3}), \
+                " It leaves up to {:.4} mm beyond the stock to leave at ({}, {:.3}, {:.3}), \
                  within the max_material_left of {max_material_left} mm.",
-                self.left, self.left_at.x, self.left_at.y, self.left_at.z
+                self.left,
+                crate::words::n(self.left_at.x),
+                self.left_at.y,
+                self.left_at.z
             )
         } else {
             String::new()
