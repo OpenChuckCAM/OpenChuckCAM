@@ -81,7 +81,7 @@ impl Rig {
     /// job is done the dock draws only the transport row, so a test that
     /// read the rows under it straight after a run raced the job (OI-840).
     pub(super) fn settle(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(120);
+        let deadline = Instant::now() + crate::testing::wait_limit(120);
         loop {
             self.frame(Vec::new());
             let s = &self.shell;
@@ -416,7 +416,7 @@ fn req_ui_10_req_ui_11_the_steps_marks_and_primary_follow_the_project() {
     // The primary action generates; then the steps open.
     rig.shell.primary();
     rig.settle();
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while !rig.shell.overview.stale.is_empty() {
         assert!(Instant::now() < deadline, "timed out");
         rig.settle();
@@ -525,6 +525,52 @@ fn req_ui_15_the_layout_and_scale_survive_a_restart() {
     rig.frame(Vec::new());
     rig.frame(Vec::new());
     assert!((rig.ctx.zoom_factor() - 2.0).abs() < 1e-6);
+}
+
+/// Draws one frame with the window as the platform reports it: its inner size
+/// in logical pixels and whether it is maximised.
+fn window_frame(rig: &mut Rig, size: egui::Vec2, maximized: bool) {
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, rig.size)),
+        ..Default::default()
+    };
+    let info = input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+    info.inner_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size));
+    info.maximized = Some(maximized);
+    let mut output = rig.ctx.run_ui(input, |ui| rig.shell.draw(ui));
+    output.textures_delta.clear();
+}
+
+/// A maximised window is kept as maximised and does not replace the normal
+/// size, so the next start opens maximised and un-maximising goes back to
+/// the normal size, centred (UI-15, UI-16; the owner's answers Q6 A, Q7 A).
+#[test]
+fn req_ui_15_req_ui_16_a_maximised_window_keeps_its_normal_size_for_the_next_start() {
+    use openchuck_app::settings::WindowStart;
+    let mut rig = Rig::cube("frame-maximised", None);
+    window_frame(&mut rig, egui::vec2(1200.0, 800.0), false);
+    assert_eq!(rig.shell.settings.window, Some([1200.0, 800.0]));
+    assert!(!rig.shell.settings.maximised);
+    rig.shell.settings_changed = None;
+    window_frame(&mut rig, egui::vec2(1920.0, 1009.0), true);
+    assert_eq!(rig.shell.settings.window, Some([1200.0, 800.0]));
+    assert!(rig.shell.settings.maximised);
+    assert!(rig.shell.settings_changed.is_some());
+    assert_eq!(
+        rig.shell.settings.window_start(),
+        WindowStart::Maximised {
+            restore: Some([1200.0, 800.0])
+        }
+    );
+    // Seen again maximised: nothing changed, so nothing is written.
+    rig.shell.settings_changed = None;
+    window_frame(&mut rig, egui::vec2(1920.0, 1009.0), true);
+    assert!(rig.shell.settings_changed.is_none());
+    window_frame(&mut rig, egui::vec2(1200.0, 800.0), false);
+    assert_eq!(
+        rig.shell.settings.window_start(),
+        WindowStart::Centred([1200.0, 800.0])
+    );
 }
 
 #[test]
@@ -644,9 +690,9 @@ impl Shell {
     }
 }
 
-#[test]
-fn req_ui_14_g_generates_the_selected_operation_and_shift_g_every_stale_one() {
-    let mut rig = Rig::cube("frame-generate", None);
+/// Two operations, both stale: the first selected.
+fn two_stale(name: &str) -> (Rig, openchuck_app::project::id::OperationId) {
+    let mut rig = Rig::cube(name, None);
     let first = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
     rig.shell.select(Selection::Operation(first));
     rig.frame(Vec::new());
@@ -655,18 +701,32 @@ fn req_ui_14_g_generates_the_selected_operation_and_shift_g_every_stale_one() {
     rig.frame(Vec::new());
     rig.settle();
     assert_eq!(rig.shell.overview.stale.len(), 2);
-    // G: the first operation only; the copy after it stays stale.
-    assert!(rig.shell.run.last().is_none());
-    rig.press(Key::G, Modifiers::NONE);
-    // G started a run: still going, or on a fast machine already finished
-    // within the frame that pressed G.
-    assert!(rig.shell.run.is_running() || rig.shell.run.last().is_some());
-    rig.settle();
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while rig.shell.overview.stale.len() != 1 {
+    (rig, first)
+}
+
+/// Settles `rig` until `stale` operations are left stale.
+fn until_stale(rig: &mut Rig, stale: usize) {
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
+    while rig.shell.overview.stale.len() != stale {
         assert!(Instant::now() < deadline, "timed out");
         rig.settle();
     }
+}
+
+/// The main action has the plain key (the owner's choice of 24 Nov 2026,
+/// decision 0707): G generates every stale operation, and Shift G the
+/// selected operation and the ones before it.
+#[test]
+fn req_ui_14_shift_g_generates_the_selected_operation_and_g_every_stale_one() {
+    let (mut rig, first) = two_stale("frame-generate");
+    // Shift G: the first operation only; the copy after it stays stale.
+    assert!(rig.shell.run.last().is_none());
+    rig.press(Key::G, Modifiers::SHIFT);
+    // Shift G started a run: still going, or on a fast machine already
+    // finished within the frame that pressed it.
+    assert!(rig.shell.run.is_running() || rig.shell.run.last().is_some());
+    rig.settle();
+    until_stale(&mut rig, 1);
     assert_eq!(
         rig.shell
             .overview
@@ -679,16 +739,47 @@ fn req_ui_14_g_generates_the_selected_operation_and_shift_g_every_stale_one() {
         &e.outcome,
         Some(openchuck_app::JobOutcome::Done(Some(s))) if s.contains("later operations stay stale")
     )));
-    // Shift G: every stale operation, after the last run (the results show
-    // in the inspector; the floating window opens only on a failure).
+    // G: every stale operation, after the last run (the results show in the
+    // inspector; the floating window opens only on a failure).
     assert!(rig.shell.run.last().is_some() && !rig.shell.run.has_window());
+    rig.press(Key::G, Modifiers::NONE);
+    rig.settle();
+    until_stale(&mut rig, 0);
+}
+
+/// F5 follows G and Shift F5 follows Shift G (the owner's answer of 24 Nov
+/// 2026, decision 0707). With no operation selected, Shift G generates
+/// every stale operation, so it is never a dead key.
+#[test]
+fn req_ui_14_f5_follows_g_and_shift_g_with_nothing_selected_generates_every_stale_one() {
+    let (mut rig, _) = two_stale("frame-generate-f5");
+    rig.press(Key::F5, Modifiers::SHIFT);
+    rig.settle();
+    until_stale(&mut rig, 1);
+    rig.press(Key::F5, Modifiers::NONE);
+    rig.settle();
+    until_stale(&mut rig, 0);
+    // Another copy: two stale again, and nothing selected.
+    let last = rig
+        .shell
+        .app
+        .as_ref()
+        .unwrap()
+        .project()
+        .operations()
+        .last()
+        .unwrap()
+        .id;
+    rig.shell.select(Selection::Operation(last));
+    rig.frame(Vec::new());
+    rig.press(Key::D, Modifiers::COMMAND);
+    rig.settle();
+    rig.shell.selected = None;
+    rig.frame(Vec::new());
+    assert_eq!(rig.shell.overview.stale.len(), 1);
     rig.press(Key::G, Modifiers::SHIFT);
     rig.settle();
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !rig.shell.overview.stale.is_empty() {
-        assert!(Instant::now() < deadline, "timed out");
-        rig.settle();
-    }
+    until_stale(&mut rig, 0);
 }
 
 /// Choosing a setup shows its five sections (11.3) in field rows: the
@@ -1019,7 +1110,7 @@ fn req_imp_03_req_imp_04_req_imp_05_the_model_inspector_shows_its_sections() {
     rig.size = egui::vec2(1440.0, 2400.0);
     let model = rig.shell.app.as_ref().unwrap().project().models()[0].id;
     rig.shell.select(Selection::Model(model));
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     loop {
         rig.frame(Vec::new());
         if rig.shows("Triangles") {
@@ -1048,7 +1139,7 @@ fn req_imp_03_req_imp_04_req_imp_05_the_model_inspector_shows_its_sections() {
 /// G with a turned-off operation selected is refused, not a full run
 /// (lane X3, OI-352).
 #[test]
-fn req_ui_14_g_on_a_turned_off_operation_is_refused_not_a_full_run() {
+fn req_ui_14_shift_g_on_a_turned_off_operation_is_refused_not_a_full_run() {
     let mut rig = Rig::cube("frame-generate-off", None);
     let first = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
     rig.shell
@@ -1062,8 +1153,8 @@ fn req_ui_14_g_on_a_turned_off_operation_is_refused_not_a_full_run() {
         .unwrap();
     rig.shell.select(Selection::Operation(first));
     rig.frame(Vec::new());
-    rig.press(Key::G, Modifiers::NONE);
-    let deadline = Instant::now() + Duration::from_secs(60);
+    rig.press(Key::G, Modifiers::SHIFT);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig.shell.run.is_running() {
         assert!(Instant::now() < deadline, "timed out");
         rig.settle();
@@ -1087,7 +1178,7 @@ fn req_ui_25_the_draft_and_the_selected_solid_reach_the_view() {
     let setup = rig.shell.app.as_ref().unwrap().project().setups()[0].id;
     rig.shell.choose_setup(setup, Some(SetupPart::Workholding));
     // The part-extent job places the solids.
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig
         .shell
         .workholding_panel
@@ -1178,7 +1269,7 @@ fn req_ui_11_req_nfr_12_an_apply_that_finishes_after_the_section_is_left_is_stor
     };
     assert!(!not_applied(&rig));
     rig.shell.choose_setup(setup, Some(SetupPart::Workholding));
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig
         .shell
         .workholding_panel
@@ -1233,7 +1324,7 @@ fn req_ui_11_req_nfr_12_an_apply_that_finishes_after_the_section_is_left_is_stor
             .tabs
             .clone()
     };
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while stored_tabs(&rig) != tabs {
         assert!(
             Instant::now() < deadline,
@@ -1260,7 +1351,7 @@ fn generated_with_workholding_open(name: &str) -> (Rig, SetupId, OperationId) {
     rig.shell.app.as_ref().unwrap().regenerate().unwrap();
     rig.shell.overview_dirty = true;
     rig.shell.choose_setup(setup, Some(SetupPart::Workholding));
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig
         .shell
         .workholding_panel
@@ -1397,7 +1488,7 @@ fn req_ui_08_req_ui_11_req_nfr_12_ctrl_enter_applies_the_draft_and_makes_the_ope
         key(false),
     ]);
     rig.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while stored_tabs(&rig, setup) != tabs {
         assert!(
             Instant::now() < deadline,
@@ -1438,7 +1529,7 @@ fn req_op_21_req_ui_11_req_nfr_12_a_refused_apply_stores_nothing_and_says_the_dr
             .press_apply(app, &stored);
     }
     rig.shell.select(Selection::Operation(op));
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig.shell.workholding_panel.as_ref().unwrap().is_checking() {
         assert!(Instant::now() < deadline, "the check did not finish");
         rig.frame(Vec::new());
@@ -1932,7 +2023,7 @@ fn req_nfr_12_req_ui_06_undoing_a_turn_off_brings_the_path_back() {
     let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
     rig.shell.primary();
     rig.settle();
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(120);
     let drawn = |rig: &Rig| {
         rig.shell
             .viewport
@@ -2496,5 +2587,44 @@ fn req_ui_15_req_gc_05_a_confirmed_file_name_template_is_kept_across_projects() 
     assert_eq!(
         again.shell.export.file_names_to_keep(&again.ctx),
         Some(&mine)
+    );
+}
+
+/// Ctrl Shift G is "Regenerate all" (issue #559, decision 0711): every
+/// operation is made again although none is stale, and nothing is left
+/// stale.
+#[test]
+fn req_ui_14_req_ui_09_ctrl_shift_g_makes_every_operation_again() {
+    let mut rig = Rig::cube("frame-regenerate-all", None);
+    rig.shell.generate(false);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
+    while rig.shell.run.is_running() || !rig.shell.overview.stale.is_empty() {
+        assert!(Instant::now() < deadline, "timed out");
+        rig.settle();
+    }
+    let operations = rig.shell.app.as_ref().unwrap().project().operations().len();
+    rig.press(Key::G, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert!(rig.shell.run.is_running() || rig.shell.run.last().is_some());
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
+    while rig.shell.run.is_running() {
+        assert!(Instant::now() < deadline, "timed out");
+        rig.settle();
+    }
+    let run = rig.shell.run.last().unwrap();
+    assert_eq!(run.generated.len(), operations);
+    assert!(run.reused.is_empty());
+    assert!(rig.shell.overview.stale.is_empty());
+    // The Jobs tab lists it like any generation, with what it made.
+    rig.settle();
+    assert!(
+        rig.shell
+            .jobs
+            .finished()
+            .any(|e| e.label == "Regenerating all"
+                && matches!(
+                    &e.outcome,
+                    Some(openchuck_app::JobOutcome::Done(Some(s))) if s.starts_with("Generated")
+                )),
+        "the run is in the Jobs tab"
     );
 }

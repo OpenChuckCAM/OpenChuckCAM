@@ -1,12 +1,64 @@
 # Changelog
 
-## 0.78.0 (PATH-QUALITY; issue #847; decision 0708, proposed; breaking, output change in rare cases)
+## Next release (PATH-QUALITY; issue #847; decision 0741, proposed; version and breaking status set at the release push; output change in rare cases)
 
 - **New parameter (every strategy with adaptive spacing):** `adaptive_work_limit`, "Adaptive work limit", an integer from 1,000,000 (the default, decision 0239's limit) to 1,000,000,000 geometry queries, shown only with adaptive spacing on. The points and added passes an operation may make rise by the same factor, up to 100,000,000 points and 1,000,000 passes. An operation that does not set it makes the same program as before.
 - **Changed warning (Partial path):** says what a geometry query is, which limit was met (and when it is the most Adaptive work limit allows), and how to finish the path.
-- **New error:** `PathError::OutOfMemory { reached, limit, work_limit }` (`PathError` is non-exhaustive). The breaking change is `openchuck-types`' new `JobContext::memory` field. With a memory limit in the job's context, adaptive spacing charges 1.7 kB (`BYTES_PER_POINT`) for each point of the operation's passes, in one fixed order, and stops the job before it would pass the limit; nothing is made. The stop is the same at any thread count, and a job that finishes makes the same program whatever the limit.
+- **New error:** `PathError::OutOfMemory { reached, limit, work_limit }` (`PathError` is non-exhaustive). With a memory limit in the job's context, adaptive spacing charges 1.7 kB (`BYTES_PER_POINT`) for each point of the operation's passes, in one fixed order, and stops the job before it would pass the limit; nothing is made. The stop is the same at any thread count, and a job that finishes makes the same program whatever the limit.
 - **Added:** `adaptive::most_memory(work)`, the most an operation could be charged at a limit; `adaptive::DEFAULT_WORK_LIMIT`, `MOST_WORK_LIMIT`, `MOST_POINTS`, `MOST_PASSES` and `BYTES_PER_POINT`.
 - **Changed (entries beside a selection, issue #993):** a face without a box of its own (`ParametricFace::bounds` is `None`) is measured against every entry, instead of being bounded from a 65 by 65 grid over its untrimmed surface, which could miss a part of it.
+
+## 0.84.0 (PATH-QUALITY; issue #1013; review findings of #1012; decision 0714 addendum, accepted; not breaking, notice and refusal change in rare cases; G-code unchanged)
+
+- **Changed note (Facing, Round where the part stands above the finished radius):** the unfaced stretches the note names are clipped to the faced span and joined where they meet, as the completion check leaves them; the reach, and the Finished size it suggests, are measured within the faced span.
+- **Changed note and check (Facing, Round, a stock to leave at or past the finished radius):** the part's own stretches are left unfaced, each with its own reach, instead of the whole span with an infinite reach; the completion check now requires the rest of the span, so it can refuse where it accepted before.
+- **Faster, same output:** the stretches are taken from the faced span, and each slab's cuts are read by the completion check, in one ordered sweep.
+- The toolpaths and G-code do not change; the notices and, in that one case, the refusals do.
+
+## 0.83.0 (PATH-QUALITY; issue #1011; review finding of #986; decision 0700 addendum, accepted; not breaking, output change in rare cases)
+
+- **Changed output (Face free ends, ends that do not reach round the rotary axis):** where the thin probe meets the end at one of the planes it is read at, but the ray along the tool's line finds no material under the probe, that plane's inner edge is now the probe's drop, not the rotary axis. The last layer no longer goes down to the axis without a ray to show material there. An end that every ray reads is unchanged.
+
+## 0.82.0 (SEV1-929, issue #940; decision 0692 amendment 3, accepted; not breaking, output change)
+
+- **Changed output (each axis timed as written):** a fed move's time now gives each axis's own change the same written allowance as the line (a written unit and the shift from writing A), so a move whose time an axis's own limit sets is never written faster than that axis's limit. Short Z-limited moves take a little longer (F words up to about 3 % lower); no position changes. No API change.
+
+## 0.81.0 (PATH-QUALITY; issue #1029; decision 0734, accepted; not breaking, output change)
+
+- **Changed output (face flow, Automatic, a face that closes round on itself whose rings would break):** the band where the rings go whole round is cut in rings, then each piece beyond it on its own (its edges out and back, then down its middle), one piece after another round the rotary axis, with Stay down joining passes within the band and within a piece only. Before, the whole face followed its outline. The face's note reads "face N closes round on itself, so it is cut in R rings round its band, then each of P pieces beyond the band on its own, ...".
+- **Changed output (the same, with a flat end or bull-nose):** the first pass is the tool's flat radius in from an edge where the face turns down; a piece narrower than the flat end is cut in one pass down its middle, and a band narrower than it in one ring down its middle, each with an information note naming it; and A is not smoothed by tilting there, so the flat end's centre stays on the face.
+- **Added note (face flow, every pattern):** where a face's passes run the tool's centre beyond the face's edge by more than the tolerance, one information note for the face: "face N: on K passes the tool's centre runs up to D mm beyond the face's edge (X a to b near A c to d); the tool still cuts the face with the part of its end that is over it, and past the edge it is over the neighbouring faces or the air".
+- **Changed output (Follow the outline):** a grid point or step that lies exactly on the seam a face closes round at is taken a hair inside it, so a pass or a Stay down step across the seam is no longer broken there; a Stay down step allows 1e-6° of rounding beyond the tilt band (was 1e-9°).
+
+## 0.80.0
+
+- **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
+
+## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking only through `openchuck-types`)
+
+- **Changed output:** every position along the rotary axis in a warning, a note or a refusal (finishing end faces, shoulders and held faces, the unreached areas of simultaneous finishing, facing's held regions, rest machining's rings, swarf's and edge following's points, flutes, pencil) is written from the work zero of the `JobContext` it is given (`JobContext::with_work_frame`), settled once at the end of `generate`, `generate_in_region` and `generate_in_zones`. With a work zero of 0, which `JobContext::new` gives, every text is as before; the moves never depend on it. The refusal for a connection outside the machine's travel says "machine X", "Y" and "Z" before its numbers.
+- **Internal:** a message writes a position with `words::x`, `words::n`, `words::x_span` or `words::x_list`, and `cargo xtask messages` refuses a position written as `X {:.3}`.
+- This crate's API does not change; the version moves with `openchuck-types`.
+
+## 0.78.0 (PATH-QUALITY; issues #880 and #996; decisions 0713 and 0714, proposed; breaking, output change)
+
+- **Added (breaking):** `Pass::turn_above: Option<f64>`, how far from the rotary axis a link into the pass must be before it turns A. The assembler's link rises there first, turns A, and comes down; a link that does not turn A, or is already above it, is unchanged. A struct literal of `Pass` must now give it (`None` keeps today's links).
+- **Changed output (Facing, Round):** Round's passes give the whole setup's enclosing radius plus the approach distance, so a link between two arcs (box stock, the Part extent) turns A where Facing's rapid check proves it clear. Such a Round was refused with "rapid move N has no continuous complete-tool separation from stock, the whole part and protected geometry"; it now generates. Whole-turn rings and links already above that radius are unchanged.
+- **Added (breaking):** `FacingGeometry::Round` gains `above: Vec<PartAbove>`, the stretches along X where the part with its stock to leave stands above the finished radius, and how far from the axis it reaches there (`PartAbove { x, reach }`). A pattern or literal of `FacingGeometry::Round` must now name it or use `..`.
+- **Changed output (Facing, Round beside a grip with a stock to leave):** the stock to leave is kept from the part and its tabs only; the held region is met by the plain tool. The ring Round turns beside the grip, 0.5 mm clear of it, was lifted off the face and dropped, and the completion check refused the strip left; it is now cut.
+- **Changed output (Facing, Round where the part stands above the finished radius):** Round does not cut where the part with its stock to leave stands above the layer, and leaves those stretches unfaced, each crossed by one link, with a note that names them and a Finished size that faces it all (none where that size would reach the bar's own diameter). Its completion check requires the rest of the faced region. Such a Round was refused with "round has an unfinished axial/angular strip" or "raised/off-axis Round composite-target completion is not checked"; it now generates.
+
+## 0.77.0 (PATH-QUALITY; issues #967 and #971; review findings of 0.73.0 and 0.74.0; not breaking, output change in rare cases)
+
+- **Changed output (Face free ends, ends that do not reach round the rotary axis):** the end's nearest point to the axis is read at planes from just inside the face to a tool radius in, the nearest taken, not only a tool radius in, so an end that comes nearer the axis at its face (a lip) is faced down to it. Ends of one section along X are faced as before.
+- **Changed warning (tabs):** whether a tab meets an end face is read against the part alone, so a hand-placed tab that overlaps the part along X no longer hides the Part cut free warnings. The arcs read the part alone too.
+- **New refusals (the most points, 5,000,000):** indexed finishing counts each pass's run-outs past both ends (`beyond`, decision 0343), with or without Finish to a point; helical finishing in Rings counts the steps between the rings past a point, sharp or blended. A job over the limit is refused before any point is fitted.
+- **Faster, same output:** a ring ramp finds its height between moves by a binary search.
+- **Added (not breaking):** `SurfaceSource::cast_ray_on_part`, the ray analogue of `drop_on_part`, with a default that is `cast_ray`; `CompositeSurface` answers it from the part alone.
+
+## 0.76.0
+
+- **Family release (0.76.0; SEV1-929; issue #998):** `openchuck-post` writes each fed F word rounded down, never up, to at least four significant figures (changed output: F words below 100 gain a digit, and no F word is above the exact feed); no change to this crate.
 
 ## 0.75.0 (PATH-QUALITY; issue #957; decision 0701, proposed; not breaking, output change: new refusals)
 
@@ -355,6 +407,7 @@
   - Off, every path is byte-identical; saved operations keep their settings. No API change.
 - **Changed wording (OI-1800):** a free end with no Stepdown says "Set Stepdown to the depth of each layer, or add cutting data for this tool and material in the tool library and then choose Update from library in the operation's tool section: the project keeps its own copy of the tool, so a change in the library reaches it only then."
 - **Tests (#467):** the B-spline closest-point property is held to `brep::SEARCH_TOLERANCE`, the search's stated tolerance; beside the seam of a patch closed on itself without a period the answer may lie on the patch's edge, 8.9e-8 mm off at the saved input (OI-2012).
+
 ## 0.36.0
 
 - **Breaking (FACEAPPROACH, issue #499, decision 0501, accepted):** End facing keeps the approach distance from the end face, covers the face for written motion, and End and Box facing can keep their links low.

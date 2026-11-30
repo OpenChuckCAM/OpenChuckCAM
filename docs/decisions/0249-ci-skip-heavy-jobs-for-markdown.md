@@ -1,6 +1,6 @@
 # 0249: Skip the heavy CI jobs when a pull request changes only Markdown
 
-- **Status:** proposed (26 Oct 2026). The project owner approved the task on 26 Oct 2026; the owner has not yet accepted this record. It amends [decision 0052](0052-ci-speed-up.md) (path filters of `ci.yml`) and changes no required-check name, no job condition and no Rust code.
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049), on the owner's instruction "Mark the already merged decision records as accepted". It was proposed on 26 Oct 2026; the project owner approved the task on 26 Oct 2026. It amends [decision 0052](0052-ci-speed-up.md) (path filters of `ci.yml`) and changes no required-check name, no job condition and no Rust code.
 - **Date:** 26 Oct 2026.
 - **Lane:** CIFILTER, `claude/ci-markdown-path-filters`.
 - **Requirements:** none. No requirement ID covers CI path filters, so none is cited; the change serves the speed goal of decision 0052 without weakening a check (NFR-06 and NFR-08 are not touched: no code, test or output changes).

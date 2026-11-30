@@ -165,10 +165,17 @@ enum Action {
         acknowledge_partial_path: bool,
         /// Write the files of this run even though they hold possible
         /// collisions of the tool, its shank or its holder (such as stock
-        /// past the flutes or a tab shorter than the tool; the warnings say
-        /// where). It acknowledges this run only; read each warning first.
+        /// past the flutes or a tool too long to clear the workholding; the
+        /// warnings say where). It acknowledges this run only; read each
+        /// warning first.
         #[arg(long)]
         acknowledge_collision_warnings: bool,
+        /// Write the files of this run even though a retaining tab does not
+        /// meet the part and so holds nothing there (the warning says which
+        /// tab): the part may drop or shift when it is cut free. It
+        /// acknowledges this run only; read each warning first.
+        #[arg(long)]
+        acknowledge_unheld_tabs: bool,
     },
     /// Regenerate and simulate material removal for every operation, then
     /// compare the stock left with each setup's part. Fails when the stock
@@ -687,6 +694,7 @@ fn run(cli: Cli) -> Result<()> {
             setup_sheet,
             acknowledge_partial_path,
             acknowledge_collision_warnings,
+            acknowledge_unheld_tabs,
         } => {
             let mut app = open_project(&project, threads, create, job_memory)?;
             if setup_sheet && out.is_none() {
@@ -815,6 +823,26 @@ fn run(cli: Cli) -> Result<()> {
                      check each before running the program",
                     collisions.len(),
                     if collisions.len() == 1 { "" } else { "s" }
+                );
+            }
+            // A tab that holds nothing is written only when this run is
+            // acknowledged, with a flag of its own (issue #963; decision
+            // 0733). A flag asks nothing (GC-16).
+            let unheld = openchuck_app::unheld_tab_warnings(&result);
+            if out.is_some() && !unheld.is_empty() {
+                if !acknowledge_unheld_tabs {
+                    println!("{VERIFY_GCODE_NOTICE}");
+                    anyhow::bail!(
+                        "{} Pass --acknowledge-unheld-tabs to write the files.",
+                        openchuck_app::unheld_tab_refusal(&unheld)
+                    );
+                }
+                eprintln!(
+                    "warning: writing with {} tab{} that hold{} nothing acknowledged for this \
+                     run: the part may drop or shift when it is cut free",
+                    unheld.len(),
+                    if unheld.len() == 1 { "" } else { "s" },
+                    if unheld.len() == 1 { "s" } else { "" },
                 );
             }
             if let Some(out) = &out {
@@ -2249,7 +2277,7 @@ fn print_setup(app: &Application, report: &SetupReport) {
             e.radius.0, e.bounds.min.x, e.bounds.max.x
         );
     }
-    if report.warnings.is_empty() && report.notes.is_empty() {
+    if report.warnings.is_empty() && report.notes.is_empty() && report.unheld_tabs.is_empty() {
         println!("checks:     no problems found");
     }
     // Each check and note in the one form, with its topic (decision

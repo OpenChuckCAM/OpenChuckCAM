@@ -70,6 +70,7 @@ Sizes are logical pixels at 100% scale. The default scale is 100% (decision 0148
 - **Splitters** are 5 pixels with a grip mark. Double-clicking one resets its panel to the default size. A splitter is not a Tab stop: Tab passes over it to the next region, also when the panel beside it scrolls (UI-14).
 - **Collapsing.** The project panel, the inspector and the dock collapse with the chevron in their headers, or Ctrl 1, Ctrl 2 and Ctrl 3. A collapsed side panel leaves a 28-pixel rail with its icon. The collapsed dock leaves a rail with its tabs at the left and its open button at the right end, where the open dock's collapse button is (decision 0440). *(UI-16)*
 - **Window size.** The window is laid out for 1920 × 1080 logical pixels at 100% scale, and for a window maximised on such a display (about 1920 × 1000) (UI-16; [decision 0706](../decisions/0706-window-target-1920-by-1080.md)). There the panels keep their defaults and nothing overlaps or is clipped. A smaller window, or a larger scale, is best effort: nothing fails and every command stays reachable (the "Operations in a small window" board). Below 1366 × 768, the *compact window* threshold, the dock collapses, and the inspector too when the viewport would be narrower than 420 pixels. Neither is kept as the user's choice: the user can open either again, and the rule applies afresh once the window is large again. *(UI-16)*
+- **Opening the window.** The first time, the window opens maximised. Later it opens as it was closed: maximised, or at the size it had, centred on the screen (the primary screen where there are several). Its position is not kept, so it never opens off the screen; a maximised window keeps its normal size, which it goes back to, centred, when un-maximised. Where the platform does not let an application place its window (Wayland), the system places it. On macOS the windowing library reports whether the window is maximised only when it opens (a runtime query can deadlock there), so a window maximised or un-maximised during a session is kept at the size it then has and opens centred at that size; a window that opened maximised and stays so opens maximised again. *(UI-15, UI-16; [decision 0706](../decisions/0706-window-target-1920-by-1080.md))*
 - **Remembered layout.** Panel sizes, collapsed panels, open sections, scale and theme are remembered per user on the computer, never in the project (section 13). *(UI-15)*
 - **Dialogs.**
   - Modal dialogs (open, new, unsaved changes, errors) stay inside the main window.
@@ -856,11 +857,12 @@ UI-05; decisions 0032, 0037, 0153 and [0215](../decisions/0215-selection-sets-in
 
 ### 12.3 Undo history
 
-*(UI-22)*. A popover from the title bar (Ctrl H).
+*(UI-22)*. A popover from the title bar's history button at the right of Undo and Redo, **Edit > Undo history** or Ctrl H; Ctrl H, Esc or a click outside closes it (decision 0712, accepted).
 
-- **Rows,** newest first: the command in words with its item, and the time.
-- **Marks.** The current state is highlighted. Undone steps are italic, marked "undone".
-- **Jumping.** Choosing a row undoes or redoes to it.
+- **Rows,** newest first: the command in words with its item and, for a value, the value with its unit ("Set stepover 1.2 mm (Roughing)"), and how long ago it was made ("3 min ago", from the session's clock as in the Jobs tab, decision 0536 section 8; the board's clock times would need a time-zone library). Several values of one item applied together are one row, "Edit setup "Setup 1"". The last row is the project as opened, created or recovered.
+- **Marks.** The current state is highlighted. Undone steps are italic, marked "undone". A green line "Saved 3 min ago" sits under the step the project was last saved at in this session, while that state can still be reached (the owner's answer, relayed by the coordinator, 25 Nov 2026).
+- **Jumping.** Choosing a row undoes or redoes to it, through the same guard as Undo (section 8, decision 0233); the list stays open.
+- **Keyboard.** Opened with Ctrl H or the menu, the current row has the keyboard; Tab, Enter and Esc work the list. A chosen row is logged without its text, which can hold a value (NFR-18).
 - **Text.** A line at the foot gives the shortcuts and says that a new edit after undoing discards the undone steps.
 
 ### 12.4 About window
@@ -912,7 +914,7 @@ SET-10, SET-01, UI-13, TL-11, NFR-07; [decision 0380](../decisions/0380-machine-
 *(UI-15)*
 
 - **Kept per user on the computer, never in the project:**
-  - window and panel layout;
+  - window and panel layout (the window's normal size and whether it was maximised, not its position; section 3, "Opening the window");
   - scale and theme;
   - display units;
   - recent projects;
@@ -1010,7 +1012,8 @@ Dark is the default. The light theme *(UI-20)* changes the panels, bars and dial
 | F, V, S, M | Fit; show or hide; section; measure |
 | 1, 3, 7, 0 (top row or numpad) | Front, right, top, isometric, while no text field has the keyboard; with Alt or Ctrl the digits keep their own meanings ([decision 0677](../decisions/0677-keyboard-focus-tooltips-and-tool-windows.md), Q4) |
 | N | New operation |
-| G, or F5 | Generate selected; Shift G, or Shift F5, generates every stale operation |
+| G, or F5 | Generate stale: every stale operation; Shift G, or Shift F5, generates the selected operation and the ones before it, or every stale operation when none is selected ([decision 0707](../decisions/0707-the-plain-key-generates-every-stale-operation.md)) |
+| Ctrl Shift G | Regenerate all: every enabled operation made again, whatever the kept results; a warning names any operation whose toolpath comes out differently ([decision 0711](../decisions/0711-regenerate-all.md)) |
 | Ctrl D, Del, F2 | Duplicate, delete, rename the selected item |
 | Alt ↑, Alt ↓ | Move the selected operation earlier or later |
 | Q, W, E, R, B | Select one, flood fill, by angle, same direction, box (while picking); on an edge, Q, W and E are select one, chain and smooth chain |

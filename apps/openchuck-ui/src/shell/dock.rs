@@ -280,7 +280,12 @@ impl Shell {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         match &activity {
-                            Some(a) if matches!(entry.name.as_str(), "regenerate" | "simulate") => {
+                            Some(a)
+                                if matches!(
+                                    entry.name.as_str(),
+                                    "regenerate" | "simulate" | "regenerate all"
+                                ) =>
+                            {
                                 ui.label(format!("{}: {a}", entry.label))
                             }
                             _ => ui.label(&entry.label),

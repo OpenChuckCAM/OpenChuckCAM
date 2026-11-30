@@ -100,3 +100,15 @@ Two capture scripts were fixed: the tabs example's Grip length position below th
 **Not verified here:** Windows and macOS (the change is not platform-specific); a screen reader (OI-2110).
 
 **Open items:** none left: OI-2211 (the owner's acceptance) closed on 24 Nov 2026.
+
+## Verification addendum (28 Nov 2026): issue #932
+
+Lane UI-FOLLOWUPS, pull request #981, branch `claude/lane-ui-followups-batch1` rebased on `main` `bfbcac7` (head `02533c54` before this addendum). Linux cloud container, 4 vCPU, no GPU. The record's decision is unchanged, and no number is added.
+
+Issue #932 (CodeRabbit on #893): `forget` (`crates/openchuck-app/src/checkpoints.rs`) read a project folder that still exists but cannot be searched as holding no recovery data. `Catalog::read` takes `Path::exists` = false for "absent", and `Path::exists` is also false when the folder cannot be checked. So it removed the note that leads to the kept changes (item 2 of this record). `forget` now checks `<folder>/.openchuck-recovery` with `try_exists()` first. On an error it refuses ("… cannot be checked (…), so this project is not forgotten.") and keeps the note. `Catalog::read` is unchanged (the issue's option a).
+
+- `checkpoints::forget_tests::req_prj_08_req_nfr_07_a_folder_that_cannot_be_searched_is_not_forgotten`: new, `cfg(unix)`. The project folder is set to mode 000. Root can still search such a folder, so as root the test says so and stops early.
+- **What ran where:** this container runs as root. So the built test binary was also run as `nobody` (uid 65534, with `setpriv --reuid 65534 --regid 65534 --clear-groups`). There it failed before the fix (`forget` returned `Ok`), and after the fix all four `forget_tests` pass (about 0.05 s). CI's runners are not root and run it fully.
+- The user guide's troubleshooting page says that **Forget this project** refuses while the folder is there or cannot be looked into.
+- `cargo nextest run -p openchuck-ui -p openchuck-app`: 1781 of 1781 passed, and the repository checks are ok, as in the addendum to decision 0697.
+- **Not verified:** the same case on Windows, where a folder that cannot be searched is made with access control lists rather than a mode.

@@ -139,17 +139,14 @@ The command line does not install the ready-made tools: the program window insta
 | `--setup-sheet` | off | Also writes the setup sheet as HTML and PDF. It needs `--out`. |
 | `--acknowledge-partial-path` | off | Writes the files even though an operation's path is partial (see [Operations and strategies](operations.md#a-partial-path-must-be-acknowledged)), for this run only. Without it, nothing is written while a path is partial. |
 | `--acknowledge-collision-warnings` | off | Writes the files even though they hold possible collisions of the tool, its shank or its holder (see [Operations and strategies](operations.md#possible-collisions-must-be-acknowledged)), for this run only. Without it, nothing is written while there is one. Read each warning first. |
+| `--acknowledge-unheld-tabs` | off | Writes the files even though a retaining tab does not meet the part and so holds nothing there (the warning says which tab), for this run only: the part may drop or shift when it is cut free. Without it, nothing is written while there is one. Read each warning first. |
 
 With `--out`, `regenerate` checks before it writes anything, as the export in the program window does. It makes each program in memory, reads it back and replays it, and runs the export's checks, then prints them under `checks before writing the G-code:`:
 
 - an `error:` line for each check that stops the export, such as a program whose replay does not match its toolpath; then `error: 1 check(s) above stop the G-code from being written; nothing was written`, and the command ends with exit code 1. No file is written.
 - a `warning:` line for each check that does not stop it, such as an operation that has not been simulated, or machine values that are not confirmed. The files are written.
 
-A possible collision (see [Operations and strategies](operations.md#possible-collisions-must-be-acknowledged)) is listed as a warning in the same words as Messages, for example "Flute length (operation 'Finish', tool '...'): ...", ending "A possible collision: acknowledge it before the files are written", and stops the files from being written unless you pass `--acknowledge-collision-warnings`. For example, with a 1 mm tab at the end of the tutorial's part, shorter than its 3.175 mm tools are wide, the run ends:
-
-```text
-error: This result has 2 possible collisions that must be acknowledged before the files are written: Tab length (operation 'Rough', tool 'Z1 O-flute 3.175x25'): tab 1 (X 78.990 to 79.990 mm) is 1.000 mm long along X, shorter than the tool is wide (3.175 mm), ... Read them, then acknowledge them to write the files. Pass --acknowledge-collision-warnings to write them.
-```
+A possible collision (see [Operations and strategies](operations.md#possible-collisions-must-be-acknowledged)) is listed as a warning in the same words as Messages, for example "Flute length (operation 'Finish', tool '...'): ...", ending "A possible collision: acknowledge it before the files are written", and stops the files from being written unless you pass `--acknowledge-collision-warnings`. A tab that does not meet the part holds nothing and has a flag of its own: without `--acknowledge-unheld-tabs` the run stops and writes nothing, with "This result has 1 tab that holds nothing, which must be acknowledged before the files are written: Tab (setup 'Setup 1'): tab 1 (diameter 4.000 mm) does not meet the part at its head end: ... Read it, then acknowledge it to write the files. Pass --acknowledge-unheld-tabs to write the files." The flag asks nothing, so the command line runs unattended. A tab shorter than the tool is wide is a `note:` and asks for neither flag.
 
 With the flag the files are written, and the run says `warning: writing with 2 possible collisions acknowledged for this run: check each before running the program`. The flag holds for that run only.
 

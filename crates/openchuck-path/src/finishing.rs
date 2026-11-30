@@ -197,6 +197,11 @@ const AROUND: usize = 72;
 /// does not reach round the rotary axis lies (decision record 0700).
 const SAMPLES_A_TURN: usize = 360;
 
+/// How far inside an end's face its nearest point is first read, mm: clear
+/// of the face itself, so the reading is of the part's material at the
+/// face (issue #971).
+const FACE_INSET: f64 = 0.05;
+
 /// The most points the layers beside the free ends may have, the same limit
 /// as the passes over the part (CodeRabbit on #968).
 const MOST_LAYER_POINTS: f64 = 5.0e6;
@@ -269,12 +274,12 @@ pub(crate) fn free_ends(
             topic: Some(topic::FREE_ENDS.to_owned()),
             segment: None,
             text: format!(
-                "the end face at X {:.3} has nothing beyond it but is not faced: it is not square \
+                "the end face at {xp1} has nothing beyond it but is not faced: it is not square \
                  to the rotary axis, so the tool cannot turn beside it, and it keeps what earlier \
                  operations left. Face it with a Facing operation{}, and check the path before \
                  you run it",
-                e.face,
-                if opposite { ", Shape End" } else { "" }
+                if opposite { ", Shape End" } else { "" },
+                xp1 = crate::words::x(e.face)
             ),
             setting: Some(parameter::FACE_FREE_ENDS.to_owned()),
             acknowledgement: None,
@@ -292,9 +297,9 @@ pub(crate) fn free_ends(
         // owner's answer to question Q-B; P49).
         out.notes.push(
             Notice::information(format!(
-                "the stock ends at the part's end at X {:.3}: there is no stock past this end \
+                "the stock ends at the part's end at {xp1}: there is no stock past this end \
                  to face. If the real blank is longer, set the stock's length to match it",
-                e.face
+                xp1 = crate::words::x(e.face)
             ))
             .about(topic::FREE_ENDS),
         );
@@ -322,12 +327,13 @@ pub(crate) fn free_ends(
                 topic: Some(topic::FREE_ENDS.to_owned()),
                 segment: None,
                 text: format!(
-                    "the end face at X {face:.3} has nothing beyond it and is not faced: it \
+                    "the end face at {xp1} has nothing beyond it and is not faced: it \
                      keeps what earlier operations left. Set Stepdown to the depth of each \
                      layer, or add cutting data for this tool and material in the tool \
                      library and then choose Update from library in the operation's tool \
                      section: the project keeps its own copy of the tool, so a change in the \
-                     library reaches it only then."
+                     library reaches it only then.",
+                    xp1 = crate::words::x(face)
                 ),
                 setting: Some(parameter::STEPDOWN.to_owned()),
                 acknowledgement: None,
@@ -342,9 +348,10 @@ pub(crate) fn free_ends(
                 topic: Some(topic::FREE_ENDS.to_owned()),
                 segment: None,
                 text: format!(
-                    "the end face at X {face:.3} has nothing beyond it and is not faced: the \
+                    "the end face at {xp1} has nothing beyond it and is not faced: the \
                      setup's stock has no known size, so the tool would cut there blind. \
-                     Define the stock, or turn off Face free ends."
+                     Define the stock, or turn off Face free ends.",
+                    xp1 = crate::words::x(face)
                 ),
                 setting: Some(parameter::FACE_FREE_ENDS.to_owned()),
                 acknowledgement: None,
@@ -403,7 +410,7 @@ pub(crate) fn free_ends(
                 topic: Some(topic::FLUTE_LENGTH.to_owned()),
                 segment: None,
                 text: format!(
-                    "the end face at X {face:.3} has nothing beyond it and is not faced: the \
+                    "the end face at {xp1} has nothing beyond it and is not faced: the \
                      stock beside it is {up_to}{:.3} mm deep{bound}, more than the tool's \
                      {:.3} mm of flute, so no turn is cut there and the end keeps what earlier \
                      operations left; {}. Use a tool with longer flutes, or face it with a \
@@ -412,6 +419,7 @@ pub(crate) fn free_ends(
                     top.max(deepest),
                     input.tool.top(),
                     crate::flutes::stock_words(stock),
+                    xp1 = crate::words::x(face)
                 ),
                 setting: Some(parameter::FACE_FREE_ENDS.to_owned()),
                 acknowledgement: None,
@@ -436,9 +444,10 @@ pub(crate) fn free_ends(
             return Err(PathError::parameter(
                 parameter::STEPDOWN,
                 format!(
-                    "a Stepdown of {stepdown} mm over the {top:.3} mm beside the end face at X \
-                     {face:.3} is too many points ({made:.0} at {step} degrees); increase the \
-                     Stepdown"
+                    "a Stepdown of {stepdown} mm over the {top:.3} mm beside the end face at \
+                     {xface} is too many points ({made:.0} at {step} degrees); increase the \
+                     Stepdown",
+                    xface = crate::words::x(face)
                 ),
             ));
         }
@@ -461,10 +470,11 @@ pub(crate) fn free_ends(
             // question Q-C; P50).
             out.notes.push(
                 Notice::information(format!(
-                    "the end face at X {face:.3} has nothing beyond it: the tool goes down \
+                    "the end face at {xp1} has nothing beyond it: the tool goes down \
                      beside it in {} of {stepdown} mm to the rotary axis, turning once round \
                      the axis in each",
-                    crate::counted(layers, "layer", "layers")
+                    crate::counted(layers, "layer", "layers"),
+                    xp1 = crate::words::x(face)
                 ))
                 .about(topic::FREE_ENDS),
             );
@@ -487,10 +497,11 @@ pub(crate) fn free_ends(
                     topic: Some(topic::FREE_ENDS.to_owned()),
                     segment: None,
                     text: format!(
-                        "the end face at X {face:.3} has nothing beyond it but is not faced: \
+                        "the end face at {xp1} has nothing beyond it but is not faced: \
                          the tool finds no part beside it to face down to, and it keeps what \
                          earlier operations left. Face it with a Facing operation, and check \
-                         the path before you run it"
+                         the path before you run it",
+                        xp1 = crate::words::x(face)
                     ),
                     setting: Some(parameter::FACE_FREE_ENDS.to_owned()),
                     acknowledgement: None,
@@ -500,13 +511,14 @@ pub(crate) fn free_ends(
             out.passes.extend(arcs.passes);
             out.notes.push(
                 Notice::information(format!(
-                    "the end face at X {face:.3} has nothing beyond it and does not reach round \
+                    "the end face at {xp1} has nothing beyond it and does not reach round \
                      the rotary axis (its nearest point is {:.3} mm from it): the tool goes down \
                      beside it in {} of {stepdown} mm to {:.3} mm from the axis, in arcs over \
                      the angles where the face is",
                     arcs.nearest,
                     crate::counted(arcs.layers, "layer", "layers"),
-                    arcs.last
+                    arcs.last,
+                    xp1 = crate::words::x(face)
                 ))
                 .about(topic::FREE_ENDS),
             );
@@ -516,8 +528,9 @@ pub(crate) fn free_ends(
         if !stock.left_by_earlier_operations() {
             out.warnings.push(
                 Notice::warning(format!(
-                    "the end face at X {face:.3} is faced from {top:.3} mm, the top of the setup's \
-                 own stock with no earlier operation in this setup: the real blank must match it"
+                    "the end face at {xp1} is faced from {top:.3} mm, the top of the setup's \
+                 own stock with no earlier operation in this setup: the real blank must match it",
+                    xp1 = crate::words::x(face)
                 ))
                 .about(topic::FREE_ENDS),
             );
@@ -554,17 +567,18 @@ pub(crate) fn free_ends(
                     topic: Some(topic::PART_CUT_FREE.to_owned()),
                     segment: None,
                     text: format!(
-                        "the end face at X {face:.3} is faced {}: the tool cuts {} {width:.3} mm \
-                         wide from X {:.3} to {:.3} {}, and the stock past {} is not held by \
+                        "the end face at {xp1} is faced {}: the tool cuts {} {width:.3} mm \
+                         wide from {xp2} to {xp3} {}, and the stock past {} is not held by \
                          anything in this setup, so it can be cut free there and thrown while \
                          the rotary axis turns. Before running this program, check the stock and \
                          the workholding on the machine",
                         faced_words(depth),
                         cut_words(depth).0,
-                        from.min(to),
-                        from.max(to),
                         cut_words(depth).1,
                         cut_words(depth).2,
+                        xp1 = crate::words::x(face),
+                        xp2 = crate::words::x(from.min(to)),
+                        xp3 = crate::words::n(from.max(to))
                     ),
                     setting: Some(parameter::FACE_FREE_ENDS.to_owned()),
                     acknowledgement: None,
@@ -602,8 +616,8 @@ pub(crate) fn free_ends(
                 topic: Some(topic::PART_CUT_FREE.to_owned()),
                 segment: None,
                 text: format!(
-                    "the end face at X {face:.3} is faced {}: the tool cuts {} {width:.3} mm wide \
-                     from X {from:.3} to {to:.3} {}, and nothing in this setup holds the part on \
+                    "the end face at {xp1} is faced {}: the tool cuts {} {width:.3} mm wide \
+                     from {xp2} to {xp3} {}, and nothing in this setup holds the part on \
                      the other side of {} (no held region at its other end, and no tab joining \
                      it to one), so the part can be cut free there and thrown while the rotary \
                      axis turns. Before running this program, check the stock and the \
@@ -612,6 +626,9 @@ pub(crate) fn free_ends(
                     cut_words(depth).0,
                     cut_words(depth).1,
                     cut_words(depth).2,
+                    xp1 = crate::words::x(face),
+                    xp2 = crate::words::x(from),
+                    xp3 = crate::words::n(to)
                 ),
                 setting: Some(parameter::FACE_FREE_ENDS.to_owned()),
                 // The part cut free can be thrown into the tool: a possible
@@ -657,11 +674,14 @@ fn loose_warnings(
                 topic: Some(topic::PART_CUT_FREE.to_owned()),
                 segment: None,
                 text: format!(
-                    "the end face at X {face:.3} has a tab past it that does not meet the face: \
-                     the turn beside the face cuts down to the tab from X {from:.3} to {to:.3}, \
+                    "the end face at {xp1} has a tab past it that does not meet the face: \
+                     the turn beside the face cuts down to the tab from {xp2} to {xp3}, \
                      and the stock past it is not held by anything in this setup, so it can be \
                      cut free there and thrown while the rotary axis turns. Before running this \
-                     program, check the stock and the workholding on the machine"
+                     program, check the stock and the workholding on the machine",
+                    xp1 = crate::words::x(face),
+                    xp2 = crate::words::x(from),
+                    xp3 = crate::words::n(to)
                 ),
                 setting: None,
                 acknowledgement: None,
@@ -693,12 +713,15 @@ fn loose_warnings(
                 topic: Some(topic::PART_CUT_FREE.to_owned()),
                 segment: None,
                 text: format!(
-                    "the end face at X {face:.3} has a tab past it that does not meet the face, \
-                     so the turn beside the face cuts the part free of the tab from X {from:.3} \
-                     to {to:.3}, and nothing in this setup holds the part on its other side (no \
+                    "the end face at {xp1} has a tab past it that does not meet the face, \
+                     so the turn beside the face cuts the part free of the tab from {xp2} \
+                     to {xp3}, and nothing in this setup holds the part on its other side (no \
                      held region at its other end, and no tab joining it to one), so the part \
                      can be cut free there and thrown while the rotary axis turns. Before \
-                     running this program, check the stock and the workholding on the machine"
+                     running this program, check the stock and the workholding on the machine",
+                    xp1 = crate::words::x(face),
+                    xp2 = crate::words::x(from),
+                    xp3 = crate::words::n(to)
                 ),
                 setting: None,
                 // The part cut free can be thrown into the tool: a possible
@@ -774,6 +797,7 @@ fn arc_pass(input: &StrategyInput<'_>, end: &FreeEnd, h: f64, angles: &[f64], si
         })
         .collect();
     Pass {
+        turn_above: None,
         helical_pass_start: false,
         low_link: false,
         points,
@@ -813,13 +837,6 @@ struct Arcs {
     nearest: f64,
 }
 
-/// Where the surface is solid along the line through the rotary axis at X
-/// `x` and A `a`: the heights along the tool axis, from `reach` on the side
-/// of `a` down to `reach` on the other side, as (low, high) intervals,
-/// highest first. A ray down the line meets the surface where it goes in
-/// and where it comes out, so a hole or a gap between two lugs is kept
-/// (decision record 0700; CodeRabbit on #968), where a drop from each side
-/// gives only the outermost material.
 /// How far from the rotary axis anything in `bounds` can be: the radial
 /// extent of the box across the axis, not its largest Y or Z, so a ray
 /// started that far out along any line of A starts outside the part
@@ -830,7 +847,23 @@ pub(crate) fn radial_reach(bounds: openchuck_types::geometry::Aabb) -> f64 {
     y.hypot(z)
 }
 
-pub(crate) fn occupied(input: &StrategyInput<'_>, x: f64, a: f64, reach: f64) -> Vec<(f64, f64)> {
+/// Where the surface is solid along the line through the rotary axis at X
+/// `x` and A `a`: the heights along the tool axis, from `reach` on the side
+/// of `a` down to `reach` on the other side, as (low, high) intervals,
+/// highest first. A ray down the line meets the surface where it goes in
+/// and where it comes out, so a hole or a gap between two lugs is kept
+/// (decision record 0700; CodeRabbit on #968), where a drop from each side
+/// gives only the outermost material. With `part_only`, the part alone,
+/// without a held region or a tab joined to it: a tab placed by hand that
+/// overlaps the part along X would otherwise add its material to the part's
+/// (issue #971).
+pub(crate) fn occupied(
+    input: &StrategyInput<'_>,
+    x: f64,
+    a: f64,
+    reach: f64,
+    part_only: bool,
+) -> Vec<(f64, f64)> {
     let line = input
         .rotary
         .tool_line(Millimetres(x), Degrees(a), Millimetres(0.0));
@@ -842,7 +875,14 @@ pub(crate) fn occupied(input: &StrategyInput<'_>, x: f64, a: f64, reach: f64) ->
     // A part has few walls along one line; the bound only stops a broken
     // surface from looping (NFR-07).
     while heights.len() < 256 && from > -reach {
-        let Some(hit) = input.surface.cast_ray(line.at(from), down, from + reach) else {
+        let hit = if part_only {
+            input
+                .surface
+                .cast_ray_on_part(line.at(from), down, from + reach)
+        } else {
+            input.surface.cast_ray(line.at(from), down, from + reach)
+        };
+        let Some(hit) = hit else {
             break;
         };
         let h = from - hit.distance;
@@ -861,11 +901,13 @@ pub(crate) fn occupied(input: &StrategyInput<'_>, x: f64, a: f64, reach: f64) ->
 /// The arcs that face the free end `end`, which does not reach round the
 /// rotary axis (decision record 0700, the owner's improved B; issue #834).
 ///
-/// At each of the angles a whole turn would sample, the tool (`grown` by the
-/// stock to leave) is dropped on the part alone a tool radius inside the
-/// face, from that angle and from the opposite one: the face is there when
-/// the first finds the part on the tool's own side of the axis, and the
-/// second gives how near the axis the part comes along that line. An angle
+/// At each of the angles a whole turn would sample, the part alone is read
+/// at planes from just inside the face to a tool radius inside it: the face
+/// is there when a thin probe dropped from that angle finds the part on the
+/// tool's own side of the axis on any of them, and the material along the
+/// line gives how near the axis the part comes, the nearest over the planes,
+/// so an end that comes nearer the axis at its face than further in (a lip)
+/// is faced down to the lip (CodeRabbit on #968, issue #971). An angle
 /// is cut in every layer from the material's `top` down to the first whole
 /// Stepdown at or below where the tool's side reaches that nearest point,
 /// so each layer's arc lies within the one above it and no layer goes down
@@ -895,17 +937,28 @@ fn arcs(
     // (CodeRabbit on #968); the arcs themselves keep the step.
     let n = ((360.0 / step).ceil() as usize).max(SAMPLES_A_TURN);
     let da = 360.0 / n as f64;
-    let inside = end.face + toward * radius;
+    // The planes the end is read at: just inside the face, and on in
+    // quarters to a tool radius inside it.
+    let planes: Vec<f64> = (0..=4)
+        .map(|k| {
+            let d = if k == 0 {
+                FACE_INSET.min(radius)
+            } else {
+                radius * f64::from(k) / 4.0
+            };
+            end.face + toward * d
+        })
+        .collect();
     let bounds = input.surface.bounds();
     let reach = radial_reach(bounds) + 1.0;
     // A probe a fiftieth of a millimetre wide: how near the axis the part
     // comes along the tool's own line, not beside it (the tool's side
     // reaches a point beside the line from that point's own angle).
     let thin = thin_probe(grown)?;
-    let drop = |a: f64| {
+    let drop = |x: f64, a: f64| {
         let line = input
             .rotary
-            .tool_line(Millimetres(inside), Degrees(a), Millimetres(0.0));
+            .tool_line(Millimetres(x), Degrees(a), Millimetres(0.0));
         input
             .surface
             .drop_on_part(&thin, &line)
@@ -914,16 +967,25 @@ fn arcs(
     // At each angle, where the face is on the line: how near the axis the
     // part comes along it, the inner edge of the material the line meets
     // first (0 where that material goes on across the axis). A hole, or a
-    // lug on the other side, is not taken for material at the axis.
+    // lug on the other side, is not taken for material at the axis. Where
+    // the probe meets the part but the ray along the line finds no material
+    // under it (a boundary within the probe's footprint), the probe's drop
+    // is the inner edge: nothing is faced below where the part was met
+    // without a ray to show it (issue #1011).
     let samples: Vec<Option<f64>> = (0..n)
         .map(|k| {
             let a = start + da * k as f64;
-            let near = drop(a).filter(|&h| h > 0.0)?;
-            let inner = occupied(input, inside, a, reach)
-                .into_iter()
-                .find(|&(lo, hi)| hi > 0.0 && lo < near)
-                .map_or(0.0, |(lo, _)| lo);
-            Some(inner.clamp(0.0, near))
+            planes
+                .iter()
+                .filter_map(|&x| {
+                    let near = drop(x, a).filter(|&h| h > 0.0)?;
+                    let inner = occupied(input, x, a, reach, true)
+                        .into_iter()
+                        .find(|&(lo, hi)| hi > 0.0 && lo < near)
+                        .map_or(near, |(lo, _)| lo);
+                    Some(inner.clamp(0.0, near))
+                })
+                .reduce(f64::min)
         })
         .collect();
     let Some(nearest) = samples.iter().flatten().copied().reduce(f64::min) else {
@@ -1132,6 +1194,7 @@ const LAYER_SLACK: f64 = 1e-6;
 fn push_run(out: &mut Vec<Pass>, points: Vec<CutPoint>) {
     if points.len() >= 2 {
         out.push(Pass {
+            turn_above: None,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -1345,6 +1408,7 @@ pub(crate) fn turns_to_the_axis(
     for h in heights {
         context.check_cancelled()?;
         out.push(Pass {
+            turn_above: None,
             helical_pass_start: false,
             low_link: false,
             points: (0..=points)
@@ -1426,11 +1490,14 @@ pub(crate) fn point_warnings(
                 topic: Some(topic::PART_CUT_FREE.to_owned()),
                 segment: None,
                 text: format!(
-                    "the point at X {face:.3} is finished down to the rotary axis: the tool cuts \
-                     a ring {width:.3} mm wide from X {from:.3} to {to:.3} down to the axis, and \
+                    "the point at {xp1} is finished down to the rotary axis: the tool cuts \
+                     a ring {width:.3} mm wide from {xp2} to {xp3} down to the axis, and \
                      the stock past the point is not held by anything in this setup, so it can \
                      be cut free there and thrown while the rotary axis turns. Before running \
-                     this program, check the stock and the workholding on the machine"
+                     this program, check the stock and the workholding on the machine",
+                    xp1 = crate::words::x(face),
+                    xp2 = crate::words::x(from),
+                    xp3 = crate::words::n(to)
                 ),
                 setting: Some(parameter::FINISH_TO_A_POINT.to_owned()),
                 acknowledgement: None,
@@ -1459,12 +1526,15 @@ pub(crate) fn point_warnings(
                 topic: Some(topic::PART_CUT_FREE.to_owned()),
                 segment: None,
                 text: format!(
-                    "the point at X {face:.3} is finished down to the rotary axis: the tool cuts \
-                     a ring {width:.3} mm wide from X {from:.3} to {to:.3} down to the axis, and \
+                    "the point at {xp1} is finished down to the rotary axis: the tool cuts \
+                     a ring {width:.3} mm wide from {xp2} to {xp3} down to the axis, and \
                      nothing in this setup holds the part on the other side of the ring (no held \
                      region at its other end, and no tab joining it to one), so the part can be \
                      cut free there and thrown while the rotary axis turns. Before running this \
-                     program, check the stock and the workholding on the machine"
+                     program, check the stock and the workholding on the machine",
+                    xp1 = crate::words::x(face),
+                    xp2 = crate::words::x(from),
+                    xp3 = crate::words::n(to)
                 ),
                 setting: Some(parameter::FINISH_TO_A_POINT.to_owned()),
                 // As decision record 0538 has it for a free end: a possible

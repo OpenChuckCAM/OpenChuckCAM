@@ -437,6 +437,7 @@ pub fn job_label(name: &str) -> Option<(&'static str, bool)> {
         "build scene" => ("Building the view", false),
         "regenerate" => ("Generating", true),
         "simulate" => ("Generating and simulating", true),
+        "regenerate all" => ("Regenerating all", true),
         "post" => ("Posting G-code", true),
         "import model" => ("Adding the model", true),
         "check model" => ("Checking the model file", false),

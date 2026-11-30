@@ -346,11 +346,22 @@ impl Builder<'_> {
         } else {
             da
         };
+        // Each axis's own change is timed as written, as the line is: both
+        // ends written to three decimals, and moved by the shift from writing
+        // A, can lengthen it by up to a written unit and that shift (issue
+        // #940; decision record 0692, amendment 3).
+        let written_axis = |d: f64| {
+            if kind.is_fed() && d > EPS {
+                d + WRITTEN_UNIT + a_shift
+            } else {
+                d
+            }
+        };
         let axis_time = 60.0
             * [
-                dx / linear,
-                dy / linear,
-                dz / z,
+                written_axis(dx) / linear,
+                written_axis(dy) / linear,
+                written_axis(dz) / z,
                 written_da / rotary,
                 // A fed turn of A with the tip fixed may still be written
                 // with a change of X or Y, its ends turned by different
@@ -565,6 +576,7 @@ pub(crate) fn assemble_limited(
     let mut plunge_fed: Vec<Vec<usize>> = Vec::new();
     let mut helical_starts = Vec::new();
     let mut low_links = Vec::new();
+    let mut turns_above = Vec::new();
     let mut previous = Degrees(0.0);
     for (i, pass) in passes.iter().enumerate() {
         if pass.points.is_empty() {
@@ -610,6 +622,7 @@ pub(crate) fn assemble_limited(
         plunge_fed.push(pass.plunge_fed.clone());
         helical_starts.push(pass.helical_pass_start);
         low_links.push(pass.low_link);
+        turns_above.push(pass.turn_above);
     }
     let Some(first) = placed.first().and_then(|p| p.first()).copied() else {
         return Err(PathError::refused(
@@ -665,6 +678,7 @@ pub(crate) fn assemble_limited(
             &mut plunge_fed,
             &mut helical_starts,
             &mut low_links,
+            &mut turns_above,
         );
     }
     let total = placed.len() as u64;
@@ -718,6 +732,15 @@ pub(crate) fn assemble_limited(
                 _ => None,
             };
             let height = local.unwrap_or(link_height);
+            // A link that turns A into a pass that says how far from the
+            // axis to turn rises there first (issue #880).
+            let turn_above = turns_above
+                .get(i)
+                .copied()
+                .flatten()
+                .filter(|_| head.a != b.pose.a);
+            let above = |height: f64| turn_above.map_or(height, |r| height.max(r));
+            let height = above(height);
             let link = |b: &mut Builder<'_>, resets: &mut Vec<usize>, height: f64| -> Result<()> {
                 leave(b, view(&stocks, i - 1, input), common, height)?;
                 b.retract(height)?;
@@ -771,7 +794,7 @@ pub(crate) fn assemble_limited(
                 b.contact = mark.3;
                 rotary_reset_after.truncate(mark.4);
                 kept_high += 1;
-                linked = link(&mut b, &mut rotary_reset_after, link_height);
+                linked = link(&mut b, &mut rotary_reset_after, above(link_height));
             }
             linked?;
         }
@@ -830,9 +853,11 @@ pub(crate) fn assemble_limited(
         let low = b.nubs.iter().map(|n| n.0).fold(f64::INFINITY, f64::min);
         let high = b.nubs.iter().map(|n| n.1).fold(f64::NEG_INFINITY, f64::max);
         let text = format!(
-            "the nub no wider than {width:.3} mm round the rotary axis at X {low:.3} to \
-             {high:.3} mm is removed by {made} {} instead of ring layers",
-            if made == 1 { "plunge" } else { "plunges" }
+            "the nub no wider than {width:.3} mm round the rotary axis at {xp1} to \
+             {xp2} mm is removed by {made} {} instead of ring layers",
+            if made == 1 { "plunge" } else { "plunges" },
+            xp1 = crate::words::x(low),
+            xp2 = crate::words::n(high)
         );
         b.notes
             .insert(0, Notice::information(text).about(topic::FACE_NUBS));
@@ -1568,9 +1593,11 @@ fn split_nubs(
     plunge_fed: &mut Vec<Vec<usize>>,
     helical_starts: &mut Vec<bool>,
     low_links: &mut Vec<bool>,
+    turns_above: &mut Vec<Option<f64>>,
 ) {
     let radius = entry.nub_radius();
     let mut out = (
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
@@ -1585,6 +1612,7 @@ fn split_nubs(
         let fed = plunge_fed.get(i).cloned().unwrap_or_default();
         let helical = helical_starts.get(i).copied().unwrap_or(false);
         let low = low_links.get(i).copied().unwrap_or(false);
+        let turn_above = turns_above.get(i).copied().flatten();
         let mut pieces: Vec<Vec<CutPoint>> = Vec::new();
         // A pass with rapids or plunge-fed points (decision 0547) keeps its
         // indices as they are: it is not split.
@@ -1635,6 +1663,7 @@ fn split_nubs(
             out.3.push(helical);
             out.4.push(low);
             out.5.push(fed);
+            out.6.push(turn_above);
         } else {
             for (n, piece) in pieces.into_iter().enumerate() {
                 out.0.push(piece);
@@ -1643,6 +1672,7 @@ fn split_nubs(
                 out.3.push(helical && n == 0);
                 out.4.push(low);
                 out.5.push(Vec::new());
+                out.6.push(turn_above);
             }
         }
     }
@@ -1653,6 +1683,7 @@ fn split_nubs(
         *helical_starts,
         *low_links,
         *plunge_fed,
+        *turns_above,
     ) = out;
 }
 
@@ -2085,6 +2116,98 @@ mod tests {
     /// out 0.14 % over Z's limit (`F650.9` against 650 on the reporter's
     /// machine). Written as the post writes it, the F word stays within the
     /// limit the checker applies (OP-13, GC-04, GC-08, GC-09, GC-10).
+    /// Issue #940 (OI-2216): a fed move whose time Z's limit sets, written
+    /// to three decimals, can have a longer Z change than its exact one, so
+    /// Z went over its limit as written (up to 1.24 % in the reference jobs).
+    /// Each axis's own term is timed for the change as written, as the line
+    /// is: here the exact change is 0.07002 mm, written 0.071 mm.
+    #[test]
+    fn req_op_13_req_gc_08_a_z_limited_move_stays_within_z_s_limit_as_written() {
+        let machine = MachineProfile::example_x_rotary();
+        let rotary = RotaryMapping::of_profile(&machine);
+        let profile = Tool {
+            shape: ToolShape::BallEnd,
+            diameter: openchuck_types::units::Millimetres(3.0),
+            flute_length: openchuck_types::units::Millimetres(8.0),
+            overall_length: openchuck_types::units::Millimetres(40.0),
+            shank_diameter: openchuck_types::units::Millimetres(3.0),
+            flute_count: 2,
+            material: None,
+            centre_cutting: None,
+            stick_out: None,
+        }
+        .profile()
+        .unwrap();
+        let (linear, z) = (1200.0, 600.0);
+        let mut feeds = machine.max_feeds;
+        (feeds.linear, feeds.z) = (FeedRate(linear), FeedRate(z));
+        for counting in [RotaryInFeed::Separate, RotaryInFeed::Makera] {
+            feeds.rotary_in_feed = counting;
+            // A at a written value, so writing A moves no end.
+            let a = 30.0;
+            let start = AxisPosition {
+                along: 10.0,
+                across: 0.0,
+                height: 9.671_49,
+            };
+            let end = AxisPosition {
+                along: 10.05,
+                across: 0.0,
+                height: 9.741_51,
+            };
+            let (from, to) = (
+                rotary.to_model(start, Degrees(a)),
+                rotary.to_model(end, Degrees(a)),
+            );
+            let mut b = Builder {
+                rotary,
+                tool_radius: 1.5,
+                profile: &profile,
+                max_feeds: feeds,
+                collision: &AcceptAll,
+                pose: ToolPose {
+                    tip: from,
+                    axis: rotary.tool_axis(Degrees(a)),
+                    a: Degrees(a),
+                },
+                contact: from,
+                segments: Vec::new(),
+                notes: Vec::new(),
+                raised_entries: 0,
+                steep_ramps: Vec::new(),
+                fallback_plunges: Vec::new(),
+                ramp_loads: Vec::new(),
+                steepened_ramps: Vec::new(),
+                nubs: Vec::new(),
+                reversed_ramps: Vec::new(),
+                on_axis_ramps: Vec::new(),
+                straight_plunges: Vec::new(),
+            };
+            let pose = b.pose(to, Degrees(a));
+            // A contact feed far above the limits, so the axes set the time.
+            b.push(MoveKind::Cutting, pose, Some(to), Some(FeedRate(1.0e6)))
+                .unwrap();
+            let seconds = b.segments[0].duration.0;
+            let round = |v: f64| (v * 1000.0).round() / 1000.0;
+            let (q0, q1) = (
+                rotary.to_axis(from, Degrees(a)),
+                rotary.to_axis(to, Degrees(a)),
+            );
+            let written = |q: AxisPosition| [round(q.along), round(q.across), round(q.height)];
+            let (w0, w1) = (written(q0), written(q1));
+            let dz = (w1[2] - w0[2]).abs();
+            assert!((dz - 0.071).abs() < 1e-9, "{w0:?} to {w1:?}");
+            // Each axis's own rate, as written, over the move's time.
+            for (i, limit) in [(0, linear), (1, linear), (2, z)] {
+                let rate = 60.0 * (w1[i] - w0[i]).abs() / seconds;
+                assert!(
+                    rate <= limit * (1.0 + 1e-9),
+                    "{counting:?}: axis {i} written at {rate:.3} mm/min against {limit} ({seconds} s)"
+                );
+            }
+        }
+    }
+
     #[test]
     fn req_op_13_req_gc_08_a_move_whose_y_change_rounds_away_with_a_stays_within_z_s_limit() {
         let machine = MachineProfile::example_x_rotary();

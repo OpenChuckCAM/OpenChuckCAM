@@ -810,7 +810,24 @@ impl<'a> Job<'a> {
             Degrees(site.a),
             openchuck_types::units::Millimetres(site.across),
         );
-        let Some(contact) = self.input.surface.drop_tool(&self.grown, &line) else {
+        // Round facing beside a grip (issue #996, the owner's answer H1): the
+        // stock to leave is kept from the part and its tabs, and the plain
+        // tool from the held regions, which Facing keeps the whole tool 0.5
+        // mm clear of (decision 0161). Elsewhere the grown tool meets all of
+        // them, as rotary roughing does.
+        let grip = self.round_grip(&line);
+        let dropped = match grip {
+            Some(_) => self.round_part_drop(&line),
+            None => self.input.surface.drop_tool(&self.grown, &line),
+        };
+        let held_floor = grip
+            .flatten()
+            .map(|tip| self.rotary.to_axis(tip, Degrees(site.a)).height);
+        let Some(contact) = dropped else {
+            if let Some(floor) = held_floor {
+                // Over the grip alone.
+                return (Some(floor), true, None);
+            }
             // Over no part: there is nothing to attribute the site to, so a
             // selected region excludes it, and a boundary decides by where it is.
             let allowed = self.region.is_none_or(|r| {
@@ -827,7 +844,7 @@ impl<'a> Job<'a> {
         };
         let height = |tip| self.rotary.to_axis(tip, Degrees(site.a)).height + self.leave;
         let part = height(contact.tip);
-        let mut floor = part;
+        let mut floor = held_floor.map_or(part, |h| part.max(h));
         let mut allowed = true;
         if let Some(region) = self.region {
             // A check surface keeps the tool above it rather than excluding
@@ -846,6 +863,48 @@ impl<'a> Job<'a> {
         }
         let on_part = (floor <= part).then_some(contact.contact);
         (Some(floor), allowed, on_part)
+    }
+
+    /// In Round facing with held regions (issue #996, H1): `Some` with the
+    /// plain tool's tip where it meets a held region along `line` (`None`
+    /// where it meets none). `None` outside Round facing or with no held
+    /// region, where the grown tool meets everything as before.
+    fn round_grip(&self, line: &crate::cutter::ToolLine) -> Option<Option<Point3>> {
+        if !matches!(self.face_scope, Some(FacingScope::Round(_))) {
+            return None;
+        }
+        let setup = self.input.facing?;
+        let held: Vec<&crate::Solid> = setup
+            .protected
+            .iter()
+            .filter(|s| !setup.tabs.contains(s))
+            .collect();
+        if held.is_empty() {
+            return None;
+        }
+        let axis = line.axis.get();
+        Some(
+            held.iter()
+                .filter_map(|s| s.drop_tool(self.input.tool, line))
+                .map(|c| c.tip)
+                .max_by(|a, b| a.to_vec().dot(axis).total_cmp(&b.to_vec().dot(axis))),
+        )
+    }
+
+    /// The grown tool dropped on the part and its tabs along `line`, not on
+    /// the held regions (issue #996, H1): the highest contact along it.
+    fn round_part_drop(&self, line: &crate::cutter::ToolLine) -> Option<crate::cutter::Contact> {
+        let axis = line.axis.get();
+        let tabs = self.input.facing.map_or(&[][..], |s| s.tabs);
+        std::iter::once(self.input.surface.drop_on_part(&self.grown, line))
+            .chain(tabs.iter().map(|t| t.drop_tool(&self.grown, line)))
+            .flatten()
+            .max_by(|a, b| {
+                a.tip
+                    .to_vec()
+                    .dot(axis)
+                    .total_cmp(&b.tip.to_vec().dot(axis))
+            })
     }
 
     /// Where `allowed` changes between neighbouring fine nodes `f` and
@@ -1040,6 +1099,7 @@ impl<'a> Job<'a> {
 
     fn pass(&self, sites: &[(Site, f64)], stock: &PassStock) -> Pass {
         Pass {
+            turn_above: None,
             helical_pass_start: false,
             low_link: false,
             points: sites.iter().map(|(s, t)| self.cut_point(*s, *t)).collect(),
@@ -1458,10 +1518,14 @@ impl<'a> Job<'a> {
                 .map(|(i, e)| {
                     (*e > self.min_cut || at_face(i))
                         && allowed.get(i * SUB).copied().unwrap_or(false)
+                        && !self.round_over_part(&floors, i, *level)
                 })
                 .collect();
             let mut layer = Vec::new();
             for (first, last) in Self::runs(&active, |i| Self::joined(&allowed, i)) {
+                if self.round_lone(first, last) {
+                    continue;
+                }
                 let sites = self.run_points((first, last), *level, &floors, &site, &ends);
                 let mut pass = self.pass(&sites, &snapshot);
                 pass.helical_pass_start = layer.is_empty();
@@ -1753,11 +1817,16 @@ impl<'a> Job<'a> {
                     .iter()
                     .enumerate()
                     .map(|(i, e)| {
-                        *e > self.min_cut && line_allowed.get(i * SUB).copied().unwrap_or(false)
+                        *e > self.min_cut
+                            && line_allowed.get(i * SUB).copied().unwrap_or(false)
+                            && !self.round_over_part(line_floors, i, *level)
                     })
                     .collect();
                 let mut here = Vec::new();
                 for (first, last) in Self::runs(&active, |i| Self::joined(line_allowed, i)) {
+                    if self.round_lone(first, last) {
+                        continue;
+                    }
                     let sites = self.run_points((first, last), *level, line_floors, &site, &ends);
                     here.push(self.pass(&sites, &snapshot));
                     self.apply(&mut field, &sites);
@@ -2150,16 +2219,49 @@ impl Job<'_> {
                     .copied()
                     .flatten()
                     .map_or(layer.level, |v| v.max(layer.level));
-                allowed.get(f).copied().unwrap_or(false) && self.had_material(layer, site(f), tip)
+                allowed.get(f).copied().unwrap_or(false)
+                    && self.had_material(layer, site(f), tip)
+                    && !self.round_over_part(&floors, i, layer.level)
             })
             .collect();
         Ok(Self::runs(&active, |i| Self::joined(&allowed, i))
             .into_iter()
+            .filter(|&(first, last)| !self.round_lone(first, last))
             .map(|run| {
                 let sites = self.run_points(run, layer.level, &floors, &site, &ends);
                 self.pass(&sites, layer.stock)
             })
             .collect())
+    }
+
+    /// Whether the run from coarse node `first` to `last` is a single site
+    /// in Round facing (issue #996, F): left out, as it would make no cut,
+    /// only a plunge and a lift beside an unfaced stretch, where the part
+    /// stands low at one angle.
+    fn round_lone(&self, first: usize, last: usize) -> bool {
+        matches!(self.face_scope, Some(FacingScope::Round(_))) && first == last
+    }
+
+    /// Whether coarse node `i` of a line is left uncut in Round facing
+    /// because the part with its stock to leave stands above `level` at it
+    /// or at a fine node between it and its neighbours (issue #996, the
+    /// owner's answers O3 and F): the face is left unfaced there, and the
+    /// pass breaks instead of following the part, so every move is one that
+    /// Facing's written-motion check proves (decision 0685). Never outside
+    /// Round facing, where the passes follow the part as roughing's do.
+    fn round_over_part(&self, floors: &[Option<f64>], i: usize, level: f64) -> bool {
+        if !matches!(self.face_scope, Some(FacingScope::Round(_))) {
+            return false;
+        }
+        let lo = (i * SUB).saturating_sub(SUB - 1);
+        let hi = (i * SUB + SUB - 1).min(floors.len().saturating_sub(1));
+        (lo..=hi).any(|f| {
+            floors
+                .get(f)
+                .copied()
+                .flatten()
+                .is_some_and(|floor| floor > level + crate::facing::description::TOUCH)
+        })
     }
 
     /// Whether more than the smallest cut stood above the tool with its tip

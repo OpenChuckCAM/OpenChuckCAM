@@ -1,4 +1,4 @@
-# 0708: Adaptive spacing's limits are set per operation by an Adaptive work limit, and a toolpath job stops with an error before it passes the memory it may use (OP-04, OP-12, NFR-04, NFR-06, NFR-07, NFR-12, GC-07, UI-15; issue #847; lane PATH-QUALITY)
+# 0741: Adaptive spacing's limits are set per operation by an Adaptive work limit, and a toolpath job stops with an error before it passes the memory it may use (OP-04, OP-12, NFR-04, NFR-06, NFR-07, NFR-12, GC-07, UI-15; issue #847; lane PATH-QUALITY)
 
 - **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answers on issue #847 and the texts the owner approved on 27 and 28 Nov 2026, relayed by the coordinator (decision 0049). The last four, approved as written on 28 Nov 2026, were the form note (item 7), the Settings line above 75 %, the line where the computer's memory cannot be read, and the size line (item 5). Only the project owner accepts this record (decision 0049).
 - **Date:** 28 Nov 2026.
@@ -8,7 +8,7 @@
 - **Builds on:** [0239](0239-adaptive-pass-spacing.md) (adaptive spacing, its limits and the Partial path warning), [0322](0322-simulate-playback-frame-cost.md) and [0333](0333-playback-information-with-generation.md) (a memory setting that is the user's and this computer's, not the project's), [0048](0048-pre-1-0-api-changes.md) (the library's version).
 - **Open items:** none added.
 
-Numbering: decision 0708, provisional: the coordinator gives the number at the release push (0705 to 0707 were taken on 28 Nov 2026). No project schema number is needed: the new parameter is an ordinary operation parameter, and an operation that does not set it keeps its program.
+Numbering: decision 0741, given on 30 Nov 2026 when main was merged (it was provisionally 0708, which lane SIM-UX took on main; 0735 and 0737 to 0740 are taken on unmerged branches). No project schema number is needed: the new parameter is an ordinary operation parameter, and an operation that does not set it keeps its program.
 
 ## Context
 
