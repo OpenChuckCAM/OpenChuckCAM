@@ -123,6 +123,8 @@ Neither setting says a program is safe (NFR-12). Both are about the surface the 
 | Where it cannot keep a move | On a surface the drive sees, the operation is refused, naming the place. On a hidden surface, the pass breaks there. | The pass breaks, the place is marked and listed: as a gouge only where a cut is confirmed, otherwise as "could not be shown"; a wall thinner than the layer has its own warning. |
 | Time (release build, 4 threads) | `main` (25 Nov 2026): `lobed` 1.7 s, `crank_stl` 1.7 s, `blisk_flat` 7.8 s, `blisk_ball` 40.7 s, `step_flat` 140 s, `step_ball` 168 s. | Tier B, measured by SE-PERF: the STEP ball-end blisk 257 s to 518 s (2 times), the STL ball-end blisk 1.3 times, the STL flat-end blisk 13.3 s to 865.5 s (65 times, almost all failed checks on the hidden surfaces' passes). The final head is timed before the guide gives a figure. |
 
+The guarantee of the check (On) is in its own measure: how far the tool lies below each face along the face's normal, a point beside a convex edge counting only where it is the tolerance or more below the neighbouring face too (the owner's answer A to Q2 of 26 Nov 2026). In the independent checker's tool-side measure (decision 0255), the same moves can read deeper beside convex edges: on the public blisk (STEP, 3 mm flat end), the worst was 0.0107 mm against a tolerance of 0.01 mm, at a move's middle or quarter point. Which measure the check uses is Q-MEASURE (OI-9978, raised with [decision 0730](0730-cheaper-move-proof.md)). *This paragraph was accepted by the owner on 30 Nov 2026 (Q-WORDING A, relayed).*
+
 ### Questions for the owner
 
 #### Q1: what "continuous" means at a sharp edge (the seed)
