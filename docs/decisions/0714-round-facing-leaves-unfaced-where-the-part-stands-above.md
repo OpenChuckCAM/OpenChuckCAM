@@ -100,6 +100,8 @@ Generated G-code remains the user's to verify before it is run on a machine (NFR
 
 ## Verification (review findings of #1012, issue #1013)
 
+**Status of this addendum:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PATH-QUALITY.
+
 Seven sev3 findings from CodeRabbit's review of #1012 (lane PATH-QUALITY), fixed in one small pull request. No new decision number was needed. None of them made the program cut into the part, the grip or the stock to leave.
 
 **What changes:**
