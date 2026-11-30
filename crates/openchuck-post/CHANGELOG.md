@@ -2,7 +2,11 @@
 
 ## 0.82.0
 
-- **Family release (0.82.0, provisional; SEV1-929; issue #940):** `openchuck-path` times each axis's own change of a fed move as written (changed output: some F words of short Z-limited moves lower); no change to this crate.
+- **Family release (0.82.0; SEV1-929; issue #940):** `openchuck-path` times each axis's own change of a fed move as written (changed output: some F words of short Z-limited moves lower); no change to this crate.
+
+## 0.81.0
+
+- **Family release (0.81.0; PATH-QUALITY, issue #1029):** `openchuck-path` changes how face flow cuts a face that closes round on itself and adds two notes; no change to this crate.
 
 ## 0.80.0
 
