@@ -106,7 +106,7 @@ Generated G-code must be verified by you before it is run on a machine. OpenChuc
 
 ## Development version
 
-The *latest* version of this guide describes the nightly build, the [development build](start/install.md#download) made each night from the main branch. Its limits are on [Known limitations](start/limitations.md). The changes below are those since the last release, grouped by what they change; the page of the [`nightly` pre-release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly) lists the same, and when a release is made they move into its own section.
+The *latest* version of this guide describes the nightly build, the [development build](start/install.md#download-a-development-build) made each night from the main branch. Its limits are on [Known limitations](start/limitations.md). The changes below are those since the last release, grouped by what they change; the page of the [`nightly` pre-release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly) lists the same, and when a release is made they move into its own section.
 
 <!-- The sections, in this order (one bullet, in one section: the section where users meet the change; add its heading in this order if it has none): UI and workflow; Models, setups and workholding; Tools and tool libraries; Operations and strategies; Simulation; G-code generation and posts; Command line; User guide and examples. A bug fix's bold lead starts "Fixed:". Plain Markdown only: the counts, the folding and the fixes listed last are made when the guide and the nightly notes are built. -->
 

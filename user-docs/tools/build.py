@@ -164,9 +164,13 @@ def fill(text, version, tag, commit, date, notice, nightly=None):
         stamp = f"Describes OpenChuckCAM {version} ({tag}, commit {commit}), built {date}."
         text = _BANNER.sub("", text)
         text = _LATEST_ONLY.sub("", text).replace("<!--release-only-->", "").replace("<!--/release-only-->", "")
+        # The release's download heading takes the id the latest copy's has, so the links to it
+        # (the release notes' history and the published address of the install page) work in both.
+        text = text.replace("download-release", "download-a-development-build")
         meta, label = version, version
     return (text.replace("@@DOCS_VERSION@@", meta)
                 .replace("@@DOWNLOAD_URL@@", download_url(version))
+                .replace("@@DOWNLOAD_TAG@@", f"app-v{version}" if version else "nightly")
                 .replace("@@RELEASE_VERSION@@", version or "")
                 .replace("@@VERSION_LABEL@@", f"Version: {label}")
                 .replace("@@STAMP@@", stamp)

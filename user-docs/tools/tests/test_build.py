@@ -142,6 +142,28 @@ class DownloadLinks(unittest.TestCase):
         self.assertEqual(build.download_url("0.31.0"), "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v0.31.0")
         self.assertEqual(build.download_url(None), "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly")
 
+    # mdBook rewrites a link whose target is a bare placeholder as a relative path (the print page
+    # prefixes it with a chapter folder), so the guide writes the whole address and fills the tag.
+    PAGE = ('<!--latest-only--><h2 id="download-a-development-build">Download a development build</h2>'
+            '<a href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@">p</a><!--/latest-only-->'
+            '<!--release-only--><h2 id="download-release">Download release</h2>'
+            '<a href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@">p</a><!--/release-only-->')
+
+    def test_req_nfr_19_the_tag_in_an_address_is_the_release_or_the_nightly_build(self):
+        release = build.fill(self.PAGE, version="0.31.0", tag="app-v0.31.0", commit="c", date="d", notice=NOTICE)
+        self.assertIn("releases/tag/app-v0.31.0", release)
+        latest = build.fill(self.PAGE, version=None, tag=None, commit="c", date="d", notice=NOTICE)
+        self.assertIn("releases/tag/nightly", latest)
+        self.assertNotIn("@@", release + latest)
+
+    def test_req_nfr_19_the_download_heading_keeps_one_id_in_both_copies(self):
+        # The release notes and the published address link install.html#download-a-development-build.
+        release = build.fill(self.PAGE, version="0.31.0", tag="app-v0.31.0", commit="c", date="d", notice=NOTICE)
+        latest = build.fill(self.PAGE, version=None, tag=None, commit="c", date="d", notice=NOTICE)
+        self.assertEqual(release.count('id="download-a-development-build"'), 1)
+        self.assertEqual(latest.count('id="download-a-development-build"'), 1)
+        self.assertNotIn("download-release", release + latest)
+
 
 class ChangeSections(unittest.TestCase):
     """Decision 0704: on the release notes page, each section of changes folds, closed, with the

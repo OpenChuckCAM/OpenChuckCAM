@@ -10,7 +10,7 @@ This example makes a small post-processor of your own, loads it, writes a progra
 
 ## What you need
 
-- OpenChuckCAM, and the example projects: the `-examples.zip` file beside each download on <!--latest-only-->the [`nightly` pre-release](@@DOWNLOAD_URL@@) and every release<!--/latest-only--><!--release-only-->this version's [release page](@@DOWNLOAD_URL@@)<!--/release-only-->, or the repository's `testdata/examples` folder. Both hold `minimal-post` and `baluster`.
+- OpenChuckCAM, and the example projects: the `-examples.zip` file beside each download on <!--latest-only-->the [`nightly` pre-release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@) and every release<!--/latest-only--><!--release-only-->this version's [release page](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@)<!--/release-only-->, or the repository's `testdata/examples` folder. Both hold `minimal-post` and `baluster`.
 - A text editor.
 
 ## 1. Look at the example post
