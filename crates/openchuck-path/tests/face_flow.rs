@@ -3322,7 +3322,7 @@ fn req_op_28_req_op_14_stay_down_joins_across_the_seam_with_no_tilt_allowed() {
         q.u = q.u.clamp(1e-12, tau - 1e-12);
     }
     let rig = Rig::new(model, &ball(6.0));
-    let runs = |tilt: f64| {
+    let out = |tilt: f64| {
         rig.output(
             &rig.strategy(&[0], &[]),
             &values(
@@ -3335,10 +3335,20 @@ fn req_op_28_req_op_14_stay_down_joins_across_the_seam_with_no_tilt_allowed() {
             ),
         )
         .unwrap_or_else(|e| panic!("tilt {tilt}: refused: {e}"))
-        .passes
-        .len()
     };
-    assert_eq!(runs(0.0), runs(5.0));
+    let (flat, tilted) = (out(0.0), out(5.0));
+    assert_eq!(flat.passes.len(), tilted.passes.len());
+    // A run goes on across the seam with no tilt allowed: two neighbouring
+    // contacts of one run either side of it, close together (CodeRabbit on
+    // #1044: equal counts alone would hold if both refused every join).
+    let tau = std::f64::consts::TAU;
+    let crosses = flat.passes.iter().any(|pass| {
+        contacts(pass).windows(2).any(|w| {
+            let (a, b) = (angle(w[0]).rem_euclid(tau), angle(w[1]).rem_euclid(tau));
+            (a - b).abs() > PI && w[0].distance(w[1]) < 2.0
+        })
+    });
+    assert!(crosses, "no run goes on across the seam at a tilt of 0");
 }
 
 /// A crown: the side of a cylinder of radius 20 about X, whole round from
@@ -3532,6 +3542,29 @@ fn req_op_28_req_nfr_07_a_flat_end_cuts_a_crowns_narrow_tips_down_their_middle()
                 "the tool's centre {q:?} is off the face"
             );
         }
+    }
+    // Out along each tip, away from its root, the centre runs one track
+    // down the tip's middle, not along an edge or in two tracks (CodeRabbit
+    // on #1044): every centre past X 11 within half a grid spacing (0.125
+    // mm at this stepover; the middle is taken between the grid's points
+    // across the tip) of the middle, and each tip cut there. An edge track
+    // is 1 mm off.
+    for k in 0..4 {
+        let middle = 0.3 + f64::from(k) * tau / 4.0 + 0.5 * dw;
+        let off: Vec<f64> = out
+            .passes
+            .iter()
+            .flat_map(|p| &p.points)
+            .map(|c| c.tip)
+            .filter(|q| q.x > 11.0)
+            .filter_map(|q| {
+                let d = (q.z.atan2(q.y) - middle + PI).rem_euclid(tau) - PI;
+                (d.abs() < dw).then_some(20.0 * d.abs())
+            })
+            .collect();
+        assert!(!off.is_empty(), "tip {k} is not cut away from its root");
+        let most = off.iter().copied().fold(0.0, f64::max);
+        assert!(most < 0.13, "tip {k}: a centre {most:.3} mm off its middle");
     }
 }
 
@@ -3897,10 +3930,9 @@ fn req_op_28_a_tip_that_forks_has_both_its_arms_cut_to_the_stepover() {
         out.notes()
     );
     assert!(
-        out.notes().contains(
-            &"face 0: a piece beyond its band forks in two, so one pass cannot run down its \
-                middle; the face follows its outline instead"
-        ),
+        out.notes().iter().any(|n| n.starts_with("face 0:")
+            && n.contains("forks in two")
+            && n.contains("follows its outline")),
         "{:#?}",
         out.notes()
     );
@@ -3946,10 +3978,9 @@ fn req_op_28_a_short_lug_beyond_the_band_is_cut_all_over() {
         );
         if by_tip {
             assert!(
-                out.notes().contains(
-                    &"face 0: a piece beyond its band is too short out from it for one pass \
-                        down its middle to reach all of it; the face follows its outline instead"
-                ),
+                out.notes().iter().any(|n| n.starts_with("face 0:")
+                    && n.contains("too short out from it")
+                    && n.contains("follows its outline")),
                 "{:#?}",
                 out.notes()
             );
