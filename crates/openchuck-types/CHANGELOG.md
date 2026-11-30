@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.80.0
+## 0.84.0
 
-- **Family release (0.80.0; PATH-QUALITY; issue #1013):** `openchuck-path` clips Round facing's unfaced stretches to the faced span and measures them there; no change to this crate.
+- **Family release (0.84.0; PATH-QUALITY; issue #1013):** `openchuck-path` clips Round facing's unfaced stretches to the faced span and measures them there; no change to this crate.
 
 ## 0.83.0
 

@@ -1,10 +1,11 @@
 # Changelog
 
-## 0.80.0 (PATH-QUALITY; issue #1013; review findings of #1012; not breaking, output change in rare cases; version provisional)
+## 0.84.0 (PATH-QUALITY; issue #1013; review findings of #1012; decision 0714 addendum, accepted; not breaking, notice and refusal change in rare cases; G-code unchanged)
 
 - **Changed note (Facing, Round where the part stands above the finished radius):** the unfaced stretches the note names are clipped to the faced span and joined where they meet, as the completion check leaves them; the reach, and the Finished size it suggests, are measured within the faced span.
-- **Changed output (Facing, Round, a stock to leave at or past the finished radius):** the part's own stretches are left unfaced, each with its own reach, instead of the whole span with an infinite reach.
+- **Changed note and check (Facing, Round, a stock to leave at or past the finished radius):** the part's own stretches are left unfaced, each with its own reach, instead of the whole span with an infinite reach; the completion check now requires the rest of the span, so it can refuse where it accepted before.
 - **Faster, same output:** the stretches are taken from the faced span, and each slab's cuts are read by the completion check, in one ordered sweep.
+- The toolpaths and G-code do not change; the notices and, in that one case, the refusals do.
 
 ## 0.83.0 (PATH-QUALITY; issue #1011; review finding of #986; decision 0700 addendum, accepted; not breaking, output change in rare cases)
 
