@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.82.0 (SEV1-929, issue #940; decision 0692 amendment 3, accepted; not breaking, output change)
+
+- **Changed output (each axis timed as written):** a fed move's time now gives each axis's own change the same written allowance as the line (a written unit and the shift from writing A), so a move whose time an axis's own limit sets is never written faster than that axis's limit. Short Z-limited moves take a little longer (F words up to about 3 % lower); no position changes. No API change.
+
 ## 0.81.0 (PATH-QUALITY; issue #1029; decision 0734, accepted; not breaking, output change)
 
 - **Changed output (face flow, Automatic, a face that closes round on itself whose rings would break):** the band where the rings go whole round is cut in rings, then each piece beyond it on its own (its edges out and back, then down its middle), one piece after another round the rotary axis, with Stay down joining passes within the band and within a piece only. Before, the whole face followed its outline. The face's note reads "face N closes round on itself, so it is cut in R rings round its band, then each of P pieces beyond the band on its own, ...".
