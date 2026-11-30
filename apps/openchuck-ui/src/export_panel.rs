@@ -24,9 +24,10 @@ use openchuck_app::tools::{ToolNumbering, tool_number_plan, tool_numbering_comma
 use openchuck_app::{
     AcknowledgementLookup, Acknowledgements, Application, CheckLevel, EXPORT_ACKNOWLEDGE_LABEL,
     EXPORT_COLLISION_LABEL, EXPORT_NOTICE, EXPORT_PARTIAL_PATH_LABEL, EXPORT_RULE,
-    EXPORT_STOCK_SKIPPED, EXPORT_STOCK_SKIPPED_LABEL, ExportChecks, JobHandle, OutputGrouping,
-    OutputPlan, OutputReport, PlannedFile, PostSelection, PostSummary, Regeneration,
-    builtin_post_summaries, collision_warnings, partial_operations, post_summary,
+    EXPORT_STOCK_SKIPPED, EXPORT_STOCK_SKIPPED_LABEL, EXPORT_UNHELD_TABS_LABEL, ExportChecks,
+    JobHandle, OutputGrouping, OutputPlan, OutputReport, PlannedFile, PostSelection, PostSummary,
+    Regeneration, builtin_post_summaries, collision_warnings, partial_operations, post_summary,
+    unheld_tab_warnings,
 };
 
 use crate::failure::Failure;
@@ -194,6 +195,9 @@ pub struct ExportPanel {
     /// The run whose possible collisions the user acknowledged: for that
     /// result only, as the partial path (decision record 0538).
     collision_ticked: Option<Arc<Regeneration>>,
+    /// The run whose tabs that hold nothing the user acknowledged: for that
+    /// result only, with a tick of its own (issue #963; decision 0733).
+    unheld_ticked: Option<Arc<Regeneration>>,
     ticked: bool,
     /// The user's file name templates (issues 308 and 310).
     file_names: openchuck_app::FileNameTemplates,
@@ -255,6 +259,7 @@ impl ExportPanel {
             skip_ticked: false,
             partial_ticked: None,
             collision_ticked: None,
+            unheld_ticked: None,
             ack_lookup: AcknowledgementLookup {
                 acknowledged: false,
                 problem: None,
@@ -313,6 +318,7 @@ impl ExportPanel {
         self.skip_ticked = false;
         self.partial_ticked = None;
         self.collision_ticked = None;
+        self.unheld_ticked = None;
         self.refresh_acknowledgement(app);
         self.read_numbers(app);
     }
@@ -395,6 +401,28 @@ impl ExportPanel {
     fn collisions_unacknowledged(&self, app: &Application) -> bool {
         self.collisions(app)
             .is_some_and(|(_, run)| !self.collisions_accepted(&run))
+    }
+
+    /// The tabs of the current files that hold nothing, and the files' run
+    /// (issue #963; decision 0733).
+    fn unheld_tabs(&self, app: &Application) -> Option<(Vec<String>, Arc<Regeneration>)> {
+        let files = self.files_current(app)?;
+        let found = unheld_tab_warnings(&files.run);
+        (!found.is_empty()).then(|| (found, Arc::clone(&files.run)))
+    }
+
+    /// Whether the user acknowledged the tabs that hold nothing of `run`.
+    fn unheld_accepted(&self, run: &Arc<Regeneration>) -> bool {
+        self.unheld_ticked
+            .as_ref()
+            .is_some_and(|t| Arc::ptr_eq(t, run))
+    }
+
+    /// Whether writing waits for the acknowledgement of the current files'
+    /// tabs that hold nothing.
+    fn unheld_unacknowledged(&self, app: &Application) -> bool {
+        self.unheld_tabs(app)
+            .is_some_and(|(_, run)| !self.unheld_accepted(&run))
     }
 
     fn read_numbers(&mut self, app: &Application) {
@@ -596,6 +624,12 @@ impl ExportPanel {
                     .to_owned(),
             );
         }
+        if self.unheld_unacknowledged(app) {
+            return Some(
+                "Tick the box to say you have read the tabs of these files that hold nothing."
+                    .to_owned(),
+            );
+        }
         None
     }
 
@@ -790,6 +824,9 @@ impl ExportPanel {
             if self.collisions_accepted(files) {
                 plan.acknowledge_collisions();
             }
+            if self.unheld_accepted(files) {
+                plan.acknowledge_unheld_tabs();
+            }
             plan
         });
         match prepared {
@@ -919,6 +956,7 @@ impl ExportPanel {
                 self.skip_notice(ui, app);
                 self.partial_notice(ui, app);
                 self.collision_notice(ui, app);
+                self.unheld_notice(ui, app);
             });
         });
     }
@@ -1468,6 +1506,31 @@ impl ExportPanel {
         let mut ticked = self.collisions_accepted(&run);
         if ui.checkbox(&mut ticked, EXPORT_COLLISION_LABEL).changed() {
             self.collision_ticked = ticked.then_some(run);
+        }
+    }
+
+    /// While the files hold a tab that holds nothing, each one and the tick
+    /// box that acknowledges them for these files only (issue #963; decision
+    /// 0733).
+    fn unheld_notice(&mut self, ui: &mut egui::Ui, app: &Application) {
+        let Some((found, run)) = self.unheld_tabs(app) else {
+            return;
+        };
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(
+                "A tab of these files does not meet the part, so it holds nothing there and the \
+                 part may drop or shift when it is cut free. Read each one, here and in \
+                 Messages, before running the program:",
+            )
+            .color(DARK.warning_box.text),
+        );
+        for line in &found {
+            ui.label(RichText::new(format!("• {line}")).color(DARK.warning_box.text));
+        }
+        let mut ticked = self.unheld_accepted(&run);
+        if ui.checkbox(&mut ticked, EXPORT_UNHELD_TABS_LABEL).changed() {
+            self.unheld_ticked = ticked.then_some(run);
         }
     }
 

@@ -48,7 +48,7 @@ pub(in crate::facing) fn verify(
             // there (`above_grow` says how far beyond a stretch that is).
             let leave = parameters.number(names::STOCK_TO_LEAVE)?;
             let required = crate::facing::description::less_above(
-                &[crate::facing::description::faced_span(x_extent, &unfaced)],
+                crate::facing::description::faced_span(x_extent, &unfaced),
                 &above,
                 crate::facing::description::above_grow(leave, parameters.number(names::STEPOVER)?),
             );
@@ -256,28 +256,41 @@ fn round(
             .filter(|(a, b)| a <= b)
             .collect::<Vec<_>>();
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for extent in required {
-            let mut x = extent.0;
-            for &(a, b) in &spans {
-                if b < x {
-                    continue;
-                }
-                if a > x {
-                    break;
-                }
-                x = x.max(b);
-            }
-            if x < extent.1 {
-                return Err(refuse(
-                    "Round has an unfinished axial/angular strip; full circumference is required",
-                ));
-            }
+        if !covers(&spans, required) {
+            return Err(refuse(
+                "Round has an unfinished axial/angular strip; full circumference is required",
+            ));
         }
     }
     if lines.is_empty() && !required.is_empty() {
         return Err(refuse("Round has no checked full-circumference finish"));
     }
     Ok(())
+}
+
+/// Whether the cuts `spans` (sorted by their start) cover every span of
+/// `required` (sorted and apart), read in one ordered sweep: one cursor over
+/// the cuts for all the required spans, so each cut is visited once per slab
+/// (issue #1013). A cut already passed still covers the next required span
+/// as far as it reaches, since it starts before it.
+fn covers(spans: &[(f64, f64)], required: &[(f64, f64)]) -> bool {
+    let mut next = 0;
+    let mut reached = f64::NEG_INFINITY;
+    for &(start, end) in required {
+        let mut x = if reached >= start { reached } else { start };
+        while let Some(&(a, b)) = spans.get(next) {
+            if a > x {
+                break;
+            }
+            x = x.max(b);
+            reached = reached.max(b);
+            next += 1;
+        }
+        if x < end {
+            return false;
+        }
+    }
+    true
 }
 
 // The final completion boundary after collecting actual sweeps. Keep error
@@ -323,6 +336,23 @@ fn flat_completion(
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn req_op_24_req_nfr_07_one_sweep_finds_every_required_span_covered_or_not() {
+        // Issue #1013 item 5: a slab's cuts cover each required span or the
+        // check refuses, read in one ordered sweep. A cut that covers two
+        // required spans covers both; a gap in either refuses.
+        let cuts = [(0.0, 4.0), (3.0, 12.0), (20.0, 30.0)];
+        assert!(super::covers(
+            &cuts,
+            &[(1.0, 2.0), (5.0, 11.0), (21.0, 29.0)]
+        ));
+        assert!(super::covers(&[(0.0, 50.0)], &[(1.0, 2.0), (40.0, 45.0)]));
+        assert!(!super::covers(&cuts, &[(1.0, 2.0), (11.0, 21.0)]));
+        assert!(!super::covers(&cuts, &[(25.0, 31.0)]));
+        assert!(!super::covers(&[], &[(0.0, 1.0)]));
+        assert!(super::covers(&[], &[]));
+    }
     use crate::facing::description::FaceDescription;
     use crate::facing::geometry::FacingPlane;
     use crate::facing::selection::ResolvedSide;

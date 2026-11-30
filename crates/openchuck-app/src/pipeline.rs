@@ -101,6 +101,11 @@ pub struct GroupInfo {
     /// records 0538 and 0661). Rapids no deeper are notes of the run. Empty
     /// when the run did not simulate the stock.
     pub rapid_cuts: Vec<openchuck_sim::RapidCut>,
+    /// The setup's tabs that do not meet the part, as sentences (issue
+    /// #963; decision 0733): a tab that holds nothing, which writing the
+    /// files waits for the user to acknowledge. The same for every group of
+    /// the setup.
+    pub unheld_tabs: Vec<String>,
 }
 
 /// The result of regenerating a project.
@@ -606,6 +611,7 @@ pub(crate) fn regenerate(
             unreached: std::sync::Arc::clone(&path.unreached),
             facing: path.facing.clone(),
             rapid_cuts,
+            unheld_tabs: path.unheld_tabs.clone(),
         });
         // Everything this operation needs of its own is done; the run is
         // not, so it shows finalising until the run is committed (0517).
