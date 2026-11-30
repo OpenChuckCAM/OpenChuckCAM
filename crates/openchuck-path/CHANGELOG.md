@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased (SE-PERF; issue #1043; the follow-up of 30 Nov 2026 to decision 0277, proposed; not breaking, output change; the version is the coordinator's to assign at release)
+## Unreleased (SE-PERF; issue #1043; the follow-up of 30 Nov 2026 to decision 0277; not breaking, output change; the version is the coordinator's to assign at release)
 
 - **Fixed, changed output on STEP parts where a ray meets a face's edge:** `BrepSurface::cast_ray` (and `ExactFace::ray_hits`) keep a crossing that lies on one of the face's trim loops within the rounding of the parameters. The trim test alone could put such a point outside both faces that share the edge, or outside a closed face on both sides of its seam, and the ray passed through the part. Simultaneous finishing then took the surface along such an edge for hidden from its drive and gave it hidden-surface passes; those passes are no longer made. The trim test, the projection and the tool drops are unchanged.
+
+## 0.80.0
+
+- **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
 
 ## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking only through `openchuck-types`)
 

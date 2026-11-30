@@ -18,6 +18,8 @@ Library
   | Windows | `%APPDATA%\OpenChuckCAM\machines` |
   | macOS | `~/Library/Application Support/OpenChuckCAM/machines` |
 
+  A nightly build uses `OpenChuckCAM-Prerelease` in place of `OpenChuckCAM`, so its library is separate from a release's.
+
   The folder does not exist until you create it: the machine section offers **Create the library folder**.
 
 The project

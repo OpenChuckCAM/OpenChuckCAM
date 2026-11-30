@@ -172,21 +172,23 @@ pub fn open_in(folders: &[PathBuf], max_bytes: u64, keep: usize) -> Option<(File
 /// The environment variable that names the log folder, tried first.
 pub const FOLDER_VARIABLE: &str = "OPENCHUCK_LOG_DIR";
 
-/// The per-user log folder on `platform`, reading variables with `var`:
-/// `%LOCALAPPDATA%\OpenChuckCAM\logs`, `~/Library/Logs/OpenChuckCAM` or
-/// `$XDG_STATE_HOME/openchuckcam` (`~/.local/state/openchuckcam`). `None`
+/// The per-user log folder of the application folder `app` (`OpenChuckCAM` for the release,
+/// `OpenChuckCAM-Prerelease` for a pre-release, decision 0732) on `platform`, reading variables
+/// with `var`: `%LOCALAPPDATA%\<app>\logs`, `~/Library/Logs/<app>` or
+/// `$XDG_STATE_HOME/<app in lower case>` (`~/.local/state/openchuckcam` for the release). `None`
 /// when the variables it needs are unset, empty or relative.
 pub fn user_folder(
     platform: Platform,
     var: impl Fn(&str) -> Option<std::ffi::OsString>,
+    app: &str,
 ) -> Option<PathBuf> {
     let absolute = |name: &str| var(name).map(PathBuf::from).filter(|p| p.is_absolute());
     match platform {
-        Platform::Windows => absolute("LOCALAPPDATA").map(|p| p.join("OpenChuckCAM").join("logs")),
-        Platform::MacOs => absolute("HOME").map(|h| h.join("Library/Logs/OpenChuckCAM")),
+        Platform::Windows => absolute("LOCALAPPDATA").map(|p| p.join(app).join("logs")),
+        Platform::MacOs => absolute("HOME").map(|h| h.join("Library/Logs").join(app)),
         Platform::Unix => absolute("XDG_STATE_HOME")
             .or_else(|| absolute("HOME").map(|h| h.join(".local/state")))
-            .map(|p| p.join("openchuckcam")),
+            .map(|p| p.join(app.to_ascii_lowercase())),
     }
 }
 
@@ -299,7 +301,11 @@ fn default_folders() -> Vec<PathBuf> {
     candidate_folders(
         over,
         std::env::current_exe().ok().as_deref(),
-        user_folder(Platform::current(), |name| std::env::var_os(name)),
+        user_folder(
+            Platform::current(),
+            |name| std::env::var_os(name),
+            openchuck_app::library::app_folder(),
+        ),
         private_temp_folder(&std::env::temp_dir(), &user_name()),
     )
 }
@@ -584,15 +590,27 @@ mod tests {
             }
         };
         assert_eq!(
-            user_folder(Platform::Windows, env(vec![("LOCALAPPDATA", root.clone())])),
+            user_folder(
+                Platform::Windows,
+                env(vec![("LOCALAPPDATA", root.clone())]),
+                "OpenChuckCAM"
+            ),
             Some(root.join("OpenChuckCAM").join("logs"))
         );
         assert_eq!(
-            user_folder(Platform::MacOs, env(vec![("HOME", root.clone())])),
+            user_folder(
+                Platform::MacOs,
+                env(vec![("HOME", root.clone())]),
+                "OpenChuckCAM"
+            ),
             Some(root.join("Library").join("Logs").join("OpenChuckCAM"))
         );
         assert_eq!(
-            user_folder(Platform::Unix, env(vec![("HOME", root.clone())])),
+            user_folder(
+                Platform::Unix,
+                env(vec![("HOME", root.clone())]),
+                "OpenChuckCAM"
+            ),
             Some(root.join(".local").join("state").join("openchuckcam"))
         );
         let state = root.join("state");
@@ -602,16 +620,66 @@ mod tests {
                 env(vec![
                     ("HOME", root.clone()),
                     ("XDG_STATE_HOME", state.clone())
-                ])
+                ]),
+                "OpenChuckCAM"
             ),
             Some(state.join("openchuckcam"))
         );
         // Unset or relative variables give nothing.
-        assert_eq!(user_folder(Platform::Windows, env(vec![])), None);
         assert_eq!(
-            user_folder(Platform::Unix, env(vec![("HOME", PathBuf::from("rel"))])),
+            user_folder(Platform::Windows, env(vec![]), "OpenChuckCAM"),
             None
         );
+        assert_eq!(
+            user_folder(
+                Platform::Unix,
+                env(vec![("HOME", PathBuf::from("rel"))]),
+                "OpenChuckCAM"
+            ),
+            None
+        );
+    }
+
+    /// Decision 0732 (NFR-18): the pre-release channel logs in its own folder, on every platform,
+    /// never in the release's.
+    #[test]
+    fn req_nfr_18_the_pre_release_logs_in_its_own_folder() {
+        let root = std::env::temp_dir();
+        let env = |pairs: Vec<(&'static str, PathBuf)>| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| v.clone().into_os_string())
+            }
+        };
+        let pre = "OpenChuckCAM-Prerelease";
+        assert_eq!(
+            user_folder(
+                Platform::Windows,
+                env(vec![("LOCALAPPDATA", root.clone())]),
+                pre
+            ),
+            Some(root.join(pre).join("logs"))
+        );
+        assert_eq!(
+            user_folder(Platform::MacOs, env(vec![("HOME", root.clone())]), pre),
+            Some(root.join("Library").join("Logs").join(pre))
+        );
+        assert_eq!(
+            user_folder(Platform::Unix, env(vec![("HOME", root.clone())]), pre),
+            Some(
+                root.join(".local")
+                    .join("state")
+                    .join("openchuckcam-prerelease")
+            )
+        );
+        for platform in [Platform::Windows, Platform::MacOs, Platform::Unix] {
+            let vars = || env(vec![("LOCALAPPDATA", root.clone()), ("HOME", root.clone())]);
+            let release = user_folder(platform, vars(), "OpenChuckCAM").unwrap();
+            let prerelease = user_folder(platform, vars(), pre).unwrap();
+            assert!(!release.starts_with(&prerelease) && !prerelease.starts_with(&release));
+        }
     }
 
     #[test]
