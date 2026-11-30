@@ -245,6 +245,71 @@ def release_problems(site, version):
         heads = [re.sub(r"<[^>]+>", "", h).strip() for h in re.findall(r"<h2[^>]*>(.*?)</h2>", text, re.S)]
         if not any(re.match(re.escape(version) + r"(\s|$|\b)", h) for h in heads):
             problems.append(f"the release notes have no section headed {version}")
+    problems += release_download_problems(site, version)
+    return problems
+
+
+_NIGHTLY = "releases/tag/nightly"
+_LATEST_RELEASE = "releases/latest"
+
+
+def _page(site, rel):
+    path = os.path.join(site, *rel.split("/"))
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def _visible(text):
+    """The page's text without its tags, for wording checks."""
+    return re.sub(r"<[^>]+>", " ", text)
+
+
+def release_download_problems(site, version):
+    """Issue 1004: a release's copy sends the reader to its own binaries, never to the nightly build."""
+    problems = []
+    for root, _, files in os.walk(site):
+        for name in files:
+            if not name.endswith(".html"):
+                continue
+            path = os.path.join(root, name)
+            rel = os.path.relpath(path, site).replace(os.sep, "/")
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            if "docs-version" not in text:
+                continue
+            # The release notes (and the print page, which holds them) tell the project's history, where a
+            # link to the nightly pre-release belongs; every other page sends the reader to the release.
+            if rel not in ("release-notes.html", "print.html") and _NIGHTLY in text:
+                problems.append(f"{rel}: links the nightly build, which a release's guide must not (issue 1004)")
+            # The install page is where the reader chooses what to download, so it does not call the
+            # release a development build. Other pages may say it of a screenshot or a past event.
+            if rel == "start/install.html" and "development build" in _visible(text).lower():
+                problems.append(f"{rel}: calls the program a development build, which a release is not (issue 1004)")
+    install = _page(site, "start/install.html")
+    if install is None:
+        problems.append("start/install.html is missing")
+    elif f"releases/tag/app-v{version}" not in install:
+        problems.append(f"start/install.html does not link the release page releases/tag/app-v{version}")
+    return problems
+
+
+def latest_problems(site):
+    """Issue 1004: the latest copy keeps the nightly download and links the newest release. Only a page
+    of the latest copy is judged: the published copies of released versions stay as they were released."""
+    install = _page(site, "start/install.html")
+    if install is None and _page(site, "latest/start/install.html") is not None:
+        install, rel = _page(site, "latest/start/install.html"), "latest/start/install.html"
+    else:
+        rel = "start/install.html"
+    if install is None or _meta_version(install) != "latest":
+        return []
+    problems = []
+    if _NIGHTLY not in install:
+        problems.append(f"{rel}: the latest copy does not link the nightly pre-release ({_NIGHTLY})")
+    if _LATEST_RELEASE not in install:
+        problems.append(f"{rel}: the latest copy does not link the newest release ({_LATEST_RELEASE})")
     return problems
 
 
@@ -308,10 +373,18 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--site", required=True, help="a built site")
     ap.add_argument("--release", metavar="VERSION", help="also run the release checks for this version")
+    ap.add_argument("--release-downloads", metavar="VERSION",
+                    help="only the download-link checks of a release's copy for this version (a pull request's trial copy, issue 1004)")
     ap.add_argument("--screens", choices=["strict", "warn"], default="warn",
                     help="stale tutorial screenshots fail (strict, the release) or warn (pull requests)")
     args = ap.parse_args(argv)
     errors, warnings = [], []
+
+    if args.release_downloads:
+        # A trial copy built for a pull request: only whether its download links are the release's own.
+        for e in release_download_problems(args.site, args.release_downloads):
+            print(f"error: {e}")
+        return 1 if release_download_problems(args.site, args.release_downloads) else 0
 
     for path in _source_files():
         rel = os.path.relpath(path, REPO)
@@ -338,6 +411,7 @@ def main(argv=None):
                                for u in css_requests(f.read())]
 
     errors += unverified_pins(WORKFLOWS)
+    errors += latest_problems(args.site)
     if args.release:
         errors += release_problems(args.site, args.release)
     stale = stale_screens(REPO, IMAGES)

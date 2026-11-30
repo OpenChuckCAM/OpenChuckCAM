@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.84.0
+
+- **Family release (0.84.0; PATH-QUALITY; issue #1013):** `openchuck-path` clips Round facing's unfaced stretches to the faced span and measures them there; no change to this crate.
+
+## 0.83.0
+
+- **Family release (0.83.0; PATH-QUALITY; issue #1011):** `openchuck-path` no longer faces a free end down to the rotary axis where a ray finds no material under the probe; no change to this crate.
+
+## 0.82.0
+
+- **Family release (0.82.0; SEV1-929; issue #940):** `openchuck-path` times each axis's own change of a fed move as written (changed output: some F words of short Z-limited moves lower); no change to this crate.
+
+## 0.81.0
+
+- **Family release (0.81.0; PATH-QUALITY, issue #1029):** `openchuck-path` changes how face flow cuts a face that closes round on itself and adds two notes; no change to this crate.
+
+## 0.80.0
+
+- **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
+
 ## 0.79.0
 
 - **Family release (0.79.0; WORK-FRAME, WF-1):** `openchuck-types` writes a position in a message from the work zero and `openchuck-path` follows it; no change to this crate.

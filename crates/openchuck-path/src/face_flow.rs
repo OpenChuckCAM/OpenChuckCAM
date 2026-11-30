@@ -2215,6 +2215,17 @@ struct FaceCut {
     ring_words: String,
     /// Its passes are already directed (rings, which never reverse).
     one_way: bool,
+    /// Cut as a band of rings and the pieces beyond it, one at a time:
+    /// the rings and the pieces counted (Automatic on a face that closes
+    /// round on itself, issue #1029).
+    split: Option<(usize, usize)>,
+    /// The notes for the strips narrower than the tool's flat end, each
+    /// cut in one pass down its middle, and for the tool's centre beyond
+    /// the face's edge.
+    strip_notes: Vec<String>,
+    /// The passes (by place in `passes`) cut down the middle of a strip
+    /// narrower than the flat end, which a strip note covers.
+    narrow: Vec<usize>,
 }
 
 #[allow(clippy::too_many_lines)]
@@ -2349,13 +2360,101 @@ fn face_flow(
             (Pattern::Automatic, Some(f)) => notched(f),
             _ => true,
         };
-        cuts.push(match f {
-            Some(f) if !along_outline => cut_face(f, &tooling, &profile, context)?,
+        // Automatic on a face that closes round on itself: rings round its
+        // band, then each piece beyond it on its own (issue #1029).
+        let mut declined = None;
+        let split = match (settings.pattern, f) {
+            (Pattern::Automatic, Some(_)) if along_outline => outline::cut_split(
+                model,
+                brep,
+                *id,
+                face,
+                closed,
+                &tooling,
+                &profile,
+                context,
+                &mut declined,
+            )?,
+            _ => None,
+        };
+        cuts.push(match (f, split) {
+            (_, Some(cut)) => cut,
+            (Some(f), None) if !along_outline => cut_face(f, &tooling, &profile, context)?,
             _ => outline::cut_outline(model, brep, *id, face, closed, &tooling, &profile, context)?,
         });
+        // Why a face that closes round was not split (CodeRabbit on #1044).
+        if let (Some(note), Some(cut)) = (declined, cuts.last_mut()) {
+            cut.strip_notes.push(note);
+        }
+        if let Some(cut) = cuts.last_mut()
+            && let Some(note) = beyond_note(face, cut, &tooling)
+        {
+            cut.strip_notes.push(note);
+        }
     }
     context.report("face-flow finishing", total as u64, Some(total as u64));
     assemble(cuts, &tooling, input, context)
+}
+
+/// The note for a face whose passes run the tool's centre beyond its edge
+/// by more than the tolerance (issue #1029; the owner's answer A to Q3): the
+/// centre, taken to its nearest point on the face, is off it along the face
+/// by more than the tolerance. The centre is the middle of a flat end (the
+/// tip, on the tool's axis); a ball's centre is taken to the part at its
+/// contact. Passes a
+/// narrow strip's note covers are left out. Information: the cut is still
+/// checked against the part as before (OP-12), and nothing here says it is
+/// safe (NFR-12).
+fn beyond_note(face: &ExactFace, cut: &FaceCut, tooling: &Tooling<'_>) -> Option<String> {
+    let tolerance = tooling.settings.tolerance;
+    let along = openchuck_types::kinematics::axis_direction(tooling.input.rotary.axis);
+    let flat_end = outline::flat_radius(tooling.profile) > 0.0;
+    let mut passes = 0;
+    let mut most: f64 = 0.0;
+    let (mut x0, mut x1) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut a0, mut a1) = (f64::INFINITY, f64::NEG_INFINITY);
+    for (k, runs) in cut.passes.iter().enumerate() {
+        if cut.narrow.contains(&k) {
+            continue;
+        }
+        let mut beyond = false;
+        let mut seed = None;
+        for c in runs.iter().flatten() {
+            let centre = if flat_end { c.tip } else { c.contact };
+            let near = match seed {
+                Some(uv) => face.closest_from(centre, uv, f64::INFINITY),
+                None => face.closest(centre),
+            };
+            let Some(near) = near else {
+                continue;
+            };
+            seed = Some(near.uv);
+            let off = centre - near.point.point;
+            let n = near.point.normal.get();
+            let d = (off - n * off.dot(n)).length();
+            if d > tolerance {
+                beyond = true;
+                most = most.max(d);
+                let x = c.tip.to_vec().dot(along);
+                x0 = x0.min(x);
+                x1 = x1.max(x);
+                a0 = a0.min(c.a.0);
+                a1 = a1.max(c.a.0);
+            }
+        }
+        passes += usize::from(beyond);
+    }
+    (passes > 0).then(|| {
+        format!(
+            "face {}: on {} the tool's centre runs up to {most:.3} mm beyond the face's edge ({} \
+             {x0:.3} to {x1:.3} near A {a0:.0} to {a1:.0}); the tool still cuts the face with the \
+             part of its end that is over it, and past the edge it is over the neighbouring faces \
+             or the air",
+            cut.id.0,
+            crate::counted(passes, "pass", "passes"),
+            tooling.input.rotary.axis.name()
+        )
+    })
 }
 
 /// Whether the passes from a face's guide would leave it in places (its
@@ -2600,6 +2699,9 @@ fn cut_face(
         outline: false,
         ring_words,
         one_way: closed_face,
+        split: None,
+        strip_notes: Vec::new(),
+        narrow: Vec::new(),
     })
 }
 
@@ -3063,7 +3165,8 @@ fn step_on(
         let phi = 90.0 - deg / tooling.sense;
         let normal = sp.normal.get();
         let target = polar(normal)?;
-        if (near(target, phi) - phi).abs() > settings.tilt + settings.lead.abs() + 1e-9 {
+        // A hair over the band for rounding, so a band of none still holds.
+        if (near(target, phi) - phi).abs() > settings.tilt + settings.lead.abs() + 1e-6 {
             return None;
         }
         let Sample::Cut(pose) = tooling.place(label, sp.point, normal, phi) else {
@@ -3135,6 +3238,8 @@ fn assemble(
     // reaching pass's runs by their first contact, to count the passes that
     // still cut (issue #631; CodeRabbit on #854).
     let mut plans: Vec<NotePlan> = Vec::new();
+    // The notes for strips cut in one pass down their middle (issue #1029).
+    let mut strip_notes: Vec<String> = Vec::new();
     let key = |c: &CutPoint| {
         [
             c.contact.x.to_bits(),
@@ -3201,9 +3306,22 @@ fn assemble(
                 }
             }
         }
+        // Every pattern's notes on its face (CodeRabbit on #1044: an Along
+        // guide cut's note for a centre beyond the edge was dropped).
+        strip_notes.append(&mut cut.strip_notes);
         if cut.outline {
-            plans.push((
-                format!(
+            let words = match cut.split {
+                Some((rings, pieces)) => format!(
+                    "face {} closes round on itself, so it is cut in {} round its band, then \
+                     each of {} beyond the band on its own, along its edges and back, one after \
+                     another round the rotary axis: {} in all, up to {:.3} mm apart along the face",
+                    cut.id.0,
+                    crate::counted(rings, "ring", "rings"),
+                    crate::counted(pieces, "piece", "pieces"),
+                    crate::counted(geometric, "pass", "passes"),
+                    cut.spacing
+                ),
+                None => format!(
                     "face {} follows its outline, edges {} ({:.1} mm long), inwards in {} up to \
                      {:.3} mm apart along the face",
                     cut.id.0,
@@ -3212,10 +3330,8 @@ fn assemble(
                     crate::counted(geometric, "pass", "passes"),
                     cut.spacing
                 ),
-                geometric,
-                pass_keys,
-                String::new(),
-            ));
+            };
+            plans.push((words, geometric, pass_keys, String::new()));
             let runs = cut.joined.take().unwrap_or_default();
             for points in runs {
                 out_face.push(plans.len() - 1);
@@ -3361,6 +3477,7 @@ fn assemble(
     notes.extend(
         face_notes
             .into_iter()
+            .chain(strip_notes)
             .map(|note| Notice::information(note).about(topic::FACE_FLOW)),
     );
     let mut warnings = Vec::new();
