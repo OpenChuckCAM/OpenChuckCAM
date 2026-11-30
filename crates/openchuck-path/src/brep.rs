@@ -2065,7 +2065,7 @@ impl ParametricFace for ExactFace {
                     let p = origin + d * t;
                     let (u, v) = a.uv_of(p);
                     let (u, v) = self.wrapped(Uv { u, v });
-                    if self.contains(Uv { u, v })
+                    if (self.contains(Uv { u, v }) || self.on_an_edge(Uv { u, v }))
                         && let Some(h) = self.make_hit(t, u, v, p, d)
                     {
                         out.push(h);
@@ -2076,7 +2076,7 @@ impl ParametricFace for ExactFace {
                 let mut hits = self.nurbs_ray(n, g, origin, d, max_distance);
                 hits.sort_by(|a, b| a.0.total_cmp(&b.0));
                 for (t, u, v, p) in hits {
-                    if self.contains(Uv { u, v })
+                    if (self.contains(Uv { u, v }) || self.on_an_edge(Uv { u, v }))
                         && let Some(h) = self.make_hit(t, u, v, p, d)
                     {
                         out.push(h);
@@ -2101,6 +2101,35 @@ impl ParametricFace for ExactFace {
         us.iter()
             .take(nu)
             .any(|&x| vs.iter().take(nv).any(|&y| self.inside_one(x, y)))
+    }
+}
+
+impl ExactFace {
+    /// Whether `uv` lies on one of the face's trim loops, within the
+    /// rounding of the parameters ([`TOL`] of each range, as the box of a
+    /// face with no loops allows). A ray that meets the surface there meets
+    /// the face's edge: the loop's points carry the kernel's rounding, so
+    /// the trim test alone can put such a point outside both of the faces
+    /// that share the edge, or outside a closed face on both sides of its
+    /// seam, and the ray would pass through the part (issue #1043).
+    fn on_an_edge(&self, uv: Uv) -> bool {
+        if self.loops.is_empty() || !uv.u.is_finite() || !uv.v.is_finite() {
+            return false;
+        }
+        let b = self.bounds;
+        let (tu, tv) = (TOL * (1.0 + b[1] - b[0]), TOL * (1.0 + b[3] - b[2]));
+        let (u, v) = self.wrapped(uv);
+        let shifts = |x: f64, period: Option<f64>| match period {
+            Some(p) => ([x, x - p, x + p], 3),
+            None => ([x, x, x], 1),
+        };
+        let (us, nu) = shifts(u, self.period_u);
+        let (vs, nv) = shifts(v, self.period_v);
+        us.iter().take(nu).any(|&x| {
+            vs.iter()
+                .take(nv)
+                .any(|&y| self.trim.on_a_loop(x, y, tu, tv))
+        })
     }
 }
 

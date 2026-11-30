@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (SE-PERF; issue #1043; the follow-up of 30 Nov 2026 to decision 0277, proposed; not breaking, output change; the version is the coordinator's to assign at release)
+
+- **Fixed, changed output on STEP parts where a ray meets a face's edge:** `BrepSurface::cast_ray` (and `ExactFace::ray_hits`) keep a crossing that lies on one of the face's trim loops within the rounding of the parameters. The trim test alone could put such a point outside both faces that share the edge, or outside a closed face on both sides of its seam, and the ray passed through the part. Simultaneous finishing then took the surface along such an edge for hidden from its drive and gave it hidden-surface passes; those passes are no longer made. The trim test, the projection and the tool drops are unchanged.
+
 ## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking only through `openchuck-types`)
 
 - **Changed output:** every position along the rotary axis in a warning, a note or a refusal (finishing end faces, shoulders and held faces, the unreached areas of simultaneous finishing, facing's held regions, rest machining's rings, swarf's and edge following's points, flutes, pencil) is written from the work zero of the `JobContext` it is given (`JobContext::with_work_frame`), settled once at the end of `generate`, `generate_in_region` and `generate_in_zones`. With a work zero of 0, which `JobContext::new` gives, every text is as before; the moves never depend on it. The refusal for a connection outside the machine's travel says "machine X", "Y" and "Z" before its numbers.
