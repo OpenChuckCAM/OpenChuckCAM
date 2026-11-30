@@ -1202,6 +1202,8 @@ mod tests {
         p.app.register_strategy(Arc::new(OneRing)).unwrap();
         p.add_operation("Ring", "one_ring");
         let out = p.dir.join("out");
+        p.app
+            .set_post(Some(crate::PostSelection::Builtin("makera-z1".into())));
         let run = Arc::new(p.app.regenerate().unwrap());
         assert!(!run.gcode.is_empty());
         let plan = p.app.prepare_output(&out, &run).unwrap();
