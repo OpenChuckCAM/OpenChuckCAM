@@ -74,12 +74,16 @@ fn convex_edges(
         let Some(edge) = model.edges.get(e.0 as usize) else {
             continue;
         };
-        let beyond: Vec<_> = edge
+        // The next faces' surfaces, sampled over their mesh's triangles
+        // finely enough that a triangle wider than the reach still gives
+        // points within it: a wall meshed coarsely is read as it rises,
+        // not only at its mesh's vertices (CodeRabbit on #1044).
+        let beyond: Vec<Point3> = edge
             .faces
             .iter()
             .filter(|f| **f != brep.id)
             .filter_map(|f| model.faces.get(f.0 as usize))
-            .flat_map(|f| f.tessellation.vertices.iter().copied())
+            .flat_map(|f| triangle_samples(&f.tessellation, 0.5 * reach))
             .collect();
         let n = edge.polyline.len();
         let mut highest = f64::NEG_INFINITY;
@@ -103,6 +107,30 @@ fn convex_edges(
         }
         if highest <= tolerance.max(1e-3) {
             out.insert(*e);
+        }
+    }
+    out
+}
+
+/// Points over each triangle of `mesh`, no more than about `spacing` apart
+/// (its vertices among them), up to 32 to a side.
+fn triangle_samples(mesh: &openchuck_types::mesh::TriangleMesh, spacing: f64) -> Vec<Point3> {
+    let mut out = Vec::new();
+    for t in &mesh.triangles {
+        let [Some(a), Some(b), Some(c)] = t.map(|k| mesh.vertices.get(k as usize).copied()) else {
+            continue;
+        };
+        let longest = a.distance(b).max(b.distance(c)).max(c.distance(a));
+        let m = if spacing > 0.0 {
+            ((longest / spacing).ceil() as usize).clamp(1, 32)
+        } else {
+            1
+        };
+        for i in 0..=m {
+            for j in 0..=m - i {
+                let (s, t) = (i as f64 / m as f64, j as f64 / m as f64);
+                out.push(a + (b - a) * s + (c - a) * t);
+            }
         }
     }
     out

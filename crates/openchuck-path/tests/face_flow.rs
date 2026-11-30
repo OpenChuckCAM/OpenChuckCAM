@@ -4014,3 +4014,54 @@ fn req_op_28_a_strip_note_is_given_only_while_its_pass_still_cuts() {
     // The tips' passes are about 10 mm long; the band's rings are longer.
     assert_eq!(strips(11.0), 0);
 }
+
+/// Issue #1029 (CodeRabbit on #1044): the rising wall is read from its
+/// surface, not only its mesh's vertices. The walled crown's cone meshed
+/// with only its two boundary rows (its outer row 4.24 mm from the shared
+/// edge, beyond the 3.175 mm the edge is read within) still rises there:
+/// the band's rings are spaced from the edge itself, none the flat's
+/// radius in.
+#[test]
+fn req_op_28_a_rising_wall_meshed_coarsely_is_still_a_rising_wall() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let mut model = crown_with(8.0, 10.0, true);
+    {
+        let wall = &mut model.faces[1];
+        let tau = std::f64::consts::TAU;
+        let (r, angle) = (20.0, std::f64::consts::FRAC_PI_4);
+        let slant = 3.0 / angle.cos();
+        let cone = |u: f64, v: f64| {
+            let w = r + v * angle.sin();
+            p3(-v * angle.cos(), w * u.sin(), w * u.cos())
+        };
+        let n = 64usize;
+        let mut tess = TriangleMesh::default();
+        for i in 0..=n {
+            let u = tau * i as f64 / n as f64;
+            tess.vertices.push(cone(u, 0.0));
+            tess.vertices.push(cone(u, slant));
+        }
+        for i in 0..n {
+            let (a, b, c, d) = (2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3);
+            let [a, b, c, d] = [a, b, c, d].map(|k| u32::try_from(k).unwrap());
+            tess.triangles.push([a, c, d]);
+            tess.triangles.push([a, d, b]);
+        }
+        wall.tessellation = tess;
+    }
+    let rig = Rig::new(model, &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let walled = band_rings(&out, 10.0);
+    assert!(
+        !walled.iter().any(|x| (x - 1.5875).abs() < 0.01),
+        "a ring the flat's radius in from a rising wall: {walled:?}"
+    );
+}
