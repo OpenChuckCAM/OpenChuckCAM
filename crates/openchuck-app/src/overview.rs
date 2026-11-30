@@ -1045,6 +1045,9 @@ struct SetupChecked {
     /// checks from an earlier revision still convert their machine
     /// coordinates with the reference they were made against.
     rotary_reference_x: Option<f64>,
+    /// The setup's work zero the checks ran with: the positions in their warnings are written from
+    /// it, also while a change of **Zero at X** has made the checks old (decision record 0699).
+    work_frame: openchuck_types::position::WorkFrame,
 }
 
 /// What the checks job found: the model files, the mesh checks, the setup
@@ -1099,6 +1102,10 @@ struct RecordState {
     /// Each setup's closed pockets too small to measure, from the last
     /// simulation of it (issue 849); shown while that simulation is current.
     too_small: BTreeMap<SetupId, crate::simulation::TooSmallSummary>,
+    /// The operations each setup's last simulation ran (issue 1018): what it
+    /// found about the part holds for the setup's enabled operations only
+    /// while they are these.
+    simulated_operations: BTreeMap<SetupId, Vec<OperationId>>,
 }
 
 /// What a pipeline run is doing with the operation it has reached
@@ -1280,6 +1287,8 @@ impl GenerationRecord {
             // Material no tool can reach, by setup (issue 478): a simulated
             // run replaces what its setups said before.
             for setup in run.simulation.iter().flat_map(|r| r.setups.iter()) {
+                s.simulated_operations
+                    .insert(setup.id, setup.operation_ids.clone());
                 match setup.reach.as_ref().and_then(|r| r.enclosed.as_ref()) {
                     Some(summary) => {
                         s.enclosed.insert(setup.id, summary.warning(&setup.setup));
@@ -1489,6 +1498,7 @@ pub(crate) fn run_checks(
             unheld_tabs,
             has_machine: project.machine().is_some(),
             rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
+            work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
         });
     }
     let keys = status_keys(project);
@@ -2432,17 +2442,27 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
         let at = |part| ItemRef::SetupPart(s.id, part);
         // Whether the simulation that found the material no tool can reach
         // (issue 478; NFR-12) or the pockets too small to measure (issue 849)
-        // is current for every enabled operation of the setup.
+        // is current for every enabled operation of the setup, and for no
+        // others: a run that also simulated an operation since turned off
+        // found them with it (issue 1018).
         let simulation_current = || {
-            let mut operations = project
+            let enabled: Vec<OperationId> = project
                 .operations()
                 .iter()
                 .filter(|o| o.setup == s.id && o.enabled)
-                .peekable();
-            operations.peek().is_some()
-                && operations.all(|o| {
+                .map(|o| o.id)
+                .collect();
+            !enabled.is_empty()
+                && record.simulated_operations.get(&s.id).is_some_and(|ran| {
+                    let mut ran = ran.clone();
+                    ran.sort_unstable();
+                    let mut enabled = enabled.clone();
+                    enabled.sort_unstable();
+                    ran == enabled
+                })
+                && enabled.iter().all(|id| {
                     matches!(
-                        (keys.get(&o.id), record.simulated.get(&o.id)),
+                        (keys.get(id), record.simulated.get(id)),
                         (Some(k), Some(simulated)) if k.chained == *simulated
                     )
                 })
@@ -2672,7 +2692,7 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
                     &s.name,
                     w,
                     found.rotary_reference_x,
-                    openchuck_types::position::WorkFrame::of_setup(&s.frame),
+                    found.work_frame,
                 ));
                 // A possible collision must be acknowledged before the
                 // program is written (decision record 0538).
