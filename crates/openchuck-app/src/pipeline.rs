@@ -407,7 +407,7 @@ pub(crate) fn regenerate(
                 .iter()
                 .find(|s| s.id == operation.setup)
                 .map(|s| s.stock() as &dyn StockModel);
-            let made = Arc::new(crate::operation::generate_operation_on(
+            let mut made = Arc::new(crate::operation::generate_operation_on(
                 location,
                 project,
                 operation.id,
@@ -437,14 +437,10 @@ pub(crate) fn regenerate(
             {
                 // A put that replaced a result another run had put under
                 // this key counts as a replacement of this run's too.
-                if let Some(now) = cache.put(
-                    operation.id,
-                    key,
-                    Arc::clone(&made),
-                    generation,
-                    replaced,
-                    &made_here,
-                ) {
+                let (held, now) =
+                    cache.put(operation.id, key, made, generation, replaced, &made_here);
+                made = held;
+                if let Some(now) = now {
                     replaced = now;
                 }
                 made_here.push((operation.id, key));
@@ -1130,7 +1126,7 @@ mod tests {
             replaced,
             &[],
         );
-        assert_eq!(after, Some(replaced + 1), "counted as a replacement");
+        assert_eq!(after.1, Some(replaced + 1), "counted as a replacement");
         assert_eq!(cache.replaced(), replaced + 1);
         assert!(!cache.has_posted(), "the files posted from the old one");
         let now = cache.entries_kept();
@@ -1138,14 +1134,16 @@ mod tests {
         assert_eq!(now[0].0, first);
         // The same toolpath again is not a replacement.
         assert_eq!(
-            cache.put(
-                first,
-                key,
-                Arc::clone(&now[0].2),
-                generation,
-                replaced + 1,
-                &[]
-            ),
+            cache
+                .put(
+                    first,
+                    key,
+                    Arc::clone(&now[0].2),
+                    generation,
+                    replaced + 1,
+                    &[]
+                )
+                .1,
             None
         );
         assert_eq!(cache.replaced(), replaced + 1);

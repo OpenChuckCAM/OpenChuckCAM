@@ -184,8 +184,9 @@ impl PipelineCache {
         self.lock().generation
     }
 
-    /// Stores a result and returns the count of replacements after it when
-    /// it was a replacement itself (issue #999). Nothing is stored if the
+    /// Stores a result and returns the toolpath now kept under the key (the
+    /// one already there when it is equal) with the count of replacements
+    /// after it when it was a replacement itself (issue #999). Nothing is stored if the
     /// cache was cleared since `generation` was read, or a replacement was
     /// counted since `replaced` was read, because the result may predate it.
     ///
@@ -204,17 +205,24 @@ impl PipelineCache {
         generation: u64,
         replaced: u64,
         made: &[(OperationId, Key)],
-    ) -> Option<u64> {
+    ) -> (Arc<OperationPath>, Option<u64>) {
         let mut state = self.lock();
         let keep = state.versions;
         if keep == 0 || state.generation != generation || state.replaced != replaced {
-            return None;
+            return (value, None);
         }
-        let differs = state
+        let existing = state
             .entries
             .get(&id)
             .and_then(|versions| versions.iter().find(|(k, _)| *k == key))
-            .is_some_and(|(_, entry)| *entry.path != *value);
+            .map(|(_, entry)| Arc::clone(&entry.path));
+        let differs = existing.as_ref().is_some_and(|old| **old != *value);
+        // An equal toolpath keeps the allocation already held, so the files
+        // posted from it stay the ones for this toolpath.
+        let value = match existing {
+            Some(old) if !differs => old,
+            _ => value,
+        };
         if differs {
             let mut own = made.to_vec();
             own.push((id, key));
@@ -227,13 +235,14 @@ impl PipelineCache {
             (
                 key,
                 Entry {
-                    path: value,
+                    path: Arc::clone(&value),
                     stock: None,
                 },
             ),
         );
         versions.truncate(keep);
-        differs.then_some(state.replaced)
+        let now = differs.then_some(state.replaced);
+        (value, now)
     }
 
     /// Keeps `stock`, the setup's simulation just after the operation, with
