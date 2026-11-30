@@ -275,6 +275,8 @@ jobs:
     if: (!inputs.only) || inputs.only == 'all' || inputs.only == 'long-tests'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      drift: ${{ steps.drift.outputs.drift }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -283,8 +285,46 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      # The `long` profile selects the tests the Coverage trend job leaves out.
+      # The `long` profile selects the tests the Coverage trend job leaves out, and the
+      # calibration checks of decision record 0725 (issue #700): a work unit whose
+      # time drifts past x2 of the runner's recorded value is written to the report below,
+      # never failed here.
       - run: cargo nextest run --profile long --workspace --locked --no-fail-fast
+        env:
+          OPENCHUCK_CALIBRATION_REPORT: ${{ github.workspace }}/target/calibration-drift.md
+      - name: Calibration drift
+        id: drift
+        if: always()
+        run: |
+          if [ -s target/calibration-drift.md ]; then
+            echo "drift=true" >> "$GITHUB_OUTPUT"
+            { echo '| Unit | Recorded | Measured | Margin |'; echo '| --- | --- | --- | --- |'; cat target/calibration-drift.md; } | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "drift=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Decision decision 0725 (issue #700): red only when the long-tests job found a work
+  # unit's time drifted past x2 of its calibration, so the issues job below keeps one issue
+  # for it (`nightly-calibration-drift`) without failing the long-tests job. No build: about
+  # 10 s of runner time a night. A failing long test still fails the long-tests job, as before.
+  calibration-drift:
+    name: Calibration drift
+    needs: long-tests
+    if: always() && needs.long-tests.result != 'skipped' && needs.long-tests.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: A work unit drifted from its calibration
+        env:
+          DRIFT: ${{ needs.long-tests.outputs.drift }}
+        run: |
+          if [ "$DRIFT" = "true" ]; then
+            echo "::error title=Calibration drift::A work unit took more than twice its recorded time; see the long-tests job's summary and decision record 0725"
+            exit 1
+          fi
+          echo "No drift."
 
   beta:
     name: Beta toolchain (${{ matrix.os }})
@@ -310,7 +350,7 @@ jobs:
   # runs on `main` only (a manual run on another branch never touches the issues).
   issues:
     name: Nightly issues
-    needs: [fuzz, step-mutations, sanitizer, long-tests, beta]
+    needs: [fuzz, step-mutations, sanitizer, long-tests, calibration-drift, beta]
     if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -334,4 +374,5 @@ jobs:
             step-mutations|STEP mutation run|Nightly: the STEP mutation run failed
             sanitizer|AddressSanitizer on the STEP wrapper|Nightly: the AddressSanitizer run failed
             long-tests|Long-running tests|Nightly: a long-running test failed
+            calibration-drift|Calibration drift|Nightly: a work unit's time drifted from its calibration
             beta|Beta toolchain|Nightly: the beta toolchain build or tests failed
