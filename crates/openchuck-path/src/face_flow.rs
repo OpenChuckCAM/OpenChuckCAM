@@ -2362,10 +2362,19 @@ fn face_flow(
         };
         // Automatic on a face that closes round on itself: rings round its
         // band, then each piece beyond it on its own (issue #1029).
+        let mut declined = None;
         let split = match (settings.pattern, f) {
-            (Pattern::Automatic, Some(_)) if along_outline => {
-                outline::cut_split(model, brep, *id, face, closed, &tooling, &profile, context)?
-            }
+            (Pattern::Automatic, Some(_)) if along_outline => outline::cut_split(
+                model,
+                brep,
+                *id,
+                face,
+                closed,
+                &tooling,
+                &profile,
+                context,
+                &mut declined,
+            )?,
             _ => None,
         };
         cuts.push(match (f, split) {
@@ -2373,6 +2382,10 @@ fn face_flow(
             (Some(f), None) if !along_outline => cut_face(f, &tooling, &profile, context)?,
             _ => outline::cut_outline(model, brep, *id, face, closed, &tooling, &profile, context)?,
         });
+        // Why a face that closes round was not split (CodeRabbit on #1044).
+        if let (Some(note), Some(cut)) = (declined, cuts.last_mut()) {
+            cut.strip_notes.push(note);
+        }
         if let Some(cut) = cuts.last_mut()
             && let Some(note) = beyond_note(face, cut, &tooling)
         {
@@ -3293,8 +3306,10 @@ fn assemble(
                 }
             }
         }
+        // Every pattern's notes on its face (CodeRabbit on #1044: an Along
+        // guide cut's note for a centre beyond the edge was dropped).
+        strip_notes.append(&mut cut.strip_notes);
         if cut.outline {
-            strip_notes.append(&mut cut.strip_notes);
             let words = match cut.split {
                 Some((rings, pieces)) => format!(
                     "face {} closes round on itself, so it is cut in {} round its band, then \

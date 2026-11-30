@@ -1705,8 +1705,10 @@ fn req_op_28_automatic_rings_the_band_then_cuts_each_tip_on_its_own() {
         .windows(2)
         .map(|w| (w[1] - w[0]).rem_euclid(360.0))
         .collect();
+    // Each time on to the next tip, a fifth of a turn, the same way round.
     assert!(
-        steps.iter().all(|d| (d - steps[0]).abs() < 20.0),
+        steps.iter().all(|d| (d - steps[0]).abs() < 20.0)
+            && ((steps[0] - 72.0).abs() < 20.0 || (steps[0] - 288.0).abs() < 20.0),
         "the tips are not cut in order round A: {seen:?}"
     );
 }

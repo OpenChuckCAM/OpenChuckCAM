@@ -375,8 +375,10 @@ fn path_length(g: &Grid, p: &Path) -> f64 {
 
 /// One pass down a piece's middle, row by row out from the band: the
 /// middle of its points in each row (a piece beyond the band runs out
-/// across the rows).
-fn middle(rows: &Rows<'_>, piece: &Piece, b0: usize) -> Vec<(f64, f64)> {
+/// across the rows). None where a row of the piece is in two parts or more
+/// (a piece that forks): one pass cannot run down the middle of each
+/// (CodeRabbit on #1044).
+fn middle(rows: &Rows<'_>, piece: &Piece, b0: usize) -> Option<Vec<(f64, f64)>> {
     let na = rows.na as f64;
     let mut by_row: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for n in &piece.nodes {
@@ -397,15 +399,18 @@ fn middle(rows: &Rows<'_>, piece: &Piece, b0: usize) -> Vec<(f64, f64)> {
             let a = a as f64;
             a + ((prev - a) / na).round() * na
         };
-        let lo = list.iter().map(|a| near(*a)).fold(f64::INFINITY, f64::min);
-        let hi = list
-            .iter()
-            .map(|a| near(*a))
-            .fold(f64::NEG_INFINITY, f64::max);
+        let mut at: Vec<f64> = list.iter().map(|a| near(*a)).collect();
+        at.sort_by(f64::total_cmp);
+        if at.windows(2).any(|w| matches!(w, [x, y] if y - x > 1.5)) {
+            return None;
+        }
+        let (Some(&lo), Some(&hi)) = (at.first(), at.last()) else {
+            continue;
+        };
         prev = 0.5 * (lo + hi);
         xy.push(rows.xy(prev, b as f64));
     }
-    xy
+    Some(xy)
 }
 
 /// The note for a strip narrower than the tool's flat end, cut in one pass
@@ -435,8 +440,6 @@ fn strip_note(
         [] => String::new(),
     };
     // A width that varies along the strip by more than its last digit is
-    // given as its range, and so is how far the tool reaches past it.
-    // A width that varies along the strip by more than its last digit is
     // given from its narrowest to its widest (the owner's answer A to Q3);
     // the tool reaches past it by the most, at the narrowest.
     let (least, most) = width;
@@ -455,6 +458,16 @@ fn strip_note(
     )
 }
 
+/// The note for a face not split for a piece beyond its band that one pass
+/// down its middle cannot reach all of (CodeRabbit on #1044).
+fn short_piece(id: FaceId) -> String {
+    format!(
+        "face {}: a piece beyond its band is too short out from it for one pass down its middle \
+         to reach all of it; the face follows its outline instead",
+        id.0
+    )
+}
+
 /// The face cut as its band of rings and each piece beyond it on its own;
 /// `None` where it has no band or nothing beyond it (it is then cut along
 /// its outline).
@@ -468,7 +481,13 @@ pub(in crate::face_flow) fn cut_split(
     tooling: &Tooling<'_>,
     profile: &RevolvedProfile,
     context: &JobContext<'_>,
+    declined: &mut Option<String>,
 ) -> Result<Option<FaceCut>> {
+    // Only a face that closes round one way can have a band round it:
+    // asked before its edges are read or the grid is built (CodeRabbit on #1044).
+    if closed.period[0].is_some() == closed.period[1].is_some() {
+        return Ok(None);
+    }
     let settings = tooling.settings;
     let step = spacing(&settings, face);
     let rf = flat_radius(profile);
@@ -522,14 +541,18 @@ pub(in crate::face_flow) fn cut_split(
     let mut least = Vec::with_capacity(b1 - b0 + 1);
     for b in b0..=b1 {
         if b > b0 {
-            let mut sum = 0.0;
+            // The most between the two rows anywhere round, so no two rings
+            // are more than a stepover apart at any place round the band
+            // (CodeRabbit on #1044; the mean let them be further apart
+            // where the rows are).
+            let mut most: f64 = 0.0;
             for a in 0..na {
                 if let (Some(p), Some(q)) = (point(rows.node(a, b)), point(rows.node(a, b - 1))) {
-                    sum += p.distance(q);
+                    most = most.max(p.distance(q));
                 }
             }
             let last = s.last().copied().unwrap_or(0.0);
-            s.push(last + sum / na as f64);
+            s.push(last + most);
         }
         least.push(
             (0..na)
@@ -599,7 +622,12 @@ pub(in crate::face_flow) fn cut_split(
     let mut at: Vec<f64> = if span <= 0.0 {
         vec![0.5 * (s_lo + s_hi)]
     } else {
-        let n = (span / step).ceil().max(1.0) as usize;
+        let n = (span / step).ceil().max(1.0);
+        // Refused before the rings are laid out (CodeRabbit on #1044).
+        if n >= MAX_PASSES as f64 {
+            return Err(too_many(id));
+        }
+        let n = n as usize;
         (0..=n).map(|i| s_lo + span * i as f64 / n as f64).collect()
     };
     // From the band's open side (where the face ends along a whole row).
@@ -769,10 +797,37 @@ pub(in crate::face_flow) fn cut_split(
         }
         // Down its middle, the last pass (and the only one on a strip
         // narrower than the flat end).
-        let xy = middle(&rows, piece, b0);
+        // A piece that forks is not split: the face is cut along its
+        // outline instead.
+        let Some(xy) = middle(&rows, piece, b0) else {
+            *declined = Some(format!(
+                "face {}: a piece beyond its band forks in two, so one pass cannot run down its \
+                 middle; the face follows its outline instead",
+                id.0
+            ));
+            return Ok(None);
+        };
         if xy.len() >= 2 {
             let level = paths.iter().map(|p| p.level).max().unwrap_or(0) + 1;
+            // One pass down a narrow piece's middle must reach all of it:
+            // with the flat end, or within half a stepover, to a spacing of
+            // the grid the piece is found on. A piece it cannot (a lug wider
+            // round than it is long out from the band) is not split: the
+            // face is cut along its outline instead (CodeRabbit on #1044).
             if narrow_piece {
+                let line: Vec<Point3> = xy.iter().filter_map(|q| point_of(*q)).collect();
+                let reach = rf.max(0.5 * step) + g.h;
+                let beyond = piece.nodes.iter().any(|n| {
+                    point(*n).is_some_and(|p| to_polyline(p, &line).is_none_or(|(d, _)| d > reach))
+                });
+                if beyond {
+                    *declined = Some(short_piece(id));
+                    return Ok(None);
+                }
+            }
+            // A ball's narrow piece is not narrower than a flat end: it
+            // has none, so it gets no strip note (CodeRabbit on #1044).
+            if narrow_piece && rf > 0.0 {
                 let mut count: BTreeMap<EdgeId, usize> = BTreeMap::new();
                 for n in &piece.nodes {
                     if let Some(e) = g.edge.get(*n).copied().flatten() {
@@ -792,6 +847,12 @@ pub(in crate::face_flow) fn cut_split(
                 closed: false,
                 level,
             });
+        }
+        // A piece with no pass of its own is not split either: it would be
+        // counted and left (CodeRabbit on #1044).
+        if paths.is_empty() {
+            *declined = Some(short_piece(id));
+            return Ok(None);
         }
         let (mut cut, _) = order_paths(&g, face, wrap, paths, here);
         // The middle pass, last, starts at its end nearer where the pass

@@ -3579,9 +3579,10 @@ fn req_op_28_a_flat_end_insets_its_first_pass_on_a_crowns_wide_tips() {
             assert!(q.x <= 20.0 + 1e-6, "{q:?} is past the tips' ends");
         }
     }
-    // The first pass is the flat's radius in from the tips' sides.
+    // The first pass is the flat's radius in from the tips' sides (and the
+    // tips are cut at all).
     assert!(
-        nearest_side > 1.5875 - 0.01,
+        nearest_side.is_finite() && nearest_side > 1.5875 - 0.01,
         "a centre {nearest_side} mm from a tip's side"
     );
 }
@@ -3638,6 +3639,15 @@ fn req_op_28_a_flat_end_insets_from_a_convex_edge_and_not_from_a_rising_wall() {
     // the flat's radius in, and every ring a whole spacing from the edge.
     let walled = ring_xs(true);
     let spacing = (10.0 - 1.5875) / 9.0;
+    // The rings from two spacings out, clear of where the flat end would
+    // reach into the wall, are each there.
+    for k in 2..=9 {
+        let x = f64::from(k) * spacing;
+        assert!(
+            walled.iter().any(|r| (r - x).abs() < 0.01),
+            "no ring at X {x:.4}: {walled:?}"
+        );
+    }
     assert!(
         walled.iter().all(|x| {
             let k = (x / spacing).round();
@@ -3729,4 +3739,220 @@ fn req_op_28_req_nfr_07_too_many_rings_round_a_band_are_refused() {
         err.contains("face 0 would need more than") && err.contains("raise the stepover"),
         "{err}"
     );
+}
+
+/// A crown as [`crown`], its band X 0 to 10, with tips of any outline:
+/// each is its trim polygon in (u, v) from where it leaves the band's top
+/// (its larger u) to where it comes back to it (its smaller u), the tips
+/// listed from the largest u down, as [`crown_with`] walks them.
+fn crown_of(tips: &[Vec<(f64, f64)>]) -> BrepModel {
+    let tau = std::f64::consts::TAU;
+    let r = 20.0;
+    let band = 10.0;
+    let point = move |u: f64, v: f64| p3(v, r * u.cos(), r * u.sin());
+    let mut b = Builder::default();
+    let mut edges = vec![
+        b.edge(&[0], &|t| point(tau * t, 0.0), false),
+        b.edge(&[0], &|t| point(0.0, band * t), true),
+    ];
+    let mut trim = vec![(0.0, 0.0), (tau, 0.0), (tau, band)];
+    let mut from = (tau, band);
+    for outline in tips {
+        for &to in outline {
+            let f = from;
+            edges.push(b.edge(
+                &[0],
+                &|t| point(f.0 + (to.0 - f.0) * t, f.1 + (to.1 - f.1) * t),
+                (f.0 - to.0).abs() < 1e-12,
+            ));
+            trim.push(to);
+            from = to;
+        }
+    }
+    let f = from;
+    edges.push(b.edge(&[0], &|t| point(f.0 * (1.0 - t), band), false));
+    trim.push((0.0, band));
+    let polygons: Vec<Vec<(f64, f64)>> = tips.to_vec();
+    let inside = move |u: f64, v: f64| {
+        v <= band
+            || polygons.iter().any(|poly| {
+                // Ray casting along +u.
+                let mut ins = false;
+                let n = poly.len();
+                for k in 0..n {
+                    let (a, c) = (poly[k], poly[(k + 1) % n]);
+                    if (a.1 > v) != (c.1 > v) {
+                        let x = a.0 + (v - a.1) / (c.1 - a.1) * (c.0 - a.0);
+                        if u < x {
+                            ins = !ins;
+                        }
+                    }
+                }
+                ins
+            })
+    };
+    b.face(
+        Surface::Cylinder {
+            frame: about_x(),
+            radius: r,
+        },
+        [0.0, tau, 0.0, 20.0],
+        Some(trim),
+        edges,
+        &point,
+        &inside,
+        false,
+    );
+    b.model
+}
+
+/// The furthest any of `samples` (as (u, X) on the crown) lies from the
+/// points `of` the cut points of `out` (their contacts, or their tips),
+/// measured along the face (X, and 20 u round it).
+fn furthest_from(
+    out: &StrategyOutput,
+    samples: &[(f64, f64)],
+    of: impl Fn(&CutPoint) -> Point3,
+) -> (f64, (f64, f64)) {
+    let tau = std::f64::consts::TAU;
+    let cs: Vec<(f64, f64)> = out
+        .passes
+        .iter()
+        .flat_map(|p| p.points.iter().map(&of))
+        .map(|q| (angle(q).rem_euclid(tau), q.x))
+        .collect();
+    samples
+        .iter()
+        .map(|&(u, x)| {
+            let d = cs
+                .iter()
+                .map(|&(cu, cx)| {
+                    let du = (cu - u).rem_euclid(tau);
+                    (20.0 * du.min(tau - du)).hypot(cx - x)
+                })
+                .fold(f64::INFINITY, f64::min);
+            (d, (u, x))
+        })
+        .fold((0.0, (0.0, 0.0)), |m, d| if d.0 > m.0 { d } else { m })
+}
+
+/// Points over the rectangle u0..u1, x0..x1 of the crown, 0.1 mm apart.
+fn crown_samples(u0: f64, u1: f64, x0: f64, x1: f64) -> Vec<(f64, f64)> {
+    let nu = ((u1 - u0) * 20.0 / 0.1).ceil() as usize;
+    let nx = ((x1 - x0) / 0.1).ceil() as usize;
+    (0..=nu)
+        .flat_map(|i| {
+            (0..=nx).map(move |j| {
+                (
+                    u0 + (u1 - u0) * i as f64 / nu as f64,
+                    x0 + (x1 - x0) * j as f64 / nx as f64,
+                )
+            })
+        })
+        .collect()
+}
+
+/// Issue #1029 (CodeRabbit on #1044): a tip that forks into two arms
+/// beyond the band cannot be cut by one pass down its middle; every point
+/// of both arms is still within the stepover's half and a little of a cut
+/// (here 0.75 mm, at a 1 mm stepover), not left between the arms' first
+/// passes.
+#[test]
+fn req_op_28_a_tip_that_forks_has_both_its_arms_cut_to_the_stepover() {
+    // A tip 6 mm wide from X 10 to 14, then two arms 2 mm wide to X 20.
+    let c = 2.0;
+    let w = 0.1;
+    let fork = vec![
+        (c + 3.0 * w, 10.0),
+        (c + 3.0 * w, 20.0),
+        (c + 2.0 * w, 20.0),
+        (c + 2.0 * w, 14.0),
+        (c + w, 14.0),
+        (c + w, 20.0),
+        (c, 20.0),
+        (c, 10.0),
+    ];
+    let plain = vec![(0.4, 10.0), (0.4, 20.0), (0.3, 20.0), (0.3, 10.0)];
+    let rig = Rig::new(crown_of(&[fork, plain]), &ball(3.0));
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let mut samples = crown_samples(c + 0.01, c + w - 0.01, 14.5, 19.5);
+    samples.extend(crown_samples(
+        c + 2.0 * w + 0.01,
+        c + 3.0 * w - 0.01,
+        14.5,
+        19.5,
+    ));
+    let (d, at) = furthest_from(&out, &samples, |c| c.contact);
+    assert!(
+        d < 0.75,
+        "the arm at {at:?} is {d:.3} mm from a cut: {:#?}",
+        out.notes()
+    );
+    assert!(
+        out.notes().contains(
+            &"face 0: a piece beyond its band forks in two, so one pass cannot run down its \
+                middle; the face follows its outline instead"
+        ),
+        "{:#?}",
+        out.notes()
+    );
+}
+
+/// Issue #1029 (CodeRabbit on #1044): a short piece beyond the band, a lug
+/// 6 mm round and 0.3 mm out from it (one row of the face's grid), is
+/// reached all over: a ball's contacts come within 0.75 mm (at a 1 mm
+/// stepover) of every point of it, and a flat end's centre within its
+/// radius; a pass down its middle would leave its corners, and it is not
+/// named as a strip narrower than the flat end.
+#[test]
+fn req_op_28_a_short_lug_beyond_the_band_is_cut_all_over() {
+    let lug = vec![(1.3, 10.0), (1.3, 10.3), (1.0, 10.3), (1.0, 10.0)];
+    let plain = vec![(0.4, 10.0), (0.4, 20.0), (0.3, 20.0), (0.3, 10.0)];
+    let samples = crown_samples(1.0, 1.3, 10.0, 10.3);
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    for (tool, reach, by_tip) in [(ball(3.0), 0.75, false), (flat, 1.5875 + 0.01, true)] {
+        let rig = Rig::new(crown_of(&[lug.clone(), plain.clone()]), &tool);
+        let out = rig
+            .output(
+                &rig.strategy(&[0], &[]),
+                &values(
+                    1.0,
+                    &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+                ),
+            )
+            .unwrap_or_else(|e| panic!("refused: {e}"));
+        let (d, at) = if by_tip {
+            furthest_from(&out, &samples, |c| c.tip)
+        } else {
+            furthest_from(&out, &samples, |c| c.contact)
+        };
+        assert!(
+            d < reach,
+            "the lug at {at:?} is {d:.3} mm from the tool: {:#?}",
+            out.notes()
+        );
+        assert!(
+            !out.notes().iter().any(|n| n.contains("X 10.000 to 10.250")),
+            "{:#?}",
+            out.notes()
+        );
+        if by_tip {
+            assert!(
+                out.notes().contains(
+                    &"face 0: a piece beyond its band is too short out from it for one pass \
+                        down its middle to reach all of it; the face follows its outline instead"
+                ),
+                "{:#?}",
+                out.notes()
+            );
+        }
+    }
 }
