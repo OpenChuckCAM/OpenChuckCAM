@@ -1,6 +1,6 @@
 # 0714: Round facing keeps the stock to leave from the part only, and leaves unfaced where the part stands above the finished radius (OP-24, SET-09, NFR-07, NFR-12, GC-07; issue #996; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answers on issue #996, relayed by the coordinator (decision 0049):
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049), on the owner's instruction "Mark the already merged decision records as accepted". It was proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answers on issue #996, relayed by the coordinator (decision 0049):
   - H1: Round's stock to leave is kept from the part, not from the held region;
   - O3, built as F: where the part with its stock to leave stands above the finished radius, Round leaves the face unfaced there and says so, instead of being refused;
   - the note's wording, the owner's answer C;
@@ -95,5 +95,44 @@ Tests were written first, each seen failing before the code. All are in release,
 Not verified:
 - through the LinuxCNC post (#998);
 - no air or wood cut.
+
+Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
+
+## Verification (review findings of #1012, issue #1013)
+
+**Status of this addendum:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PATH-QUALITY.
+
+Seven sev3 findings from CodeRabbit's review of #1012 (lane PATH-QUALITY), fixed in one small pull request. No new decision number was needed. None of them made the program cut into the part, the grip or the stock to leave.
+
+**What changes:**
+1. **The note names only what is left within the faced span.** The note's stretches were widened but not clipped or joined. They are now the same clipped, joined stretches the completion check leaves out (`unfaced_above`): from where facing starts, and as one where their widenings meet.
+2. **A stock to leave at or past the finished radius keeps the part finite.** Before, the whole span was marked above with an infinite reach. Now each edge of the part is measured with its own reach, so the note names the part's own stretch and a size that faces it.
+3. **The reach is measured within the faced span.** An edge's reach is taken at its ends clipped to the faced span (the distance is convex along an edge), not at its ends outside it. So the suggested size is no larger than needed.
+4. **The stretches are taken from the span in one ordered sweep** (`less_above`), not by rebuilding every earlier piece for each stretch.
+5. **The completion check reads each slab's cuts in one sweep** (`covers`), with one cursor for all the required spans, and the same refusal on a gap.
+6. **The grip-ring test counts angles, not A travel.** It takes the union of the angles cut at the grip, so a move back over the same angles is not counted twice.
+7. **The thread-count test also compares the posted bytes** through both built-in posts at 1, 2 and 8 threads, as well as the toolpaths.
+
+**Tests** (written first; items 1 to 3 seen failing on the old code):
+- `openchuck-path` unit tests, `facing::description::above_tests`:
+  - `req_op_24_req_nfr_07_round_names_its_unfaced_stretches_within_the_faced_span`: before, the stretch was not clipped.
+  - `req_op_24_req_nfr_07_a_stock_to_leave_at_or_past_the_finished_radius_keeps_the_part_finite`: both a stock to leave of 2.1 and of 2 on a finished radius of 2, the boundary CodeRabbit asked for. Before: "X 0 to 20, reach inf"; now X 0 to 10, reach 1 + the stock to leave.
+  - `req_op_24_req_nfr_07_the_reach_is_measured_within_the_faced_span`: before 14, now 10.5.
+  - `req_op_24_less_above_splits_round_each_stretch_and_joins_those_that_meet`: a guard for item 4; it passes before and after.
+- `openchuck-path` unit tests, `facing::above_note_tests::req_op_24_req_nfr_07_round_facing_names_only_stretches_within_its_faced_span`: the note's text.
+- `facing::validation::legacy::tests::req_op_24_req_nfr_07_one_sweep_finds_every_required_span_covered_or_not`: a guard for item 5.
+- `openchuck-app`, `facing_approach`:
+  - `req_op_24_the_angles_of_a_turn_are_counted_once` (item 6's helper);
+  - the grip-ring test, now on angular coverage, through both posts;
+  - the thread-count test, now with the posted bytes. It takes 110 s alone in release (19 s before), so it is listed as long-running in both profiles of `.config/nextest.toml`.
+
+**Results** (release, on `main` `f6b9a5bf`, in this lane's cloud container):
+- `openchuck-path`: 170 unit and 958 integration tests pass.
+- `openchuck-app`: 324 unit (1 ignored) and 673 integration tests pass, including the 12 Baluster cases through both posts. Their notes are unchanged, because their stretches lie inside the faced span.
+- With `--features kernel-tests`, the STEP binaries pass.
+- `openchuck-cli`: 7, 35 and 50 pass.
+- No shipped example or golden test changes.
+
+**Open items:** none raised or closed.
 
 Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
