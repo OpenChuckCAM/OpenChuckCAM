@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Auto-save through real frames (PRJ-08; decision PROJUX-B-3): the title
+//! Auto-save through real frames (PRJ-08; decision 0738): the title
 //! bar's switch, a save at once when it is turned on, waiting for a typed
 //! value, waiting after a recovery, and one warning while saves fail.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]

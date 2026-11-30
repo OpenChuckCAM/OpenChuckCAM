@@ -53,7 +53,7 @@ fn dialog_rect(rig: &Rig) -> egui::Rect {
 fn step_two(rig: &mut Rig, file: std::path::PathBuf) -> bool {
     let app = rig.shell.app.as_ref().unwrap();
     rig.shell.import = Some(ImportSession::new(app, file));
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(120);
     while rig.shell.import.as_ref().unwrap().preview.is_none() {
         rig.frame(Vec::new());
         let session = rig.shell.import.as_ref().unwrap();
@@ -238,7 +238,7 @@ fn req_ui_16_the_export_dialog_lays_out_inside_the_window() {
         &mut rig,
         "export dialog",
         "Post and export",
-        &["Cancel", "Write G-code"],
+        &["Close", "Write G-code"],
         |rig| {
             if !rig.shell.export.is_open() {
                 let app = rig.shell.app.as_ref().unwrap();

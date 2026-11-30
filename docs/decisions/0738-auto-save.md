@@ -1,4 +1,4 @@
-# PROJUX-B-3: The project is saved automatically when the user turns on Auto-save, a switch in the title bar (PRJ-08, PRJ-05, UI-07, UI-14, NFR-07; issue #702; lane PROJECT-UX-B)
+# 0738: The project is saved automatically when the user turns on Auto-save, a switch in the title bar (PRJ-08, PRJ-05, UI-07, UI-14, NFR-07; issue #702; lane PROJECT-UX-B)
 
 - **Status:** Proposed by lane PROJECT-UX-B on 28 Nov 2026. It is built as the project owner answered on 25 Nov 2026, relayed by the coordinator (decision 0049):
   - Q3 B: opt-in auto-save, off by default, with the interval in Settings.
@@ -9,11 +9,12 @@
   The owner has not yet accepted the record itself (OI-9947).
 - **Date:** 28 Nov 2026.
 - **Requirements:** PRJ-08 (autosave and crash recovery, P2), PRJ-05 (Git-friendly project files), UI-07 and decision 0233 (unconfirmed fields), UI-14 and decision 0677 (keyboard, tooltips on focus), NFR-07 (a clear message).
-- **Builds on:** [decision 0302](0302-first-run-rough-edges.md) item 4 (the save state reads "Edited, not saved"), [decision 0243](0243-project-recovery-checkpoints.md) (recovery checkpoints; item 8: only an explicit Save writes a recovered state), [decision 0460](0460-recovery-offered-only-for-the-opened-project.md), decision PROJUX-B-1 (the title bar, the "how long ago" times; accepted).
+- **Builds on:** [decision 0302](0302-first-run-rough-edges.md) item 4 (the save state reads "Edited, not saved"), [decision 0243](0243-project-recovery-checkpoints.md) (recovery checkpoints; item 8: only an explicit Save writes a recovered state), [decision 0460](0460-recovery-offered-only-for-the-opened-project.md), [decision 0712](0712-undo-history-list.md) (the title bar, the "how long ago" times; accepted).
 - **Amends:** the specification's section 10 ("Nothing saves the project by itself" gains "unless the user turns on Auto-save", in the owner's agreed wording), section 3 (the title bar row) and section 13 (the interval). OI-1232 (auto-save deferred by decision 0302 item 4) is closed by this record.
-- **Open items:** closes OI-1232. Adds OI-9947 (the owner's acceptance) and OI-9948 (the owner's check on a native build). Provisional numbers; the coordinator assigns the record number and the OI numbers at release, in merge order.
+- **Open items:** closes OI-1232. Adds OI-9947 (the owner's acceptance) and OI-9948 (the owner's check on a native build). The OI numbers are provisional; the coordinator gives them at release, in merge order.
+- **Number:** 0738, allocated by the coordinator on 29 Nov 2026. The open items keep provisional numbers until release.
 
-Numbering: provisional. No project schema number: the switch and the interval are per-user settings (`UserSettings::auto_save`, `auto_save_minutes`; a settings file without them reads as off and 5). No library-family change, so no version bump. No change to the recovery format.
+No project schema number: the switch and the interval are per-user settings (`UserSettings::auto_save`, `auto_save_minutes`; a settings file without them reads as off and 5). No library-family change, so no version bump. No change to the recovery format.
 
 ## Context
 
@@ -33,7 +34,7 @@ Nothing saves the project by itself: the owner chose that on 30 Oct 2026 (decisi
    - while a dialog is open: "… waits for the open dialog";
    - after a recovery, until the user has done File > Save once (decision 0243 item 8, the lane's point b): "Recovered, not saved · auto-save waits for File > Save".
 4. **What the title bar says.**
-   - After an automatic save: "✓ Saved automatically 3 min ago". This is how long ago, as the undo history says it (decision PROJUX-B-1, accepted, whose item 3 the owner confirmed). The agreed wording's example, "14:32", was a clock time, which would need a time-zone library.
+   - After an automatic save: "✓ Saved automatically 3 min ago". This is how long ago, as the undo history says it (decision 0712, accepted, whose item 3 the owner confirmed). The agreed wording's example, "14:32", was a clock time, which would need a time-zone library.
    - While a change waits for its interval: "Edited, saved automatically soon".
    - The tooltip while it is on: "Auto-save is on: the project is saved every 5 minutes while it has changes."
    - With the switch off, everything is as before: "Edited, not saved" and its tooltip.

@@ -97,6 +97,12 @@ pub struct Pass {
     /// fitting's merge at walls leaves a pass with such points as it is, so
     /// the indices keep their points.
     pub plunge_fed: Vec<usize>,
+    /// How far from the rotary axis a link into this pass must be before it
+    /// turns A, if anywhere: it rises there first, turns A, and comes down.
+    /// Round facing gives the whole setup's reach plus the approach
+    /// distance, above which Facing's rapid check proves a turning rapid
+    /// clear (issue #880). `None` turns A where the link is.
+    pub turn_above: Option<f64>,
 }
 
 /// A strategy's passes with what it found worth telling the user, as
@@ -161,8 +167,10 @@ pub struct StrategyInput<'a> {
     pub facing: Option<&'a crate::facing::plan::FacingSetup<'a>>,
     /// Model X intervals, as (low, high), that the tool's tip never enters
     /// while it cuts: each held region of the setup widened on both sides by
-    /// the tool's largest radius, so no part of the tool reaches over the
-    /// gripped length (SET-09; decision record 0161). The tool is always
+    /// the tool's largest radius and [`HELD_CLEARANCE`], so no part of the
+    /// tool comes within that distance of the gripped length (SET-09;
+    /// decision record 0161). The held-region note this crate gives names
+    /// [`HELD_CLEARANCE`], so a caller widens by it as well (issue #774). The tool is always
     /// across the rotary axis, so its body spans its tip's X plus and minus
     /// that radius. Passes are cut short where they would enter one, and a
     /// path whose entry, exit or link at feed still would is refused. Empty
@@ -324,19 +332,6 @@ pub trait Strategy: Send + Sync + std::fmt::Debug {
     /// has not cut. Off by default; finishing keeps its feeds (OI-2134).
     fn limits_descent_feed(&self, _parameters: &Parameters) -> bool {
         false
-    }
-
-    /// Whether a ramp entry may turn A round the part before a pass that
-    /// starts as a ring or a spiral (decision record 0543 D2), on the
-    /// stretch round the rotary axis at the pass's start that the pass
-    /// itself does not cut. True by default: a ring or spiral cuts all round
-    /// the part there. A strategy whose passes turn A without cutting all
-    /// round, such as swarf along a blade, returns false: its ramps then go
-    /// back and forth over the pass's own path, A reversing during the entry
-    /// only, so every ramp position is a pose of the pass raised along the
-    /// tool axis (decision record 0645; issue #778).
-    fn ramps_round_the_part(&self) -> bool {
-        true
     }
 
     /// Whether the strategy works on the material earlier operations left
@@ -508,7 +503,31 @@ pub fn generate_in_zones(
     generate_with(strategy, input, region, zones, values, context)
 }
 
+/// Runs the strategy and writes every position in what it tells the user in
+/// the work frame of the context (decision record 0699): the strategies and
+/// the shared services work in the setup frame, and a message writes a
+/// position with [`crate::words`], which this settles once, so no message
+/// has to know the setup's work zero.
 fn generate_with(
+    strategy: &dyn Strategy,
+    input: &StrategyInput<'_>,
+    region: Option<&RegionConstraint<'_>>,
+    zones: &[LeaveZone<'_>],
+    values: &BTreeMap<String, ParameterValue>,
+    context: &JobContext<'_>,
+) -> Result<GeneratedPath> {
+    let frame = context.work_frame();
+    generate_unsettled(strategy, input, region, zones, values, context)
+        .map(|mut path| {
+            for notice in &mut path.notices {
+                notice.text = crate::words::settle(&notice.text, frame);
+            }
+            path
+        })
+        .map_err(|error| error.settled(frame))
+}
+
+fn generate_unsettled(
     strategy: &dyn Strategy,
     input: &StrategyInput<'_>,
     region: Option<&RegionConstraint<'_>>,
@@ -590,11 +609,19 @@ fn generate_with(
             &common,
             &entry,
             descent,
-            strategy.ramps_round_the_part(),
-            // The faces next to the face set, which swarf alone is given:
-            // its entries and exits are checked against them as well
-            // (decision record 0682; issue #572).
-            region.and_then(|r| r.neighbours),
+            // The faces a lead or helix is checked against as well: the
+            // faces next to the face set, which swarf alone is given
+            // (decision record 0682; issue #572), with the pass's own cut
+            // allowed; for every other strategy limited to a selection, the
+            // part's faces outside it, with the tolerance only (decision
+            // record 0701; issue #957).
+            region.and_then(|r| match r.neighbours {
+                Some(faces) => Some((faces, crate::assemble::Allowance::PassCut)),
+                None if strategy.name() == crate::swarf::NAME => None,
+                None => r
+                    .outside
+                    .map(|faces| (faces, crate::assemble::Allowance::Tolerance)),
+            }),
             context,
         )?
     };
@@ -799,6 +826,7 @@ fn keep_clear(
                 .map(|(at, _)| at)
                 .collect();
             kept.push(Pass {
+                turn_above: pass.turn_above,
                 helical_pass_start: helical_start_pending,
                 low_link: pass.low_link,
                 points: piece.into_iter().map(|(_, point)| point).collect(),
@@ -821,12 +849,15 @@ fn keep_clear(
         ));
     }
     if cut_short {
-        // What is left uncut beside the grip is a warning (decision record
-        // 0536 step 2), and so is a hole not drilled.
+        // What is left uncut beside the grip is information: the tool keeps
+        // HELD_CLEARANCE from the grip by design (the owner's answer to
+        // #774, amending decision record 0536 step 2's row P65). A hole not
+        // drilled stays a warning.
         notes.push(
-            Notice::warning(format!(
-                "Nothing within one tool radius of {names} is cut: no part of the tool reaches \
-             over the gripped length of the stock."
+            Notice::information(format!(
+                "No part of the tool comes within {HELD_CLEARANCE:.3} mm of {names}, so the \
+                 surface beside it is not cut there, and corners beside it may keep more. The \
+                 setup's Workholding section shows where the tools keep clear."
             ))
             .about(topic::HELD_REGION),
         );
@@ -860,9 +891,9 @@ fn check_clear(path: &GeneratedPath, keep_out: &[(f64, f64)], mid: f64) -> Resul
             return Err(PathError::refused(
                 crate::topic::HELD_REGION,
                 format!(
-                    "a move at X {:.3} mm would reach over {names}, where the workholding grips the \
+                    "a move at {xp1} mm would reach over {names}, where the workholding grips the \
                  stock; change the entry or the link settings",
-                    to.x
+                    xp1 = crate::words::x(to.x)
                 ),
             ));
         }
@@ -1089,6 +1120,7 @@ mod tests {
 
     fn pass(xs: &[f64]) -> Pass {
         Pass {
+            turn_above: None,
             helical_pass_start: false,
             low_link: false,
             points: xs.iter().map(|&x| point(x)).collect(),
@@ -1133,16 +1165,18 @@ mod tests {
                 vec![0.0, 10.0]
             ]
         );
-        // What is left uncut beside the grip is a warning (decision record
-        // 0536 step 2; UI-12).
+        // What is left uncut beside the grip is information: the tool keeps
+        // its 0.5 mm from the grip by design (the owner's answer to #774,
+        // amending decision record 0536 step 2's row P65).
         assert_eq!(
             notes,
             vec![
                 Notice::information("first"),
-                Notice::warning(
-                    "Nothing within one tool radius of the held region at the start of the \
-                     stock is cut: no part of the tool reaches over the gripped length of the \
-                     stock."
+                Notice::information(
+                    "No part of the tool comes within 0.500 mm of the held region at the start \
+                     of the stock, so the surface beside it is not cut there, and corners beside \
+                     it may keep more. The setup's Workholding section shows where the tools \
+                     keep clear."
                 )
                 .about(topic::HELD_REGION)
             ]
@@ -1252,16 +1286,17 @@ mod tests {
         )
         .unwrap();
         assert!(
-            notes[0].is_warning()
+            !notes[0].is_warning()
                 && notes[0].text.starts_with(
-                    "Nothing within one tool radius of the held regions at both ends of the stock"
+                    "No part of the tool comes within 0.500 mm of the held regions at both ends \
+                     of the stock"
                 ),
             "{:?}",
             notes[0]
         );
         let error = check_clear(&path(&[(MoveKind::LeadIn, 38.0)]), &both, MID).unwrap_err();
         assert_eq!(
-            error.to_string(),
+            error.settled(Default::default()).to_string(),
             "Held region: a move at X 38.000 mm would reach over the held region at the end of \
              the stock, where the workholding grips the stock; change the entry or the link settings"
         );
@@ -1319,7 +1354,14 @@ mod tests {
         // An entry that runs into it is not.
         let entry = path(&[(MoveKind::LeadIn, -7.0), (MoveKind::Cutting, -2.0)]);
         let error = check_clear(&entry, &KEEP_OUT, MID).unwrap_err();
-        assert!(error.to_string().contains("X -7.000"), "{error}");
+        assert!(
+            error
+                .clone()
+                .settled(Default::default())
+                .to_string()
+                .contains("X -7.000"),
+            "{error}"
+        );
         // A link at feed that crosses it is not either.
         let link = path(&[(MoveKind::Linking, -20.0)]);
         assert!(check_clear(&link, &KEEP_OUT, MID).is_err());

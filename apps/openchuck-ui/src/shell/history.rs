@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The undo history popover (UI-22; specification section 12.3; decision
-//! PROJUX-B-1): opened from the title bar's history button or Ctrl H, it
+//! 0712): opened from the title bar's history button or Ctrl H, it
 //! lists every step newest first, with the step the project is at
 //! highlighted, undone steps in italics marked "undone", the last save
 //! marked, and the project as opened at the foot. Choosing a row undoes or
@@ -116,15 +116,17 @@ impl Shell {
             }
         }
         self.history_open = open;
-        if let Some((position, label)) = chosen {
+        if let Some((position, label, current)) = chosen {
             self.history_clicked = Some(label);
-            self.go_to_step(position);
+            if !current {
+                self.go_to_step(position);
+            }
         }
     }
 
-    /// The list. Returns the row chosen: its position and the text its
-    /// button reports.
-    fn history_list(&mut self, ui: &mut egui::Ui) -> Option<(usize, String)> {
+    /// The list. Returns the row chosen: its position, the text its
+    /// button reports, and whether it is the step the project is at.
+    fn history_list(&mut self, ui: &mut egui::Ui) -> Option<(usize, String, bool)> {
         let history = self.app.as_ref()?.undo_history();
         let ctx = ui.ctx().clone();
         ui.set_width(WIDTH);
@@ -160,10 +162,12 @@ impl Shell {
                             if current && focus_current {
                                 response.request_focus();
                             }
-                            if response.clicked() && !current {
+                            if response.clicked() {
                                 // The button's accessible text, which the
                                 // action log reads: the step and its time.
-                                chosen = Some((position, format!("{label} {right}")));
+                                // Kept for every row, the current one too,
+                                // so the log never holds it (NFR-18).
+                                chosen = Some((position, format!("{label} {right}"), current));
                             }
                         }
                         Row::Saved(text) => {
@@ -189,7 +193,36 @@ impl Shell {
     /// Returns to a step of the undo history, first resolving unconfirmed
     /// fields as Undo does (decision 0233).
     pub(super) fn go_to_step(&mut self, position: usize) {
-        if self.defer(move |s| s.go_to_step(position)) {
+        if let Some(step) = self.step_at(position) {
+            self.go_to_known_step(position, step);
+        }
+    }
+
+    /// The step at `position` as the list shows it: its name, and whether
+    /// it is undone. Keep can apply a typed value as a new edit while the
+    /// jump waits, which discards the undone steps (decision 0233), so the
+    /// jump checks that the step it was asked for is still there.
+    fn step_at(&self, position: usize) -> Option<(String, bool)> {
+        let history = self.app.as_ref()?.undo_history();
+        match position.checked_sub(1) {
+            None => Some((history.start.to_owned(), false)),
+            Some(i) => history.steps.get(i).map(|s| (s.label.clone(), s.undone)),
+        }
+    }
+
+    fn go_to_known_step(&mut self, position: usize, step: (String, bool)) {
+        let waiting = step.clone();
+        if self.defer(move |s| s.go_to_known_step(position, waiting.clone())) {
+            return;
+        }
+        if self.step_at(position).as_ref() != Some(&step) {
+            self.dialog = Some(super::Dialog::Error(crate::failure::Failure::new(
+                "Undo history",
+                format!(
+                    "\"{}\" is no longer in the undo history: keeping the typed value was a new edit, which discards the undone steps",
+                    step.0
+                ),
+            )));
             return;
         }
         if let Some(app) = &mut self.app {

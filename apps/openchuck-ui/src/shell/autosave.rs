@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Auto-save in the window (PRJ-08; decision PROJUX-B-3, the owner's answer
+//! Auto-save in the window (PRJ-08; decision 0738, the owner's answer
 //! Q3 B with the title-bar switch, relayed): the switch before the project's
 //! name, the save-state text beside it, the File menu's tick, the save each
 //! frame asks for, and the one Messages warning while saves fail.

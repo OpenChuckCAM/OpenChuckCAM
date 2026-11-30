@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The undo history popover (UI-22; specification section 12.3; decision
-//! PROJUX-B-1), through real frames.
+//! 0712), through real frames.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use eframe::egui::{Key, Modifiers};
@@ -229,6 +229,66 @@ fn req_ui_22_req_ui_14_the_foot_names_the_keys_the_edit_menu_shows() {
         ctx.format_shortcut(&super::REDO),
     );
     assert!(rig.shows(&foot), "{:?}", rig.texts());
+}
+
+#[test]
+fn req_ui_22_req_nfr_18_the_current_row_is_logged_without_its_text_too() {
+    // Choosing the row the project is already at changes nothing, and its
+    // text, which can hold a value, is left out of the log as for any row.
+    let mut rig = rig("history-log-current");
+    rig.press(Key::H, Modifiers::COMMAND);
+    rig.frame(Vec::new());
+    rig.click(at(&rig, "Rename project to \"Second\"").center());
+    rig.settle();
+    assert_eq!(position(&rig), 2);
+    let clicks = &rig.shell.logged_clicks;
+    assert!(clicks.iter().any(|c| c == ROW_CLICK), "{clicks:?}");
+    assert!(!clicks.iter().any(|c| c.contains("Second")), "{clicks:?}");
+}
+
+#[test]
+fn req_ui_22_req_ui_07_a_chosen_step_that_keep_discards_is_not_replaced_by_another() {
+    // An undone step is chosen while a typed value is unconfirmed. Keep
+    // applies the value as a new edit, which discards the undone steps
+    // (decision 0233): the jump must not land on the new step in its place,
+    // and the user is told why it did not happen.
+    let mut rig = super::pending_edit_tests::generated("history-keep-discards");
+    super::pending_edit_tests::type_unconfirmed(&mut rig, "Stepover", "0.5");
+    rig.press(Key::Enter, Modifiers::NONE);
+    rig.frame(Vec::new());
+    let app = rig.shell.app.as_mut().unwrap();
+    let undone = app.undo_history().steps.last().unwrap().label.clone();
+    let at_undone = app.undo_history().steps.len();
+    app.undo().unwrap();
+    rig.settle();
+    super::pending_edit_tests::type_unconfirmed(&mut rig, "Stepover", "0.6");
+    rig.shell.history_open = true;
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    rig.click(at(&rig, &undone).center());
+    for _ in 0..3 {
+        rig.frame(Vec::new());
+    }
+    rig.click(at(&rig, "Keep").center());
+    rig.settle();
+    let history = rig.shell.app.as_ref().unwrap().undo_history();
+    assert!(
+        !history.steps.iter().any(|s| s.label == undone),
+        "the undone step was discarded: {:?}",
+        history.steps
+    );
+    // The kept value is the newest step and the project is at it: the
+    // jump did not undo or redo anything after Keep.
+    assert_eq!(history.position, history.steps.len());
+    assert_eq!(history.steps.len(), at_undone);
+    match &rig.shell.dialog {
+        Some(super::Dialog::Error(failure)) => assert!(
+            failure.text.contains("no longer in the undo history"),
+            "{}",
+            failure.text
+        ),
+        other => panic!("the user is told the step is gone: {other:?}"),
+    }
 }
 
 #[test]

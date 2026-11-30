@@ -78,6 +78,10 @@ struct Key {
     /// The project as it was, shared with the dialog's copy of it at that
     /// revision (issue #470).
     project: Arc<Project>,
+    /// How many kept toolpaths "Regenerate all" had made again differently
+    /// (decision 0711): files from before a later one are from the old
+    /// toolpath.
+    replaced: u64,
 }
 
 /// The project at one revision of one application, and the answers of
@@ -269,6 +273,20 @@ impl ExportPanel {
         }
     }
 
+    /// Chooses the post by its place in the list (the list's length for "A
+    /// post folder") without a press in the dialog, as a test of a field
+    /// that is hidden while it holds typed text.
+    #[cfg(test)]
+    pub(crate) fn choose_post(&mut self, index: usize) {
+        self.post_index = index;
+    }
+
+    /// Whether a posting job is making the files (for tests).
+    #[cfg(test)]
+    pub(crate) fn making_files(&self) -> bool {
+        self.job.is_some()
+    }
+
     /// Whether the dialog is open.
     pub fn is_open(&self) -> bool {
         self.open || self.overwrite.is_some() || self.result.is_some()
@@ -410,6 +428,7 @@ impl ExportPanel {
             post: self.selection()?,
             grouping: self.grouping,
             project: self.project_now(app),
+            replaced: app.toolpaths_replaced(),
         })
     }
 
@@ -470,12 +489,14 @@ impl ExportPanel {
     }
 
     /// Whether `key` is for the project as it is and the post and grouping
-    /// chosen now: whether it gives the same files. What only the view uses
+    /// chosen now, with no toolpath made again differently since: whether
+    /// it gives the same files. What only the view uses
     /// (the hidden toolpaths) and the stock simulation choice do not count
     /// (decision records 0168 and 0169; GC-07).
     fn is_key_now(&self, app: &Application, key: &Key) -> bool {
         Some(&key.post) == self.selection().as_ref()
             && key.grouping == self.grouping
+            && key.replaced == app.toolpaths_replaced()
             && self.as_now(app, &key.project, true)
     }
 
@@ -902,8 +923,10 @@ impl ExportPanel {
         });
     }
 
-    /// The footer: why Write G-code is blocked, then Cancel and Write G-code
-    /// at the right, left to right so Tab reaches Cancel first (Q3 A).
+    /// The footer: why Write G-code is blocked, then Close and Write G-code
+    /// at the right, left to right so Tab reaches Close first (Q3 A). Close,
+    /// not Cancel: closing cancels nothing, the choices are kept for the
+    /// next opening (issue #872).
     fn footer(&self, ui: &mut egui::Ui, blocker: Option<&str>, acts: &mut Vec<Act>) {
         {
             ui.add_space(4.0);
@@ -914,7 +937,7 @@ impl ExportPanel {
             }
             ui.horizontal(|ui| {
                 crate::focus::row_at_right(ui, "export footer", |ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button("Close").clicked() {
                         acts.push(Act::Close);
                     }
                     // The primary styling shows the action that can be taken now; a
@@ -1332,11 +1355,12 @@ impl ExportPanel {
     /// Makes the preview when the run or the file name templates changed.
     fn ensure_preview(&mut self, app: &Application, run: &Arc<Regeneration>) {
         let templates = app.file_name_templates();
-        // `files_current` ignores the stock simulation switch and the hidden
-        // paths, which `output_preview` does not: so the preview is also keyed
-        // on whether the run's project is the project now, and a refusal for
-        // a project that has since gone back is not kept.
-        let same = self.as_now(app, &run.project, false);
+        // The preview is also keyed on whether the run's project gives the
+        // same output as the project now, which `output_preview` asks too
+        // (it ignores the stock simulation switch and the hidden paths, as
+        // `files_current` does: issue #607), so a refusal for a project that
+        // has since gone back is not kept.
+        let same = self.as_now(app, &run.project, true);
         let fresh = self
             .output_preview
             .as_ref()
@@ -1602,7 +1626,7 @@ mod tests {
         app: &mut Application,
         run: Option<&Arc<Regeneration>>,
     ) {
-        let deadline = Instant::now() + Duration::from_secs(120);
+        let deadline = Instant::now() + crate::testing::wait_limit(120);
         loop {
             frame(panel, ctx, app, run);
             if panel.job.is_none() && (panel.files.is_some() || panel.files_error.is_some()) {
@@ -1770,6 +1794,33 @@ mod tests {
             panel.files_current(&app).is_some(),
             "current again after the undo"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Decision 0711: after a "Regenerate all" that made a kept toolpath
+    /// differently, the dialog's files are from the old toolpath. They are
+    /// not current, so the dialog neither lists nor writes them, and it posts
+    /// again.
+    #[test]
+    fn req_gc_07_req_ui_09_files_from_before_a_toolpath_made_differently_are_not_current() {
+        let (dir, mut app, _, _) = cube_project("export-replaced");
+        let mut panel = ExportPanel::new(None);
+        let ctx = egui::Context::default();
+        let run = Arc::new(app.regenerate().unwrap());
+        panel.open(&app);
+        settle(&mut panel, &ctx, &mut app, Some(&run));
+        assert!(panel.files_current(&app).is_some());
+        let before = Arc::clone(&panel.files.as_ref().unwrap().run);
+        app.note_toolpath_replaced_for_tests();
+        assert!(
+            panel.files_current(&app).is_none(),
+            "the files are from the old toolpath"
+        );
+        frame(&mut panel, &ctx, &mut app, Some(&run));
+        assert!(panel.job.is_some(), "the dialog posts again");
+        settle(&mut panel, &ctx, &mut app, Some(&run));
+        let files = panel.files_current(&app).expect("current again");
+        assert!(!Arc::ptr_eq(&files.run, &before), "from the new posting");
         let _ = std::fs::remove_dir_all(dir);
     }
 

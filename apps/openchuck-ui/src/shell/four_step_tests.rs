@@ -432,11 +432,11 @@ fn req_ui_14_closing_the_dialog_returns_the_keyboard_to_post_and_export() {
     for _ in 0..3 {
         rig.frame(Vec::new());
     }
-    let cancel = last_text(&rig, "Cancel");
-    rig.click(cancel.center());
+    let close = last_text(&rig, "Close");
+    rig.click(close.center());
     rig.frame(Vec::new());
     rig.frame(Vec::new());
-    assert!(!rig.shell.export.is_open(), "Cancel closes the dialog");
+    assert!(!rig.shell.export.is_open(), "Close closes the dialog");
     let export = footer_text(&rig, "Post and export…");
     let focused = rig
         .ctx
@@ -514,8 +514,14 @@ fn write_through_dialog(
 ) -> Vec<(String, Vec<u8>)> {
     open(rig);
     assert!(rig.shell.export.is_open());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-    while !rig.shows("Go to line") {
+    let deadline = std::time::Instant::now() + crate::testing::wait_limit(120);
+    // Scroll back to the top a few times even when the files are ready at
+    // once (posted files are reused when nothing changed, decision 0710):
+    // the preview's "Go to line" shows at any scroll, so it alone does not
+    // say the folder field is in view. Wait for no files being made.
+    let mut scrolled = 0;
+    while scrolled < 4 || rig.shell.export.making_files() || !rig.shows("Go to line") {
+        scrolled += 1;
         // The body keeps its scroll between openings: back to the top,
         // where the folder and the preview are.
         let top = rig
@@ -602,8 +608,8 @@ fn write_through_dialog(
     let dismiss = last_text(rig, "Dismiss");
     rig.click(dismiss.center());
     if rig.shell.export.is_open() {
-        let cancel = last_text(rig, "Cancel");
-        rig.click(cancel.center());
+        let close = last_text(rig, "Close");
+        rig.click(close.center());
     }
     let mut files: Vec<_> = std::fs::read_dir(out)
         .unwrap()

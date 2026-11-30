@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! When the project's own files are saved automatically (PRJ-08; decision
-//! PROJUX-B-3, the owner's answer Q3 B with the title-bar switch, relayed).
+//! 0738, the owner's answer Q3 B with the title-bar switch, relayed).
 //!
 //! Auto-save is the user's choice, off by default. When it is on, the
 //! project is saved as File > Save saves it: at once when it is turned on
