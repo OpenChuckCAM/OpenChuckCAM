@@ -197,6 +197,20 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
     let text = spec.description.to_lowercase();
     assert!(text.contains("longer"), "{text}");
     assert!(!text.contains("safe"), "{text}");
+    // It says which measure the tolerance is in, and that beside a sharp edge
+    // the tool can come nearer by another (the project owner's answer to
+    // Q-WORDING, A, of 30 Nov 2026, relayed; until Q-MEASURE is answered).
+    assert!(
+        text.contains("to within the tolerance measured into the part along each face's normal"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "beside a sharp edge, the tool can come a little nearer than the tolerance \
+             measured another way"
+        ),
+        "{text}"
+    );
     // It sits right after Exact STEP surface contact, its sibling, and each
     // says what the other does (the coordinator's agreement of 29 Nov 2026):
     // the contact says where the tool rests, the check how the moves between
