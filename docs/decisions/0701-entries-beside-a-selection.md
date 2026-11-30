@@ -1,6 +1,6 @@
 # 0701: Lead and Helix entries are measured against the faces outside an operation's selection that they come near (OP-11, OP-12, NFR-07, NFR-12, NFR-06; issue #957; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 27 Nov 2026. It records the owner's answers on issue #957, relayed by the coordinator (decision 0049):
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049), on the owner's instruction "Mark the already merged decision records as accepted". It was proposed by lane PATH-QUALITY on 27 Nov 2026. It records the owner's answers on issue #957, relayed by the coordinator (decision 0049):
   - Q1: "accept B with per-entry proximity";
   - Q2: "refuse";
   - Q3: the tolerance-plus-slack allowance.

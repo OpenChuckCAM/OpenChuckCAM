@@ -341,6 +341,7 @@ mod tests {
             unreached: std::sync::Arc::from([]),
             facing: Some(proof),
             rapid_cuts: Vec::new(),
+            unheld_tabs: Vec::new(),
         };
         let canonical = group.clone();
         let output = crate::connections::assemble(
@@ -438,6 +439,7 @@ mod tests {
             unreached: std::sync::Arc::from([]),
             facing: Some(proof.clone()),
             rapid_cuts: Vec::new(),
+            unheld_tabs: Vec::new(),
         };
         let mut groups = vec![group];
         groups.extend(after(&groups[0]));
@@ -887,6 +889,7 @@ mod tests {
             unreached: std::sync::Arc::from([]),
             facing: None,
             rapid_cuts: Vec::new(),
+            unheld_tabs: Vec::new(),
         };
         let run = crate::Regeneration {
             canonical_toolpath: openchuck_types::ir::Toolpath {
