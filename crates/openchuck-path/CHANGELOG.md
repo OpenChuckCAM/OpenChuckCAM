@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release (PATH-QUALITY; issue #847; decision 0741, proposed; version and breaking status set at the release push; output change in rare cases)
+## Next release (PATH-QUALITY; issue #847; decision 0741, accepted; version and breaking status set at the release push; output change in rare cases)
 
 - **New parameter (every strategy with adaptive spacing):** `adaptive_work_limit`, "Adaptive work limit", an integer from 1,000,000 (the default, decision 0239's limit) to 1,000,000,000 geometry queries, shown only with adaptive spacing on. The points and added passes an operation may make rise by the same factor, up to 100,000,000 points and 1,000,000 passes. An operation that does not set it makes the same program as before.
 - **Changed warning (Partial path):** says what a geometry query is, which limit was met (and when it is the most Adaptive work limit allows), and how to finish the path.
