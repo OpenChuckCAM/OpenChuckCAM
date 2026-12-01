@@ -1717,6 +1717,7 @@ fn req_op_28_automatic_rings_the_band_then_cuts_each_tip_on_its_own() {
     // Where each run is: on the band (X 10 to 20) or past it on a tip.
     const BAND_END: f64 = 20.0;
     let mut tips_started = false;
+    let mut band_cut = false;
     let mut tip_starts: Vec<f64> = Vec::new();
     for (k, run) in out.passes.iter().enumerate() {
         // A ring runs up to the band's end (X 20) and a tip from it: a run
@@ -1737,8 +1738,12 @@ fn req_op_28_automatic_rings_the_band_then_cuts_each_tip_on_its_own() {
         );
         if on_tip == 0 {
             assert!(!tips_started, "run {k} is on the band after a tip");
+            band_cut |= on_band > 0;
             continue;
         }
+        // The band is cut first, by a run with points on it (not only at
+        // its end, X 20; CodeRabbit on #1044).
+        assert!(band_cut, "run {k} cuts a tip before any run cuts the band");
         tips_started = true;
         // On one tip only: at each mm along X its points lie within a few
         // degrees of each other (the tips are 72 degrees apart, 2 mm wide).
@@ -1907,7 +1912,6 @@ fn req_op_28_req_nfr_07_a_flat_end_keeps_its_centre_on_the_face_and_names_a_narr
 /// the flat end's centre on the face, and a ball do not.
 #[test]
 fn req_op_28_req_nfr_07_a_note_names_the_tool_centre_beyond_the_face_edge() {
-    use openchuck_path::SurfaceSource;
     use openchuck_path::face_flow::parameter as ff;
 
     let flat = Tool {
@@ -1939,14 +1943,16 @@ fn req_op_28_req_nfr_07_a_note_names_the_tool_centre_beyond_the_face_edge() {
             ),
         "{note}"
     );
-    // How far it says, against the centres measured here on face 1.
-    let surface = BrepSurface::new(&blisk_on_axis()).unwrap();
+    // How far it says, against every centre measured here on face 1 itself
+    // (its nearest point on face 1, the offset along the face), both ways
+    // to the note's rounding (CodeRabbit on #1044).
+    let model = blisk_on_axis();
+    let face = ExactFace::new(&model.faces[1]).unwrap();
     let mut worst: f64 = 0.0;
     for c in out.passes.iter().flat_map(|p| &p.points) {
-        let near = surface.project(c.tip).unwrap();
-        if near.position.is_some_and(|q| q.face == 1) {
-            let off = c.tip - near.point;
-            let n = near.normal.get();
+        if let Some(near) = face.closest_within(c.tip, f64::INFINITY) {
+            let off = c.tip - near.point.point;
+            let n = near.point.normal.get();
             worst = worst.max((off - n * off.dot(n)).length());
         }
     }
@@ -1954,7 +1960,7 @@ fn req_op_28_req_nfr_07_a_note_names_the_tool_centre_beyond_the_face_edge() {
     let at = words.iter().position(|w| *w == "to").unwrap();
     let said: f64 = words[at + 1].parse().unwrap();
     assert!(
-        said > 1.0 && said >= worst - 0.001,
+        said > 1.0 && (said - worst).abs() <= 0.001,
         "{said} against {worst}: {note}"
     );
     for (name, out) in [

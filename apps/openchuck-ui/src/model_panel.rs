@@ -169,7 +169,14 @@ pub fn describe(step: &TransformStep) -> String {
     let mm = |v: f64| field_row::number(v, Some(3));
     match step {
         TransformStep::Translate { x, y, z } => {
-            format!("Translate X {} Y {} Z {} mm", mm(*x), mm(*y), mm(*z))
+            // A placement moves the model before any setup places it, so its X
+            // is a model position and says so (decision 0699, question 3).
+            format!(
+                "Translate {} Y {} Z {} mm",
+                openchuck_app::position::model_x(*x),
+                mm(*y),
+                mm(*z)
+            )
         }
         TransformStep::Rotate { axis, angle } => format!(
             "Rotate {} about {}",
@@ -991,7 +998,7 @@ mod tests {
                 y: 0.0,
                 z: -2.5
             }),
-            "Translate X 1.000 Y 0.000 Z -2.500 mm"
+            "Translate model X 1.000 Y 0.000 Z -2.500 mm"
         );
     }
 

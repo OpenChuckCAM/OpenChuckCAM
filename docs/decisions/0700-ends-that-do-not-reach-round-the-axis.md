@@ -200,3 +200,29 @@ A sev3 finding from CodeRabbit's review of #986 (lane PATH-QUALITY), fixed in it
 **Open items:** none raised or closed.
 
 Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
+
+## Addendum 2: an end the probe alone meets is never faced to the axis (issue #1083)
+
+**Status of this addendum:** Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PATH-QUALITY.
+
+**The owner's answer** (issue #1083, item 1; option B): "Keep the grid rule for no-ray ends but never reach 0 without a ray: a no-ray end cuts no lower than one Stepdown below the probe's drop, the same as drops of a Stepdown or more already do; for a drop under one Stepdown the last layer is one Stepdown above the axis. A ray-supported end keeps the grid rule unchanged."
+
+**The case.** The addendum above makes the probe's drop the inner edge of a plane where no ray finds material under it. The last layer then follows this record's grid rule: the first whole Stepdown at or below the lowest radius. Where that drop is less than one Stepdown above the axis, the rule's whole Stepdown is 0, so the end was faced to the axis without a ray to show material there: the case the addendum above set out to stop. CodeRabbit found it on #1063.
+
+**The rule.**
+- At each angle, a sample says whether the probe alone found it (no ray under the drop).
+- A sample a ray supports keeps the grid rule.
+- A sample the probe alone found takes the grid rule's layer, but at least one Stepdown above the axis.
+- The end's last layer is the lowest of its samples' layers.
+- The Free ends note says "the probe meets it ... mm from it" where the probe alone found the end's nearest sample, and "its nearest point is ... mm from it" where a ray measured it (issue #1083, item 2).
+
+**Test** (written first, seen failing on the old code):
+- `helical_faces::req_op_04_req_nfr_07_a_free_end_met_only_by_the_probe_stays_a_stepdown_off_the_axis`.
+- Setup: the pin at 90° on the `RayBlind` surface, at a Stepdown of 8 mm, above the probe's drop.
+- Before: the last layer was the axis (0.000), and the note said "its nearest point is".
+- Now: the last layer is 8.000 mm, one Stepdown above the axis, and the note says "the probe meets it".
+- The addendum above's test, at a Stepdown of 0.5 mm, is unchanged.
+
+**Library.** The `openchuck-path` output changes in this rare case: the last layer and the note's wording. There is no public API change.
+
+Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
