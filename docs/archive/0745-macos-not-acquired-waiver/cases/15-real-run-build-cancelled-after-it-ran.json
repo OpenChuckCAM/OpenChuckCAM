@@ -1,0 +1,1481 @@
+{
+ "source": "case 13 with the macOS Build cancelled after two steps: must fail",
+ "needs": {
+  "changes": {
+   "result": "success",
+   "outputs": {
+    "gate3": "true",
+    "rust": "true",
+    "win_shards": "8",
+    "ubu_shards": "6",
+    "mac_shards": "2",
+    "others": "true",
+    "libs": "true",
+    "step": "true",
+    "records": "true",
+    "any": "true",
+    "fuzz": "false",
+    "docs": "true"
+   }
+  },
+  "gate3": {
+   "result": "success",
+   "outputs": {}
+  },
+  "bt-windows": {
+   "result": "success",
+   "outputs": {}
+  },
+  "bt-ubuntu": {
+   "result": "success",
+   "outputs": {}
+  },
+  "bt-macos": {
+   "result": "cancelled",
+   "outputs": {}
+  },
+  "ui-smoke": {
+   "result": "cancelled",
+   "outputs": {}
+  },
+  "step-kernel": {
+   "result": "cancelled",
+   "outputs": {}
+  },
+  "libraries-alone": {
+   "result": "success",
+   "outputs": {}
+  },
+  "fast-checks": {
+   "result": "success",
+   "outputs": {}
+  },
+  "fuzz-smoke": {
+   "result": "skipped",
+   "outputs": {}
+  },
+  "docs": {
+   "result": "success",
+   "outputs": {}
+  }
+ },
+ "jobs": [
+  {
+   "id": 142827618567,
+   "name": "Detect changes",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827723938,
+   "name": "Fast checks (rustfmt, xtask, deny, audit, notices, semver)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    },
+    {
+     "number": 11
+    },
+    {
+     "number": 12
+    },
+    {
+     "number": 13
+    },
+    {
+     "number": 14
+    },
+    {
+     "number": 15
+    },
+    {
+     "number": 16
+    },
+    {
+     "number": 17
+    },
+    {
+     "number": 18
+    },
+    {
+     "number": 19
+    },
+    {
+     "number": 20
+    },
+    {
+     "number": 21
+    },
+    {
+     "number": 22
+    },
+    {
+     "number": 23
+    },
+    {
+     "number": 24
+    },
+    {
+     "number": 25
+    }
+   ]
+  },
+  {
+   "id": 142827700538,
+   "name": "User guide",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-24.04"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    }
+   ]
+  },
+  {
+   "id": 142827620133,
+   "name": "Each library alone (ubuntu-latest, share 1 of 2)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    }
+   ]
+  },
+  {
+   "id": 142827620297,
+   "name": "Each library alone (ubuntu-latest, share 2 of 2)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    }
+   ]
+  },
+  {
+   "id": 142827620515,
+   "name": "Each library alone (windows-latest, share 1 of 2)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    }
+   ]
+  },
+  {
+   "id": 142827620541,
+   "name": "Each library alone (windows-latest, share 2 of 2)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    }
+   ]
+  },
+  {
+   "id": 142827620562,
+   "name": "UI smoke test (windows-latest)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    }
+   ]
+  },
+  {
+   "id": 142827620604,
+   "name": "UI smoke test (ubuntu-latest)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    }
+   ]
+  },
+  {
+   "id": 142827620665,
+   "name": "STEP kernel (ubuntu-latest)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    },
+    {
+     "number": 11
+    },
+    {
+     "number": 12
+    },
+    {
+     "number": 13
+    },
+    {
+     "number": 14
+    },
+    {
+     "number": 15
+    },
+    {
+     "number": 16
+    },
+    {
+     "number": 17
+    },
+    {
+     "number": 18
+    }
+   ]
+  },
+  {
+   "id": 142827703685,
+   "name": "STEP kernel (windows-latest)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    },
+    {
+     "number": 11
+    },
+    {
+     "number": 12
+    },
+    {
+     "number": 13
+    },
+    {
+     "number": 14
+    },
+    {
+     "number": 15
+    },
+    {
+     "number": 16
+    },
+    {
+     "number": 17
+    },
+    {
+     "number": 18
+    }
+   ]
+  },
+  {
+   "id": 142827620691,
+   "name": "Gate 3 (LinuxCNC simulator) (share 1 of 5)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    }
+   ]
+  },
+  {
+   "id": 142827620692,
+   "name": "Gate 3 (LinuxCNC simulator) (share 2 of 5)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    }
+   ]
+  },
+  {
+   "id": 142827620693,
+   "name": "Gate 3 (LinuxCNC simulator) (share 3 of 5)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    }
+   ]
+  },
+  {
+   "id": 142827620694,
+   "name": "Gate 3 (LinuxCNC simulator) (share 4 of 5)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    }
+   ]
+  },
+  {
+   "id": 142827620695,
+   "name": "Gate 3 (LinuxCNC simulator) (share 5 of 5)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    }
+   ]
+  },
+  {
+   "id": 142827621576,
+   "name": "Ubuntu / Build (ubuntu-latest)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    },
+    {
+     "number": 11
+    },
+    {
+     "number": 12
+    },
+    {
+     "number": 13
+    },
+    {
+     "number": 14
+    },
+    {
+     "number": 15
+    }
+   ]
+  },
+  {
+   "id": 142827621686,
+   "name": "Windows / Build (windows-latest)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    },
+    {
+     "number": 11
+    },
+    {
+     "number": 12
+    },
+    {
+     "number": 13
+    },
+    {
+     "number": 14
+    },
+    {
+     "number": 15
+    }
+   ]
+  },
+  {
+   "id": 142827622979,
+   "name": "Ubuntu / Tests (ubuntu-latest, share 1 of 6)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827622980,
+   "name": "Ubuntu / Tests (ubuntu-latest, share 2 of 6)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827622981,
+   "name": "Ubuntu / Tests (ubuntu-latest, share 3 of 6)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827622982,
+   "name": "Ubuntu / Tests (ubuntu-latest, share 4 of 6)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827622983,
+   "name": "Ubuntu / Tests (ubuntu-latest, share 5 of 6)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827622984,
+   "name": "Ubuntu / Tests (ubuntu-latest, share 6 of 6)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827625001,
+   "name": "Windows / Tests (windows-latest, share 1 of 8)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827625002,
+   "name": "Windows / Tests (windows-latest, share 2 of 8)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827625003,
+   "name": "Windows / Tests (windows-latest, share 3 of 8)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827625004,
+   "name": "Windows / Tests (windows-latest, share 4 of 8)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827625005,
+   "name": "Windows / Tests (windows-latest, share 5 of 8)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827625006,
+   "name": "Windows / Tests (windows-latest, share 6 of 8)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827625007,
+   "name": "Windows / Tests (windows-latest, share 7 of 8)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827625008,
+   "name": "Windows / Tests (windows-latest, share 8 of 8)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "windows-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    }
+   ]
+  },
+  {
+   "id": 142827617692,
+   "name": "STEP kernel (macos-latest)",
+   "conclusion": "cancelled",
+   "status": "completed",
+   "labels": [
+    "macos-latest"
+   ],
+   "runner_name": "",
+   "steps": []
+  },
+  {
+   "id": 142827618479,
+   "name": "UI smoke test (macos-latest)",
+   "conclusion": "cancelled",
+   "status": "completed",
+   "labels": [
+    "macos-latest"
+   ],
+   "runner_name": "",
+   "steps": []
+  },
+  {
+   "id": 142827618665,
+   "name": "macOS / Build (macos-latest)",
+   "conclusion": "cancelled",
+   "status": "completed",
+   "labels": [
+    "macos-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009700",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    }
+   ]
+  },
+  {
+   "id": 142827720665,
+   "name": "Fuzz smoke, 1 minute per target (${{ matrix.group.name }})",
+   "conclusion": "skipped",
+   "status": "completed",
+   "labels": [],
+   "runner_name": null,
+   "steps": []
+  },
+  {
+   "id": 142838413236,
+   "name": "macOS / Tests (${{ inputs.os }}, share ${{ matrix.shard }} of ${{ inputs.shards }})",
+   "conclusion": "skipped",
+   "status": "completed",
+   "labels": [],
+   "runner_name": null,
+   "steps": []
+  },
+  {
+   "id": 142838411803,
+   "name": "CI required checks",
+   "conclusion": null,
+   "status": "in_progress",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009753",
+   "steps": [
+    {
+     "number": 1
+    }
+   ]
+  }
+ ],
+ "annotations": {
+  "142827617692": [
+   {
+    "annotation_level": "failure",
+    "title": "",
+    "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+   },
+   {
+    "annotation_level": "notice",
+    "title": "",
+    "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+   }
+  ],
+  "142827618479": [
+   {
+    "annotation_level": "failure",
+    "title": "",
+    "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+   },
+   {
+    "annotation_level": "notice",
+    "title": "",
+    "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+   }
+  ],
+  "142827618665": [
+   {
+    "annotation_level": "failure",
+    "title": "",
+    "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+   },
+   {
+    "annotation_level": "notice",
+    "title": "",
+    "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+   }
+  ]
+ },
+ "expect": 1
+}
