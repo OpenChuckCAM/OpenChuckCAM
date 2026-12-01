@@ -1,5 +1,11 @@
 # Changelog
 
+## Next release (PATH-QUALITY; issues #1099 and #1106; review Minors of #1084 and #1072; decision 0700 verification note; version set at the release push; not breaking, output change in rare cases)
+
+- **Changed output (Finishing, Face free ends):** at each angle, the sample that sets the end's last layer is the one with the lowest layer, not the one nearest the axis: a sample the probe alone found nearer the axis no longer holds an angle a Stepdown up where a ray shows material further out that lets it be faced deeper. The Free ends note still names the nearest sample.
+- **Tests only:** the Stay down seam test asserts a join across the seam; the platform identity test writes the platform-maths tables that differ to the CI step summary.
+- No public API change.
+
 ## 0.85.0 (PATH-QUALITY; issues #1076, #1081 and #1083; decision 0700 Addendum 2, accepted; not breaking, output change in rare cases)
 
 - **Changed output (Finishing, Face free ends, an end the probe alone meets):** where no ray finds material under the probe's drop, the end's last layer keeps the grid rule but stays at least one Stepdown above the rotary axis, never at it; an end a ray supports is unchanged. The Free ends note says "the probe meets it" there, not "its nearest point is".
