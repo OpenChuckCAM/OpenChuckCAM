@@ -3073,3 +3073,33 @@ fn req_op_04_req_nfr_07_a_free_end_is_not_faced_to_the_axis_without_ray_evidence
     assert!(lowest.is_finite(), "the end is not faced");
     assert!(lowest >= nearest - TOLERANCE, "{lowest} below {nearest}");
 }
+
+#[test]
+fn req_op_04_req_nfr_07_a_free_end_met_only_by_the_probe_stays_a_stepdown_off_the_axis() {
+    // Issue #1083 item 1, the owner's answer B (30 Nov 2026, relayed): where
+    // the end's nearest sample comes from the probe alone (no ray under it),
+    // the grid rule still sets the last layer, but it never reaches the
+    // axis: with a drop under one Stepdown the last layer is one Stepdown
+    // above the axis. The note says the probe met it, not that it is the
+    // face's nearest point (item 2).
+    let stepdown = 8.0;
+    let mut job = off_axis_job(&pin_at(90.0), false);
+    job.surface = Box::new(RayBlind(MeshSurface::new(&pin_at(90.0)).unwrap()));
+    let path = job.path(&HelicalFinishing, &[("stepdown", stepdown)]);
+    let lowest = moves_at(&path, NEAR_END)
+        .iter()
+        .map(|(_, b)| height_of(b))
+        .fold(f64::INFINITY, f64::min);
+    assert!(lowest.is_finite(), "the end is not faced");
+    // Before the change the last layer here was the axis (0.000).
+    assert!(
+        (lowest - stepdown).abs() < 1e-6,
+        "the last layer is at {lowest}, not one Stepdown ({stepdown}) above the axis: {}",
+        messages(&path)
+    );
+    let text = messages(&path);
+    assert!(
+        text.contains("the probe meets it") && !text.contains("its nearest point is"),
+        "{text}"
+    );
+}

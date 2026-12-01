@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.85.0 (PATH-QUALITY; issues #1076, #1081 and #1083; decision 0700 Addendum 2, accepted; not breaking, output change in rare cases)
+
+- **Changed output (Finishing, Face free ends, an end the probe alone meets):** where no ray finds material under the probe's drop, the end's last layer keeps the grid rule but stays at least one Stepdown above the rotary axis, never at it; an end a ray supports is unchanged. The Free ends note says "the probe meets it" there, not "its nearest point is".
+- **Changed notes (face flow, a face that closes round on itself):** a strip's note, and the note for the tool's centre beyond a face's edge, are given only while what they are about still cuts after Shortest cut, the latter measured on the points that are left; a tip measured no narrower than the flat end is not named as narrower; unreached areas on two pieces are listed apart.
+- **Changed output (face flow, a flat end beside a rising wall meshed coarsely):** the wall is read from its mesh's triangles, not only its vertices, so the band's rings are spaced from that edge as for a finely meshed wall.
+- **Faster, same output:** a piece's outline levels are traced from the cells touching it.
+
 ## 0.84.0 (PATH-QUALITY; issue #1013; review findings of #1012; decision 0714 addendum, accepted; not breaking, notice and refusal change in rare cases; G-code unchanged)
 
 - **Changed note (Facing, Round where the part stands above the finished radius):** the unfaced stretches the note names are clipped to the faced span and joined where they meet, as the completion check leaves them; the reach, and the Finished size it suggests, are measured within the faced span.
