@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (SIM-UX; issues #454 and #538; decision 0740, accepted)
+
+- **Changed:** `Application::start_stock_surface` takes `colours` and colours only the cut part at the end of a setup's program; an earlier cut part, and every frame from `start_playing_stock_surface`, is plain. Both return `Arc<StockSurface>`; the final coloured cut part is made once and kept with the playback.
+- **Changed:** preparing playback no longer builds the sample index; it is built the first time colours are made (#538).
+- **Added:** `StockPlayback::is_final` and `colours_ready`, the hidden `samples_built`, `Application::start_preparing_deviation` (job "prepare deviation colours") and `SimulateSettings::deviation_in_background`.
+
 ## Unreleased (MOPUP-1, PR B5; issues #859 items 3 and 4, #860 items 4 and 5)
 
 - **Changed output (Facing a STEP part in a bounding-box stock):** Facing's stock box, its held intervals and its automatic tabs come from the placed tessellation, in the preview and in generation alike (`facing::setup_inputs`), as the simulation, the held regions and the setup checks take them; a bounding-box stock is resolved once, as the box round the tessellation. Facing still checks the part against the enclosure of its exact faces. Before, the preview placed automatic tabs from the enclosure and Facing derived its stock box from it, so they could differ by the tessellation's gap to the exact faces. An STL part, and other stock shapes, are unchanged.
