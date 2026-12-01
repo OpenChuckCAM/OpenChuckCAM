@@ -55,7 +55,8 @@ fn held(length: f64) -> HeldRegion {
 }
 
 fn problem(w: &Workholding, stock: Option<&Stock>) -> (Field, String) {
-    let p = check_draft(w, stock).expect("a problem");
+    let p =
+        check_draft(w, stock, openchuck_app::position::WorkFrame::default()).expect("a problem");
     (p.field, p.message)
 }
 
@@ -66,8 +67,22 @@ fn req_ui_25_a_valid_draft_has_no_problem() {
         end: Some(held(6.0)),
         tabs: vec![cylinder_tab(-8.0, 2.0, 5.0)],
     };
-    assert!(check_draft(&w, Some(&cyl())).is_none());
-    assert!(check_draft(&Workholding::default(), None).is_none());
+    assert!(
+        check_draft(
+            &w,
+            Some(&cyl()),
+            openchuck_app::position::WorkFrame::default()
+        )
+        .is_none()
+    );
+    assert!(
+        check_draft(
+            &Workholding::default(),
+            None,
+            openchuck_app::position::WorkFrame::default()
+        )
+        .is_none()
+    );
 }
 
 #[test]
@@ -250,7 +265,14 @@ fn req_ui_25_req_set_09_a_held_region_on_box_stock_needs_no_holding_diameter() {
         start: Some(held(6.0)),
         ..Workholding::default()
     };
-    assert_eq!(check_draft(&w, Some(&boxed)), None);
+    assert_eq!(
+        check_draft(
+            &w,
+            Some(&boxed),
+            openchuck_app::position::WorkFrame::default()
+        ),
+        None
+    );
     let fits = Workholding {
         start: Some(HeldRegion {
             length: Millimetres(6.0),
@@ -258,7 +280,14 @@ fn req_ui_25_req_set_09_a_held_region_on_box_stock_needs_no_holding_diameter() {
         }),
         ..Workholding::default()
     };
-    assert_eq!(check_draft(&fits, Some(&boxed)), None);
+    assert_eq!(
+        check_draft(
+            &fits,
+            Some(&boxed),
+            openchuck_app::position::WorkFrame::default()
+        ),
+        None
+    );
     let too_wide = Workholding {
         start: Some(HeldRegion {
             length: Millimetres(6.0),
@@ -292,14 +321,32 @@ fn req_ui_25_the_held_span_follows_the_stock_and_the_grip() {
         ..Workholding::default()
     };
     assert_eq!(
-        held_span(&w, End::Start, &cyl()),
+        held_span(
+            &w,
+            End::Start,
+            &cyl(),
+            openchuck_app::position::WorkFrame::default()
+        ),
         Some("X \u{2212}16.000 to \u{2212}10.000".to_owned())
     );
     assert_eq!(
-        held_span(&w, End::End, &cyl()),
+        held_span(
+            &w,
+            End::End,
+            &cyl(),
+            openchuck_app::position::WorkFrame::default()
+        ),
         Some("X 12.000 to 16.000".to_owned())
     );
-    assert_eq!(held_span(&Workholding::default(), End::Start, &cyl()), None);
+    assert_eq!(
+        held_span(
+            &Workholding::default(),
+            End::Start,
+            &cyl(),
+            openchuck_app::position::WorkFrame::default()
+        ),
+        None
+    );
 }
 
 #[test]
@@ -556,6 +603,7 @@ fn req_ui_25_req_ui_03_the_view_draws_held_regions_and_tabs_with_outlines() {
             },
             radius: Millimetres(5.0),
         },
+        openchuck_app::position::WorkFrame::default(),
     )
     .unwrap();
     // One held region, then a tab on the axis and three around it.
@@ -811,7 +859,13 @@ fn req_ui_25_a_frustum_tab_and_a_held_region_with_its_own_diameter_are_described
         },
         radius: Millimetres(5.0),
     };
-    let view = openchuck_app::workholding_view::display_scene(&w, Some(&cyl()), &part).unwrap();
+    let view = openchuck_app::workholding_view::display_scene(
+        &w,
+        Some(&cyl()),
+        &part,
+        openchuck_app::position::WorkFrame::default(),
+    )
+    .unwrap();
     let described: Vec<(WorkholdingItem, &str)> = view
         .solids
         .iter()
@@ -1022,7 +1076,14 @@ fn req_set_09_the_grip_field_says_how_much_of_the_part_the_grip_covers() {
     };
     let stock = cyl();
     // The end grip covers X 11 to 15.175: 4.175 mm.
-    let end = grip_warning(&w, End::End, Some(&stock), Some(&part)).expect("a warning");
+    let end = grip_warning(
+        &w,
+        End::End,
+        Some(&stock),
+        Some(&part),
+        openchuck_app::position::WorkFrame::default(),
+    )
+    .expect("a warning");
     assert!(end.contains("4.175 mm of the part"), "{end}");
     assert!(end.contains("never machined"), "{end}");
     // In plain words for a beginner (FIRSTRUN item 3): what the grip is, and
@@ -1031,14 +1092,35 @@ fn req_set_09_the_grip_field_says_how_much_of_the_part_the_grip_covers() {
     assert!(end.contains("Shorten the grip"), "{end}");
     // The start grip ends at X -12, clear of the part.
     assert_eq!(
-        grip_warning(&w, End::Start, Some(&stock), Some(&part)),
+        grip_warning(
+            &w,
+            End::Start,
+            Some(&stock),
+            Some(&part),
+            openchuck_app::position::WorkFrame::default()
+        ),
         None
     );
     // Without the part, or without a held region, there is nothing to say.
-    assert_eq!(grip_warning(&w, End::End, Some(&stock), None), None);
+    assert_eq!(
+        grip_warning(
+            &w,
+            End::End,
+            Some(&stock),
+            None,
+            openchuck_app::position::WorkFrame::default()
+        ),
+        None
+    );
     let none = Workholding::default();
     assert_eq!(
-        grip_warning(&none, End::End, Some(&stock), Some(&part)),
+        grip_warning(
+            &none,
+            End::End,
+            Some(&stock),
+            Some(&part),
+            openchuck_app::position::WorkFrame::default()
+        ),
         None
     );
 }
@@ -1169,20 +1251,96 @@ fn req_set_09_req_ui_25_the_held_regions_say_where_the_tools_keep_clear() {
     // The widest reach is 3 mm: the tips keep 3.5 mm from each grip.
     let tools = [tool("T1 Ball", 1.5), tool("T2 Flat", 3.0)];
     assert_eq!(
-        kept_clear(&held, &stock, &tools),
+        kept_clear(
+            &held,
+            &stock,
+            &tools,
+            openchuck_app::position::WorkFrame::default()
+        ),
         [
             Some("to X \u{2212}9.500 mm".to_owned()),
             Some("from X 10.500 mm".to_owned())
         ]
     );
-    assert_eq!(kept_clear(&held, &stock, &[]), [None, None]);
+    assert_eq!(
+        kept_clear(
+            &held,
+            &stock,
+            &[],
+            openchuck_app::position::WorkFrame::default()
+        ),
+        [None, None]
+    );
     let one_end = Workholding { end: None, ..held };
     assert_eq!(
-        kept_clear(&one_end, &stock, &tools),
+        kept_clear(
+            &one_end,
+            &stock,
+            &tools,
+            openchuck_app::position::WorkFrame::default()
+        ),
         [Some("to X \u{2212}9.500 mm".to_owned()), None]
     );
     assert_eq!(
         KEPT_CLEAR_NOTE,
         "No tool comes within 0.500 mm of the grip. Corners beside the grip may keep more material."
     );
+}
+
+/// Decision 0699, WF-2b: the section's texts give X from the setup's work
+/// zero, with the minus sign of the specification. The stock here is stored
+/// from X -16 to 16 and the work zero is 10 mm along, so it reads -26 to 6.
+#[test]
+fn req_ui_12_req_ui_25_the_section_texts_give_x_from_the_work_zero() {
+    use openchuck_app::position::WorkFrame;
+    use openchuck_app::workholding_view::{kept_clear, tab_zone, zone_lines};
+    let frame = WorkFrame::new(10.0);
+    let stock = cyl();
+    let w = Workholding {
+        start: Some(held(6.0)),
+        ..Workholding::default()
+    };
+    // The held span: stored -16 to -10, read -26 to -20.
+    assert_eq!(
+        held_span(&w, End::Start, &stock, frame).unwrap(),
+        "X \u{2212}26.000 to \u{2212}20.000"
+    );
+    assert_eq!(
+        held_span(&w, End::Start, &stock, WorkFrame::default()).unwrap(),
+        "X \u{2212}16.000 to \u{2212}10.000"
+    );
+    // A tab outside the stock names the stock's span from the work zero.
+    let outside = Workholding {
+        tabs: vec![cylinder_tab(-30.0, 2.0, 4.0)],
+        ..Workholding::default()
+    };
+    let p = check_draft(&outside, Some(&stock), frame).unwrap();
+    assert_eq!(
+        p.message,
+        "Not inside the stock (X \u{2212}26.000 to 6.000 mm)."
+    );
+    // The zones, the kept-clear values and the tab's zone follow the same zero.
+    let part = PartExtent {
+        bounds: Aabb {
+            min: Point3::new(-4.0, -8.0, -8.0),
+            max: Point3::new(4.0, 8.0, 8.0),
+        },
+        radius: Millimetres(8.0),
+    };
+    let lines = zone_lines(&w, &stock, &part, frame).unwrap();
+    assert_eq!(
+        lines[0],
+        "Head zone X \u{2212}20.000 to \u{2212}14.000 mm (6.000 mm)"
+    );
+    let tools = [openchuck_app::workholding::SetupTool {
+        tool: "T1".into(),
+        diameter: 4.0,
+        reach: 2.0,
+        operation: "1 Rough".into(),
+    }];
+    assert_eq!(
+        kept_clear(&w, &stock, &tools, frame)[0].as_deref(),
+        Some("to X \u{2212}17.500 mm")
+    );
+    assert!(tab_zone(&cylinder_tab(-9.0, 4.0, 4.0), &w, &stock, &part).is_some());
 }

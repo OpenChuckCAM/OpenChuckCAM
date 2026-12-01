@@ -786,7 +786,13 @@ fn req_ui_25_the_part_extent_job_gives_the_extent_and_each_zones_default() {
     assert!((tail.length.0 - 10.0).abs() < 1e-9);
     let setup = b.app.project().setup(b.setup).unwrap();
     let stock = setup.stock.as_ref().unwrap();
-    let lines = zone_lines(&setup.workholding, stock, &facts.extent).unwrap();
+    let lines = zone_lines(
+        &setup.workholding,
+        stock,
+        &facts.extent,
+        openchuck_app::position::WorkFrame::default(),
+    )
+    .unwrap();
     assert_eq!(lines[0], "Head zone X \u{2212}8.000 to 0.000 mm (8.000 mm)");
     assert_eq!(lines[1], "Tail zone X 30.000 to 40.000 mm (10.000 mm)");
     // A held region that reaches the part leaves no room at the head.
@@ -794,14 +800,32 @@ fn req_ui_25_the_part_extent_job_gives_the_extent_and_each_zones_default() {
         length: Millimetres(12.0),
         diameter: None,
     });
-    let lines = zone_lines(&empty, stock, &facts.extent).unwrap();
+    let lines = zone_lines(
+        &empty,
+        stock,
+        &facts.extent,
+        openchuck_app::position::WorkFrame::default(),
+    )
+    .unwrap();
     assert_eq!(lines[0], "Head zone: no room for a tab");
     assert_eq!(
-        no_default_line(Zone::Head, &ZoneDefault::NoRoom, &empty).unwrap(),
+        no_default_line(
+            Zone::Head,
+            &ZoneDefault::NoRoom,
+            &empty,
+            openchuck_app::position::WorkFrame::default()
+        )
+        .unwrap(),
         "No room for a default tab at the head: the held region reaches the part."
     );
     assert_eq!(
-        no_default_line(Zone::Tail, &ZoneDefault::Point { x: 8.0 }, &empty).unwrap(),
+        no_default_line(
+            Zone::Tail,
+            &ZoneDefault::Point { x: 8.0 },
+            &empty,
+            openchuck_app::position::WorkFrame::default()
+        )
+        .unwrap(),
         "The part comes to a point at X 8.000 mm, so there is no diameter to base a default \
          tab on; add the tab by hand."
     );

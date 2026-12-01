@@ -72,6 +72,10 @@ pub struct SetupSimulation {
     /// The operation each entry of `operations` simulated (issue 1018): what
     /// the run found about the part holds for exactly these.
     pub operation_ids: Vec<OperationId>,
+    /// How the setup wrote positions along the rotary axis when the run was
+    /// made, from its work zero (decision record 0699): the run's lines keep
+    /// this zero, as its warnings do, when **Zero at X** changes afterwards.
+    pub work_frame: openchuck_types::position::WorkFrame,
     /// The stock against the setup's part (SIM-05), when a full simulation ran.
     /// Shared, not copied: a run that takes the comparison kept with a cached
     /// stock holds the same one (decision record 0217), so what is worked out
@@ -478,6 +482,10 @@ pub(crate) struct SetupState {
     /// cache inputs, so a state taken from the cache is named again from the
     /// project it is reported in.
     operation_ids: Vec<OperationId>,
+    /// The setup's work frame as the project has it when the report is made;
+    /// not a cache input (Zero at X moves no stored value), so it is set from
+    /// the project in [`SetupState::rename`].
+    work_frame: openchuck_types::position::WorkFrame,
     /// The stock compared with the setup's part, once a run has compared it.
     /// The cache shares this state under the key of the operation that left
     /// it, and that key fixes the part, its held regions and tabs and the
@@ -521,6 +529,7 @@ impl SetupState {
             name: name.to_owned(),
             operations: Vec::new(),
             operation_ids: Vec::new(),
+            work_frame: openchuck_types::position::WorkFrame::default(),
             compared: Arc::default(),
         })
     }
@@ -606,6 +615,7 @@ impl SetupState {
     pub(crate) fn rename(&mut self, project: &Project) {
         if let Some(setup) = project.setup(self.id) {
             self.name.clone_from(&setup.name);
+            self.work_frame = openchuck_types::position::WorkFrame::of_setup(&setup.frame);
         }
         for (simulated, id) in self.operations.iter_mut().zip(&self.operation_ids) {
             if let Some(operation) = project.operation(*id) {
@@ -697,6 +707,7 @@ impl SetupState {
             memory_bytes: stock.memory_bytes(),
             operations: self.operations,
             operation_ids: self.operation_ids,
+            work_frame: self.work_frame,
             deviation,
             reach,
             stock,

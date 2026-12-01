@@ -301,7 +301,9 @@ enum Action {
         part: Option<String>,
         /// `cylinder=DIAMETER,LENGTH,X_START`, `box=X0,Y0,Z0,X1,Y1,Z1`,
         /// `bbox=OFFSET` (the part's bounding box grown by OFFSET), or `none`.
-        /// Millimetres, in the model frame.
+        /// Millimetres. X_START, X0 and X1 are along the rotary axis, from the
+        /// work zero (Zero at X, with --work-x in the same command if you give
+        /// it); the others are in the model frame.
         #[arg(long)]
         stock: Option<String>,
         /// The stock material's name, or `none`.
@@ -314,8 +316,10 @@ enum Action {
         /// The work offset register (G54 to G59).
         #[arg(long)]
         work_offset: Option<String>,
-        /// Model X of the work zero, which is on the rotary axis, measured
-        /// from the machine's rotary reference point, in mm.
+        /// Zero at X: where the work zero is on the rotary axis, measured from
+        /// the machine's rotary reference point, in mm. It moves only the
+        /// program's X0: the stock, the held regions and the tabs stay where
+        /// they are, and the X values typed for them are from this zero.
         #[arg(long, allow_hyphen_values = true)]
         work_x: Option<f64>,
         /// `RADIUS,SAFE_Z` in mm from the rotary axis, or `machine` to use
@@ -1164,8 +1168,14 @@ fn run(cli: Cli) -> Result<()> {
                     text => Some(app.find_model(text)?.id),
                 };
             }
+            // Zero at X first: the X values typed for the stock and the tabs in
+            // this command are from the work zero it sets (decision 0699).
+            if let Some(x) = work_x {
+                edited.frame.work_offset.x = Millimetres(x);
+            }
+            let frame = openchuck_app::position::WorkFrame::of_setup(&edited.frame);
             if let Some(stock) = stock {
-                edited.stock = parse_stock(&stock)?;
+                edited.stock = parse_stock(&stock, frame)?;
             }
             if let Some(material) = material {
                 edited.material = (material != "none").then_some(material);
@@ -1178,9 +1188,6 @@ fn run(cli: Cli) -> Result<()> {
                     .with_context(|| {
                         format!("'{register}' is not a work offset; use G54 to G59")
                     })?;
-            }
-            if let Some(x) = work_x {
-                edited.frame.work_offset.x = Millimetres(x);
             }
             if let Some(clearance) = clearance {
                 edited.clearance = parse_clearance(&clearance)?;
@@ -1203,7 +1210,7 @@ fn run(cli: Cli) -> Result<()> {
                 edited.workholding.tabs.clear();
             }
             for text in &tabs {
-                edited.workholding.tabs.push(parse_tab(text)?);
+                edited.workholding.tabs.push(parse_tab(text, frame)?);
             }
             let id = edited.id;
             // The workholding is checked as Apply checks it: a tab outside the
@@ -1837,7 +1844,7 @@ fn find_profile(text: &str, library: Option<&Path>) -> Result<ProfileEntry> {
 }
 
 /// Reads the `--stock` option.
-fn parse_stock(text: &str) -> Result<Option<Stock>> {
+fn parse_stock(text: &str, frame: openchuck_app::position::WorkFrame) -> Result<Option<Stock>> {
     if text == "none" {
         return Ok(None);
     }
@@ -1854,12 +1861,12 @@ fn parse_stock(text: &str) -> Result<Option<Stock>> {
         ("cylinder", [d, l, x]) => Stock::Cylinder {
             diameter: Millimetres(*d),
             length: Millimetres(*l),
-            x_start: Millimetres(*x),
+            x_start: Millimetres(frame.to_setup(*x)),
         },
         ("box", [x0, y0, z0, x1, y1, z1]) => Stock::Box {
             bounds: Aabb {
-                min: Point3::new(*x0, *y0, *z0),
-                max: Point3::new(*x1, *y1, *z1),
+                min: Point3::new(frame.to_setup(*x0), *y0, *z0),
+                max: Point3::new(frame.to_setup(*x1), *y1, *z1),
             },
         },
         ("bbox", [offset]) => Stock::OffsetBoundingBox {
@@ -1908,7 +1915,7 @@ fn parse_numbers(values: &str, whole: &str) -> Result<Vec<f64>> {
 /// Reads a `--tab`: `cylinder=X_START,LENGTH,DIAMETER` or
 /// `frustum=X_START,LENGTH,START_DIAMETER,END_DIAMETER`, with an optional
 /// `@COUNT,START_ANGLE,RADIAL_OFFSET` for tabs around the axis.
-fn parse_tab(text: &str) -> Result<Tab> {
+fn parse_tab(text: &str, frame: openchuck_app::position::WorkFrame) -> Result<Tab> {
     let usage = || {
         format!(
             "'{text}' is not a tab: use cylinder=X_START,LENGTH,DIAMETER or \
@@ -1955,7 +1962,7 @@ fn parse_tab(text: &str) -> Result<Tab> {
     };
     Ok(Tab {
         auto: None,
-        x_start: Millimetres(x_start),
+        x_start: Millimetres(frame.to_setup(x_start)),
         length: Millimetres(length),
         shape,
         layout,
@@ -2093,7 +2100,11 @@ fn print_machine(profile: &MachineProfile) {
 /// Prints the held regions and tabs of a setup (SET-09, OP-21). Without a
 /// holding diameter a held region is the stock's own diameter on round stock,
 /// else its outline (decision 0160).
-fn print_workholding(w: &Workholding, stock: Option<&Stock>) {
+fn print_workholding(
+    w: &Workholding,
+    stock: Option<&Stock>,
+    frame: openchuck_app::position::WorkFrame,
+) {
     let own = if matches!(stock, None | Some(Stock::Cylinder { .. })) {
         "the stock's diameter"
     } else {
@@ -2120,11 +2131,11 @@ fn print_workholding(w: &Workholding, stock: Option<&Stock>) {
                 start_diameter,
                 end_diameter,
             } => format!(
-                "frustum, diameter {} mm at X {} to {} mm at X {}",
+                "frustum, diameter {} mm at {} to {} mm at {}",
                 start_diameter.0,
-                t.x_start.0,
+                frame.x(t.x_start.0),
                 end_diameter.0,
-                t.x_start.0 + t.length.0
+                frame.x(t.x_start.0 + t.length.0)
             ),
             _ => "unknown shape".to_owned(),
         };
@@ -2141,10 +2152,9 @@ fn print_workholding(w: &Workholding, stock: Option<&Stock>) {
             _ => "unknown layout".to_owned(),
         };
         println!(
-            "tab {}:      {shape}, X {} to {} mm, {layout}",
+            "tab {}:      {shape}, {} mm, {layout}",
             i + 1,
-            t.x_start.0,
-            t.x_start.0 + t.length.0
+            frame.x_span(t.x_start.0, t.x_start.0 + t.length.0)
         );
     }
 }
@@ -2167,12 +2177,18 @@ fn print_setup(app: &Application, report: &SetupReport) {
             length,
             x_start,
         }) => format!(
-            "cylinder, diameter {} mm, length {} mm, from X {}",
-            diameter.0, length.0, x_start.0
+            "cylinder, diameter {} mm, length {} mm, from {}",
+            diameter.0,
+            length.0,
+            openchuck_app::position::WorkFrame::of_setup(&setup.frame).x(x_start.0)
         ),
         Some(Stock::Box { bounds: b }) => format!(
-            "box, X {} to {}, Y {} to {}, Z {} to {} mm",
-            b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z
+            "box, {} mm, Y {} to {}, Z {} to {} mm",
+            openchuck_app::position::WorkFrame::of_setup(&setup.frame).x_span(b.min.x, b.max.x),
+            b.min.y,
+            b.max.y,
+            b.min.z,
+            b.max.z
         ),
         Some(Stock::OffsetBoundingBox { offset }) => {
             format!("the part's bounding box plus {} mm", offset.0)
@@ -2180,7 +2196,11 @@ fn print_setup(app: &Application, report: &SetupReport) {
         Some(_) => "imported (not available yet)".to_owned(),
     };
     println!("stock:      {stock}");
-    print_workholding(&setup.workholding, setup.stock.as_ref());
+    print_workholding(
+        &setup.workholding,
+        setup.stock.as_ref(),
+        openchuck_app::position::WorkFrame::of_setup(&setup.frame),
+    );
     println!(
         "material:   {}",
         setup.material.as_deref().unwrap_or("not set")

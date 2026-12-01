@@ -32,10 +32,8 @@
 # `openchuck_types::position::WorkFrame` (the path crate through `crate::words::x`), which
 # writes it from the work zero; a labelled position ("machine X {}", "model X {}") is another
 # frame, said so, and is not counted. What is left: the formatter's own three lines, the
-# stock's start measured from the rotary reference point and labelled so, the overlay labels' one
-# helper (it converts and fits the decimals to the label's width), and the setup fields' own texts
-# (the form, the workholding view and panel, the command line's `setup` printout) that lane
-# WORK-FRAME's WF-2b moves to the work frame with the values typed in them. The count only falls.
+# stock's start measured from the rotary reference point and labelled so, and the overlay labels' one
+# helper (it converts and fits the decimals to the label's width). The count only falls.
 
 [message_new]
 
@@ -95,10 +93,6 @@
 "crates/openchuck-project/src/tools/library.rs" = 1
 
 [raw_positions]
-"apps/openchuck-cli/src/main.rs" = 5
-"apps/openchuck-ui/src/workholding_panel.rs" = 2
 "crates/openchuck-app/src/facing/display.rs" = 1
-"crates/openchuck-app/src/setup_form.rs" = 2
-"crates/openchuck-app/src/workholding_view.rs" = 10
 "crates/openchuck-types/src/position.rs" = 3
 "crates/openchuck-types/src/setup.rs" = 1

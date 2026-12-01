@@ -598,7 +598,8 @@ fn req_gc_17_req_set_01_req_set_03_req_set_05_req_set_06_cli_sets_machine_and_se
         "--part",
         "models/cube.stl",
         "--stock",
-        "cylinder=20,14,-2",
+        // From the work zero set below (-2), so the stock is stored from X -2.
+        "cylinder=20,14,0",
         "--material",
         "oak",
         "--part-offset",
@@ -1145,6 +1146,84 @@ fn req_ui_12_cli_gives_the_part_size_from_the_work_zero_and_labels_other_frames(
             .contains("about the rotary axis, X -4.000 to 6.000"),
         "{}",
         out.stdout
+    );
+}
+
+/// Decision 0699, WF-2b (question 2): the X typed in `--stock` is from the
+/// work zero and stored from the rotary reference point, so the project file
+/// holds the typed number plus Zero at X; the printout reads it as typed; and
+/// changing Zero at X alone moves nothing stored (only the number shown).
+#[test]
+fn req_ui_12_cli_takes_and_shows_the_stock_x_from_the_work_zero() {
+    let project = empty_project("stock-x-work-zero");
+    let p = project.to_str().unwrap();
+    std::fs::create_dir_all(project.join("models")).unwrap();
+    std::fs::copy(corpus("cube_ascii.stl"), project.join("models/cube.stl")).unwrap();
+    let out = run(&args(&[
+        "import",
+        p,
+        project.join("models/cube.stl").to_str().unwrap(),
+    ]));
+    assert_eq!(out.code, Some(0), "{}", out.stderr);
+    let out = run(&args(&["machine", p, "makera-z1"]));
+    assert_eq!(out.code, Some(0), "{}{}", out.stdout, out.stderr);
+    let stored = || -> String {
+        let dir = project.join("setups");
+        let file = std::fs::read_dir(dir)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        std::fs::read_to_string(file).unwrap()
+    };
+    // Typed -5 from a work zero of 4: stored -1, shown -5.
+    let out = run(&args(&[
+        "setup",
+        p,
+        "--new",
+        "Setup 1",
+        "--part",
+        "models/cube.stl",
+        "--stock",
+        "cylinder=20,30,-5",
+        "--work-x",
+        "4",
+    ]));
+    assert_eq!(out.code, Some(0), "{}{}", out.stdout, out.stderr);
+    assert!(
+        out.stdout
+            .contains("cylinder, diameter 20 mm, length 30 mm, from X -5.000"),
+        "{}",
+        out.stdout
+    );
+    assert!(stored().contains("x_start = -1.0"), "{}", stored());
+    // Zero at X alone: stored -1 unchanged, shown from the new zero.
+    let out = run(&args(&["setup", p, "Setup 1", "--work-x", "10"]));
+    assert_eq!(out.code, Some(0), "{}{}", out.stdout, out.stderr);
+    assert!(out.stdout.contains("from X -11.000"), "{}", out.stdout);
+    assert!(stored().contains("x_start = -1.0"), "{}", stored());
+    // A box's X pair is typed from the same zero, in one command with it.
+    let out = run(&args(&[
+        "setup",
+        p,
+        "Setup 1",
+        "--stock",
+        "box=-25,-15,-15,25,15,15",
+        "--work-x",
+        "10",
+    ]));
+    assert_eq!(out.code, Some(0), "{}{}", out.stdout, out.stderr);
+    assert!(
+        out.stdout
+            .contains("box, X -25.000 to 25.000 mm, Y -15 to 15, Z -15 to 15 mm"),
+        "{}",
+        out.stdout
+    );
+    assert!(
+        stored().contains("x = -15.0") && stored().contains("x = 35.0"),
+        "{}",
+        stored()
     );
 }
 

@@ -194,7 +194,8 @@ fn samples() -> Vec<Sample> {
         },
         // Stock X -12 to 42, diameter 20; held 4 mm and 2 mm; a tab between
         // each held region and the part (decision record 0035). The tabs are
-        // at X -8 and 30, given here moved by LAYOUT_SHIFT.
+        // at X -8 and 30, typed from the work zero (decision record 0699), which
+        // the builder sets to LAYOUT_SHIFT, so they are stored moved by it.
         Sample {
             margin: 12.0,
             oversize: 0.0,
@@ -204,9 +205,9 @@ fn samples() -> Vec<Sample> {
                 "--held-end",
                 "2",
                 "--tab",
-                "cylinder=9.990234375,8,20",
+                "cylinder=-8,8,20",
                 "--tab",
-                "frustum=47.990234375,10,10,20",
+                "frustum=30,10,10,20",
             ],
             ..sample("cone_held_tabs", cone(), 10.0)
         },
@@ -310,7 +311,9 @@ fn build(sample: &Sample, root: &Path) -> PathBuf {
         "cylinder={},{},{}",
         2.0 * sample.radius + sample.oversize,
         x1 - x0 + 2.0 * sample.margin,
-        shifted(x0 - sample.margin)
+        // From the work zero set below, which is LAYOUT_SHIFT: stored moved by it
+        // (decision record 0699).
+        x0 - sample.margin
     );
     let zero = shifted(0.0).to_string();
     let mut setup: Vec<OsString> = [
@@ -685,8 +688,9 @@ fn build_first_cut(root: &Path) -> PathBuf {
         "--part".as_ref(),
         PART_FILE.as_ref(),
         "--stock".as_ref(),
-        // The owner's layout, moved by LAYOUT_SHIFT (decision record 0649).
-        "box=17.990234375,-17.5,-17.5,117.990234375,17.5,17.5".as_ref(),
+        // The owner's layout, as the work zero reads it: the stock from X 0 to 100,
+        // stored moved by LAYOUT_SHIFT (decision records 0649 and 0699).
+        "box=0,-17.5,-17.5,100,17.5,17.5".as_ref(),
         "--material".as_ref(),
         "Plastic".as_ref(),
         "--part-offset".as_ref(),
@@ -696,7 +700,7 @@ fn build_first_cut(root: &Path) -> PathBuf {
         "--held-start".as_ref(),
         "68".as_ref(),
         "--tab".as_ref(),
-        "cylinder=85.990234375,5,10".as_ref(),
+        "cylinder=68,5,10".as_ref(),
         "--held-end".as_ref(),
         "2,10".as_ref(),
     ]);

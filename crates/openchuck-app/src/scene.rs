@@ -401,8 +401,12 @@ pub(crate) fn build_scene(
     // workholding", so the scene does not note it a second time.
     if let (Some(s), Some(extent)) = (chosen, part.as_ref())
         && !s.workholding.is_empty()
-        && let Ok((meshes, lines, solids)) =
-            crate::workholding_view::display_items(&s.workholding, s.stock.as_ref(), extent)
+        && let Ok((meshes, lines, solids)) = crate::workholding_view::display_items(
+            &s.workholding,
+            s.stock.as_ref(),
+            extent,
+            openchuck_types::position::WorkFrame::of_setup(&s.frame),
+        )
     {
         let first = view.meshes.len();
         view.meshes.extend(meshes);

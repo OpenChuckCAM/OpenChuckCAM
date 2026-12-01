@@ -86,16 +86,16 @@ A model can be named by its ID, its path or its file name.
 | --- | --- |
 | `--new NAME`, `--name NAME` | Add a setup, or rename one. |
 | `--part MODEL` | The part, or `none`. |
-| `--stock` | `cylinder=DIAMETER,LENGTH,X_START`, `box=X0,Y0,Z0,X1,Y1,Z1`, `bbox=OFFSET` (the part's bounding box grown by the offset), or `none`. In millimetres. |
+| `--stock` | `cylinder=DIAMETER,LENGTH,X_START`, `box=X0,Y0,Z0,X1,Y1,Z1`, `bbox=OFFSET` (the part's bounding box grown by the offset), or `none`. In millimetres. `X_START`, `X0` and `X1` are along the rotary axis and are measured from the work zero (**Zero at X**; if you give `--work-x` in the same command, from that one); the other numbers are in the model frame. |
 | `--material NAME` | The stock material, or `none`. It chooses the tools' cutting data. |
 | `--part-offset MM` | Moves the part along the rotary axis; the stock, tabs and work zero stay. |
 | `--work-offset G54` to `G59` | The work offset register. |
-| `--work-x MM` | Where the work zero is along the rotary axis. |
+| `--work-x MM` | **Zero at X**: where the work zero is along the rotary axis, measured from the machine's rotary reference point. It moves only the program's X0: the stock, the held regions and the tabs stay where they are, and the X values typed for them are measured from this zero. |
 | `--clearance RADIUS,SAFE_Z` or `machine` | The safe cylinder and safe Z, or the machine profile's. |
 | `--min-clearance MM` or `machine` | The smallest safe cylinder allowed. |
 | `--clearance-from-stock MM` or `off` | A margin added to the stock's radius for the safe cylinder. |
 | `--held-start LENGTH[,DIAMETER]`, `--held-end ...` or `none` | The [held region](../glossary.md#held-region) at the low-X or high-X end, never cut. |
-| `--tab SPEC` | A tab: `cylinder=X_START,LENGTH,DIAMETER` or `frustum=X_START,LENGTH,START_DIAMETER,END_DIAMETER`, optionally followed by `@COUNT,START_ANGLE,RADIAL_OFFSET`. Repeat it for more tabs. |
+| `--tab SPEC` | A tab: `cylinder=X_START,LENGTH,DIAMETER` or `frustum=X_START,LENGTH,START_DIAMETER,END_DIAMETER`, optionally followed by `@COUNT,START_ANGLE,RADIAL_OFFSET`. `X_START` is measured from the work zero. Repeat it for more tabs. |
 | `--clear-tabs`, `--default-tabs` | Remove the tabs first, or add the default head and tail tabs worked out from the part. `--default-tabs` adds the tab for each end that can have one and says where it put it; for an end that cannot (the part comes to a point there, or a held region reaches the part) it prints a warning with the reason, and you add that tab by hand with `--tab`. It is refused, naming both ends, when neither end can have a default tab, and when the setup already has tabs. |
 
 The workholding is checked as **Apply** checks it: a tab outside the head and tail zones is refused, and nothing is saved; a tab shorter than a tool of the setup is wide, an automatic tab with no room and tabs that overlap are saved, each with a `warning:` line. The printout includes where to set the work offset on the machine, for example "set G54 to machine X ... Y ... Z ... at A 0".
