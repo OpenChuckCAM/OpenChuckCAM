@@ -7,6 +7,10 @@
 - **Added:** `focus::tip_at_cursor`, a row's tooltip on hover and at once, beside the row, for the row a list's keyboard cursor is on.
 - **Fixed:** Delete while the recent list has the keyboard removes the row and does not reach Edit > Delete.
 
+## Unreleased (MOPUP-1, PR B5; issue #839 items 1 and 2)
+
+- **Fixed:** in the machine library, Cancel on a saved copy of a machine keeps the warning that its confirmed marks were made on the machine it was copied from; and a value refused at the foot of the window is cleared when Esc puts the applied value back in its box, which sends no change.
+
 ## Unreleased (PROJECT-UX-B; issue #705; decision 0712, accepted)
 
 - **Added:** the undo history popover: the title bar's history button at the right of Undo and Redo, Edit > Undo history and Ctrl H open it; steps newest first, undone steps in italics marked "undone", "Saved … ago" under the step last saved; choosing a row returns to it through the Undo guard; a chosen row is logged without its text (NFR-18).

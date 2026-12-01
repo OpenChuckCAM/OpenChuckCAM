@@ -114,6 +114,9 @@ pub fn lead_in(topic: &str, context: &Context) -> String {
 pub mod topic {
     /// A tab shorter than the tool is wide (decision 0523).
     pub const TAB_LENGTH: &str = "Tab length";
+    /// A retaining tab that does not meet the part and so holds nothing
+    /// (issue #963; decision 0733).
+    pub const TAB: &str = "Tab";
     /// A tool that cannot cut down beside a tab between a held region and
     /// the part (decision 0503).
     pub const TAB_CLEARANCE: &str = "Tab clearance";
@@ -194,6 +197,7 @@ pub mod topic {
 
     /// Every topic above, for a check that a message takes one.
     pub const ALL: &[&str] = &[
+        TAB,
         TAB_LENGTH,
         TAB_CLEARANCE,
         STOCK_TO_LEAVE,

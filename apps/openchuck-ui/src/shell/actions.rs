@@ -51,6 +51,7 @@ impl Dialog {
             Self::Settings => "Settings",
             Self::Error(_) => "Error message",
             Self::CopyLinked(_) => "Copy linked models",
+            Self::FirstRunCopy { .. } => "Copy from the release",
             Self::AdaptiveHeight { .. } => "Turn on adaptive spacing",
             Self::RecentMissing(_) => "Recent project not found",
         }

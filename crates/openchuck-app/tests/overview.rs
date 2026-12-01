@@ -1287,6 +1287,46 @@ fn req_ui_11_req_ui_12_workholding_findings_and_reach_are_messages() {
     assert_eq!(o.messages, o2.messages);
 }
 
+/// Decision record 0699 (CodeRabbit on #987): the warnings of the last checks keep the work zero the
+/// checks ran with, so changing **Zero at X** does not rewrite them before the new checks are made.
+#[test]
+fn req_ui_12_the_checks_keep_the_work_zero_they_ran_with() {
+    let mut f = fixture("check-frame", "cube_ascii.stl");
+    f.add_operation("Ring", "one_ring");
+    let mut setup = f.app.project().setup(f.setup).unwrap().clone();
+    setup.workholding.start = Some(HeldRegion {
+        length: Millimetres(8.0),
+        diameter: None,
+    });
+    setup.workholding.tabs = vec![Tab {
+        auto: None,
+        x_start: Millimetres(4.0),
+        length: Millimetres(2.0),
+        shape: TabShape::Cylinder {
+            diameter: Millimetres(4.0),
+        },
+        layout: TabLayout::OnAxis,
+    }];
+    f.app
+        .execute(Command::Replace(Item::Setup(setup.clone())))
+        .unwrap();
+    let checks = Arc::new(f.app.start_checks(None).wait().unwrap());
+    let texts = |f: &Fixture| -> Vec<String> {
+        f.app
+            .overview(Some(&checks), &JobLog::default())
+            .messages
+            .into_iter()
+            .map(|m| m.text)
+            .filter(|t| t.contains("X 4.000"))
+            .collect()
+    };
+    let before = texts(&f);
+    assert!(!before.is_empty(), "the tab outside the zones is told");
+    setup.frame.work_offset.x = Millimetres(3.0);
+    f.app.execute(Command::Replace(Item::Setup(setup))).unwrap();
+    assert_eq!(texts(&f), before, "the old checks keep the old work zero");
+}
+
 #[test]
 fn req_ui_12_a_unit_question_is_a_warning_on_the_model() {
     let f = fixture("unit-question", "cube_inch.stl");
@@ -2819,8 +2859,10 @@ fn req_set_05_req_ui_11_a_stock_behind_the_headstock_warns_on_the_stock_row() {
         .find(|m| m.text.contains("past the machine's X travel"))
         .unwrap_or_else(|| panic!("{:?}", o.messages));
     assert!(
-        travel.text.contains("the start of the stock, at X -64.770")
-            && travel.text.contains("at machine X -198.390"),
+        travel
+            .text
+            .contains("the start of the stock, at X -64.770 (machine X -263.160)")
+            && travel.text.contains("reaches machine X -207.000"),
         "{}",
         travel.text
     );

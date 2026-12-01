@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.85.0 (PATH-QUALITY; issues #1076, #1081 and #1083; decision 0700 Addendum 2, accepted; not breaking, output change in rare cases)
+
+- **Changed output (Finishing, Face free ends, an end the probe alone meets):** where no ray finds material under the probe's drop, the end's last layer keeps the grid rule but stays at least one Stepdown above the rotary axis, never at it; an end a ray supports is unchanged. The Free ends note says "the probe meets it" there, not "its nearest point is".
+- **Changed notes (face flow, a face that closes round on itself):** a strip's note, and the note for the tool's centre beyond a face's edge, are given only while what they are about still cuts after Shortest cut, the latter measured on the points that are left; a tip measured no narrower than the flat end is not named as narrower; unreached areas on two pieces are listed apart.
+- **Changed output (face flow, a flat end beside a rising wall meshed coarsely):** the wall is read from its mesh's triangles, not only its vertices, so the band's rings are spaced from that edge as for a finely meshed wall.
+- **Faster, same output:** a piece's outline levels are traced from the cells touching it.
+
+## 0.84.0 (PATH-QUALITY; issue #1013; review findings of #1012; decision 0714 addendum, accepted; not breaking, notice and refusal change in rare cases; G-code unchanged)
+
+- **Changed note (Facing, Round where the part stands above the finished radius):** the unfaced stretches the note names are clipped to the faced span and joined where they meet, as the completion check leaves them; the reach, and the Finished size it suggests, are measured within the faced span.
+- **Changed note and check (Facing, Round, a stock to leave at or past the finished radius):** the part's own stretches are left unfaced, each with its own reach, instead of the whole span with an infinite reach; the completion check now requires the rest of the span, so it can refuse where it accepted before.
+- **Faster, same output:** the stretches are taken from the faced span, and each slab's cuts are read by the completion check, in one ordered sweep.
+- The toolpaths and G-code do not change; the notices and, in that one case, the refusals do.
+
+## 0.83.0 (PATH-QUALITY; issue #1011; review finding of #986; decision 0700 addendum, accepted; not breaking, output change in rare cases)
+
+- **Changed output (Face free ends, ends that do not reach round the rotary axis):** where the thin probe meets the end at one of the planes it is read at, but the ray along the tool's line finds no material under the probe, that plane's inner edge is now the probe's drop, not the rotary axis. The last layer no longer goes down to the axis without a ray to show material there. An end that every ray reads is unchanged.
+
+## 0.82.0 (SEV1-929, issue #940; decision 0692 amendment 3, accepted; not breaking, output change)
+
+- **Changed output (each axis timed as written):** a fed move's time now gives each axis's own change the same written allowance as the line (a written unit and the shift from writing A), so a move whose time an axis's own limit sets is never written faster than that axis's limit. Short Z-limited moves take a little longer (F words up to about 3 % lower); no position changes. No API change.
+
+## 0.81.0 (PATH-QUALITY; issue #1029; decision 0734, accepted; not breaking, output change)
+
+- **Changed output (face flow, Automatic, a face that closes round on itself whose rings would break):** the band where the rings go whole round is cut in rings, then each piece beyond it on its own (its edges out and back, then down its middle), one piece after another round the rotary axis, with Stay down joining passes within the band and within a piece only. Before, the whole face followed its outline. The face's note reads "face N closes round on itself, so it is cut in R rings round its band, then each of P pieces beyond the band on its own, ...".
+- **Changed output (the same, with a flat end or bull-nose):** the first pass is the tool's flat radius in from an edge where the face turns down; a piece narrower than the flat end is cut in one pass down its middle, and a band narrower than it in one ring down its middle, each with an information note naming it; and A is not smoothed by tilting there, so the flat end's centre stays on the face.
+- **Added note (face flow, every pattern):** where a face's passes run the tool's centre beyond the face's edge by more than the tolerance, one information note for the face: "face N: on K passes the tool's centre runs up to D mm beyond the face's edge (X a to b near A c to d); the tool still cuts the face with the part of its end that is over it, and past the edge it is over the neighbouring faces or the air".
+- **Changed output (Follow the outline):** a grid point or step that lies exactly on the seam a face closes round at is taken a hair inside it, so a pass or a Stay down step across the seam is no longer broken there; a Stay down step allows 1e-6° of rounding beyond the tilt band (was 1e-9°).
+
+## 0.80.0
+
+- **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
+
 ## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking only through `openchuck-types`)
 
 - **Changed output:** every position along the rotary axis in a warning, a note or a refusal (finishing end faces, shoulders and held faces, the unreached areas of simultaneous finishing, facing's held regions, rest machining's rings, swarf's and edge following's points, flutes, pencil) is written from the work zero of the `JobContext` it is given (`JobContext::with_work_frame`), settled once at the end of `generate`, `generate_in_region` and `generate_in_zones`. With a work zero of 0, which `JobContext::new` gives, every text is as before; the moves never depend on it. The refusal for a connection outside the machine's travel says "machine X", "Y" and "Z" before its numbers.
@@ -373,6 +406,7 @@
   - Off, every path is byte-identical; saved operations keep their settings. No API change.
 - **Changed wording (OI-1800):** a free end with no Stepdown says "Set Stepdown to the depth of each layer, or add cutting data for this tool and material in the tool library and then choose Update from library in the operation's tool section: the project keeps its own copy of the tool, so a change in the library reaches it only then."
 - **Tests (#467):** the B-spline closest-point property is held to `brep::SEARCH_TOLERANCE`, the search's stated tolerance; beside the seam of a patch closed on itself without a period the answer may lie on the patch's edge, 8.9e-8 mm off at the saved input (OI-2012).
+
 ## 0.36.0
 
 - **Breaking (FACEAPPROACH, issue #499, decision 0501, accepted):** End facing keeps the approach distance from the end face, covers the face for written motion, and End and Box facing can keep their links low.

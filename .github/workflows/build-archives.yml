@@ -33,6 +33,15 @@ on:
         required: false
         default: ""
         type: string
+      channel:
+        description: >
+          The release channel the programs are built for (decision 0732): "release" for a release
+          (and a dry run of the release workflow), "prerelease" for a nightly or a release
+          candidate. The programs keep their settings, libraries and log in a folder of their
+          channel's own, so a pre-release and a release installed side by side never share them.
+        required: false
+        default: release
+        type: string
       retention-days:
         description: Days the archives are kept as workflow artifacts.
         required: false
@@ -198,6 +207,8 @@ jobs:
           echo "--- git diff --stat"
           git diff --stat
       - name: Build the binaries (release)
+        env:
+          OPENCHUCK_RELEASE_CHANNEL: ${{ inputs.channel }}
         run: cargo build --release --locked --target ${{ matrix.target }} -p openchuck-cli -p openchuck-ui
       # The STEP reader runs as its own program so that a crash on a damaged file cannot take the
       # application down (decision 0003); the application finds it beside itself (OI-118).

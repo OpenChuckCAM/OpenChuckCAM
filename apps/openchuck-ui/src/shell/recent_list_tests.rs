@@ -309,7 +309,7 @@ fn req_ui_23_five_rows_show_then_show_all() {
     std::fs::remove_dir_all(root).ok();
 }
 
-/// At 1920 by 1080, with ten recent projects, the card shows its five rows
+/// At 1920 by 1080 and 1920 by 1000, with ten recent projects, the card shows its five rows
 /// and "Show all 10" whole, at most 560 points wide, with its buttons, the
 /// drop zone and the four steps. With all ten open the rows scroll inside
 /// the card when the dock leaves too little room, and the rest stays in view
@@ -317,8 +317,12 @@ fn req_ui_23_five_rows_show_then_show_all() {
 #[test]
 fn req_ui_23_req_ui_16_the_start_card_fits_1920_by_1080_with_ten_recent_projects() {
     let (mut rig, root, _) = rig_with_recent("list-fit", 10);
-    rig.size = egui::vec2(1920.0, 1080.0);
-    for show_all in [false, true] {
+    // The verified sizes of UI-16 (decision 0706).
+    for (size, show_all) in crate::testing::VERIFIED_WINDOWS
+        .into_iter()
+        .flat_map(|size| [(size, false), (size, true)])
+    {
+        rig.size = size;
         rig.shell.recent_ui.show_all = show_all;
         for _ in 0..6 {
             rig.frame(Vec::new());
@@ -334,8 +338,8 @@ fn req_ui_23_req_ui_16_the_start_card_fits_1920_by_1080_with_ten_recent_projects
             .unwrap();
         assert!(card.width() <= 560.5, "{card:?}");
         assert!(
-            card.right() <= 1920.0 && card.bottom() <= 1080.0,
-            "{card:?}"
+            card.right() <= size.x && card.bottom() <= size.y,
+            "{card:?} at {size:?}"
         );
         for text in [
             "Open project…",
@@ -351,11 +355,11 @@ fn req_ui_23_req_ui_16_the_start_card_fits_1920_by_1080_with_ten_recent_projects
                 .visible_text_rects()
                 .into_iter()
                 .find(|(t, r)| t.contains(text) && card.intersects(*r))
-                .unwrap_or_else(|| panic!("{text}, all {show_all}: {:?}", rig.texts()))
+                .unwrap_or_else(|| panic!("{text}, all {show_all} at {size:?}: {:?}", rig.texts()))
                 .1;
             assert!(
                 card.contains_rect(rect),
-                "{text}, all {show_all}: {rect:?} {card:?}"
+                "{text}, all {show_all} at {size:?}: {rect:?} {card:?}"
             );
             assert!(rect.height() > 9.0, "{text} is whole: {rect:?}");
         }
@@ -473,8 +477,21 @@ fn req_ui_23_req_ui_15_opening_a_project_puts_it_first_with_the_time_now() {
 /// the row with the keyboard into view.
 #[test]
 fn req_ui_23_req_ui_16_in_a_short_window_the_rows_scroll_inside_the_card() {
-    let (mut rig, root, _) = rig_with_recent("list-short", 10);
-    rig.size = egui::vec2(1440.0, 900.0);
+    // 1440 by 900, and 1366 by 768 as best effort (decision 0706).
+    for (i, size) in [
+        egui::vec2(1440.0, 900.0),
+        crate::testing::BEST_EFFORT_WINDOW,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        short_window_scrolls(&format!("list-short-{i}"), size);
+    }
+}
+
+fn short_window_scrolls(name: &str, size: egui::Vec2) {
+    let (mut rig, root, _) = rig_with_recent(name, 10);
+    rig.size = size;
     rig.shell.recent_ui.show_all = true;
     for _ in 0..4 {
         rig.frame(Vec::new());

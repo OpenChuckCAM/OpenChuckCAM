@@ -17,6 +17,16 @@ use super::*;
 use crate::tool_library_window::{Chosen, Purpose, ToolLibraryWindow};
 use eframe::egui::{self, Event};
 
+/// The windows the library's layout is checked at, in physical pixels, with
+/// their scale: the verified sizes of UI-16 at 100%, and 1366 × 768 at 100%
+/// and 120% as best effort (decision 0706).
+const WINDOWS: [(f32, f32, f32); 4] = [
+    (1920.0, 1080.0, 1.0),
+    (1920.0, 1000.0, 1.0),
+    (1366.0, 768.0, 1.0),
+    (1366.0, 768.0, 1.2),
+];
+
 fn library_folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "openchuck-tool-library-window-{name}-{}",
@@ -301,16 +311,17 @@ fn left_of(rig: &Rig, text: &str) -> f32 {
 
 /// The tool library's panes keep their size and place whatever the mouse
 /// does (issue 190, F-34: the cutting material pane grew to the left
-/// whenever the mouse moved), at 100% and 120%.
+/// whenever the mouse moved): at the verified sizes of UI-16, and at 1366 ×
+/// 768 at 100% and 120% as best effort (decision 0706).
 #[test]
 fn req_ui_16_req_tl_01_the_library_panes_do_not_move_with_the_mouse() {
-    for scale in [1.0, 1.2] {
+    for (width, height, scale) in WINDOWS {
         let folder = library_folder("mouse");
         let id = library_with_cutting_data(&folder, &["oak", "walnut", "aluminium"]);
         let mut rig = Rig::cube("toollib-mouse", None);
         crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
         rig.ctx.set_zoom_factor(scale);
-        rig.size = egui::vec2(1366.0 / scale, 768.0 / scale);
+        rig.size = egui::vec2(width / scale, height / scale);
         rig.shell.tool_library = ToolLibraryWindow::new(Some(folder.clone()));
         rig.shell
             .open_tool_library(Purpose::Add, Some(Chosen::Library(id)));
@@ -325,7 +336,10 @@ fn req_ui_16_req_tl_01_the_library_panes_do_not_move_with_the_mouse() {
         for n in 0..30 {
             rig.frame(Vec::new());
             let now: Vec<f32> = headings.iter().map(|h| left_of(&rig, h)).collect();
-            assert_eq!(now, before, "frame {n} after opening, scale {scale}");
+            assert_eq!(
+                now, before,
+                "frame {n} after opening, {width} × {height} at scale {scale}"
+            );
         }
         let over = |rig: &Rig, text: &str| {
             let r = rig.text_rects().iter().find(|(t, _)| t == text).unwrap().1;
@@ -353,10 +367,11 @@ fn req_ui_16_req_tl_01_the_library_panes_do_not_move_with_the_mouse() {
 
 /// The tool list's scroll bar sits at the right edge of its pane, in a strip
 /// of its own, and does not lie over the search box or the rows (issue 191,
-/// F-35: it sat in the middle of the pane).
+/// F-35: it sat in the middle of the pane), at the verified sizes of UI-16 and
+/// at 1366 × 768 as best effort (decision 0706).
 #[test]
 fn req_ui_16_req_tl_01_the_tool_list_scroll_bar_is_at_its_pane_edge() {
-    for scale in [1.0, 1.2] {
+    for (width, height, scale) in WINDOWS {
         let folder = library_folder("bar");
         let mut library = ToolLibrary::open(&folder).unwrap();
         let mut first = None;
@@ -369,7 +384,7 @@ fn req_ui_16_req_tl_01_the_tool_list_scroll_bar_is_at_its_pane_edge() {
         let mut rig = Rig::cube("toollib-bar", None);
         crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
         rig.ctx.set_zoom_factor(scale);
-        rig.size = egui::vec2(1366.0 / scale, 768.0 / scale);
+        rig.size = egui::vec2(width / scale, height / scale);
         rig.shell.tool_library = ToolLibraryWindow::new(Some(folder.clone()));
         rig.shell
             .open_tool_library(Purpose::Add, Some(Chosen::Library(first.unwrap())));
@@ -540,7 +555,7 @@ fn req_tl_05_applying_a_speed_edit_keeps_the_materials_spelling() {
     library_with_cutting_data(&folder, &["Oak"]);
     let mut rig = Rig::cube("toollib-spelling", None);
     crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
-    rig.size = egui::vec2(1366.0, 768.0);
+    rig.size = crate::testing::VERIFIED_WINDOWS[0];
     rig.shell.tool_library = ToolLibraryWindow::new(Some(folder.clone()));
     rig.shell
         .open_tool_library(Purpose::Add, Some(Chosen::Library(id)));
@@ -979,9 +994,10 @@ fn req_tl_07_cleanup_refreshes_changed_candidates_and_clears_selection() {
 #[test]
 fn req_tl_07_req_ui_14_req_ui_16_cleanup_empty_escape_and_scaled_layout() {
     for (width, height, scale) in [
+        (1920.0, 1080.0, 1.0),
+        (1920.0, 1000.0, 1.0),
         (1366.0, 768.0, 1.0),
         (1366.0, 768.0, 1.2),
-        (1920.0, 1080.0, 1.0),
     ] {
         let mut rig = Rig::cube(&format!("cleanup-empty-{scale}-{width}"), None);
         crate::theme::install_fonts(&rig.ctx);
@@ -1084,9 +1100,10 @@ fn req_tl_07_cleanup_works_when_the_library_is_unavailable() {
 #[test]
 fn req_tl_07_req_ui_16_cleanup_large_list_keeps_actions_visible_at_supported_sizes() {
     for (width, height, scale) in [
+        (1920.0, 1080.0, 1.0),
+        (1920.0, 1000.0, 1.0),
         (1366.0, 768.0, 1.0),
         (1366.0, 768.0, 1.2),
-        (1920.0, 1080.0, 1.0),
     ] {
         let mut rig = Rig::cube(&format!("cleanup-large-{width}-{scale}"), None);
         crate::theme::install_fonts(&rig.ctx);

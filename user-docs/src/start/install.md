@@ -1,13 +1,25 @@
 # Install and first run
 
-OpenChuckCAM's releases so far are early alphas. Each is on the project's [releases page](https://github.com/OpenChuckCAM/OpenChuckCAM/releases) and described in the [release notes](../release-notes.md). You can also download a development build, or build the program from its source code.
+<!--latest-only-->
+OpenChuckCAM's releases so far are early alphas. Each is on the project's [releases page](https://github.com/OpenChuckCAM/OpenChuckCAM/releases) and described in the [release notes](../release-notes.md). You can also download a development build, or build the program from its source code. For the newest released version, see the [latest release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/latest).
 
 > [!NOTE]
 > A development build has passed none of the project's release checks. Use it to learn the program and to try it on your own parts, and check every program it writes before you run it on a machine (see [Checking G-code before you run it](../safety/checking-gcode.md)).
 
 ## Download a development build
 
-When the program's code changes, the project builds it for three systems and publishes the result as the rolling [`nightly` pre-release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly) on GitHub. The pre-release page lists what has changed since the last release, as does the [Development version](../release-notes.md#development-version) section of the release notes in this version of the guide.
+When the program's code changes, the project builds it for three systems and publishes the result as the rolling [`nightly` pre-release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@) on GitHub. The pre-release page lists what has changed since the last release, as does the [Development version](../release-notes.md#development-version) section of the release notes in this version of the guide. For the newest released version, see the [latest release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/latest).
+<!--/latest-only-->
+<!--release-only-->
+OpenChuckCAM's releases so far are early alphas. This copy of the guide describes release @@RELEASE_VERSION@@. Its programs are on its [release page](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@), and the [release notes](../release-notes.md) say what changed in it. You can also build the program from its source code. The *latest* copy of the guide, which you can reach with **Version** at the top of the page, describes the build made from the main branch each night.
+
+> [!NOTE]
+> The project's release checks are of the program, not of the programs it writes. Check every program it writes before you run it on a machine (see [Checking G-code before you run it](../safety/checking-gcode.md)).
+
+## Download release @@RELEASE_VERSION@@ {#download-release}
+
+The project publishes each release for three systems on its [release page](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@) on GitHub.
+<!--/release-only-->
 
 | System | Archive | Notes |
 | --- | --- | --- |
@@ -30,7 +42,7 @@ The same page also offers `openchuckcam-...-examples.zip`, the example projects 
 
 To install it:
 
-1. Download the archive for your system from the [`nightly` pre-release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly).
+1. Download the archive for your system from <!--latest-only-->the [`nightly` pre-release](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@)<!--/latest-only--><!--release-only-->the [release page](https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/@@DOWNLOAD_TAG@@)<!--/release-only-->.
 2. Unpack it into a folder of its own.
 3. Start `openchuck-ui`, or on macOS open `OpenChuckCAM.app`, as below for the first time.
 
@@ -96,3 +108,5 @@ The program writes a log file, `openchuckcam.log`, with what happened at start-u
 | Windows | `%LOCALAPPDATA%\OpenChuckCAM\logs` |
 
 Otherwise the log is in the program's own folder. When you report a problem, you can attach it if you choose to.
+
+**Nightly builds.** A nightly build (the Pre-release channel) keeps its log, its settings, its machine profiles and its tool library in folders of its own, so you can have a release and a nightly build on one computer without them sharing files. In every folder this guide names, a nightly build uses `OpenChuckCAM-Prerelease` where it says `OpenChuckCAM` (and `openchuckcam-prerelease` for the log on Linux). A nightly build starts with the default settings and the default tools, and your projects are not affected: they are your own files. The first time a nightly build starts and your release has machine profiles or tools, it asks once whether to copy them: **Copy** copies the machine profiles and the tool library (never your settings) and leaves the release's files as they are, and **Start empty** copies nothing. It does not ask again. **Help > About** names the channel of the build you are running.
