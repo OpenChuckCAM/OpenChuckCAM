@@ -997,6 +997,7 @@ pub(in crate::face_flow) fn cut_split(
         strip_notes,
         beyond: Vec::new(),
         narrow: narrow_passes,
+        across_axis: false,
     }))
 }
 

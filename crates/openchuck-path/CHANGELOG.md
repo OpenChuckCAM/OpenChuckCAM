@@ -1,8 +1,11 @@
 # Changelog
 
-## Next release (PATH-QUALITY; issue #917, option A; decision 0743, accepted; version set at the release push; not breaking, output change)
+## Next release (PATH-QUALITY; issues #917 and #862; decisions 0743 and 0744, accepted; version set at the release push; not breaking, output change)
 
 - **Changed output (simultaneous finishing, off-axis sections):** the zone finder tries a ray towards the axis that misses again 0.01° either side, and takes a station off the axis only where more than 2% of its rays still miss. A ray grazing the edge between two faces (the STEP blisk's blade roots) no longer makes a false 0.05 mm off-axis strip, with its split spiral, its path round a false centre and its note. A section that does not surround the axis is found as before.
+- **Changed output (face flow, faces square to the tool axis):** where a face's normal is within 1° of square to the tool axis, the tool can touch it only with the side of its tip, and a drop along the tool line is tangent to the face all the way down. Such a sample is no longer placed by that drop: the tool is tried half the tolerance off the face, and rests there where nothing lies above it along its line, or is blocked where something does. A move between two such poses is split only where it would cut in. So a face across the rotary axis is cut in whole passes beside it, where it broke into many pieces, some with the tool down on the part below.
+- **New note:** a face across the rotary axis gets the note "face N lies across the rotary axis: the tool can reach it only with the side of its tip, so the passes on it are cut that way." (or "faces M and N lie …").
+- **Fixed:** an unreached area on a face that ends before its far side (an annulus) was given an infinite area; it is now measured from the face's extent across at that place.
 - No public API change.
 
 ## 0.85.0 (PATH-QUALITY; issues #1076, #1081 and #1083; decision 0700 Addendum 2, accepted; not breaking, output change in rare cases)
