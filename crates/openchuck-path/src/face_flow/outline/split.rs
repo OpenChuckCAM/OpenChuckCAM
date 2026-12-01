@@ -74,12 +74,16 @@ fn convex_edges(
         let Some(edge) = model.edges.get(e.0 as usize) else {
             continue;
         };
-        let beyond: Vec<_> = edge
+        // The next faces' surfaces, sampled over their mesh's triangles
+        // finely enough that a triangle wider than the reach still gives
+        // points within it: a wall meshed coarsely is read as it rises,
+        // not only at its mesh's vertices (CodeRabbit on #1044).
+        let beyond: Vec<Point3> = edge
             .faces
             .iter()
             .filter(|f| **f != brep.id)
             .filter_map(|f| model.faces.get(f.0 as usize))
-            .flat_map(|f| f.tessellation.vertices.iter().copied())
+            .flat_map(|f| triangle_samples(&f.tessellation, 0.5 * reach))
             .collect();
         let n = edge.polyline.len();
         let mut highest = f64::NEG_INFINITY;
@@ -103,6 +107,30 @@ fn convex_edges(
         }
         if highest <= tolerance.max(1e-3) {
             out.insert(*e);
+        }
+    }
+    out
+}
+
+/// Points over each triangle of `mesh`, no more than about `spacing` apart
+/// (its vertices among them), up to 32 to a side.
+fn triangle_samples(mesh: &openchuck_types::mesh::TriangleMesh, spacing: f64) -> Vec<Point3> {
+    let mut out = Vec::new();
+    for t in &mesh.triangles {
+        let [Some(a), Some(b), Some(c)] = t.map(|k| mesh.vertices.get(k as usize).copied()) else {
+            continue;
+        };
+        let longest = a.distance(b).max(b.distance(c)).max(c.distance(a));
+        let m = if spacing > 0.0 {
+            ((longest / spacing).ceil() as usize).clamp(1, 32)
+        } else {
+            1
+        };
+        for i in 0..=m {
+            for j in 0..=m - i {
+                let (s, t) = (i as f64 / m as f64, j as f64 / m as f64);
+                out.push(a + (b - a) * s + (c - a) * t);
+            }
         }
     }
     out
@@ -760,17 +788,36 @@ pub(in crate::face_flow) fn cut_split(
             } else {
                 g.nj.saturating_sub(1)
             };
-            let mut cells = Vec::new();
-            for j in 0..cj {
-                for i in 0..ci {
-                    let nodes = super::cell_corners(i, j).map(|(x, y)| g.at(x, y));
-                    let ok = nodes
-                        .iter()
-                        .all(|n| n.is_some_and(|n| mine.contains(&n) || !rows.on(n)));
-                    let any = nodes.iter().any(|n| n.is_some_and(|n| mine.contains(&n)));
-                    if ok && any {
-                        cells.push((i, j));
+            // Only the cells with a corner on the piece, in row order (the
+            // cell a node is the lower-left corner of, and the three before
+            // it), not the whole grid for each piece (CodeRabbit on #1044).
+            let fold = |k: isize, n: usize, wrap: bool| -> Option<usize> {
+                if wrap {
+                    Some(k.rem_euclid(n as isize) as usize)
+                } else {
+                    usize::try_from(k).ok().filter(|k| *k < n)
+                }
+            };
+            let mut near: BTreeSet<(usize, usize)> = BTreeSet::new();
+            for node in &piece.nodes {
+                let (i, j) = ((node % g.ni) as isize, (node / g.ni) as isize);
+                for (di, dj) in [(0, 0), (-1, 0), (0, -1), (-1, -1)] {
+                    if let (Some(ci0), Some(cj0)) =
+                        (fold(i + di, ci, g.wrap_u), fold(j + dj, cj, g.wrap_v))
+                    {
+                        near.insert((cj0, ci0));
                     }
+                }
+            }
+            let mut cells = Vec::new();
+            for (j, i) in near {
+                let nodes = super::cell_corners(i, j).map(|(x, y)| g.at(x, y));
+                let ok = nodes
+                    .iter()
+                    .all(|n| n.is_some_and(|n| mine.contains(&n) || !rows.on(n)));
+                let any = nodes.iter().any(|n| n.is_some_and(|n| mine.contains(&n)));
+                if ok && any {
+                    cells.push((i, j));
                 }
             }
             let n = ((deepest - first_level) / step).ceil().max(1.0);
@@ -840,7 +887,13 @@ pub(in crate::face_flow) fn cut_split(
                 edges.sort_unstable();
                 let width = strip_width(model, &edges, xy.iter().filter_map(|q| point_of(*q)))
                     .unwrap_or((2.0 * deepest, 2.0 * deepest));
-                narrow.insert(ordered.len() + paths.len(), (edges, width));
+                // Named only where it is measured narrower than the flat
+                // end: a piece found narrow on the grid can measure up to a
+                // quarter grid spacing wider each side (CodeRabbit on
+                // #1044).
+                if width.0 < 2.0 * rf {
+                    narrow.insert(ordered.len() + paths.len(), (edges, width));
+                }
             }
             paths.push(Path {
                 xy,
@@ -878,6 +931,11 @@ pub(in crate::face_flow) fn cut_split(
         groups.extend(std::iter::repeat_n(group + 1, cut.len()));
         let n = cut.len();
         fixed.extend((0..n).map(|k| k + 1 == n));
+        // A narrow piece's middle pass counts against the pass limit too
+        // (CodeRabbit on #1044).
+        if ordered.len() + cut.len() > MAX_PASSES {
+            return Err(too_many(id));
+        }
         ordered.append(&mut cut);
     }
     // A flat end's axis stays on the face's normal: any lean puts its rim
@@ -897,7 +955,7 @@ pub(in crate::face_flow) fn cut_split(
     let (passes, joined, stretches) = cut_paths(
         &g, face, wrap, &ordered, &groups, &fixed, step, id, &upright, profile, context,
     )?;
-    let mut strip_notes: Vec<String> = Vec::new();
+    let mut strip_notes: Vec<crate::face_flow::StripNote> = Vec::new();
     let mut narrow_passes: Vec<usize> = narrow.keys().copied().collect();
     if let Some((ring, low, high)) = &narrow_band
         && let Some(run) = passes.first()
@@ -905,13 +963,21 @@ pub(in crate::face_flow) fn cut_split(
         let points = (0..na).filter_map(|a| point_of(rows.xy(a as f64, *ring)));
         let run: Vec<CutPoint> = run.iter().flatten().copied().collect();
         if let (Some(width), Some(first)) = (band_width(model, low, high, points), run.first()) {
-            strip_notes.push(band_note(id, low, high, first, width, 2.0 * rf, tooling));
+            strip_notes.push(crate::face_flow::StripNote::about(
+                band_note(id, low, high, first, width, 2.0 * rf, tooling),
+                &run,
+            ));
             narrow_passes.insert(0, 0);
         }
     }
     strip_notes.extend(narrow.iter().filter_map(|(k, (edges, width))| {
         let run: Vec<CutPoint> = passes.get(*k)?.iter().flatten().copied().collect();
-        (!run.is_empty()).then(|| strip_note(id, edges, &run, *width, 2.0 * rf, tooling))
+        (!run.is_empty()).then(|| {
+            crate::face_flow::StripNote::about(
+                strip_note(id, edges, &run, *width, 2.0 * rf, tooling),
+                &run,
+            )
+        })
     }));
     let (guide_edges, guide_length) = outline_edges(model, brep, closed);
     Ok(Some(FaceCut {
@@ -929,6 +995,7 @@ pub(in crate::face_flow) fn cut_split(
         one_way: false,
         split: Some((ring_count, found.len())),
         strip_notes,
+        beyond: Vec::new(),
         narrow: narrow_passes,
     }))
 }
