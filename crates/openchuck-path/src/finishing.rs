@@ -967,7 +967,11 @@ fn arcs(
     // At each angle, where the face is on the line: how near the axis the
     // part comes along it, the inner edge of the material the line meets
     // first (0 where that material goes on across the axis). A hole, or a
-    // lug on the other side, is not taken for material at the axis.
+    // lug on the other side, is not taken for material at the axis. Where
+    // the probe meets the part but the ray along the line finds no material
+    // under it (a boundary within the probe's footprint), the probe's drop
+    // is the inner edge: nothing is faced below where the part was met
+    // without a ray to show it (issue #1011).
     let samples: Vec<Option<f64>> = (0..n)
         .map(|k| {
             let a = start + da * k as f64;
@@ -978,7 +982,7 @@ fn arcs(
                     let inner = occupied(input, x, a, reach, true)
                         .into_iter()
                         .find(|&(lo, hi)| hi > 0.0 && lo < near)
-                        .map_or(0.0, |(lo, _)| lo);
+                        .map_or(near, |(lo, _)| lo);
                     Some(inner.clamp(0.0, near))
                 })
                 .reduce(f64::min)

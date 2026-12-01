@@ -33,10 +33,11 @@ Each entry has a one-paragraph description. Face flow finishing is greyed becaus
 
 Messages, under the view, now warns that this tool "may be too long to clear the workholding within the Z travel": its **Stick-out** in the tool library is 29.3 mm (its overall length less the 12.7 mm a standard tool setup holds inside the collet), so on the Z1 its tip rises at most 42.7 mm above the axis, inside the 45 mm the chuck and its jaws need. On your machine, measure how far your tool sticks out and set its **Stick-out** in the tool library, set the setup's **Minimum clearance** to suit your stock and jaws, or use a tool that sticks out less. This tutorial keeps the tool, and you acknowledge the warning when you export ([step 10](10-export.md)).
 
-The rest comes from the tool and the strategy. Two to look at:
+The rest comes from the tool and the strategy. Three to look at:
 
 - **Stepover 2.2225 mm** is 70 % of the tool's diameter, from the tool's cutting data.
 - **Stock to leave 0.300 mm**: roughing stops 0.3 mm short of the part so that the finishing tool has a little to cut.
+- **Entry Straight ramp**, under **Entry, links and retract**: a new roughing operation goes down into each layer at a shallow angle along its pass instead of plunging straight down, which is easier on the tool. It makes the program longer. (The screenshots on these pages were taken when a new Rough started with **Plunge**.)
 
 The **cutting feed** shown is the programmed [feed](../glossary.md#feed). The machine profile's own feed limits can slow moves that turn A; after a run, the Inspector says how many moves were slowed, and the export dialog in [step 10](10-export.md) reports the effective feed. [Stepover, stepdown, scallop and stock to leave](../concepts/stepover-and-stock-to-leave.md) says more about these settings.
 

@@ -69,6 +69,9 @@ pub struct SetupSimulation {
     pub memory_bytes: usize,
     /// The operations simulated, in order.
     pub operations: Vec<OperationSimulation>,
+    /// The operation each entry of `operations` simulated (issue 1018): what
+    /// the run found about the part holds for exactly these.
+    pub operation_ids: Vec<OperationId>,
     /// The stock against the setup's part (SIM-05), when a full simulation ran.
     /// Shared, not copied: a run that takes the comparison kept with a cached
     /// stock holds the same one (decision record 0217), so what is worked out
@@ -693,6 +696,7 @@ impl SetupState {
             columns: stock.columns(),
             memory_bytes: stock.memory_bytes(),
             operations: self.operations,
+            operation_ids: self.operation_ids,
             deviation,
             reach,
             stock,
