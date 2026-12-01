@@ -790,6 +790,9 @@ mod tests {
             ),
             "{bounds}"
         );
+        // Positions in the setup are the work frame's (decision record 0699),
+        // as in the help for the other stock shapes.
+        assert!(!bounds.contains("rotary reference point"), "{bounds}");
         assert!(!bounds.contains("the held regions and tabs"), "{bounds}");
         assert_eq!(
             help(Some(cylinder)),

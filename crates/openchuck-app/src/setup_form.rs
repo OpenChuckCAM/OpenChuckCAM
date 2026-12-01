@@ -292,9 +292,8 @@ pub const PART_OFFSET_EXPLAINED_BOUNDS: &str = "Moves the part along the rotary 
      setup only, from where the Model step's placement puts it. A bounding-box stock follows \
      the part, so it moves with it; the held regions and the automatic tabs move with it; tabs \
      you placed by hand and the work zero stay where they are, so the toolpaths and the G-code \
-     move with the part. To move the part in every setup, \
-     change the placement in the Model step instead. X is measured from the machine's rotary \
-     reference point (the headstock face on the Makera Z1).";
+     move with the part. To move the part in every setup, change the placement in the Model \
+     step instead.";
 
 /// What the read-only position row shows (decision record 0201).
 pub const POSITION_EXPLAINED: &str = "Where the part is along the rotary axis in this setup: \
