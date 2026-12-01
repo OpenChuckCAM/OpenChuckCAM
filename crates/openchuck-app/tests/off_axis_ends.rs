@@ -362,6 +362,33 @@ fn req_op_21_req_set_09_req_gc_16_a_tab_that_holds_nothing_asks_for_a_tick_of_it
     assert!(!again.unheld_tabs_acknowledged());
 }
 
+/// CodeRabbit on #1056 (issue #1085, item 2): the write gate reads the tabs
+/// that hold nothing from every group of a setup, not the first alone. With
+/// caching off, a linked model that changes on disk between two operations of
+/// one setup can give a later operation another list, which must reach the
+/// acknowledgement. Groups that agree list a tab once.
+#[test]
+fn req_op_21_req_set_09_req_gc_16_the_tabs_of_every_group_of_a_setup_reach_the_tick() {
+    let mut built = build("unheld-groups", &[]);
+    let run = post(&mut built.app);
+    let one = openchuck_app::unheld_tab_warnings(&run);
+    assert_eq!(one.len(), 1, "{one:?}");
+    // A second group of the setup that agrees adds nothing.
+    let mut same = run.clone();
+    same.groups.push(run.groups[0].clone());
+    assert_eq!(openchuck_app::unheld_tab_warnings(&same), one);
+    // A second group that found another tab adds that tab, after the first.
+    let mut differs = run.clone();
+    let mut later = run.groups[0].clone();
+    later.unheld_tabs =
+        vec!["tab 2 (diameter 1.000 mm) does not meet the part at its tail end.".to_owned()];
+    differs.groups.push(later);
+    let found = openchuck_app::unheld_tab_warnings(&differs);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[0], one[0]);
+    assert!(found[1].contains("tab 2 (diameter 1.000 mm)"), "{found:?}");
+}
+
 /// A tab wide enough to reach the pin's end holds it: nothing to acknowledge.
 #[test]
 fn req_op_21_req_set_09_a_tab_that_meets_the_end_has_no_tick() {
