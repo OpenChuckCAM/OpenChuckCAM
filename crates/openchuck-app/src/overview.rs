@@ -1048,6 +1048,21 @@ struct SetupChecked {
     /// The setup's work zero the checks ran with: the positions in their warnings are written from
     /// it, also while a change of **Zero at X** has made the checks old (decision record 0699).
     work_frame: openchuck_types::position::WorkFrame,
+    /// The checked setup's stock is a bounding box, which follows the part
+    /// (issue #850).
+    stock_follows_part: bool,
+}
+
+impl SetupChecked {
+    /// What its warnings need to know about the setup it checked, in the
+    /// work frame the checks ran with.
+    fn words(&self) -> WarningWords {
+        WarningWords {
+            reference_x: self.rotary_reference_x,
+            stock_follows_part: self.stock_follows_part,
+            frame: self.work_frame,
+        }
+    }
 }
 
 /// What the checks job found: the model files, the mesh checks, the setup
@@ -1499,6 +1514,7 @@ pub(crate) fn run_checks(
             has_machine: project.machine().is_some(),
             rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
             work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
+            stock_follows_part: crate::setup::stock_follows_part(s.stock.as_ref()),
         });
     }
     let keys = status_keys(project);
@@ -1606,23 +1622,35 @@ fn old_z1_a_limit_text() -> String {
 
 use crate::lead_in::clause;
 
+/// What a setup's warnings need to know about the setup to say what to
+/// change.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct WarningWords {
+    /// The machine X of the profile's rotary reference point, X 0 of the
+    /// setup: with it, a position past the travel along the rotary axis is
+    /// also given in the setup's X, with how to fix it (decision record
+    /// 0672, issue #820).
+    pub reference_x: Option<f64>,
+    /// The setup's stock is a bounding box, which follows the placed part
+    /// and has no Start X of its own: the part's Offset along X moves it
+    /// (issue #850; [`crate::setup::stock_follows_part`]).
+    pub stock_follows_part: bool,
+    /// How the setup's positions along the rotary axis are written: from
+    /// its work zero (decision record 0699).
+    pub frame: openchuck_types::position::WorkFrame,
+}
+
 /// A setup warning in the one form: "Clearance (setup '<name>'): ...",
 /// the same in Messages and in the export checks.
-///
-/// `reference_x` is the machine X of the profile's rotary reference point,
-/// X 0 of the setup: with it, a position past the travel along the rotary
-/// axis is also given in the setup's X, with how to fix it (decision record
-/// 0672, issue #820).
 pub(crate) fn setup_warning_in_form(
     setup: &str,
     warning: &SetupWarning,
-    reference_x: Option<f64>,
-    frame: openchuck_types::position::WorkFrame,
+    words: WarningWords,
 ) -> String {
     crate::lead_in::in_form(
         setup_topic(&warning.kind),
         &Context::setup(setup),
-        &setup_warning_text(warning, reference_x, frame),
+        &setup_warning_text(warning, words),
     )
 }
 
@@ -1669,7 +1697,22 @@ fn sentence(text: &str) -> String {
     out
 }
 
-/// Which part of a setup a setup check's finding is about.
+/// Which part of a setup a setup check's finding is about, for the
+/// message's link.
+pub(crate) fn setup_part_of(kind: &SetupWarningKind, words: WarningWords) -> Option<SetupPart> {
+    match kind {
+        // A bounding-box stock is placed by the part (issue #850).
+        SetupWarningKind::StartsBehindReference { what, .. }
+            if *what == "the stock" && words.stock_follows_part =>
+        {
+            Some(SetupPart::PartPosition)
+        }
+        _ => part_of(kind),
+    }
+}
+
+/// Which part of a setup a setup check's finding is about, whatever the
+/// stock's shape.
 fn part_of(kind: &SetupWarningKind) -> Option<SetupPart> {
     match kind {
         SetupWarningKind::NoStock
@@ -1698,14 +1741,10 @@ fn part_of(kind: &SetupWarningKind) -> Option<SetupPart> {
 /// A setup warning in the user's words: the library's text, with the machine
 /// values it used named as the machine panel names them, not by their names
 /// in the profile file (specification section 15).
-pub(crate) fn setup_warning_text(
-    warning: &SetupWarning,
-    reference_x: Option<f64>,
-    frame: openchuck_types::position::WorkFrame,
-) -> String {
+pub(crate) fn setup_warning_text(warning: &SetupWarning, words: WarningWords) -> String {
     let mut plain = warning.clone();
     plain.unconfirmed.clear();
-    let mut text = match (&warning.kind, reference_x) {
+    let mut text = match (&warning.kind, words.reference_x) {
         (
             SetupWarningKind::OutsideTravel {
                 what,
@@ -1720,11 +1759,36 @@ pub(crate) fn setup_warning_text(
             || what.starts_with("the end of")
             || *what == "the work zero" =>
         {
-            travel_along_text(what, *value, *min, *max, reference, frame)
+            travel_along_text(
+                what,
+                *value,
+                *min,
+                *max,
+                reference,
+                words.frame,
+                words.stock_follows_part,
+            )
+        }
+        // A bounding-box stock has no Start X: the part moves it (issue
+        // #850). The library's words say where the stock starts and how to
+        // measure the grip, then name the stock's own fields; only that fix
+        // is said again here.
+        (SetupWarningKind::StartsBehindReference { what, .. }, _)
+            if *what == "the stock" && words.stock_follows_part =>
+        {
+            let library = plain.text(words.frame);
+            match library.split_once(", and set the stock's Start X") {
+                Some((measured, _)) => format!(
+                    "{measured}; a bounding-box stock follows the part, so set the part's Offset \
+                     along X so that the stock starts at least that far along; move the work \
+                     zero (Zero at X) with it"
+                ),
+                None => library,
+            }
         }
         // Every other position along the rotary axis is written from the setup's work zero
         // (decision record 0699).
-        _ => plain.text(frame),
+        _ => plain.text(words.frame),
     };
     if !warning.unconfirmed.is_empty() {
         let names: Vec<&str> = warning
@@ -1752,13 +1816,21 @@ fn travel_along_text(
     max: f64,
     reference: f64,
     frame: openchuck_types::position::WorkFrame,
+    stock_follows_part: bool,
 ) -> String {
     let (past, towards) = if value < min {
         (min - value, "+X")
     } else {
         (value - max, "-X")
     };
-    let fix = if what.ends_with("the stock") {
+    let fix = if what.ends_with("the stock") && stock_follows_part {
+        // A bounding-box stock has no Start X: the part moves it, and its
+        // allowance sets its length (issue #850).
+        format!(
+            "Move the part towards {towards} (Offset along X), which moves this bounding-box \
+             stock with it, and the work zero (Zero at X), or give the stock a smaller allowance."
+        )
+    } else if what.ends_with("the stock") {
         format!(
             "Move the stock towards {towards} (Start X, or X from and X to for a box), with the part (Offset along X) and the \
              work zero (Zero at X), or shorten it."
@@ -2694,14 +2766,10 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
         }
         if let Some(found) = checks.and_then(|c| c.setups.iter().find(|c| c.setup == s.id)) {
             for w in &found.warnings {
-                let part = part_of(&w.kind);
+                let words = found.words();
+                let part = setup_part_of(&w.kind, words);
                 let target = part.map_or(setup, at);
-                let text = sentence(&setup_warning_in_form(
-                    &s.name,
-                    w,
-                    found.rotary_reference_x,
-                    found.work_frame,
-                ));
+                let text = sentence(&setup_warning_in_form(&s.name, w, words));
                 // A possible collision must be acknowledged before the
                 // program is written (decision record 0538).
                 let collision = crate::setup::is_possible_collision(&w.kind);
