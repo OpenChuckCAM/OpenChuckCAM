@@ -1358,9 +1358,11 @@ mod tests {
 
     /// The pane size of a window at a UI scale (logical pixels): the egui
     /// screen is the window divided by the scale.
-    const WINDOWS: [((f32, f32), f32); 4] = [
+    const WINDOWS: [((f32, f32), f32); 5] = [
         ((1920.0, 1080.0), 1.0),
+        ((1920.0, 1000.0), 1.0),
         ((1920.0, 1080.0), 1.2),
+        // Best effort (decision 0706).
         ((1366.0, 768.0), 1.0),
         ((1366.0, 768.0), 1.2),
     ];

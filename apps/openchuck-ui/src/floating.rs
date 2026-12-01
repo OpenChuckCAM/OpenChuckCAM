@@ -307,6 +307,16 @@ mod tests {
     /// UI-16: a dialog never opens larger than the window it belongs to, and is centred on it.
     #[test]
     fn req_ui_16_a_dialog_is_fitted_inside_the_window_and_centred_on_it() {
+        // At the verified sizes of UI-16 (decision 0706) a large dialog keeps its size.
+        for size in crate::testing::VERIFIED_WINDOWS {
+            let window = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), size);
+            let (fit, position) = fitted([1200.0, 760.0], Some(window), Some(window));
+            assert_eq!(fit, [1200.0, 760.0], "at {size:?}");
+            let dialog = egui::Rect::from_min_size(position.unwrap(), egui::vec2(fit[0], fit[1]));
+            assert!(window.contains_rect(dialog), "{dialog:?} in {window:?}");
+            assert_eq!(dialog.center(), window.center());
+        }
+        // At 1366 × 768, best effort, it is shortened to fit.
         let window = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(1366.0, 768.0));
         let (size, position) = fitted([1200.0, 760.0], Some(window), Some(window));
         assert_eq!(size, [1200.0, 720.0], "the height leaves the margin");

@@ -146,6 +146,11 @@ pub fn partial_operations(project: &Project, run: &Regeneration) -> Vec<String> 
 /// safe (NFR-12).
 pub const EXPORT_COLLISION_LABEL: &str = "I have read the possible collisions listed for this result and will check them before running the program";
 
+/// The tick box that acknowledges, before writing, the tabs of the result
+/// being written that hold nothing (issue #963; decision 0733). It says what
+/// the user confirms and names nothing as safe (NFR-12).
+pub const EXPORT_UNHELD_TABS_LABEL: &str = "I have read the tabs listed for this result that hold nothing, and I know the part may drop or shift when it is cut free";
+
 /// The possible collisions of the enabled operations of `project` in `run`,
 /// one sentence each naming its operation, in order (decision record 0538):
 /// each warning that may be a collision of the tool, its shank or its holder
@@ -200,8 +205,13 @@ fn setup_collisions(run: &Regeneration) -> Vec<String> {
                     crate::overview::setup_warning_in_form(
                         &setup.name,
                         w,
-                        Some(machine.rotary_origin.x),
-                        openchuck_types::position::WorkFrame::of_setup(&setup.frame),
+                        crate::overview::WarningWords {
+                            reference_x: Some(machine.rotary_origin.x),
+                            stock_follows_part: crate::setup::stock_follows_part(
+                                setup.stock.as_ref(),
+                            ),
+                            frame: openchuck_types::position::WorkFrame::of_setup(&setup.frame),
+                        },
                     )
                 }),
         );
@@ -232,6 +242,49 @@ fn setup_collisions(run: &Regeneration) -> Vec<String> {
         }
     }
     out
+}
+
+/// The tabs of the run's setups that hold nothing, each as one sentence
+/// naming its setup (issue #963; decision 0733): a retaining tab that does
+/// not meet the part at its end, so the part may drop or shift when it is cut
+/// free. Writing waits for their acknowledgement, which is a tick of its own:
+/// it is not a possible collision of the tool. Read from the run, so they are
+/// this result's: each setup's findings are the same for every group of it,
+/// and are listed once, in the setups' order.
+pub fn unheld_tab_warnings(run: &Regeneration) -> Vec<String> {
+    let mut out = Vec::new();
+    for setup in run.project.setups() {
+        let Some(group) = run.groups.iter().find(|g| g.setup == setup.id) else {
+            continue;
+        };
+        out.extend(group.unheld_tabs.iter().map(|text| {
+            crate::lead_in::in_form(
+                crate::lead_in::topic::TAB,
+                &crate::lead_in::Context::setup(&setup.name),
+                text,
+            )
+        }));
+    }
+    out
+}
+
+/// Why writing is refused while the tabs `found` that hold nothing are not
+/// acknowledged (issue #963; decision 0733).
+pub fn unheld_tab_refusal(found: &[String]) -> String {
+    let listed: Vec<&str> = found
+        .iter()
+        .map(|message| message.trim_end().trim_end_matches('.'))
+        .collect();
+    format!(
+        "This result has {} tab{} that hold{} nothing, which must be acknowledged before the \
+         files are written: {}. Read {}, then acknowledge {} to write the files.",
+        found.len(),
+        if found.len() == 1 { "" } else { "s" },
+        if found.len() == 1 { "s" } else { "" },
+        listed.join("; "),
+        if found.len() == 1 { "it" } else { "them" },
+        if found.len() == 1 { "it" } else { "them" },
+    )
 }
 
 /// Each rapid move of `operation` that the run's stock simulation found
@@ -697,6 +750,19 @@ pub(crate) fn export_checks_with(
                     CheckLevel::Warning,
                     format!(
                         "{}. A possible collision: acknowledge it before the files are written",
+                        text.trim_end_matches('.')
+                    ),
+                );
+            }
+            // A tab that holds nothing is written only once this result is
+            // acknowledged, with a tick of its own (issue #963; decision
+            // 0733).
+            for text in unheld_tab_warnings(run) {
+                push(
+                    CheckLevel::Warning,
+                    format!(
+                        "{}. A tab that holds nothing: acknowledge it before the files are \
+                         written",
                         text.trim_end_matches('.')
                     ),
                 );

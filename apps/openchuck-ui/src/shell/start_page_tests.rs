@@ -239,8 +239,9 @@ fn req_ui_23_a_gone_recent_folder_is_forgotten_from_the_card() {
 
 #[test]
 fn req_ui_23_req_ui_16_the_start_card_fits_the_view_with_ten_recent_projects() {
-    for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0)] {
-        let (mut rig, root, _) = rig_with_recent(&format!("start-fit-{w}"), 10);
+    // The verified sizes of UI-16, and 1366 × 768 as best effort (decision 0706).
+    for (w, h) in [(1920.0, 1080.0), (1920.0, 1000.0), (1366.0, 768.0)] {
+        let (mut rig, root, _) = rig_with_recent(&format!("start-fit-{w}-{h}"), 10);
         rig.size = egui::vec2(w, h);
         for _ in 0..4 {
             rig.frame(Vec::new());
