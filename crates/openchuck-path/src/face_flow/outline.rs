@@ -1064,6 +1064,7 @@ pub(super) fn cut_outline(
         split: None,
         strip_notes: Vec::new(),
         narrow: Vec::new(),
+        across_axis: false,
     })
 }
 

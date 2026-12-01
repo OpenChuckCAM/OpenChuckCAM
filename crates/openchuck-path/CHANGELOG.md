@@ -1,5 +1,12 @@
 # Changelog
 
+## Next release (PATH-QUALITY; issue #862; decision 0744, proposed; version set at the release push; not breaking, output change)
+
+- **Changed output (face flow, faces square to the tool axis):** where a face's normal is within 1° of square to the tool axis, the tool can touch it only with the side of its tip, and a drop along the tool line is tangent to the face all the way down. Such a sample is no longer placed by that drop: the tool is tried half the tolerance off the face, and rests there where nothing lies above it along its line, or is blocked where something does. A move between two such poses is split only where it would cut in. So a face across the rotary axis is cut in whole passes beside it, where it broke into many pieces, some with the tool down on the part below.
+- **New note:** a face across the rotary axis gets the note "face N lies across the rotary axis: the tool can reach it only with the side of its tip, so the passes on it are cut that way." (or "faces M and N lie …").
+- **Fixed:** an unreached area on a face that ends before its far side (an annulus) was given an infinite area; it is now measured from the face's extent across at that place.
+- No public API change.
+
 ## 0.84.0 (PATH-QUALITY; issue #1013; review findings of #1012; decision 0714 addendum, accepted; not breaking, notice and refusal change in rare cases; G-code unchanged)
 
 - **Changed note (Facing, Round where the part stands above the finished radius):** the unfaced stretches the note names are clipped to the faced span and joined where they meet, as the completion check leaves them; the reach, and the Finished size it suggests, are measured within the faced span.

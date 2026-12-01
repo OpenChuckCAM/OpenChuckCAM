@@ -1,5 +1,9 @@
 # Changelog
 
+## Next release (version set at the release push)
+
+- **Family release (next release; PATH-QUALITY; issue #862):** `openchuck-path` cuts a face across the rotary axis in face flow with the side of the tool's tip, with a note, and no longer gives an infinite unreached area; no change to this crate.
+
 ## 0.84.0
 
 - **Family release (0.84.0; PATH-QUALITY; issue #1013):** `openchuck-path` clips Round facing's unfaced stretches to the faced span and measures them there; no change to this crate.

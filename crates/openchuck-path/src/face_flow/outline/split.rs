@@ -930,6 +930,7 @@ pub(in crate::face_flow) fn cut_split(
         split: Some((ring_count, found.len())),
         strip_notes,
         narrow: narrow_passes,
+        across_axis: false,
     }))
 }
 
