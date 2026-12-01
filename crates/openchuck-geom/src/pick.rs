@@ -119,6 +119,18 @@ impl MeshPicker {
     /// zero. Of two triangles at the same distance (an edge or vertex hit)
     /// the answer is the same on every run.
     pub fn pick(&self, origin: Point3, direction: Vec3) -> Result<Option<PickHit>> {
+        self.pick_counted(origin, direction).map(|(hit, _)| hit)
+    }
+
+    /// [`MeshPicker::pick`], with the work it did: the number of ray-triangle
+    /// tests made. The count is the same on every run for the same mesh and
+    /// ray, so a test can bound the work of a pick instead of its time
+    /// (issue #700; the time per test is calibrated in the decision record).
+    pub fn pick_counted(
+        &self,
+        origin: Point3,
+        direction: Vec3,
+    ) -> Result<(Option<PickHit>, PickWork)> {
         if !origin.is_finite() || !direction.is_finite() {
             return Err(Error::invalid(
                 "ray",
@@ -131,16 +143,28 @@ impl MeshPicker {
         }
         let d = direction * (1.0 / length);
         let ray = Ray::new(to_vector(origin), Vector::new(d.x, d.y, d.z));
+        // The ray caster takes an `Fn`, so the count is a cell.
+        let tests = std::cell::Cell::new(0_u64);
         let hit = self.bvh.bvh().cast_ray(&ray, f64::MAX, |i, best| {
+            tests.set(tests.get() + 1);
             let tri = self.mesh.triangle(i as usize)?;
             ray_triangle(origin, d, &tri).filter(|t| *t <= best)
         });
-        Ok(hit.map(|(triangle, distance)| PickHit {
+        let hit = hit.map(|(triangle, distance)| PickHit {
             triangle,
             distance,
             point: origin + d * distance,
-        }))
+        });
+        Ok((hit, PickWork { tests: tests.get() }))
     }
+}
+
+/// The work one pick did, counted the same way on every run (issue #700).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PickWork {
+    /// Elementary tests made: ray-triangle tests for a [`MeshPicker`]; boxes
+    /// and segments tested for an [`EdgePicker`].
+    pub tests: u64,
 }
 
 /// Distance along unit `d` from `o` to triangle `t` (Möller and Trumbore),
@@ -387,6 +411,20 @@ impl EdgePicker {
         tolerance: PickTolerance,
         max_distance: f64,
     ) -> Result<Option<EdgeHit>> {
+        self.pick_counted(origin, direction, tolerance, max_distance)
+            .map(|(hit, _)| hit)
+    }
+
+    /// [`EdgePicker::pick`], with the work it did: the boxes and segments it
+    /// tested. The count is the same on every run for the same edges and ray
+    /// (issue #700).
+    pub fn pick_counted(
+        &self,
+        origin: Point3,
+        direction: Vec3,
+        tolerance: PickTolerance,
+        max_distance: f64,
+    ) -> Result<(Option<EdgeHit>, PickWork)> {
         if !origin.is_finite() || !direction.is_finite() {
             return Err(Error::invalid(
                 "ray",
@@ -407,6 +445,7 @@ impl EdgePicker {
         let d = direction * (1.0 / length);
         let mut best: Option<(f64, EdgeHit)> = None;
         let mut stack: Vec<usize> = Vec::new();
+        let mut work = PickWork::default();
         if !self.nodes.is_empty() {
             stack.push(0);
         }
@@ -423,6 +462,7 @@ impl EdgePicker {
                 .map(|p| p.distance(origin))
                 .fold(0.0, f64::max);
             let reach = tolerance.at(far.min(max_distance));
+            work.tests += 1;
             if !ray_meets_box(origin, d, b, reach, max_distance) {
                 continue;
             }
@@ -438,6 +478,7 @@ impl EdgePicker {
                 else {
                     continue;
                 };
+                work.tests += 1;
                 let (t, q) = ray_segment(origin, d, a, c);
                 if t > max_distance {
                     continue;
@@ -470,7 +511,7 @@ impl EdgePicker {
                 }
             }
         }
-        Ok(best.map(|(_, hit)| hit))
+        Ok((best.map(|(_, hit)| hit), work))
     }
 }
 

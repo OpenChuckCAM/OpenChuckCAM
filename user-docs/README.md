@@ -46,6 +46,10 @@ The click positions in the script belong to the layout of one build. When a scre
 
 The worked examples' screens are taken the same way, one example at a time, with `tools/capture_example.py NAME` (its opening comment says how). The blisk examples (`tools/examples/blisk_*.py`) also need `xclip` (Debian or Ubuntu: `apt-get install xclip`), which reads the Results text after **Copy all**; they stop before their first step without it.
 
+## Text that differs between the latest copy and a release's copy
+
+Each release has its own copy of the guide, and the *latest* copy describes the nightly build, so the pages that say where to download differ. Mark text only the latest copy shows with `<!--latest-only-->` ... `<!--/latest-only-->`, and text only a release's copy shows with `<!--release-only-->` ... `<!--/release-only-->` (on their own lines around whole paragraphs, or inline in one). Write a download link as `@@DOWNLOAD_URL@@` (the release's own page, or the nightly pre-release) and the version as `@@RELEASE_VERSION@@`. `check.py` refuses a release's copy that links the nightly pre-release, and a pull request builds a throwaway copy for 0.0.0 to check that (issue 1004).
+
 ## How it is published
 
 A pull request that changes `user-docs/` runs the checks above as the `User guide` job of CI, part of `CI required checks`. Nothing is published on a push to `main`: `latest/` is the nightly build, deployed by `.github/workflows/docs-site.yml` after each Nightly build that publishes the `nightly` pre-release, from that build's commit. Each released version comes from the `docs-releases` branch, which only the release workflow writes. See [`docs/releasing.md`](../docs/releasing.md) for the release steps and the one-time setup.
