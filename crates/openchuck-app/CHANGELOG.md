@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (MOPUP-1, follow-up to B5; issue #850)
+## Unreleased (MOPUP-1, follow-up to B5; issue #1101)
 
 - **Fixed:** a bounding-box stock past the X travel opens the Part position section, as its words say to change Offset along X (`overview::setup_part_of`); before, only the stock inside the headstock did. A cylinder or box stock still opens the work offset.
 - **Fixed:** the Offset along X help for a bounding-box stock (`setup_form::PART_OFFSET_EXPLAINED_BOUNDS`) says that the held regions and the automatic tabs move with the part, and that only tabs placed by hand and the work zero stay where they are; it said that the held regions and tabs stay.
