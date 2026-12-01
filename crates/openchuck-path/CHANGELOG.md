@@ -5,6 +5,20 @@
 - **Changed, faster; output may move within the drop tolerance:** the exact drop's and the closest-point search's bounds on a trim segment of a B-spline face are taken from the hull cells the segment crosses, not from the whole patch (OI-2285). On rational faces the old bounds were so wide (148 times a segment's length on one part) that nearly every segment of a face's edge was searched on each drop. `ExactDrop` and `Contact` values can differ within `DROP_TOLERANCE` (0.0001 mm) in offset, and the reported contact point by more (it was never fixed more closely than the points that hold the tool within the tolerance); on the blisk's simultaneous finishing with a ball end, 21 written Z values move by one last digit and 355 feed words change. A trim segment that reaches a crease of the patch no longer has a bend bound, which did not hold there. No API change.
 - **Fixed, changed output on parts that have such a face:** the hull cells of a B-spline piece that closes on itself, or bends more than half way round, are split across as well as along. Such a piece was only ever split one way, so the exact tool drop on it (`BrepSurface::drop_ball`, `drop_exact`) used its whole search budget on every call and returned a bound above the surface (`ExactDrop::raised` above 0), or no contact, and the closest-point and enclosure searches paid the same. Poses on such faces now lie on the surface to the drop tolerance, and a drop there takes a fraction of the time. A face none of whose pieces bends that far is searched exactly as before; the blisk's simultaneous finishing program is byte-identical. No API change.
 
+## Unreleased (SE-PERF; issue #1043; the follow-up of 30 Nov 2026 to decision 0277; not breaking, output change; the version is the coordinator's to assign at release)
+
+- **Fixed, changed output on STEP parts where a ray meets a face's edge:** `BrepSurface::cast_ray` (and `ExactFace::ray_hits`) keep a crossing that lies on one of the face's trim loops within the rounding of the parameters. The trim test alone could put such a point outside both faces that share the edge, or outside a closed face on both sides of its seam, and the ray passed through the part. Simultaneous finishing then took the surface along such an edge for hidden from its drive and gave it hidden-surface passes; those passes are no longer made. The trim test, the projection and the tool drops are unchanged.
+
+## 0.80.0
+
+- **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
+
+## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking only through `openchuck-types`)
+
+- **Changed output:** every position along the rotary axis in a warning, a note or a refusal (finishing end faces, shoulders and held faces, the unreached areas of simultaneous finishing, facing's held regions, rest machining's rings, swarf's and edge following's points, flutes, pencil) is written from the work zero of the `JobContext` it is given (`JobContext::with_work_frame`), settled once at the end of `generate`, `generate_in_region` and `generate_in_zones`. With a work zero of 0, which `JobContext::new` gives, every text is as before; the moves never depend on it. The refusal for a connection outside the machine's travel says "machine X", "Y" and "Z" before its numbers.
+- **Internal:** a message writes a position with `words::x`, `words::n`, `words::x_span` or `words::x_list`, and `cargo xtask messages` refuses a position written as `X {:.3}`.
+- This crate's API does not change; the version moves with `openchuck-types`.
+
 ## 0.78.0 (PATH-QUALITY; issues #880 and #996; decisions 0713 and 0714, proposed; breaking, output change)
 
 - **Added (breaking):** `Pass::turn_above: Option<f64>`, how far from the rotary axis a link into the pass must be before it turns A. The assembler's link rises there first, turns A, and comes down; a link that does not turn A, or is already above it, is unchanged. A struct literal of `Pass` must now give it (`None` keeps today's links).
