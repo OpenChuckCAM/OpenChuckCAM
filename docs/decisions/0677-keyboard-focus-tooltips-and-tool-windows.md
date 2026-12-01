@@ -126,6 +126,8 @@ The other hover-only sites CodeRabbit named (the view cube's caption, the simula
 
 ## Verification addendum (28 Nov 2026): issue #868
 
+The addendum for #868 was accepted by the project owner on 1 Dec 2026, relayed by the coordinator (decision 0049).
+
 Lane UI-FOLLOWUPS, on branch `claude/lane-ui-followups-868-focus` from `main` `f906fa5f`, head `25b5cf1f`. This addendum covers the five follow-ups of issue #868 to CodeRabbit's re-review of #858. They put the record's items 3 and 8 and specification section 10 into effect where #858 had not. The record's decision is unchanged, and no number is added. Linux cloud container, 4 vCPU, no GPU.
 
 **Tests, each written first and watched failing on `main` as the issue predicted:**
