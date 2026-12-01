@@ -1897,6 +1897,72 @@ fn req_gc_16_a_tool_past_the_top_of_the_z_travel_asks_no_tick() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The bottom of the Z travel (decision 0673; issue #692), through a whole
+/// regeneration: on a machine that measures tool lengths, a spindle 200 mm
+/// above the axis at the top of a 150 mm Z travel takes a tool's tip down to
+/// only 50 mm less its stick-out, so the operations' paths need it lower.
+/// Each operation warns, naming its tool, in its warnings and in the export
+/// checks, in the one form, saying the stick-out it assumed; it is a travel
+/// limit, not a possible collision, so writing asks for no tick (decision
+/// 0538). The warning does not say the G-code is safe (NFR-12).
+#[test]
+fn req_set_01_req_op_14_req_gc_08_req_nfr_12_a_tool_below_the_bottom_of_the_z_travel_warns_at_writing()
+ {
+    let (dir, mut app) = project("tool-past-bottom", false);
+    let mut machine = MachineProfile::example_x_rotary();
+    machine.automatic_tool_length = true;
+    machine.spindle_to_axis = Some(Millimetres(200.0));
+    app.execute(Command::SetMachine(Some(Box::new(machine))))
+        .unwrap();
+    let run = post(&mut app, OutputGrouping::Setup);
+    let said = "may need the spindle below the bottom of the Z travel";
+    let warned: Vec<&str> = run
+        .groups
+        .iter()
+        .flat_map(|g| &g.warnings)
+        .map(|w| w.text.as_str())
+        .filter(|t| t.contains(said))
+        .collect();
+    assert!(
+        !warned.is_empty(),
+        "{:?}",
+        run.groups.iter().map(|g| &g.warnings).collect::<Vec<_>>()
+    );
+    assert!(
+        warned.iter().all(
+            |t| t.contains("assuming it sticks out 5 mm beyond its flutes")
+                && t.contains("check the Z travel on your machine before running")
+        ),
+        "{warned:#?}"
+    );
+    let checks = app.export_checks(Some(&run), None, None);
+    let w = warnings(&checks);
+    for operation in app.project().operations().iter().filter(|o| o.enabled) {
+        assert!(
+            w.iter().any(|t| t
+                .starts_with(&format!("Tool length (operation '{}')", operation.name))
+                && t.contains(said)),
+            "{}: {w:#?}",
+            operation.name
+        );
+    }
+    assert!(checks.can_write(), "{:?}", blockers(&checks));
+    assert!(
+        openchuck_app::collision_warnings(app.project(), &run)
+            .iter()
+            .all(|t| !t.contains(said)),
+        "a travel limit asks for no tick"
+    );
+    // It names a limit to check, and never calls the program safe.
+    assert!(
+        w.iter()
+            .filter(|t| t.contains(said))
+            .all(|t| !t.to_lowercase().contains("safe")),
+        "{w:#?}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Hiding a toolpath in the view after a run changes nothing the G-code is
 /// made from (decision record 0169 item 6; GC-07), so the run's G-code can
 /// still be written (issue #607).

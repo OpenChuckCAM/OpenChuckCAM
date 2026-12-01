@@ -63,23 +63,36 @@ pub struct SetupReport {
     /// The setup's work zero, from which a position along the rotary axis in a warning is
     /// written (decision record 0699).
     pub work_frame: openchuck_types::position::WorkFrame,
+    /// The setup's stock is a bounding box, which follows the placed part
+    /// ([`stock_follows_part`]): its warnings say to move the part (issue
+    /// #850).
+    pub stock_follows_part: bool,
+}
+
+/// Whether `stock` follows the placed part: a bounding-box stock ("bounds +
+/// N mm") has no Start X of its own, and the part's Offset along X moves it
+/// (issue #850).
+pub fn stock_follows_part(stock: Option<&Stock>) -> bool {
+    matches!(stock, Some(Stock::OffsetBoundingBox { .. }))
 }
 
 impl SetupReport {
+    /// What its warnings need to know about the setup to say what to change.
+    pub(crate) fn words(&self) -> crate::overview::WarningWords {
+        crate::overview::WarningWords {
+            reference_x: self.rotary_reference_x,
+            stock_follows_part: self.stock_follows_part,
+            frame: self.work_frame,
+        }
+    }
+
     /// Its problems in the one form, "<Topic> (setup '<name>'): <text>.",
     /// as Messages and the export checks say them (decision records 0536
     /// section 3 and 0644).
     pub fn warning_lines(&self) -> Vec<String> {
         self.warnings
             .iter()
-            .map(|w| {
-                crate::overview::setup_warning_in_form(
-                    &self.name,
-                    w,
-                    self.rotary_reference_x,
-                    self.work_frame,
-                )
-            })
+            .map(|w| crate::overview::setup_warning_in_form(&self.name, w, self.words()))
             .chain(self.unheld_tabs.iter().map(|tab| {
                 crate::lead_in::in_form(
                     crate::lead_in::topic::TAB,
@@ -601,8 +614,11 @@ mod tests {
                     part: None,
                 },
             )[0],
-            Some(z1.rotary_origin.x),
-            openchuck_types::position::WorkFrame::default(),
+            crate::overview::WarningWords {
+                reference_x: Some(z1.rotary_origin.x),
+                stock_follows_part: false,
+                frame: openchuck_types::position::WorkFrame::default(),
+            },
         );
         for words in [
             "Stock (setup 'Setup 1'): ",
@@ -625,6 +641,127 @@ mod tests {
         assert_eq!(behind(None, &MachineProfile::example_x_rotary()), 0);
     }
 
+    /// Issue #850: a bounding-box stock ("bounds + N mm") follows the placed
+    /// part and has no Start X, so a warning that it starts inside the
+    /// headstock, or past the X travel, says to move the part (Offset along
+    /// X), and its message opens the Part position section, not the stock's.
+    /// Cylinder and box stock keep their words. The Offset along X help says
+    /// the same for each shape.
+    #[test]
+    fn req_set_05_req_set_06_a_bounding_box_stock_is_moved_by_the_part_offset() {
+        let z1 = builtin_z1();
+        let id = Some(openchuck_project::machines::MAKERA_Z1_ID);
+        let frame = SetupFrame::default();
+        let rules = ClearanceRules::default();
+        // A part from X 0 to 40 in bounds + 2 mm stock, which starts at X -2.
+        let part = PartExtent {
+            bounds: openchuck_types::geometry::Aabb {
+                min: openchuck_types::geometry::Point3::new(0.0, -5.0, -5.0),
+                max: openchuck_types::geometry::Point3::new(40.0, 5.0, 5.0),
+            },
+            radius: Millimetres(7.0),
+        };
+        let stock = Stock::OffsetBoundingBox {
+            offset: Millimetres(2.0),
+        };
+        let found = check_setup(
+            id,
+            &openchuck_types::setup::SetupCheck {
+                profile: &z1,
+                frame: &frame,
+                stock: Some(&stock),
+                clearance: None,
+                rules: &rules,
+                part: Some(&part),
+            },
+        );
+        let behind = found
+            .iter()
+            .find(|w| matches!(w.kind, SetupWarningKind::StartsBehindReference { .. }))
+            .expect("the stock starts behind X 0");
+        let words = crate::overview::WarningWords {
+            reference_x: Some(z1.rotary_origin.x),
+            stock_follows_part: stock_follows_part(Some(&stock)),
+            frame: openchuck_types::position::WorkFrame::default(),
+        };
+        let text = crate::overview::setup_warning_in_form("Setup 1", behind, words);
+        for said in [
+            "he stock starts at X -2.000 from the rotary reference point, 2.000 mm inside the \
+             headstock",
+            "a bounding-box stock follows the part, so set the part's Offset along X so that \
+             the stock starts at least that far along; move the work zero (Zero at X) with it",
+        ] {
+            assert!(text.contains(said), "{said}: {text}");
+        }
+        assert!(!text.contains("Start X"), "{text}");
+        assert!(!text.contains("X from"), "{text}");
+        assert_eq!(
+            crate::overview::setup_part_of(&behind.kind, words),
+            Some(crate::overview::SetupPart::PartPosition)
+        );
+        // A cylinder keeps its words and its section.
+        let cylinder = Stock::Cylinder {
+            diameter: Millimetres(24.0),
+            length: Millimetres(63.0),
+            x_start: Millimetres(-1.0),
+        };
+        let plain = crate::overview::WarningWords {
+            reference_x: Some(z1.rotary_origin.x),
+            stock_follows_part: stock_follows_part(Some(&cylinder)),
+            frame: openchuck_types::position::WorkFrame::default(),
+        };
+        let text = crate::overview::setup_warning_in_form("Setup 1", behind, plain);
+        assert!(
+            text.contains("set the stock's Start X (X from, for a box) to at least that"),
+            "{text}"
+        );
+        assert_eq!(
+            crate::overview::setup_part_of(&behind.kind, plain),
+            Some(crate::overview::SetupPart::Stock)
+        );
+        // Past the X travel: the part moves the stock; a smaller allowance
+        // shortens it.
+        let past = SetupWarning {
+            kind: SetupWarningKind::OutsideTravel {
+                what: "the start of the stock",
+                axis: "X",
+                value: -263.16,
+                min: -207.0,
+                max: -1.0,
+                setup_x: Some(-64.77),
+            },
+            unconfirmed: Vec::new(),
+        };
+        let text = crate::overview::setup_warning_in_form("Setup 1", &past, words);
+        assert!(
+            text.contains(
+                "Move the part towards +X (Offset along X), which moves this bounding-box \
+                 stock with it, and the work zero (Zero at X), or give the stock a smaller \
+                 allowance."
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("Start X"), "{text}");
+        // The Offset along X help.
+        let help = |stock: Option<Stock>| {
+            let mut setup =
+                openchuck_project::Setup::new(openchuck_project::id::SetupId::new(), "Setup 1");
+            setup.stock = stock;
+            crate::setup_form::part_position_rows(&setup)[0].description
+        };
+        let bounds = help(Some(stock));
+        assert!(
+            bounds.contains("A bounding-box stock follows the part, so it moves with it"),
+            "{bounds}"
+        );
+        assert!(!bounds.contains("Start X"), "{bounds}");
+        assert_eq!(
+            help(Some(cylinder)),
+            crate::setup_form::PART_OFFSET_EXPLAINED
+        );
+        assert_eq!(help(None), crate::setup_form::PART_OFFSET_EXPLAINED);
+    }
+
     /// A position past the X travel is given in the setup's X as typed, how
     /// far past, in machine X, and what to move: issue #820's numbers on the
     /// Makera Z1 (decision record 0672).
@@ -645,8 +782,11 @@ mod tests {
         let text = crate::overview::setup_warning_in_form(
             "Setup 1",
             &warning,
-            Some(z1.rotary_origin.x),
-            openchuck_types::position::WorkFrame::default(),
+            crate::overview::WarningWords {
+                reference_x: Some(z1.rotary_origin.x),
+                stock_follows_part: false,
+                frame: openchuck_types::position::WorkFrame::default(),
+            },
         );
         for words in [
             "Travel (setup 'Setup 1'): ",
@@ -672,8 +812,11 @@ mod tests {
         let text = crate::overview::setup_warning_in_form(
             "S",
             &at_end("the end of the part"),
-            Some(-198.39),
-            openchuck_types::position::WorkFrame::default(),
+            crate::overview::WarningWords {
+                reference_x: Some(-198.39),
+                stock_follows_part: false,
+                frame: openchuck_types::position::WorkFrame::default(),
+            },
         );
         assert!(text.contains("at X 202.390, is 5.000 mm past"), "{text}");
         assert!(
@@ -683,8 +826,11 @@ mod tests {
         let text = crate::overview::setup_warning_in_form(
             "S",
             &at_end("the work zero"),
-            Some(-198.39),
-            openchuck_types::position::WorkFrame::default(),
+            crate::overview::WarningWords {
+                reference_x: Some(-198.39),
+                stock_follows_part: false,
+                frame: openchuck_types::position::WorkFrame::default(),
+            },
         );
         assert!(
             text.contains("Move the work zero towards -X (Zero at X)."),
@@ -695,8 +841,11 @@ mod tests {
         let plain = crate::overview::setup_warning_in_form(
             "S",
             &warning,
-            None,
-            openchuck_types::position::WorkFrame::default(),
+            crate::overview::WarningWords {
+                reference_x: None,
+                stock_follows_part: false,
+                frame: openchuck_types::position::WorkFrame::default(),
+            },
         );
         assert!(
             plain.contains("is at X -64.770 (machine X -263.160), outside the travel"),
@@ -717,7 +866,17 @@ mod tests {
             },
             unconfirmed: Vec::new(),
         };
-        let at = |frame| crate::overview::setup_warning_in_form("S", &overlap, None, frame);
+        let at = |frame| {
+            crate::overview::setup_warning_in_form(
+                "S",
+                &overlap,
+                crate::overview::WarningWords {
+                    reference_x: None,
+                    stock_follows_part: false,
+                    frame,
+                },
+            )
+        };
         assert!(
             at(WorkFrame::new(7.5)).contains("X 2.500 to 12.500"),
             "{}",
