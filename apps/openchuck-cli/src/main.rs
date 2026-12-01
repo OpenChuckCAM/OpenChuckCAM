@@ -1238,12 +1238,13 @@ fn run(cli: Cli) -> Result<()> {
                 let report = app.start_default_tabs_report(id).wait()?;
                 for (end, tab) in &report.created {
                     let end_x = tab.x_start.0 + tab.length.0;
+                    // From the setup's work zero (decision 0699).
                     println!(
-                        "Workholding (setup '{}'): added a default tab at the {}, X {:.3} to {:.3} mm",
+                        "Workholding (setup '{}'): added a default tab at the {}, {}",
                         edited.name,
                         end.name(),
-                        tab.x_start.0,
-                        end_x
+                        openchuck_app::position::WorkFrame::of_setup(&edited.frame)
+                            .x_span(tab.x_start.0, end_x)
                     );
                 }
                 for (end, why) in &report.skipped {
@@ -2025,8 +2026,13 @@ fn print_machine(profile: &MachineProfile) {
     }
     let (lo, hi) = (p.travel.min, p.travel.max);
     println!(
-        "travel:     X {} to {}, Y {} to {}, Z {} to {} mm",
-        lo.x, hi.x, lo.y, hi.y, lo.z, hi.z
+        "travel:     {} to {}, Y {} to {}, Z {} to {} mm",
+        openchuck_app::position::machine_x(lo.x),
+        openchuck_app::position::machine_x(hi.x).trim_start_matches("machine X "),
+        lo.y,
+        hi.y,
+        lo.z,
+        hi.z
     );
     let f = p.max_feeds;
     println!(
@@ -2230,8 +2236,9 @@ fn print_setup(app: &Application, report: &SetupReport) {
     }
     if let Some(e) = report.part {
         println!(
-            "part size:  radius {:.3} mm about the rotary axis, X {} to {}",
-            e.radius.0, e.bounds.min.x, e.bounds.max.x
+            "part size:  radius {:.3} mm about the rotary axis, {}",
+            e.radius.0,
+            report.work_frame.x_span(e.bounds.min.x, e.bounds.max.x)
         );
     }
     if report.warnings.is_empty() && report.notes.is_empty() && report.unheld_tabs.is_empty() {
@@ -2392,8 +2399,13 @@ fn print_inspection(inspection: &ModelInspection) {
     );
     if let Some(b) = summary.bounds {
         println!(
-            "bounds:    X {} to {}, Y {} to {}, Z {} to {} mm (model frame; X is the rotary axis)",
-            b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z
+            "bounds:    {} to {}, Y {} to {}, Z {} to {} mm (model frame; X is the rotary axis)",
+            openchuck_app::position::model_x(b.min.x),
+            openchuck_app::position::model_x(b.max.x).trim_start_matches("model X "),
+            b.min.y,
+            b.max.y,
+            b.min.z,
+            b.max.z
         );
     }
     match report.volume {

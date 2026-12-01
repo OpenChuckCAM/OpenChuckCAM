@@ -1765,6 +1765,7 @@ pub(crate) fn setup_warning_text(warning: &SetupWarning, words: WarningWords) ->
                 *min,
                 *max,
                 reference,
+                words.frame,
                 words.stock_follows_part,
             )
         }
@@ -1803,16 +1804,18 @@ pub(crate) fn setup_warning_text(warning: &SetupWarning, words: WarningWords) ->
     text
 }
 
-/// A position along the rotary axis past the machine's X travel, in the
-/// setup's X as the user typed it and in machine X, with what to do first
-/// (decision record 0672, issue #820). `reference` is the machine X of the
-/// rotary reference point, the setup's X 0.
+/// A position along the rotary axis past the machine's X travel, given both
+/// ways, each labelled (decision record 0699, question 3): X from the work
+/// zero, then the machine's own X, with what to do first (decision record
+/// 0672, issue #820). `reference` is the machine X of the rotary reference
+/// point, the setup's X 0.
 fn travel_along_text(
     what: &str,
     value: f64,
     min: f64,
     max: f64,
     reference: f64,
+    frame: openchuck_types::position::WorkFrame,
     stock_follows_part: bool,
 ) -> String {
     let (past, towards) = if value < min {
@@ -1838,10 +1841,10 @@ fn travel_along_text(
         format!("Move the work zero towards {towards} (Zero at X).")
     };
     format!(
-        "{what}, at X {:.3}, is {past:.3} mm past the machine's X travel: it would be at machine \
-         X {value:.3}, and the machine reaches {min:.3} to {max:.3}. {fix} X is measured from \
-         the machine's rotary reference point, at machine X {reference:.3}",
-        value - reference
+        "{what}, at {}, is {past:.3} mm past the machine's X travel, which reaches {} to {}. {fix}",
+        openchuck_types::position::x_and_machine_x(frame, value - reference, reference),
+        openchuck_types::position::machine_x(min),
+        openchuck_types::position::machine_x(max).trim_start_matches("machine X "),
     )
 }
 

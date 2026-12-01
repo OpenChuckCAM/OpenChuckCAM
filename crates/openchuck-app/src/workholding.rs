@@ -428,6 +428,7 @@ pub(crate) fn findings_of(
         }
         None => return Ok(Vec::new()),
     };
+    let frame = openchuck_types::position::WorkFrame::of_setup(&setup.frame);
     let mut found: Vec<WorkholdingFinding> =
         check_tab_zones(&setup.workholding, setup.stock.as_ref(), extent.as_ref())
             .into_iter()
@@ -436,10 +437,10 @@ pub(crate) fn findings_of(
                     tab: tab.checked_sub(1),
                     refuses: refuses(&kind),
                     text: format!(
-                        "Tab {tab} (X {:.3} to {:.3} mm) is not wholly in the head or the tail \
-                         zone. Tabs lie between the held region (or the end of the stock) and \
-                         the part, or between the part and the other end.",
-                        x.0, x.1
+                        "Tab {tab} ({}) is not wholly in the head or the tail zone. Tabs lie \
+                         between the held region (or the end of the stock) and the part, or \
+                         between the part and the other end.",
+                        frame.x_span(x.0, x.1)
                     ),
                 },
                 // Every other finding is a warning: the workholding is stored
@@ -538,8 +539,9 @@ pub fn check_for_tool(
     workholding: &Workholding,
     stock: Option<&Stock>,
     part: &PartExtent,
+    frame: openchuck_types::position::WorkFrame,
 ) -> Result<(), AppError> {
-    check_for_tool_where(workholding, stock, part, &|_| true)
+    check_for_tool_where(workholding, stock, part, frame, &|_| true)
 }
 
 /// [`check_for_tool`] over the tabs `counts` keeps, as they are resolved
@@ -550,6 +552,7 @@ pub fn check_for_tool_where(
     workholding: &Workholding,
     stock: Option<&Stock>,
     part: &PartExtent,
+    frame: openchuck_types::position::WorkFrame,
     counts: &dyn Fn(&Tab) -> bool,
 ) -> Result<(), AppError> {
     let resolved = workholding.resolved(stock, Some(part));
@@ -568,10 +571,10 @@ pub fn check_for_tool_where(
         })
     {
         return Err(refuse(format!(
-            "tab {tab} (X {:.3} to {:.3} mm) is not wholly in the head or the tail zone; tabs \
-             lie between the held region (or the end of the stock) and the part, or between the \
-             part and the other held region (or end of the stock)",
-            x.0, x.1
+            "tab {tab} ({}) is not wholly in the head or the tail zone; tabs lie between the \
+             held region (or the end of the stock) and the part, or between the part and the \
+             other held region (or end of the stock)",
+            frame.x_span(x.0, x.1)
         )));
     }
     Ok(())
@@ -963,6 +966,9 @@ pub(crate) struct ClearingTool {
     pub(crate) cutting_radius: f64,
     pub(crate) reach: f64,
     pub(crate) leave: f64,
+    /// The setup's work zero, from which the note writes its X (decision
+    /// 0699).
+    pub(crate) frame: openchuck_types::position::WorkFrame,
 }
 
 /// A note for each zone between a held region and the part that holds a tab
@@ -1029,11 +1035,12 @@ pub(crate) fn uncleared_tab_notes(
             // 0536 section 3), so the text does not.
             Some(format!(
                 "the tool cannot cut down beside {word} {list}: between the held region and \
-                 the part (X {lo:.3} to {hi:.3} mm) it is {diameter:.3} mm wide and has \
+                 the part ({}) it is {diameter:.3} mm wide and has \
                  {room:.3} mm of room, once {taken} are taken off. It leaves the stock round \
                  the tab above it there. Use a smaller tool or less stock to leave, shorten \
                  the held region or move the part away from it, or clear it with a later \
-                 operation. Check the program and the simulation before running it."
+                 operation. Check the program and the simulation before running it.",
+                tool.frame.x_span(lo, hi)
             ))
         })
         .collect()
@@ -1162,6 +1169,7 @@ pub fn default_tabs(
     stock: &Stock,
     mesh: &TriangleMesh,
     part: &PartExtent,
+    frame: openchuck_types::position::WorkFrame,
 ) -> Result<Vec<Tab>, AppError> {
     if !workholding.tabs.is_empty() {
         return Err(refuse(
@@ -1178,8 +1186,9 @@ pub fn default_tabs(
             ZoneDefault::NoRoom => {}
             ZoneDefault::Point { x } => {
                 return Err(refuse(format!(
-                    "the part comes to a point at X {x:.3} mm, so there is no diameter to base a \
-                     default tab on; add the tab by hand"
+                    "the part comes to a point at {}, so there is no diameter to base a default \
+                     tab on; add the tab by hand",
+                    frame.x(x)
                 )));
             }
             ZoneDefault::NoFit {
@@ -1189,7 +1198,8 @@ pub fn default_tabs(
             } => {
                 return Err(refuse(format!(
                     "the stock ({stock_diameter:.3} mm across) leaves no room for a tab of \
-                     {small:.3} mm at X {x:.3} mm; add the tab by hand"
+                     {small:.3} mm at {}; add the tab by hand",
+                    frame.x(x)
                 )));
             }
         }
@@ -1218,6 +1228,7 @@ pub fn default_tabs_report(
     stock: &Stock,
     mesh: &TriangleMesh,
     part: &PartExtent,
+    frame: openchuck_types::position::WorkFrame,
 ) -> Result<DefaultTabsReport, AppError> {
     use openchuck_types::workholding::TabEnd;
     if !workholding.tabs.is_empty() {
@@ -1250,8 +1261,8 @@ pub fn default_tabs_report(
             ZoneDefault::Point { x } => report.skipped.push((
                 end,
                 format!(
-                    "the part comes to a point at X {x:.3} mm, so there is no diameter to base \
-                     a tab on"
+                    "the part comes to a point at {}, so there is no diameter to base a tab on",
+                    frame.x(x)
                 ),
             )),
             ZoneDefault::NoFit {
@@ -1262,7 +1273,8 @@ pub fn default_tabs_report(
                 end,
                 format!(
                     "the stock ({stock_diameter:.3} mm across) leaves no room for a tab of \
-                     {small:.3} mm at X {x:.3} mm"
+                     {small:.3} mm at {}",
+                    frame.x(x)
                 ),
             )),
         }
@@ -1303,7 +1315,13 @@ pub(crate) fn default_tabs_report_of(
     let mesh = crate::model::setup_mesh(root, model, setup, context)?;
     let part = openchuck_geom::part_extent(&mesh)
         .ok_or_else(|| refuse("the setup's part has no extent"))?;
-    default_tabs_report(&setup.workholding, stock, &mesh, &part)
+    default_tabs_report(
+        &setup.workholding,
+        stock,
+        &mesh,
+        &part,
+        openchuck_types::position::WorkFrame::of_setup(&setup.frame),
+    )
 }
 
 /// What the workholding section needs from a setup's placed part (interface
@@ -1365,7 +1383,13 @@ pub(crate) fn default_tabs_of(
     let mesh = crate::model::setup_mesh(root, model, setup, context)?;
     let part = openchuck_geom::part_extent(&mesh)
         .ok_or_else(|| refuse("the setup's part has no extent"))?;
-    default_tabs(&setup.workholding, stock, &mesh, &part)
+    default_tabs(
+        &setup.workholding,
+        stock,
+        &mesh,
+        &part,
+        openchuck_types::position::WorkFrame::of_setup(&setup.frame),
+    )
 }
 
 /// The comparison target of the deviation report (SIM-05): the part and the
@@ -1587,6 +1611,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
     use openchuck_types::geometry::Aabb;
+    use openchuck_types::position::WorkFrame;
     use openchuck_types::workholding::{HeldRegion, TabEnd};
 
     #[test]
@@ -2149,8 +2174,11 @@ mod tests {
         let mut stray = w.clone();
         stray.tabs[0].x_start = Millimetres(40.0);
         stray.tabs[0].length = Millimetres(5.0);
-        assert!(check_for_tool_where(&stray, Some(&stock()), &part, &none).is_ok());
-        let text = check_for_tool_where(&stray, Some(&stock()), &part, &all)
+        assert!(
+            check_for_tool_where(&stray, Some(&stock()), &part, WorkFrame::default(), &none)
+                .is_ok()
+        );
+        let text = check_for_tool_where(&stray, Some(&stock()), &part, WorkFrame::default(), &all)
             .unwrap_err()
             .to_string();
         assert!(
@@ -2683,7 +2711,8 @@ mod tests {
             }],
             ..Workholding::default()
         };
-        let error = check_for_tool(&w, Some(&stock()), &part(20.0, 78.0)).unwrap_err();
+        let error = check_for_tool(&w, Some(&stock()), &part(20.0, 78.0), WorkFrame::default())
+            .unwrap_err();
         assert!(
             error.to_string().contains("head or the tail zone"),
             "{error}"
@@ -2725,12 +2754,12 @@ mod tests {
             check_tab_zones(&w, Some(&stock()), Some(&after))[0],
             SetupWarningKind::AutoTabNoRoom { tab: 1, .. }
         ));
-        let error = check_for_tool(&w, Some(&stock()), &after).unwrap_err();
+        let error = check_for_tool(&w, Some(&stock()), &after, WorkFrame::default()).unwrap_err();
         assert!(error.to_string().contains("tab 2"), "{error}");
         // The automatic tab itself is refused when the part has moved over
         // the position it keeps.
         let over = part(12.0, 78.0);
-        let error = check_for_tool(&w, Some(&stock()), &over).unwrap_err();
+        let error = check_for_tool(&w, Some(&stock()), &over, WorkFrame::default()).unwrap_err();
         assert!(error.to_string().contains("tab 1"), "{error}");
     }
 
@@ -2766,6 +2795,7 @@ mod tests {
             cutting_radius: 1.5875,
             reach,
             leave,
+            frame: WorkFrame::default(),
         }
     }
 
@@ -2781,7 +2811,7 @@ mod tests {
         let text = &notes[0];
         for want in [
             "the tool cannot cut down beside tab 1",
-            "X 0.000 to 4.000 mm",
+            "X 0.000 to 4.000)",
             "3.000 mm",
             "it is 3.175 mm wide",
             "0.500 mm stock to leave",
@@ -2790,6 +2820,38 @@ mod tests {
         ] {
             assert!(text.contains(want), "{want:?} not in {text}");
         }
+    }
+
+    /// Decision 0699, WF-2a: the places in the tab texts are written from the
+    /// setup's work zero. The note's span, the zone refusal's span and the
+    /// default tabs' skipped ends all move with it.
+    #[test]
+    fn req_ui_12_req_op_21_the_tab_texts_write_x_from_the_work_zero() {
+        let (held, held_stock, held_part) = blisk_like();
+        let tool = ClearingTool {
+            frame: WorkFrame::new(10.0),
+            ..flat(0.5, 1.5875)
+        };
+        let notes = uncleared_tab_notes(&held, &held_stock, &held_part, &tool);
+        assert!(notes[0].contains("(X -10.000 to -6.000)"), "{notes:?}");
+        let w = tab_of(
+            5.0,
+            TabShape::Cylinder {
+                diameter: Millimetres(6.0),
+            },
+            TabLayout::OnAxis,
+        );
+        let mut stray = w;
+        stray.tabs[0].x_start = Millimetres(40.0);
+        let text = check_for_tool(
+            &stray,
+            Some(&stock()),
+            &part(20.0, 78.0),
+            WorkFrame::new(10.0),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(text.contains("tab 1 (X 30.000 to 35.000)"), "{text}");
     }
 
     /// With no stock to leave there is 3.5 mm, and the tool fits; with
@@ -2869,7 +2931,7 @@ mod tests {
         };
         let notes = uncleared_tab_notes(&tail, &stock, &part, &flat(0.5, 1.5875));
         assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].contains("X 54.000 to 58.000 mm"), "{notes:?}");
+        assert!(notes[0].contains("(X 54.000 to 58.000)"), "{notes:?}");
         // No held region at the end: nothing keeps the tool back.
         let free = Workholding {
             tabs: vec![tail_tab],

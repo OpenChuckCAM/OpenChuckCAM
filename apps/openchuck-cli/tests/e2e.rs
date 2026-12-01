@@ -1132,13 +1132,15 @@ mod first_cut {
         let app = Application::open(project, Threads::Exactly(1)).unwrap();
         let html = app.setup_sheet(None).to_html();
         // The owner's layout, laid out from the Z1's headstock face, 17.99 mm
-        // further along X (decision record 0649).
+        // further along X (decision record 0649), as the sheet gives it: from
+        // the work zero, at the stock's head end (decision record 0699), so
+        // the stock runs from X 0 to 100 as the program reads it.
         for expected in [
-            "box, X 17.99 to 117.99, Y -17.5 to 17.5, Z -17.5 to 17.5 mm",
+            "box, X 0.000 to 100.000 mm, Y -17.5 to 17.5, Z -17.5 to 17.5 mm",
             "Plastic",
             "part moved 90.99 mm along the rotary axis",
-            "68 mm of the stock, X 17.99 to 85.99 mm, at the stock&#39;s own section",
-            "2 mm of the stock, X 115.99 to 117.99 mm, at diameter 10 mm",
+            "68 mm of the stock, X 0.000 to 68.000 mm, at the stock&#39;s own section",
+            "2 mm of the stock, X 98.000 to 100.000 mm, at diameter 10 mm",
             "Z1 O-flute 3.175x25",
             "tool data: Plastic",
         ] {

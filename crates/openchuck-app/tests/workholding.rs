@@ -711,12 +711,32 @@ fn req_op_21_default_tabs_are_added_for_the_ends_that_have_one() {
     assert!(
         report.skipped[0]
             .1
-            .contains("the part comes to a point at X 30.000 mm"),
+            .contains("the part comes to a point at X 30.000,"),
         "{report:?}"
     );
     // The all-or-nothing job is as it was: refused at the first end with none.
     let error = b.app.start_default_tabs(b.setup).wait().unwrap_err();
     assert!(error.to_string().contains("comes to a point"), "{error}");
+    // Decision 0699: the point is written from the setup's work zero, so a
+    // work zero of 5 mm reads it 5 mm nearer, and the all-or-nothing refusal
+    // reads the same.
+    let mut app = b.app;
+    let mut shifted = app.project().setup(b.setup).unwrap().clone();
+    shifted.frame.work_offset.x = Millimetres(5.0);
+    app.execute(Command::Replace(Item::Setup(shifted))).unwrap();
+    let again = app.start_default_tabs_report(b.setup).wait().unwrap();
+    assert!(
+        again.skipped[0]
+            .1
+            .contains("the part comes to a point at X 25.000"),
+        "{again:?}"
+    );
+    let error = app.start_default_tabs(b.setup).wait().unwrap_err();
+    assert!(error.to_string().contains("at X 25.000"), "{error}");
+    let mut setup = app.project().setup(b.setup).unwrap().clone();
+    setup.frame.work_offset.x = Millimetres(0.0);
+    app.execute(Command::Replace(Item::Setup(setup))).unwrap();
+    let b = Built { app, ..b };
     // With the head's held region reaching the part as well, neither end has a
     // default: refused, and both ends are named.
     let mut app = b.app;

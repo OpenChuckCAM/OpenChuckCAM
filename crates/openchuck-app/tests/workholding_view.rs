@@ -772,7 +772,7 @@ fn req_ui_25_check_findings_are_sentences_naming_the_tab_by_its_number() {
     assert_eq!(
         found,
         vec![
-            "Tab 2 (X 3.000 to 5.000 mm) is not wholly in the head or the tail zone. Tabs lie \
+            "Tab 2 (X 3.000 to 5.000) is not wholly in the head or the tail zone. Tabs lie \
              between the held region (or the end of the stock) and the part, or between the \
              part and the other end."
         ]

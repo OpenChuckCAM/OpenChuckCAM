@@ -227,26 +227,26 @@ pub fn result_lines(run: &Regeneration, project: &Project) -> Vec<ResultLine> {
                 }
             }
             if let Some(d) = &setup.deviation {
+                // X from the setup's work zero (decision 0699).
+                let frame = project
+                    .setup(setup.id)
+                    .map_or_else(openchuck_app::position::WorkFrame::default, |s| {
+                        openchuck_app::position::WorkFrame::of_setup(&s.frame)
+                    });
                 if let Some(p) = d.worst_remaining {
                     out.push(line(
                         Severity::Info,
-                        format!(
-                            "  Most material left: {:.3} mm at X {:.2}, Y {:.2}, Z {:.2}",
-                            p.value, p.point.x, p.point.y, p.point.z
-                        ),
+                        openchuck_app::simulation::most_left_line(&p, frame),
                     ));
                 }
                 match d.worst_overcut {
                     Some(p) if d.overcut_count > 0 => out.push(line(
                         Severity::Problem,
-                        format!(
-                            "  Overcut: {:.3} mm deepest, at X {:.2}, Y {:.2}, Z {:.2}; {} beyond {:.2} mm",
-                            -p.value,
-                            p.point.x,
-                            p.point.y,
-                            p.point.z,
-                            openchuck_app::path::counted(d.overcut_count, "sample", "samples"),
-                            d.overcut_limit
+                        openchuck_app::simulation::overcut_line(
+                            &p,
+                            d.overcut_count,
+                            d.overcut_limit,
+                            frame,
                         ),
                     )),
                     Some(p) => out.push(line(

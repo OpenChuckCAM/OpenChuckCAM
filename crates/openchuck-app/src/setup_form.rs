@@ -338,8 +338,8 @@ pub fn clearance_rows(setup: &Setup, machine: Option<&MachineProfile>) -> Vec<Se
             "Zero at X",
             "Where the work zero (the program's X0) lies on the rotary axis, measured from the \
              machine's rotary reference point (X 0: the headstock face on the Makera Z1), like \
-             the stock. It moves only the program's X0: it stays put when the part is moved \
-             with Offset along X, and it does not move the stock.",
+             the stock. It moves only the program's X0: the stock, the held regions and the tabs \
+             stay where they are, and so does the zero when the part is moved with Offset along X.",
             Some(setup.frame.work_offset.x.0),
             None,
         ),
@@ -891,6 +891,15 @@ mod tests {
             ["Zero at X", "Safe radius", "Safe Z", "Minimum clearance"]
         );
         let rows = clearance_rows(&s, Some(&z1));
+        // Decision 0699, question 2: changing Zero at X moves nothing but the
+        // program's X0, and its tooltip says what stays where it is.
+        assert!(
+            rows[0]
+                .description
+                .contains("the stock, the held regions and the tabs stay where they are"),
+            "{}",
+            rows[0].description
+        );
         assert_eq!(rows[3].hint, None);
         assert!(rows[3].description.contains(MACHINE_SETTING));
         z1.min_clearance_radius = Some(Millimetres(45.0));
