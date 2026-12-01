@@ -128,6 +128,8 @@ pub use openchuck_project as project;
 pub use openchuck_project::new_folder;
 pub use openchuck_sim as sim;
 pub use openchuck_types::notice::VERIFY_GCODE_NOTICE;
+/// Where a position along the rotary axis is written from: the setup's work zero (decision 0699).
+pub use openchuck_types::position;
 pub use opflow::{SetOptionsShown, StrategyChoice};
 pub use output_names::{FileNameTemplates, OutputFiles, ProgramFile, ProgramStep};
 pub use output_write::{OutputFailure, OutputPlan, OutputReport};
@@ -1168,6 +1170,7 @@ impl Application {
                 unheld_tabs,
                 rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
                 work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
+                stock_follows_part: setup::stock_follows_part(s.stock.as_ref()),
             });
         }
         Ok(reports)
@@ -1787,6 +1790,14 @@ impl Application {
     #[must_use]
     pub fn part_colours_made(&self) -> usize {
         self.part_colours.made()
+    }
+
+    /// How many setups' part colours are kept: lets a test show that the
+    /// colours of a removed setup are let go (issue #995).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn part_colours_kept(&self) -> usize {
+        self.part_colours.kept()
     }
 
     /// The memory playback's checkpoints may hold when they are kept while
