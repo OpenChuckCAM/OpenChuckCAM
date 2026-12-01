@@ -2,7 +2,7 @@
 
 - **Status:** Proposed by lane CI-HYGIENE on 1 Dec 2026, built to the project owner's ruling Q-MACOS-GATE C of 1 Dec 2026, relayed by the coordinator.
 - **Number:** 0745, the next free number across `main` (e591975d) and the unmerged branches (0744 the highest). No schema number, no spike.
-- **Open items:** OI-2312 (the first real waiver, and a dry run against run 46691555704's own job data; open).
+- **Open items:** OI-2312 (this pull request's own run and the first real waiver; open).
 - **Date:** 1 Dec 2026.
 - **Lane:** CI-HYGIENE, branch `claude/lane-ci-hygiene-macos-gate`, from `main` at `e591975d`.
 - **Issues:** none filed; the blocked merge of #1054 (relayed by the coordinator).
@@ -24,7 +24,9 @@ The owner's ruling Q-MACOS-GATE C: the aggregate treats such a job as non-failin
    - its check run's annotations include "was not acquired by Runner of type hosted".
 
    A job that ran a step, a cancelled job that did run, and every job on Windows or Linux still fail the aggregate.
-2. **A skipped job beside a waived one.** A job that needs a job that never ran is skipped by GitHub: when the macOS Build of `build-and-test.yml` gets no runner, its Tests shares are skipped. A skipped job is let through only in the same `needs` entry as a waived job, and only when every other job of that entry that did not succeed is waived. A skipped entry with no waived job still fails a due check, as before.
+2. **Tests skipped because their Build never ran (option A, for the owner to choose).** The macOS Tests shares of `build-and-test.yml` need the macOS Build. When the Build gets no runner, GitHub skips them; it does not cancel them. #1054's run did exactly this.
+   - **Option A (built).** A skipped `macOS / Tests` job is let through only when the macOS Build of the same run was waived, and nothing else in that entry fell short. Any other skipped job still fails a due check, as before. This is one marked rule in the step.
+   - **Option B (strict).** Drop that rule. A macOS Build that no runner took then still blocks the merge, through its skipped Tests, and the Merge Manager re-runs it by hand as before. The direct cancellations (UI smoke, STEP kernel, a Tests share whose Build ran) are waived under both options.
 3. **How.** Only when a `needs` entry has not passed does the step read this run's jobs (`GET …/actions/runs/{run_id}/jobs?filter=latest`, page by page) and the annotations of each cancelled macOS job with no steps (`GET …/check-runs/{job_id}/annotations`). A job belongs to an entry by its name (`macOS / …` to `bt-macos`, `UI smoke test (…)` to `ui-smoke`, and so on). The job gains `actions: read` and `checks: read`, both read-only.
 4. **Any doubt fails.** If the jobs or the annotations cannot be read, nothing is waived and the aggregate fails as before.
 5. **Reported.** Each waived job is listed, by name and job id, in the job summary under "macOS jobs waived: no hosted runner took them (decision 0745)". A warning annotation gives the count, so the Merge Manager can keep its ledger.
@@ -47,7 +49,16 @@ The owner's ruling Q-MACOS-GATE C: the aggregate treats such a job as non-failin
 
 Environment: the lane's cloud container, Linux x86-64, bash 5, jq 1.7.
 
-- **Dry run of the step itself** (the harness and cases are in [docs/archive/0745-macos-not-acquired-waiver/](../archive/0745-macos-not-acquired-waiver/)). A harness takes the step's script from `.github/workflows/ci.yml` (by YAML, unchanged) and replaces only `gh` with a stub serving fixture JSON in the jobs API's shape. Twelve cases give the expected result:
+- **The API's real shape** (read-only data from the Merge Manager, 1 Dec 2026, run 46691555704 of #1054 and run 46681016209 on `main`).
+  - A not-acquired macOS job is `cancelled`, has `steps: []`, `runner_name ""` and the label `macos-latest`.
+  - It carries the failure annotation "The job was not acquired by Runner of type hosted even after multiple attempts", beside a notice about macOS capacity.
+  - A macOS job that got a runner has steps, a runner name, and only the notice.
+  - In the 30 latest `ci.yml` runs, no macOS job started and then failed or was cancelled.
+  - #1054's run had, in its latest attempt:
+    - the macOS Build, UI smoke and STEP kernel jobs not acquired;
+    - the macOS Tests job skipped, under its unexpanded matrix name `macOS / Tests (${{ inputs.os }}, …)`.
+  - `main`'s run had the Build succeed and both Tests shares not acquired (cancelled).
+- **Dry run of the step itself** (the harness and cases are in [docs/archive/0745-macos-not-acquired-waiver/](../archive/0745-macos-not-acquired-waiver/)). A harness takes the step's script from `.github/workflows/ci.yml` (by YAML, unchanged) and replaces only `gh` with a stub serving fixture JSON in the jobs API's shape. Seventeen cases give the expected result. Cases 1 to 12 use made-up jobs:
   1. all jobs green: passes, with no API call;
   2. the macOS UI smoke leg cancelled, no steps, not acquired: **passes**, and the job is listed;
   3. the same with another annotation ("The operation was canceled."): fails;
@@ -60,7 +71,14 @@ Environment: the lane's cloud container, Linux x86-64, bash 5, jq 1.7.
   10. two entries each with a not-acquired macOS leg, over two pages of jobs: **passes**, and both are listed;
   11. a due macOS entry skipped with no waived job: fails;
   12. a draft: fails, as before.
+
+  Cases 13 to 17 use the real runs:
+  13. run 46691555704's latest attempt, as the Merge Manager listed it: **passes**, listing the macOS Build, UI smoke and STEP kernel jobs (ids 142827618665, 142827618479, 142827617692);
+  14. run 46681016209, the macOS Tests shares not acquired after the Build succeeded: **passes**;
+  15. case 13 with the macOS Build cancelled after two steps: fails;
+  16. a skipped job that is not a Tests share, beside the waived Build: fails (option A's limit);
+  17. the Tests skipped while the Build succeeded: fails.
 - **Checklist of `docs/ci-performance.md`.** `tools/ci/main-run-mode.test.sh` passes. The new permissions are read-only. No job is added or moved; Windows is unchanged. The YAML parses.
 - **Not verified here.**
-  - The real API shape of a not-acquired job (that `steps` is empty and the annotation text is as above): the lane's session has no API access to the repository. A dry run against run 46691555704's job data, which the coordinator or Merge Manager provides, is OI-2312.
+  - The jobs API called from inside a run with `GITHUB_TOKEN`. The lane's session reads no API; the data above was read by the Merge Manager. The `needs` results and change outputs of cases 13 and 14 are reconstructed, not read.
   - A real run of the changed step: the pull request's own ready run, and the first real waiver on any later run (OI-2312).

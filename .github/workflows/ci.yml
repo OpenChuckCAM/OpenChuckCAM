@@ -961,10 +961,11 @@ jobs:
           # because no hosted runner took it ran nothing, so it says nothing about the change. Such a
           # job is waived only when ALL hold: a macos-* runner label, conclusion `cancelled`, zero
           # steps, and the annotation "was not acquired by Runner of type hosted". A job that ran a
-          # step, or a cancelled job that ran, or any job on another system, is never waived. A
-          # `skipped` job is let through only in an entry that has a waived job, because a job that
-          # needs a job that never ran is skipped by GitHub (the macOS Build of build-and-test.yml
-          # and its Tests shares). Each waived job is listed in the job summary.
+          # step, or a cancelled job that ran, or any job on another system, is never waived.
+          # Option A of decision 0745 (the one rule to drop for option B): the macOS Tests shares
+          # of build-and-test.yml need the macOS Build, so GitHub skips them when the Build never
+          # ran; a skipped `macOS / Tests` job is let through only when that Build was waived and
+          # nothing else in the entry fell short. Each waived job is listed in the job summary.
           jobs=""
           waived_list=""
           # entry JOB-NAME: the `needs` key a job of this run belongs to (empty: none of ours).
@@ -987,10 +988,11 @@ jobs:
             gh api "repos/$REPO/check-runs/$1/annotations?per_page=100" --jq '.[].message' 2>/dev/null \
               | grep -q 'was not acquired by Runner of type hosted'
           }
-          # waived NEEDS-KEY: every job of the entry that did not succeed is a waivable macOS job, or
-          # a skipped job beside one, and there is at least one. Any doubt (no job data) is no.
+          # waived NEEDS-KEY: every job of the entry that did not succeed is a waivable macOS job (or,
+          # under option A, a Tests share skipped because its waived Build never ran), and there is
+          # at least one. Any doubt (no job data) is no.
           waived() {
-            local id name conclusion macos steps n=0 rest="" mine=""
+            local id name conclusion macos steps n=0 rest="" mine="" build=false tests=0
             if [ -z "$jobs" ]; then
               local page=1 got all="[]"
               jobs=unreadable
@@ -1010,18 +1012,25 @@ jobs:
               [ "$(entry "$name")" = "$1" ] || continue
               case "$conclusion" in
                 success) ;;
-                skipped) rest="$rest skipped" ;;
+                skipped)
+                  case "$name" in
+                    "macOS / Tests"*) tests=$((tests + 1)) ;;
+                    *) rest="$rest skipped" ;;
+                  esac ;;
                 cancelled)
                   if [ "$macos" = true ] && [ "$steps" = 0 ] && not_acquired "$id"; then
                     n=$((n + 1))
                     mine="$mine| $name | $id |"$'\n'
+                    case "$name" in "macOS / Build"*) build=true ;; esac
                   else
                     rest="$rest $conclusion"
                   fi ;;
                 *) rest="$rest ${conclusion:-unfinished}" ;;
               esac
             done < <(echo "$jobs" | jq -r '.[] | [.id, .name, .conclusion // "", .macos, .steps] | map(tostring) | join("\u001f")')
-            [ "$n" -gt 0 ] && [ -z "$(echo "$rest" | tr -d ' ' | sed 's/skipped//g')" ] || return 1
+            # Option A: skipped Tests shares count only beside the waived Build they need.
+            [ "$tests" = 0 ] || [ "$build" = true ] || rest="$rest skipped"
+            [ "$n" -gt 0 ] && [ -z "$(echo "$rest" | tr -d ' ')" ] || return 1
             waived_list="$waived_list$mine"
           }
           # check JOB DUE: a job that is due must have succeeded; any other job may have been skipped.
