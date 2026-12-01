@@ -5,6 +5,11 @@
 - **Added:** auto-save (`shell::autosave`): the title bar's switch before the project's name, File > Save automatically, the Settings interval, the save-state texts while it waits or after it saved, and one Messages warning while saves fail. A save by hand restarts its clock.
 - **Fixed:** a very long project name pushed the title bar's save state, Undo, Redo and history button out of the window; the name is now cut short to the width they leave (#1003).
 
+## Unreleased (PROJECT-UX-B, B2; issue #704; decision 0737, accepted)
+
+- **Added:** `units`: the display choice (`Display`, set per context from the user's settings), lengths and feeds shown and read in inches (`shown_text`, `shown_unit`, `read`, `length_drag`, `length_text`), and a unit typed after a value or a sum. `field_row::text_row` shows and reads the chosen unit and still gives its caller the stored unit; a value confirmed unchanged is never committed again; a value typed with a unit is followed by "Stored as …". The footer's "mm | in" switch, guarded like a departure from a form.
+- **Changed:** the tool library's cutting data, the model's size and placement steps, the tool profile's points and the playback readout follow the unit.
+
 ## Unreleased (PROJECT-UX-B; issue #705; decision 0712, accepted)
 
 - **Added:** the undo history popover: the title bar's history button at the right of Undo and Redo, Edit > Undo history and Ctrl H open it; steps newest first, undone steps in italics marked "undone", "Saved … ago" under the step last saved; choosing a row returns to it through the Undo guard; a chosen row is logged without its text (NFR-18).
