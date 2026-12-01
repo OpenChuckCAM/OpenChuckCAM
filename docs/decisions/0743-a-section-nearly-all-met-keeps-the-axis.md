@@ -1,6 +1,6 @@
 # 0743: A station whose rays nearly all meet the part keeps the rotary axis (OP-26, OP-05, NFR-06, GC-07, NFR-12; issue #917; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #917 (OI-2234), "A with investigation of B", and the answers of 28 Nov 2026 to keep A as a guard after the importer fix (decision 0742, option B's F1), relayed by the coordinator (decision 0049). Only the project owner accepts this record (decision 0049).
+- **Status:** Accepted by the project owner on 1 Dec 2026, relayed by the coordinator (decision 0049), as written. It was proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #917 (OI-2234), "A with investigation of B", and the answers of 28 Nov 2026 to keep A as a guard after the importer fix (decision 0742, option B's F1), relayed by the coordinator (decision 0049).
 - **Date:** 28 Nov 2026.
 - **Issue:** #917 (STEP blisk: spurious off-axis zones in 0.05 mm strips).
 - **Requirements:** OP-26 (off-axis sections), OP-05 (simultaneous finishing), NFR-06 and GC-07 (determinism), NFR-12.

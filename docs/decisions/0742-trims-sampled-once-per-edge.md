@@ -1,12 +1,12 @@
 # 0742: The importer samples each edge once, to 1 µm, for both faces' trims (IMP-02, OP-05, OP-12, NFR-06, NFR-12; issue #917; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answers of 28 Nov 2026 on issue #917, option B (OI-2271), relayed by the coordinator (decision 0049):
+- **Status:** Accepted by the project owner on 1 Dec 2026, relayed by the coordinator (decision 0049), as written. It was proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answers of 28 Nov 2026 on issue #917, option B (OI-2271), relayed by the coordinator (decision 0049):
   - Q1 F1, the importer fix at the source;
   - Q2 a deflection bound of 1 µm;
   - Q3 the programs of saved STEP projects may change near curved edges;
   - Q4 keep #917 A as a guard, built after this.
 
-  Only the project owner accepts this record (decision 0049).
+ 
 - **Date:** 28 Nov 2026.
 - **Issue:** #917 (STEP blisk: spurious off-axis zones in 0.05 mm strips).
 - **Requirements:** IMP-02 (STEP import with the exact B-rep), OP-05 and OP-12 (paths and gouge checks on the exact surface), NFR-06 and GC-07 (determinism), NFR-12.
