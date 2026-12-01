@@ -126,23 +126,43 @@ pub(crate) fn part_above(
     span: (f64, f64),
 ) -> Vec<PartAbove> {
     let limit = radius - leave - error + TOUCH;
-    if limit.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+    if limit.is_nan() || limit == f64::NEG_INFINITY {
+        // No finite limit to measure against (NaN): all of the span.
         return vec![PartAbove {
             x: span,
             reach: f64::INFINITY,
         }];
     }
+    let r = |p: Point3| p.y.hypot(p.z);
     let mut out: Vec<PartAbove> = Vec::new();
-    let mut push = |x0: f64, x1: f64, reach: f64| {
-        let (lo, hi) = (x0.min(x1).max(span.0), x0.max(x1).min(span.1));
+    // The piece of the edge a to b from s0 to s1 (0 at a, 1 at b), clipped
+    // to `span` along X. The distance from the axis is convex along it, so
+    // its reach is the further of its clipped ends (issue #1013).
+    let mut push = |a: Point3, b: Point3, s0: f64, s1: f64| {
+        let dx = b.x - a.x;
+        let (mut s0, mut s1) = (s0, s1);
+        if dx == 0.0 {
+            if a.x < span.0 || a.x > span.1 {
+                return;
+            }
+        } else {
+            let (sa, sb) = ((span.0 - a.x) / dx, (span.1 - a.x) / dx);
+            s0 = s0.max(sa.min(sb));
+            s1 = s1.min(sa.max(sb));
+        }
+        if s0.partial_cmp(&s1).is_none_or(std::cmp::Ordering::is_gt) {
+            return;
+        }
+        let at = |s: f64| Point3::new(a.x + dx * s, a.y + (b.y - a.y) * s, a.z + (b.z - a.z) * s);
+        let (p0, p1) = (at(s0), at(s1));
+        let (lo, hi) = (p0.x.min(p1.x).max(span.0), p0.x.max(p1.x).min(span.1));
         if lo <= hi {
             out.push(PartAbove {
                 x: (lo, hi),
-                reach: reach + leave + error,
+                reach: r(p0).max(r(p1)) + leave + error,
             });
         }
     };
-    let r = |p: Point3| p.y.hypot(p.z);
     for t in &part.triangles {
         let [t0, t1, t2] = *t;
         for (i, j) in [(t0, t1), (t1, t2), (t2, t0)] {
@@ -151,6 +171,13 @@ pub(crate) fn part_above(
                 continue;
             };
             let (a, b) = (*a, *b);
+            if limit <= 0.0 {
+                // The stock to leave is at or past the finished radius: all
+                // of the part stands above it, each edge with its own reach
+                // (issue #1013).
+                push(a, b, 0.0, 1.0);
+                continue;
+            }
             if r(a).max(r(b)) <= limit {
                 // Convex along the edge: its furthest point is an end.
                 continue;
@@ -160,21 +187,20 @@ pub(crate) fn part_above(
             let qa = dy * dy + dz * dz;
             let qb = 2.0 * (a.y * dy + a.z * dz);
             let qc = a.y * a.y + a.z * a.z - limit * limit;
-            let x = |s: f64| a.x + (b.x - a.x) * s;
             let disc = qb * qb - 4.0 * qa * qc;
             if qa <= 0.0 || disc <= 0.0 {
                 // Everywhere past the limit (an end is): the whole edge.
-                push(a.x, b.x, r(a).max(r(b)));
+                push(a, b, 0.0, 1.0);
                 continue;
             }
             let root = disc.sqrt();
             let (s1, s2) = ((-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa));
             // Past the limit for s < s1 and s > s2.
             if s1 > 0.0 {
-                push(a.x, x(s1.min(1.0)), r(a));
+                push(a, b, 0.0, s1.min(1.0));
             }
             if s2 < 1.0 {
-                push(x(s2.max(0.0)), b.x, r(b));
+                push(a, b, s2.max(0.0), 1.0);
             }
         }
     }
@@ -213,24 +239,46 @@ pub(crate) fn above_grow(leave: f64, stepover: f64) -> f64 {
     leave + stepover + super::validation::ROUND_RESERVE + ROUND_EDGE
 }
 
-/// `spans` less the stretches `above`, each widened by `grow` at both ends.
-pub(crate) fn less_above(spans: &[(f64, f64)], above: &[PartAbove], grow: f64) -> Vec<(f64, f64)> {
-    let mut out = spans.to_vec();
-    for a in above {
-        let (lo, hi) = (a.x.0 - grow, a.x.1 + grow);
-        out = out
-            .into_iter()
-            .flat_map(|(s0, s1)| {
-                let mut parts = Vec::new();
-                if s0 < lo.min(s1) {
-                    parts.push((s0, lo.min(s1)));
-                }
-                if hi.max(s0) < s1 {
-                    parts.push((hi.max(s0), s1));
-                }
-                parts
-            })
-            .collect();
+/// What of `span` is left unfaced for the stretches `above` (issue #1013):
+/// each widened by `grow` at both ends, clipped to `span`, and those that
+/// meet joined, with the furthest reach of those joined. The note names
+/// these, and the completion check requires the rest ([`less_above`]).
+pub(crate) fn unfaced_above(span: (f64, f64), above: &[PartAbove], grow: f64) -> Vec<PartAbove> {
+    let mut widened: Vec<PartAbove> = above
+        .iter()
+        .map(|a| PartAbove {
+            x: ((a.x.0 - grow).max(span.0), (a.x.1 + grow).min(span.1)),
+            reach: a.reach,
+        })
+        .filter(|a| a.x.0 <= a.x.1)
+        .collect();
+    widened.sort_by(|p, q| p.x.0.total_cmp(&q.x.0));
+    let mut joined: Vec<PartAbove> = Vec::new();
+    for p in widened {
+        match joined.last_mut() {
+            Some(last) if p.x.0 <= last.x.1 => {
+                last.x.1 = last.x.1.max(p.x.1);
+                last.reach = last.reach.max(p.reach);
+            }
+            _ => joined.push(p),
+        }
+    }
+    joined
+}
+
+/// `span` less the stretches `above`, each widened by `grow` at both ends
+/// ([`unfaced_above`]), in one ordered sweep (issue #1013).
+pub(crate) fn less_above(span: (f64, f64), above: &[PartAbove], grow: f64) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    let mut x = span.0;
+    for u in unfaced_above(span, above, grow) {
+        if u.x.0 > x {
+            out.push((x, u.x.0));
+        }
+        x = x.max(u.x.1);
+    }
+    if x < span.1 {
+        out.push((x, span.1));
     }
     out
 }
@@ -401,4 +449,88 @@ pub fn describe(setup: &FacingSetup<'_>, parameters: &Parameters) -> Result<Faci
         margin,
         source_projection_error: setup.projection_error,
     })
+}
+
+#[cfg(test)]
+mod above_tests {
+    use super::*;
+    use openchuck_testkit::parts::revolve;
+
+    fn stretch(x0: f64, x1: f64, reach: f64) -> PartAbove {
+        PartAbove { x: (x0, x1), reach }
+    }
+
+    #[test]
+    fn req_op_24_req_nfr_07_round_names_its_unfaced_stretches_within_the_faced_span() {
+        // Issue #1013 item 1: a stretch at the start of the faced span X 10
+        // to 20, widened by 1.251, is unfaced only from X 10, where facing
+        // starts; and two stretches whose widenings meet are one.
+        let left = unfaced_above((10.0, 20.0), &[stretch(10.0, 11.0, 5.0)], 1.251);
+        assert_eq!(left, vec![stretch(10.0, 12.251, 5.0)]);
+        let left = unfaced_above(
+            (0.0, 30.0),
+            &[stretch(12.0, 13.0, 5.0), stretch(14.0, 15.0, 6.0)],
+            1.0,
+        );
+        assert_eq!(left, vec![stretch(11.0, 16.0, 6.0)]);
+        // The faced span less them is what the check requires.
+        assert_eq!(
+            less_above((10.0, 20.0), &[stretch(10.0, 11.0, 5.0)], 1.251),
+            vec![(12.251, 20.0)]
+        );
+    }
+
+    #[test]
+    fn req_op_24_req_nfr_07_a_stock_to_leave_at_or_past_the_finished_radius_keeps_the_part_finite()
+    {
+        // Issue #1013 item 2: a part 1 mm from the axis over X 0 to 10, a
+        // finished radius of 2 and a stock to leave of 2.1 (past it) or 2
+        // (equal to it): the part stands above over its own length only,
+        // reaching its own radius plus the stock to leave, not everywhere
+        // with an infinite reach.
+        let part = revolve(&[(0.0, 1.0), (10.0, 1.0)], 64);
+        for leave in [2.1, 2.0] {
+            let above = part_above(&part, 2.0, leave, 0.0, (0.0, 20.0));
+            assert_eq!(above.len(), 1, "{leave}: {above:?}");
+            let a = above[0];
+            assert!(
+                a.x.0.abs() < 1e-9 && (a.x.1 - 10.0).abs() < 1e-9,
+                "{leave}: {a:?}"
+            );
+            assert!((a.reach - (1.0 + leave)).abs() < 1e-9, "{leave}: {a:?}");
+        }
+    }
+
+    #[test]
+    fn req_op_24_req_nfr_07_the_reach_is_measured_within_the_faced_span() {
+        // Issue #1013 item 3: a cone from radius 14 at X 10 to radius 9 at
+        // X 20, faced from X 17: within the faced span it reaches 10.5 mm
+        // from the axis, not the 14 mm of its end outside the span.
+        let part = revolve(&[(10.0, 14.0), (20.0, 9.0)], 64);
+        let above = part_above(&part, 5.0, 0.0, 0.0, (17.0, 30.0));
+        assert_eq!(above.len(), 1, "{above:?}");
+        let a = above[0];
+        assert!(
+            (a.x.0 - 17.0).abs() < 1e-9 && (a.x.1 - 20.0).abs() < 1e-9,
+            "{a:?}"
+        );
+        assert!((a.reach - 10.5).abs() < 1e-9, "{a:?}");
+    }
+
+    #[test]
+    fn req_op_24_less_above_splits_round_each_stretch_and_joins_those_that_meet() {
+        // Issue #1013 item 4 (one ordered sweep): an isolated stretch splits
+        // the span; stretches whose widenings meet leave one gap.
+        let above = [
+            stretch(10.0, 11.0, 5.0),
+            stretch(11.5, 12.0, 5.0),
+            stretch(50.0, 51.0, 5.0),
+        ];
+        assert_eq!(
+            less_above((0.0, 100.0), &above, 1.0),
+            vec![(0.0, 9.0), (13.0, 49.0), (52.0, 100.0)]
+        );
+        assert_eq!(less_above((0.0, 100.0), &[], 1.0), vec![(0.0, 100.0)]);
+        assert!(less_above((10.0, 12.0), &[stretch(9.0, 13.0, 5.0)], 1.0).is_empty());
+    }
 }
