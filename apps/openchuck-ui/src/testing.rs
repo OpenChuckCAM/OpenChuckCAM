@@ -19,6 +19,21 @@ use openchuck_app::tools::{
 };
 use openchuck_app::{Application, Command, PostSelection, Threads};
 
+/// The window sizes UI-16 verifies, in logical pixels at 100% scale
+/// (decision 0706): a 1920 by 1080 window, and one maximised on a 1920 by
+/// 1080 display with a task bar. Layout tests check here that nothing
+/// overlaps and no text is clipped.
+pub const VERIFIED_WINDOWS: [eframe::egui::Vec2; 2] = [
+    eframe::egui::vec2(1920.0, 1080.0),
+    eframe::egui::vec2(1920.0, 1000.0),
+];
+
+/// The small window UI-16 keeps as best effort (decision 0706): 1366 by 768,
+/// the size of the compact-window threshold. A test here guards small and
+/// scaled screens (nothing fails, nothing is out of reach); a failure is
+/// fixed, but this size does not define the requirement.
+pub const BEST_EFFORT_WINDOW: eframe::egui::Vec2 = eframe::egui::vec2(1366.0, 768.0);
+
 /// The wall-clock limit of a test's wait (issue #982): `seconds` as written,
 /// and ten times that in a build instrumented for coverage (`cfg(coverage)`,
 /// which cargo-llvm-cov sets), whose hot loops run 6 to 11 times slower. A

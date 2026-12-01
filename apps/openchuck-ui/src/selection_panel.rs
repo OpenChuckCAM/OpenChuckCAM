@@ -3092,8 +3092,14 @@ mod tests {
 
     #[test]
     fn req_ui_04_the_selection_tools_sit_below_the_toolbar_strip() {
-        // Issue 159: the box never overlaps the strip, at 1366x768 or any size.
-        for size in [egui::vec2(1366.0, 768.0), egui::vec2(480.0, 300.0)] {
+        // Issue 159: the box never overlaps the strip, at the verified sizes of
+        // UI-16 or any smaller size (decision 0706).
+        for size in [
+            egui::vec2(1920.0, 1080.0),
+            egui::vec2(1920.0, 1000.0),
+            egui::vec2(1366.0, 768.0),
+            egui::vec2(480.0, 300.0),
+        ] {
             let view = egui::Rect::from_min_size(egui::pos2(260.0, 40.0), size);
             let corner = tools_corner(view);
             assert!(corner.y >= view.top() + crate::viewport_toolbar::HEIGHT);
