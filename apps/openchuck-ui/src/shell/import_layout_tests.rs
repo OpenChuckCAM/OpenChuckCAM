@@ -13,11 +13,14 @@ use eframe::egui;
 use super::frame_tests::Rig;
 use crate::import_panel::ImportSession;
 
-const CASES: [(f32, f32, f32); 4] = [
+/// The verified sizes of UI-16 at 100%, 1920 × 1080 at 120%, and 1366 × 768
+/// as best effort at 100% and 120% (decision 0706).
+const CASES: [(f32, f32, f32); 5] = [
+    (1920.0, 1080.0, 1.0),
+    (1920.0, 1000.0, 1.0),
+    (1920.0, 1080.0, 1.2),
     (1366.0, 768.0, 1.0),
     (1366.0, 768.0, 1.2),
-    (1920.0, 1080.0, 1.0),
-    (1920.0, 1080.0, 1.2),
 ];
 
 /// What step 2 must show, each by a text on its control.

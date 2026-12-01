@@ -64,9 +64,11 @@ pub(super) struct AutoCollapse {
     inspector_kept_open: bool,
 }
 
-/// Below this window size, in logical pixels, the dock collapses first
-/// (UI-16).
-pub(super) const SMALLEST: egui::Vec2 = egui::vec2(1366.0, 768.0);
+/// The compact-window threshold, in logical pixels: below it the dock
+/// collapses first, then the inspector (UI-16; specification section 3,
+/// "Window size"; decision 0706 kept it at 1366 by 768, the owner's answer
+/// Q4 A).
+pub(super) const COMPACT_WINDOW: egui::Vec2 = egui::vec2(1366.0, 768.0);
 /// The narrowest the viewport may get before the inspector collapses too.
 const NARROWEST_VIEW: f32 = 420.0;
 /// The width of a collapsed side panel's rail.
@@ -285,10 +287,10 @@ impl Shell {
         }
     }
 
-    /// The small-window rule: below 1366 × 768 the dock collapses, and the
+    /// The compact-window rule: below 1366 × 768 the dock collapses, and the
     /// inspector too when the viewport would get narrower than it can use.
     fn small_window(&mut self, screen: egui::Vec2) {
-        let small = screen.x < SMALLEST.x || screen.y < SMALLEST.y;
+        let small = screen.x < COMPACT_WINDOW.x || screen.y < COMPACT_WINDOW.y;
         if !small {
             self.auto_collapsed.dock_kept_open = false;
             self.auto_collapsed.inspector_kept_open = false;
