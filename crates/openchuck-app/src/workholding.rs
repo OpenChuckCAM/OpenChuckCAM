@@ -408,6 +408,16 @@ fn finding_tab(kind: &SetupWarningKind) -> Option<usize> {
     }
 }
 
+/// A zone finding's text, with its positions along X from the setup's work
+/// zero as the other findings of its list are (decision record 0699).
+fn finding_text(kind: SetupWarningKind, frame: openchuck_types::position::WorkFrame) -> String {
+    openchuck_types::setup::SetupWarning {
+        kind,
+        unconfirmed: Vec::new(),
+    }
+    .text(frame)
+}
+
 /// What is wrong with the workholding of `setup` as it would be stored: tabs
 /// outside the head and tail zones (OI-180), then tabs shorter along X than a tool of
 /// its operations (OI-159). Reads and places the part for its extent; empty
@@ -450,11 +460,7 @@ pub(crate) fn findings_of(
                 other => WorkholdingFinding {
                     tab: finding_tab(&other),
                     refuses: refuses(&other),
-                    text: openchuck_types::setup::SetupWarning {
-                        kind: other,
-                        unconfirmed: Vec::new(),
-                    }
-                    .to_string(),
+                    text: finding_text(other, frame),
                 },
             })
             .collect();
@@ -1613,6 +1619,26 @@ mod tests {
     use openchuck_types::geometry::Aabb;
     use openchuck_types::position::WorkFrame;
     use openchuck_types::workholding::{HeldRegion, TabEnd};
+
+    /// CodeRabbit on #1058: every finding of a setup's list, the overlap of an
+    /// automatic tab with one placed by hand too, writes X from the work zero.
+    #[test]
+    fn req_ui_25_an_overlap_finding_is_written_from_the_work_zero() {
+        use openchuck_types::setup::SetupWarningKind as K;
+        let kind = K::TabsOverlap {
+            auto_tab: 1,
+            hand_tab: 2,
+            x: (12.0, 14.0),
+        };
+        let at_zero = super::finding_text(kind.clone(), WorkFrame::default());
+        let moved = super::finding_text(kind, WorkFrame::new(10.0));
+        assert!(at_zero.contains("12.000"), "{at_zero}");
+        assert!(
+            moved.contains("2.000") && moved.contains("4.000"),
+            "{moved}"
+        );
+        assert!(!moved.contains("12.000"), "{moved}");
+    }
 
     #[test]
     fn req_ui_25_a_new_zone_finding_warns_unless_named() {

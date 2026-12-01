@@ -437,7 +437,14 @@ fn unfaced_edge(u: &openchuck_path::facing::held::Unfaced) -> f64 {
 /// the shared formatter's three do not, so the conversion is the formatter's
 /// and the decimals are the label's.
 fn at(frame: openchuck_types::position::WorkFrame, x: f64, d: usize) -> String {
-    format!("X {:.d$}", frame.to_work(x))
+    let text = format!("{:.d$}", frame.to_work(x));
+    // A place that rounds to the work zero is "0.000", never "-0.000", as the
+    // shared formatter writes it.
+    let text = match text.strip_prefix('-') {
+        Some(digits) if digits.bytes().all(|b| b == b'0' || b == b'.') => digits.to_owned(),
+        _ => text,
+    };
+    format!("X {text}")
 }
 
 /// The overlay's label where a face stops beside a held region: the X it is
@@ -654,6 +661,17 @@ fn place(display: &mut FacingDisplay, operation: openchuck_project::id::Operatio
 
 #[cfg(test)]
 mod tests {
+    /// CodeRabbit on #1058: a place a hair short of the work zero is written
+    /// "X 0.000", as the shared formatter writes it, never "X -0.000".
+    #[test]
+    fn req_ui_12_a_label_never_writes_negative_zero() {
+        let frame = openchuck_types::position::WorkFrame::new(25.4904);
+        assert_eq!(super::at(frame, 25.490, 3), "X 0.000");
+        assert_eq!(super::at(frame, 25.490, 1), "X 0.0");
+        assert_eq!(super::at(frame, 25.0, 3), "X -0.490");
+        assert_eq!(super::at(frame, 30.0, 2), "X 4.51");
+    }
+
     use super::{
         LABEL_CHARS, degrees_to, face_text, fit, separation_text, unfaced_edge, unfaced_label,
     };
