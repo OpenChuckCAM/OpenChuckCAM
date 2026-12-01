@@ -1,6 +1,6 @@
 # 0529: Simulate display synchronisation fixes (BUG-SIMSYNC #333, BUG-SIMEND #334 and #330), recorded after the fact
 
-- **Status:** recorded after the fact on 1 Nov 2026 by lane DOCS-TIDY; the work was merged earlier (PR #341 for BUG-SIMSYNC, PR #362 for BUG-SIMEND); the owner said no review or acceptance is needed (1 Nov 2026, relayed by the coordinator).
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049), on the owner's instruction "Mark the already merged decision records as accepted". It was recorded after the fact on 1 Nov 2026 by lane DOCS-TIDY; the work was merged earlier (PR #341 for BUG-SIMSYNC, PR #362 for BUG-SIMEND); the owner had said no review or acceptance was needed (1 Nov 2026, relayed by the coordinator).
 - **Date:** 25 to 27 Oct 2026 (the work); 1 Nov 2026 (this record).
 - **Lane:** DOCS-TIDY (`claude/lane-docs-tidy`), summarising the notes of the lanes `codex/bug-simsync-333` and `codex/lane-bug-simend`.
 - **Issues:** #333 (BUG-SIMSYNC), #334 and #330 (BUG-SIMEND).

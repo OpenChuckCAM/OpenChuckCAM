@@ -36,6 +36,14 @@ use crate::AppError;
 
 /// The refusal of `operation` by the check `topic`, for `what` (decision
 /// record 0644).
+/// Why an operation with no tool cannot be generated. The project panel's
+/// tool chip says the same (issue #790).
+pub const NO_TOOL: &str = "it has no tool";
+
+/// Why an operation whose tool is not in the project's tool list cannot be
+/// generated. The project panel's tool chip says the same (issue #790).
+pub const TOOL_MISSING: &str = "its tool is missing";
+
 fn missing(operation: &Operation, topic: &str, what: &str) -> AppError {
     AppError::refused(topic, &operation.name, what)
 }
@@ -56,6 +64,9 @@ pub(crate) fn stored_values(operation: &Operation) -> BTreeMap<String, Parameter
     operation
         .parameters
         .iter()
+        // The application's own settings, which no strategy takes (the
+        // tool-load limit, SIM-16), stay with the application.
+        .filter(|(k, _)| k.as_str() != crate::tool_load::LARGEST_CUT_SECTION)
         .map(|(k, v)| {
             let v = match v {
                 openchuck_project::ParameterValue::Integer(v) => ParameterValue::Integer(*v),
@@ -242,11 +253,11 @@ pub fn parameter_values(
     // corner.
     if operation.strategy == pencil::NAME
         && !values.contains_key(pencil::pencil_parameter::MIN_LENGTH)
-        && let Some(snapshot) = snapshot
+        && snapshot.is_some()
     {
         values.insert(
             pencil::pencil_parameter::MIN_LENGTH.to_owned(),
-            ParameterValue::Number(snapshot.tool.diameter.0),
+            ParameterValue::Text(openchuck_path::params::TOOL_DIAMETER.to_owned()),
         );
     }
     // A required value that neither the operation nor the cutting data gives:
@@ -311,6 +322,11 @@ pub struct OperationPath {
     /// on the part. They go with the path, so a path from the cache brings
     /// the areas it was made with.
     pub unreached: std::sync::Arc<[openchuck_path::Unreached]>,
+    /// The setup's tabs that do not meet the part, each as the sentence that
+    /// says so (issue #963; decision 0733), made with the path so a path from
+    /// the cache brings what it was made with. Writing waits for their
+    /// acknowledgement ([`crate::OutputPlan::unheld_tabs`]).
+    pub unheld_tabs: Vec<String>,
     /// Immutable whole-setup inputs for Facing's actual connected-path checks.
     /// None preserves legacy default Facing and every other strategy.
     pub facing: Option<crate::facing::FacingVerification>,
@@ -653,18 +669,12 @@ fn generate_unnamed(
     })?;
     let tool_id = operation
         .tool
-        .ok_or_else(|| missing(operation, crate::lead_in::topic::TOOL, "it has no tool"))?;
+        .ok_or_else(|| missing(operation, crate::lead_in::topic::TOOL, NO_TOOL))?;
     let snapshot = project
         .tools()
         .iter()
         .find(|t| t.id == tool_id)
-        .ok_or_else(|| {
-            missing(
-                operation,
-                crate::lead_in::topic::TOOL,
-                "its tool is missing",
-            )
-        })?;
+        .ok_or_else(|| missing(operation, crate::lead_in::topic::TOOL, TOOL_MISSING))?;
     let part_id = setup.part.ok_or_else(|| {
         missing(
             operation,
@@ -737,6 +747,27 @@ fn generate_unnamed(
     let exact = placed.brep.is_some()
         && openchuck_path::contact::exact_drops(strategy, &stored_values(operation), &profile)
         && !grown_has_no_exact_drop(strategy, &profile, contact_leave);
+    // A STEP part is bounded from its exact faces (decision 0666, option C;
+    // issue #800): the enclosure's points hold every face, so each bound
+    // Facing's checks take of the part is never inside it. An STL's
+    // triangles are the source itself. It is made before the part's exact
+    // surface, so a face the enclosure bounds but the exact surface does not
+    // evaluate (a cone of |semi-angle| 1.5 rad or more) is refused with
+    // Facing's advice (issue #860 item 4).
+    let checked_facing = crate::facing::needs_verification(operation);
+    let enclosure = match &placed.brep {
+        Some(brep) if checked_facing => Some(openchuck_path::enclose(brep).map_err(|e| {
+            missing(
+                operation,
+                crate::lead_in::topic::STEP_PART,
+                &format!(
+                    "Facing cannot bound this STEP part from its exact faces ({e}); use the part \
+                     as an STL for this setup"
+                ),
+            )
+        })?),
+        _ => None,
+    };
     // Face-flow finishing chooses its own faces and drops onto the whole part
     // (OP-28; decision 0525), so its entries, exits and links are checked
     // against the whole part too, walls its face set leaves out included.
@@ -746,7 +777,27 @@ fn generate_unnamed(
         {
             Arc::new(BrepSurface::with_faces(brep, &choice.faces)?.with_exact_drops(exact))
         }
-        (Some(brep), _) => Arc::new(BrepSurface::new(brep)?.with_exact_drops(exact)),
+        (Some(brep), _) => Arc::new(
+            BrepSurface::new(brep)
+                .map_err(|e| {
+                    if checked_facing {
+                        // Facing checks the part from its enclosure, made
+                        // above; a face it cannot evaluate exactly still
+                        // refuses the operation (NFR-07), in Facing's words.
+                        missing(
+                            operation,
+                            crate::lead_in::topic::STEP_PART,
+                            &format!(
+                                "Facing cannot use this STEP part's exact faces ({e}); use the \
+                                 part as an STL for this setup"
+                            ),
+                        )
+                    } else {
+                        e.into()
+                    }
+                })?
+                .with_exact_drops(exact),
+        ),
         (None, _) => Arc::new(MeshSurface::new(mesh)?),
     };
     // The whole placed part, not the selected faces: bounding-box stock and
@@ -762,8 +813,12 @@ fn generate_unnamed(
     // strategies see (SET-09, OP-21; decision 0035 item 1). A setup without
     // them uses the model's own surface, so its G-code is unchanged.
     let mut reach_notes = Vec::new();
-    // A tab shorter than the tool, warned of (decision 0523).
-    let mut tab_warnings: Vec<String> = Vec::new();
+    // A tab shorter than the tool, told by where the tool is boxed in
+    // (decision 0733, amending 0523).
+    let mut tab_notes: Vec<String> = Vec::new();
+    // The tabs that join nothing (issue #963; decision 0733).
+    let mut unheld_tabs: Vec<String> = Vec::new();
+    let work_frame = openchuck_types::position::WorkFrame::of_setup(&setup.frame);
     // No part of the tool reaches over a gripped length while it cuts
     // (SET-09; decision 0161): each held region widened by the tool's largest
     // radius, its shank included.
@@ -788,6 +843,7 @@ fn generate_unnamed(
             &setup.workholding,
             setup.stock.as_ref(),
             &part,
+            work_frame,
             &|_| !limited,
         )
         .map_err(|e| {
@@ -797,13 +853,25 @@ fn generate_unnamed(
                 &e.to_string(),
             )
         })?;
-        tab_warnings = crate::workholding::short_tab_warnings_where(
+        tab_notes = crate::workholding::tab_length_notes_where(
             &setup.workholding,
             setup.stock.as_ref(),
             &part,
+            mesh,
+            work_frame,
             2.0 * profile.cutting_radius(),
             &|_| !limited,
         );
+        unheld_tabs = crate::workholding::unheld_tabs(
+            &setup.workholding,
+            setup.stock.as_ref(),
+            &part,
+            mesh,
+            work_frame,
+        )
+        .into_iter()
+        .map(|t| t.text)
+        .collect();
         let labelled =
             crate::workholding::labelled_solids(&setup.workholding, setup.stock.as_ref(), &part)
                 .map_err(|e| {
@@ -865,6 +933,10 @@ fn generate_unnamed(
         (None, Some(l)) => Some(l.constraint(&watch)),
         (None, None) => None,
     };
+    // Facing's stock box, tabs and held intervals come from the placed
+    // tessellation, as everywhere else; only its checks of the part take a
+    // STEP part's exact faces (issue #859 items 3 and 4, the owner's option
+    // A; decision 0666).
     let facing_geometry = if crate::facing::needs_verification(operation) {
         let part = openchuck_geom::part_extent(mesh).ok_or_else(|| {
             missing(
@@ -873,65 +945,29 @@ fn generate_unnamed(
                 "the whole facing part has no extent",
             )
         })?;
-        let bounds = stock.bounds(Some(&part)).ok_or_else(|| {
-            missing(
-                operation,
-                crate::lead_in::topic::STOCK,
-                "the facing stock has no established bounds",
-            )
-        })?;
-        let (start, end) = setup
-            .workholding
-            .held_intervals((bounds.min.x, bounds.max.x));
-        let protected = crate::workholding::solids(&setup.workholding, Some(stock), &part)?;
-        // Resolve automatic tabs against the real held regions first. Removing
-        // holding to obtain the tab-only union must not reposition those tabs.
-        let resolved = setup.workholding.resolved(Some(stock), Some(&part));
-        let tab_only = openchuck_types::workholding::Workholding {
-            start: None,
-            end: None,
-            tabs: resolved
-                .tabs
-                .into_iter()
-                .map(|mut tab| {
-                    tab.auto = None;
-                    tab
-                })
-                .collect(),
-        };
-        let tabs = crate::workholding::solids(&tab_only, Some(stock), &part)?;
-        Some((tabs, protected, [start, end]))
+        Some(
+            crate::facing::setup_inputs(setup, stock, &part)?.ok_or_else(|| {
+                missing(
+                    operation,
+                    crate::lead_in::topic::STOCK,
+                    "the facing stock has no established bounds",
+                )
+            })?,
+        )
     } else {
         None
     };
-    // A STEP part is bounded from its exact faces (decision 0666, option C;
-    // issue #800): the enclosure's points hold every face, so each bound
-    // Facing's checks take of the part is never inside it. An STL's
-    // triangles are the source itself.
-    let enclosure = match (&placed.brep, &facing_geometry) {
-        (Some(brep), Some(_)) => Some(openchuck_path::enclose(brep).map_err(|e| {
-            missing(
-                operation,
-                crate::lead_in::topic::STEP_PART,
-                &format!(
-                    "Facing cannot bound this STEP part from its exact faces ({e}); use the part \
-                     as an STL for this setup"
-                ),
-            )
-        })?),
-        _ => None,
-    };
     let enclosure_mesh = enclosure.as_ref().map(openchuck_path::Enclosure::mesh);
     let facing_note = enclosure.as_ref().map(facing_bound_note);
-    let facing_setup = facing_geometry.as_ref().map(|(tabs, protected, held)| {
+    let facing_setup = facing_geometry.as_ref().map(|inputs| {
         openchuck_path::facing::plan::FacingSetup {
             part: enclosure_mesh.as_ref().unwrap_or(mesh),
-            stock,
+            stock: inputs.stock.as_ref(),
             tool: &snapshot.tool,
             machine,
-            tabs,
-            protected,
-            held: *held,
+            tabs: &inputs.tabs,
+            protected: &inputs.protected,
+            held: inputs.held,
             // No source point lies outside either: zero.
             projection_error: Some(0.0),
         }
@@ -1043,6 +1079,7 @@ fn generate_unnamed(
                     cutting_radius: profile.cutting_radius(),
                     reach: tool_reach(&profile, &snapshot.tool),
                     leave,
+                    frame: work_frame,
                 },
             )
             .into_iter()
@@ -1112,6 +1149,12 @@ fn generate_unnamed(
             (None, None) => strategy,
         },
     };
+    // The path library writes every position in what it tells the user from
+    // the setup's work zero, the origin the G-code and the viewport use
+    // (decision record 0699).
+    let framed =
+        context.with_work_frame(openchuck_types::position::WorkFrame::of_setup(&setup.frame));
+    let context = &framed;
     let path = if zones.is_empty() {
         match &constraint {
             Some(region) => generate_in_region(strategy, &input, region, &values, context)?,
@@ -1166,6 +1209,7 @@ fn generate_unnamed(
             &setup.workholding,
             setup.stock.as_ref(),
             &part,
+            work_frame,
             &touched,
         )
         .map_err(|e| {
@@ -1175,10 +1219,12 @@ fn generate_unnamed(
                 &e.to_string(),
             )
         })?;
-        tab_warnings = crate::workholding::short_tab_warnings_where(
+        tab_notes = crate::workholding::tab_length_notes_where(
             &setup.workholding,
             setup.stock.as_ref(),
             &part,
+            mesh,
+            work_frame,
             2.0 * profile.cutting_radius(),
             &touched,
         );
@@ -1192,32 +1238,17 @@ fn generate_unnamed(
     ) {
         check_travel_along(operation, machine, &path.group)?;
     }
-    // A set the operation's options leave limiting nothing is a warning
-    // (decision 0176). A warning is said once, as a warning, and not repeated
-    // among the notes (decision 0536 section 5).
-    let mut warnings = brep_limits
+    // A boundary set the operation's options leave limiting nothing is a
+    // warning (decision 0176); an avoid or check set on Ignore is
+    // information (decision 0696 item 8). Each is said once, by its
+    // level, and not repeated (decision 0536 section 5).
+    let (mut warnings, set_notes): (Vec<_>, Vec<_>) = brep_limits
         .as_ref()
         .map(|l| l.warnings.clone())
         .or_else(|| resolved_region.as_ref().map(|r| r.warnings.clone()))
-        .unwrap_or_default();
-    warnings.extend(
-        tab_warnings
-            .into_iter()
-            // A tab shorter than the tool is wide: the tool may cut through
-            // it and the part may come loose, a possible collision to
-            // acknowledge before writing (decision record 0538).
-            .map(|text| {
-                // The check's words lead the text; the topic says them
-                // instead (decision record 0536 section 3).
-                let text = match text.strip_prefix(crate::workholding::TAB_LENGTH_LEAD) {
-                    Some(rest) => rest.to_owned(),
-                    None => text,
-                };
-                openchuck_path::Notice::warning(text)
-                    .about(crate::lead_in::topic::TAB_LENGTH)
-                    .to_acknowledge(openchuck_path::Acknowledgement::PossibleCollision)
-            }),
-    );
+        .unwrap_or_default()
+        .into_iter()
+        .partition(|n| n.level == openchuck_path::Level::Warning);
     // Notes about the values come first, then the notes about moves. They
     // are information: the goal is met (decision 0536 section 1).
     let mut notes: Vec<openchuck_path::Notice> = resolved
@@ -1227,6 +1258,21 @@ fn generate_unnamed(
             openchuck_path::Notice::information(note).about(crate::lead_in::topic::CUTTING_DATA)
         })
         .collect();
+    notes.extend(set_notes);
+    // A tab shorter than the tool is wide: where the tool is boxed in beside
+    // it, a collar of stock may be left. Information: the path was made, and
+    // nothing is written differently, so nothing to acknowledge before writing
+    // (decision 0733, amending 0494 item 1 and 0523 items 2 to 4, which made
+    // it a possible collision).
+    notes.extend(tab_notes.into_iter().map(|text| {
+        // The check's words lead the text; the topic says them instead
+        // (decision record 0536 section 3).
+        let text = match text.strip_prefix(crate::workholding::TAB_LENGTH_LEAD) {
+            Some(rest) => rest.to_owned(),
+            None => text,
+        };
+        openchuck_path::Notice::information(text).about(crate::lead_in::topic::TAB_LENGTH)
+    }));
     // A stock to leave other than the operation's is a warning (decision
     // 0536 step 2, the owner's answer to question Q-G; P76).
     warnings.extend(leave_notes);
@@ -1336,6 +1382,7 @@ fn generate_unnamed(
             warnings
         },
         unreached: path.unreached.into(),
+        unheld_tabs,
     })
 }
 
@@ -1433,13 +1480,16 @@ fn facing_bound_note(enclosure: &openchuck_path::Enclosure) -> String {
             up(spline)
         ));
     }
-    // Each face is bounded over its whole parameter range, not only its
-    // trimmed part, and a flat face without exact edges by its parameter
-    // range: the figures above do not cover that (CodeRabbit, PR #843).
+    // A curved face is bounded over its whole parameter range, not only its
+    // trimmed part, and so is a flat face without exact edges; a flat face
+    // with exact edges is bounded from those edges (`plane_edges`). The
+    // figures above do not cover the first two (CodeRabbit, PR #843; issue
+    // #860 item 5).
     note.push_str(
-        ". Each face is bounded over the whole of its surface's parameter range, so where the \
-         part's extreme lies on a trimmed face, or on a flat face without exact edges, the bound \
-         can lie further out and Facing may stop further short, leaving more stock",
+        ". Each curved face, and each flat face without exact edges, is bounded over the whole \
+         of its surface's parameter range, so where the part's extreme lies on a trimmed curved \
+         face, or on a flat face without exact edges, the bound can lie further out and Facing \
+         may stop further short, leaving more stock",
     );
     note
 }
@@ -1737,7 +1787,8 @@ pub(crate) fn default_override(
 /// pathing library takes them (OP-02; decision 0176): the boundary as the
 /// window of its faces, the avoid and check sets that cut the pass short as
 /// their exact faces, and those that only warn as watched surfaces, each
-/// named. A set that limits nothing is left out, with a warning naming it.
+/// named. A set that limits nothing is left out, with a notice naming it: a
+/// warning for the boundary, information for a set on Ignore.
 struct BrepLimits {
     boundary: Option<Window>,
     boundary_limits: BoundaryLimits,
@@ -1809,11 +1860,7 @@ impl BrepLimits {
                             watched.push((set.name.clone(), protection, s));
                         }
                     }
-                    OnBreak::Ignore => warnings.push(limits_nothing(
-                        &format!("{role} set '{}'", set.name),
-                        "it is set to Ignore: the tool is not kept clear of it",
-                        "Set it to Cut short or Warn only",
-                    )),
+                    OnBreak::Ignore => warnings.push(ignored(role, &set.name)),
                 }
             }
         }
@@ -1890,6 +1937,21 @@ pub(crate) fn limits_nothing(set: &str, why: &str, fix: &str) -> Notice {
          inspector's Geometry section, or take the set out of the operation."
     ))
     .about(openchuck_path::topic::SELECTION_SET)
+}
+
+/// The note for an avoid or check set on Ignore (decision 0176's words;
+/// decision 0696 item 8): information, not a warning, because Ignore
+/// is the user's own choice and the inspector shows it on the set's line.
+/// The path is made as if the set were not there.
+pub(crate) fn ignored(role: &str, set: &str) -> Notice {
+    Notice {
+        level: openchuck_path::Level::Information,
+        ..limits_nothing(
+            &format!("{role} set '{set}'"),
+            "it is set to Ignore: the tool is not kept clear of it",
+            "Set it to Cut short or Warn only",
+        )
+    }
 }
 
 /// A boundary, avoid or check set of swarf on a STEP part, with its
@@ -2206,7 +2268,7 @@ fn keep_out_of(
 
 /// The largest radius of `tool`, its cutting profile or its shank: how far
 /// its middle keeps from a held region (decision 0161).
-fn tool_reach(
+pub(crate) fn tool_reach(
     profile: &openchuck_types::tool::profile::RevolvedProfile,
     tool: &openchuck_types::tool::Tool,
 ) -> f64 {
@@ -3286,7 +3348,7 @@ mod tests {
         );
         // An avoid or check set that only warns keeps the whole cut and
         // warns naming the set; one set to Ignore limits nothing, and says
-        // so.
+        // so as information, not a warning (decision 0696 item 8).
         for (role, on_break, said) in [
             (
                 Role::Avoid,
@@ -3326,12 +3388,23 @@ mod tests {
                 "{role:?} {on_break:?}: {}",
                 furthest_cut(&path)
             );
-            assert_eq!(path.warnings.len(), 1, "{:?}", path.warnings);
-            assert!(
-                path.warnings[0].text.contains(said),
-                "{}",
-                path.warnings[0].text
-            );
+            if on_break == OnBreak::Ignore {
+                assert!(path.warnings.is_empty(), "{:?}", path.warnings);
+                let notes: Vec<_> = path
+                    .notes
+                    .iter()
+                    .filter(|n| n.text.contains(said))
+                    .collect();
+                assert_eq!(notes.len(), 1, "{:?}", path.notes);
+                assert_eq!(notes[0].level, openchuck_path::Level::Information);
+            } else {
+                assert_eq!(path.warnings.len(), 1, "{:?}", path.warnings);
+                assert!(
+                    path.warnings[0].text.contains(said),
+                    "{}",
+                    path.warnings[0].text
+                );
+            }
         }
         // A wall that is cut and kept clear of is refused, naming it.
         let mut f = swarf_limits_fixture(&[]);
@@ -3504,6 +3577,108 @@ mod tests {
             stick_out: None,
         };
         fixture_on(strategy, parameters, brep, Vec::new(), file, ball, BAR)
+    }
+
+    /// [`bar_fixture_with`] for checked Facing (Box sides, +Z, to the part) with
+    /// a flat end mill, in bounding-box stock 2 mm round the part.
+    fn facing_bar_fixture() -> Fixture {
+        let mut f = bar_fixture_with(openchuck_path::facing::NAME, "bar.step", ToolShape::FlatEnd);
+        for (name, value) in [
+            ("shape", Value::Text("box".into())),
+            ("positive_z", Value::Flag(true)),
+            ("extent", Value::Text("part".into())),
+            ("stock_to_leave", Value::Number(0.2)),
+            ("stepdown", Value::Number(1.3)),
+            ("stepover", Value::Number(1.5)),
+        ] {
+            f.set(name, value);
+        }
+        let mut setup = f.project.setups()[0].clone();
+        setup.stock = Some(Stock::OffsetBoundingBox {
+            offset: Millimetres(2.0),
+        });
+        f.project.replace(Item::Setup(setup)).unwrap();
+        f
+    }
+
+    /// Issue #859 item 4 (the owner's option A): on a STEP part, Facing's
+    /// bounding-box stock is the box round the tessellation, as the held
+    /// intervals, the simulation and the setup checks take it, though Facing
+    /// checks the part against the enclosure of its exact faces. The
+    /// tessellation here lies 0.05 mm inside the exact faces, as a real one
+    /// can.
+    #[test]
+    fn req_op_23_req_op_24_facing_a_step_part_takes_its_stock_box_from_the_tessellation() {
+        let mut f = facing_bar_fixture();
+        for face in &mut f.brep.faces {
+            for v in &mut face.tessellation.vertices {
+                v.y *= 0.995;
+                v.z *= 0.995;
+            }
+        }
+        let path = f.run().unwrap_or_else(|e| panic!("{e}"));
+        let facing = path.facing.expect("checked Facing keeps its inputs");
+        let Stock::Box { bounds } = facing.stock() else {
+            panic!("the stock is resolved as a box: {:?}", facing.stock());
+        };
+        // The part's Y and Z reach 9.95 on the tessellation, 10 on the
+        // exact faces; the stock is 2 mm round the first.
+        assert!((bounds.max.y - 11.95).abs() < 1e-9, "{bounds:?}");
+        assert!((bounds.max.z - 11.95).abs() < 1e-9, "{bounds:?}");
+        assert!((bounds.min.y + 11.95).abs() < 1e-9, "{bounds:?}");
+        // The note says what the enclosure bounds, flat faces with exact
+        // edges excepted (issue #860 item 5).
+        let said: Vec<&str> = path.notes.iter().map(|n| n.text.as_str()).collect();
+        assert!(
+            said.iter().any(|n| n.contains(
+                "Each curved face, and each flat face without exact edges, is bounded over the \
+                 whole of its surface's parameter range"
+            )),
+            "{said:#?}"
+        );
+        assert!(
+            said.iter().all(|n| !n.contains(". Each face is bounded")),
+            "{said:#?}"
+        );
+    }
+
+    /// Issue #860 item 4: a STEP part with a cone too steep for its exact
+    /// surface (|semi-angle| 1.5 rad or more) is still refused for checked
+    /// Facing (NFR-07), now in Facing's words, with its advice to use the part
+    /// as an STL; the enclosure is made first and bounds the cone. Another
+    /// strategy keeps the exact surface's own refusal.
+    #[test]
+    fn req_op_24_req_nfr_07_a_steep_cone_refuses_checked_facing_with_its_advice() {
+        let steep = |f: &mut Fixture| {
+            let face = &mut f.brep.faces[1];
+            let openchuck_types::brep::Surface::Cylinder { frame, radius } = face.geometry.clone()
+            else {
+                panic!("face 1 is a cylinder");
+            };
+            face.geometry = openchuck_types::brep::Surface::Cone {
+                frame,
+                radius,
+                semi_angle: 1.55,
+            };
+            face.surface = openchuck_types::brep::SurfaceKind::Cone;
+        };
+        let mut f = facing_bar_fixture();
+        steep(&mut f);
+        let e = f.run().expect_err("a steep cone is refused").to_string();
+        assert!(
+            e.contains("acing cannot use this STEP part's exact faces")
+                && e.contains("|semi-angle| < 1.5")
+                && e.contains("use the part as an STL for this setup"),
+            "{e}"
+        );
+        let mut other = bar_fixture(openchuck_path::helical::NAME, "bar.step");
+        steep(&mut other);
+        let e = other
+            .run()
+            .expect_err("a steep cone is refused")
+            .to_string();
+        assert!(e.contains("semi-angle"), "{e}");
+        assert!(!e.to_lowercase().contains("facing"), "{e}");
     }
 
     impl Fixture {
@@ -4106,14 +4281,28 @@ mod tests {
             .unwrap();
         assert_eq!(field.label, "Shortest cut");
         assert_eq!(field.section, crate::form::FormSection::Advanced);
-        assert_eq!(field.value, Some(Value::Number(BALL)));
+        // Issue #892: shown and given to the library as Tool diameter, which
+        // the library reads as the tool's diameter (BALL here) and which
+        // follows a change of tool.
+        let word = openchuck_path::params::TOOL_DIAMETER.to_owned();
+        assert_eq!(field.value, Some(Value::Text(word.clone())));
         assert_eq!(field.source, crate::form::Source::Default);
         let op = f.project.operation(f.operation).unwrap();
         let resolved = parameter_values(&f.project, op, &registry).unwrap();
         assert_eq!(
             resolved.values.get(pencil::pencil_parameter::MIN_LENGTH),
-            Some(&openchuck_path::ParameterValue::Number(BALL))
+            Some(&openchuck_path::ParameterValue::Text(word))
         );
+        let params = registry
+            .get(pencil::NAME)
+            .unwrap()
+            .schema()
+            .resolve(&resolved.values)
+            .unwrap();
+        let shortest = params
+            .length_or_tool(pencil::pencil_parameter::MIN_LENGTH, BALL)
+            .unwrap();
+        assert!((shortest - BALL).abs() < 1e-12, "{shortest}");
         let mut set = op.clone();
         set.parameters.insert(
             pencil::pencil_parameter::MIN_LENGTH.to_owned(),

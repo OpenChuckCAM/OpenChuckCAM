@@ -86,16 +86,16 @@ A model can be named by its ID, its path or its file name.
 | --- | --- |
 | `--new NAME`, `--name NAME` | Add a setup, or rename one. |
 | `--part MODEL` | The part, or `none`. |
-| `--stock` | `cylinder=DIAMETER,LENGTH,X_START`, `box=X0,Y0,Z0,X1,Y1,Z1`, `bbox=OFFSET` (the part's bounding box grown by the offset), or `none`. In millimetres. |
+| `--stock` | `cylinder=DIAMETER,LENGTH,X_START`, `box=X0,Y0,Z0,X1,Y1,Z1`, `bbox=OFFSET` (the part's bounding box grown by the offset), or `none`. In millimetres. `X_START`, `X0` and `X1` are along the rotary axis and are measured from the work zero (**Zero at X**; if you give `--work-x` in the same command, from that one); the other numbers are in the model frame. |
 | `--material NAME` | The stock material, or `none`. It chooses the tools' cutting data. |
 | `--part-offset MM` | Moves the part along the rotary axis; the stock, tabs and work zero stay. |
 | `--work-offset G54` to `G59` | The work offset register. |
-| `--work-x MM` | Where the work zero is along the rotary axis. |
+| `--work-x MM` | **Zero at X**: where the work zero is along the rotary axis, measured from the machine's rotary reference point. It moves only the program's X0: the stock, the held regions and the tabs stay where they are, and the X values typed for them are measured from this zero. |
 | `--clearance RADIUS,SAFE_Z` or `machine` | The safe cylinder and safe Z, or the machine profile's. |
 | `--min-clearance MM` or `machine` | The smallest safe cylinder allowed. |
 | `--clearance-from-stock MM` or `off` | A margin added to the stock's radius for the safe cylinder. |
 | `--held-start LENGTH[,DIAMETER]`, `--held-end ...` or `none` | The [held region](../glossary.md#held-region) at the low-X or high-X end, never cut. |
-| `--tab SPEC` | A tab: `cylinder=X_START,LENGTH,DIAMETER` or `frustum=X_START,LENGTH,START_DIAMETER,END_DIAMETER`, optionally followed by `@COUNT,START_ANGLE,RADIAL_OFFSET`. Repeat it for more tabs. |
+| `--tab SPEC` | A tab: `cylinder=X_START,LENGTH,DIAMETER` or `frustum=X_START,LENGTH,START_DIAMETER,END_DIAMETER`, optionally followed by `@COUNT,START_ANGLE,RADIAL_OFFSET`. `X_START` is measured from the work zero. Repeat it for more tabs. |
 | `--clear-tabs`, `--default-tabs` | Remove the tabs first, or add the default head and tail tabs worked out from the part. `--default-tabs` adds the tab for each end that can have one and says where it put it; for an end that cannot (the part comes to a point there, or a held region reaches the part) it prints a warning with the reason, and you add that tab by hand with `--tab`. It is refused, naming both ends, when neither end can have a default tab, and when the setup already has tabs. |
 
 The workholding is checked as **Apply** checks it: a tab outside the head and tail zones is refused, and nothing is saved; a tab shorter than a tool of the setup is wide, an automatic tab with no room and tabs that overlap are saved, each with a `warning:` line. The printout includes where to set the work offset on the machine, for example "set G54 to machine X ... Y ... Z ... at A 0".
@@ -136,17 +136,14 @@ The command line does not install the ready-made tools: the program window insta
 | `--setup-sheet` | off | Also writes the setup sheet as HTML and PDF. It needs `--out`. |
 | `--acknowledge-partial-path` | off | Writes the files even though an operation's path is partial (see [Operations and strategies](operations.md#a-partial-path-must-be-acknowledged)), for this run only. Without it, nothing is written while a path is partial. |
 | `--acknowledge-collision-warnings` | off | Writes the files even though they hold possible collisions of the tool, its shank or its holder (see [Operations and strategies](operations.md#possible-collisions-must-be-acknowledged)), for this run only. Without it, nothing is written while there is one. Read each warning first. |
+| `--acknowledge-unheld-tabs` | off | Writes the files even though a retaining tab does not meet the part and so holds nothing there (the warning says which tab), for this run only: the part may drop or shift when it is cut free. Without it, nothing is written while there is one. Read each warning first. |
 
 With `--out`, `regenerate` checks before it writes anything, as the export in the program window does. It makes each program in memory, reads it back and replays it, and runs the export's checks, then prints them under `checks before writing the G-code:`:
 
 - an `error:` line for each check that stops the export, such as a program whose replay does not match its toolpath; then `error: 1 check(s) above stop the G-code from being written; nothing was written`, and the command ends with exit code 1. No file is written.
 - a `warning:` line for each check that does not stop it, such as an operation that has not been simulated, or machine values that are not confirmed. The files are written.
 
-A possible collision (see [Operations and strategies](operations.md#possible-collisions-must-be-acknowledged)) is listed as a warning in the same words as Messages, for example "Flute length (operation 'Finish', tool '...'): ...", ending "A possible collision: acknowledge it before the files are written", and stops the files from being written unless you pass `--acknowledge-collision-warnings`. For example, with a 1 mm tab at the end of the tutorial's part, shorter than its 3.175 mm tools are wide, the run ends:
-
-```text
-error: This result has 2 possible collisions that must be acknowledged before the files are written: Tab length (operation 'Rough', tool 'Z1 O-flute 3.175x25'): tab 1 (X 78.990 to 79.990 mm) is 1.000 mm long along X, shorter than the tool is wide (3.175 mm), ... Read them, then acknowledge them to write the files. Pass --acknowledge-collision-warnings to write them.
-```
+A possible collision (see [Operations and strategies](operations.md#possible-collisions-must-be-acknowledged)) is listed as a warning in the same words as Messages, for example "Flute length (operation 'Finish', tool '...'): ...", ending "A possible collision: acknowledge it before the files are written", and stops the files from being written unless you pass `--acknowledge-collision-warnings`. A tab that does not meet the part holds nothing and has a flag of its own: without `--acknowledge-unheld-tabs` the run stops and writes nothing, with "This result has 1 tab that holds nothing, which must be acknowledged before the files are written: Tab (setup 'Setup 1'): tab 1 (diameter 4.000 mm) does not meet the part at its head end: ... Read it, then acknowledge it to write the files. Pass --acknowledge-unheld-tabs to write the files." The flag asks nothing, so the command line runs unattended. A tab shorter than the tool is wide is a `note:` and asks for neither flag.
 
 With the flag the files are written, and the run says `warning: writing with 2 possible collisions acknowledged for this run: check each before running the program`. The flag holds for that run only.
 
@@ -193,15 +190,14 @@ Generated G-code must be verified by the user before it is run on a machine. Ope
 Before that, on standard error, it prints what the run found, each at its level, then the checks that did not stop the export:
 
 ```text
-warning: Held region (operation 'Finish'): nothing within one tool radius of the held region at the start of the stock is cut: no part of the tool reaches over the gripped length of the stock.
 note: Feed limit (operation 'Rough'): 9536 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 11.0 mm/min to stay within the machine's capabilities.
 note: Feed limit (operation 'Finish'): 18507 moves were limited by the machine's feed limits. In the worst case the target was 500.0 mm/min, but the move was reduced to 0.5 mm/min to stay within the machine's capabilities.
 note: Shoulders (operation 'Rough'): the part has a step across the rotary axis (a shoulder facing along X): the tool makes one extra turn round the axis, without moving along it, at X 67.879, so the shoulder keeps only the stock to leave.
 note: Free ends (operation 'Finish'): the end face at X 78.990 has nothing beyond it: the tool goes down beside it in 5 layers of 1 mm to the rotary axis, turning once round the axis in each.
+note: Held region (operation 'Finish'): no part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear.
 note: Rotary axis (operation 'Finish'): moves 19077 to 19148 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed set is 500.0 mm/min.
 short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
 checks before writing the G-code:
-warning: Held region (operation 'Finish'): nothing within one tool radius of the held region at the start of the stock is cut: no part of the tool reaches over the gripped length of the stock.
 warning: Tool length (tool 'Z1 O-flute 3.175x25', setup 'Setup 1'): tool 104 may be too long to clear the workholding within the Z travel: ... A possible collision: acknowledge it before the files are written
 warning: Operation 'Rough' has not been simulated. Run the simulation to see what it removes.
 warning: Operation 'Finish' has not been simulated. Run the simulation to see what it removes.

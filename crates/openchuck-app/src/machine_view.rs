@@ -167,8 +167,13 @@ pub fn machine_values(profile: &MachineProfile) -> Vec<MachineValue> {
             ProfileField::Travel,
             "Travel",
             format!(
-                "X {:.3} to {:.3} mm, Y {:.3} to {:.3} mm, Z {:.3} to {:.3} mm",
-                t.min.x, t.max.x, t.min.y, t.max.y, t.min.z, t.max.z
+                "{} to {} mm, Y {:.3} to {:.3} mm, Z {:.3} to {:.3} mm",
+                openchuck_types::position::machine_x(t.min.x),
+                openchuck_types::position::machine_x(t.max.x).trim_start_matches("machine X "),
+                t.min.y,
+                t.max.y,
+                t.min.z,
+                t.max.z
             ),
             true,
         ),
@@ -342,6 +347,14 @@ mod tests {
         // how to confirm it.
         let travel = values.iter().find(|v| v.label == "Travel").unwrap();
         assert!(travel.confirmed);
+        // The machine's own X, so it says so (decision 0699, question 3).
+        assert!(
+            travel
+                .value
+                .starts_with("machine X -207.000 to -1.000 mm, Y "),
+            "{}",
+            travel.value
+        );
         let mut changed = z1.clone();
         changed
             .provenance

@@ -235,18 +235,27 @@ fn limit_to(b: &mut Built, x: (f64, f64)) {
         .unwrap();
 }
 
-/// The tab-length warnings among the run's paths (decision 0523).
+/// The tab-length notes among the run's notes: information since decision
+/// 0733, never a warning (so never to be acknowledged: it was a warning for
+/// decision 0523 and a possible collision for decision 0538).
 fn tab_warnings(run: &openchuck_app::Regeneration) -> Vec<String> {
-    run.groups
+    let topic = Some(openchuck_app::lead_in::topic::TAB_LENGTH);
+    for group in &run.groups {
+        assert!(
+            group.warnings.iter().all(|w| w.topic.as_deref() != topic),
+            "a tab-length finding is information: {:?}",
+            group.warnings
+        );
+    }
+    run.notes
         .iter()
-        .flat_map(|g| g.warnings.iter())
-        .filter(|w| w.topic.as_deref() == Some(openchuck_app::lead_in::topic::TAB_LENGTH))
-        .map(|w| w.text.clone())
+        .filter(|n| n.starts_with("Tab length ("))
+        .cloned()
         .collect()
 }
 
 #[test]
-fn req_op_21_req_nfr_12_a_whole_part_operation_with_a_tab_shorter_than_the_tool_is_warned_of() {
+fn req_op_21_req_nfr_12_a_whole_part_operation_with_a_tab_shorter_than_the_tool_is_told_of() {
     // With no region, every tab counts (decision 0494). By the owner's choice
     // of 6 Nov 2026 (decision 0523) the path is made and the tab is warned
     // of, with its number, X range and length and the tool's width; it was
@@ -260,28 +269,27 @@ fn req_op_21_req_nfr_12_a_whole_part_operation_with_a_tab_shorter_than_the_tool_
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     let w = &warnings[0];
     assert!(
-        w.contains("tab 1 (X -4.000 to 0.000 mm) is 4.000 mm long along X")
+        w.contains("tab 1 (X -4.000 to 0.000) is 4.000 mm long along X")
             && w.contains("shorter than the tool is wide (6.000 mm)")
-            && w.contains("may be unable to cut the gap beside it to shape")
-            && w.contains("check it before running it")
-            && w.contains("Use a smaller tool, or make the tab longer"),
+            && w.contains("check it before running it"),
         "{w}"
     );
     assert!(!w.to_lowercase().contains("safe"), "{w}");
-    // Messages name the operation and the tool, as they are now.
-    let named: Vec<String> = b
+    // The note names the operation and the tool, as the warning did.
+    assert!(
+        w.starts_with("Tab length (operation 'Axial Finishing', tool '6 mm ball'): tab 1 (X"),
+        "{w}"
+    );
+    // It is information, in the run's notes: no warning in Messages, so
+    // nothing to acknowledge before writing (decision 0733).
+    let messages = b
         .app
         .overview(None, &openchuck_app::JobLog::default())
-        .messages
-        .into_iter()
-        .map(|m| m.text)
-        .filter(|t| t.starts_with("Tab length"))
-        .collect();
-    assert_eq!(named.len(), 1, "{named:?}");
+        .messages;
     assert!(
-        named[0]
-            .starts_with("Tab length (operation 'Axial Finishing', tool '6 mm ball'): tab 1 (X"),
-        "{named:?}"
+        messages.iter().all(|m| !(m.text.starts_with("Tab length")
+            && m.severity == openchuck_app::overview::Severity::Warning)),
+        "{messages:?}"
     );
 }
 

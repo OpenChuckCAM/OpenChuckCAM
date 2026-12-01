@@ -27,6 +27,14 @@
 # the application shows under the topics Surface, Region and Rotary axis, and the
 # registry's two errors in strategy.rs, which no user sees.
 
+# [raw_positions]: a position along the rotary axis written as "X {:.3}" in a product file's
+# string literals (decision record 0699). A message writes a position through
+# `openchuck_types::position::WorkFrame` (the path crate through `crate::words::x`), which
+# writes it from the work zero; a labelled position ("machine X {}", "model X {}") is another
+# frame, said so, and is not counted. What is left: the formatter's own three lines, the
+# stock's start measured from the rotary reference point and labelled so, and the overlay labels' one
+# helper (it converts and fits the decimals to the label's width). The count only falls.
+
 [message_new]
 
 [claims]
@@ -83,3 +91,8 @@
 "crates/openchuck-path/src/wrap_fit.rs" = 1
 "crates/openchuck-project/src/model.rs" = 1
 "crates/openchuck-project/src/tools/library.rs" = 1
+
+[raw_positions]
+"crates/openchuck-app/src/facing/display.rs" = 1
+"crates/openchuck-types/src/position.rs" = 3
+"crates/openchuck-types/src/setup.rs" = 1

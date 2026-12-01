@@ -9,11 +9,18 @@ Without --version it builds the development version: with --nightly DATE the pub
 - makes the contents list work without JavaScript (links relative to the page, the current page
   marked), because mdBook's {{#toc}} writes links relative to the site root;
 - fills in the version, the footer stamp and the program's own G-code notice (NFR-12);
+- keeps the text between <!--latest-only--> markers in the latest copy and the text between
+  <!--release-only--> markers in a release's copy, and fills @@DOWNLOAD_URL@@ (the release's own page,
+  or the nightly pre-release) and @@RELEASE_VERSION@@, so a release's guide never sends the reader to
+  a development build (issue 1004);
+- folds each section of changes on the release notes page, closed, with the number of its bullets
+  in its title and its fixes last (decision 0704);
 - adds the stylesheet, the version script and the interface's IBM Plex fonts, copied unmodified
   from apps/openchuck-ui/assets/fonts (OFL-1.1) so the repository holds one copy of them.
 The date in the stamp is the commit's date, so the same commit always builds the same pages.
 """
 import argparse
+import html as htmllib
 import os
 import re
 import shutil
@@ -36,6 +43,16 @@ import check  # noqa: E402
 _NAV = re.compile(r'(<nav class="sidebar".*?</nav>)', re.S)
 _HREF = re.compile(r'<a href="([^"#:]+\.html)">')
 _BANNER = re.compile(r"<!--latest-banner-->.*?<!--/latest-banner-->", re.S)
+# Text only one kind of copy shows (issue 1004): the latest copy describes the nightly build, a
+# release's copy describes that release, so the pages that tell the reader where to download say so.
+_LATEST_ONLY = re.compile(r"<!--latest-only-->.*?<!--/latest-only-->", re.S)
+_RELEASE_ONLY = re.compile(r"<!--release-only-->.*?<!--/release-only-->", re.S)
+RELEASES = "https://github.com/OpenChuckCAM/OpenChuckCAM/releases"
+
+
+def download_url(version):
+    """Where a copy of the guide sends the reader for the program: its own release, or the nightly build."""
+    return f"{RELEASES}/tag/app-v{version}" if version else f"{RELEASES}/tag/nightly"
 # mdBook 0.5.4 writes a part title as an li inside another li, which is not valid HTML.
 _PART = re.compile(r'<li class="chapter-item[^"]*"><li class="part-title">(.*?)</li></li>', re.S)
 _OL_START = re.compile(r'<ol start="(\d+)">')
@@ -63,6 +80,68 @@ def fix_lists(text):
     return _OL_START.sub(lambda m: f'<ol start="{m.group(1)}" style="counter-reset: step {int(m.group(1)) - 1}">', text)
 
 
+# The sections of changes in the release notes, in their order: the same list as SECTIONS in
+# xtask/src/changelog.rs, which an xtask test compares with this one (decision 0704).
+SECTIONS = (
+    "UI and workflow",
+    "Models, setups and workholding",
+    "Tools and tool libraries",
+    "Operations and strategies",
+    "Simulation",
+    "G-code generation and posts",
+    "Command line",
+    "User guide and examples",
+)
+_SECTION_H3 = re.compile(r'<h3 id="([^"]*)"><a class="header" href="#[^"]*">(.*?)</a></h3>\s*<ul>\n')
+_LI = re.compile(r"<(/?)(li|ul|ol)\b[^>]*>")
+_FIX = re.compile(r"\s*(<p>)?\s*<strong>Fixed:")
+
+
+def _items(ul_body):
+    """The top-level <li> elements of a list's inner HTML, each whole, and the end of the last."""
+    items, depth, start = [], 0, None
+    for m in _LI.finditer(ul_body):
+        closing, tag = m.group(1) == "/", m.group(2)
+        if not closing:
+            if tag == "li" and depth == 0:
+                start = m.start()
+            depth += 1
+        else:
+            depth -= 1
+            if depth < 0:
+                return items, m.start()
+            if tag == "li" and depth == 0:
+                items.append(ul_body[start:m.end()])
+    return items, None
+
+
+def fold_sections(text, rel):
+    """On the release notes page, each section of changes (a heading named in SECTIONS directly
+    followed by a list) becomes a closed <details> whose title is the heading with the number of its
+    bullets, and its fixes (a bold lead starting "Fixed:") move after its other bullets, each group in
+    page order (decision 0704). Other pages, print.html among them, and other headings are left as
+    they are."""
+    if rel != "release-notes.html":
+        return text
+    out, pos = [], 0
+    for m in _SECTION_H3.finditer(text):
+        if m.start() < pos or htmllib.unescape(m.group(2)) not in SECTIONS:
+            continue
+        items, end = _items(text[m.end():])
+        if end is None or not items:
+            continue
+        is_fix = [bool(_FIX.match(i[i.index(">") + 1:])) for i in items]
+        fixes = [i for i, f in zip(items, is_fix) if f]
+        others = [i for i, f in zip(items, is_fix) if not f]
+        close = m.end() + end + len("</ul>")
+        out.append(text[pos:m.start()])
+        out.append(f'<details class="changes"><summary><h3 id="{m.group(1)}">{m.group(2)} ({len(items)})</h3></summary>\n'
+                   f'<ul>\n' + "\n".join(others + fixes) + "\n</ul></details>")
+        pos = close
+    out.append(text[pos:])
+    return "".join(out)
+
+
 def fill(text, version, tag, commit, date, notice, nightly=None):
     """Fill the template's placeholders.
 
@@ -75,6 +154,7 @@ def fill(text, version, tag, commit, date, notice, nightly=None):
         else:
             stamp = f"Describes the development version at commit {commit} of {date} (a preview, not a published build)."
         text = text.replace("<!--latest-banner-->", "").replace("<!--/latest-banner-->", "")
+        text = _RELEASE_ONLY.sub("", text).replace("<!--latest-only-->", "").replace("<!--/latest-only-->", "")
         meta, label = "latest", "latest"
     else:
         if nightly:
@@ -83,8 +163,15 @@ def fill(text, version, tag, commit, date, notice, nightly=None):
             raise ValueError(f"a release build needs its tag app-v{version}, not {tag!r}")
         stamp = f"Describes OpenChuckCAM {version} ({tag}, commit {commit}), built {date}."
         text = _BANNER.sub("", text)
+        text = _LATEST_ONLY.sub("", text).replace("<!--release-only-->", "").replace("<!--/release-only-->", "")
+        # The release's download heading takes the id the latest copy's has, so the links to it
+        # (the release notes' history and the published address of the install page) work in both.
+        text = text.replace("download-release", "download-a-development-build")
         meta, label = version, version
     return (text.replace("@@DOCS_VERSION@@", meta)
+                .replace("@@DOWNLOAD_URL@@", download_url(version))
+                .replace("@@DOWNLOAD_TAG@@", f"app-v{version}" if version else "nightly")
+                .replace("@@RELEASE_VERSION@@", version or "")
                 .replace("@@VERSION_LABEL@@", f"Version: {label}")
                 .replace("@@STAMP@@", stamp)
                 .replace("@@GCODE_NOTICE@@", notice))
@@ -117,7 +204,7 @@ def build(out, version=None, tag=None, nightly=None):
             rel = os.path.relpath(path, out).replace(os.sep, "/")
             with open(path, encoding="utf-8") as f:
                 text = f.read()
-            text = fill(fix_lists(fix_nav(text, rel)), version, tag, commit, date, notice, nightly)
+            text = fill(fold_sections(fix_lists(fix_nav(text, rel)), rel), version, tag, commit, date, notice, nightly)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)
     # mdBook's contents frame for readers without JavaScript; this theme puts the contents in each

@@ -71,6 +71,17 @@ fn generate<T>(
     keep_out: Option<Vec<(f64, f64)>>,
     f: impl FnOnce(Result<GeneratedPath, PathError>) -> T,
 ) -> T {
+    generate_on(values, held, keep_out, false, f)
+}
+
+/// As [`generate`], on the box stock whatever the shape when `boxed`.
+fn generate_on<T>(
+    values: &BTreeMap<String, ParameterValue>,
+    held: [Option<(f64, f64)>; 2],
+    keep_out: Option<Vec<(f64, f64)>>,
+    boxed: bool,
+    f: impl FnOnce(Result<GeneratedPath, PathError>) -> T,
+) -> T {
     let part = TriangleMesh {
         vertices: vec![
             Point3::new(10., -2., -2.),
@@ -98,7 +109,7 @@ fn generate<T>(
         ],
     };
     // Round turns about the axis: a bar of 10 mm diameter, as it would be.
-    let stock = if values.get("shape") == Some(&ParameterValue::Text("round".into())) {
+    let stock = if !boxed && values.get("shape") == Some(&ParameterValue::Text("round".into())) {
         Stock::Cylinder {
             diameter: Millimetres(10.),
             length: Millimetres(STOCK.1 - STOCK.0),
@@ -332,6 +343,42 @@ fn req_op_24_req_set_09_a_host_keep_out_that_differs_from_the_grip_refuses() {
 }
 
 #[test]
+fn req_op_24_req_set_09_a_host_keep_out_with_an_extra_span_refuses() {
+    // Issue #895 item 2: every span of the host's keep-out must be one the
+    // grip gives, not only the other way round. The grip's own span with a
+    // second one beside it is not the keep-out this set-up gives (NFR-07).
+    let held = [Some((5., 10.)), None];
+    let own = (5. - R - CLEAR, 10. + R + CLEAR);
+    generate(
+        &values("box", "whole_stock"),
+        held,
+        Some(vec![own, (own.0, own.1 + 2.)]),
+        |path| {
+            let error = path.unwrap_err().to_string();
+            assert!(
+                error.contains("held region") && error.contains(&format!("{:.3}", own.1 + 2.)),
+                "{error}"
+            );
+        },
+    );
+    // The same spans in another order are the same keep-out.
+    let held = [Some((5., 10.)), Some((25., 30.))];
+    let spans: Vec<(f64, f64)> = held
+        .iter()
+        .flatten()
+        .rev()
+        .map(|&(lo, hi)| (lo - R - CLEAR, hi + R + CLEAR))
+        .collect();
+    generate(&values("box", "whole_stock"), held, Some(spans), |path| {
+        let error = path.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(
+            !error.contains("is not the one this set-up gives"),
+            "{error}"
+        );
+    });
+}
+
+#[test]
 fn req_op_24_req_set_09_restricted_flat_and_round_face_up_to_the_held_start() {
     let held = [Some((5., 10.)), None];
     // Flat passes run along X and end at the tool's centre limit, X 12: their
@@ -411,5 +458,36 @@ fn req_op_24_req_set_09_restricted_flat_faces_up_to_a_held_far_end() {
             "{}",
             notes[0]
         );
+    });
+}
+
+/// Issue #880, the owner's answer A: Round over the Part extent on box
+/// stock, which it cuts in arcs where the corners are, was refused by
+/// Facing's rapid check: its links turned A between the arcs inside the
+/// setup's reach. They now rise above it first.
+#[test]
+fn req_op_24_req_nfr_07_round_on_box_stock_turns_a_above_the_setup_between_its_arcs() {
+    // The setup reaches to the box's corner, sqrt(4^2 + 5^2) from the axis;
+    // the links turn A the approach distance (1 mm) above it.
+    let reach = 4f64.hypot(5.) + 1.;
+    generate_on(&values("round", "part"), [None, None], None, true, |path| {
+        let path = path.unwrap_or_else(|e| panic!("round on box stock: {e}"));
+        let mut from = path.group.start;
+        let mut turning = 0;
+        for s in &path.group.segments {
+            let to = s.end;
+            if !s.kind.is_fed() && from.a != to.a {
+                turning += 1;
+                let height = |p: Point3| p.y.hypot(p.z);
+                let low = height(from.tip).min(height(to.tip));
+                assert!(
+                    low >= reach - 1e-6,
+                    "a rapid turns A {} mm from the axis, inside {reach}",
+                    low
+                );
+            }
+            from = to;
+        }
+        assert!(turning > 0, "no link turns A between the arcs");
     });
 }

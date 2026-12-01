@@ -206,6 +206,9 @@ pub struct ScenePolyline {
     pub role: SceneRole,
     /// The points, in order.
     pub points: Vec<Point3>,
+    /// The Facing operation and kind of label it belongs to, for a Facing
+    /// stop line (issue #895 item 1); `None` for every other line.
+    pub facing: Option<crate::facing_labels::FacingTag>,
 }
 
 /// A short text placed at a point, such as "A+" or "X".
@@ -217,6 +220,10 @@ pub struct SceneLabel {
     pub at: Point3,
     /// The text.
     pub text: String,
+    /// The Facing operation and kind of a Facing label, which the view
+    /// shows or hides by the user's choice and the selected operation
+    /// (issue #881); `None` for every other label.
+    pub facing: Option<crate::facing_labels::FacingTag>,
 }
 
 /// The view model of one setup's scene.
@@ -341,8 +348,9 @@ pub(crate) fn build_scene(
         };
         match placed {
             Ok(placed) => {
-                part = merge_extent(part, openchuck_geom::part_extent(&placed.mesh));
-                if let Some(setup) = chosen {
+                let extent = openchuck_geom::part_extent(&placed.mesh);
+                part = merge_extent(part, extent);
+                if let (Some(setup), Some(extent)) = (chosen, extent.as_ref()) {
                     // A STEP part's checked Facing modes are drawn from the
                     // same enclosure of its exact faces that generation
                     // checks against (decision 0666, option C); if it cannot
@@ -361,8 +369,10 @@ pub(crate) fn build_scene(
                         Some(Err(_)) => (&placed.mesh, None),
                         None => (&placed.mesh, placed.brep.is_none().then_some(0.)),
                     };
+                    // The stock box and the tabs are the tessellation's,
+                    // as generation places them (issue #859).
                     crate::facing::display::preview(
-                        project, setup, bound, error, &mut view, context,
+                        project, setup, bound, extent, error, &mut view, context,
                     )?;
                 }
                 view.part_silhouette = crate::setup_panes::silhouette(&placed.mesh);
@@ -391,8 +401,12 @@ pub(crate) fn build_scene(
     // workholding", so the scene does not note it a second time.
     if let (Some(s), Some(extent)) = (chosen, part.as_ref())
         && !s.workholding.is_empty()
-        && let Ok((meshes, lines, solids)) =
-            crate::workholding_view::display_items(&s.workholding, s.stock.as_ref(), extent)
+        && let Ok((meshes, lines, solids)) = crate::workholding_view::display_items(
+            &s.workholding,
+            s.stock.as_ref(),
+            extent,
+            openchuck_types::position::WorkFrame::of_setup(&s.frame),
+        )
     {
         let first = view.meshes.len();
         view.meshes.extend(meshes);
@@ -440,6 +454,7 @@ pub(crate) fn build_scene(
     let margin = 0.15 * size;
     let (x0, x1) = (bounds.min.x - margin, bounds.max.x + margin);
     view.lines.push(ScenePolyline {
+        facing: None,
         role: SceneRole::RotaryAxis,
         points: vec![Point3::new(x0, 0.0, 0.0), Point3::new(x1, 0.0, 0.0)],
     });
@@ -459,6 +474,7 @@ pub(crate) fn build_scene(
             let (arrow, label_at) = a_arrow(&frame, x0 + 0.3 * margin, radius);
             view.lines.extend(arrow);
             view.labels.push(SceneLabel {
+                facing: None,
                 role: SceneRole::ADirection,
                 at: label_at,
                 text: "A+".to_owned(),
@@ -466,6 +482,7 @@ pub(crate) fn build_scene(
             // The arc's start is machine A = 0, on the fixed frame.
             let start = a_start(&frame, x0 + 0.3 * margin, radius);
             view.labels.push(SceneLabel {
+                facing: None,
                 role: SceneRole::ADirection,
                 at: start,
                 text: "A0".to_owned(),
@@ -488,10 +505,12 @@ pub(crate) fn build_scene(
             let end = view.part_extent.map_or(bounds.max.x, |p| p.bounds.max.x);
             let at = |k: f64| Point3::new(end, up.y * k, up.z * k);
             view.lines.push(ScenePolyline {
+                facing: None,
                 role: SceneRole::AZero,
                 points: vec![at(0.0), at(rim)],
             });
             view.labels.push(SceneLabel {
+                facing: None,
                 role: SceneRole::AZero,
                 at: at(rim * 1.08),
                 text: "A0".to_owned(),
@@ -512,10 +531,12 @@ pub(crate) fn build_scene(
     ] {
         let end = work_zero + direction * length;
         view.lines.push(ScenePolyline {
+            facing: None,
             role,
             points: vec![work_zero, end],
         });
         view.labels.push(SceneLabel {
+            facing: None,
             role,
             at: end,
             text: text.to_owned(),
@@ -586,10 +607,12 @@ fn a_arrow(frame: &RotaryFrame, x: f64, radius: f64) -> (Vec<ScenePolyline>, Poi
     (
         vec![
             ScenePolyline {
+                facing: None,
                 role: SceneRole::ADirection,
                 points: arc,
             },
             ScenePolyline {
+                facing: None,
                 role: SceneRole::ADirection,
                 points: vec![left, tip, right],
             },
@@ -603,6 +626,7 @@ fn a_arrow(frame: &RotaryFrame, x: f64, radius: f64) -> (Vec<ScenePolyline>, Poi
 fn stock_outline(stock: &Stock, part: Option<&PartExtent>) -> Option<(Vec<ScenePolyline>, Aabb)> {
     let bounds = stock.bounds(part)?;
     let line = |points: Vec<Point3>| ScenePolyline {
+        facing: None,
         role: SceneRole::Stock,
         points,
     };
@@ -774,6 +798,7 @@ pub(crate) fn model_scene(
             mesh.vertices.get(*b as usize),
         ) {
             view.lines.push(ScenePolyline {
+                facing: None,
                 role,
                 points: vec![p, q],
             });
@@ -781,6 +806,7 @@ pub(crate) fn model_scene(
     }
     let margin = 0.15 * size;
     view.lines.push(ScenePolyline {
+        facing: None,
         role: SceneRole::RotaryAxis,
         points: vec![
             Point3::new(bounds.min.x - margin, 0.0, 0.0),

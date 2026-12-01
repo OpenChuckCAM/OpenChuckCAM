@@ -65,10 +65,22 @@ mod unreached_view;
 mod viewport;
 mod viewport_overlays;
 mod viewport_toolbar;
+mod window_start;
 mod window_title;
 mod workholding_panel;
 
+/// Names the release channel's folders before anything reads or writes a user file: the
+/// settings, the machine and tool libraries and the log (decision 0732). A refused name, which
+/// cannot happen for the two built-in ones, leaves the release folders.
+fn choose_channel_folders() {
+    let channel = openchuck_buildinfo::Channel::current();
+    if let Err(error) = openchuck_app::library::set_app_folder(channel.app_folder()) {
+        eprintln!("error: {error}");
+    }
+}
+
 fn main() -> ExitCode {
+    choose_channel_folders();
     logging::attach_parent_console();
     graphics::init_logging();
     logging::install_panic_hook();
@@ -105,7 +117,11 @@ fn run_app(folder: Option<std::path::PathBuf>) -> ExitCode {
     // TL-12: a new user's tool library starts with the default tools. A
     // failure is reported in a dialog, never fatal (NFR-07); a missing
     // configuration folder (`None`) is a supported absence and stays silent.
-    if let Some(Err(e)) = openchuck_app::library::install_default_tools_in_default_folder() {
+    // While the pre-release channel's first-run question is pending the default tools wait for
+    // the answer (decision 0732 item 6), or they would hide the question.
+    let installed = openchuck_app::first_run_copy::channel_folders()
+        .and_then(|(release, own)| openchuck_app::first_run_copy::start_up_tools(&release, &own));
+    if let Some(Err(e)) = installed {
         eprintln!("warning: could not install the default tools: {e}");
         logging::to_file(
             log::Level::Warn,
@@ -119,15 +135,14 @@ fn run_app(folder: Option<std::path::PathBuf>) -> ExitCode {
             .show();
     }
     let mut options = native_options(true);
-    // The window opens at the size it had (UI-15). The first time it fills
-    // the screen: at the default 120% scale a smaller window would start
-    // below the 1366 × 768 logical pixels of UI-16.
-    let size = openchuck_app::settings::SettingsFile::default_location()
-        .and_then(|f| f.load().settings.window);
-    options.viewport = match size {
-        Some(size) => options.viewport.with_inner_size(size),
-        None => options.viewport.with_maximized(true),
-    };
+    // The window opens maximised the first time and when it was closed
+    // maximised, otherwise centred at the size it had (UI-15, UI-16).
+    let start = openchuck_app::settings::SettingsFile::default_location()
+        .map(|f| f.load().settings)
+        .unwrap_or_default()
+        .window_start();
+    options.viewport = window_start::opening(options.viewport, start);
+    options.centered = true;
     graphics::watch_for_stall();
     let result = eframe::run_native(
         "OpenChuckCAM",

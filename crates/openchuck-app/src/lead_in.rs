@@ -114,6 +114,9 @@ pub fn lead_in(topic: &str, context: &Context) -> String {
 pub mod topic {
     /// A tab shorter than the tool is wide (decision 0523).
     pub const TAB_LENGTH: &str = "Tab length";
+    /// A retaining tab that does not meet the part and so holds nothing
+    /// (issue #963; decision 0733).
+    pub const TAB: &str = "Tab";
     /// A tool that cannot cut down beside a tab between a held region and
     /// the part (decision 0503).
     pub const TAB_CLEARANCE: &str = "Tab clearance";
@@ -173,6 +176,9 @@ pub mod topic {
     pub const PROJECT_CHECKS: &str = "Project checks";
     /// A rapid move the stock simulation found removing material.
     pub const RAPID_CUT: &str = "Rapid cut";
+    /// The load on the tool as the stock simulation measured it: the cut
+    /// section, the engaged length and the removal rate (SIM-16).
+    pub const TOOL_LOAD: &str = "Tool load";
     /// Moves shorter than the controller can run at their feed.
     pub const SHORT_BLOCKS: &str = "Short blocks";
     /// An operation itself: its name, strategy or whether it is turned on.
@@ -191,6 +197,7 @@ pub mod topic {
 
     /// Every topic above, for a check that a message takes one.
     pub const ALL: &[&str] = &[
+        TAB,
         TAB_LENGTH,
         TAB_CLEARANCE,
         STOCK_TO_LEAVE,
@@ -220,6 +227,7 @@ pub mod topic {
         IMPORT,
         PROJECT_CHECKS,
         RAPID_CUT,
+        TOOL_LOAD,
         SHORT_BLOCKS,
         OPERATION,
         SETUP,
@@ -234,6 +242,7 @@ pub mod topic {
 /// flutes or number matter to them (decision record 0536 section 3).
 pub const TOOL_TOPICS: &[&str] = &[
     openchuck_path::topic::FLUTE_LENGTH,
+    topic::TOOL_LOAD,
     topic::TAB_LENGTH,
     topic::TAB_CLEARANCE,
 ];

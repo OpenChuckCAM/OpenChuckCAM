@@ -89,16 +89,21 @@ fn req_op_24_req_gc_08_controller_programs_cover_all_modes_with_bounded_run_time
                 .unwrap();
         }
         if shape == "round" {
-            assert!(
-                p.app
-                    .start_regenerate_with_post(
-                        PostSelection::Builtin("linuxcnc".into()),
-                        OutputGrouping::Operation
-                    )
-                    .wait()
-                    .is_err(),
-                "Rounded saturated rotary feed must not bypass the actual axis limit"
-            );
+            // A saturated rotary feed is held to A's limit by the written-motion
+            // check, which reads the written words. Before issue #998 a rounded
+            // F word could be rounded up past that limit and the program was
+            // refused; F words are never rounded up now, so it posts, still
+            // checked against the actual axis limit.
+            if let Err(e) = p
+                .app
+                .start_regenerate_with_post(
+                    PostSelection::Builtin("linuxcnc".into()),
+                    OutputGrouping::Operation,
+                )
+                .wait()
+            {
+                panic!("a saturated rotary feed posts within the axis limit as written: {e}");
+            }
             p.app
                 .set_parameter(op, "feed", Some(ParameterValue::Number(600.)))
                 .unwrap();
@@ -372,7 +377,14 @@ fn req_op_24_req_gc_07_req_ui_03_req_sim_05_all_modes_complete_through_real_appl
     for shape in ["box", "end", "flat", "round"] {
         let (mut p, op) = project(&format!("facing-e2e-{shape}"), shape);
         let draft = p.app.start_scene(None).wait().unwrap();
-        assert!(draft.notes.is_empty(), "{:?}", draft.notes);
+        // A valid draft has no problem to report; its one note says that the
+        // outlines and labels are a draft (issue #881; decision record
+        // 0702), which the labels no longer each say.
+        assert_eq!(
+            draft.notes,
+            ["Facing: the Facing outlines and labels are a draft until you generate"],
+            "{shape}"
+        );
         assert!(
             draft
                 .lines

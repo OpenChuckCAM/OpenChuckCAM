@@ -24,9 +24,10 @@ use openchuck_app::tools::{ToolNumbering, tool_number_plan, tool_numbering_comma
 use openchuck_app::{
     AcknowledgementLookup, Acknowledgements, Application, CheckLevel, EXPORT_ACKNOWLEDGE_LABEL,
     EXPORT_COLLISION_LABEL, EXPORT_NOTICE, EXPORT_PARTIAL_PATH_LABEL, EXPORT_RULE,
-    EXPORT_STOCK_SKIPPED, EXPORT_STOCK_SKIPPED_LABEL, ExportChecks, JobHandle, OutputGrouping,
-    OutputPlan, OutputReport, PlannedFile, PostSelection, PostSummary, Regeneration,
-    builtin_post_summaries, collision_warnings, partial_operations, post_summary,
+    EXPORT_STOCK_SKIPPED, EXPORT_STOCK_SKIPPED_LABEL, EXPORT_UNHELD_TABS_LABEL, ExportChecks,
+    JobHandle, OutputGrouping, OutputPlan, OutputReport, PlannedFile, PostSelection, PostSummary,
+    Regeneration, builtin_post_summaries, collision_warnings, partial_operations, post_summary,
+    unheld_tab_warnings,
 };
 
 use crate::failure::Failure;
@@ -78,6 +79,10 @@ struct Key {
     /// The project as it was, shared with the dialog's copy of it at that
     /// revision (issue #470).
     project: Arc<Project>,
+    /// How many kept toolpaths "Regenerate all" had made again differently
+    /// (decision 0711): files from before a later one are from the old
+    /// toolpath.
+    replaced: u64,
 }
 
 /// The project at one revision of one application, and the answers of
@@ -190,6 +195,9 @@ pub struct ExportPanel {
     /// The run whose possible collisions the user acknowledged: for that
     /// result only, as the partial path (decision record 0538).
     collision_ticked: Option<Arc<Regeneration>>,
+    /// The run whose tabs that hold nothing the user acknowledged: for that
+    /// result only, with a tick of its own (issue #963; decision 0733).
+    unheld_ticked: Option<Arc<Regeneration>>,
     ticked: bool,
     /// The user's file name templates (issues 308 and 310).
     file_names: openchuck_app::FileNameTemplates,
@@ -251,6 +259,7 @@ impl ExportPanel {
             skip_ticked: false,
             partial_ticked: None,
             collision_ticked: None,
+            unheld_ticked: None,
             ack_lookup: AcknowledgementLookup {
                 acknowledged: false,
                 problem: None,
@@ -267,6 +276,20 @@ impl ExportPanel {
             #[cfg(test)]
             compared: std::cell::Cell::new(0),
         }
+    }
+
+    /// Chooses the post by its place in the list (the list's length for "A
+    /// post folder") without a press in the dialog, as a test of a field
+    /// that is hidden while it holds typed text.
+    #[cfg(test)]
+    pub(crate) fn choose_post(&mut self, index: usize) {
+        self.post_index = index;
+    }
+
+    /// Whether a posting job is making the files (for tests).
+    #[cfg(test)]
+    pub(crate) fn making_files(&self) -> bool {
+        self.job.is_some()
     }
 
     /// Whether the dialog is open.
@@ -295,6 +318,7 @@ impl ExportPanel {
         self.skip_ticked = false;
         self.partial_ticked = None;
         self.collision_ticked = None;
+        self.unheld_ticked = None;
         self.refresh_acknowledgement(app);
         self.read_numbers(app);
     }
@@ -379,6 +403,28 @@ impl ExportPanel {
             .is_some_and(|(_, run)| !self.collisions_accepted(&run))
     }
 
+    /// The tabs of the current files that hold nothing, and the files' run
+    /// (issue #963; decision 0733).
+    fn unheld_tabs(&self, app: &Application) -> Option<(Vec<String>, Arc<Regeneration>)> {
+        let files = self.files_current(app)?;
+        let found = unheld_tab_warnings(&files.run);
+        (!found.is_empty()).then(|| (found, Arc::clone(&files.run)))
+    }
+
+    /// Whether the user acknowledged the tabs that hold nothing of `run`.
+    fn unheld_accepted(&self, run: &Arc<Regeneration>) -> bool {
+        self.unheld_ticked
+            .as_ref()
+            .is_some_and(|t| Arc::ptr_eq(t, run))
+    }
+
+    /// Whether writing waits for the acknowledgement of the current files'
+    /// tabs that hold nothing.
+    fn unheld_unacknowledged(&self, app: &Application) -> bool {
+        self.unheld_tabs(app)
+            .is_some_and(|(_, run)| !self.unheld_accepted(&run))
+    }
+
     fn read_numbers(&mut self, app: &Application) {
         self.by_hand = tool_number_plan(app.project())
             .into_iter()
@@ -410,6 +456,7 @@ impl ExportPanel {
             post: self.selection()?,
             grouping: self.grouping,
             project: self.project_now(app),
+            replaced: app.toolpaths_replaced(),
         })
     }
 
@@ -470,12 +517,14 @@ impl ExportPanel {
     }
 
     /// Whether `key` is for the project as it is and the post and grouping
-    /// chosen now: whether it gives the same files. What only the view uses
+    /// chosen now, with no toolpath made again differently since: whether
+    /// it gives the same files. What only the view uses
     /// (the hidden toolpaths) and the stock simulation choice do not count
     /// (decision records 0168 and 0169; GC-07).
     fn is_key_now(&self, app: &Application, key: &Key) -> bool {
         Some(&key.post) == self.selection().as_ref()
             && key.grouping == self.grouping
+            && key.replaced == app.toolpaths_replaced()
             && self.as_now(app, &key.project, true)
     }
 
@@ -572,6 +621,12 @@ impl ExportPanel {
         if self.collisions_unacknowledged(app) {
             return Some(
                 "Tick the box to say you have read the possible collisions of these files."
+                    .to_owned(),
+            );
+        }
+        if self.unheld_unacknowledged(app) {
+            return Some(
+                "Tick the box to say you have read the tabs of these files that hold nothing."
                     .to_owned(),
             );
         }
@@ -769,6 +824,9 @@ impl ExportPanel {
             if self.collisions_accepted(files) {
                 plan.acknowledge_collisions();
             }
+            if self.unheld_accepted(files) {
+                plan.acknowledge_unheld_tabs();
+            }
             plan
         });
         match prepared {
@@ -898,12 +956,15 @@ impl ExportPanel {
                 self.skip_notice(ui, app);
                 self.partial_notice(ui, app);
                 self.collision_notice(ui, app);
+                self.unheld_notice(ui, app);
             });
         });
     }
 
-    /// The footer: why Write G-code is blocked, then Cancel and Write G-code
-    /// at the right, left to right so Tab reaches Cancel first (Q3 A).
+    /// The footer: why Write G-code is blocked, then Close and Write G-code
+    /// at the right, left to right so Tab reaches Close first (Q3 A). Close,
+    /// not Cancel: closing cancels nothing, the choices are kept for the
+    /// next opening (issue #872).
     fn footer(&self, ui: &mut egui::Ui, blocker: Option<&str>, acts: &mut Vec<Act>) {
         {
             ui.add_space(4.0);
@@ -914,7 +975,7 @@ impl ExportPanel {
             }
             ui.horizontal(|ui| {
                 crate::focus::row_at_right(ui, "export footer", |ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button("Close").clicked() {
                         acts.push(Act::Close);
                     }
                     // The primary styling shows the action that can be taken now; a
@@ -1332,11 +1393,12 @@ impl ExportPanel {
     /// Makes the preview when the run or the file name templates changed.
     fn ensure_preview(&mut self, app: &Application, run: &Arc<Regeneration>) {
         let templates = app.file_name_templates();
-        // `files_current` ignores the stock simulation switch and the hidden
-        // paths, which `output_preview` does not: so the preview is also keyed
-        // on whether the run's project is the project now, and a refusal for
-        // a project that has since gone back is not kept.
-        let same = self.as_now(app, &run.project, false);
+        // The preview is also keyed on whether the run's project gives the
+        // same output as the project now, which `output_preview` asks too
+        // (it ignores the stock simulation switch and the hidden paths, as
+        // `files_current` does: issue #607), so a refusal for a project that
+        // has since gone back is not kept.
+        let same = self.as_now(app, &run.project, true);
         let fresh = self
             .output_preview
             .as_ref()
@@ -1444,6 +1506,31 @@ impl ExportPanel {
         let mut ticked = self.collisions_accepted(&run);
         if ui.checkbox(&mut ticked, EXPORT_COLLISION_LABEL).changed() {
             self.collision_ticked = ticked.then_some(run);
+        }
+    }
+
+    /// While the files hold a tab that holds nothing, each one and the tick
+    /// box that acknowledges them for these files only (issue #963; decision
+    /// 0733).
+    fn unheld_notice(&mut self, ui: &mut egui::Ui, app: &Application) {
+        let Some((found, run)) = self.unheld_tabs(app) else {
+            return;
+        };
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(
+                "A tab of these files does not meet the part, so it holds nothing there and the \
+                 part may drop or shift when it is cut free. Read each one, here and in \
+                 Messages, before running the program:",
+            )
+            .color(DARK.warning_box.text),
+        );
+        for line in &found {
+            ui.label(RichText::new(format!("• {line}")).color(DARK.warning_box.text));
+        }
+        let mut ticked = self.unheld_accepted(&run);
+        if ui.checkbox(&mut ticked, EXPORT_UNHELD_TABS_LABEL).changed() {
+            self.unheld_ticked = ticked.then_some(run);
         }
     }
 
@@ -1602,7 +1689,7 @@ mod tests {
         app: &mut Application,
         run: Option<&Arc<Regeneration>>,
     ) {
-        let deadline = Instant::now() + Duration::from_secs(120);
+        let deadline = Instant::now() + crate::testing::wait_limit(120);
         loop {
             frame(panel, ctx, app, run);
             if panel.job.is_none() && (panel.files.is_some() || panel.files_error.is_some()) {
@@ -1770,6 +1857,33 @@ mod tests {
             panel.files_current(&app).is_some(),
             "current again after the undo"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Decision 0711: after a "Regenerate all" that made a kept toolpath
+    /// differently, the dialog's files are from the old toolpath. They are
+    /// not current, so the dialog neither lists nor writes them, and it posts
+    /// again.
+    #[test]
+    fn req_gc_07_req_ui_09_files_from_before_a_toolpath_made_differently_are_not_current() {
+        let (dir, mut app, _, _) = cube_project("export-replaced");
+        let mut panel = ExportPanel::new(None);
+        let ctx = egui::Context::default();
+        let run = Arc::new(app.regenerate().unwrap());
+        panel.open(&app);
+        settle(&mut panel, &ctx, &mut app, Some(&run));
+        assert!(panel.files_current(&app).is_some());
+        let before = Arc::clone(&panel.files.as_ref().unwrap().run);
+        app.note_toolpath_replaced_for_tests();
+        assert!(
+            panel.files_current(&app).is_none(),
+            "the files are from the old toolpath"
+        );
+        frame(&mut panel, &ctx, &mut app, Some(&run));
+        assert!(panel.job.is_some(), "the dialog posts again");
+        settle(&mut panel, &ctx, &mut app, Some(&run));
+        let files = panel.files_current(&app).expect("current again");
+        assert!(!Arc::ptr_eq(&files.run, &before), "from the new posting");
         let _ = std::fs::remove_dir_all(dir);
     }
 

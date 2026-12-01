@@ -151,7 +151,9 @@ fn button(snapshot: &Snapshot, name: &str) -> egui::Rect {
 }
 
 fn check(snapshot: &Snapshot, screen: egui::Vec2, case: &str) {
-    check_actions(snapshot, screen, case, ["Cancel", "Write G-code"]);
+    // The footer closes the dialog with Close: nothing is cancelled, the
+    // choices are kept for the next opening (issue #872).
+    check_actions(snapshot, screen, case, ["Close", "Write G-code"]);
 }
 
 fn check_actions(snapshot: &Snapshot, screen: egui::Vec2, case: &str, names: [&str; 2]) {
@@ -222,7 +224,8 @@ fn layout(files: bool) {
     app.set_post(choices.selection());
     app.set_output_grouping(choices.grouping);
     let run = files.then(|| Arc::new(app.regenerate().unwrap()));
-    for (width, height) in [(1366.0, 768.0), (1920.0, 1080.0)] {
+    // The verified sizes of UI-16, and 1366 × 768 as best effort (decision 0706).
+    for (width, height) in [(1920.0, 1080.0), (1920.0, 1000.0), (1366.0, 768.0)] {
         for scale in [1.0, 1.2] {
             for size in [[980.0, 700.0], [720.0, 460.0]] {
                 let ctx = egui::Context::default();
@@ -260,7 +263,7 @@ fn layout(files: bool) {
                 check(&top, screen, &case);
                 let bottom = draw(&mut panel, &app, &ctx, screen, size, true, &mut clock);
                 check(&bottom, screen, &case);
-                for action in ["Cancel", "Write G-code"] {
+                for action in ["Close", "Write G-code"] {
                     assert!(
                         (button(&top, action).top() - button(&bottom, action).top()).abs() < 0.5,
                         "{case}: {action} moved while scrolling"
@@ -335,7 +338,12 @@ fn req_ui_12_req_ui_16_confirmations_and_results_keep_bounds_and_actions_while_s
     // Complete success, total failure, partial success and overwrite review.
     // Actual I/O/result wiring is covered in write_feedback_tests.
     for state in 0..4 {
-        for (w, h) in [(1366.0, 768.0), (1920.0, 1080.0), (720.0, 480.0)] {
+        for (w, h) in [
+            (1920.0, 1080.0),
+            (1920.0, 1000.0),
+            (1366.0, 768.0),
+            (720.0, 480.0),
+        ] {
             for scale in [1.0, 1.2] {
                 let ctx = egui::Context::default();
                 crate::theme::install_style(&ctx, crate::theme::Theme::Dark);

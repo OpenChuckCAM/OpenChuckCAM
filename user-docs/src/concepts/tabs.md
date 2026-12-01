@@ -24,7 +24,9 @@ Diameter
 Placement
 : **On the axis**, one tab on the rotary axis; or **Around the axis**, several tabs evenly spaced round it, set by **Count**, **Start angle** and **Offset from axis**.
 
-A tab must be at least as long along X as the tools that cut beside it are wide; otherwise the tool cannot cut the gap beside it to shape. The program warns when a tab is shorter, with "Tab length (operation ..., tool ...): ...", but makes the path. The tool may cut through such a tab and let the part come loose, so this is a possible collision: the export asks you to acknowledge it before it writes the G-code.
+A tab shorter along X than a tool is wide can leave a collar of stock beside it, because the tool cannot get down into the gap. The program tells you with a note, "Tab length (operation ..., tool ...): ...", in the **Results** tab and as a `note:` line on the command line, and makes the path. The note says where the tool is boxed in: where the held end and the part both stand beside the tab, all round the turn or over about so many degrees of it, so the tool may be unable to cut the gap to shape; or, where the part is narrower than the tab (the point of a cone, for example), that the tool is not boxed in and only a collar of stock may be left. It is information, and the export does not ask you to acknowledge it. Check that end in the simulation before running the program.
+
+A tab must also meet the part. A tab that stops short of the part's end, or that is narrower than the gap between the axis and an end that does not reach the axis (the end of a pin off the axis, for example), holds nothing there, and the part may drop or shift when it is cut free. That is a warning, "Tab (setup '...'): tab 1 (diameter 4.000 mm) does not meet the part at its head end: ...", in Setup, in Messages, in the command line's setup report and in the export's checks. Before it writes any G-code, the export asks you to tick "I have read the tabs listed for this result that hold nothing, and I know the part may drop or shift when it is cut free"; on the command line, pass `--acknowledge-unheld-tabs`. Make the tab wider or longer, or move it.
 
 ## Adding tabs
 
@@ -37,6 +39,8 @@ In the setup's **Workholding** section:
 Edits are a draft until you press **Apply**, which checks them against the part and the tools and stores them in the setup; **Revert** drops them. While a draft is not applied, Messages warns that the toolpaths, the simulation and the G-code still use the stored tabs. **Check against the part and tools** runs the same check without storing anything.
 
 Apply refuses only a tab outside the zones: it stores nothing and marks the row with the reason. It stores, with a warning kept on the tab's row, a tab shorter than the tools are wide, an automatic tab that has no room at its end of the part (it keeps its last position), and an automatic tab that overlaps one placed by hand. Read those warnings: the part is still held, but you may want to move the part, shorten the held region or remove a tab.
+
+A tab you placed by hand stays where it is when you change the stock, so a new **Start X**, **Length** or **Diameter** can leave it outside the stock. Such a value is refused, and the message names the tab and both ways out, for example "Workholding (setup 'Setup 1'): tab 1 (X -6.500 to -5.500) is not inside the stock (X -5.000 to 9.000). Change Start X, or move or remove tab 1 under Workholding and tabs and press Apply. Not applied." The value stays in its box and does not stop you: move or remove the tab and press **Apply**. The box then says the value is allowed now, and <kbd>Enter</kbd> applies it. A held region that would no longer fit is named the same way.
 
 ## After the job
 
