@@ -1,0 +1,17 @@
+# Run 1 (46278376867, commit 1767eb39): pose tables with platform-built inputs, transcribed from the job logs
+# Tables of the platform's maths are the same as in run 2 (ubuntu identical to its baseline except hypot 458fba35a7c5056d; windows and macos as in run-2-default.txt).
+HASH x86_64 pose:cylinder (ubuntu)  1dac7efefe70dae0
+HASH x86_64 pose:cone (ubuntu)  da26d5f5e9d4f042
+HASH x86_64 pose:sphere (ubuntu)  d70d1e96cd8d2552
+HASH x86_64 pose:helical_groove (ubuntu)  1ad4ddeb465488a4
+HASH x86_64 pose:ruled_hyperboloid (ubuntu)  d5d00f8d82d44dc7
+HASH x86_64 pose:cylinder (windows)  5980caaa1ce4cda9
+HASH x86_64 pose:cone (windows)  cf43b8d5df6f1b6a
+HASH x86_64 pose:sphere (windows)  49ff7ca715472087
+HASH x86_64 pose:helical_groove (windows)  1dca68ae524fd793
+HASH x86_64 pose:ruled_hyperboloid (windows)  fcdf803849462ecb
+HASH aarch64 pose:cylinder (macos)  66a812f30c2277c9
+HASH aarch64 pose:cone (macos)  0314377ac94a861d
+HASH aarch64 pose:sphere (macos)  00cad3ff2fe525ee
+HASH aarch64 pose:helical_groove (macos)  e3110832384cea86
+HASH aarch64 pose:ruled_hyperboloid (macos)  570fc845d8793395
