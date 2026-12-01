@@ -53,4 +53,10 @@ Tests were written first, each seen failing before the code:
   - The test takes 8 s in release.
 - The face flow suite (65 tests) passes unchanged.
 
+After merging `main` aed7ffb5 (1 Dec 2026), with decision 0734's band-and-tips split in place:
+- The face is marked across the rotary axis after its cut, whichever way it was cut, so a split face gets the note too. The split's and the outline's own cuts start with it off.
+- Face 15 of the public blisk (the kernel test above, and `face_flow_blisk` at a stepover of 1 mm with a 3 mm ball): 127 runs, all 34 passes cut, no unreached area, the note given, 1.0 s. That is the same as before the merge.
+- Face 0, the blisk's other end face (`face_flow_blisk`, the same settings): 41 of its 41 passes cut, no unreached area, and the note given. The issue reported 3 of 41.
+- A build without this change (main with #917's importer and zone changes) gives, on face 15, 11,965 runs, 109 unreached areas (33 of them "inf mm2") and 2 of 34 passes cut.
+
 Not verified: no air or wood cut. Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
