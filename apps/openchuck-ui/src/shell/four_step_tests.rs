@@ -300,7 +300,8 @@ fn req_ui_10_req_ui_11_the_step_bar_says_whether_g_code_was_written_from_the_pro
 
 #[test]
 fn req_ui_16_the_step_bar_and_simulate_footer_fit_at_the_supported_sizes() {
-    // UI-16 and the X8 checks: 1366 × 768 and 1920 × 1080, at 100% and 120%.
+    // UI-16 (decision 0706): the verified 1920 × 1080 and 1920 × 1000 at
+    // 100%, and 120%; 1366 × 768 as best effort.
     let mut rig = on_simulate("four-layout", egui::vec2(1366.0, 768.0));
     set_stepover(&mut rig, 0.5);
     for (size, ppp) in [
@@ -308,6 +309,7 @@ fn req_ui_16_the_step_bar_and_simulate_footer_fit_at_the_supported_sizes() {
         (egui::vec2(1366.0, 768.0), 1.2),
         (egui::vec2(1920.0, 1080.0), 1.0),
         (egui::vec2(1920.0, 1080.0), 1.2),
+        (egui::vec2(1920.0, 1000.0), 1.0),
     ] {
         // Physical pixels at the scale: the window in logical pixels.
         rig.size = size / ppp;
@@ -514,7 +516,7 @@ fn write_through_dialog(
 ) -> Vec<(String, Vec<u8>)> {
     open(rig);
     assert!(rig.shell.export.is_open());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let deadline = std::time::Instant::now() + crate::testing::wait_limit(120);
     // Scroll back to the top a few times even when the files are ready at
     // once (posted files are reused when nothing changed, decision 0710):
     // the preview's "Go to line" shows at any scroll, so it alone does not

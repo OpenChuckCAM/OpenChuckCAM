@@ -222,7 +222,7 @@ fn req_ui_23_a_gone_recent_folder_is_forgotten_from_the_card() {
     // The check runs off the UI thread; it may have run before the folder
     // went, so let it be due again.
     rig.shell.recent_checked_at = None;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + crate::testing::wait_limit(10);
     while rig.shell.settings.recent.len() != 1 {
         assert!(
             std::time::Instant::now() < deadline,
@@ -239,8 +239,9 @@ fn req_ui_23_a_gone_recent_folder_is_forgotten_from_the_card() {
 
 #[test]
 fn req_ui_23_req_ui_16_the_start_card_fits_the_view_with_ten_recent_projects() {
-    for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0)] {
-        let (mut rig, root, _) = rig_with_recent(&format!("start-fit-{w}"), 10);
+    // The verified sizes of UI-16, and 1366 × 768 as best effort (decision 0706).
+    for (w, h) in [(1920.0, 1080.0), (1920.0, 1000.0), (1366.0, 768.0)] {
+        let (mut rig, root, _) = rig_with_recent(&format!("start-fit-{w}-{h}"), 10);
         rig.size = egui::vec2(w, h);
         for _ in 0..4 {
             rig.frame(Vec::new());

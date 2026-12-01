@@ -535,12 +535,20 @@ fn held_notes(
             unfaced,
             above,
             diameter,
-            ..
+            x_extent,
         } => {
+            let faced = description::faced_span(x_extent, &unfaced);
             let mut notes = held::notes(&[("round".into(), unfaced)], false);
             let leave = parameters.number(crate::params::names::STOCK_TO_LEAVE)?;
             let stepover = parameters.number(crate::params::names::STEPOVER)?;
-            notes.extend(above_note(&above, diameter, leave, stepover, stock_radius));
+            notes.extend(above_note(
+                &above,
+                faced,
+                diameter,
+                leave,
+                stepover,
+                stock_radius,
+            ));
             return Ok(notes);
         }
         description::FacingGeometry::End { .. } => return Ok(Vec::new()),
@@ -557,6 +565,7 @@ fn held_notes(
 /// where, how far the part reaches, and what to change to face it all.
 fn above_note(
     above: &[description::PartAbove],
+    faced: (f64, f64),
     diameter: f64,
     leave: f64,
     stepover: f64,
@@ -565,17 +574,19 @@ fn above_note(
     if above.is_empty() {
         return None;
     }
-    let grow = description::above_grow(leave, stepover);
-    let spans: Vec<String> = above
+    // The stretches as the completion check leaves them: widened, clipped
+    // to the faced span and joined where they meet (issue #1013).
+    let left = description::unfaced_above(faced, above, description::above_grow(leave, stepover));
+    let spans: Vec<String> = left
         .iter()
-        .map(|a| crate::words::x_span(a.x.0 - grow, a.x.1 + grow))
+        .map(|a| crate::words::x_span(a.x.0, a.x.1))
         .collect();
     let spans = match spans.as_slice() {
         [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
         [] => String::new(),
     };
-    let reach = above.iter().map(|a| a.reach).fold(0.0, f64::max);
+    let reach = left.iter().map(|a| a.reach).fold(0.0, f64::max);
     // Rounded up to 0.01 mm, so that the size it names faces it all; a part
     // that only touches a size (to a float's rounding) is faced at it.
     let size = (2.0 * (reach - description::TOUCH) * 100.0).ceil() / 100.0;
@@ -664,9 +675,39 @@ mod above_note_tests {
             x: (31.0, 36.0),
             reach,
         }];
-        above_note(&above, 22.0, 1.0, 2.0, stock_radius)
+        above_note(&above, (0.0, 63.0), 22.0, 1.0, 2.0, stock_radius)
             .unwrap()
             .text
+    }
+
+    #[test]
+    fn req_op_24_req_nfr_07_round_facing_names_only_stretches_within_its_faced_span() {
+        // Issue #1013 item 1: a stretch at the start of the faced span X 10 to
+        // 40 is named from X 10, where facing starts, not from before it; two
+        // stretches whose widenings meet are named as one.
+        let near = |x0: f64, x1: f64| PartAbove {
+            x: (x0, x1),
+            reach: 11.5,
+        };
+        let t = crate::words::plain(
+            &above_note(
+                &[near(10.0, 11.0), near(20.0, 21.0), near(25.0, 26.0)],
+                (10.0, 40.0),
+                22.0,
+                1.0,
+                2.0,
+                Some(12.0),
+            )
+            .unwrap()
+            .text,
+        );
+        assert!(
+            t.starts_with(
+                "Round facing leaves X 10.000 to 14.051 and X 16.949 to 29.051 unfaced at the \
+                 finished diameter of 22.000 mm"
+            ),
+            "{t}"
+        );
     }
 
     #[test]

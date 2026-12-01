@@ -770,3 +770,192 @@ fn req_set_10_req_ui_13_a_copy_says_its_confirmed_marks_were_made_on_the_source(
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// SET-10, UI-13 and NFR-12 (issue #839 item 1; decision 0655 item 3): a copy of the Z1, saved and
+/// then edited, still warns that its confirmed marks were made on the Z1 after Cancel reloads
+/// the saved copy. Choosing another machine and coming back drops the warning, as before.
+#[test]
+fn req_set_10_req_ui_13_cancel_keeps_the_copy_warning() {
+    let dir = folder("copy-cancel");
+    let mut window =
+        MachineLibraryWindow::new(Some(dir.clone()), Some(folder("copy-cancel-tools")));
+    window.open(false);
+    window.click(Selected::BuiltIn("built-in makera-z1".into()));
+    window.duplicate(None);
+    assert_eq!(window.save(), None);
+    assert!(window.copy_warning().is_some(), "the saved copy warns");
+    window.set_value(None, fields::FEED_LINEAR, num(5000.0));
+    window.cancel();
+    assert_eq!(
+        window.draft().unwrap().profile.max_feeds.linear.0,
+        z1().max_feeds.linear.0,
+        "Cancel reloads the saved copy"
+    );
+    let warning = window
+        .copy_warning()
+        .expect("the copy still warns after Cancel");
+    assert!(
+        warning.starts_with("This machine is a copy of Makera Z1."),
+        "{warning}"
+    );
+    // Another machine chosen: the warning is not carried to it.
+    window.click(Selected::BuiltIn("built-in makera-z1".into()));
+    assert_eq!(window.copy_warning(), None);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The centre of the box on the row labelled `label`: the drawn text `shown` nearest that label
+/// along the row.
+fn box_on_row(rig: &Rig, label: &str, shown: &str) -> egui::Pos2 {
+    let rects = rig.text_rects();
+    let y = rects
+        .iter()
+        .find(|(t, _)| t.trim() == label)
+        .unwrap_or_else(|| {
+            panic!(
+                "no label {label:?} in {:?}",
+                rects.iter().map(|r| r.0.clone()).collect::<Vec<_>>()
+            )
+        })
+        .1
+        .center()
+        .y;
+    rects
+        .iter()
+        .filter(|(t, _)| t.trim() == shown)
+        .min_by(|a, b| {
+            (a.1.center().y - y)
+                .abs()
+                .total_cmp(&(b.1.center().y - y).abs())
+        })
+        .unwrap_or_else(|| panic!("no {shown:?} beside {label:?}"))
+        .1
+        .center()
+}
+
+/// SET-10 and NFR-07 (issue #839 item 2; decision 0657 item 4): a value the window refuses at
+/// its foot (Safe Z 10 on the Z1, below its safe cylinder) clears its refusal when the box is
+/// given the applied value back through the form's own box: typed back, or put back with Esc,
+/// which sends no change. A value refused under the box itself clears too.
+#[test]
+fn req_set_10_req_nfr_07_typing_the_applied_value_back_clears_the_refusal() {
+    let mut rig = rig_with_z1("machines-typed-back");
+    rig.shell.machine_library = MachineLibraryWindow::new(Some(folder("typed-back")), None);
+    rig.shell.open_machine_library();
+    draw(&mut rig);
+    let applied = format!("{:.3}", z1().clearance.safe_z.0);
+    scroll_to(&mut rig, "Safe Z");
+    let at = box_on_row(&rig, "Safe Z", &applied);
+    rig.click(at);
+    type_here(&mut rig, "10");
+    let refused = rig
+        .shell
+        .machine_library
+        .message()
+        .filter(|m| m.1)
+        .cloned()
+        .unwrap_or_else(|| {
+            panic!(
+                "not refused: {:?} safe z {} texts {:?}",
+                rig.shell.machine_library.message(),
+                copy(&rig).0.clearance.safe_z.0,
+                rig.texts()
+                    .iter()
+                    .filter(|t| t.0.contains("must")
+                        || t.0.contains("10")
+                        || t.0.contains("below")
+                        || t.0.contains("Safe Z"))
+                    .collect::<Vec<_>>()
+            )
+        });
+    assert!(rig.shows(&refused.0), "the refusal is drawn");
+    // The box now shows what was typed; the refusal may have moved it.
+    scroll_to(&mut rig, "Safe Z");
+    let at = box_on_row(&rig, "Safe Z", "10");
+    rig.click(at);
+    type_here(&mut rig, &applied);
+    assert!(
+        rig.shell.machine_library.message().is_none_or(|m| !m.1),
+        "{:?}",
+        rig.shell.machine_library.message()
+    );
+    assert!(!rig.shows(&refused.0), "the refusal is gone");
+    assert_eq!(copy(&rig).0.clearance.safe_z.0, z1().clearance.safe_z.0);
+    // Refused again, then Esc puts the applied value back in the box, which sends no change:
+    // the refusal goes too.
+    scroll_to(&mut rig, "Safe Z");
+    rig.click(box_on_row(&rig, "Safe Z", &applied));
+    type_here(&mut rig, "10");
+    assert!(rig.shows(&refused.0), "the refusal is drawn again");
+    scroll_to(&mut rig, "Safe Z");
+    rig.click(box_on_row(&rig, "Safe Z", "10"));
+    rig.press(egui::Key::Escape, egui::Modifiers::NONE);
+    draw(&mut rig);
+    assert!(
+        rig.shell.machine_library.message().is_none_or(|m| !m.1),
+        "after Esc: {:?}",
+        rig.shell.machine_library.message()
+    );
+    assert!(!rig.shows(&refused.0), "the refusal is gone after Esc");
+    assert_eq!(copy(&rig).0.clearance.safe_z.0, z1().clearance.safe_z.0);
+    // Refused under the box: typing the applied value back clears it too.
+    scroll_to(&mut rig, "Lowest X");
+    rig.click(centre_of(&rig, "-207.000"));
+    type_here(&mut rig, "10");
+    let under = "The lowest X (10 mm) must not be above the highest X (-1 mm).";
+    assert!(rig.shows(under), "the refusal is drawn");
+    rig.click(centre_of(&rig, "10"));
+    type_here(&mut rig, "-207");
+    assert!(!rig.shows(under), "the refusal is gone");
+}
+
+/// Selects all in the box that has the keyboard, types `text` and presses Enter.
+fn type_here(rig: &mut Rig, text: &str) {
+    let key = |key, modifiers| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    rig.frame(vec![
+        key(egui::Key::A, egui::Modifiers::COMMAND),
+        egui::Event::Text(text.into()),
+        key(egui::Key::Enter, egui::Modifiers::NONE),
+    ]);
+    draw(rig);
+}
+
+/// Scrolls the machine form, the wheel over its Name row, until `label` is drawn fully inside
+/// the window.
+fn scroll_to(rig: &mut Rig, label: &str) {
+    // Over the form, below its heading: it stays over the form as it scrolls.
+    let over = centre_of(rig, "Rotary reference X");
+    for _ in 0..40 {
+        let visible = rig.text_rects().iter().any(|(t, r)| {
+            t.trim() == label
+                && r.top() > 120.0
+                && r.bottom() < rig.ctx.content_rect().bottom() - 120.0
+        });
+        if visible {
+            return;
+        }
+        let down = rig
+            .text_rects()
+            .iter()
+            .find(|(t, _)| t.trim() == label)
+            .is_none_or(|(_, r)| r.bottom() >= 450.0);
+        rig.frame(vec![
+            egui::Event::PointerMoved(over),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                source: egui::MouseWheelSource::Unknown,
+                phase: egui::TouchPhase::Move,
+                delta: egui::vec2(0.0, if down { -60.0 } else { 60.0 }),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+        draw(rig);
+    }
+    panic!("{label:?} was not scrolled into view");
+}

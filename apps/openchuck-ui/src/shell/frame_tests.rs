@@ -81,7 +81,7 @@ impl Rig {
     /// job is done the dock draws only the transport row, so a test that
     /// read the rows under it straight after a run raced the job (OI-840).
     pub(super) fn settle(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(120);
+        let deadline = Instant::now() + crate::testing::wait_limit(120);
         loop {
             self.frame(Vec::new());
             let s = &self.shell;
@@ -416,7 +416,7 @@ fn req_ui_10_req_ui_11_the_steps_marks_and_primary_follow_the_project() {
     // The primary action generates; then the steps open.
     rig.shell.primary();
     rig.settle();
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while !rig.shell.overview.stale.is_empty() {
         assert!(Instant::now() < deadline, "timed out");
         rig.settle();
@@ -462,8 +462,16 @@ fn req_ui_16_panels_collapse_with_ctrl_1_2_3_and_on_a_small_window() {
         rig.press(key, Modifiers::COMMAND);
         assert!(!rig.shell.collapsed(region), "{region:?}");
     }
-    // Below 1366 × 768 the dock collapses first, then the inspector, and
-    // neither choice is kept.
+    // At the verified sizes of UI-16 (decision 0706) every region is open.
+    for window in crate::testing::VERIFIED_WINDOWS {
+        rig.size = window;
+        rig.frame(Vec::new());
+        for region in Region::ALL {
+            assert!(!rig.shell.collapsed(region), "{region:?} at {window:?}");
+        }
+    }
+    // Below the compact-window threshold (1366 × 768) the dock collapses
+    // first, then the inspector, and neither choice is kept.
     rig.size = egui::vec2(1300.0, 700.0);
     rig.frame(Vec::new());
     assert!(rig.shell.collapsed(Region::Dock));
@@ -476,8 +484,8 @@ fn req_ui_16_panels_collapse_with_ctrl_1_2_3_and_on_a_small_window() {
     // Ctrl 3 opens the dock the rule closed.
     rig.press(Key::Num3, Modifiers::COMMAND);
     assert!(!rig.shell.collapsed(Region::Dock));
-    // At 1366 × 768 itself every region stays open (UI-16).
-    rig.size = super::frame::SMALLEST;
+    // At the threshold itself every region stays open (UI-16).
+    rig.size = super::frame::COMPACT_WINDOW;
     rig.frame(Vec::new());
     for region in Region::ALL {
         assert!(!rig.shell.collapsed(region), "{region:?}");
@@ -706,7 +714,7 @@ fn two_stale(name: &str) -> (Rig, openchuck_app::project::id::OperationId) {
 
 /// Settles `rig` until `stale` operations are left stale.
 fn until_stale(rig: &mut Rig, stale: usize) {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig.shell.overview.stale.len() != stale {
         assert!(Instant::now() < deadline, "timed out");
         rig.settle();
@@ -1110,7 +1118,7 @@ fn req_imp_03_req_imp_04_req_imp_05_the_model_inspector_shows_its_sections() {
     rig.size = egui::vec2(1440.0, 2400.0);
     let model = rig.shell.app.as_ref().unwrap().project().models()[0].id;
     rig.shell.select(Selection::Model(model));
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     loop {
         rig.frame(Vec::new());
         if rig.shows("Triangles") {
@@ -1154,7 +1162,7 @@ fn req_ui_14_shift_g_on_a_turned_off_operation_is_refused_not_a_full_run() {
     rig.shell.select(Selection::Operation(first));
     rig.frame(Vec::new());
     rig.press(Key::G, Modifiers::SHIFT);
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig.shell.run.is_running() {
         assert!(Instant::now() < deadline, "timed out");
         rig.settle();
@@ -1178,7 +1186,7 @@ fn req_ui_25_the_draft_and_the_selected_solid_reach_the_view() {
     let setup = rig.shell.app.as_ref().unwrap().project().setups()[0].id;
     rig.shell.choose_setup(setup, Some(SetupPart::Workholding));
     // The part-extent job places the solids.
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig
         .shell
         .workholding_panel
@@ -1269,7 +1277,7 @@ fn req_ui_11_req_nfr_12_an_apply_that_finishes_after_the_section_is_left_is_stor
     };
     assert!(!not_applied(&rig));
     rig.shell.choose_setup(setup, Some(SetupPart::Workholding));
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig
         .shell
         .workholding_panel
@@ -1324,7 +1332,7 @@ fn req_ui_11_req_nfr_12_an_apply_that_finishes_after_the_section_is_left_is_stor
             .tabs
             .clone()
     };
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while stored_tabs(&rig) != tabs {
         assert!(
             Instant::now() < deadline,
@@ -1351,7 +1359,7 @@ fn generated_with_workholding_open(name: &str) -> (Rig, SetupId, OperationId) {
     rig.shell.app.as_ref().unwrap().regenerate().unwrap();
     rig.shell.overview_dirty = true;
     rig.shell.choose_setup(setup, Some(SetupPart::Workholding));
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig
         .shell
         .workholding_panel
@@ -1488,7 +1496,7 @@ fn req_ui_08_req_ui_11_req_nfr_12_ctrl_enter_applies_the_draft_and_makes_the_ope
         key(false),
     ]);
     rig.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while stored_tabs(&rig, setup) != tabs {
         assert!(
             Instant::now() < deadline,
@@ -1529,7 +1537,7 @@ fn req_op_21_req_ui_11_req_nfr_12_a_refused_apply_stores_nothing_and_says_the_dr
             .press_apply(app, &stored);
     }
     rig.shell.select(Selection::Operation(op));
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig.shell.workholding_panel.as_ref().unwrap().is_checking() {
         assert!(Instant::now() < deadline, "the check did not finish");
         rig.frame(Vec::new());
@@ -1886,8 +1894,11 @@ fn req_ui_11_the_step_bar_says_the_overall_status_in_words_and_shape() {
     );
     assert!(rig.shows("Error to fix"));
     // The badge and the step names do not run into each other, at the
-    // smallest window the specification names (UI-16) and at 120 % scale.
+    // verified sizes of UI-16 and, as best effort, at 1366 × 768 at 100 %
+    // and 120 % scale (decision 0706).
     for (size, ppp) in [
+        (egui::vec2(1920.0, 1080.0), 1.0),
+        (egui::vec2(1920.0, 1000.0), 1.0),
         (egui::vec2(1366.0, 768.0), 1.0),
         (egui::vec2(1366.0, 768.0), 1.2),
     ] {
@@ -1974,7 +1985,7 @@ fn req_nfr_12_req_ui_06_undoing_a_turn_off_brings_the_path_back() {
     let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
     rig.shell.primary();
     rig.settle();
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(120);
     let drawn = |rig: &Rig| {
         rig.shell
             .viewport
@@ -2074,7 +2085,15 @@ fn setup_entries(window: (f32, f32), scale: f32, pane: f32) -> (Vec<egui::Rect>,
 /// and UI scales of the trial.
 #[test]
 fn req_ui_16_req_ui_07_entry_boxes_fit_the_pane_and_the_scroll_bar_never_covers_them() {
-    for window in [(1366.0, 768.0), (1920.0, 700.0), (1100.0, 700.0)] {
+    // The verified sizes of UI-16, then smaller windows as best effort
+    // (decision 0706).
+    for window in [
+        (1920.0, 1080.0),
+        (1920.0, 1000.0),
+        (1366.0, 768.0),
+        (1920.0, 700.0),
+        (1100.0, 700.0),
+    ] {
         for scale in [1.0, 1.2] {
             for pane in [280.0, 388.0, 520.0] {
                 let (entries, left, right, bar) = setup_entries(window, scale, pane);
@@ -2548,7 +2567,7 @@ fn req_ui_15_req_gc_05_a_confirmed_file_name_template_is_kept_across_projects() 
 fn req_ui_14_req_ui_09_ctrl_shift_g_makes_every_operation_again() {
     let mut rig = Rig::cube("frame-regenerate-all", None);
     rig.shell.generate(false);
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig.shell.run.is_running() || !rig.shell.overview.stale.is_empty() {
         assert!(Instant::now() < deadline, "timed out");
         rig.settle();
@@ -2556,7 +2575,7 @@ fn req_ui_14_req_ui_09_ctrl_shift_g_makes_every_operation_again() {
     let operations = rig.shell.app.as_ref().unwrap().project().operations().len();
     rig.press(Key::G, Modifiers::COMMAND | Modifiers::SHIFT);
     assert!(rig.shell.run.is_running() || rig.shell.run.last().is_some());
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while rig.shell.run.is_running() {
         assert!(Instant::now() < deadline, "timed out");
         rig.settle();

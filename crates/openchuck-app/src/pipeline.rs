@@ -101,6 +101,11 @@ pub struct GroupInfo {
     /// records 0538 and 0661). Rapids no deeper are notes of the run. Empty
     /// when the run did not simulate the stock.
     pub rapid_cuts: Vec<openchuck_sim::RapidCut>,
+    /// The setup's tabs that do not meet the part, as sentences (issue
+    /// #963; decision 0733): a tab that holds nothing, which writing the
+    /// files waits for the user to acknowledge. The same for every group of
+    /// the setup.
+    pub unheld_tabs: Vec<String>,
 }
 
 /// The result of regenerating a project.
@@ -567,8 +572,17 @@ pub(crate) fn regenerate(
                 .and_then(|id| project.tools().iter().find(|t| t.id == id))
                 .map_or(0.0, |t| t.tool.flute_length.0);
             if crate::tool_load::warns(&operation.strategy)
-                && let Some(warning) =
-                    crate::tool_load::warning(summary, limit, &linked.group, flute)
+                && let Some(warning) = crate::tool_load::warning(
+                    summary,
+                    limit,
+                    &linked.group,
+                    flute,
+                    project
+                        .setup(operation.setup)
+                        .map_or_else(openchuck_types::position::WorkFrame::default, |s| {
+                            openchuck_types::position::WorkFrame::of_setup(&s.frame)
+                        }),
+                )
             {
                 warnings.push(warning);
             }
@@ -606,6 +620,7 @@ pub(crate) fn regenerate(
             unreached: std::sync::Arc::clone(&path.unreached),
             facing: path.facing.clone(),
             rapid_cuts,
+            unheld_tabs: path.unheld_tabs.clone(),
         });
         // Everything this operation needs of its own is done; the run is
         // not, so it shows finalising until the run is committed (0517).
@@ -692,6 +707,24 @@ pub(crate) fn regenerate(
             // (SIM-05, NFR-12; issue 478).
             if let Some(summary) = finished.reach.as_ref().and_then(|r| r.enclosed.as_ref()) {
                 regeneration.warnings.push(summary.warning(&finished.setup));
+            }
+            // Closed pockets too small to measure: a warning here only when
+            // they are a share of the surface that matters; the note is in
+            // Messages whatever their share (issue 849).
+            if let Some(summary) = finished
+                .reach
+                .as_ref()
+                .and_then(|r| r.too_small)
+                .filter(|t| t.is_warning())
+            {
+                let zero = project
+                    .setups()
+                    .iter()
+                    .find(|s| s.id == finished.id)
+                    .map_or(0.0, |s| s.frame.work_offset.x.0);
+                regeneration
+                    .warnings
+                    .push(summary.message(&finished.setup, zero));
             }
             report.setups.push(finished);
             own.finish();

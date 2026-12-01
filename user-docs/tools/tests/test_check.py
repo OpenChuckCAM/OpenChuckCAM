@@ -176,8 +176,15 @@ class Pins(unittest.TestCase):
 class ReleaseChecks(unittest.TestCase):
     """Decision 0400 section R: the checks the release workflow adds for an app-v tag."""
 
-    def site(self, version, notes):
+    RELEASE = "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v{}"
+    NIGHTLY = "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly"
+
+    def site(self, version, notes, install=None):
         d = tempfile.mkdtemp()
+        if install is None:
+            install = f'<p><a href="{self.RELEASE.format(version)}">this release</a></p>'
+        write(d, "start/install.html", page(body=install, version=version,
+                                           stamp=f"Describes OpenChuckCAM {version} (app-v{version}, commit abc1234)"))
         write(d, "index.html", page(version=version, stamp=f"Describes OpenChuckCAM {version} (app-v{version}, commit abc1234)"))
         write(d, "release-notes.html", page(body=notes, version=version,
                                             stamp=f"Describes OpenChuckCAM {version} (app-v{version}, commit abc1234)"))
@@ -196,6 +203,94 @@ class ReleaseChecks(unittest.TestCase):
         d = self.site("0.31.0", '<h2>0.31.0</h2>')
         problems = check.release_problems(d, "0.32.0")
         self.assertTrue(any("stamp" in p or "version" in p for p in problems))
+
+
+    def test_req_nfr_19_a_release_copy_that_links_the_nightly_build_fails(self):
+        # Issue 1004: a reader of a release's guide is sent to its own binaries, never a development build.
+        d = self.site("0.31.0", '<h2>0.31.0</h2>',
+                      install=f'<a href="{self.RELEASE.format("0.31.0")}">r</a> <a href="{self.NIGHTLY}">nightly</a>')
+        problems = check.release_problems(d, "0.31.0")
+        self.assertTrue(any("nightly" in p for p in problems), problems)
+
+    def test_req_nfr_19_a_nightly_link_on_any_page_of_a_release_copy_fails(self):
+        d = self.site("0.31.0", '<h2>0.31.0</h2>')
+        write(d, "examples/create-a-post.html", page(body=f'<a href="{self.NIGHTLY}">n</a>', version="0.31.0",
+                                                     stamp="Describes OpenChuckCAM 0.31.0 (app-v0.31.0, commit abc1234)"))
+        problems = check.release_problems(d, "0.31.0")
+        self.assertTrue(any("create-a-post.html" in p and "nightly" in p for p in problems), problems)
+
+    def test_req_nfr_19_a_release_install_page_without_its_own_release_link_fails(self):
+        d = self.site("0.31.0", '<h2>0.31.0</h2>', install="<p>No link.</p>")
+        problems = check.release_problems(d, "0.31.0")
+        self.assertTrue(any("app-v0.31.0" in p and "install" in p for p in problems), problems)
+        d = self.site("0.31.0", '<h2>0.31.0</h2>', install=f'<a href="{self.RELEASE.format("0.30.0")}">old</a>')
+        self.assertTrue(any("app-v0.31.0" in p for p in check.release_problems(d, "0.31.0")))
+
+    def test_req_nfr_19_a_longer_version_does_not_stand_for_the_release_link(self):
+        # app-v0.55.10 starts with app-v0.55.1: the link must be exactly the release's own page.
+        d = self.site("0.55.1", '<h2>0.55.1</h2>', install=f'<a href="{self.RELEASE.format("0.55.10")}">other</a>')
+        self.assertTrue(any("app-v0.55.1" in p and "install" in p for p in check.release_problems(d, "0.55.1")))
+        d = self.site("0.55.1", '<h2>0.55.1</h2>', install=f'<a href="{self.RELEASE.format("0.55.1")}">r</a>')
+        self.assertEqual(check.release_problems(d, "0.55.1"), [])
+        d = self.site("0.55.1", '<h2>0.55.1</h2>', install=f'<a href="{self.RELEASE.format("0.55.1")}#assets">r</a>')
+        self.assertEqual(check.release_problems(d, "0.55.1"), [])
+
+    def test_req_nfr_19_a_release_copy_without_an_install_page_fails(self):
+        d = self.site("0.31.0", '<h2>0.31.0</h2>')
+        os.remove(os.path.join(d, "start", "install.html"))
+        self.assertTrue(any("install.html is missing" in p for p in check.release_problems(d, "0.31.0")))
+
+    def test_req_nfr_12_a_release_copy_does_not_call_itself_a_development_build(self):
+        d = self.site("0.31.0", '<h2>0.31.0</h2>', install=f'<a href="{self.RELEASE.format("0.31.0")}">r</a> A development build has passed none.')
+        self.assertTrue(any("development build" in p for p in check.release_problems(d, "0.31.0")))
+        # The release notes may name it, and so may another page of a screenshot or a past event.
+        d = self.site("0.31.0", f'<h2>0.31.0</h2><p>The nightly build, a development build, <a href="{self.NIGHTLY}">n</a>.</p>')
+        write(d, "start/limitations.html", page(body="<p>Development builds exist for Linux.</p> A development build.", version="0.31.0",
+                                                stamp="Describes OpenChuckCAM 0.31.0 (app-v0.31.0, commit abc1234)"))
+        self.assertEqual(check.release_problems(d, "0.31.0"), [])
+
+
+class TrialCopy(unittest.TestCase):
+    """Issue 1004: a pull request builds a throwaway release copy and runs only the download-link checks on it."""
+
+    def test_req_nfr_19_the_trial_check_passes_a_copy_with_its_own_links_and_fails_a_stray_nightly_link(self):
+        release = "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v0.0.0"
+        nightly = "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly"
+        good = tempfile.mkdtemp()
+        write(good, "start/install.html", page(body=f'<a href="{release}">r</a>', version="0.0.0"))
+        bad = tempfile.mkdtemp()
+        write(bad, "start/install.html", page(body=f'<a href="{release}">r</a><a href="{nightly}">n</a>', version="0.0.0"))
+        self.assertEqual(check.main(["--site", good, "--release-downloads", "0.0.0"]), 0)
+        self.assertEqual(check.main(["--site", bad, "--release-downloads", "0.0.0"]), 1)
+
+
+class LatestChecks(unittest.TestCase):
+    """Issue 1004: the latest copy keeps the nightly download and also links the newest release."""
+
+    LATEST = "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/latest"
+    NIGHTLY = "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/nightly"
+
+    def site(self, install, version="latest"):
+        d = tempfile.mkdtemp()
+        write(d, "start/install.html", page(body=install, version=version))
+        return d
+
+    def test_req_nfr_19_latest_with_both_links_passes(self):
+        d = self.site(f'<a href="{self.NIGHTLY}">n</a> <a href="{self.LATEST}">r</a>')
+        self.assertEqual(check.latest_problems(d), [])
+
+    def test_req_nfr_19_latest_without_the_nightly_link_fails(self):
+        problems = check.latest_problems(self.site(f'<a href="{self.LATEST}">r</a>'))
+        self.assertTrue(any("nightly" in p for p in problems), problems)
+
+    def test_req_nfr_19_latest_without_the_latest_release_link_fails(self):
+        problems = check.latest_problems(self.site(f'<a href="{self.NIGHTLY}">n</a>'))
+        self.assertTrue(any("releases/latest" in p for p in problems), problems)
+
+    def test_req_nfr_19_a_released_copy_in_the_site_is_not_judged_as_latest(self):
+        # The assembled site holds the published copies as they were released (decision 0400 section V).
+        d = self.site("<p>No links.</p>", version="0.55.1")
+        self.assertEqual(check.latest_problems(d), [])
 
 
 class Screens(unittest.TestCase):
