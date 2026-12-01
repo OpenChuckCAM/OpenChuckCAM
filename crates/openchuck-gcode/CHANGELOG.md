@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.85.0
+
+- **Family release (0.85.0; PATH-QUALITY; issues #1076 and #1083):** `openchuck-path` keeps an end the probe alone meets a Stepdown off the rotary axis and refines face flow's notes on a face that closes round on itself; no change to this crate.
+
+## 0.84.0
+
+- **Family release (0.84.0; PATH-QUALITY; issue #1013):** `openchuck-path` clips Round facing's unfaced stretches to the faced span and measures them there; no change to this crate.
+
+## 0.83.0
+
+- **Family release (0.83.0; PATH-QUALITY; issue #1011):** `openchuck-path` no longer faces a free end down to the rotary axis where a ray finds no material under the probe; no change to this crate.
+
+## 0.82.0
+
+- **Family release (0.82.0; SEV1-929; issue #940):** `openchuck-path` times each axis's own change of a fed move as written (changed output: some F words of short Z-limited moves lower); no change to this crate.
+
+## 0.81.0
+
+- **Family release (0.81.0; PATH-QUALITY, issue #1029):** `openchuck-path` changes how face flow cuts a face that closes round on itself and adds two notes; no change to this crate.
+
+## 0.80.0 (SE-PERF; issue #1023; the follow-up of 29 Nov 2026 to decision 0506; not breaking)
+
+- **Fixed:** `compare` and `compare_with_moves` accept a fed block that turns A alone through IR poses a single written unit of A apart (0.001 degree at three decimals). The pose before the block's end, which is within the A tolerance of it, was taken for the end, and the comparison then failed with "the G-code ends before the IR does" on a correct file. A pose within the tolerance of the end is now on the way when the next pose lies on the block beyond it. No API change; a comparison that passed still passes.
+
 ## 0.79.0
 
 - **Family release (0.79.0; WORK-FRAME, WF-1):** `openchuck-types` writes a position in a message from the work zero and `openchuck-path` follows it; no change to this crate.

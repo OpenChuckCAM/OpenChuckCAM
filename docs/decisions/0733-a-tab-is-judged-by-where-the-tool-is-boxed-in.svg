@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 330" role="img" aria-labelledby="t d">
+  <title id="t">Where a short tab boxes the tool in, and a tab that misses the part</title>
+  <desc id="d">Three drawings. First, a side view along the rotary axis: a held end, a short tab and a part end as wide as the tab, with the tool between the two walls: boxed in. Second, the same with the part ending in a point narrower than the tab: the tool has the part side open and only a collar of stock may be left. Third, an end view: a small round tab on the axis and the end face of an off-axis pin that starts 2.5 mm from the axis: the tab does not meet the part and holds nothing.</desc>
+  <style>
+    .held{fill:#5b6770;stroke:#9aa7b4;stroke-width:1}
+    .part{fill:#8fb3d9;stroke:#9aa7b4;stroke-width:1}
+    .tab{fill:#f4c542;stroke:#7a6a1f;stroke-width:1}
+    .tool{fill:#d9d9d9;stroke:#1d2630;stroke-width:1.5}
+    .axis{stroke:#1d2630;stroke-width:1;stroke-dasharray:6 4;fill:none}
+    .disc{fill:#f4c542;stroke:#7a6a1f;stroke-width:1.5}
+    .face{fill:#8fb3d9;stroke:#1d2630;stroke-width:1.5}
+    .gap{stroke:#c0392b;stroke-width:2;fill:none}
+    text{font:13px sans-serif;fill:#1d2630}
+    .h{font-weight:bold;font-size:14px}
+  </style>
+  <text class="h" x="16" y="22">Boxed in: both walls reach the tab</text>
+  <g transform="translate(16,40)">
+    <line class="axis" x1="0" y1="90" x2="230" y2="90"/>
+    <rect class="held" x="0" y="20" width="70" height="140"/>
+    <rect class="tab" x="70" y="75" width="26" height="30"/>
+    <rect class="part" x="96" y="20" width="110" height="140"/>
+    <rect class="tool" x="76" y="-6" width="14" height="96"/>
+    <path class="gap" d="M70 12 L96 12"/>
+  </g>
+  <text x="16" y="222">The held end and the part stand beside a tab</text>
+  <text x="16" y="240">shorter than the tool: the tool may not get to</text>
+  <text x="16" y="258">the gap. Information: a collar may be left.</text>
+  <text class="h" x="266" y="22">Not boxed: the part is narrower</text>
+  <g transform="translate(266,40)">
+    <line class="axis" x1="0" y1="90" x2="230" y2="90"/>
+    <rect class="held" x="0" y="20" width="70" height="140"/>
+    <rect class="tab" x="70" y="75" width="26" height="30"/>
+    <polygon class="part" points="96,86 96,94 206,20 206,160"/>
+    <rect class="tool" x="104" y="-6" width="14" height="60"/>
+  </g>
+  <text x="266" y="222">The part ends in a point at the tab (a cone).</text>
+  <text x="266" y="240">The part side is open, so the tool is not boxed</text>
+  <text x="266" y="258">in; only a collar of stock may be left.</text>
+  <text class="h" x="526" y="22">A tab that misses the part</text>
+  <g transform="translate(526,40)">
+    <line class="axis" x1="0" y1="90" x2="230" y2="90"/>
+    <line class="axis" x1="60" y1="0" x2="60" y2="180"/>
+    <circle class="disc" cx="60" cy="90" r="22"/>
+    <rect class="face" x="105" y="40" width="115" height="100"/>
+    <path class="gap" d="M82 90 L105 90"/>
+  </g>
+  <text x="526" y="222">End view of the part's face: nearest 2.5 mm from</text>
+  <text x="526" y="240">the axis, a tab 4 mm across reaches 2 mm. It holds</text>
+  <text x="526" y="258">nothing: a warning to acknowledge.</text>
+  <text x="16" y="300">Red marks the gap the finding measures. The tool is drawn from the side; the end view looks along the rotary axis.</text>
+</svg>

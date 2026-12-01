@@ -2192,6 +2192,57 @@ struct Stretch {
     reason: UnreachedReason,
     /// Its area: its length times the width it stands for across.
     area: f64,
+    /// The piece of a split face it is on (0 elsewhere): stretches of two
+    /// pieces are two areas, even on neighbouring passes (CodeRabbit on
+    /// #1044).
+    group: usize,
+}
+
+/// A face's information note, given only while one of the points it is
+/// about still cuts after Shortest cut (all of them if `keys` is empty):
+/// a note about a pass Shortest cut leaves out is not given (CodeRabbit on
+/// #1044).
+struct StripNote {
+    text: String,
+    keys: Vec<[u64; 3]>,
+}
+
+impl StripNote {
+    /// A note about the points of `run`.
+    fn about(text: String, run: &[CutPoint]) -> Self {
+        Self {
+            text,
+            keys: run.iter().map(point_key).collect(),
+        }
+    }
+
+    /// A note given whatever Shortest cut leaves.
+    fn always(text: String) -> Self {
+        Self {
+            text,
+            keys: Vec::new(),
+        }
+    }
+}
+
+/// A point where the tool's centre is beyond the face's edge: its pass, its
+/// key, how far beyond, and its X and A.
+#[derive(Clone, Copy)]
+struct Beyond {
+    pass: usize,
+    key: [u64; 3],
+    depth: f64,
+    x: f64,
+    a: f64,
+}
+
+/// A cut point's key: its contact, bit for bit.
+fn point_key(c: &CutPoint) -> [u64; 3] {
+    [
+        c.contact.x.to_bits(),
+        c.contact.y.to_bits(),
+        c.contact.z.to_bits(),
+    ]
 }
 
 /// One face's cut: its passes in guide order, each as its runs, and what
@@ -2215,6 +2266,19 @@ struct FaceCut {
     ring_words: String,
     /// Its passes are already directed (rings, which never reverse).
     one_way: bool,
+    /// Cut as a band of rings and the pieces beyond it, one at a time:
+    /// the rings and the pieces counted (Automatic on a face that closes
+    /// round on itself, issue #1029).
+    split: Option<(usize, usize)>,
+    /// The notes for the strips narrower than the tool's flat end, each
+    /// cut in one pass down its middle, and why a face was not split.
+    strip_notes: Vec<StripNote>,
+    /// Where the tool's centre runs beyond the face's edge, point by point,
+    /// for the note written once Shortest cut has run.
+    beyond: Vec<Beyond>,
+    /// The passes (by place in `passes`) cut down the middle of a strip
+    /// narrower than the flat end, which a strip note covers.
+    narrow: Vec<usize>,
 }
 
 #[allow(clippy::too_many_lines)]
@@ -2349,13 +2413,113 @@ fn face_flow(
             (Pattern::Automatic, Some(f)) => notched(f),
             _ => true,
         };
-        cuts.push(match f {
-            Some(f) if !along_outline => cut_face(f, &tooling, &profile, context)?,
+        // Automatic on a face that closes round on itself: rings round its
+        // band, then each piece beyond it on its own (issue #1029).
+        let mut declined = None;
+        let split = match (settings.pattern, f) {
+            (Pattern::Automatic, Some(_)) if along_outline => outline::cut_split(
+                model,
+                brep,
+                *id,
+                face,
+                closed,
+                &tooling,
+                &profile,
+                context,
+                &mut declined,
+            )?,
+            _ => None,
+        };
+        cuts.push(match (f, split) {
+            (_, Some(cut)) => cut,
+            (Some(f), None) if !along_outline => cut_face(f, &tooling, &profile, context)?,
             _ => outline::cut_outline(model, brep, *id, face, closed, &tooling, &profile, context)?,
         });
+        // Why a face that closes round was not split (CodeRabbit on #1044).
+        if let (Some(note), Some(cut)) = (declined, cuts.last_mut()) {
+            cut.strip_notes.push(StripNote::always(note));
+        }
+        if let Some(cut) = cuts.last_mut() {
+            cut.beyond = beyond_points(face, cut, &tooling);
+        }
     }
     context.report("face-flow finishing", total as u64, Some(total as u64));
     assemble(cuts, &tooling, input, context)
+}
+
+/// The note for a face whose passes run the tool's centre beyond its edge
+/// by more than the tolerance (issue #1029; the owner's answer A to Q3): the
+/// centre, taken to its nearest point on the face, is off it along the face
+/// by more than the tolerance. The centre is the middle of a flat end (the
+/// tip, on the tool's axis); a ball's centre is taken to the part at its
+/// contact. Passes a
+/// narrow strip's note covers are left out. Information: the cut is still
+/// checked against the part as before (OP-12), and nothing here says it is
+/// safe (NFR-12).
+fn beyond_points(face: &ExactFace, cut: &FaceCut, tooling: &Tooling<'_>) -> Vec<Beyond> {
+    let tolerance = tooling.settings.tolerance;
+    let along = openchuck_types::kinematics::axis_direction(tooling.input.rotary.axis);
+    let flat_end = outline::flat_radius(tooling.profile) > 0.0;
+    let mut out = Vec::new();
+    for (k, runs) in cut.passes.iter().enumerate() {
+        if cut.narrow.contains(&k) {
+            continue;
+        }
+        let mut seed = None;
+        for c in runs.iter().flatten() {
+            let centre = if flat_end { c.tip } else { c.contact };
+            let near = match seed {
+                Some(uv) => face.closest_from(centre, uv, f64::INFINITY),
+                None => face.closest(centre),
+            };
+            let Some(near) = near else {
+                continue;
+            };
+            seed = Some(near.uv);
+            let off = centre - near.point.point;
+            let n = near.point.normal.get();
+            let d = (off - n * off.dot(n)).length();
+            if d > tolerance {
+                out.push(Beyond {
+                    pass: k,
+                    key: point_key(c),
+                    depth: d,
+                    x: c.tip.to_vec().dot(along),
+                    a: c.a.0,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The note for the points of `points` (those that still cut), as
+/// [`beyond_points`] describes: on how many passes, how far at most, and
+/// where.
+fn beyond_note(id: FaceId, points: &[Beyond], axis: &str) -> Option<String> {
+    let passes = points.iter().map(|b| b.pass).collect::<BTreeSet<_>>().len();
+    if passes == 0 {
+        return None;
+    }
+    let most = points.iter().map(|b| b.depth).fold(0.0, f64::max);
+    let span = |f: fn(&Beyond) -> f64| {
+        points
+            .iter()
+            .map(f)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v), hi.max(v))
+            })
+    };
+    let (x0, x1) = span(|b| b.x);
+    let (a0, a1) = span(|b| b.a);
+    Some(format!(
+        "face {}: on {} the tool's centre runs up to {most:.3} mm beyond the face's edge ({axis} \
+         {x0:.3} to {x1:.3} near A {a0:.0} to {a1:.0}); the tool still cuts the face with the \
+         part of its end that is over it, and past the edge it is over the neighbouring faces \
+         or the air",
+        id.0,
+        crate::counted(passes, "pass", "passes"),
+    ))
 }
 
 /// Whether the passes from a face's guide would leave it in places (its
@@ -2600,6 +2764,10 @@ fn cut_face(
         outline: false,
         ring_words,
         one_way: closed_face,
+        split: None,
+        strip_notes: Vec::new(),
+        beyond: Vec::new(),
+        narrow: Vec::new(),
     })
 }
 
@@ -2647,6 +2815,7 @@ fn split_runs(
             a: blocked.iter().map(|b| b.1).collect(),
             reason,
             area: length.max(SAMPLE_SPACING) * share * across,
+            group: 0,
         });
         blocked.clear();
     };
@@ -3063,7 +3232,8 @@ fn step_on(
         let phi = 90.0 - deg / tooling.sense;
         let normal = sp.normal.get();
         let target = polar(normal)?;
-        if (near(target, phi) - phi).abs() > settings.tilt + settings.lead.abs() + 1e-9 {
+        // A hair over the band for rounding, so a band of none still holds.
+        if (near(target, phi) - phi).abs() > settings.tilt + settings.lead.abs() + 1e-6 {
             return None;
         }
         let Sample::Cut(pose) = tooling.place(label, sp.point, normal, phi) else {
@@ -3135,13 +3305,12 @@ fn assemble(
     // reaching pass's runs by their first contact, to count the passes that
     // still cut (issue #631; CodeRabbit on #854).
     let mut plans: Vec<NotePlan> = Vec::new();
-    let key = |c: &CutPoint| {
-        [
-            c.contact.x.to_bits(),
-            c.contact.y.to_bits(),
-            c.contact.z.to_bits(),
-        ]
-    };
+    // Each face's own notes (strips cut in one pass down their middle, why
+    // it was not split, its centre beyond its edge; issue #1029), by the
+    // face's place in `plans`, given once Shortest cut has run.
+    let mut face_own: Vec<(usize, StripNote)> = Vec::new();
+    let mut beyond: Vec<(usize, FaceId, Vec<Beyond>)> = Vec::new();
+    let key = point_key;
     for mut cut in cuts {
         let geometric = cut.passes.len();
         let pass_keys: Vec<Vec<[u64; 3]>> = cut
@@ -3201,9 +3370,23 @@ fn assemble(
                 }
             }
         }
+        // Every pattern's notes on its face (CodeRabbit on #1044: an Along
+        // guide cut's note for a centre beyond the edge was dropped).
+        face_own.extend(cut.strip_notes.drain(..).map(|n| (plans.len(), n)));
+        beyond.push((plans.len(), cut.id, std::mem::take(&mut cut.beyond)));
         if cut.outline {
-            plans.push((
-                format!(
+            let words = match cut.split {
+                Some((rings, pieces)) => format!(
+                    "face {} closes round on itself, so it is cut in {} round its band, then \
+                     each of {} beyond the band on its own, along its edges and back, one after \
+                     another round the rotary axis: {} in all, up to {:.3} mm apart along the face",
+                    cut.id.0,
+                    crate::counted(rings, "ring", "rings"),
+                    crate::counted(pieces, "piece", "pieces"),
+                    crate::counted(geometric, "pass", "passes"),
+                    cut.spacing
+                ),
+                None => format!(
                     "face {} follows its outline, edges {} ({:.1} mm long), inwards in {} up to \
                      {:.3} mm apart along the face",
                     cut.id.0,
@@ -3212,10 +3395,8 @@ fn assemble(
                     crate::counted(geometric, "pass", "passes"),
                     cut.spacing
                 ),
-                geometric,
-                pass_keys,
-                String::new(),
-            ));
+            };
+            plans.push((words, geometric, pass_keys, String::new()));
             let runs = cut.joined.take().unwrap_or_default();
             for points in runs {
                 out_face.push(plans.len() - 1);
@@ -3301,6 +3482,22 @@ fn assemble(
         .zip(&out_face)
         .flat_map(|(p, face)| p.points.iter().map(move |c| (*face, key(c))))
         .collect();
+    // A face's own notes, while what they are about still cuts (CodeRabbit
+    // on #1044): a strip's note with its pass, and the note for the centre
+    // beyond the edge measured on the points that are left.
+    let axis = input.rotary.axis.name();
+    let mut own_notes: Vec<String> = face_own
+        .into_iter()
+        .filter(|(face, n)| n.keys.is_empty() || n.keys.iter().any(|k| kept.contains(&(*face, *k))))
+        .map(|(_, n)| n.text)
+        .collect();
+    own_notes.extend(beyond.into_iter().filter_map(|(face, id, points)| {
+        let left: Vec<Beyond> = points
+            .into_iter()
+            .filter(|b| kept.contains(&(face, b.key)))
+            .collect();
+        beyond_note(id, &left, axis)
+    }));
     let mut cutting = 0;
     let mut face_notes: Vec<String> = Vec::with_capacity(plans.len());
     for (face, (mut note, geometric, pass_keys, after)) in plans.into_iter().enumerate() {
@@ -3361,6 +3558,7 @@ fn assemble(
     notes.extend(
         face_notes
             .into_iter()
+            .chain(own_notes)
             .map(|note| Notice::information(note).about(topic::FACE_FLOW)),
     );
     let mut warnings = Vec::new();
@@ -3467,7 +3665,7 @@ fn areas(stretches: &[Stretch], context: &JobContext<'_>) -> Result<Vec<Unreache
                     continue;
                 };
                 let overlap = spans_overlap(a.s, b.s);
-                if overlap && a.reason == b.reason {
+                if overlap && a.reason == b.reason && a.group == b.group {
                     let (ri, rj) = (root(&mut parent, i), root(&mut parent, j));
                     if ri != rj
                         && let Some(slot) = parent.get_mut(ri.max(rj))
@@ -3586,7 +3784,35 @@ fn unreached_list(areas: &[Unreached], diameter: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::spans_overlap;
+    use super::{Stretch, areas, spans_overlap};
+    use crate::assemble::UnreachedReason;
+    use openchuck_types::brep::FaceId;
+    use openchuck_types::geometry::Point3;
+    use openchuck_types::job::{CancelToken, JobContext, NoProgress};
+
+    #[test]
+    fn req_op_28_unreached_stretches_of_two_pieces_are_two_areas() {
+        // CodeRabbit on #1044: the last pass of one piece of a split face
+        // and the first pass of the next are neighbours by index; their
+        // blocked stretches at overlapping places along the pass are two
+        // areas, not one. On one piece they still join.
+        let stretch = |pass: usize, group: usize, x: f64| Stretch {
+            face: FaceId(0),
+            pass,
+            s: (0.2, 0.4),
+            points: vec![Point3::new(x, 0.0, 10.0), Point3::new(x + 1.0, 0.0, 10.0)],
+            a: vec![0.0, 0.0],
+            reason: UnreachedReason::Blocked,
+            area: 1.0,
+            group,
+        };
+        let token = CancelToken::new();
+        let context = JobContext::new(&token, &NoProgress);
+        let two = areas(&[stretch(3, 1, 0.0), stretch(4, 2, 5.0)], &context).unwrap();
+        assert_eq!(two.len(), 2);
+        let one = areas(&[stretch(3, 1, 0.0), stretch(4, 1, 0.5)], &context).unwrap();
+        assert_eq!(one.len(), 1);
+    }
 
     #[test]
     fn req_op_28_a_blocked_stretch_across_the_seam_meets_only_what_it_crosses() {

@@ -1731,25 +1731,43 @@ fn check_dock(rig: &Rig, rows: &[&str], what: &str) {
 
 #[test]
 fn req_ui_16_req_sim_04_the_playback_dock_lays_out_whole_in_every_state() {
-    // Fixed physical windows at 100% and 120%: the expanded dock keeps its
-    // bounds, progress never covers controls, and the viewport stale message
-    // is not repeated here. Below the supported logical minimum, first use
-    // the existing small-window rule and reopen the dock as the user can.
+    // The verified sizes of UI-16 (decision 0706): 1920 × 1080 and 1920 ×
+    // 1000 at 100%, and 1920 × 1080 at 120%.
+    playback_dock_lays_out_whole(&[
+        (1920.0, 1080.0, 1.0),
+        (1920.0, 1080.0, 1.2),
+        (1920.0, 1000.0, 1.0),
+    ]);
+}
+
+/// Best effort (decision 0706): smaller windows, below the compact-window
+/// threshold at 120%.
+#[test]
+fn req_ui_16_req_sim_04_the_playback_dock_lays_out_whole_best_effort_in_smaller_windows() {
+    playback_dock_lays_out_whole(&[
+        (1366.0, 768.0, 1.0),
+        (1366.0, 768.0, 1.2),
+        (1440.0, 900.0, 1.0),
+        (1440.0, 900.0, 1.2),
+    ]);
+}
+
+/// Fixed physical windows (`width`, `height`) at a scale: the expanded dock
+/// keeps its bounds, progress never covers controls, and the viewport stale
+/// message is not repeated here. Below the compact-window threshold, first
+/// use the compact-window rule and reopen the dock as the user can.
+fn playback_dock_lays_out_whole(windows: &[(f32, f32, f32)]) {
     let all = [
         "Speed",
         "Go to move",
         "Turn part with A",
         "Hide path outside window",
     ];
-    for (width, height, zoom) in [
-        (1366.0, 768.0, 1.0),
-        (1366.0, 768.0, 1.2),
-        (1440.0, 900.0, 1.0),
-        (1440.0, 900.0, 1.2),
-        (1920.0, 1080.0, 1.0),
-        (1920.0, 1080.0, 1.2),
-    ] {
-        let mut rig = simulated(&format!("sim-dock-layout-{width}-{}", (zoom * 10.0) as u32));
+    for &(width, height, zoom) in windows {
+        let mut rig = simulated(&format!(
+            "sim-dock-layout-{width}-{height}-{}",
+            (zoom * 10.0) as u32
+        ));
         crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
         // RawInput uses logical points. Keep the physical window fixed as
         // scaling increases, just as the native integration does.
@@ -1757,7 +1775,8 @@ fn req_ui_16_req_sim_04_the_playback_dock_lays_out_whole_in_every_state() {
         rig.ctx.set_zoom_factor(zoom);
         rig.shell.dock_tab = DockTab::Playback;
         rig.settle();
-        if rig.size.x < 1366.0 || rig.size.y < 768.0 {
+        let compact = super::frame::COMPACT_WINDOW;
+        if rig.size.x < compact.x || rig.size.y < compact.y {
             assert!(rig.shell.collapsed(super::frame::Region::Dock));
             rig.press(egui::Key::Num3, egui::Modifiers::COMMAND);
             rig.settle();
