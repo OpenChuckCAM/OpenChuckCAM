@@ -47,7 +47,7 @@ Only `openchuck-import`'s C++ wrapper changes, so the STEP kernel stays isolated
 
 ## Visible change
 
-The programs of STEP projects can change near curved edges at their next Generate. On the public parts the changes found are slight: the face-flow reference program on the blisk moves by at most one written digit (0.001 mm, 0.005° of A). Regenerate and check them as usual (NFR-12). There is no migration and no stored marker, the owner's answer Q3. STL projects are unchanged.
+The programs of STEP projects can change near curved edges at their next Generate. On the public parts the changes found are slight: on the face-flow reference program on the blisk, the coordinates move by at most one written digit (0.001 mm, 0.005° of A), and the feed words by up to 1.2 % (5.7 mm/min), because the tool's contact, which sets each move's time, moves with the exact edges. Regenerate and check them as usual (NFR-12). There is no migration and no stored marker, the owner's answer Q3. STL projects are unchanged.
 
 ## Verification
 
@@ -69,6 +69,7 @@ The programs of STEP projects can change near curved edges at their next Generat
   - Its golden files are blessed again.
   - Over its 1554 lines, the moves are the same: each coordinate moves by at most one written digit (0.001 mm, 0.005° of A).
   - Measured again on 1 Dec 2026 after merging `main` aed7ffb5, against `main`'s golden files (1552 lines in the LinuxCNC program, 1555 in the Makera Z1's, the same count on both sides): no line is added or removed. X, Y and Z move by at most 0.001 mm and A by at most 0.005°. The feed words move by up to 5.7 mm/min (1.2 %, F474.2 to F468.5) on moves whose coordinates are unchanged. The feed word gives each move the time the toolpath sets from the tool's contact with the part (`openchuck-post` `feed.rs`), and the contact moves with the exact edges. The earlier note gave the coordinates only; the feed change was there then too (up to 5.6 mm/min against its base).
+  - The project owner accepted this re-bless, the feed-word change included, on 1 Dec 2026 (Q-917-GOLDEN A, relayed by the coordinator).
   - 261 lines change only in which modal words are written (an F or Y repeated or left out).
   - Its checks are clean through both posts.
 - Suites in release:
