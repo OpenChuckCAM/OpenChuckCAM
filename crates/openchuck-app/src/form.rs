@@ -167,7 +167,7 @@ impl FormSection {
             // Exact STEP surface contact is in Advanced for every strategy
             // that has it (decision record 0684 item 4), and so is the
             // Thorough gouge check of simultaneous finishing (decision record
-            // SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
+            // 0729; the project owner's answer of 29 Nov 2026).
             "diameter_tolerance" | "crease_angle" | "min_length" | "min_remaining" | "min_cut"
             | "max_material_left" | "through_allowance" | "max_step" | "max_x_step"
             | "depth_reference" | "exact_contact" | "thorough_check" => Self::Advanced,

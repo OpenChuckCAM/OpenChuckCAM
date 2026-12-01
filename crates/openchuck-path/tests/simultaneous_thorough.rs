@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Thorough gouge check of simultaneous finishing (OP-12; decision
-//! record SIMUL-EDGE-1, the project owner's answer of 29 Nov 2026): an
+//! record 0729, the project owner's answer of 29 Nov 2026): an
 //! Advanced setting, off by default. Off, the strategy is as it was before
 //! the check: it asks the surface no gap and reports no gouge or thin wall.
 //! On, every kept move is proven within the tolerance for the whole tool,
@@ -232,7 +232,7 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
         spec.description
     );
     // With the check on, a tool the contact does not place rests close to
-    // the exact faces, not on them (decision record SIMUL-EDGE-1, Q-O2; the
+    // the exact faces, not on them (decision record 0729, Q-O2; the
     // project owner's answer A of 29 Nov 2026, relayed).
     assert!(
         spec.description
@@ -241,7 +241,7 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
         spec.description
     );
     // Its cost is said in measured words, with no separate note for a
-    // flat-bottomed tool (decision record SIMUL-EDGE-1, Q-THOROUGH-FLAT; the
+    // flat-bottomed tool (decision record 0729, Q-THOROUGH-FLAT; the
     // project owner's answer B of 29 Nov 2026, relayed).
     for words in [
         "1.6 to 1.8 times with a ball end",
@@ -395,7 +395,7 @@ fn req_op_12_with_the_check_on_a_move_that_cuts_in_is_split_and_kept_where_its_h
     // A flat end's corner over a narrow fin: a move between two poses that
     // each touch the part cuts into the fin's edge. With the check on it is
     // halved, or raised at its middle, and checked again (decision record
-    // SIMUL-EDGE-1, Q3 and Q4), so the path differs from the default's, and
+    // 0729, Q3 and Q4), so the path differs from the default's, and
     // here every half holds: no area is left out.
     let on = finish_fin(true);
     assert_eq!(checked_areas(&on), 0, "{:?}", on.unreached);
@@ -667,7 +667,7 @@ fn req_op_20_a_seed_s_shank_check_does_not_drop_the_cutting_part_again() {
 
 #[test]
 fn req_op_12_the_refined_placement_is_asked_for_only_with_the_check_on() {
-    // Decision record SIMUL-EDGE-1, Q-O2 and Q-PLACE (the project owner's
+    // Decision record 0729, Q-O2 and Q-PLACE (the project owner's
     // answers of 29 Nov 2026): a STEP part's drops are placed on the surface
     // the check measures, refined to a quarter of its limit (1.25 times the
     // tolerance), only with the Thorough gouge check on.

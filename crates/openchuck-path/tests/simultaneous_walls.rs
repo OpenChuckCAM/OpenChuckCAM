@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Simultaneous finishing beside a wall thinner than the move check's layer
-//! (OP-12; decision record SIMUL-EDGE-1, Terms: *Layer* and *Thin wall*,
+//! (OP-12; decision record 0729, Terms: *Layer* and *Thin wall*,
 //! the owner's instruction of 26 Nov 2026): the moves are left out, as for
 //! a gouge, but the warning says the wall is too thin, not that the tool
 //! would gouge it. These are the Thorough gouge check's, so it is on.

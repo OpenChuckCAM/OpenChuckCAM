@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The tool gap on a surface source (OP-12; decision record SIMUL-EDGE-1,
+//! The tool gap on a surface source (OP-12; decision record 0729,
 //! Q2, pull request SE-1): the smallest signed distance between the whole
 //! tool, at one pose or swept along a short straight move, and the surface.
 //! Each answer is checked against a closed form computed here from the
@@ -189,7 +189,7 @@ fn req_op_12_tool_gap_of_a_tilted_flat_end_reads_its_corner() {
     // A flat end tilted 30 degrees: its lowest point is the corner, radius
     // times sin 30 below the tip, and the gap is the corner's height above
     // the plane, below it as well: the depth the corner cuts along the
-    // face's normal (decision record SIMUL-EDGE-1, Q2 as answered C).
+    // face's normal (decision record 0729, Q2 as answered C).
     let surface = mesh(&plane(10.0, 8));
     let r = 1.5;
     let t = 30.0_f64.to_radians();
@@ -258,7 +258,7 @@ fn checked() -> GapQuery {
 
 #[test]
 fn req_op_12_tool_gap_of_a_ball_resting_beside_a_square_edge_reads_no_cut() {
-    // The owner's answer of 26 Nov 2026 (decision record SIMUL-EDGE-1,
+    // The owner's answer of 26 Nov 2026 (decision record 0729,
     // Terms, option A: the depth into the material). A ball resting on the
     // top 0.011 mm from a square edge touches the surface; along the end's
     // normal its contact is 0.011 mm below the end's plane, which measure C
@@ -650,7 +650,7 @@ fn req_op_12_tool_gap_of_a_part_with_a_tab_sees_the_tab() {
 fn req_op_12_tool_gap_of_an_exact_part_states_its_tessellation() {
     // The fixture's cylinder, radius 10, is 96 facets round: each facet's
     // error against the cylinder is its sagitta, r (1 - cos(pi / 96)),
-    // measured exactly when the source is built (OI-9974), not the import's
+    // measured exactly when the source is built (OI-2307), not the import's
     // stated deflection.
     let model = openchuck_testkit::brep::banded_cylinder(10.0, 20.0, &[]);
     let surface = BrepSurface::new(&model).unwrap();
@@ -961,7 +961,7 @@ proptest! {
 
     /// A tool lying beside a face's edge, grazing it, at any height and
     /// lean, for ball and flat ends: the query and the independent checker
-    /// overlap (decision record SIMUL-EDGE-1; the second bound the project
+    /// overlap (decision record 0729; the second bound the project
     /// owner approved on 27 Nov 2026).
     #[test]
     fn req_op_12_tool_gap_grazing_a_face_agrees_with_the_independent_checker(

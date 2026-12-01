@@ -773,7 +773,7 @@ fn generate_unnamed(
     // against the whole part too, walls its face set leaves out included.
     // A strategy may place its drops on a STEP part's tessellation refined
     // to the surface it checks moves against: simultaneous finishing with
-    // the Thorough gouge check on (decision record SIMUL-EDGE-1, Q-O2).
+    // the Thorough gouge check on (decision record 0729, Q-O2).
     let refined = strategy.refined_placement(&stored_values(operation));
     let model_surface: Arc<dyn SurfaceSource> = match (&placed.brep, &brep_choice) {
         (Some(brep), Some(choice))

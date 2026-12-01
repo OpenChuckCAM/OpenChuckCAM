@@ -42,7 +42,7 @@ pub struct CompositeSurface {
     mesh: TriangleMesh,
     bounds: Aabb,
     /// The solids' own tessellation, for the tool gap (decision record
-    /// SIMUL-EDGE-1, Q2), and the largest distance from it to a solid.
+    /// 0729, Q2), and the largest distance from it to a solid.
     solid_mesh: TriangleMesh,
     solid_accuracy: f64,
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The tool gap: how far the tool is above the surface, each face measured
-//! along its own normal (OP-12; decision record SIMUL-EDGE-1, Q2, answered
+//! along its own normal (OP-12; decision record 0729, Q2, answered
 //! C by the project owner on 26 Nov 2026).
 //!
 //! The tool is its cutting part, the profile revolved about its axis and
@@ -165,7 +165,7 @@ pub struct Rotation {
     pub angle: f64,
 }
 
-/// What a tool gap query asks (decision record SIMUL-EDGE-1, Q2): see
+/// What a tool gap query asks (decision record 0729, Q2): see
 /// [`SurfaceSource::tool_gap`](crate::SurfaceSource::tool_gap).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GapQuery {
@@ -195,14 +195,14 @@ pub struct GapQuery {
     /// this (mm) are left out: a face backed, along its inward normal, by
     /// an opposing face nearer than this. For a caller that has found the
     /// tool beside a thin wall and asks whether it cuts anything else
-    /// (decision record SIMUL-EDGE-1, Terms: *Thin wall*). A source that
+    /// (decision record 0729, Terms: *Thin wall*). A source that
     /// cannot tell answers as if it were not set.
     pub skip_walls_thinner_than: Option<f64>,
     /// When set, the most pieces the search may split before it answers
     /// with the interval it has reached, in place of its own cap: for a
     /// caller that asks first whether a whole part of a move is proven at
     /// little cost, and has another way to settle it when it is not
-    /// (decision record SIMUL-EDGE-1, Q3: bounding a stretch of a move
+    /// (decision record 0729, Q3: bounding a stretch of a move
     /// before sampling it). With [`accept`](Self::accept) set and no
     /// pieces allowed, the answer is from each face's own bounds alone.
     /// An answer cut short so is proven as far as its `lower` says and no
@@ -276,7 +276,7 @@ impl GapQuery {
 }
 
 /// How far the tool is above the surface, each face measured along its own
-/// normal over itself, as an interval (decision record SIMUL-EDGE-1, Q2):
+/// normal over itself, as an interval (decision record 0729, Q2):
 /// see [`SurfaceSource::tool_gap`].
 ///
 /// [`SurfaceSource::tool_gap`]: crate::SurfaceSource::tool_gap
@@ -1690,7 +1690,7 @@ impl<'a> Body<'a> {
     }
 }
 
-/// A face of the surface for the gap (decision record SIMUL-EDGE-1, Q2 as
+/// A face of the surface for the gap (decision record 0729, Q2 as
 /// answered C): a triangle, or a piece of one, with the outward unit normal
 /// `m` of the triangle it is part of, its plane `m . y = d`, and its sides,
 /// each `n . y <= b` with `n` square to `m` pointing out of the face.

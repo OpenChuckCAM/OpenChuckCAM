@@ -2217,7 +2217,7 @@ fn req_op_27_req_prj_04_req_gc_07_older_operations_keep_their_surface_contact() 
     );
 }
 
-/// Schema 30 (decision record SIMUL-EDGE-1; the project owner's answer of
+/// Schema 30 (decision record 0729; the project owner's answer of
 /// 29 Nov 2026): simultaneous finishing gains the optional Thorough gouge
 /// check. A current file keeps it as saved; an older operation has none, so
 /// the check is off and it machines as before; a schema 29 file that

@@ -1739,7 +1739,7 @@ fn centroid(p: &[Point3]) -> Point3 {
 }
 
 // ---------------------------------------------------------------------------
-// The depth along a face's normal (decision record SIMUL-EDGE-1, Q2 as
+// The depth along a face's normal (decision record 0729, Q2 as
 // answered C).
 
 impl ConvexTool {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! A STEP part's tessellation refined until every triangle lies within a
-//! target of its exact face (OI-9974, as the project owner answered it on
+//! target of its exact face (OI-2307, as the project owner answered it on
 //! 26 Nov 2026: refine at load, then re-check against the exact faces only
-//! where still needed; decision record SIMUL-EDGE-1, Q2).
+//! where still needed; decision record 0729, Q2).
 //!
 //! The importer's tessellation can lie further from the faces than its
 //! stated deflection (decision 0003): on the public blisk, up to 0.043 mm

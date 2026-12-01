@@ -49,7 +49,7 @@
 //! middles of its halves, so their drops are handed down when the move is
 //! split.
 //!
-//! **Every kept move is proven (OP-12; decision record SIMUL-EDGE-1, Q3).**
+//! **Every kept move is proven (OP-12; decision record 0729, Q3).**
 //! Before a move is kept, the whole tool is tested over the whole move, not
 //! only at those poses: in the machine's frame the tool only translates
 //! while the part turns under it, so each piece of the move sweeps a convex
@@ -116,7 +116,7 @@ pub mod parameter {
     /// finishing's (decision records 0390 and 0497).
     pub const PASS_SHAPE: &str = crate::helical::parameter::PASS_SHAPE;
     /// The Thorough gouge check: whether every move is proven within the
-    /// tolerance for the whole tool (decision record SIMUL-EDGE-1; the
+    /// tolerance for the whole tool (decision record 0729; the
     /// project owner's answer of 29 Nov 2026). Off by default and for an
     /// operation saved before it (project schema 30).
     pub const THOROUGH_CHECK: &str = "thorough_check";
@@ -161,7 +161,7 @@ const RAISES: u32 = 12;
 const EDGE_STEPS: u32 = 12;
 
 /// The depth below a face down to which the move check counts the tool, as
-/// a multiple of the allowance (decision record SIMUL-EDGE-1, Terms:
+/// a multiple of the allowance (decision record 0729, Terms:
 /// *Layer*). A cut deeper than the layer reads as the layer, so it must be
 /// deeper than the allowance for such a cut to fail the check; the margin
 /// is well over the query's own accuracy at the smallest tolerance.
@@ -169,13 +169,13 @@ const LAYER: f64 = 1.25;
 
 /// Whether a tool on a STEP part rests on the refined tessellation with the
 /// Thorough gouge check off too. Off: with the check off, tools are placed as
-/// before (decision record SIMUL-EDGE-1, Q-PLACE; the project owner's answer
+/// before (decision record 0729, Q-PLACE; the project owner's answer
 /// A of 29 Nov 2026, from the whole-job times of both modes).
 pub const PLACE_ON_CHECKED_SURFACE_ALWAYS: bool = false;
 
 /// The refinement target of the surface the Thorough gouge check measures for
 /// an operation `tolerance`: a quarter of the gap queries' limit, which is
-/// [`LAYER`] times the tolerance (OI-9974).
+/// [`LAYER`] times the tolerance (OI-2307).
 fn placement_target(tolerance: f64) -> f64 {
     0.25 * LAYER * tolerance
 }
@@ -202,7 +202,7 @@ fn check_motion<'p>(
     check_motion_until(surface, checks, allowed, travel, pose, stretch, None)
 }
 
-/// The move check over a move (decision record SIMUL-EDGE-1, Q3, the method
+/// The move check over a move (decision record 0729, Q3, the method
 /// the owner confirmed on 27 Nov 2026): `pose(f)` is the tool's line at the
 /// fraction `f` of the move, and no tool point moves more than `travel`
 /// over the whole of it. Samples are checked one pose at a time with the
@@ -405,7 +405,7 @@ const STRETCH_MOST: u32 = 1 << 20;
 
 /// The move check's question for the tool swept along `sweep`: counted to
 /// the layer below each face, and answered once the move is proven no
-/// deeper than `allowed` (decision record SIMUL-EDGE-1, Q3 and Terms).
+/// deeper than `allowed` (decision record 0729, Q3 and Terms).
 fn move_query(sweep: Vec3, allowed: f64) -> GapQuery {
     GapQuery::swept(sweep, LAYER * allowed).accept_above(-allowed)
 }
@@ -414,7 +414,7 @@ fn move_query(sweep: Vec3, allowed: f64) -> GapQuery {
 /// point `g.upper` along the normal of the face point `g.at`, measured by
 /// its own distance to the nearest surface point, which must face it from
 /// outside. `None` when the point is not inside, or `surface` does not say
-/// (decision record SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
+/// (decision record 0729; the project owner's answer of 29 Nov 2026).
 fn depth_inside(
     surface: &dyn crate::surface::SurfaceSource,
     g: &crate::gap::ToolGap,
@@ -434,7 +434,7 @@ fn proven(g: &crate::gap::ToolGap, allowed: f64) -> bool {
 /// The most a tool point may move between a sample of the move check and
 /// the midpoints to its neighbours, as a share of the allowance: each sample
 /// is checked with the tool grown by that much (decision record
-/// SIMUL-EDGE-1, Q3), reading at most that much deeper than the tool. Half
+/// 0729, Q3), reading at most that much deeper than the tool. Half
 /// the tolerance for the first spacing, the project owner's answer of 27 Nov
 /// 2026; a sample that fails is checked again finer ([`CHECK_LEVELS`]).
 const CHECK_GROWTH: f64 = 0.5;
@@ -489,7 +489,7 @@ fn degrees_spec(
 
 /// `schema` with the Thorough gouge check right after Exact STEP surface
 /// contact, its sibling, and the contact's description saying how the two
-/// differ (decision record SIMUL-EDGE-1; agreed by the coordinator on 29 Nov
+/// differ (decision record 0729; agreed by the coordinator on 29 Nov
 /// 2026): the contact sets where the tool rests, the check how the moves
 /// between rests are checked. Last when there is no contact setting.
 fn with_thorough_check(mut schema: ParameterSchema) -> ParameterSchema {
@@ -508,7 +508,7 @@ fn with_thorough_check(mut schema: ParameterSchema) -> ParameterSchema {
 }
 
 /// The Thorough gouge check, an Advanced setting off by default (decision
-/// record SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
+/// record 0729; the project owner's answer of 29 Nov 2026).
 fn thorough_check_spec() -> ParameterSpec {
     ParameterSpec {
         name: parameter::THOROUGH_CHECK.to_owned(),
@@ -551,9 +551,9 @@ impl Strategy for SimultaneousFinishing {
     }
 
     /// With the Thorough gouge check on, the refinement target its tool gap
-    /// queries use: a quarter of their limit (OI-9974). A flat end or bull
+    /// queries use: a quarter of their limit (OI-2307). A flat end or bull
     /// nose then rests on the surface its moves are checked against
-    /// (decision record SIMUL-EDGE-1, Q-O2 and Q-PLACE; the project owner's
+    /// (decision record 0729, Q-O2 and Q-PLACE; the project owner's
     /// answers of 29 Nov 2026). With the check off, only when
     /// [`PLACE_ON_CHECKED_SURFACE_ALWAYS`] is set.
     fn refined_placement(
@@ -886,12 +886,12 @@ struct Plan<'a> {
     chord: f64,
     /// The deepest a kept move may cut into the surface the source answers
     /// on: the tolerance less the source's stated accuracy (decision record
-    /// SIMUL-EDGE-1, Q2 and Q3).
+    /// 0729, Q2 and Q3).
     allowed: f64,
     /// Whether the Thorough gouge check is on ([`parameter::THOROUGH_CHECK`]):
     /// every kept move proven within the tolerance for the whole tool.
     /// Off, each move is tested at its middle and quarter points, and along
-    /// a long move, as before it (decision record SIMUL-EDGE-1).
+    /// a long move, as before it (decision record 0729).
     thorough: bool,
     /// The tool grown for the move check's samples, each with how much,
     /// coarsest first ([`CHECK_LEVELS`]); none with the check off.
@@ -931,7 +931,7 @@ struct Findings {
 }
 
 /// A move left out because following the surface there would gouge it
-/// (decision record SIMUL-EDGE-1, Q4).
+/// (decision record 0729, Q4).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Gouge {
     /// The two ends' contact points and the deepest surface point found.
@@ -1150,11 +1150,11 @@ fn run(
     let grown = cutter::grow_profile(input.tool, leave)?;
     let body = hidden::body(&grown, input.shank, leave);
     // The move check's grown tools: a tenth of the allowance, then each a
-    // quarter of the last (decision record SIMUL-EDGE-1, Q3).
+    // quarter of the last (decision record 0729, Q3).
     // A tool whose profile is not convex is checked as its convex hull,
     // which holds it (the project owner's answer of 27 Nov 2026, "Concave
     // Q1 B", relayed): the grown tools are grown from that.
-    // Only with the Thorough gouge check on (decision record SIMUL-EDGE-1;
+    // Only with the Thorough gouge check on (decision record 0729;
     // the project owner's answer of 29 Nov 2026).
     let checks = if thorough {
         let cover = cutter::convex_cover(&grown).ok_or_else(|| {
@@ -1190,7 +1190,7 @@ fn run(
         tolerance,
         chord: CHORD_FACTOR * tolerance,
         // The gap query takes each triangle's own error against the exact
-        // surface off its answer (OI-9974), so the whole tolerance is the
+        // surface off its answer (OI-2307), so the whole tolerance is the
         // check's.
         allowed: tolerance,
         thorough,
@@ -1624,7 +1624,7 @@ fn axis_turn(
 }
 
 /// The areas left uncut because following the surface would gouge it
-/// (decision record SIMUL-EDGE-1, Q4): the moves left out, joined where
+/// (decision record 0729, Q4): the moves left out, joined where
 /// their X ranges come within [`BREAK_NEAR`] mm and their A ranges within as
 /// many degrees of each other (the halvings round one edge find it several
 /// times), largest first. Each move's area is its length times the tool's
@@ -1719,7 +1719,7 @@ fn gouge_areas(mut gouges: Vec<Gouge>, tolerance: f64) -> Vec<crate::assemble::U
 }
 
 /// The warning for areas left uncut because following the surface would
-/// gouge it (decision record SIMUL-EDGE-1, Q4, with the owner's wording).
+/// gouge it (decision record 0729, Q4, with the owner's wording).
 fn gouge_warning(
     areas: &[crate::assemble::Unreached],
     diameter: f64,
@@ -1781,7 +1781,7 @@ fn gouge_warning(
 }
 
 /// The warning for areas left uncut beside a wall thinner than the move
-/// check's layer (decision record SIMUL-EDGE-1, Terms: *Thin wall*, the
+/// check's layer (decision record 0729, Terms: *Thin wall*, the
 /// owner's instruction and the wording confirmed for him).
 fn thin_wall_warning(areas: &[crate::assemble::Unreached], tolerance: f64) -> Option<Notice> {
     use crate::assemble::UnreachedReason;
@@ -3135,7 +3135,7 @@ impl Plan<'_> {
             // that face's normal, on every pass. The readings below are at
             // the drive point, or at the rest point's depth inside the tool,
             // which is nothing at a flat end's rim, so a move that cuts in
-            // with the rim passed them (decision record SIMUL-EDGE-1, plan
+            // with the rim passed them (decision record 0729, plan
             // step 2, O3; review finding F2).
             let at_contact = || {
                 let cos = self
@@ -3418,7 +3418,7 @@ impl Plan<'_> {
                     } else if error > self.tolerance {
                         // The pass breaks where it cannot be kept within the
                         // tolerance, on every pass (OP-20; decision record
-                        // SIMUL-EDGE-1, Q4): the move is left out and the
+                        // 0729, Q4): the move is left out and the
                         // place marked, never refused.
                         out.gouges
                             .push(self.gouge(a, b, error, mid.contact.contact, None, true));
@@ -3464,7 +3464,7 @@ impl Plan<'_> {
             // or a seam narrower than the tool) is no reason to break.
             None => {}
         }
-        // The proof (decision record SIMUL-EDGE-1, Q3), with the Thorough
+        // The proof (decision record 0729, Q3), with the Thorough
         // gouge check on: the move is kept only when the whole tool over the
         // whole move cuts no deeper than allowed. One that fails is halved,
         // then raised at its middle; after that it is left out and the place
@@ -3495,7 +3495,7 @@ impl Plan<'_> {
     /// Where the move from `a` to `b` cuts deeper into the surface than
     /// allowed, at any pose of the whole tool along it: about how deep, and
     /// the deepest surface point found. `None` when proven within it
-    /// (decision record SIMUL-EDGE-1, Q3).
+    /// (decision record 0729, Q3).
     ///
     /// The machine moves X, Y, Z and A together in straight proportion, so
     /// seen from the part the tool shifts straight in the machine's frame
@@ -3613,7 +3613,7 @@ impl Plan<'_> {
 
     /// Whether a move part the check failed (`g`, from `query` on `line`)
     /// failed only beside a wall thinner than the layer (decision record
-    /// SIMUL-EDGE-1, Terms: *Thin wall*): the deepest point found is on a
+    /// 0729, Terms: *Thin wall*): the deepest point found is on a
     /// face whose material, measured into it along its normal, is thinner
     /// than the depth read, so the tool is past the wall's far side; and
     /// asked again with the faces of such walls left out, the part cuts
@@ -4483,7 +4483,7 @@ mod tests {
         // upright (a ball's flutes running beside a crank web), turning
         // about a rotary axis 9.6 mm away by a thousandth of a radian: its
         // points move about 0.009 mm, nearly the tolerance. Checked one
-        // grown pose at a time (decision record SIMUL-EDGE-1, Q3, as
+        // grown pose at a time (decision record 0729, Q3, as
         // confirmed on 27 Nov 2026) it is proven at once.
         let r = 1.5875;
         let strip = TriangleMesh {
@@ -4993,7 +4993,7 @@ mod tests {
 
         /// A move proven by the check cuts no deeper than the allowance at
         /// any pose along it, as the independent checker measures each pose
-        /// (decision record SIMUL-EDGE-1, Q3, the method confirmed on 27 Nov
+        /// (decision record 0729, Q3, the method confirmed on 27 Nov
         /// 2026), over an uneven part with convex and concave edges.
         #[test]
         fn req_op_12_a_move_the_check_proves_cuts_no_deeper_at_any_pose(
@@ -5058,7 +5058,7 @@ mod tests {
     fn req_op_12_the_move_check_finds_a_cut_deeper_than_its_layer() {
         // A ball plunged 1 mm into the top of a plate, far deeper than the
         // tolerance and the layer: the check must not prove it (decision
-        // record SIMUL-EDGE-1, Q3). A face reads a cut deeper than its layer
+        // record 0729, Q3). A face reads a cut deeper than its layer
         // as the layer, so the layer must lie deeper than the allowance.
         let tolerance = 0.01;
         let plate = TriangleMesh {

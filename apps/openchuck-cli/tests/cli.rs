@@ -53,7 +53,7 @@ fn req_nfr_01_cli_regenerates_an_empty_project_headless() {
 
 #[test]
 fn req_op_12_req_prj_04_cli_turns_the_thorough_gouge_check_on_for_one_run_only() {
-    // The Thorough gouge check (decision record SIMUL-EDGE-1; the project
+    // The Thorough gouge check (decision record 0729; the project
     // owner's answer of 29 Nov 2026): `--thorough-gouge-check` turns it on
     // for the run's simultaneous finishing operations and says so; the
     // project's files are not changed.

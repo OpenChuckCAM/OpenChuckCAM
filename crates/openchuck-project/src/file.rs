@@ -146,7 +146,7 @@ use openchuck_types::workholding::Workholding;
 /// - 30: simultaneous finishing gains the optional per-operation
 ///   `thorough_check`, the Thorough gouge check; an older operation has
 ///   none, so the check is off and it machines as before (decision record
-///   SIMUL-EDGE-1).
+///   0729).
 pub const SCHEMA: i64 = 30;
 
 /// Name of the machine profile file in the project folder.
@@ -266,7 +266,7 @@ fn schema_28_to_29(kind: FileKind, table: &mut toml::Table) -> Result<(), String
 /// Schema 30 adds the optional `thorough_check` parameter of simultaneous
 /// finishing, so a schema 29 file needs no change but its number: an
 /// operation without it has the check off, as before (decision record
-/// SIMUL-EDGE-1). A schema 29 operation that already holds it was not
+/// 0729). A schema 29 operation that already holds it was not
 /// written by any version that knew it, so it is refused rather than
 /// guessed at.
 fn schema_29_to_30(kind: FileKind, table: &mut toml::Table) -> Result<(), String> {

@@ -529,7 +529,7 @@ fn main() -> ExitCode {
 
 /// Turns the Thorough gouge check on for every simultaneous finishing
 /// operation of the open project, for this run only: the project is not
-/// saved after it (decision record SIMUL-EDGE-1). Says how many it turned on.
+/// saved after it (decision record 0729). Says how many it turned on.
 fn thorough_check_on(app: &mut Application) -> Result<()> {
     use openchuck_app::path::simultaneous;
     use openchuck_app::project::ParameterValue;

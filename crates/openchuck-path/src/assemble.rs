@@ -117,7 +117,7 @@ pub enum UnreachedReason {
     /// The tool reaches it, but following the surface there would gouge
     /// (overcut) the finished surface by more than the tolerance, so the
     /// pass breaks round it and it is left uncut (simultaneous finishing;
-    /// decision record SIMUL-EDGE-1, Q4).
+    /// decision record 0729, Q4).
     WouldGouge {
         /// About how far the move left out would have cut into the
         /// finished surface, in millimetres.
@@ -139,7 +139,7 @@ pub enum UnreachedReason {
     /// move check's layer: the tool beside it lies within the layer of its
     /// far side, so no move there can be proven not to cut it, and the
     /// moves are left out (simultaneous finishing; decision record
-    /// SIMUL-EDGE-1, Terms: *Thin wall*, the owner's instruction). A wall
+    /// 0729, Terms: *Thin wall*, the owner's instruction). A wall
     /// this thin is unlikely to survive milling.
     ThinWall {
         /// About how thick the wall is, in millimetres: the thinnest found.

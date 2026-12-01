@@ -226,7 +226,7 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
         0.0
     }
 
-    /// The tool gap (decision record SIMUL-EDGE-1, Q2; OP-12): how far the
+    /// The tool gap (decision record 0729, Q2; OP-12): how far the
     /// tool described by `profile`, its tip at `line.origin` and its axis
     /// along `line.axis`, is above this surface, each face measured along
     /// its own outward normal over itself, over every pose as the tool
@@ -264,10 +264,10 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
     /// 0 for a mesh, which is its own surface; for an exact (B-rep) source,
     /// the largest of its triangles' errors against their faces, measured
     /// when the source is built (exact on planes, spheres and cylinders,
-    /// sampled with a safety factor on other faces; OI-9974); the largest
+    /// sampled with a safety factor on other faces; OI-2307); the largest
     /// chord error of the tessellated solids for a part joined to held
     /// regions or tabs. `tool_gap` already takes each triangle's own error
-    /// off its answer (decision record SIMUL-EDGE-1, Q2 and OI-9974), so a
+    /// off its answer (decision record 0729, Q2 and OI-2307), so a
     /// caller does not take this off its tolerance; it says how far the
     /// answer may be from the triangles' own.
     fn tool_gap_accuracy(&self) -> f64 {
@@ -590,7 +590,7 @@ impl MeshSurface {
     /// and halfway from there to each corner ([`Self::wall_at`]), measured
     /// once, in parallel, each alone and in order (NFR-06). A sample is no
     /// bound: it serves only to name a thin wall (decision record
-    /// SIMUL-EDGE-1, Terms: *Thin wall*), never to keep a move.
+    /// 0729, Terms: *Thin wall*), never to keep a move.
     fn walls(&self) -> &[f64] {
         self.walls.get_or_init(|| {
             let ids: Vec<u32> = (0..self.mesh.triangles.len())

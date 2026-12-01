@@ -913,7 +913,7 @@ fn req_op_12_a_trims_top_edge_inside_the_box_bounds_the_face() {
 }
 
 // ---------------------------------------------------------------------------
-// The depth along each face's normal (decision record SIMUL-EDGE-1, Q2
+// The depth along each face's normal (decision record 0729, Q2
 // answered C).
 
 /// The square |x|, |y| <= `half` of the plane z = `z` in `n` by `n` cells,
@@ -1043,7 +1043,7 @@ fn square_edge() -> TriangleMesh {
 
 #[test]
 fn req_op_12_face_gap_beside_a_square_edge_is_the_depth_into_the_material() {
-    // The owner's answer of 26 Nov 2026 (decision record SIMUL-EDGE-1,
+    // The owner's answer of 26 Nov 2026 (decision record 0729,
     // Terms): a face counts a tool point only where it is also at least the
     // given depth below a convex neighbour's plane. A ball resting on the
     // top 0.011 mm from the edge touches the surface: along the end's normal

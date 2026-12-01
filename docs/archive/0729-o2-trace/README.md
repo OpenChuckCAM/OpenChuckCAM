@@ -1,6 +1,6 @@
-# SIMUL-EDGE-1: the O2 placement trace (raw evidence)
+# 0729: the O2 placement trace (raw evidence)
 
-This is the raw evidence for the O2 placement question (Q-O2) of decision record SIMUL-EDGE-1, in its Verification section. The project owner answered A on 29 Nov 2026 (relayed by the coordinator): with the Thorough gouge check on, a flat end or bull nose on a STEP part rests on the refined tessellation.
+This is the raw evidence for the O2 placement question (Q-O2) of decision record 0729, in its Verification section. The project owner answered A on 29 Nov 2026 (relayed by the coordinator): with the Thorough gouge check on, a flat end or bull nose on a STEP part rests on the refined tessellation.
 
 **What was run.** The case is lane SIMUL-EDGE's `step_flat`:
 - the public blisk (`testdata/step/valid/blisk.step`), centred on the rotary axis and moved 10 mm, with the setup's part offset of 17.990234375 mm;

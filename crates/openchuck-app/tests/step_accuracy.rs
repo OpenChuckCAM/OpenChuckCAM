@@ -374,7 +374,7 @@ fn flat_end(diameter: f64) -> Tool {
 
 #[test]
 fn req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces() {
-    // Decision record SIMUL-EDGE-1, Q-O2 (the project owner's answer A of 29
+    // Decision record 0729, Q-O2 (the project owner's answer A of 29
     // Nov 2026): with the Thorough gouge check on, a flat end on a STEP part
     // rests on the tessellation refined to a quarter of the check's limit,
     // the surface its moves are checked against. The poses are the O2

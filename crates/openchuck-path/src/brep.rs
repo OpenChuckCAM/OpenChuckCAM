@@ -770,7 +770,7 @@ pub struct ExactFace {
 
 const TOL: f64 = 1e-12;
 
-/// The factor a sampled tessellation error is multiplied by (OI-9974: a
+/// The factor a sampled tessellation error is multiplied by (OI-2307: a
 /// cone's, a torus's or a B-spline face's triangles are measured, not
 /// bounded): the largest error lies between the samples, and on a smooth
 /// face it is less than twice the largest sampled one when the samples are
@@ -1230,7 +1230,7 @@ impl ExactFace {
     }
 
     /// The largest distance of a point of the triangle `t`, whose corners
-    /// lie on this face, from the face's surface (OI-9974, as the owner
+    /// lie on this face, from the face's surface (OI-2307, as the owner
     /// answered it on 26 Nov 2026). Exact for a plane (the corners'
     /// distances), a sphere and a cylinder (the radius against the
     /// triangle's nearest and farthest points from the centre or the axis:
@@ -2373,7 +2373,7 @@ pub struct BrepSurface {
     /// What only the gap queries use (the Thorough gouge check of
     /// simultaneous finishing), built on the first one, so a run that asks
     /// none loads and drops as before the check (decision record
-    /// SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
+    /// 0729; the project owner's answer of 29 Nov 2026).
     gap: std::sync::OnceLock<GapData>,
     /// The tessellation refined for a target error, kept per target (the
     /// bits of the target): built on the first gap query that needs it.
@@ -2582,7 +2582,7 @@ impl BrepSurface {
     /// ([`Strategy::refined_placement`](crate::strategy::Strategy::refined_placement)):
     /// simultaneous finishing with the Thorough gouge check on, so that a
     /// flat end or bull nose rests on the surface its moves are checked
-    /// against (decision record SIMUL-EDGE-1, Q-O2; the project owner's
+    /// against (decision record 0729, Q-O2; the project owner's
     /// answer of 29 Nov 2026). A placement is then within the target of the
     /// exact faces, not on them.
     #[must_use]
@@ -3106,7 +3106,7 @@ impl SurfaceSource for BrepSurface {
         // to the tool (`contact::exact_drops`). Any other tool, or a face
         // without an exact drop, drops onto the tessellation (OI-81, OI-1350).
         // Where the host placed drops on the refined tessellation, any tool
-        // but a ball drops there instead (decision record SIMUL-EDGE-1,
+        // but a ball drops there instead (decision record 0729,
         // Q-O2).
         // The refined tessellation is not built for a ball that drops onto
         // the exact faces.
@@ -3129,7 +3129,7 @@ impl SurfaceSource for BrepSurface {
         query: &crate::gap::GapQuery,
     ) -> Option<crate::gap::ToolGap> {
         // A quarter of the limit (the caller's tolerance) is what each
-        // triangle may be from its face (OI-9974, the owner's answer of 26
+        // triangle may be from its face (OI-2307, the owner's answer of 26
         // Nov 2026): a tessellation further than that is refined first.
         let target = 0.25 * query.limit;
         let gap = self.gap_data();

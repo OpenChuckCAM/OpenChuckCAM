@@ -1,6 +1,6 @@
-# SIMUL-EDGE-1: the shelved exact-part measure (tier C)
+# 0729: the shelved exact-part measure (tier C)
 
-Raw evidence for decision record SIMUL-EDGE-1 (`docs/decisions/SIMUL-EDGE-1-continuous-seed-and-whole-tool-clearance.md`), section *The exact-part measure (shelved)*. The record specifies the design in full. This folder keeps the code and the measurements, so the work can be rebuilt if the branches holding it are deleted. Nothing here is a verification of generated G-code (NFR-12).
+Raw evidence for decision record 0729 (`docs/decisions/0729-continuous-seed-and-whole-tool-clearance.md`), section *The exact-part measure (shelved)*. The record specifies the design in full. This folder keeps the code and the measurements, so the work can be rebuilt if the branches holding it are deleted. Nothing here is a verification of generated G-code (NFR-12).
 
 The project owner shelved the measure on 29 Nov 2026 (relayed by the coordinator). The Thorough gouge check of simultaneous finishing uses the earlier rule (tier B) instead.
 
@@ -26,4 +26,4 @@ The project owner shelved the measure on 29 Nov 2026 (relayed by the coordinator
   - `replay-control-143db5f7.txt` (3 of 37, 1,596.4 s, 23,215 refined triangles over 37 patches), `replay-E1-143db5f7.txt` (3 of 37, 1,583.3 s, 23,814), `replay-E2-143db5f7.txt` (5 of 37, 2,336.8 s, 38,030): the three experiment runs.
   - `trace-pose-1.txt`, `trace-pose-9.txt`, `trace-pose-15.txt`, `trace-pose-15-E1.txt`: the temporary trace of the triangle and clips behind the failing answer at three poses.
   - `pose-288.txt`: the pose SE-PERF adjudicated as not a cut.
-- Lane SE-PERF's evidence (the 363 replays, the checker's edge rule, the fuzz, pose 288) is in `docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/`, at commit `23fab1bd` and in the shelved head. The pose replay code is in `docs/archive/SIMUL-EDGE-1-se2-handover/se2-replay.rs.txt`.
+- Lane SE-PERF's evidence (the 363 replays, the checker's edge rule, the fuzz, pose 288) is in `docs/archive/0729-se2-handover/se-perf/`, at commit `23fab1bd` and in the shelved head. The pose replay code is in `docs/archive/0729-se2-handover/se2-replay.rs.txt`.

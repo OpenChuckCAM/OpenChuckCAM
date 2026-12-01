@@ -1,6 +1,6 @@
 # SIMUL-EDGE SE-2: hand-over note and timing cases
 
-The work-in-progress state of SE-2 (the proven move check for simultaneous finishing, OP-12) on branch `claude/lane-simul-edge-se2-proven-check`, as of 27 Nov 2026. It is cited by decision record SIMUL-EDGE-1 (`docs/decisions/SIMUL-EDGE-1-continuous-seed-and-whole-tool-clearance.md`, on branch `docs/decision-SIMUL-EDGE-1-continuous-seed-and-clearance`; the record has no number yet). This folder is raw evidence and a working note, not a source of truth and not a verification of generated G-code (NFR-12).
+The work-in-progress state of SE-2 (the proven move check for simultaneous finishing, OP-12) on branch `claude/lane-simul-edge-se2-proven-check`, as of 27 Nov 2026. It is cited by decision record 0729 (`docs/decisions/0729-continuous-seed-and-whole-tool-clearance.md`, on branch `docs/decision-SIMUL-EDGE-1-continuous-seed-and-clearance`; the record has no number yet). This folder is raw evidence and a working note, not a source of truth and not a verification of generated G-code (NFR-12).
 
 Files:
 
@@ -102,7 +102,7 @@ cargo build --release -p openchuck-cli
 # The STEP worker is built only with the kernel feature (the first build of
 # the OpenCASCADE kernel takes 8 to 71 minutes):
 cargo build --release -p openchuck-import --features kernel --bin openchuck-step-worker
-W=$(mktemp -d); A=docs/archive/SIMUL-EDGE-1-se2-handover
+W=$(mktemp -d); A=docs/archive/0729-se2-handover
 mkdir -p $W/bins $W/runs
 cp target/release/openchuck-cli target/release/openchuck-step-worker $W/bins/   # the STEP cases need the worker beside the CLI
 cp -r testdata/projects/lobed $A/cases/* $W/runs/
@@ -231,7 +231,7 @@ Branch `claude/lane-se-perf`, from `906f49c` above. A performance lane only: the
 
 - **`blisk_flat` (4 areas).** Of 10,532 failed samples logged before the retries, 28 were replayed (`se-perf/stl-flat-gouge-replay.txt`). The 10 deepest are real overcuts: the checker reads them at or beyond the layer. The other 18 are undecided by both: the product's bound is 0.0101 to 0.0125 mm and the checker runs out of 200,000 cells.
 - **`step_ball` (163 areas).** Of 791 failed samples, none has a real tool point found deeper than 0.0099 mm. 20 were replayed (`se-perf/step-ball-gouge-replay.txt`): on the mesh alone, with no triangle error, the product proves all 20, and the checker reads all 20 within the tolerance. The reports come from the measure on an exact part, not from this lane's changes:
-  - the bound of a face beside an almost level convex neighbour is the tool's depth below the face's own plane (0.0082 to 0.0087 mm in four traced samples, where the checker reads 0 to 0.0073 mm), and the triangle's error (OI-9974) is then taken off it;
+  - the bound of a face beside an almost level convex neighbour is the tool's depth below the face's own plane (0.0082 to 0.0087 mm in four traced samples, where the checker reads 0 to 0.0073 mm), and the triangle's error (OI-2307) is then taken off it;
   - three remedies were measured with switches, none built in (`se-perf/step-ball-remedies.txt`, `se-perf/step-ball-refinement-targets.txt`): refining to an eighth and a sixteenth of the layer (164 and 165 areas, 543 and 688 s, 280 and 481 MB); the fitter keeping a move only when its error is at most the tolerance less the stated accuracy (163 areas, 391 s); the bound not taking its shortcut in that band (166 areas);
   - at a sixteenth, two real overcuts (0.0124 and 0.0125 mm, the checker agreeing) are found that a quarter does not show.
   - The owner decided on 27 Nov 2026 that the measure on exact parts is redesigned in SE-2 (lane SIMUL-EDGE). The refinement target stays a quarter of the layer.

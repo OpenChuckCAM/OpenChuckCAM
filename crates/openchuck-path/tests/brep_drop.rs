@@ -671,7 +671,7 @@ fn flat_end() -> RevolvedProfile {
 #[test]
 fn req_op_12_a_flat_end_placed_on_the_refined_tessellation_rests_within_its_target_of_the_exact_faces()
  {
-    // Decision record SIMUL-EDGE-1, Q-O2 (the project owner's answer A of
+    // Decision record 0729, Q-O2 (the project owner's answer A of
     // 29 Nov 2026): with the Thorough gouge check on, a flat end rests on the
     // tessellation refined to the target the check measures, not on the
     // import's. On a cylinder of 96 sides of radius 10 the import's chords
