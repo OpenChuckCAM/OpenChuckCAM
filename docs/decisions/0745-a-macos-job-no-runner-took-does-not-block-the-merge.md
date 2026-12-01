@@ -44,6 +44,7 @@ The owner's ruling Q-MACOS-GATE C: the aggregate treats such a job as non-failin
 - **A pull request can merge with no macOS evidence from its own run**, when the macOS legs never got a runner. Its tested tree is then recorded (decision 0358), and the push run on `main` runs light. The light run still builds and tests on macOS (Ubuntu and macOS test shares), so a macOS break shows on `main`'s next run, not at merge.
 - **Runner minutes.** None in the normal case. When a due entry has not passed, two or three API calls, a few seconds, inside the existing job. No job is added and none moves.
 - **The Merge Manager's ledger** reads the job summary of each merged run for waived jobs.
+- **The run still shows as failed.** GitHub marks the whole workflow run as failed when any job is cancelled, so the run shows red on those runs; the required check, which the ruleset reads, passes, and a pull request shows as "unstable", not "blocked".
 
 ## Verification
 
@@ -82,3 +83,4 @@ Environment: the lane's cloud container, Linux x86-64, bash 5, jq 1.7.
 - **Not verified here.**
   - The jobs API called from inside a run with `GITHUB_TOKEN`. The lane's session reads no API; the data above was read by the Merge Manager. The `needs` results and change outputs of cases 13 and 14 are reconstructed, not read.
   - A real run of the changed step: the pull request's own ready run, and the first real waiver on any later run (OI-2312).
+- **The first real waivers** (relayed by the coordinator, 1 Dec 2026). They were `main`'s push run 46746042150 (the macOS Build, with its Tests skipped) and #1054's run 46746456031 (the macOS Build and UI smoke). In both, `CI required checks` passed, listed the waived jobs and showed no API error. GitHub gave those `needs` entries the result `abandoned`; the step judges the jobs themselves for any result other than success, so it needed no change.
