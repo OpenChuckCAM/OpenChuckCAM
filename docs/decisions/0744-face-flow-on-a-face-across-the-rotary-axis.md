@@ -1,6 +1,6 @@
 # 0744: Face flow cuts a face across the rotary axis with the side of the tool's tip, and says so (OP-28, OP-12, NFR-06, NFR-07, NFR-12, GC-07; issue #862; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #862 ("862 - A": cut such a face with the side of the tip, with a note) and the note's text as the owner approved it on 27 Nov 2026, both relayed by the coordinator (decision 0049). Only the project owner accepts this record (decision 0049).
+- **Status:** Accepted by the project owner on 1 Dec 2026, relayed by the coordinator (decision 0049), as written. It was proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #862 ("862 - A": cut such a face with the side of the tip, with a note) and the note's text as the owner approved it on 27 Nov 2026, both relayed by the coordinator (decision 0049).
 - **Date:** 28 Nov 2026.
 - **Issue:** #862 (face flow on the blisk's end face reports an unreached area of "inf mm2" and breaks into about 12,000 pieces).
 - **Requirements:** OP-28 (face-flow finishing), OP-12 (gouge checks), NFR-06 and GC-07 (determinism), NFR-07, NFR-12.
