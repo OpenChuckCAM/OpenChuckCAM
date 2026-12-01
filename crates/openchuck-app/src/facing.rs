@@ -38,6 +38,69 @@ struct Inputs {
     projection_error: Option<f64>,
     parameters: Parameters,
 }
+/// What Facing takes of its setup besides the part it checks against: the
+/// stock, the tab solids, the protected solids (held regions and tabs) and
+/// the held intervals, all from `extent`, the placed tessellation's extent,
+/// as the rest of the program takes them (issue #859 items 3 and 4, the
+/// owner's option A). On a STEP part, Facing checks against the enclosure of
+/// its exact faces (decision 0666, option C), but the stock box and the
+/// automatic tabs are those of the triangle mesh, so the preview and the
+/// generated path place them where the simulation, the held regions and the
+/// setup checks do.
+pub(crate) struct SetupInputs<'a> {
+    /// The stock, resolved once: a bounding-box stock as the box it is
+    /// around the tessellation; the other shapes as they are.
+    pub stock: std::borrow::Cow<'a, Stock>,
+    /// The tabs alone, automatic ones placed, as solids.
+    pub tabs: Vec<Solid>,
+    /// The held regions and tabs, as solids.
+    pub protected: Vec<Solid>,
+    /// The held intervals along X at the start and the end.
+    pub held: [Option<(f64, f64)>; 2],
+}
+
+/// [`SetupInputs`] of `setup` with `stock`, from the placed tessellation's
+/// `extent`; `None` when the stock has no bounds yet (imported stock).
+pub(crate) fn setup_inputs<'a>(
+    setup: &openchuck_project::Setup,
+    stock: &'a Stock,
+    extent: &openchuck_types::setup::PartExtent,
+) -> Result<Option<SetupInputs<'a>>, AppError> {
+    let Some(bounds) = stock.bounds(Some(extent)) else {
+        return Ok(None);
+    };
+    let (start, end) = setup
+        .workholding
+        .held_intervals((bounds.min.x, bounds.max.x));
+    let protected = crate::workholding::solids(&setup.workholding, Some(stock), extent)?;
+    // Resolve automatic tabs against the real held regions first. Removing
+    // holding to obtain the tab-only union must not reposition those tabs.
+    let resolved = setup.workholding.resolved(Some(stock), Some(extent));
+    let tab_only = openchuck_types::workholding::Workholding {
+        start: None,
+        end: None,
+        tabs: resolved
+            .tabs
+            .into_iter()
+            .map(|mut tab| {
+                tab.auto = None;
+                tab
+            })
+            .collect(),
+    };
+    let tabs = crate::workholding::solids(&tab_only, Some(stock), extent)?;
+    let stock = match stock {
+        Stock::OffsetBoundingBox { .. } => std::borrow::Cow::Owned(Stock::Box { bounds }),
+        other => std::borrow::Cow::Borrowed(other),
+    };
+    Ok(Some(SetupInputs {
+        stock,
+        tabs,
+        protected,
+        held: [start, end],
+    }))
+}
+
 /// Stored settings needing a retained Facing certificate. Inactive side edits
 /// do not change legacy defaults; malformed active settings cannot bypass it.
 pub(crate) fn needs_verification(operation: &openchuck_project::Operation) -> bool {
@@ -105,6 +168,11 @@ impl FacingVerification {
             parameters: parameters.clone(),
         }))))
     }
+    /// The stock this result's Facing worked in.
+    #[cfg(test)]
+    pub(crate) fn stock(&self) -> &Stock {
+        &self.0.stock
+    }
     fn setup(&self) -> FacingSetup<'_> {
         let i = &self.0;
         FacingSetup {
@@ -150,6 +218,75 @@ mod tests {
     use openchuck_types::job::{CancelToken, NoProgress};
     use openchuck_types::tool::ToolShape;
     use openchuck_types::units::{Millimetres, Seconds};
+    /// Issue #859 items 3 and 4 (the owner's option A): Facing's stock box,
+    /// its tabs and its held intervals come from the placed tessellation's
+    /// extent, for the preview and for generation alike (one function). A
+    /// bounding-box stock is resolved once, as the box around the
+    /// tessellation; an extent a little larger (as a STEP part's enclosure
+    /// is) would have moved the stock's ends and the automatic tail tab.
+    #[test]
+    fn req_op_23_req_op_24_facing_takes_its_stock_and_tabs_from_the_tessellation() {
+        use openchuck_types::setup::PartExtent;
+        use openchuck_types::workholding::{HeldRegion, Tab, TabEnd, TabLayout, TabShape};
+        let extent = |grow: f64| PartExtent {
+            bounds: Aabb {
+                min: Point3::new(-grow, -5. - grow, -5. - grow),
+                max: Point3::new(40. + grow, 5. + grow, 5. + grow),
+            },
+            radius: Millimetres(7.1 + grow),
+        };
+        let mut setup =
+            openchuck_project::Setup::new(openchuck_project::id::SetupId::new(), "Setup 1");
+        setup.workholding.start = Some(HeldRegion {
+            length: Millimetres(8.),
+            diameter: None,
+        });
+        setup.workholding.tabs.push(Tab {
+            auto: Some(TabEnd::Tail),
+            x_start: Millimetres(0.),
+            length: Millimetres(1.),
+            shape: TabShape::Cylinder {
+                diameter: Millimetres(4.),
+            },
+            layout: TabLayout::OnAxis,
+        });
+        let stock = Stock::OffsetBoundingBox {
+            offset: Millimetres(2.),
+        };
+        let tessellation = setup_inputs(&setup, &stock, &extent(0.)).unwrap().unwrap();
+        let Stock::Box { bounds } = tessellation.stock.as_ref() else {
+            panic!(
+                "a bounding-box stock is resolved as a box: {:?}",
+                tessellation.stock
+            );
+        };
+        assert_eq!(*bounds, stock.bounds(Some(&extent(0.))).unwrap());
+        assert_eq!(bounds.min.x, -2.);
+        assert_eq!(bounds.max.x, 42.);
+        assert_eq!(tessellation.held[0], Some((-2., 6.)));
+        assert_eq!(tessellation.tabs.len(), 1);
+        let tab = tessellation.tabs[0].bounds();
+        assert!(
+            tab.min.x >= 40. - 1e-9 && tab.max.x <= 42. + 1e-9,
+            "{tab:?}"
+        );
+        // A larger extent moves them: the choice of extent matters.
+        let larger = setup_inputs(&setup, &stock, &extent(0.3)).unwrap().unwrap();
+        assert_ne!(larger.stock.as_ref(), tessellation.stock.as_ref());
+        assert_ne!(larger.tabs[0].bounds(), tab);
+        // Other stock shapes are taken as they are.
+        let cylinder = Stock::Cylinder {
+            diameter: Millimetres(24.),
+            length: Millimetres(50.),
+            x_start: Millimetres(-5.),
+        };
+        let inputs = setup_inputs(&setup, &cylinder, &extent(0.))
+            .unwrap()
+            .unwrap();
+        assert!(matches!(inputs.stock, std::borrow::Cow::Borrowed(_)));
+        assert_eq!(inputs.held[0], Some((-5., 3.)));
+    }
+
     fn fixture(ctx: &JobContext<'_>) -> (FacingVerification, ToolpathGroup) {
         fixture_with(ctx, &[], [None, None])
     }
@@ -341,6 +478,7 @@ mod tests {
             unreached: std::sync::Arc::from([]),
             facing: Some(proof),
             rapid_cuts: Vec::new(),
+            unheld_tabs: Vec::new(),
         };
         let canonical = group.clone();
         let output = crate::connections::assemble(
@@ -438,6 +576,7 @@ mod tests {
             unreached: std::sync::Arc::from([]),
             facing: Some(proof.clone()),
             rapid_cuts: Vec::new(),
+            unheld_tabs: Vec::new(),
         };
         let mut groups = vec![group];
         groups.extend(after(&groups[0]));
@@ -887,6 +1026,7 @@ mod tests {
             unreached: std::sync::Arc::from([]),
             facing: None,
             rapid_cuts: Vec::new(),
+            unheld_tabs: Vec::new(),
         };
         let run = crate::Regeneration {
             canonical_toolpath: openchuck_types::ir::Toolpath {

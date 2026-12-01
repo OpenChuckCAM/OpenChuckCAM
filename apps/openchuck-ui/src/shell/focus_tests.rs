@@ -148,25 +148,41 @@ fn hidden_stops(rig: &mut Rig, max: usize) -> Vec<String> {
 }
 
 /// Issue #577: Tab never leaves the keyboard on a control the user cannot
-/// see. At 1366 by 768 the inspector of an operation, the export dialog (with
-/// its acknowledgement at the foot) and the machine library are taller than
-/// the window; each control Tab reaches is scrolled into view.
+/// see. The inspector of an operation, the export dialog (with its
+/// acknowledgement at the foot) and the machine library can be taller than
+/// the window; each control Tab reaches is scrolled into view. At the
+/// verified sizes of UI-16 and, as best effort, at 1366 by 768, where they
+/// are taller than the window (decision 0706).
 #[test]
 fn req_ui_14_tab_scrolls_the_focused_control_into_view() {
+    let sizes = [
+        crate::testing::VERIFIED_WINDOWS[0],
+        crate::testing::VERIFIED_WINDOWS[1],
+        crate::testing::BEST_EFFORT_WINDOW,
+    ];
+    for window in sizes {
+        tab_scrolls_into_view_at(window);
+    }
+}
+
+fn tab_scrolls_into_view_at(window: egui::Vec2) {
     let mut rig = Rig::cube("focus-scroll", None);
-    rig.size = egui::vec2(1366.0, 768.0);
+    rig.size = window;
     rig.press(Key::Num3, Modifiers::ALT);
     let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
     rig.shell.select(Selection::Operation(op));
     rig.settle();
     let hidden = hidden_stops(&mut rig, 400);
-    assert!(hidden.is_empty(), "main window: {hidden:#?}");
+    assert!(hidden.is_empty(), "main window at {window:?}: {hidden:#?}");
 
     rig.press(Key::E, Modifiers::COMMAND);
     rig.frame(Vec::new());
     assert!(rig.shell.export.is_open());
     let hidden = hidden_stops(&mut rig, 200);
-    assert!(hidden.is_empty(), "export dialog: {hidden:#?}");
+    assert!(
+        hidden.is_empty(),
+        "export dialog at {window:?}: {hidden:#?}"
+    );
     rig.shell.export = crate::export_panel::ExportPanel::new(None);
     rig.frame(Vec::new());
 
@@ -177,7 +193,10 @@ fn req_ui_14_tab_scrolls_the_focused_control_into_view() {
     rig.shell.open_machine_library();
     rig.frame(Vec::new());
     let hidden = hidden_stops(&mut rig, 300);
-    assert!(hidden.is_empty(), "machine library: {hidden:#?}");
+    assert!(
+        hidden.is_empty(),
+        "machine library at {window:?}: {hidden:#?}"
+    );
 }
 
 /// Issue #578 and UI-10: a step out of reach says why, and a keyboard user

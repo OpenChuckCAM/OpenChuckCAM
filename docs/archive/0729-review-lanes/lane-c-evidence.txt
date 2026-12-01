@@ -1,0 +1,158 @@
+LANE C EVIDENCE, as relayed by session_017vEinz92dSznNiUBM7wXqA to SIMUL-EDGE on 29 Nov 2026 at 11:02Z ("the four items, 1/1"). Copied verbatim from the message, with HTML entities decoded. All diffs are against crates/openchuck-path/src/simultaneous.rs at 6b7c7100, from lane C's scratch file; switches are environment variables read through a scratch-only `mod stat` (also scratch-only: openchuck-testkit added as a dependency of openchuck-path for the checker call). Scratch code, not product code.
+
+(1) EXPERIMENT E / E2 IN Plan::deviation
+The switch (inside `mod stat`, placed after `const LAYER`):
++    pub fn dev() -> u8 {
++        static S: OnceLock<u8> = OnceLock::new();
++        *S.get_or_init(|| match std::env::var("OC_DEV").as_deref() { Ok("hidden") => 1, Ok("all") => 2, _ => 0 })
++    }
+OC_DEV=hidden is E; OC_DEV=all is E2; unset is today's code.
+
+@@ -2993,11 +3033,26 @@
+             .surface
+             .drop_tool(self.drop_profile, &line)
+             .map(|c| {
++                // Experiment E: the cut read at the face the dropped tool rests on,
++                // offset times the cosine between the axis and that face's normal.
++                let contact_read = || {
++                    let cos = self
++                        .input
++                        .surface
++                        .project(c.contact)
++                        .map_or(1.0, |sp| line.axis.get().dot(sp.normal.get()).abs());
++                    c.offset * cos
++                };
+                 if track.contour.is_some() && c.offset > 0.0 {
+                     let d = c.contact - line.origin;
+                     let along = d.dot(line.axis.get());
+                     let across = (d - line.axis.get() * along).length();
+-                    return hidden::to_tool(self.drop_profile, across, along).min(c.offset);
++                    let old = hidden::to_tool(self.drop_profile, across, along).min(c.offset);
++                    return if stat::dev() >= 1 { old.max(contact_read()) } else { old };
++                }
++                if stat::dev() >= 2 && c.offset > 0.0 {
++                    let along = line.axis.get().dot(at.normal.get()).max(0.0);
++                    return (c.offset * along.max(MIN_ALONG)).max(contact_read());
+                 }
+                 let along = line.axis.get().dot(at.normal.get()).max(0.0);
+                 // A cut in is never read at less than half its depth along
+(The "+3033" line numbers are shifted by the logging code above; in 6b7c7100 the hunk starts at line 2993.)
+
+(2) OUTLINE DROP FOR THE FLAT END
+@@ -526,6 +563,9 @@
+     /// Exact contacts on a STEP part for a ball-end tool, on by default:
+     /// measured within the limits of OI-835 (decision 0277).
+     fn exact_contact(&self) -> Option<crate::contact::ExactContact> {
++        if std::env::var("OC_OUTLINE").is_ok() {
++            return Some(crate::contact::ExactContact::Outline);
++        }
+         Some(crate::contact::ExactContact::Ball)
+     }
+Run with OC_OUTLINE=1 and, in the operation file, `schema = 30`, `thorough_check = true`, `exact_contact = true` (the Outline kind is off by default).
+
+(3) THE SHRUNK-TOOL DROP AND ITS COMPARISON
+Inside Plan::gouges, after check_motion_until returns, logging only (it does not change the check). `pose` is the function gouges already builds (`let pose = |f: f64| part(f, f).0;`); `rz` gives (radius, height) of a point in a tool line's frame.
+
+            // Euclidean clearance (decision 0255's checker) of the real tool at the middle pose.
+            let geo = stat::geometry(self.input.surface.tessellation());   // Geometry::of_mesh, built once
+            let tool = openchuck_testkit::contact::ConvexTool::new(self.drop_profile).ok();
+            let set = openchuck_testkit::contact::Settings { margin: 0.5, tolerance: 0.0005, budget: 200_000 };
+            let clear = |l: &ToolLine, up: f64| -> (f64, f64, f64, f64) {
+                match (geo, tool.as_ref()) {
+                    (Some(g), Some(t)) => match g.clearance(t, l.origin + l.axis.get() * up, l.axis.get(), &set) {
+                        Ok(b) => {
+                            let (r, z) = b.at.map_or((f64::NAN, f64::NAN), |p| rz(l, p));
+                            (b.lower, b.upper, r, z)
+                        }
+                        Err(_) => (f64::NAN, f64::NAN, f64::NAN, f64::NAN),
+                    },
+                    _ => (f64::NAN, f64::NAN, f64::NAN, f64::NAN),
+                }
+            };
+            let mid = pose(0.5);
+            let m0 = clear(&mid, 0.0);
+            // The eroded-tool drop at the middle pose: a flat end shrunk radially by the
+            // allowance and raised by it; lifted (offset > 0) means a surface point lies
+            // deeper than the allowance inside the tool.
+            let eroded = {
+                use openchuck_types::tool::profile::{ProfilePoint, ProfileSegment, ToolProfile};
+                let r = self.drop_profile.cutting_radius() - self.allowed;
+                let top = self.drop_profile.top();
+                ToolProfile { segments: vec![
+                    ProfileSegment::Line { to: ProfilePoint::new(r, 0.0) },
+                    ProfileSegment::Line { to: ProfilePoint::new(r, top) },
+                ] }.validate().ok().filter(|_| self.flat_bottom)
+            };
+            let ero = eroded.as_ref().map_or(f64::NAN, |p| {
+                let l = ToolLine { origin: mid.origin + mid.axis.get() * self.allowed, axis: mid.axis };
+                self.input.surface.drop_tool(p, &l).map_or(f64::NEG_INFINITY, |c| c.offset)
+            });
+Flat end only (it builds the shrunk profile by hand; the shrunk ball or bull nose was not built). The comparison, per logged move, with W = 0.0006 (just over the checker's interval): "deeper" is m0.upper < -tol - W, "within" is m0.lower > -tol + W, the rest is the band; "lifted" is ero > 0. Both sides are on SurfaceSource::tessellation() (the STL mesh here).
+
+Summary output (blisk_flat, STL, 3 mm flat end, thorough_check on, 2 threads; run stopped at my 1,500 s limit with the visible pass complete and 7,210 hidden moves; 92,349 rows):
+== hidden=0 moves=85139 check_s=993.7 seven_drops_s=15.53 eroded_drop_s=2.69
+   one drop us: median 17.3 p90 29.1 max 2915;  eroded drop us: median 20 p90 38 max 8866
+   checker says deeper than tol: 92; eroded drop lifted (agrees): 92; not lifted (MISS): 0
+   checker says within tol:      84981; eroded drop not lifted (agrees): 84981; lifted (false alarm): 0
+   within 0.0006 of tol (either answer allowed): 66; lifted 29
+   check outcome x eroded drop at mid: {('P', 'clear'): 84945, ('F', 'lifted'): 112, ('F', 'clear'): 73, ('P', 'lifted'): 9}
+   check outcome x (bit0 already broken, bit1 middle found): {('P', 2): 84954, ('F', 2): 185}
+   est=offset*cos(contact normal), max of 7 poses > 0.004: F&over 185, F&under 0, P&over 3657, P&under 81297
+   est=offset*cos(contact normal), max of 7 poses > 0.01: F&over 146, F&under 39, P&over 288, P&under 84666
+   axial offset, max of 7 poses > 0.004: F&over 185, F&under 0, P&over 6656, P&under 78298
+   axial offset, max of 7 poses > 0.01: F&over 184, F&under 1, P&over 845, P&under 84109
+== hidden=1 moves=7210 check_s=1107.9 seven_drops_s=0.88 eroded_drop_s=0.14
+   one drop us: median 11.7 p90 23.3 max 1158;  eroded drop us: median 11 p90 30 max 4096
+   checker says deeper than tol: 2373; eroded drop lifted (agrees): 2373; not lifted (MISS): 0
+   checker says within tol:      4733; eroded drop not lifted (agrees): 4733; lifted (false alarm): 0
+   within 0.0006 of tol (either answer allowed): 104; lifted 38
+   check outcome x eroded drop at mid: {('P', 'clear'): 4659, ('F', 'lifted'): 2411, ('F', 'clear'): 140}
+   check outcome x (bit0 already broken, bit1 middle found): {('P', 2): 4659, ('F', 2): 2551}
+   est=offset*cos(contact normal), max of 7 poses > 0.004: F&over 2550, F&under 1, P&over 1730, P&under 2929
+   est=offset*cos(contact normal), max of 7 poses > 0.01: F&over 2518, F&under 33, P&over 99, P&under 4560
+   axial offset, max of 7 poses > 0.004: F&over 2551, F&under 0, P&over 1994, P&under 2665
+   axial offset, max of 7 poses > 0.01: F&over 2551, F&under 0, P&over 564, P&under 4095
+Totals: deeper 92 + 2,373 = 2,465; within 84,981 + 4,733 = 89,714; band 170; 92,179 decidable, no miss, no false alarm. P and F are the Thorough check's own outcome for the move (proven, failed). "est" is the largest over the poses f = 1/8 .. 7/8 of drop offset times |axis . normal from project(contact)|.
+
+(4) RUN SUMMARIES (all blisk_flat, STL, 3 mm flat end; commands: `openchuck-cli --threads N regenerate <project> --post linuxcnc --tool-numbers keep --out <dir> --acknowledge-partial-path --acknowledge-collision-warnings`, and `openchuck-cli --threads 2 simulate <project>`)
+
+Simulate, Thorough check off (the command regenerates, then simulates):
+- today's code, 0.1 mm cells: "most material left: 2.5514 mm at (10.000, -17.111, -1.105)"; "deepest overcut: 1.9884 mm at (34.509, 16.178, -11.758)"; "OVERCUT beyond 0.1 mm (one cell) at 360422 samples"; "simulated in 47.0 s"; exit 1 ("10 problem(s) found").
+- E (OC_DEV=hidden), 0.1 mm cells: "most material left: 2.5514 mm at (10.000, -17.111, -1.105)"; "deepest overcut: 0.0522 mm at (14.822, -19.950, 1.374)"; no OVERCUT line; "simulated in 53.9 s"; exit 0.
+- E2 (OC_DEV=all), 0.1 mm cells: same two lines as E (2.5514 mm; 0.0522 mm at the same point); "simulated in 53.0 s"; exit 0.
+- E, --cell 0.05: "most material left: 2.5639 mm at (10.000, 14.667, -9.252)"; "deepest overcut: 0.0394 mm at (32.361, -19.989, 0.611)"; "simulated in 272.0 s".
+
+Regenerate, Thorough check off, 4 threads (container busy):
+- today's code: wall 12.64 s, 98,644 lines.
+- E: wall 14.72 s, 116,946 lines.
+- E2: wall 14.88 s, 118,316 lines.
+
+Regenerate, Thorough check on:
+- today's code, 2 threads, container busy: wall 3,482.8 s, 110,916 lines; warnings: 23 unreached hidden areas; "simultaneous finishing leaves 4 areas of the part uncut, because following the surface there would gouge (overcut) the finished surface by more than the tolerance, or could not be shown to stay within it: X 34.390 to 34.405 near A 121 (18.0 mm2), left uncut: following the surface here could not be shown to stay within the tolerance of 0.01 mm ...".
+- E, 2 threads, container busy (started with the run above): wall 1,096.3 s, 117,138 lines; 23 unreached hidden areas; no would-gouge or thin-wall warning.
+- E2, 2 threads, container busy (started 42 minutes into the first run): wall 538.6 s, 118,390 lines; 23 unreached hidden areas; no would-gouge or thin-wall warning.
+- E2, 4 threads, container idle: wall 213.4 s, 118,390 lines; G-code file identical (cmp) to the 2-thread E2 run.
+Every run also printed the same Material left (0.5946 mm), Tool holder and Flute length warnings.
+
+Caveats to archive with these: the busy-container walls are not idle figures and the three check-on runs did not share exactly the same load; the build is the logging build with OC_STAT unset (counters only); E/E2 were run against the 32 `simultaneous` library unit tests of openchuck-path only (`cargo test --release -p openchuck-path --lib simultaneous` with OC_DEV=all: 32 passed); no integration tests, no goldens.
+
+(5) THE TWO STEP RUNS, raw summary lines, relayed by lane C at 11:03Z ("one item, 1/1, then nothing more"):
+step_flat, testdata/step/valid/blisk.step, 3 mm flat end, thorough_check on, 2 threads, container busy; both stopped by lane C, visible passes only. "rest pose" is the tool at the start node of each checked move, real profile, no growth, asked with GapQuery::pose(LAYER * allowed) on the surface the check uses; "real point" is ToolGap::upper.
+
+Today's code (flat end dropped on the import tessellation):
+moves 4881 hidden 0 failed 1744 (36%) check thread-s 927 queries 136674 accuracy 0.04288
+queries per move: median 6 p90 62 max 11932 | one drop us median 9
+rest-pose gap on the check surface: lower p10 -0.01366 p50 -0.00575 p90 -0.00131 min -0.01560 | real point p10 -0.01106 p50 -0.00257 min -0.01250
+  real point at rest deeper than 0.0050: 2012 moves (41.2%)
+  real point at rest deeper than 0.0075: 1322 moves (27.1%)
+  real point at rest deeper than 0.0100: 730 moves (15.0%)
+
+With OC_OUTLINE=1 and exact_contact = true (flat end dropped on the exact faces):
+moves 9167 hidden 0 failed 74 (1%) check thread-s 411 queries 119712 accuracy 0.04288
+queries per move: median 6 p90 34 max 3172 | one drop us median 196
+rest-pose gap on the check surface: lower p10 -0.00238 p50 -0.00116 p90 -0.00013 min -0.00458 | real point p10 0.00122 p50 0.00218 min 0.00008
+  real point at rest deeper than 0.0050: 0 moves (0.0%)
+  real point at rest deeper than 0.0075: 0 moves (0.0%)
+  real point at rest deeper than 0.0100: 0 moves (0.0%)
+
+"accuracy" is SurfaceSource::tool_gap_accuracy(). The two runs did not check the same set of moves (each was cut off by time), so compare rates, not totals.

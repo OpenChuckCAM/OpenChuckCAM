@@ -1,0 +1,139 @@
+LANE C REPORT, as relayed by session_017vEinz92dSznNiUBM7wXqA to SIMUL-EDGE and the coordinator on 29 Nov 2026 at 11:00Z. Copied verbatim from the message, with HTML entities decoded. Its four evidence items, sent at 11:02Z, are in lane-c-evidence.txt.
+
+LANE C REPORT: is flat-end contact thought of too rigidly? (read-only; code at 6b7c7100 on claude/lane-simul-edge-se2-review-snapshot; nothing pushed, nothing edited in the repository)
+
+SHORT ANSWER
+- No "both corners" or whole-footprint assumption exists anywhere in placement. Every placement step already uses ONE contact point.
+- The rigidity is the opposite one: the fitter between rests reads the cut at a single point, and for a flat end it is the wrong point. On hidden-surface passes it reads the depth, inside the lowered tool, of the point the drop came to rest on (simultaneous.rs:2996-3001, hidden.rs:526-533). A flat end always rests on its rim, which lies on the tool's own surface, so that reading is 0 at any depth. Grossly gouging moves then pass the fitter and reach the Thorough check, which fails them one by one at high cost. This is both the 1.99 mm overcut with the check off and most of the tier B time on blisk_flat.
+- Measured on the public STL blisk, 3 mm flat end: reading the cut at the face the dropped tool rests on (axial drop offset times the cosine between tool axis and that face's normal: one contact point, the right one) takes the check-off overcut from 1.9884 mm to 0.0522 mm in the simulation at 0.1 mm cells (0.0394 mm at 0.05 mm cells) for 2 s more generation (12.6 s to 14.7 s), and with the Thorough check on the job runs 3 to 6 times faster (3,483 s to 1,096 s, or 539 s when visible passes read the same way) with no would-gouge or thin-wall area reported.
+- step_flat has a second, separate cause that no contact model fixes: the flat end is placed on the import tessellation and checked against a finer one, so 36% of moves fail at their own resting poses. Placing it on the exact faces took that to 0.8% in a partial run.
+- The owner's wider idea (one contact plus a separate side analysis, placed and checked by a DROP) has a sound and cheap form: the check of a pose is ONE drop of the tool shrunk by the tolerance. It agreed with the independent checker (decision 0255, Geometry::clearance) on 92,179 of 92,179 decidable poses, at about 20 microseconds a pose against 1 to 12 ms for a move check today. It proves a different measure from tier B's (see 2a), which is an owner decision.
+
+(1) HOW CONTACT IS DEFINED AND USED TODAY
+
+Placement
+- The drop (SurfaceSource::drop_tool, surface.rs:182; meshes cutter.rs:224-297; STEP brep.rs:3062-3074; composites composite.rs:184). The tool is a height field h(r) over its cutting radius. The drop lifts it along its axis to the highest tip that any vertex, edge or facet in the column asks for (cutter.rs:275-291, 332-336) and returns one tip and ONE contact point (struct Contact, cutter.rs:59-67). So a rest pose is free of every surface point inside the column r < R, far rim and flank included: it is already a whole-tool statement at zero tolerance, with one reported contact. For a flat end h(r) = 0, so the contact is always on the bottom or the rim, never on the flank.
+- The seed (Plan::seed_tip, simultaneous.rs:2924-2955). For a convex profile it aims ONE profile point, the one whose outward normal is minus the drive normal (point_for_normal), at the drive point. For a flat bottom that point's radius is scaled by lean/FLAT_BLEND (simultaneous.rs:144, 2949-2953): centre at zero lean, corner from about 5.7 degrees. One point, not two.
+- Reach on hidden surfaces (Plan::node, simultaneous.rs:2875-2884): the drive point must lie within the tolerance of the dropped tool's surface. One point.
+- Exact contact. For simultaneous finishing the setting is of kind Ball (simultaneous.rs:527-529), and that kind applies to a ball only (contact.rs:65-70). So a flat end or bull nose on a STEP part is dropped on the import tessellation (the fallback, brep.rs:3062-3074), with exact_contact on or off.
+
+Between rests (the fitter, check off or on)
+- Plan::deviation (simultaneous.rs:2990-3014) drops the tool at a pose of the straight machine move and reads the drop's axial offset through one point:
+  - visible passes: offset times the cosine between the tool axis and the DRIVE point's normal, not less than half the offset when it cuts in (3002-3012). The drive point is up to a tool radius from where a flat end's rim actually touches.
+  - hidden passes: the depth inside the lowered tool of the point the drop rested on (2996-3001; to_tool, hidden.rs:526-533). Zero for a flat end's rim. Decision record SIMUL-EDGE-1 already names this as cause 2 ("a flat end rests on its corner, which reads about zero at any depth"); it is still the code that decides which moves are kept with the check off, and which moves are handed to the proof with it on.
+- It is asked at the middle and quarter points only, and after MAX_DEPTH halvings a move reading up to the whole tolerance is kept (3184-3221, 3230-3277).
+
+The move check (Thorough gouge check on)
+- Plan::gouges (3353-3458) calls check_motion_until (223-242; MoveCheck::span 261-319): the tool gap (gap.rs) of the whole grown tool, each face measured along its own normal over its own footprint (gap.rs:15-25), proven no lower than minus the tolerance (move_query 392-394, proven 413-415). Side cutting is not separated. Whole-tool, but not "both corners": it is a least over all tool points.
+- A move it fails is halved and checked again, up to GOUGE_SPLITS = 32 times per fitted move (3322-3333).
+
+Where a whole-footprint assumption enters: nowhere in placement or the fitter. The only whole-tool reasoning is the drop's column and the gap. `flat_bottom` (1128-1130) is used for the seed blend and to skip face corners (1211, 2444), nothing else.
+
+(2) A SINGLE-CONTACT MODEL WITH A SEPARATE SIDE ANALYSIS
+
+Two forms came out of the work. Form A is measured end to end; form B is measured as a pose test and estimated as a move check.
+
+Form A: the fitter reads the cut at the real contact (not a proof)
+- At a pose of the straight move, drop the tool. It rests on one point, on one face, having risen by the axial offset o. The cut is read as o times the cosine between the tool axis and THAT face's normal. On a plane this is exactly tier B's measure for the touching tool point (its depth below the face, along the face's normal), for bottom, rim or corner radius, at any lean. Near a wall o is large and the cosine small, and the product is the wall's sideways intrusion, so no clamp is needed.
+- It proves nothing: one point, at the sampled poses. Its job is to decide which moves the fitter keeps, so that the proof (or the user, with the check off) is not handed moves that plainly gouge.
+
+Form B: a pose is checked by ONE drop of the tool shrunk by the allowance t
+- Shrink the tool by t everywhere (flat end: radius R - t, tip raised t; ball: radius R - t, same centre; bull nose: corner radius r - t, radius R - t, tip raised t, needing r >= t). Put it on the pose's line and drop it. If it is not lifted, no surface point lies deeper than t inside the tool: bottom, rim, corner radius, flank and far rim together. If it is lifted, some surface point is deeper than t (the drop's column has no top, so above the flutes it errs on the safe side).
+- This IS the end/side split, by construction: a point is deep in the tool only if it is deep both along the axis and radially. A wall brushing the flank within t never lifts the shrunk tool; a point under the bottom deeper than t does. The plain axial drop cannot do this (a wall intruding 0.02 mm reads as the wall's height), which is why side cutting needs its own reading.
+- Between poses: the depth of a surface point in the tool changes by no more than the furthest any tool point moves. So samples spaced 2g apart, each checked with the tool shrunk by tol - g, prove the whole move. This is the sampling rule check_motion_until already uses with its growths (simultaneous.rs:261-265), and the existing `travel` bound (3392-3422) already covers A's turn. What changes is the cost and behaviour of each sample.
+
+(a) What it proves, and whether that is enough for OP-12
+- Form B proves: over the whole move, no point of the model's surface is deeper than the tolerance inside the whole tool. That is the measure of decision 0255's checker (Geometry::clearance, contact.rs:1584: "negative by the deepest a face point lies inside the tool").
+- It is NOT tier B's measure (gap.rs:15-25: how deep a tool point is below a face, along that face's normal; gap.rs:3-4 records that the owner chose it on 26 Nov 2026). The two agree where a smooth part of the tool (a ball, a corner radius larger than the allowance) meets a smooth face. They differ in two places:
+  - a flat end's sharp rim on a face at lean L: the surface-in-tool depth is the groove depth divided by (cos L + sin L), so up to 1.41 times shallower. To hold tier B's measure a flat end would be shrunk by tol/1.41. I derived this for a plane only; it is not proven for a general surface.
+  - a sharp convex edge of the part: the reverse. The edge point's depth in the tool is up to 1.41 times (at a 90 degree edge) what tier B reads.
+  In the logs both show: 213 moves the check failed where the mid-pose surface-in-tool depth was within the tolerance, and 9 it proved where that depth was over it.
+- It needs no layer, no convex-neighbour rule and no thin-wall rule: a tool beside a thin wall has no surface point inside it. Those three rules exist because tier B measures tool points under faces.
+- So: enough for OP-12 ("never cut into the model beyond tolerance for the tool") only if the owner accepts this measure, or the 1.41 factor for sharp-cornered tools. That is a change to an accepted answer of SIMUL-EDGE-1 (Q2), so it is the owner's to decide, not mine.
+
+(b) Cost per query against the tool gap (STL blisk, 6,386 triangles, release, this container)
+- One drop: median 17 microseconds on visible passes, 12 on hidden (p90 29 and 23). One shrunk-tool drop: median 20 and 11.
+- One move check today: median 1.3 ms, mean 11.7 ms on the visible pass; failed moves mean 0.4 to 1.4 s, depending on the run and the pass. One gap query: 0.16 to 0.5 ms at a resting pose (SE-1's figures), and up to seconds where the bounds must converge at the limit.
+- Estimate, not built: sampling every move at 0.01 mm with shrunk-tool drops is 8.54 million drops on the visible pass, about 171 thread-seconds at 20 microseconds, against 1,253 thread-seconds measured for the check (about 7 times less); on the first 5,690 hidden moves 1.95 million drops, about 39 thread-seconds against 2,099 (about 54 times less), and less again in practice because a failing move stops at its first lifted sample.
+- For an easy move the two cost about the same (the stretch bound proves it in 1 or 2 queries). The gain is in the tail: a drop is exact, so it does not slow down as the cut nears the tolerance, where the gap's bounds need ever smaller pieces.
+
+(c) Failure modes
+- A wall touching the far rim: covered. The drop tests the whole column, so the far rim cannot be missed. In form A the reported contact jumps to the far rim, so the reading is discontinuous there; any slope or curvature bound must stop at such a jump.
+- Bull nose: form B needs the corner radius to be at least the allowance; a smaller one is treated as sharp (the 1.41 factor). In today's hidden-pass fitter a bull nose is partly blind too: the reading is right while the contact is on the arc and falls to zero as it nears the arc's join with the flank. Not measured: there is no bull-nose case among the public timing cases.
+- Tilt and lean in 4-axis moves: nothing new, the existing travel bound is the displacement bound. At leans near 90 degrees the axial offset is ill-conditioned (large offset, small cosine), and on a mesh the normal at a contact on an edge is one facet's, so form A is noisy there. Form B is not affected.
+- A concave surface tighter than R / sin(lean) along the rim: the rim really does touch at two points. That is physical, the drop handles it, and it is the one place where "single contact" is false as a model. A slope or curvature bound must not assume one contact there.
+- Thin walls: no false alarm (above). A wall wholly inside the tool has surface points deep inside it and is flagged.
+- Sharp edges on STEP parts: on a tessellation each triangle's error comes off the allowance, as now. No clip rule is needed, so the class of problem found at pose 288 (a clip lost at a curved real edge) does not arise: a surface point is inside the tool or it is not. Against exact faces the outline drop exists (brep.rs:2704-2750) but is "several times slower" (brep.rs:2701-2703); its time as a check is not known.
+- A concave tool profile: its convex cover, as now.
+- Rounding: "not lifted" needs a small band (the drop's own tie, TIP_TIE 1e-9, cutter.rs:136), taken off the allowance.
+
+(d) With a DROP plus a slope or curvature bound on spacing
+- They fit: form B at fixed spacing is the zero-order version (the bound "depth changes no faster than the tool moves"). A slope bound is the next step: where the end is cutting, the rest height changes with sideways travel at tan(angle between axis and contact normal), so on gently leaning contact the samples can be that much further apart. At a wall that slope is unbounded, and that is exactly where the side reading must take over: the radial gap to a wall changes no faster than the tool moves.
+- A curvature bound (sag no more than curvature times length squared over 8 between two rests) needs a bound on how much the normals under the tool turn over the stretch: the facets' normal cone on a mesh (cheap, but loose at real edges, where it has to be), or the faces' curvature on a STEP part (not available across edges).
+- So the single-contact model is valid, and the cheap bounds usable, only while the contact stays one point on one feature of the tool (bottom, rim, corner arc) inside one smooth patch. Where the contact switches (an edge, a second contact, a wall) the check should fall back to sampled shrunk-tool drops.
+- Proven here: the zero-order bound only (the argument under form B). The slope and curvature bounds are not derived rigorously; their saving is not measured.
+
+(e) Testing against the independent checker (decision 0255)
+- Form B claims exactly what Geometry::clearance bounds, so the test is direct: for random convex tools and poses on random sharp-edged meshes (the generators of tests/tool_gap.rs), "not lifted" must imply the checker's lower bound is above -t less its interval, and "lifted" that its upper bound is below -t plus it. For moves: the form of req_op_12_a_move_the_check_proves_cuts_no_deeper_at_any_pose, clearance at stations along every proven move. Against exact faces: Geometry::of_faces.
+- I ran the pose form on the blisk in passing: at the middle pose of every checked move, shrunk-tool drop against Geometry::clearance (tolerance 0.0005, budget 200,000). Checker deeper than the tolerance: 2,465 poses, drop lifted in all. Checker within: 89,714 poses, drop not lifted in all. Within the checker's own interval of the tolerance: 170 poses (either answer allowed). No miss and no false alarm in 92,179.
+- Form A is not a proof and is tested by its effect: the simulation, and the proof left on.
+- If tier B's measure stays, the judge is face_gap / face_gap_at_edges as now, with the 1.41 factor to be shown or refuted by a property test on flat ends.
+
+(3) WHICH SLOW CASES IT FIXES, WITH MEASUREMENTS
+
+How measured. A scratch copy of 6b7c7100 (outside the repository), release build, with a log line per move check: queries, time, the fitter's depth, where the surface is nearest the tool, a drop at 7 poses of the move, decision 0255's Geometry::clearance at the middle pose, and a shrunk-tool drop there. Cases: the archive's blisk_flat and step_flat projects (docs/archive/SIMUL-EDGE-1-se2-handover/cases) with testdata/stl/blisk.stl and testdata/step/valid/blisk.step, thorough_check on. The container ran several jobs at once, so times are relative, not idle-machine figures, unless I say idle; counts are exact. My count of gap queries on blisk_flat's visible pass is 707,990, the same as the parent's.
+
+blisk_flat (STL, flat end): where the time goes
+- Visible pass: 85,139 checked moves; 185 fail (0.2%) and take 20% of the check time; the top 1% of moves take about 60%.
+- Hidden passes (first 9,917 checked moves of one run): 3,496 fail (35%) and take 85% of the check time. Over that run, failed moves are 68% of all check time.
+- The failed hidden moves are not marginal. Of the first 2,195: 1,063 were at fitter depth 0 to 3 (hardly split at all); travel median 3.6 mm, up to 50 mm; surface-in-tool depth at the middle pose median 0.070 mm, p90 0.33 mm, max 1.24 mm; the drop at that pose rests on the rim (r = 1.5000, z = 0) in every row I looked at. None was a move the fitter had already broken (I suspected that and logged it: 0 of 2,551).
+- So the proof is being used as the fitter: each such move costs a failed proof (0.4 to 0.9 s mean), then up to 32 halvings, each checked again.
+- A single-contact reading would have caught them before the proof: the largest of offset times cosine over 7 poses was above the fitter's chord (0.004 mm) for 2,550 of 2,551 failed hidden moves and 185 of 185 failed visible moves. One shrunk-tool drop at the middle pose was lifted for 2,411 of the 2,551 (11 microseconds each).
+
+blisk_flat: experiment E (form A in the fitter)
+- Change (scratch only): in Plan::deviation, when the drop cuts in, read the larger of today's reading and offset times |axis . normal of the face rested on| (the normal from SurfaceSource::project at the contact). "E" on hidden passes only; "E2" on visible passes too.
+- Thorough check OFF (4 threads): 12.6 s and 98,644 G-code lines today; 14.7 s and 116,946 lines with E; 14.9 s and 118,316 with E2.
+- Simulation of those check-off programs (openchuck-cli simulate, 0.1 mm cells): today, deepest overcut 1.9884 mm, beyond one cell at 360,422 samples, the command fails (this reproduces the brief's 1.99 mm). With E or E2: deepest overcut 0.0522 mm, nothing beyond one cell, the command passes. At 0.05 mm cells with E: 0.0394 mm. Material left is unchanged (2.55 mm at the known root corner).
+- Thorough check ON (2 threads each, on the busy container): unchanged code 3,482.8 s, 110,916 lines (the line count SE-PERF recorded) and the 4 areas left uncut as "could not be shown to stay within the tolerance"; E 1,096 s, 117,138 lines; E2 539 s, 118,390 lines. So E is about 3.2 times and E2 about 6.5 times faster here. Neither reports a would-gouge or thin-wall area; the 23 unreached hidden areas are the same in all three. I did not check what the program does at those 4 places instead.
+- E2 alone on the idle container, 4 threads: 213.4 s, the same program byte for byte as its 2-thread run. The parent's idle figure for today's code is 865.5 s; I did not rerun today's code idle, so set those two side by side with care.
+- With E the hidden passes are no longer the main cost; what is left is mostly the visible pass, and E2 about halves that.
+- Not shown: that E or E2 is the right rule in every case. It reads the normal of one facet at a contact that may be on a mesh edge, and it is still a 3-pose test. I ran only the 32 simultaneous-finishing unit tests of openchuck-path with it (all pass); no integration tests, no goldens. It is evidence of where the problem is, not a patch.
+
+step_flat (STEP, flat end): a different cause, which no contact model fixes
+- The flat end is dropped on the import tessellation (see 1). The check asks the tessellation refined to a quarter of the layer (brep.rs:3082-3099). On this part the import tessellation's largest measured error is 0.04288 mm (tool_gap_accuracy), over four times the tolerance.
+- Measured on the first 4,881 checked moves (all visible passes; run stopped by me): at the RESTING pose of the move's start, before any motion, the check's own measure finds a real tool point deeper than 0.005 mm on 41% of moves, deeper than 0.0075 mm on 27%, deeper than 0.010 mm on 15%. 1,744 moves fail (36%). For the failed moves the drop surface shows nothing: drop offset 0 and surface-in-tool depth 0.00001 mm at the middle pose.
+- So a third of the moves fail at their own ends. Halving cannot help, because every new point is dropped on the same tessellation; each fitted move then spends its 32 retries. This is why step_flat is so much worse than blisk_flat on visible passes, and why step_ball is not (a ball has the exact drop).
+- Test (scratch only): let simultaneous finishing use the outline drop of decision 0338 for the flat end (kind Outline instead of Ball at simultaneous.rs:527-529, exact_contact on). First 9,167 checked moves: 74 fail (0.8%); no resting pose has a real point below the check's surface (lowest reading +0.00008 mm); 13 queries a move on average against 28; 45 ms of check a move against 190. The exact drop costs 196 microseconds (median) against 9 on the tessellation. Neither STEP run was taken to the end, so I have no whole-job time.
+- With the check off this is also an accuracy matter: a flat end on this STEP part is placed up to the import tessellation's error from the exact faces (0.043 mm at worst here), whatever the tolerance.
+- step_flat's hidden passes were not reached in my runs. I expect the blisk_flat finding to apply there as well (same fitter code); not measured.
+
+Ball end (blisk_ball, step_ball)
+- The fitter's hidden-pass reading is not blind for a ball: the rest point's depth in the lowered ball is the true cut along the normal. So E should change little there, which fits ball being far cheaper today. Not run.
+- Form B would still cut the tail (worst moves of 3,584 and 9,524 queries), by the estimate in (2b). Not measured for a ball.
+
+Subby tips (STEP, exact_contact on): not investigated. I do not know which public model or tool this is, and ran nothing for it.
+
+Check off, blind to rim and flank cuts on hidden passes (1.99 mm): explained (the zero reading at the rim) and removed in the simulation by E, at 2 s of generation.
+
+WHAT I WOULD TAKE TO THE OWNER (in order of evidence)
+1. Fix what the fitter reads for a flat-bottomed tool: the cut at the face the dropped tool rests on, not the rest point's depth in the tool and not the drive point's normal. Measured: 1.99 mm to 0.05 mm with the check off; tier B 3 to 6 times faster with no gouge areas reported. This is the "single contact" idea, applied where single contact is already assumed.
+2. Place a flat end or bull nose on a STEP part on the surface it is checked against (the exact outline drop, or failing that the refined tessellation). Measured in part: failures 36% to 0.8%.
+3. Consider the shrunk-tool drop as the Thorough check's pose test (form B). Measured as a pose test (92,179 poses, no disagreement with the independent checker; about 20 microseconds); estimated as a move check (7 to 54 times less check time); it changes the measure, so it needs the owner's decision on SIMUL-EDGE-1 Q2 and a proof or refutation of the 1.41 factor.
+Items 1 and 2 need no change of measure and no new proof.
+
+DOCUMENTS AND OPEN ITEMS THIS TOUCHES (nothing edited)
+- SIMUL-EDGE-1 (accepted): its Q2 answer fixes the measure; form B would change it. Its cause 2 is the hidden-pass reading found here, and its Q1 (the continuous seed, SE-3) is not built at this commit: seed_tip still has the flat-bottom blend (OI-337).
+- OI-9974 and OI-9973 (the STEP tessellation's accuracy; the gap against exact faces): the step_flat finding is the placement side of the same question.
+- Decisions 0526 and 0338: the outline drop is off by default where it is offered because it was measured over the generation limits (OI-835, OI-1351), and simultaneous finishing offers only the ball's. Recommendation 2 would need that revisited for simultaneous finishing; I measured the drop at 196 microseconds against 9, not a whole job.
+- Decision 0255: its Geometry::clearance is the judge for form B; its face_gap for tier B.
+
+NOT KNOWN
+- Idle-machine times for today's code and for E on this container (only E2 was run idle); whole-job times for either STEP run; step_flat's hidden passes; anything on "Subby tips"; any bull-nose or ball measurement.
+- Whether E's reading is sound enough as a rule (mesh edges, the 3 test poses, leans near 90 degrees), and what it does to the goldens and to the lobed and crankshaft programs.
+- The residual 0.04 to 0.05 mm overcut with E and the check off is at the simulation's resolution; its true size is not measured.
+- Form B as a move check is an estimate from drop counts and drop times; it is not built. The 1.41 relation between the two measures is derived for a plane and for a 90 degree edge only.
+- The slope and curvature spacing bounds are not derived or measured.
+- STEP figures are from the first minutes of the visible passes of one part.
+- My logging build adds calls (drops, the checker) outside the timed region; they do not change the timed check, but they did load the machine.
+
+Evidence is in this session's scratch directory only (per-move logs for both blisk cases and both STEP runs, the simulate logs, the instrumented simultaneous.rs). Say if you want any of it sent.

@@ -226,6 +226,15 @@ class ReleaseChecks(unittest.TestCase):
         d = self.site("0.31.0", '<h2>0.31.0</h2>', install=f'<a href="{self.RELEASE.format("0.30.0")}">old</a>')
         self.assertTrue(any("app-v0.31.0" in p for p in check.release_problems(d, "0.31.0")))
 
+    def test_req_nfr_19_a_longer_version_does_not_stand_for_the_release_link(self):
+        # app-v0.55.10 starts with app-v0.55.1: the link must be exactly the release's own page.
+        d = self.site("0.55.1", '<h2>0.55.1</h2>', install=f'<a href="{self.RELEASE.format("0.55.10")}">other</a>')
+        self.assertTrue(any("app-v0.55.1" in p and "install" in p for p in check.release_problems(d, "0.55.1")))
+        d = self.site("0.55.1", '<h2>0.55.1</h2>', install=f'<a href="{self.RELEASE.format("0.55.1")}">r</a>')
+        self.assertEqual(check.release_problems(d, "0.55.1"), [])
+        d = self.site("0.55.1", '<h2>0.55.1</h2>', install=f'<a href="{self.RELEASE.format("0.55.1")}#assets">r</a>')
+        self.assertEqual(check.release_problems(d, "0.55.1"), [])
+
     def test_req_nfr_19_a_release_copy_without_an_install_page_fails(self):
         d = self.site("0.31.0", '<h2>0.31.0</h2>')
         os.remove(os.path.join(d, "start", "install.html"))

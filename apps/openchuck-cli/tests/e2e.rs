@@ -194,7 +194,8 @@ fn samples() -> Vec<Sample> {
         },
         // Stock X -12 to 42, diameter 20; held 4 mm and 2 mm; a tab between
         // each held region and the part (decision record 0035). The tabs are
-        // at X -8 and 30, given here moved by LAYOUT_SHIFT.
+        // at X -8 and 30, typed from the work zero (decision record 0699), which
+        // the builder sets to LAYOUT_SHIFT, so they are stored moved by it.
         Sample {
             margin: 12.0,
             oversize: 0.0,
@@ -204,9 +205,9 @@ fn samples() -> Vec<Sample> {
                 "--held-end",
                 "2",
                 "--tab",
-                "cylinder=9.990234375,8,20",
+                "cylinder=-8,8,20",
                 "--tab",
-                "frustum=47.990234375,10,10,20",
+                "frustum=30,10,10,20",
             ],
             ..sample("cone_held_tabs", cone(), 10.0)
         },
@@ -310,7 +311,9 @@ fn build(sample: &Sample, root: &Path) -> PathBuf {
         "cylinder={},{},{}",
         2.0 * sample.radius + sample.oversize,
         x1 - x0 + 2.0 * sample.margin,
-        shifted(x0 - sample.margin)
+        // From the work zero set below, which is LAYOUT_SHIFT: stored moved by it
+        // (decision record 0699).
+        x0 - sample.margin
     );
     let zero = shifted(0.0).to_string();
     let mut setup: Vec<OsString> = [
@@ -685,8 +688,9 @@ fn build_first_cut(root: &Path) -> PathBuf {
         "--part".as_ref(),
         PART_FILE.as_ref(),
         "--stock".as_ref(),
-        // The owner's layout, moved by LAYOUT_SHIFT (decision record 0649).
-        "box=17.990234375,-17.5,-17.5,117.990234375,17.5,17.5".as_ref(),
+        // The owner's layout, as the work zero reads it: the stock from X 0 to 100,
+        // stored moved by LAYOUT_SHIFT (decision records 0649 and 0699).
+        "box=0,-17.5,-17.5,100,17.5,17.5".as_ref(),
         "--material".as_ref(),
         "Plastic".as_ref(),
         "--part-offset".as_ref(),
@@ -696,7 +700,7 @@ fn build_first_cut(root: &Path) -> PathBuf {
         "--held-start".as_ref(),
         "68".as_ref(),
         "--tab".as_ref(),
-        "cylinder=85.990234375,5,10".as_ref(),
+        "cylinder=68,5,10".as_ref(),
         "--held-end".as_ref(),
         "2,10".as_ref(),
     ]);
@@ -1132,13 +1136,15 @@ mod first_cut {
         let app = Application::open(project, Threads::Exactly(1)).unwrap();
         let html = app.setup_sheet(None).to_html();
         // The owner's layout, laid out from the Z1's headstock face, 17.99 mm
-        // further along X (decision record 0649).
+        // further along X (decision record 0649), as the sheet gives it: from
+        // the work zero, at the stock's head end (decision record 0699), so
+        // the stock runs from X 0 to 100 as the program reads it.
         for expected in [
-            "box, X 17.99 to 117.99, Y -17.5 to 17.5, Z -17.5 to 17.5 mm",
+            "box, X 0.000 to 100.000 mm, Y -17.5 to 17.5, Z -17.5 to 17.5 mm",
             "Plastic",
             "part moved 90.99 mm along the rotary axis",
-            "68 mm of the stock, X 17.99 to 85.99 mm, at the stock&#39;s own section",
-            "2 mm of the stock, X 115.99 to 117.99 mm, at diameter 10 mm",
+            "68 mm of the stock, X 0.000 to 68.000 mm, at the stock&#39;s own section",
+            "2 mm of the stock, X 98.000 to 100.000 mm, at diameter 10 mm",
             "Z1 O-flute 3.175x25",
             "tool data: Plastic",
         ] {
@@ -1814,6 +1820,77 @@ fn req_gc_16_cli_writes_a_setup_collision_only_when_acknowledged() {
         written
             .stderr
             .contains("possible collision acknowledged for this run"),
+        "{}",
+        written.stderr
+    );
+    assert!(std::fs::read_dir(&out).unwrap().next().is_some());
+    std::fs::remove_dir_all(root).ok();
+}
+
+/// A retaining tab that does not meet the part holds nothing (issue #963;
+/// decision 0733): the program is written from the command line only with
+/// `--acknowledge-unheld-tabs`, which acknowledges that run alone. Without it
+/// nothing is written, the refusal names the tab and the flag, and the notice
+/// that the program must be verified is still printed (NFR-12). A flag asks
+/// nothing (GC-16).
+#[test]
+fn req_gc_16_req_op_21_cli_writes_a_tab_that_holds_nothing_only_when_acknowledged() {
+    let root = scratch("unheld");
+    let project = &write_projects(&root, &["cone_held_tabs".to_owned()]).unwrap()[0];
+    cli_ok(&["resave".as_ref(), project.as_os_str()]);
+    // The tab beside the head grip is cut to 4 mm, so it ends 4 mm short of
+    // the part.
+    let setups = std::fs::read_dir(project.join("setups")).unwrap();
+    let file = setups.into_iter().next().unwrap().unwrap().path();
+    let text = std::fs::read_to_string(&file).unwrap();
+    let shorter = text.replacen(
+        "x_start = 9.990234375\nlength = 8.0",
+        "x_start = 9.990234375\nlength = 4.0",
+        1,
+    );
+    assert_ne!(text, shorter, "{text}");
+    std::fs::write(&file, shorter).unwrap();
+    let out = root.join("out");
+    let args = |acknowledge: bool| {
+        let mut a: Vec<OsString> = [
+            "regenerate",
+            &project.to_string_lossy(),
+            "--post",
+            "linuxcnc",
+            "--tool-numbers",
+            "keep",
+            "--out",
+            &out.to_string_lossy(),
+        ]
+        .iter()
+        .map(OsString::from)
+        .collect();
+        if acknowledge {
+            a.push("--acknowledge-unheld-tabs".into());
+        }
+        a
+    };
+    let refused = cli(&args(false));
+    assert_ne!(refused.code, Some(0), "{}", refused.stdout);
+    assert!(
+        refused
+            .stderr
+            .contains("does not meet the part: the part starts at X 0.000")
+            && refused.stderr.contains("--acknowledge-unheld-tabs"),
+        "{}",
+        refused.stderr
+    );
+    assert!(
+        refused.stdout.contains("must be verified by the user"),
+        "{}",
+        refused.stdout
+    );
+    assert!(!out.exists(), "nothing is written");
+    let written = cli_ok(&args(true));
+    assert!(
+        written
+            .stderr
+            .contains("tab that holds nothing acknowledged for this run"),
         "{}",
         written.stderr
     );
