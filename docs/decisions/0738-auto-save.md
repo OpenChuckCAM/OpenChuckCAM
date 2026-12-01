@@ -6,13 +6,13 @@
   - The lane's two points stand: turning it on saves at once, and after a recovery it waits for one File > Save.
   - The owner agreed the specification's section 10, 3 and 13 wording.
 
-  The acceptance closes OI-9947.
+  The acceptance closes OI-2321.
 - **Date:** 28 Nov 2026.
 - **Requirements:** PRJ-08 (autosave and crash recovery, P2), PRJ-05 (Git-friendly project files), UI-07 and decision 0233 (unconfirmed fields), UI-14 and decision 0677 (keyboard, tooltips on focus), NFR-07 (a clear message).
 - **Builds on:** [decision 0302](0302-first-run-rough-edges.md) item 4 (the save state reads "Edited, not saved"), [decision 0243](0243-project-recovery-checkpoints.md) (recovery checkpoints; item 8: only an explicit Save writes a recovered state), [decision 0460](0460-recovery-offered-only-for-the-opened-project.md), [decision 0712](0712-undo-history-list.md) (the title bar, the "how long ago" times; accepted).
 - **Amends:** the specification's section 10 ("Nothing saves the project by itself" gains "unless the user turns on Auto-save", in the owner's agreed wording), section 3 (the title bar row) and section 13 (the interval). OI-1232 (auto-save deferred by decision 0302 item 4) is closed by this record.
-- **Open items:** closes OI-1232. Adds OI-9947 (the owner's acceptance, closed on 30 Nov 2026) and OI-9948 (the owner's check on a native build). The OI numbers are provisional; the coordinator gives them at release, in merge order.
-- **Number:** 0738, allocated by the coordinator on 29 Nov 2026. The open items keep provisional numbers until release.
+- **Open items:** closes OI-1232. Adds OI-2321 (the owner's acceptance, closed on 30 Nov 2026) and OI-2322 (the owner's check on a native build).
+- **Number:** 0738, allocated by the coordinator on 29 Nov 2026. The open items were numbered by the coordinator at release (1 Dec 2026).
 
 No project schema number: the switch and the interval are per-user settings (`UserSettings::auto_save`, `auto_save_minutes`; a settings file without them reads as off and 5). No library-family change, so no version bump. No change to the recovery format.
 
@@ -81,7 +81,7 @@ Environment: managed Linux x86_64 container, Rust 1.97.0, debug builds. Tests we
   - `apps/openchuck-ui/src/shell/autosave.rs`: 93.7%. The first run found the dialog wait's text not reached, and `req_prj_08_a_due_save_waits_for_an_open_dialog` was written for it.
   - Two parts stay uncovered, and why:
     - The switch's focus ring, drawn only while the switch has keyboard focus; no auto-save test tabs to it. Whether the rest of the suite reaches it is not checked here.
-    - Clearing the failure warning after an automatic retry that works. A retry comes an interval after the failure, at least a minute of real time, which the frame tests do not wait. The schedule's side of it (`saved` ends a failure) is covered by `req_prj_08_a_save_by_hand_restarts_the_clock_and_ends_a_failure`, and the window's side is the owner's check (OI-9948).
+    - Clearing the failure warning after an automatic retry that works. A retry comes an interval after the failure, at least a minute of real time, which the frame tests do not wait. The schedule's side of it (`saved` ends a failure) is covered by `req_prj_08_a_save_by_hand_restarts_the_clock_and_ends_a_failure`, and the window's side is the owner's check (OI-2322).
 
 ### Results on `main` `61b2f777` (#904 merged as decision 0712), 30 Nov 2026
 
@@ -89,7 +89,7 @@ Environment: managed Linux x86_64 container, Rust 1.97.0, debug builds. Tests we
 - `cargo nextest run -p openchuck-ui -p openchuck-app`: 1868 of 1868 passed, 2 skipped, in 2643 s. This includes `req_ui_08_req_ui_22_a_long_project_name_keeps_the_title_bar_controls_in_the_window` (#1003).
 - `cargo clippy -p openchuck-ui -p openchuck-app --all-targets`: no warnings. `cargo xtask records` passes.
 
-Not verified here: native drawing, keys and file locking on Windows, and Git status in a repository folder, which are the owner's check (OI-9948).
+Not verified here: native drawing, keys and file locking on Windows, and Git status in a repository folder, which are the owner's check (OI-2322).
 
 ## Owner check
 

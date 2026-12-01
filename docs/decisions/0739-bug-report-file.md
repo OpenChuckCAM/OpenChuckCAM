@@ -5,12 +5,12 @@
   - Q4b A: what goes in, and the form, as item 2.
   - The bug-report form gets a note, with the agreed wording.
 
-  The acceptance closes OI-9945.
+  The acceptance closes OI-2319.
 - **Date:** 28 Nov 2026.
 - **Requirements:** NFR-20 (new, P2, added by this record), NFR-09 (offline, nothing sent), NFR-16 (build information), NFR-17 (the log), NFR-18 (the action list), NFR-07 (a clear refusal).
 - **Amends:** `docs/requirements.md` gains NFR-20 and `docs/verification-plan.md` its row, both in the wording the owner agreed. `.github/ISSUE_TEMPLATE/bug_report.yml` gains the note, with the agreed wording and the placeholder "0.xx.0" until the coordinator gives the version at release.
-- **Open items:** adds OI-9945 (the owner's acceptance, closed on 29 Nov 2026) and OI-9946 (the owner's check on Windows). The OI numbers are provisional; the coordinator gives them at release, in merge order.
-- **Number:** 0739, allocated by the coordinator on 29 Nov 2026. The open items keep provisional numbers until release.
+- **Open items:** adds OI-2319 (the owner's acceptance, closed on 29 Nov 2026) and OI-2320 (the owner's check on Windows).
+- **Number:** 0739, allocated by the coordinator on 29 Nov 2026. The open items were numbered by the coordinator at release (1 Dec 2026).
 
 NFR-20 was the next free requirement number on `main` and on every branch on 24 Nov 2026 (the coordinator confirmed). No project schema number. No library-family change, so no version bump (decision 0048). No new dependency: the zip is written by this code (no compression), and nothing uses a network client (`cargo xtask deps`).
 
@@ -76,12 +76,12 @@ Environment: managed Linux x86_64 container, Rust 1.97.0, debug builds. Tests we
     - no home folder known;
     - a zip over 4 GiB;
     - a rename that fails after the temporary file was written.
-  - **The window's native parts**, which are the owner's check (OI-9946):
+  - **The window's native parts**, which are the owner's check (OI-2320):
     - the platform's save dialog;
     - the real log folder, which the frame tests replace with a test folder.
   - **`dos_date`**, a `const fn` evaluated when the program is built.
 
-Not verified here: the native save dialog, Explorer opening the zip, and attaching it to an issue, which are the owner's check (OI-9946).
+Not verified here: the native save dialog, Explorer opening the zip, and attaching it to an issue, which are the owner's check (OI-2320).
 
 ## Owner check
 
