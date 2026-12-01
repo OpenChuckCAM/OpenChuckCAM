@@ -37,7 +37,9 @@ mod error;
 mod export;
 pub mod facing;
 pub mod facing_labels;
+pub mod first_run_copy;
 pub mod form;
+pub mod history;
 mod jobs;
 pub mod lead_in;
 pub mod library;
@@ -73,6 +75,7 @@ pub mod simulation;
 pub mod step_sets;
 mod stock_surface;
 pub mod stockplay;
+mod tab_section;
 #[cfg(test)]
 mod test_project;
 pub mod tool_edit;
@@ -104,9 +107,9 @@ pub use error::AppError;
 pub use export::{
     Check, CheckLevel, EXPORT_ACKNOWLEDGE_LABEL, EXPORT_COLLISION_LABEL, EXPORT_NOTICE,
     EXPORT_PARTIAL_PATH_LABEL, EXPORT_RULE, EXPORT_STOCK_SKIPPED, EXPORT_STOCK_SKIPPED_LABEL,
-    ExportChecks, PostSummary, builtin_post_summaries, collision_refusal, collision_warnings,
-    partial_operations, partial_path_refusal, post_summary, run_is_current, simulation_out_of_date,
-    write_gcode_files,
+    EXPORT_UNHELD_TABS_LABEL, ExportChecks, PostSummary, builtin_post_summaries, collision_refusal,
+    collision_warnings, partial_operations, partial_path_refusal, post_summary, run_is_current,
+    simulation_out_of_date, unheld_tab_refusal, unheld_tab_warnings, write_gcode_files,
 };
 pub use jobs::{
     FINISHED_JOBS_KEPT, JobEntry, JobHandle, JobId, JobLog, JobManager, JobOutcome,
@@ -233,6 +236,12 @@ thread_local! {
 pub struct Application {
     document: Document,
     history: History,
+    /// What the undo history starts from and when (UI-22).
+    start: (&'static str, std::time::Instant),
+    /// Where in the undo history the project was last saved in this
+    /// session, and when; `None` until a save, and again once a new edit
+    /// discards the saved state (UI-22).
+    saved_mark: std::sync::Mutex<Option<(usize, std::time::Instant)>>,
     /// The project as last opened, created or saved, for
     /// [`Application::is_modified`]. Behind a lock so `save` can stay `&self`.
     saved: std::sync::Mutex<Project>,
@@ -334,7 +343,9 @@ impl Application {
             project.set_skip_stock_simulation(true);
             openchuck_project::file::save(&project, folder)?;
         }
-        Self::with_project(folder, project, threads)
+        let mut app = Self::with_project(folder, project, threads)?;
+        app.start.0 = "Created project";
+        Ok(app)
     }
 
     fn with_project(folder: &Path, project: Project, threads: Threads) -> Result<Self, AppError> {
@@ -347,6 +358,8 @@ impl Application {
                 project,
             },
             history: History::default(),
+            start: ("Opened project", std::time::Instant::now()),
+            saved_mark: std::sync::Mutex::new(None),
             jobs: JobManager::new(threads)?,
             cache: cache::PipelineCache::default(),
             strategies: Registry::builtin(),
@@ -371,6 +384,9 @@ impl Application {
         openchuck_project::file::save(&self.document.project, &self.document.location)?;
         if let Ok(mut saved) = self.saved.lock() {
             saved.clone_from(&self.document.project);
+        }
+        if let Ok(mut mark) = self.saved_mark.lock() {
+            *mark = Some((self.history.position(), std::time::Instant::now()));
         }
         self.memo
             .saves
@@ -1123,6 +1139,25 @@ impl Application {
                         )
                     }),
             );
+            // The tabs that join nothing need the part's mesh (issue #963;
+            // decision 0733). A part that cannot be read is noted above.
+            let unheld_tabs = if s.workholding.tabs.is_empty() {
+                Vec::new()
+            } else {
+                let document = self.document.clone();
+                let setup = s.clone();
+                self.jobs
+                    .submit("check tabs", self.events_tx.clone(), move |context| {
+                        workholding::unheld_tabs_of(
+                            &document.location,
+                            &document.project,
+                            &setup,
+                            context,
+                        )
+                    })
+                    .wait()
+                    .unwrap_or_default()
+            };
             reports.push(SetupReport {
                 setup: s.id,
                 name: s.name.clone(),
@@ -1130,7 +1165,9 @@ impl Application {
                 expected_work_offset: expected,
                 part,
                 notes,
+                unheld_tabs,
                 rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
+                work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
             });
         }
         Ok(reports)
@@ -1150,7 +1187,16 @@ impl Application {
     /// unchanged and nothing is recorded.
     pub fn execute(&mut self, command: Command) -> Result<(), AppError> {
         let text = action_log::describe(&command, &self.document.project);
-        self.history.execute(&mut self.document.project, command)?;
+        let label = history::label(&command, &self.document.project, &self.strategies);
+        let position = self.history.position();
+        self.history
+            .execute(&mut self.document.project, command, label)?;
+        // A save made at an undone step can no longer be reached.
+        if let Ok(mut mark) = self.saved_mark.lock()
+            && mark.is_some_and(|(at, _)| at > position)
+        {
+            *mark = None;
+        }
         self.revision += 1;
         self.note_action(format!("command: {text}"));
         Ok(())
@@ -1182,6 +1228,58 @@ impl Application {
             self.note_action(format!("redo: {text}"));
         }
         Ok(redone)
+    }
+
+    /// The undo history: every step in words, which are undone, and where
+    /// the project was last saved (UI-22).
+    pub fn undo_history(&self) -> history::UndoHistory {
+        let now = std::time::Instant::now();
+        let age = |at: std::time::Instant| now.saturating_duration_since(at);
+        history::UndoHistory {
+            start: self.start.0,
+            start_age: age(self.start.1),
+            steps: self
+                .history
+                .steps()
+                .map(|(label, at, undone)| history::HistoryStep {
+                    label: label.to_owned(),
+                    age: age(at),
+                    undone,
+                })
+                .collect(),
+            position: self.history.position(),
+            saved: self
+                .saved_mark
+                .lock()
+                .ok()
+                .and_then(|m| *m)
+                .map(|(position, at)| history::SavedMark {
+                    position,
+                    age: age(at),
+                }),
+        }
+    }
+
+    /// Returns to a step of the undo history: the project as it was after
+    /// `step` steps (0 is as opened), by undoing or redoing as many steps as
+    /// that takes (UI-22). A step that does not exist is refused and nothing
+    /// changes (NFR-07).
+    pub fn go_to_step(&mut self, step: usize) -> Result<(), AppError> {
+        let last = self.history.len();
+        if step > last {
+            return Err(AppError::NoHistoryStep { step, last });
+        }
+        while self.history.position() > step {
+            if !self.undo()? {
+                break;
+            }
+        }
+        while self.history.position() < step {
+            if !self.redo()? {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// Keeps a line for the user-action log (NFR-18), the oldest dropped
@@ -1471,6 +1569,18 @@ impl Application {
         self.start_pipeline("regenerate", false, None)
     }
 
+    /// Starts making every enabled operation again, as a background job,
+    /// whatever the cache holds: "Regenerate all" (issue #559, record
+    /// 0711), a way round a change that should have made an operation
+    /// stale but did not. It simulates as [`Application::start_generate`]
+    /// does. An operation whose new toolpath differs from the one kept for
+    /// the same inputs gets a warning that a change was not noticed, with
+    /// what a report needs. The G-code of an operation that was up to date
+    /// is the same (GC-07).
+    pub fn start_regenerate_all(&self) -> JobHandle<Regeneration> {
+        self.start_pipeline_with("regenerate all", self.simulates(), None, true, Ok)
+    }
+
     /// Starts generating the enabled operations up to and including
     /// `operation`, in machining order, as a background job; the ones after
     /// it are left as they are (stale if they were). Operations before it are
@@ -1548,6 +1658,19 @@ impl Application {
         until: Option<OperationId>,
         then: impl FnOnce(Regeneration) -> Result<T, AppError> + Send + 'static,
     ) -> JobHandle<T> {
+        self.start_pipeline_with(name, simulate, until, false, then)
+    }
+
+    /// [`Self::start_pipeline_then`]; with `force`, every operation is made
+    /// again whatever the cache holds ([`Application::start_regenerate_all`]).
+    fn start_pipeline_with<T: Send + 'static>(
+        &self,
+        name: &str,
+        simulate: bool,
+        until: Option<OperationId>,
+        force: bool,
+        then: impl FnOnce(Regeneration) -> Result<T, AppError> + Send + 'static,
+    ) -> JobHandle<T> {
         let document = self.document.clone();
         let strategies = self.strategies.clone();
         let post = self.post.clone();
@@ -1567,6 +1690,7 @@ impl Application {
                     &cache,
                     &record,
                     until,
+                    force,
                     context,
                 );
                 match &result {
@@ -1627,6 +1751,33 @@ impl Application {
             self.playback_with_generation = memory;
             self.cache.clear_stocks();
         }
+    }
+
+    /// How many times "Regenerate all" has made a kept toolpath again
+    /// differently under the same inputs, or made one with nothing kept to
+    /// compare it with (issue #559, decision 0711). Files
+    /// posted before such a run are from the old toolpath, so a holder of
+    /// posted files (the export dialog) compares this count too.
+    #[must_use]
+    pub fn toolpaths_replaced(&self) -> u64 {
+        self.cache.replaced()
+    }
+
+    /// Does what "Regenerate all" does when it makes a kept toolpath again
+    /// differently, for a test of a host that cannot register a strategy to
+    /// cause it (the export dialog's, decision 0711).
+    #[doc(hidden)]
+    pub fn note_toolpath_replaced_for_tests(&self) {
+        self.cache.replaced_differently(&[]);
+    }
+
+    /// How many times a run has posted G-code, rather than reusing the files
+    /// posted from the same inputs: lets a test show they are reused (issue
+    /// #698).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn posts_made(&self) -> usize {
+        self.cache.posts_made()
     }
 
     /// How many times [`Application::start_deviation_bands`] has worked out
@@ -2030,6 +2181,12 @@ impl Application {
                 plan.paths(),
                 plan.paths().first().cloned().unwrap_or_default(),
                 export::collision_refusal(plan.collisions()),
+            )
+        } else if !plan.unheld_tabs().is_empty() && !plan.unheld_tabs_acknowledged() {
+            OutputReport::refused(
+                plan.paths(),
+                plan.paths().first().cloned().unwrap_or_default(),
+                export::unheld_tab_refusal(plan.unheld_tabs()),
             )
         } else {
             output_write::write(plan, replace)

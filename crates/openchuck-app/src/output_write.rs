@@ -29,6 +29,11 @@ pub struct OutputPlan {
     /// Whether the user acknowledged the possible collisions of this plan's
     /// run.
     collisions_acknowledged: bool,
+    /// The tabs of the run that hold nothing (issue #963; decision 0733).
+    unheld_tabs: Vec<String>,
+    /// Whether the user acknowledged the tabs that hold nothing of this
+    /// plan's run.
+    unheld_tabs_acknowledged: bool,
 }
 
 impl OutputPlan {
@@ -68,6 +73,26 @@ impl OutputPlan {
     /// Whether the possible collisions of this plan's run were acknowledged.
     pub fn collisions_acknowledged(&self) -> bool {
         self.collisions_acknowledged
+    }
+
+    /// The tabs of this plan's run that do not meet the part and so hold
+    /// nothing, one sentence each naming its setup (issue #963; decision
+    /// 0733). Writing asks for an acknowledgement of this result first, a
+    /// tick of its own, not the possible collisions'.
+    pub fn unheld_tabs(&self) -> &[String] {
+        &self.unheld_tabs
+    }
+
+    /// Acknowledges the tabs that hold nothing of this plan's run, and of no
+    /// other: a plan made for another run starts unacknowledged.
+    pub fn acknowledge_unheld_tabs(&mut self) {
+        self.unheld_tabs_acknowledged = true;
+    }
+
+    /// Whether the tabs that hold nothing of this plan's run were
+    /// acknowledged.
+    pub fn unheld_tabs_acknowledged(&self) -> bool {
+        self.unheld_tabs_acknowledged
     }
 
     /// Every full destination, in write order, including both setup sheets.
@@ -229,6 +254,7 @@ pub(crate) fn prepare(
         paths.push(path);
         contents.push(bytes);
     }
+    let unheld_tabs = crate::export::unheld_tab_warnings(&run);
     Ok(OutputPlan {
         run,
         paths,
@@ -238,6 +264,8 @@ pub(crate) fn prepare(
         acknowledged: false,
         collisions,
         collisions_acknowledged: false,
+        unheld_tabs,
+        unheld_tabs_acknowledged: false,
     })
 }
 

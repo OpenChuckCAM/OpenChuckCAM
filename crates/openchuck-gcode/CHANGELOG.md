@@ -1,8 +1,44 @@
 # Changelog
 
+## Next release (version set at the release push)
+
+- **Family release (next release; PATH-QUALITY; issue #917):** `openchuck-path`'s simultaneous finishing no longer takes a section that surrounds the rotary axis for one that does not because a ray grazes an edge; no change to this crate.
+
+## 0.84.0
+
+- **Family release (0.84.0; PATH-QUALITY; issue #1013):** `openchuck-path` clips Round facing's unfaced stretches to the faced span and measures them there; no change to this crate.
+
+## 0.83.0
+
+- **Family release (0.83.0; PATH-QUALITY; issue #1011):** `openchuck-path` no longer faces a free end down to the rotary axis where a ray finds no material under the probe; no change to this crate.
+
+## 0.82.0
+
+- **Family release (0.82.0; SEV1-929; issue #940):** `openchuck-path` times each axis's own change of a fed move as written (changed output: some F words of short Z-limited moves lower); no change to this crate.
+
 ## 0.81.0
 
-- **Family release (0.81.0; PATH-QUALITY; issue #917):** `openchuck-path`'s simultaneous finishing no longer takes a section that surrounds the rotary axis for one that does not because a ray grazes an edge; no change to this crate.
+- **Family release (0.81.0; PATH-QUALITY, issue #1029):** `openchuck-path` changes how face flow cuts a face that closes round on itself and adds two notes; no change to this crate.
+
+## 0.80.0 (SE-PERF; issue #1023; the follow-up of 29 Nov 2026 to decision 0506; not breaking)
+
+- **Fixed:** `compare` and `compare_with_moves` accept a fed block that turns A alone through IR poses a single written unit of A apart (0.001 degree at three decimals). The pose before the block's end, which is within the A tolerance of it, was taken for the end, and the comparison then failed with "the G-code ends before the IR does" on a correct file. A pose within the tolerance of the end is now on the way when the next pose lies on the block beyond it. No API change; a comparison that passed still passes.
+
+## 0.79.0
+
+- **Family release (0.79.0; WORK-FRAME, WF-1):** `openchuck-types` writes a position in a message from the work zero and `openchuck-path` follows it; no change to this crate.
+
+## 0.78.0
+
+- **Family release (0.78.0; PATH-QUALITY; issues #880 and #996):** `openchuck-path` adds `Pass::turn_above` and `FacingGeometry::Round::above` (breaking), raises Round facing's links that turn A above the setup, and leaves Round unfaced where the part stands above the finished radius; no change to this crate.
+
+## 0.77.0
+
+- **Family release (0.77.0; PATH-QUALITY; issues #967 and #971):** `openchuck-path` faces an end with a lip down to the lip, reads whether a tab meets an end against the part alone, and counts indexed finishing's run-outs and the steps between rings past a point towards the most points; no change to this crate.
+
+## 0.76.0
+
+- **Family release (0.76.0; SEV1-929; issue #998):** `openchuck-post` writes each fed F word rounded down, never up, to at least four significant figures (changed output: F words below 100 gain a digit, and no F word is above the exact feed); no change to this crate.
 
 ## 0.75.0
 

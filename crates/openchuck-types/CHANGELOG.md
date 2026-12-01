@@ -1,8 +1,49 @@
 # Changelog
 
+## Next release (version set at the release push)
+
+- **Family release (next release; PATH-QUALITY; issue #917):** `openchuck-path`'s simultaneous finishing no longer takes a section that surrounds the rotary axis for one that does not because a ray grazes an edge; no change to this crate.
+
+## 0.84.0
+
+- **Family release (0.84.0; PATH-QUALITY; issue #1013):** `openchuck-path` clips Round facing's unfaced stretches to the faced span and measures them there; no change to this crate.
+
+## 0.83.0
+
+- **Family release (0.83.0; PATH-QUALITY; issue #1011):** `openchuck-path` no longer faces a free end down to the rotary axis where a ray finds no material under the probe; no change to this crate.
+
+## 0.82.0
+
+- **Family release (0.82.0; SEV1-929; issue #940):** `openchuck-path` times each axis's own change of a fed move as written (changed output: some F words of short Z-limited moves lower); no change to this crate.
+
 ## 0.81.0
 
-- **Family release (0.81.0; PATH-QUALITY; issue #917):** `openchuck-path`'s simultaneous finishing no longer takes a section that surrounds the rotary axis for one that does not because a ray grazes an edge; no change to this crate.
+- **Family release (0.81.0; PATH-QUALITY, issue #1029):** `openchuck-path` changes how face flow cuts a face that closes round on itself and adds two notes; no change to this crate.
+
+## 0.80.0
+
+- **Family release (0.80.0; SE-PERF; issue #1023):** `openchuck-gcode`'s replay check accepts a combined rotation whose poses are one written unit of A apart; no change to this crate.
+
+## 0.79.0 (WORK-FRAME, WF-1; decision 0699, accepted; breaking)
+
+- **Breaking, added:** a position along the rotary axis in a message is written from the setup's work zero (decision 0699).
+  - New module `position`: `WorkFrame` (the work zero as a setup-frame X; `x`, `number`, `x_span`, `to_work`, `to_setup`, `of_setup`), the three labels of `position::label` ("machine X", "from the rotary reference point", "model X") and `machine_x`, `model_x` and `x_and_machine_x`.
+  - `JobContext` gains a private field for the frame: `JobContext::new` is unchanged and writes a zero of 0, `with_work_frame` and `work_frame` set and read it. A `JobContext` can no longer be built with a struct literal.
+  - `SetupWarning::text(frame)` writes a setup warning from the work zero; `Display` is the same as `text` for a zero of 0. `SetupWarningKind::OutsideTravel` gains the field `setup_x` (the place along the axis, in the setup frame, `None` across it), so a travel warning along the axis reads "the end of the stock is at X 217.010 (machine X 235.000), outside the travel ...".
+  - `validate_workholding` takes the work frame (`WorkFrame`) before the field name, for the positions in its error.
+- **Changed output:** the warning for a stock or part behind the rotary reference point reads "the stock starts at X -1.000 from the rotary reference point, 1.000 mm inside the headstock (that point is the headstock face on the Makera Z1)". Nothing else changes for a work zero of 0.
+
+## 0.78.0
+
+- **Family release (0.78.0; PATH-QUALITY; issues #880 and #996):** `openchuck-path` adds `Pass::turn_above` and `FacingGeometry::Round::above` (breaking), raises Round facing's links that turn A above the setup, and leaves Round unfaced where the part stands above the finished radius; no change to this crate.
+
+## 0.77.0
+
+- **Family release (0.77.0; PATH-QUALITY; issues #967 and #971):** `openchuck-path` faces an end with a lip down to the lip, reads whether a tab meets an end against the part alone, and counts indexed finishing's run-outs and the steps between rings past a point towards the most points; no change to this crate.
+
+## 0.76.0
+
+- **Family release (0.76.0; SEV1-929; issue #998):** `openchuck-post` writes each fed F word rounded down, never up, to at least four significant figures (changed output: F words below 100 gain a digit, and no F word is above the exact feed); no change to this crate.
 
 ## 0.75.0
 

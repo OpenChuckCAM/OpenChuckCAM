@@ -1235,9 +1235,23 @@ fn req_gc_07_every_reference_job_is_a_sample_project_with_its_tests() {
 /// standard error after it has loaded the project and just before it
 /// generates (GC-14), so that line is the observable start of the job:
 /// no fixed delay is involved.
+///
+/// Ctrl-C in a terminal meets a process whose SIGINT is at its default. A test
+/// run started as a background job of a non-interactive shell (`... &` in a
+/// script) inherits SIGINT as ignored, and so would the tool: the interrupt
+/// would do nothing. On Linux the tool is started through
+/// `env --default-signal=INT`, which puts SIGINT back to its default.
 fn spawn_generating(project: &Path, out: &Path) -> std::process::Child {
     use std::io::BufRead as _;
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("openchuck-cli"))
+    let cli = assert_cmd::cargo::cargo_bin("openchuck-cli");
+    let mut command = if cfg!(target_os = "linux") {
+        let mut env = std::process::Command::new("env");
+        env.arg("--default-signal=INT").arg(cli);
+        env
+    } else {
+        std::process::Command::new(cli)
+    };
+    let mut child = command
         .args(["--threads", "1", "regenerate"])
         .arg(project)
         .args(["--post", "linuxcnc", "--tool-numbers", "keep", "--out"])
@@ -1299,7 +1313,11 @@ fn req_ui_09_req_gc_11_an_interrupted_cli_run_writes_nothing_and_changes_nothing
     );
     interrupt(&mut child);
     let status = child.wait().unwrap();
-    assert!(!status.success(), "{status}");
+    assert!(
+        !status.success(),
+        "{status}: the interrupted run ended normally. If this test process was started as a \
+         background job, SIGINT is ignored in it and in the tool (see spawn_generating)"
+    );
     assert!(files(&out).is_empty(), "{:?}", files(&out).keys());
     assert_eq!(files(&project), before);
 
@@ -1796,6 +1814,77 @@ fn req_gc_16_cli_writes_a_setup_collision_only_when_acknowledged() {
         written
             .stderr
             .contains("possible collision acknowledged for this run"),
+        "{}",
+        written.stderr
+    );
+    assert!(std::fs::read_dir(&out).unwrap().next().is_some());
+    std::fs::remove_dir_all(root).ok();
+}
+
+/// A retaining tab that does not meet the part holds nothing (issue #963;
+/// decision 0733): the program is written from the command line only with
+/// `--acknowledge-unheld-tabs`, which acknowledges that run alone. Without it
+/// nothing is written, the refusal names the tab and the flag, and the notice
+/// that the program must be verified is still printed (NFR-12). A flag asks
+/// nothing (GC-16).
+#[test]
+fn req_gc_16_req_op_21_cli_writes_a_tab_that_holds_nothing_only_when_acknowledged() {
+    let root = scratch("unheld");
+    let project = &write_projects(&root, &["cone_held_tabs".to_owned()]).unwrap()[0];
+    cli_ok(&["resave".as_ref(), project.as_os_str()]);
+    // The tab beside the head grip is cut to 4 mm, so it ends 4 mm short of
+    // the part.
+    let setups = std::fs::read_dir(project.join("setups")).unwrap();
+    let file = setups.into_iter().next().unwrap().unwrap().path();
+    let text = std::fs::read_to_string(&file).unwrap();
+    let shorter = text.replacen(
+        "x_start = 9.990234375\nlength = 8.0",
+        "x_start = 9.990234375\nlength = 4.0",
+        1,
+    );
+    assert_ne!(text, shorter, "{text}");
+    std::fs::write(&file, shorter).unwrap();
+    let out = root.join("out");
+    let args = |acknowledge: bool| {
+        let mut a: Vec<OsString> = [
+            "regenerate",
+            &project.to_string_lossy(),
+            "--post",
+            "linuxcnc",
+            "--tool-numbers",
+            "keep",
+            "--out",
+            &out.to_string_lossy(),
+        ]
+        .iter()
+        .map(OsString::from)
+        .collect();
+        if acknowledge {
+            a.push("--acknowledge-unheld-tabs".into());
+        }
+        a
+    };
+    let refused = cli(&args(false));
+    assert_ne!(refused.code, Some(0), "{}", refused.stdout);
+    assert!(
+        refused
+            .stderr
+            .contains("does not meet the part: the part starts at X 0.000")
+            && refused.stderr.contains("--acknowledge-unheld-tabs"),
+        "{}",
+        refused.stderr
+    );
+    assert!(
+        refused.stdout.contains("must be verified by the user"),
+        "{}",
+        refused.stdout
+    );
+    assert!(!out.exists(), "nothing is written");
+    let written = cli_ok(&args(true));
+    assert!(
+        written
+            .stderr
+            .contains("tab that holds nothing acknowledged for this run"),
         "{}",
         written.stderr
     );

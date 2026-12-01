@@ -1,13 +1,13 @@
-# 0713: A station whose rays nearly all meet the part keeps the rotary axis (OP-26, OP-05, NFR-06, GC-07, NFR-12; issue #917; lane PATH-QUALITY)
+# 0743: A station whose rays nearly all meet the part keeps the rotary axis (OP-26, OP-05, NFR-06, GC-07, NFR-12; issue #917; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #917 (OI-2234), "A with investigation of B", and the answers of 28 Nov 2026 to keep A as a guard after the importer fix (decision 0712, option B's F1), relayed by the coordinator (decision 0049). Only the project owner accepts this record (decision 0049).
+- **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #917 (OI-2234), "A with investigation of B", and the answers of 28 Nov 2026 to keep A as a guard after the importer fix (decision 0742, option B's F1), relayed by the coordinator (decision 0049). Only the project owner accepts this record (decision 0049).
 - **Date:** 28 Nov 2026.
 - **Issue:** #917 (STEP blisk: spurious off-axis zones in 0.05 mm strips).
 - **Requirements:** OP-26 (off-axis sections), OP-05 (simultaneous finishing), NFR-06 and GC-07 (determinism), NFR-12.
 - **Amends:** accepted [decision 0363](0363-simultaneous-finishing-off-axis-sections-walls-and-held-ends.md) item 3 ("A station where some [rays] meet the part and some do not has a section that does not surround the axis").
-- **Open items:** none added. OI-1431 (a section in separate pieces driven round its box middle) is unchanged.
+- **Open items:** OI-2303 (the simulation check of the shoulder rim, before release). OI-1431 (a section in separate pieces driven round its box middle) is unchanged.
 
-Numbering: decision 0713, provisional: the coordinator gives the number at the release push. No project schema number is needed.
+Numbering: decision 0743, provisional (it was provisionally 0713, which main took; the coordinator gives the number at the release push). No project schema number is needed.
 
 ## Context
 
@@ -20,7 +20,7 @@ On the STEP blisk, a few rays at a station grazed the edge between two faces and
 
 The STL blisk had none of this. The rays a hair to either side met the part.
 
-The importer fix of decision 0712 narrows the cases but does not remove them. On the blisk, partial misses at 2 stations became 1 (5 rays, one a blade), and a retry 0.01° to either side met the part on all 5.
+The importer fix of decision 0742 narrows the cases but does not remove them. On the blisk, partial misses at 2 stations became 1 (5 rays, one a blade), and a retry 0.01° to either side met the part on all 5.
 
 ## Decision
 
@@ -45,6 +45,6 @@ Tests were written first, each seen failing on the old code:
   - Before: "the part's section does not surround the rotary axis at X 47.973 to 48.023".
   - Now: no such note.
 
-Still to do before release: the simulation check of the owner's condition above, once SIMUL-EDGE's rebuilt move check is on `main`.
+Still to do before release: the simulation check of the owner's condition above, once SIMUL-EDGE's rebuilt move check is on `main` (OI-2303; on 30 Nov 2026 it was not: pull requests #1057 and #1088 are unmerged drafts).
 
 Not verified: no air or wood cut. Generated G-code remains the user's to verify before it is run on a machine (NFR-12).

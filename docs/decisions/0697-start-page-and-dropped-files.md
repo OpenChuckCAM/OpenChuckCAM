@@ -126,3 +126,14 @@ Not verified here:
 At release (26 Nov 2026), after merging `main` at `b2f1550` (workspace 0.70.0) and renumbering: CodeRabbit's first review (on `041cf6b`) found one Minor: Cancel in the New project dialog left the dropped model waiting until the next frame's check. The route it described, Ctrl N in that next frame, cannot happen: shortcuts are ignored in the frame after a dialog closes, while egui still reports the dialog's layer. But the model outliving its dialog by a frame breaks the rule that it lives only while that dialog is open, so Cancel now clears it at once. Test: `req_ui_23_cancel_abandons_the_dropped_model_in_the_same_frame`, which failed before the fix. After the merge, the renumbering and the fix: `cargo fmt --all --check` and `cargo clippy --workspace --all-targets` clean; `cargo nextest run -p openchuck-ui` 815 passed, 1 skipped (8 min 57 s); `cargo nextest run -p openchuck-app --lib` 304 passed, 1 skipped; `cargo xtask deps`, `licences`, `records` and `trace` ok.
 
 Open items: OI-2243 (#901) stays open. OI-2244 is closed.
+
+## Verification addendum (28 Nov 2026): issue #958
+
+Lane UI-FOLLOWUPS, pull request #981, branch `claude/lane-ui-followups-batch1` rebased on `main` `bfbcac7` (head `02533c54` before this addendum). Linux cloud container, 4 vCPU, no GPU. The record's decision is unchanged, and no number is added.
+
+Issue #958 (CodeRabbit on #942): after a drop of several models with no project open, a cancelled New project kept the "Not imported" line's allowance of one project open. The next, unrelated project used it up and showed the line. Cancel now sets the allowance to 0 (`apps/openchuck-ui/src/shell.rs`), so the next open removes the line (item 2 of this record). A successful New project and the `FolderExists` path keep it.
+
+- `shell::start_page_tests::req_ui_23_cancelled_new_project_drops_the_not_imported_line`: new. It failed before the fix (the line was still in Messages) and passes after it, in about 0.26 s.
+- `shell::start_page_tests::req_ui_23_a_drops_message_outlives_only_the_project_the_drop_made`: unchanged, and passes. It covers the open the drop itself makes.
+- `cargo nextest run -p openchuck-ui -p openchuck-app`: 1781 of 1781 passed. `cargo clippy --workspace --all-targets`, `cargo fmt --all`, and `cargo xtask deps`, `licences`, `records`, `trace` and `changelog check-pr`: all ok.
+- **Not verified:** a real drag from a desktop file manager. The test sends egui's dropped files.
