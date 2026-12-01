@@ -572,8 +572,17 @@ pub(crate) fn regenerate(
                 .and_then(|id| project.tools().iter().find(|t| t.id == id))
                 .map_or(0.0, |t| t.tool.flute_length.0);
             if crate::tool_load::warns(&operation.strategy)
-                && let Some(warning) =
-                    crate::tool_load::warning(summary, limit, &linked.group, flute)
+                && let Some(warning) = crate::tool_load::warning(
+                    summary,
+                    limit,
+                    &linked.group,
+                    flute,
+                    project
+                        .setup(operation.setup)
+                        .map_or_else(openchuck_types::position::WorkFrame::default, |s| {
+                            openchuck_types::position::WorkFrame::of_setup(&s.frame)
+                        }),
+                )
             {
                 warnings.push(warning);
             }

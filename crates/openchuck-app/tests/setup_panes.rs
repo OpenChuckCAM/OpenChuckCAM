@@ -151,7 +151,13 @@ fn req_ui_25_req_ui_03_both_panes_draw_held_regions_and_tabs_in_section() {
     let (dir, app, id) = project("section", true);
     let view = view(id);
     let wh = workholding();
-    let (_, _, solids) = display_items(&wh, Some(&cyl()), &extent()).unwrap();
+    let (_, _, solids) = display_items(
+        &wh,
+        Some(&cyl()),
+        &extent(),
+        openchuck_app::position::WorkFrame::default(),
+    )
+    .unwrap();
     let panes = setup_panes(
         app.project(),
         &view,
@@ -223,7 +229,13 @@ fn req_ui_25_the_default_tabs_offered_are_in_both_panes() {
         }],
         ..Workholding::default()
     };
-    let (_, _, solids) = display_items(&offered, Some(&cyl()), &extent()).unwrap();
+    let (_, _, solids) = display_items(
+        &offered,
+        Some(&cyl()),
+        &extent(),
+        openchuck_app::position::WorkFrame::default(),
+    )
+    .unwrap();
     let panes = setup_panes(app.project(), &view(id), &[], &[], &solids).unwrap();
     let f = &panes.front;
     assert!(f.tabs.is_empty());

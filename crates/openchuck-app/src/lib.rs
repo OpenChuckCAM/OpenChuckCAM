@@ -128,6 +128,8 @@ pub use openchuck_project as project;
 pub use openchuck_project::new_folder;
 pub use openchuck_sim as sim;
 pub use openchuck_types::notice::VERIFY_GCODE_NOTICE;
+/// Where a position along the rotary axis is written from: the setup's work zero (decision 0699).
+pub use openchuck_types::position;
 pub use opflow::{SetOptionsShown, StrategyChoice};
 pub use output_names::{FileNameTemplates, OutputFiles, ProgramFile, ProgramStep};
 pub use output_write::{OutputFailure, OutputPlan, OutputReport};

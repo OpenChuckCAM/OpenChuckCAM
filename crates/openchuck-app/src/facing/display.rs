@@ -40,7 +40,7 @@ impl FacingVerification {
             group,
             context,
         )?;
-        let mut display = nominal(description)?;
+        let mut display = nominal(description, context.work_frame())?;
         // The cutter's sweep along the cutting moves only, at the tool's tip
         // (the owner's decision S-1, issue #499): the outline of the tool
         // over the face it cuts. Plunges, entries and links are not drawn,
@@ -123,7 +123,10 @@ impl FacingVerification {
     }
 }
 
-pub(super) fn nominal(description: FacingDescription) -> Result<FacingDisplay, AppError> {
+pub(super) fn nominal(
+    description: FacingDescription,
+    frame: openchuck_types::position::WorkFrame,
+) -> Result<FacingDisplay, AppError> {
     use crate::facing_labels::FacingLabel;
     use openchuck_path::facing::extents::FacingExtent;
     let mut lines = Vec::new();
@@ -206,7 +209,7 @@ pub(super) fn nominal(description: FacingDescription) -> Result<FacingDisplay, A
                         ],
                         facing: Some(tag(FacingLabel::Stop)),
                     });
-                    let text = unfaced_label(u);
+                    let text = unfaced_label(u, frame);
                     if labels.iter().any(|l| l.text == text) {
                         continue;
                     }
@@ -244,7 +247,7 @@ pub(super) fn nominal(description: FacingDescription) -> Result<FacingDisplay, A
                 plane,
                 *coverage,
                 plane.normal().x * target.x,
-                fit(|d| format!("End face at X {:.d$} mm", target.x)),
+                fit(|d| format!("End face at {} mm", at(frame, target.x, d))),
             )?;
         }
         FacingGeometry::Round {
@@ -272,7 +275,7 @@ pub(super) fn nominal(description: FacingDescription) -> Result<FacingDisplay, A
                     SceneRole::FacingExtent,
                     Point3::new(x, 0., 0.5 * diameter),
                     FacingLabel::Stop,
-                    unfaced_label(u),
+                    unfaced_label(u, frame),
                 ));
             }
             for (m, role) in [
@@ -311,8 +314,9 @@ pub(super) fn nominal(description: FacingDescription) -> Result<FacingDisplay, A
                 FacingLabel::Face,
                 fit(|d| {
                     format!(
-                        "Ø{diameter:.d$} mm · X {:.d$}–{:.d$}",
-                        x_extent.0, x_extent.1
+                        "Ø{diameter:.d$} mm · {}–{:.d$}",
+                        at(frame, x_extent.0, d),
+                        frame.to_work(x_extent.1)
                     )
                 }),
             ));
@@ -428,16 +432,34 @@ fn unfaced_edge(u: &openchuck_path::facing::held::Unfaced) -> f64 {
     }
 }
 
+/// "X 12.340" with `d` decimals, from the setup's work zero (decision 0699):
+/// the overlay's labels give up decimals to fit their width ([`fit`]), which
+/// the shared formatter's three do not, so the conversion is the formatter's
+/// and the decimals are the label's.
+fn at(frame: openchuck_types::position::WorkFrame, x: f64, d: usize) -> String {
+    let text = format!("{:.d$}", frame.to_work(x));
+    // A place that rounds to the work zero is "0.000", never "-0.000", as the
+    // shared formatter writes it.
+    let text = match text.strip_prefix('-') {
+        Some(digits) if digits.bytes().all(|b| b == b'0' || b == b'.') => digits.to_owned(),
+        _ => text,
+    };
+    format!("X {text}")
+}
+
 /// The overlay's label where a face stops beside a held region: the X it is
 /// faced from (or up to) and which end is held (the owner's answer to issue
 /// #881, Q2 A); how much is left unfaced is in the notes.
-fn unfaced_label(u: &openchuck_path::facing::held::Unfaced) -> String {
+fn unfaced_label(
+    u: &openchuck_path::facing::held::Unfaced,
+    frame: openchuck_types::position::WorkFrame,
+) -> String {
     match u.beside {
         openchuck_path::facing::geometry::FacingEnd::Start => {
-            fit(|d| format!("Faced from X {:.d$} (held start)", u.x.1))
+            fit(|d| format!("Faced from {} (held start)", at(frame, u.x.1, d)))
         }
         openchuck_path::facing::geometry::FacingEnd::Far => {
-            fit(|d| format!("Faced up to X {:.d$} (held end)", u.x.0))
+            fit(|d| format!("Faced up to {} (held end)", at(frame, u.x.0, d)))
         }
     }
 }
@@ -528,7 +550,10 @@ pub(crate) fn preview(
                 held: inputs.held,
                 projection_error,
             };
-            nominal(describe(&data, &parameters)?)
+            nominal(
+                describe(&data, &parameters)?,
+                openchuck_types::position::WorkFrame::of_setup(&setup.frame),
+            )
         })();
         match result {
             Ok(mut display) => {
@@ -572,7 +597,14 @@ pub(crate) fn add_generated(
             continue;
         }
         if let Some(proof) = &info.facing {
-            let mut display = proof.display(group, context)?;
+            // The labels write X from the setup's work zero (decision 0699).
+            let framed = context.with_work_frame(openchuck_types::position::WorkFrame::of_setup(
+                &project
+                    .setup(info.setup)
+                    .map(|s| s.frame)
+                    .unwrap_or_default(),
+            ));
+            let mut display = proof.display(group, &framed)?;
             place(&mut display, info.operation);
             view.lines.extend(
                 display
@@ -629,11 +661,23 @@ fn place(display: &mut FacingDisplay, operation: openchuck_project::id::Operatio
 
 #[cfg(test)]
 mod tests {
+    /// CodeRabbit on #1058: a place a hair short of the work zero is written
+    /// "X 0.000", as the shared formatter writes it, never "X -0.000".
+    #[test]
+    fn req_ui_12_a_label_never_writes_negative_zero() {
+        let frame = openchuck_types::position::WorkFrame::new(25.4904);
+        assert_eq!(super::at(frame, 25.490, 3), "X 0.000");
+        assert_eq!(super::at(frame, 25.490, 1), "X 0.0");
+        assert_eq!(super::at(frame, 25.0, 3), "X -0.490");
+        assert_eq!(super::at(frame, 30.0, 2), "X 4.51");
+    }
+
     use super::{
         LABEL_CHARS, degrees_to, face_text, fit, separation_text, unfaced_edge, unfaced_label,
     };
     use openchuck_path::facing::geometry::FacingEnd;
     use openchuck_path::facing::held::Unfaced;
+    use openchuck_types::position::WorkFrame;
 
     /// Issue #881, the owner's answer Q2 A: beside the held start a face is
     /// "faced from" the unfaced span's far edge; beside the held end it is
@@ -645,21 +689,32 @@ mod tests {
             held: (16.99, 24.99),
             x: (16.99, 25.49),
         };
-        assert_eq!(unfaced_label(&start), "Faced from X 25.490 (held start)");
+        assert_eq!(
+            unfaced_label(&start, WorkFrame::default()),
+            "Faced from X 25.490 (held start)"
+        );
+        // From the setup's work zero (decision 0699).
+        assert_eq!(
+            unfaced_label(&start, WorkFrame::new(10.0)),
+            "Faced from X 15.490 (held start)"
+        );
         assert!((unfaced_edge(&start) - 25.49).abs() < 1e-12);
         let end = Unfaced {
             beside: FacingEnd::Far,
             held: (86.49, 94.49),
             x: (85.99, 94.49),
         };
-        assert_eq!(unfaced_label(&end), "Faced up to X 85.990 (held end)");
+        assert_eq!(
+            unfaced_label(&end, WorkFrame::default()),
+            "Faced up to X 85.990 (held end)"
+        );
         assert!((unfaced_edge(&end) - 85.99).abs() < 1e-12);
         let far = Unfaced {
             beside: FacingEnd::Far,
             held: (1000.0, 1010.0),
             x: (1234.5678, 1300.0),
         };
-        assert!(unfaced_label(&far).chars().count() <= LABEL_CHARS);
+        assert!(unfaced_label(&far, WorkFrame::default()).chars().count() <= LABEL_CHARS);
     }
 
     /// Issue #881: a label keeps its three decimals while it fits in 32

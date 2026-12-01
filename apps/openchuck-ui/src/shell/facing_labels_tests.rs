@@ -144,10 +144,12 @@ fn req_ui_14_the_chip_is_short_when_the_strip_has_no_room_and_never_cut() {
         chip(&rig).unwrap().0,
         "Hidden: Rapid, Lead-in and ramp +1 more"
     );
-    // From a wide window to the smallest one UI-16 supports.
+    // From the verified sizes of UI-16 down to the best-effort 1366 × 768
+    // (decision 0706).
     let mut forms = Vec::new();
     for (width, height) in [
         (1920.0, 1080.0),
+        (1920.0, 1000.0),
         (1600.0, 900.0),
         (1366.0, 768.0),
         (1366.0, 768.0),
@@ -173,7 +175,11 @@ fn req_ui_14_the_chip_is_short_when_the_strip_has_no_room_and_never_cut() {
     }
     assert_eq!(forms[0], "Hidden: Rapid, Lead-in and ramp +1 more");
     assert_eq!(
-        forms[3], "Hidden (3)",
+        forms[1], forms[0],
+        "the maximised window keeps the long form"
+    );
+    assert_eq!(
+        forms[4], "Hidden (3)",
         "1366 × 768 has no room for the long form"
     );
 }
