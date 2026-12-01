@@ -1,0 +1,52 @@
+diff --git a/crates/openchuck-app/examples/step_accuracy/main.rs b/crates/openchuck-app/examples/step_accuracy/main.rs
+index ada5d6d3..7679e6fd 100644
+--- a/crates/openchuck-app/examples/step_accuracy/main.rs
++++ b/crates/openchuck-app/examples/step_accuracy/main.rs
+@@ -1108,6 +1108,24 @@ fn operations(args: &Args) -> Vec<Op> {
+             leave: 0.0,
+             ball: true,
+         },
++        // Scratch for lane SIMUL-EDGE's plan step 2, exit item 2 (not committed):
++        // the 3 mm flat end of the lane's step_flat case, defaults, check off and on.
++        Op {
++            label: "sim_flat",
++            strategy: "simultaneous_finishing",
++            tool: tool("3 mm flat end mill", 1, ToolShape::FlatEnd, 3.0, 16.0),
++            parameters: Vec::new(),
++            leave: 0.0,
++            ball: false,
++        },
++        Op {
++            label: "sim_flat_on",
++            strategy: "simultaneous_finishing",
++            tool: tool("3 mm flat end mill", 1, ToolShape::FlatEnd, 3.0, 16.0),
++            parameters: vec![("thorough_check", ParameterValue::Flag(true))],
++            leave: 0.0,
++            ball: false,
++        },
+     ];
+     if args.ops.is_empty() {
+         all
+diff --git a/crates/openchuck-path/src/assemble/walls.rs b/crates/openchuck-path/src/assemble/walls.rs
+index 1d9ec509..4dd6c4c9 100644
+--- a/crates/openchuck-path/src/assemble/walls.rs
++++ b/crates/openchuck-path/src/assemble/walls.rs
+@@ -255,7 +255,17 @@ pub(crate) fn merge_at_walls(
+             }
+             if let Some(run) = points.get(s..=j) {
+                 // The run's first point is already in `out`.
+-                out.extend(thin(rotary, run, chord).into_iter().skip(1));
++                let kept = thin(rotary, run, chord);
++                if std::env::var_os("OC_WALLTRACE").is_some() {
++                    for w in kept.windows(2) {
++                        eprintln!(
++                            "WALLMERGE {:.6} {:.6} {:.6} -> {:.6} {:.6} {:.6} of {} points, chord {}",
++                            w[0].tip.x, w[0].tip.y, w[0].tip.z, w[1].tip.x, w[1].tip.y, w[1].tip.z,
++                            run.len(), chord
++                        );
++                    }
++                }
++                out.extend(kept.into_iter().skip(1));
+             }
+         } else {
+             if let Some(p) = points.get(j + 1) {

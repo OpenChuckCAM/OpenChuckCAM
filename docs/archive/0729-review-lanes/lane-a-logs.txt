@@ -1,0 +1,236 @@
+LANE A COUNTER LOGS, as relayed by session_017vEio245niXQJSTVjJArCW to SIMUL-EDGE on 29 Nov 2026 at 11:05Z (messages 1/4 to 4/4). Copied verbatim, with HTML entities decoded. Lane A left out blank lines and the 30 per-sample "step ladder" lines per log; its instrumented diff (26 kB of counters, no behaviour change) was not sent.
+
+KEY TO THE LOGS
+- Runs: public testdata models, 3 mm flat end, 16 mm flute, tolerance T 0.01, stepover 8, adaptive spacing off, part at X 10 to 60, 4 cores, release build of an instrumented copy of 6b7c7100.
+- "level N": the move check's level (growth 0.5 T / 4^N). "boundedA": stretch query at the level's own growth (simultaneous.rs:274). "finest-retry": stretch query at the finest growth (line 284), listed by the level that asked. "sample": pose query (MoveCheck::sample). ok = proven. ms = CPU milliseconds summed over threads.
+- "fail-real": failed with a real point below -T. "fail-short": failed with a real reading at or above -T (bound not closed). "fail-inf": failed with no real value.
+- "dup bounded": stretch queries repeating one already asked in the same proof (same level and fractions).
+- "proofs": calls of Plan::gouges. "split-reprove": failed proofs that were split (line 3329).
+- "moves": intervals refined from the top (Plan::refine at depth 0), tuple = (queries, proofs, failed proofs, hidden pass, ms).
+- "top proofs": (travel mm, level-0 sample count, queries, failed).
+- "ladder" block: each failing level-0 sample re-read at the same pose with the finer growths (extra queries, not counted), and the true depth of the real tool there: 720 points on the rim plus rings on the bottom and flank, each projected onto the surface; a lower bound. On STEP its values of tens of T near thin blades are noise.
+- "failed proofs by refine depth": index = refine_from depth of the leaf.
+- In the STEP logs, the level-0 boundedA ms includes about 4 x 104 s of threads waiting on the one-time refinement.
+- CAUTION on times: the report's "199 s of 982 s" for failing finest samples (finding 8) came from an earlier run of the same STL case made while a kernel build shared the machine; the log below is the later, quieter run and shows 127.7 s of about 690 s gap CPU (18%). Counts are identical between the runs; the share is about the same.
+
+==== LOG 1: stl_blisk_flat (testdata/stl/blisk.stl, check on, ran to the end) ====
+OK in 256.7s unreached 10
+level 0: boundedA 93175 ok 8950 ms 77808 | finest-retry 93359 ok 38772 ms 60571 | sample 6866 ok 4084 none 0 ms 66480 fail-real 2782 fail-short 0 fail-inf 0
+level 1: boundedA 7585 ok 109 ms 5247 | finest-retry 10452 ok 3061 ms 5973 | sample 4135 ok 248 none 0 ms 45045 fail-real 3882 fail-short 5 fail-inf 0
+level 2: boundedA 10912 ok 123 ms 7959 | finest-retry 16953 ok 2939 ms 10373 | sample 8616 ok 1994 none 0 ms 135096 fail-real 6558 fail-short 64 fail-inf 0
+level 3: boundedA 19121 ok 1345 ms 11418 | finest-retry 0 ok 0 ms 0 | sample 21541 ok 20015 none 0 ms 269398 fail-real 957 fail-short 569 fail-inf 0
+dup bounded 6622 | thin_wall q 0 ms 0 | proofs 15981 fail 1526 | split-reprove 1526 | finest-retry on single sample 24938
+node 76846 ms 2581 | deviation 70755 ms 1903
+finest samples: ok ms 141744 | failed ms 127654 pieces 411282 max ms 3215
+stretches proven at their own (coarser) growth: 9182 re-asked at finest growth, 26 of them NOT proven at finest
+bounded queries 251557: triangles/query 29.9, bound() calls/query 5.49
+sample queries 41158: triangles/query 25.1, pieces/query 30.2, bound() calls/query 47.1
+level-0 sample upper/T histogram [<-1.25,-1.25..,step .125,.. >=0.5, inf]: 0 2250 532 0 1 8 6 3 0 2 1 3258 96 4 700 5
+moves hidden=false: n 450 total q 91999 median 26 p90 795 p99 1483 max 5788
+moves hidden=true: n 1480 total q 200716 median 4 p90 301 p99 2274 max 5885
+top moves (queries, proofs, failed proofs, hidden, ms):
+  (5885, 19, 8, true, 15426)
+  (5788, 169, 1, false, 7935)
+  (4545, 66, 32, true, 13071)
+  (4298, 1, 0, true, 16656)
+  (4039, 64, 31, true, 8059)
+  (3947, 29, 14, true, 5965)
+  (3614, 11, 5, true, 13739)
+  (3246, 18, 8, true, 10032)
+  (2884, 18, 7, true, 8087)
+  (2781, 62, 30, true, 6852)
+  (2625, 56, 27, true, 5272)
+  (2488, 25, 12, true, 3474)
+  (2382, 13, 5, true, 13673)
+  (2355, 21, 10, true, 6622)
+  (2343, 58, 28, true, 5146)
+  (2326, 60, 29, true, 5342)
+  (2274, 54, 26, true, 10359)
+  (2242, 60, 29, true, 11929)
+  (2176, 58, 28, true, 8392)
+  (2120, 10, 1, true, 10513)
+share of queries: top 1% of moves 22.0%, top 10% 83.1%
+moves with a failed proof: 225 of 1930, holding 70.7% of queries
+level-0 failing samples re-read at the same pose with finer growth (n 2782): finest also < -T: 710; finest >= -0.5T but level 1 < -T: 1737; finest >= -0.5T and level 1 >= -T: 235; finest in [-T,-0.5T): 100
+  finest also fails: true depth of the real tool's sampled points inside the part, /T: min 0.653 p10 0.851 median 0.997 p90 1.088 max 1.222; share over T: 44.5%
+  finest also fails: n 710 | on tool: rim/corner 706 bottom 0 flank 4 top 0 | on hidden passes 704 | mean lean of face normal from tool axis: 42.1 deg
+  step (finest clear, level 1 fails): true depth of the real tool's sampled points inside the part, /T: min 0.484 p10 0.887 median 0.972 p90 0.988 max 0.992; share over T: 0.0%
+  step (finest clear, level 1 fails): n 1737 | on tool: rim/corner 1733 bottom 0 flank 4 top 0 | on hidden passes 1709 | mean lean of face normal from tool axis: 31.6 deg
+  level 1 passes: true depth of the real tool's sampled points inside the part, /T: min 0.480 p10 0.690 median 0.801 p90 0.860 max 0.905; share over T: 0.0%
+  level 1 passes: n 235 | on tool: rim/corner 235 bottom 0 flank 0 top 0 | on hidden passes 225 | mean lean of face normal from tool axis: 51.5 deg
+  finest in [-T,-0.5T): true depth of the real tool's sampled points inside the part, /T: min 0.688 p10 0.831 median 0.974 p90 0.995 max 1.001; share over T: 1.0%
+  finest in [-T,-0.5T): n 100 | on tool: rim/corner 100 bottom 0 flank 0 top 0 | on hidden passes 90 | mean lean of face normal from tool axis: 40.1 deg
+failed proofs 1526: in 225 moves at 896 distinct spots (0.02 mm); 630 are repeats at a spot already failed in the same move, holding 44613 of 136462 failed-proof queries
+failed proofs by finest reading upper/T: < -1.2: 155, [-1.2,-1.05): 182, [-1.05,-1): 620, [-1,-0.5): 560, >= -0.5: 9, inf: 0
+failed proofs by refine depth: [162, 226, 159, 240, 57, 48, 45, 45, 45, 45, 45, 45, 0, 93, 190, 76, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+proofs failed=false: n 14455 queries 156253 level-0 samples stood for 1645827 travel 16388.1 mm => 0.09 q/sample, 9.5 q/mm; answered by <=1 query: 5489
+proofs failed=true: n 1526 queries 136462 level-0 samples stood for 1072765 travel 10720.0 mm => 0.13 q/sample, 12.7 q/mm; answered by <=1 query: 0
+top proofs (travel mm, n0, queries, failed):
+  (3.929681970459028, 393, 4298, false)
+  (3.0756279796442754, 308, 4083, false)
+  (3.8681919908481666, 387, 2092, true)
+  (3.117254548768022, 312, 1909, true)
+  (4.115708239265294, 412, 1742, true)
+  (5.061362551471467, 507, 1588, true)
+  (3.16423246899753, 317, 1174, false)
+  (4.1618052122942455, 417, 1110, true)
+  (3.486323268153231, 349, 1063, true)
+  (4.353984884009916, 436, 1009, true)
+travel [0,0.01) mm: proofs 155 failed 0 one-query 155 queries 155 mean 1.0
+travel [0.01,0.03) mm: proofs 479 failed 0 one-query 479 queries 479 mean 1.0
+travel [0.03,0.1) mm: proofs 685 failed 0 one-query 675 queries 703 mean 1.0
+travel [0.1,0.3) mm: proofs 1729 failed 5 one-query 1482 queries 3760 mean 2.2
+travel [0.3,1) mm: proofs 5476 failed 265 one-query 2384 queries 41918 mean 7.7
+travel [1,3) mm: proofs 5883 failed 348 one-query 297 queries 107671 mean 18.3
+travel [3,1000000000) mm: proofs 1574 failed 908 one-query 17 queries 138029 mean 87.7
+real 4m16.713s  user 9m26.104s  sys 0m0.095s
+(Top proofs list cut to its first 10 rows.)
+
+==== LOG 2: step_blisk_flat, drops as the code makes them (testdata/step/valid/blisk.step, check on, flat end on the import tessellation; cancelled at 600 s, not finished) ====
+faces 25, edges 69
+exact drops: host would use false, this run uses false
+import tessellation: 15936 triangles, largest error against faces 0.04288 mm
+PROBE refined_for target 0.003125: import triangles 15936 largest import error 0.04288 -> refined triangles 89198 largest 0.00312
+ERR in 600.4s Cancelled
+level 0: boundedA 10416 ok 470 ms 411403 | finest-retry 11905 ok 4958 ms 4403 | sample 1730 ok 45 none 0 ms 16896 fail-real 1463 fail-short 222 fail-inf 0
+level 1: boundedA 1236 ok 13 ms 399 | finest-retry 1689 ok 270 ms 486 | sample 1986 ok 203 none 0 ms 213204 fail-real 82 fail-short 1701 fail-inf 0
+level 2: boundedA 1706 ok 0 ms 395 | finest-retry 2521 ok 312 ms 539 | sample 2413 ok 32 none 0 ms 390241 fail-real 78 fail-short 2303 fail-inf 0
+level 3: boundedA 3719 ok 163 ms 856 | finest-retry 0 ok 0 ms 0 | sample 5052 ok 3555 none 0 ms 433986 fail-real 79 fail-short 1418 fail-inf 0
+dup bounded 1446 | thin_wall q 0 ms 0 | proofs 2807 fail 1497 | split-reprove 812 | finest-retry on single sample 4552
+node 7857 ms 6189 | deviation 7643 ms 71
+finest samples: ok ms 34439 | failed ms 399546 pieces 1759272 max ms 1690
+stretches proven at their own (coarser) growth: 483 re-asked at finest growth, 46 of them NOT proven at finest
+bounded queries 33192: triangles/query 77.2, bound() calls/query 4.93
+sample queries 11181: triangles/query 81.7, pieces/query 388.8, bound() calls/query 434.6
+level-0 sample upper/T histogram [<-1.25,-1.25..,step .125,.. >=0.5, inf]: 0 61 1402 157 3 19 6 8 2 0 0 0 62 0 5 5
+moves hidden=false: n 195 total q 44373 median 62 p90 648 p99 2800 max 3349
+top moves (queries, proofs, failed proofs, hidden, ms):
+  (3349, 236, 83, false, 18774)
+  (2831, 108, 12, false, 15570)
+  (2800, 66, 58, false, 27358)
+  (2723, 68, 59, false, 27622)
+  (2583, 78, 57, false, 22860)
+  (2519, 168, 56, false, 84779)
+  (1692, 69, 1, false, 4567)
+  (1475, 141, 67, false, 32280)
+  (1267, 68, 60, false, 141591)
+  (1241, 68, 56, false, 16541)
+  (1039, 169, 68, false, 40475)
+  (1004, 100, 58, false, 76607)
+  (983, 60, 2, false, 1326)
+  (936, 59, 2, false, 1452)
+  (783, 4, 0, false, 6481)
+  (777, 68, 61, false, 10188)
+  (723, 88, 71, false, 1686)
+  (705, 67, 62, false, 98230)
+  (695, 23, 17, false, 5355)
+  (665, 68, 56, false, 54182)
+share of queries: top 1% of moves 13.9%, top 10% 69.4%
+moves with a failed proof: 31 of 195, holding 82.0% of queries
+level-0 failing samples re-read at the same pose with finer growth (n 302, capped at 300): finest also < -T: 52; finest >= -0.5T but level 1 < -T: 0; finest >= -0.5T and level 1 >= -T: 250; finest in [-T,-0.5T): 0
+  finest also fails: true depth of the real tool's sampled points inside the part, /T: min 1.243 p10 1.675 median 1.679 p90 1.679 max 1.798; share over T: 100.0%
+  finest also fails: n 52 | on tool: rim/corner 52 bottom 0 flank 0 top 0 | on hidden passes 0 | mean lean of face normal from tool axis: 8.6 deg
+  level 1 passes: true depth of the real tool's sampled points inside the part, /T: min 0.743 p10 0.855 median 0.971 p90 4.251 max 181.494; share over T: 22.8%
+  level 1 passes: n 250 | on tool: rim/corner 198 bottom 52 flank 0 top 0 | on hidden passes 0 | mean lean of face normal from tool axis: 21.0 deg
+failed proofs 1497: in 31 moves at 137 distinct spots (0.02 mm); 1360 are repeats at a spot already failed in the same move, holding 17365 of 25067 failed-proof queries
+failed proofs by finest reading upper/T: < -1.2: 0, [-1.2,-1.05): 9, [-1.05,-1): 70, [-1,-0.5): 94, >= -0.5: 1324, inf: 0
+failed proofs by refine depth: [0, 12, 39, 30, 30, 33, 37, 40, 52, 58, 42, 40, 41, 40, 42, 42, 42, 45, 45, 46, 45, 56, 100, 198, 342, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+proofs failed=false: n 1310 queries 19306 level-0 samples stood for 135874 travel 1351.8 mm => 0.14 q/sample, 14.3 q/mm; answered by <=1 query: 389
+proofs failed=true: n 1497 queries 25067 level-0 samples stood for 13544 travel 122.2 mm => 1.85 q/sample, 205.1 q/mm; answered by <=1 query: 0
+top proofs (travel mm, n0, queries, failed):
+  (0.18077820682998996, 19, 527, true)
+  (0.8421585802180336, 85, 526, false)
+  (0.3613409148997886, 37, 482, true)
+  (0.17522774702847885, 18, 459, true)
+  (0.0226022887631089, 3, 427, false)
+  (0.04520088546949319, 5, 426, true)
+  (0.7240019295469787, 73, 419, true)
+  (0.09041840037577248, 10, 410, true)
+  (1.44540102574527, 145, 359, true)
+  (0.0876344349746635, 9, 352, true)
+travel [0,0.01) mm: proofs 1261 failed 1161 one-query 62 queries 8183 mean 6.5
+travel [0.01,0.03) mm: proofs 145 failed 78 one-query 29 queries 3597 mean 24.8
+travel [0.03,0.1) mm: proofs 187 failed 82 one-query 65 queries 4354 mean 23.3
+travel [0.1,0.3) mm: proofs 273 failed 53 one-query 126 queries 3250 mean 11.9
+travel [0.3,1) mm: proofs 388 failed 88 one-query 78 queries 7855 mean 20.2
+travel [1,3) mm: proofs 426 failed 34 one-query 21 queries 10696 mean 25.1
+travel [3,1000000000) mm: proofs 127 failed 1 one-query 8 queries 6438 mean 50.7
+real 10m5.879s  user 29m8.703s  sys 0m0.211s
+(Top proofs list cut to its first 10 rows; the two empty ladder classes left out. Check off, same case: OK in 58.5 s, node 50047 calls 39034 ms.)
+
+==== LOG 3: step_blisk_flat, flat end forced onto the exact faces (BrepSurface::with_exact_drops(true), which the host does not do for a flat end; check on; cancelled at 540 s, not finished) ====
+faces 25, edges 69
+exact drops: host would use false, this run uses true
+import tessellation: 15936 triangles, largest error against faces 0.04288 mm
+PROBE gap_data (orient + triangle errors) took 0.0s
+PROBE refine took 104.4s
+PROBE refined_for target 0.003125: import triangles 15936 largest import error 0.04288 -> refined triangles 89198 largest 0.00312
+ERR in 540.3s Cancelled
+level 0: boundedA 97514 ok 4260 ms 469671 | finest-retry 101119 ok 46393 ms 36958 | sample 3561 ok 543 none 0 ms 25209 fail-real 1742 fail-short 1276 fail-inf 0
+level 1: boundedA 8073 ok 196 ms 3090 | finest-retry 10009 ok 4483 ms 2672 | sample 2756 ok 41 none 0 ms 191591 fail-real 242 fail-short 2473 fail-inf 0
+level 2: boundedA 7499 ok 124 ms 2208 | finest-retry 9848 ok 3612 ms 2665 | sample 3325 ok 183 none 0 ms 376859 fail-real 14 fail-short 3128 fail-inf 0
+level 3: boundedA 8828 ok 1565 ms 2758 | finest-retry 0 ok 0 ms 0 | sample 7626 ok 6422 none 0 ms 200219 fail-real 4 fail-short 1200 fail-inf 0
+dup bounded 3141 | thin_wall q 7 ms 976 | proofs 10527 fail 1204 | split-reprove 1153 | finest-retry on single sample 18025
+node 58602 ms 46587 | deviation 53701 ms 9272
+finest samples: ok ms 16657 | failed ms 183562 pieces 883266 max ms 1424
+stretches proven at their own (coarser) growth: 4580 re-asked at finest growth, 341 of them NOT proven at finest
+bounded queries 242890: triangles/query 94.0, bound() calls/query 5.04
+sample queries 17268: triangles/query 52.8, pieces/query 209.8, bound() calls/query 222.7
+level-0 sample upper/T histogram [<-1.25,-1.25..,step .125,.. >=0.5, inf]: 0 285 1457 1084 72 9 18 3 1 0 0 142 91 65 281 53
+moves hidden=false: n 454 total q 62005 median 30 p90 554 p99 1528 max 2781
+moves hidden=true: n 1205 total q 198160 median 2 p90 186 p99 3553 max 6460
+top moves (queries, proofs, failed proofs, hidden, ms):
+  (6460, 58, 26, true, 25805)
+  (5373, 35, 14, true, 79555)
+  (5347, 22, 7, true, 22446)
+  (5069, 71, 33, true, 64683)
+  (4754, 72, 34, true, 12861)
+  (4742, 71, 33, true, 18742)
+  (4535, 62, 30, true, 8951)
+  (4455, 72, 33, true, 69855)
+  (4166, 51, 22, true, 15065)
+  (3784, 72, 35, true, 66907)
+  (3743, 71, 37, true, 26132)
+  (3710, 70, 34, true, 23281)
+  (3678, 66, 32, true, 13426)
+  (3553, 38, 15, true, 12741)
+  (3535, 74, 33, true, 11980)
+  (3391, 64, 31, true, 14421)
+  (3303, 73, 35, true, 7913)
+  (3298, 19, 5, true, 8644)
+  (3272, 71, 33, true, 4134)
+  (3220, 39, 16, true, 2004)
+share of queries: top 1% of moves 28.3%, top 10% 91.2%
+moves with a failed proof: 155 of 1659, holding 83.5% of queries
+level-0 failing samples re-read at the same pose with finer growth (n 303, capped at 300): finest also < -T: 11; finest >= -0.5T but level 1 < -T: 76; finest >= -0.5T and level 1 >= -T: 196; finest in [-T,-0.5T): 20
+  finest also fails: true depth /T: min 0.983 p10 0.986 median 1.091 p90 66.026 max 87.975; share over T: 72.7% | n 11 | rim/corner 11 | on hidden passes 8
+  step (finest clear, level 1 fails): true depth /T: min 0.925 p10 0.967 median 88.616 p90 93.829 max 95.219 | n 76 | rim/corner 71 bottom 5 | on hidden passes 11
+  level 1 passes: true depth /T: min 0.000 p10 0.152 median 0.848 p90 50.882 max 341.515 | n 196 | rim/corner 195 bottom 1 | on hidden passes 98
+  finest in [-T,-0.5T): true depth /T: min 0.851 p10 0.865 median 0.918 p90 1.018 max 106.758 | n 20 | rim/corner 20 | on hidden passes 16
+  (these four lines condensed from two lines each; the depth values of tens of T are the probe's noise on STEP, see the key)
+failed proofs 1204: in 155 moves at 631 distinct spots (0.02 mm); 573 are repeats at a spot already failed in the same move, holding 36658 of 97423 failed-proof queries
+failed proofs by finest reading upper/T: < -1.2: 0, [-1.2,-1.05): 4, [-1.05,-1): 0, [-1,-0.5): 204, >= -0.5: 996, inf: 0
+failed proofs by refine depth: [71, 67, 59, 116, 236, 240, 49, 29, 36, 33, 34, 26, 0, 52, 81, 44, 23, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+proofs failed=false: n 9323 queries 162735 level-0 samples stood for 1307069 travel 13025.7 mm => 0.12 q/sample, 12.5 q/mm; answered by <=1 query: 3178
+proofs failed=true: n 1204 queries 97423 level-0 samples stood for 1105438 travel 11048.4 mm => 0.09 q/sample, 8.8 q/mm; answered by <=1 query: 0
+top proofs (travel mm, n0, queries, failed):
+  (13.411226598357743, 1342, 3580, false)
+  (13.562870469506308, 1357, 1697, false)
+  (3.4265845697092736, 343, 1159, false)
+  (13.458783911662188, 1346, 1158, false)
+  (13.326449045875052, 1333, 1144, false)
+  (3.6952644539255863, 370, 1062, false)
+  (13.711264468201716, 1372, 1050, true)
+  (6.943338561829568, 695, 985, true)
+  (3.402770205013373, 341, 969, true)
+  (3.446106517106177, 345, 961, true)
+travel [0,0.01) mm: proofs 251 failed 0 one-query 251 queries 251 mean 1.0
+travel [0.01,0.03) mm: proofs 341 failed 0 one-query 327 queries 355 mean 1.0
+travel [0.03,0.1) mm: proofs 404 failed 1 one-query 380 queries 491 mean 1.2
+travel [0.1,0.3) mm: proofs 1159 failed 22 one-query 919 queries 3154 mean 2.7
+travel [0.3,1) mm: proofs 2949 failed 131 one-query 1204 queries 22178 mean 7.5
+travel [1,3) mm: proofs 3464 failed 254 one-query 94 queries 56624 mean 16.3
+travel [3,1000000000) mm: proofs 1959 failed 796 one-query 3 queries 177105 mean 90.4
+real 9m5.623s  user 26m46.794s  sys 0m0.154s
+
+One correction to the report that these logs show: in finding 1 lane A wrote "no failed proof under 0.03 mm" for this run; the log agrees (0 of 592), and has 1 failed of 404 in 0.03 to 0.1 mm.
