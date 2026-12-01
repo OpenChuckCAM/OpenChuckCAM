@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (MOPUP-1, follow-up to B5; issue #850)
+
+- **Fixed:** a bounding-box stock past the X travel opens the Part position section, as its words say to change Offset along X (`overview::setup_part_of`); before, only the stock inside the headstock did. A cylinder or box stock still opens the work offset.
+- **Fixed:** the Offset along X help for a bounding-box stock (`setup_form::PART_OFFSET_EXPLAINED_BOUNDS`) says that the held regions and the automatic tabs move with the part, and that only tabs placed by hand and the work zero stay where they are; it said that the held regions and tabs stay.
+
 ## Unreleased (MOPUP-1, PR B5; issues #859 items 3 and 4, #860 items 4 and 5)
 
 - **Changed output (Facing a STEP part in a bounding-box stock):** Facing's stock box, its held intervals and its automatic tabs come from the placed tessellation, in the preview and in generation alike (`facing::setup_inputs`), as the simulation, the held regions and the setup checks take them; a bounding-box stock is resolved once, as the box round the tessellation. Facing still checks the part against the enclosure of its exact faces. Before, the preview placed automatic tabs from the enclosure and Facing derived its stock box from it, so they could differ by the tessellation's gap to the exact faces. An STL part, and other stock shapes, are unchanged.
