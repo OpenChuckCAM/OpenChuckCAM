@@ -171,3 +171,58 @@ Two sev3 findings from CodeRabbit's second review of #968 (lane PATH-QUALITY), b
 **Open items:** none raised or closed.
 
 Not done: no air or wood cut. Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
+
+## Verification (review finding of #986, issue #1011)
+
+**Status of this addendum:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PATH-QUALITY.
+
+A sev3 finding from CodeRabbit's review of #986 (lane PATH-QUALITY), fixed in its own small pull request. No new decision number was needed.
+
+**The finding.** The end's nearest point is read at five planes. At each plane, the thin probe's drop gives `near`, and the first material the ray along the tool's line meets below it gives the inner edge. Where the probe met the part but the ray found no interval under `near` (a boundary within the probe's footprint of the plane), the inner edge fell back to 0. That sample then took the last layer down to the rotary axis without a ray to show material there. The fallback came with #968; #986's extra planes made the case a little more likely.
+
+**The fix.** In that case the probe's drop is the plane's inner edge, so nothing is faced below where the part was met. Where the ray finds material, nothing changes, including material that goes on across the axis (still 0). It also covers CodeRabbit's later point: a tool radius below 0.04 mm puts the quarter plane within the probe's half-width of the face.
+
+**Test** (written first, seen failing on the old code):
+- `helical_faces::req_op_04_req_nfr_07_a_free_end_is_not_faced_to_the_axis_without_ray_evidence`.
+- Setup: the pin at 90° on a surface whose part-only rays meet nothing (`RayBlind`), while the probe still drops onto it.
+- Before: the end was faced to the axis ("0 below 2.5").
+- Now: the end is still faced, down to 7.5 mm (where the probe met the pin), never below the pin's nearest point of 2.5 mm.
+
+**Results** (release, on `main` `f6b9a5bf`, in this lane's cloud container):
+- `openchuck-path`: 164 unit and 959 integration tests pass.
+- `openchuck-app`: 324 unit (1 ignored) and 672 integration tests pass.
+- With `--features kernel-tests`, the STEP binaries pass.
+- `openchuck-cli`: 7, 35 and 50 pass.
+- No shipped example or golden test changes.
+
+**Not verified:** nothing was cut or air-cut.
+
+**Open items:** none raised or closed.
+
+Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
+
+## Addendum 2: an end the probe alone meets is never faced to the axis (issue #1083)
+
+**Status of this addendum:** Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PATH-QUALITY.
+
+**The owner's answer** (issue #1083, item 1; option B): "Keep the grid rule for no-ray ends but never reach 0 without a ray: a no-ray end cuts no lower than one Stepdown below the probe's drop, the same as drops of a Stepdown or more already do; for a drop under one Stepdown the last layer is one Stepdown above the axis. A ray-supported end keeps the grid rule unchanged."
+
+**The case.** The addendum above makes the probe's drop the inner edge of a plane where no ray finds material under it. The last layer then follows this record's grid rule: the first whole Stepdown at or below the lowest radius. Where that drop is less than one Stepdown above the axis, the rule's whole Stepdown is 0, so the end was faced to the axis without a ray to show material there: the case the addendum above set out to stop. CodeRabbit found it on #1063.
+
+**The rule.**
+- At each angle, a sample says whether the probe alone found it (no ray under the drop).
+- A sample a ray supports keeps the grid rule.
+- A sample the probe alone found takes the grid rule's layer, but at least one Stepdown above the axis.
+- The end's last layer is the lowest of its samples' layers.
+- The Free ends note says "the probe meets it ... mm from it" where the probe alone found the end's nearest sample, and "its nearest point is ... mm from it" where a ray measured it (issue #1083, item 2).
+
+**Test** (written first, seen failing on the old code):
+- `helical_faces::req_op_04_req_nfr_07_a_free_end_met_only_by_the_probe_stays_a_stepdown_off_the_axis`.
+- Setup: the pin at 90° on the `RayBlind` surface, at a Stepdown of 8 mm, above the probe's drop.
+- Before: the last layer was the axis (0.000), and the note said "its nearest point is".
+- Now: the last layer is 8.000 mm, one Stepdown above the axis, and the note says "the probe meets it".
+- The addendum above's test, at a Stepdown of 0.5 mm, is unchanged.
+
+**Library.** The `openchuck-path` output changes in this rare case: the last layer and the note's wording. There is no public API change.
+
+Generated G-code remains the user's to verify before it is run on a machine (NFR-12).

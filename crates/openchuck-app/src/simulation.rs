@@ -69,6 +69,13 @@ pub struct SetupSimulation {
     pub memory_bytes: usize,
     /// The operations simulated, in order.
     pub operations: Vec<OperationSimulation>,
+    /// The operation each entry of `operations` simulated (issue 1018): what
+    /// the run found about the part holds for exactly these.
+    pub operation_ids: Vec<OperationId>,
+    /// How the setup wrote positions along the rotary axis when the run was
+    /// made, from its work zero (decision record 0699): the run's lines keep
+    /// this zero, as its warnings do, when **Zero at X** changes afterwards.
+    pub work_frame: openchuck_types::position::WorkFrame,
     /// The stock against the setup's part (SIM-05), when a full simulation ran.
     /// Shared, not copied: a run that takes the comparison kept with a cached
     /// stock holds the same one (decision record 0217), so what is worked out
@@ -475,6 +482,10 @@ pub(crate) struct SetupState {
     /// cache inputs, so a state taken from the cache is named again from the
     /// project it is reported in.
     operation_ids: Vec<OperationId>,
+    /// The setup's work frame as the project has it when the report is made;
+    /// not a cache input (Zero at X moves no stored value), so it is set from
+    /// the project in [`SetupState::rename`].
+    work_frame: openchuck_types::position::WorkFrame,
     /// The stock compared with the setup's part, once a run has compared it.
     /// The cache shares this state under the key of the operation that left
     /// it, and that key fixes the part, its held regions and tabs and the
@@ -518,6 +529,7 @@ impl SetupState {
             name: name.to_owned(),
             operations: Vec::new(),
             operation_ids: Vec::new(),
+            work_frame: openchuck_types::position::WorkFrame::default(),
             compared: Arc::default(),
         })
     }
@@ -603,6 +615,7 @@ impl SetupState {
     pub(crate) fn rename(&mut self, project: &Project) {
         if let Some(setup) = project.setup(self.id) {
             self.name.clone_from(&setup.name);
+            self.work_frame = openchuck_types::position::WorkFrame::of_setup(&setup.frame);
         }
         for (simulated, id) in self.operations.iter_mut().zip(&self.operation_ids) {
             if let Some(operation) = project.operation(*id) {
@@ -693,12 +706,51 @@ impl SetupState {
             columns: stock.columns(),
             memory_bytes: stock.memory_bytes(),
             operations: self.operations,
+            operation_ids: self.operation_ids,
+            work_frame: self.work_frame,
             deviation,
             reach,
             stock,
             checkpoints,
         }
     }
+}
+
+/// The Results line for the most material left of a setup's part (SIM-05):
+/// how much, and where, with X from the setup's work zero (decision 0699),
+/// as the viewport's readout and the G-code give it.
+#[must_use]
+pub fn most_left_line(
+    point: &openchuck_sim::DeviationPoint,
+    frame: openchuck_types::position::WorkFrame,
+) -> String {
+    format!(
+        "  Most material left: {:.3} mm at {}, Y {:.2}, Z {:.2}",
+        point.value,
+        frame.x(point.point.x),
+        point.point.y,
+        point.point.z
+    )
+}
+
+/// The Results line for the deepest overcut of a setup's part and how many
+/// samples are beyond the limit (SIM-05), with X from the work zero.
+#[must_use]
+pub fn overcut_line(
+    point: &openchuck_sim::DeviationPoint,
+    count: usize,
+    limit: f64,
+    frame: openchuck_types::position::WorkFrame,
+) -> String {
+    format!(
+        "  Overcut: {:.3} mm deepest, at {}, Y {:.2}, Z {:.2}; {} beyond {:.2} mm",
+        -point.value,
+        frame.x(point.point.x),
+        point.point.y,
+        point.point.z,
+        openchuck_path::counted(count, "sample", "samples"),
+        limit
+    )
 }
 
 impl SetupSimulation {
@@ -712,6 +764,46 @@ impl SetupSimulation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn deviation_point(x: f64, value: f64) -> openchuck_sim::DeviationPoint {
+        openchuck_sim::DeviationPoint {
+            point: openchuck_types::geometry::Point3::new(x, 2.0, -3.0),
+            normal: openchuck_types::geometry::Vec3::new(0.0, 0.0, 1.0),
+            value,
+            at_least: false,
+            on: openchuck_sim::SampleOn::Part,
+        }
+    }
+
+    /// Decision 0699, WF-2a: the Results lines of the worst places give X from
+    /// the setup's work zero, as the readout and the G-code do; Y and Z are not
+    /// along the rotary axis and stay as they are. A work zero of 0 reads as
+    /// before, with three decimals.
+    #[test]
+    fn req_ui_12_the_results_lines_of_the_worst_places_give_x_from_the_work_zero() {
+        use openchuck_types::position::WorkFrame;
+        let left = most_left_line(&deviation_point(15.0, 1.25), WorkFrame::new(5.0));
+        assert_eq!(
+            left,
+            "  Most material left: 1.250 mm at X 10.000, Y 2.00, Z -3.00"
+        );
+        let over = overcut_line(&deviation_point(15.0, -0.4), 3, 0.1, WorkFrame::new(5.0));
+        assert_eq!(
+            over,
+            "  Overcut: 0.400 mm deepest, at X 10.000, Y 2.00, Z -3.00; 3 samples beyond 0.10 mm"
+        );
+        // One sample reads "1 sample".
+        assert!(
+            overcut_line(&deviation_point(15.0, -0.4), 1, 0.1, WorkFrame::default())
+                .contains("at X 15.000,")
+                && overcut_line(&deviation_point(15.0, -0.4), 1, 0.1, WorkFrame::default())
+                    .contains("1 sample beyond")
+        );
+        // A work zero that rounds the place to zero is "0.000", never "-0.000".
+        assert!(
+            most_left_line(&deviation_point(5.0, 1.0), WorkFrame::new(5.0)).contains("at X 0.000,")
+        );
+    }
 
     fn summary(facing_axis: f64, most_is_bound: bool) -> EnclosedSummary {
         EnclosedSummary {

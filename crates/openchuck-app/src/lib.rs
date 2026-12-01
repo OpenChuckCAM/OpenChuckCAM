@@ -37,6 +37,7 @@ mod error;
 mod export;
 pub mod facing;
 pub mod facing_labels;
+pub mod first_run_copy;
 pub mod form;
 pub mod history;
 mod jobs;
@@ -74,6 +75,7 @@ pub mod simulation;
 pub mod step_sets;
 mod stock_surface;
 pub mod stockplay;
+mod tab_section;
 #[cfg(test)]
 mod test_project;
 pub mod tool_edit;
@@ -105,9 +107,9 @@ pub use error::AppError;
 pub use export::{
     Check, CheckLevel, EXPORT_ACKNOWLEDGE_LABEL, EXPORT_COLLISION_LABEL, EXPORT_NOTICE,
     EXPORT_PARTIAL_PATH_LABEL, EXPORT_RULE, EXPORT_STOCK_SKIPPED, EXPORT_STOCK_SKIPPED_LABEL,
-    ExportChecks, PostSummary, builtin_post_summaries, collision_refusal, collision_warnings,
-    partial_operations, partial_path_refusal, post_summary, run_is_current, simulation_out_of_date,
-    write_gcode_files,
+    EXPORT_UNHELD_TABS_LABEL, ExportChecks, PostSummary, builtin_post_summaries, collision_refusal,
+    collision_warnings, partial_operations, partial_path_refusal, post_summary, run_is_current,
+    simulation_out_of_date, unheld_tab_refusal, unheld_tab_warnings, write_gcode_files,
 };
 pub use jobs::{
     FINISHED_JOBS_KEPT, JobEntry, JobHandle, JobId, JobLog, JobManager, JobOutcome,
@@ -126,6 +128,8 @@ pub use openchuck_project as project;
 pub use openchuck_project::new_folder;
 pub use openchuck_sim as sim;
 pub use openchuck_types::notice::VERIFY_GCODE_NOTICE;
+/// Where a position along the rotary axis is written from: the setup's work zero (decision 0699).
+pub use openchuck_types::position;
 pub use opflow::{SetOptionsShown, StrategyChoice};
 pub use output_names::{FileNameTemplates, OutputFiles, ProgramFile, ProgramStep};
 pub use output_write::{OutputFailure, OutputPlan, OutputReport};
@@ -1137,6 +1141,25 @@ impl Application {
                         )
                     }),
             );
+            // The tabs that join nothing need the part's mesh (issue #963;
+            // decision 0733). A part that cannot be read is noted above.
+            let unheld_tabs = if s.workholding.tabs.is_empty() {
+                Vec::new()
+            } else {
+                let document = self.document.clone();
+                let setup = s.clone();
+                self.jobs
+                    .submit("check tabs", self.events_tx.clone(), move |context| {
+                        workholding::unheld_tabs_of(
+                            &document.location,
+                            &document.project,
+                            &setup,
+                            context,
+                        )
+                    })
+                    .wait()
+                    .unwrap_or_default()
+            };
             reports.push(SetupReport {
                 setup: s.id,
                 name: s.name.clone(),
@@ -1144,8 +1167,10 @@ impl Application {
                 expected_work_offset: expected,
                 part,
                 notes,
+                unheld_tabs,
                 rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
                 work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
+                stock_follows_part: setup::stock_follows_part(s.stock.as_ref()),
             });
         }
         Ok(reports)
@@ -1767,6 +1792,14 @@ impl Application {
         self.part_colours.made()
     }
 
+    /// How many setups' part colours are kept: lets a test show that the
+    /// colours of a removed setup are let go (issue #995).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn part_colours_kept(&self) -> usize {
+        self.part_colours.kept()
+    }
+
     /// The memory playback's checkpoints may hold when they are kept while
     /// simulating, or `None` when they are not.
     pub fn playback_with_generation(&self) -> Option<usize> {
@@ -2159,6 +2192,12 @@ impl Application {
                 plan.paths(),
                 plan.paths().first().cloned().unwrap_or_default(),
                 export::collision_refusal(plan.collisions()),
+            )
+        } else if !plan.unheld_tabs().is_empty() && !plan.unheld_tabs_acknowledged() {
+            OutputReport::refused(
+                plan.paths(),
+                plan.paths().first().cloned().unwrap_or_default(),
+                export::unheld_tab_refusal(plan.unheld_tabs()),
             )
         } else {
             output_write::write(plan, replace)

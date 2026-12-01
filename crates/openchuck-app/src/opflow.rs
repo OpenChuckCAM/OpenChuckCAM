@@ -390,6 +390,22 @@ impl Application {
                 }
             }
         }
+        // Rotary roughing and Facing, which remove material in layers, start
+        // with a Ramp entry, so each entry's load is spread along the pass;
+        // every other strategy keeps the schema's Plunge, and an operation
+        // saved without Entry reads it and keeps its program (issue #1035,
+        // the owner's answer D).
+        if (strategy == openchuck_path::roughing::NAME || strategy == openchuck_path::facing::NAME)
+            && let Ok(s) = self.strategies.get(strategy)
+            && offers_ramp(&s.schema())
+        {
+            parameters.insert(
+                openchuck_path::params::names::ENTRY.to_owned(),
+                openchuck_project::ParameterValue::Text(
+                    openchuck_path::params::EntryStyle::Ramp.name().to_owned(),
+                ),
+            );
+        }
         // Pencil clean-up starts with a Shortest cut of Tool diameter, which
         // follows the operation's tool, as face flow's does (issue #892, the
         // owner's answer A). One saved without it still takes the tool's

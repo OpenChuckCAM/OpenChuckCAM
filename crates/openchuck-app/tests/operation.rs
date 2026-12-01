@@ -3328,6 +3328,163 @@ fn req_op_11_a_new_operation_allows_single_point_plunge_and_a_steeper_ramp_near_
 }
 
 #[test]
+fn req_op_11_new_roughing_and_facing_operations_start_with_a_ramp_entry() {
+    // Issue #1035, the owner's answer D: a new rotary roughing or Facing
+    // operation, which removes material in layers, is written with Entry
+    // Ramp, beside Plunge where no ramp fits and Steeper ramp near the axis
+    // on (decision 0695 Q4 (iii)), so its ramps spread the load of each
+    // entry and plunge only where no ramp fits.
+    use openchuck_path::params::names::{ALLOW_SINGLE_POINT_PLUNGE, ENTRY, RAMP_STEEPER_NEAR_AXIS};
+    let (dir, mut app, op) = project("ramp-entry-defaults");
+    let setup = app.project().operation(op).unwrap().setup;
+    let tool = app.project().operation(op).unwrap().tool;
+    for strategy in ["rotary_roughing", "facing"] {
+        let added = app.add_operation(strategy, strategy, setup, tool).unwrap();
+        let parameters = &app.project().operation(added).unwrap().parameters;
+        assert_eq!(
+            parameters.get(ENTRY),
+            Some(&ParameterValue::Text("ramp".into())),
+            "{strategy}"
+        );
+        for name in [ALLOW_SINGLE_POINT_PLUNGE, RAMP_STEEPER_NEAR_AXIS] {
+            assert_eq!(
+                parameters.get(name),
+                Some(&ParameterValue::Flag(true)),
+                "{strategy} {name}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn req_op_11_new_finishing_operations_keep_a_plunge_entry() {
+    // Issue #1035, the owner's answer D: every finishing strategy, edge
+    // following and radial drilling start with the schema's Entry, Plunge:
+    // nothing is written for it, and Lead is no default.
+    use openchuck_path::params::names::ENTRY;
+    let (dir, mut app, op) = project("plunge-entry-defaults");
+    let setup = app.project().operation(op).unwrap().setup;
+    let tool = app.project().operation(op).unwrap().tool;
+    let plunge = |app: &Application, id: OperationId, strategy: &str| {
+        assert_eq!(
+            app.project().operation(id).unwrap().parameters.get(ENTRY),
+            None,
+            "{strategy}"
+        );
+        let schema = app.strategies().get(strategy).unwrap().schema();
+        match &schema.get(ENTRY).map(|s| &s.kind) {
+            Some(openchuck_path::ParameterKind::Choice { default, .. }) => {
+                assert_eq!(default, "plunge", "{strategy}");
+            }
+            None => {}
+            other => panic!("{strategy}: {other:?}"),
+        }
+    };
+    for strategy in [
+        "helical_finishing",
+        "axial_finishing",
+        "indexed_finishing",
+        "simultaneous_finishing",
+        "rest_machining",
+        "pencil_finishing",
+    ] {
+        let added = app.add_operation(strategy, strategy, setup, tool).unwrap();
+        plunge(&app, added, strategy);
+    }
+    // The strategies that need a STEP part.
+    let mut model = app.project().models()[0].clone();
+    model.path = openchuck_app::project::RelativePath::new("models/part.step").unwrap();
+    app.execute(Command::Replace(Item::Model(model))).unwrap();
+    for strategy in [
+        openchuck_path::face_flow::NAME,
+        openchuck_path::swarf::NAME,
+        openchuck_path::edge_following::NAME,
+        openchuck_path::drill::NAME,
+    ] {
+        let added = app.add_operation(strategy, strategy, setup, tool).unwrap();
+        plunge(&app, added, strategy);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn req_op_11_a_saved_roughing_operation_keeps_its_entry_and_its_program() {
+    // Issue #1035, the owner's answer D: no saved operation changes. One
+    // saved without Entry reads the schema's default, Plunge, and makes the
+    // program it made before (decision 0545 D3's pattern); a new roughing
+    // operation on the same part, with Ramp, generates and is not refused.
+    use openchuck_path::params::names::ENTRY;
+    let (dir, mut app, op) = project("saved-entry");
+    set_strategy(&mut app, op, "rotary_roughing", &[]);
+    assert_eq!(
+        app.project().operation(op).unwrap().parameters.get(ENTRY),
+        None
+    );
+    let registry = openchuck_path::Registry::builtin();
+    let cancel = openchuck_types::job::CancelToken::new();
+    let context = JobContext::new(&cancel, &openchuck_types::job::NoProgress);
+    let saved =
+        openchuck_app::operation::generate_operation(&dir, app.project(), op, &registry, &context)
+            .unwrap();
+    let mut plunge = app.project().operation(op).unwrap().clone();
+    plunge
+        .parameters
+        .insert(ENTRY.to_owned(), ParameterValue::Text("plunge".into()));
+    app.execute(Command::Replace(Item::Operation(plunge)))
+        .unwrap();
+    let written =
+        openchuck_app::operation::generate_operation(&dir, app.project(), op, &registry, &context)
+            .unwrap();
+    assert_eq!(
+        format!("{:?}", saved.group),
+        format!("{:?}", written.group),
+        "a saved operation without Entry is a Plunge"
+    );
+    let setup = app.project().operation(op).unwrap().setup;
+    let tool = app.project().operation(op).unwrap().tool;
+    app.execute(Command::Replace(Item::Operation({
+        let mut off = app.project().operation(op).unwrap().clone();
+        off.enabled = false;
+        off
+    })))
+    .unwrap();
+    let added = app
+        .add_operation("Rough with a ramp", "rotary_roughing", setup, tool)
+        .unwrap();
+    let ramped = openchuck_app::operation::generate_operation(
+        &dir,
+        app.project(),
+        added,
+        &registry,
+        &context,
+    )
+    .unwrap_or_else(|e| panic!("a new roughing operation is refused: {e}"));
+    // The same new operation with Plunge written in: only its entry differs
+    // (the toolpath's tags carry the operation's ID; CodeRabbit on #1069).
+    let mut plunged = app.project().operation(added).unwrap().clone();
+    plunged
+        .parameters
+        .insert(ENTRY.to_owned(), ParameterValue::Text("plunge".into()));
+    app.execute(Command::Replace(Item::Operation(plunged)))
+        .unwrap();
+    let plain = openchuck_app::operation::generate_operation(
+        &dir,
+        app.project(),
+        added,
+        &registry,
+        &context,
+    )
+    .unwrap();
+    assert_ne!(
+        format!("{:?}", ramped.group),
+        format!("{:?}", plain.group),
+        "the new operation ramps"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn req_op_04_finish_to_a_point_is_on_for_a_new_operation_and_off_for_a_saved_one() {
     // Decision 0695, Q2 (a) A, the owner's answer: a new helical, axial or
     // indexed finishing operation is written with Finish to a point on, so

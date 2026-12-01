@@ -439,10 +439,12 @@ impl SettingsFile {
     /// The settings file in this computer's application configuration
     /// folder, or `None` when that folder cannot be found.
     pub fn default_location() -> Option<Self> {
-        let base = crate::library::config_folder_from(crate::library::Platform::current(), |n| {
-            std::env::var_os(n)
-        })?;
-        Some(Self::in_folder(&base.join(crate::library::APP_FOLDER)))
+        let folder = crate::library::app_folder_from(
+            crate::library::Platform::current(),
+            |n| std::env::var_os(n),
+            crate::library::app_folder(),
+        )?;
+        Some(Self::in_folder(&folder))
     }
 
     /// The file's path.

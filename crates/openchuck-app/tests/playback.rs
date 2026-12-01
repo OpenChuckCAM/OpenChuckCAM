@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use openchuck_testkit::calibration::assert_time_budget;
+
 use openchuck_app::gcode::{Dialect, read, replay};
 use openchuck_app::model::TransformStep;
 use openchuck_app::pathview::{
@@ -25,7 +27,7 @@ use openchuck_app::pathview::{
 };
 use openchuck_app::playback::{Cursor, Playback, Timeline, ViewFrame, tool_meshes};
 use openchuck_app::project::id::{OperationId, SetupId, ToolId};
-use openchuck_app::project::{Item, Operation, OrderKey, Placement, Setup, ToolSnapshot};
+use openchuck_app::project::{Item, ItemId, Operation, OrderKey, Placement, Setup, ToolSnapshot};
 use openchuck_app::setup::{MachineProfile, Millimetres, Stock};
 use openchuck_app::stockplay::DEFAULT_PLAYBACK_MEMORY;
 use openchuck_app::{Application, Command, PostSelection, Regeneration, Threads};
@@ -1032,6 +1034,48 @@ fn req_sim_05_req_nfr_04_part_colours_are_kept_while_the_comparison_and_part_are
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Colours kept for a setup that is removed are let go once nothing holds
+/// its comparison (issue #995; decision 0708 keeps one entry a setup, and
+/// NFR-04 asks for memory to be used well).
+#[test]
+fn req_nfr_04_part_colours_of_a_removed_setup_are_let_go() {
+    let (dir, mut app, op) = project("bands-removed");
+    let first = app.project().setups()[0].clone();
+    let mut second = first.clone();
+    second.id = SetupId::new();
+    second.name = "Setup 2".into();
+    let mut cut = app.project().operation(op).unwrap().clone();
+    cut.id = OperationId::new();
+    cut.setup = second.id;
+    let cut_id = cut.id;
+    for item in [Item::Setup(second.clone()), Item::Operation(cut)] {
+        app.execute(Command::Add {
+            item,
+            placement: Placement::End,
+        })
+        .unwrap();
+    }
+    let both = Arc::new(app.simulate().unwrap());
+    start_ok(&app, &both, first.id);
+    start_ok(&app, &both, second.id);
+    assert_eq!(app.part_colours_kept(), 2);
+
+    // Remove the second setup and let go of the run that measured it.
+    app.execute(Command::Remove(ItemId::Operation(cut_id)))
+        .unwrap();
+    app.execute(Command::Remove(ItemId::Setup(second.id)))
+        .unwrap();
+    drop(both);
+    let one = Arc::new(app.simulate().unwrap());
+    start_ok(&app, &one, first.id);
+    assert_eq!(
+        app.part_colours_kept(),
+        1,
+        "the removed setup's colours are no longer kept"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn start_ok(app: &Application, run: &Arc<Regeneration>, setup: SetupId) {
     app.start_deviation_bands(Arc::clone(run), setup)
         .wait()
@@ -1270,7 +1314,7 @@ fn req_ui_09_req_nfr_04_polling_a_running_job_never_blocks_the_interface_thread(
         // A frame's worth of other work between polls.
         std::thread::sleep(Duration::from_millis(2));
         assert!(
-            started.elapsed() < Duration::from_secs(120),
+            started.elapsed() < openchuck_testkit::hang_limit(120),
             "the job never finished"
         );
     }
@@ -1295,10 +1339,10 @@ fn req_ui_09_req_nfr_04_polling_a_running_job_never_blocks_the_interface_thread(
     // of NFR-03). The 95th percentile, so that a thread switched out once by a
     // loaded machine does not decide it; a poll that waited would put most
     // polls far over the limit.
-    assert!(
-        p95 < Duration::from_millis(17),
-        "95% of polls took under {p95:?}"
-    );
+    // A time check kept (decision record 0725: a poll does no
+    // countable work): strict in pull request and long runs, printed in a
+    // coverage build; the test runs alone in its share (`.config/nextest.toml`).
+    assert_time_budget("p95 poll", p95, Duration::from_millis(17));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1333,9 +1377,13 @@ fn req_ui_09_cancel_stops_a_run_within_two_seconds_and_leaves_no_partial_result(
             Ok(_) => {}
             Err(e) => assert!(e.is_cancelled(), "{e}"),
         }
-        assert!(
-            took < Duration::from_secs(2),
-            "cancel asked at {delay} ms took {took:?}"
+        // A time check kept (decision record 0725): strict in pull
+        // request and long runs, printed in a coverage build, where the check
+        // below against the whole run still holds.
+        assert_time_budget(
+            &format!("cancel asked at {delay} ms"),
+            took,
+            Duration::from_secs(2),
         );
     }
     eprintln!("cancel: worst stop {worst:?}, whole run {whole:?}");

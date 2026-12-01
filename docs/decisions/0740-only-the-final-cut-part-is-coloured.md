@@ -72,6 +72,8 @@ Linux cloud container, 4 vCPU, no GPU; branch `claude/lane-sim-ux-a`, from `5ffb
 
 The carving test piece was not measured again.
 
-**Suites and coverage:** to be completed before the pull request opens.
+**Suites and coverage:**
+- After merging `main` `61b2f777` (29 Nov 2026): the `openchuck-app`, `openchuck-ui`, `openchuck-cli`, `openchuck-sim` and `openchuck-viewport` suites, 2,097 of 2,097 passed (3 skipped); fmt, clippy, and `cargo xtask deps`, `licences`, `records`, `trace` and `changelog check-pr`. The result at the release head is in the pull request (#1054).
+- Coverage, local, on the playback, reach, stock-surface, settings and colour tests of `openchuck-app`: `stock_surface.rs` 99 %, `settings.rs` 91 %, `stockplay.rs` 91 %. The new lines these tests leave uncovered are the defensive early returns of `prepare_final` (no setup, already made, no final move, no comparison), an error branch `setup_at` has already checked, and the "prepare deviation colours" Jobs label, which the interface tests reach.
 
 **Not verified:** the owner's projects (none used); the GPU drawing and the lozenge on a real display (the owner check).

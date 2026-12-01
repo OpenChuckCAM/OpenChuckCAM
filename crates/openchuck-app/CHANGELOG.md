@@ -1,10 +1,20 @@
 # Changelog
 
-## Unreleased (SIM-UX; issues #454 and #538; decision 0740, proposed)
+## Unreleased (SIM-UX; issues #454 and #538; decision 0740, accepted)
 
 - **Changed:** `Application::start_stock_surface` takes `colours` and colours only the cut part at the end of a setup's program; an earlier cut part, and every frame from `start_playing_stock_surface`, is plain. Both return `Arc<StockSurface>`; the final coloured cut part is made once and kept with the playback.
 - **Changed:** preparing playback no longer builds the sample index; it is built the first time colours are made (#538).
 - **Added:** `StockPlayback::is_final` and `colours_ready`, the hidden `samples_built`, `Application::start_preparing_deviation` (job "prepare deviation colours") and `SimulateSettings::deviation_in_background`.
+
+## Unreleased (MOPUP-1, PR B5; issues #859 items 3 and 4, #860 items 4 and 5)
+
+- **Changed output (Facing a STEP part in a bounding-box stock):** Facing's stock box, its held intervals and its automatic tabs come from the placed tessellation, in the preview and in generation alike (`facing::setup_inputs`), as the simulation, the held regions and the setup checks take them; a bounding-box stock is resolved once, as the box round the tessellation. Facing still checks the part against the enclosure of its exact faces. Before, the preview placed automatic tabs from the enclosure and Facing derived its stock box from it, so they could differ by the tessellation's gap to the exact faces. An STL part, and other stock shapes, are unchanged.
+- **Changed refusal text:** checked Facing on a STEP part with a face its exact surface cannot evaluate (a cone of |semi-angle| 1.5 rad or more) is refused in Facing's words, "Facing cannot use this STEP part's exact faces (…); use the part as an STL for this setup"; the enclosure is made first. It is still refused. Other strategies keep the exact surface's message.
+- **Changed note:** the Facing bound note says that each curved face, and each flat face without exact edges, is bounded over its surface's whole parameter range; a flat face with exact edges is bounded from them.
+
+## Unreleased (MOPUP-1, PR B5; issue #850)
+
+- **Changed:** a setup warning about a bounding-box stock (`Stock::OffsetBoundingBox`) behind the headstock or past the X travel says to move the part (Offset along X), since that stock follows the part and has no Start X, and its message opens the Part position section. `setup::stock_follows_part`, `SetupReport::stock_follows_part` (a new public field); the Offset along X help is `setup_form::PART_OFFSET_EXPLAINED_BOUNDS` for that shape. Cylinder and box stock keep their words. The library's `SetupWarningKind` is unchanged.
 
 ## Unreleased (PROJECT-UX-B; issue #705; decision 0712, accepted)
 
@@ -26,6 +36,7 @@
 
 - **Changed:** `SetupSimulation::deviation` is an `Option<Arc<Deviation>>`: a run that takes the comparison kept with a cached stock shares it instead of copying it (decision 0217).
 - **Changed:** `Application::start_deviation_bands` keeps the part's colours with the comparison and the part they were worked out from, and gives them again while both are unchanged; the result is the same. A part file changed on disk is still refused. `Application::part_colours_made` (hidden) counts the times they were worked out, for tests.
+- **Fixed:** the part colours kept for a setup are let go once their comparison is gone (a removed setup, or every run that measured it let go), not kept until the project is closed (issue #995). `Application::part_colours_kept` (hidden) counts them, for tests.
 
 ## Unreleased (MOPUP-1, PR M10; issue #892)
 

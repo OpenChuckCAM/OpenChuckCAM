@@ -2350,7 +2350,13 @@ pub(crate) mod tests {
             },
             radius: Millimetres(5.0),
         };
-        openchuck_app::workholding_view::display_scene(&w, Some(&stock), &part).unwrap()
+        openchuck_app::workholding_view::display_scene(
+            &w,
+            Some(&stock),
+            &part,
+            openchuck_app::position::WorkFrame::default(),
+        )
+        .unwrap()
     }
 
     #[test]

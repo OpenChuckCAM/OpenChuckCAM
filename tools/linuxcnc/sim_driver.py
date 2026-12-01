@@ -3,14 +3,16 @@
 """Headless LinuxCNC display program.
 
 LinuxCNC starts this as its DISPLAY. It homes the simulated machine, runs the
-file named in CHECK_PROGRAM, resumes at every M0, samples position at about
-1 kHz, and writes a per-line report to CHECK_REPORT: for each program line
-that moved, the time it moved for and the position it ended at. Then it
-shuts LinuxCNC down by exiting.
+file named in CHECK_PROGRAM, resumes at every M0, records the commanded
+position every servo period (HAL's sampler; servo_samples.py), and writes a
+per-line report to CHECK_REPORT: for each program line that moved, the time
+it moved for and the position it ended at. Then it shuts LinuxCNC down by
+exiting.
 """
 
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -19,6 +21,26 @@ import linuxcnc
 PROGRAM = os.environ["CHECK_PROGRAM"]
 REPORT = os.environ["CHECK_REPORT"]
 BOUNDARIES = os.environ.get("CHECK_BOUNDARIES")
+# Every servo period's commanded X, Y, Z, A and program line, written by halsampler (OI-2030):
+# polling from Python leaves gaps on a busy machine, and a corner inside a gap was "never reached".
+SAMPLES = os.path.join(os.path.dirname(REPORT), "servo_samples.txt")
+
+
+def start_sampler():
+    """Loads HAL's sampler into the servo thread and starts halsampler writing to SAMPLES."""
+    from servo_samples import sampler_commands
+    for args in sampler_commands():
+        subprocess.run(["halcmd", *args], check=True)
+    out = open(SAMPLES, "w", encoding="utf-8")
+    err = open(SAMPLES + ".err", "w", encoding="utf-8")
+    return subprocess.Popen(["halsampler", "-t"], stdout=out, stderr=err), out
+
+
+def servo_samples():
+    """The servo thread's samples halsampler wrote, and how many were lost."""
+    from servo_samples import parse
+    with open(SAMPLES, encoding="utf-8") as fh:
+        return parse(fh)
 
 
 def wait(stat, pred, timeout=30.0):
@@ -51,6 +73,7 @@ def main():
         sys.exit("homing failed")
     cmd.mode(linuxcnc.MODE_AUTO)
     wait(stat, lambda s: s.task_mode == linuxcnc.MODE_AUTO)
+    sampler, sampler_out = start_sampler()
     cmd.program_open(PROGRAM)
     cmd.auto(linuxcnc.AUTO_RUN, 0)
     wait(stat, lambda s: s.interp_state != linuxcnc.INTERP_IDLE, 5.0)
@@ -89,6 +112,28 @@ def main():
             break
         time.sleep(0.001)
 
+    # Let the FIFO drain, then stop halsampler and use its samples. A sample the
+    # full FIFO refused is counted only by the sampler's overruns pin.
+    time.sleep(0.5)
+    from servo_samples import overrun_error
+    overruns = subprocess.run(["halcmd", "getp", "sampler.0.overruns"],
+                              capture_output=True, text=True)
+    lost_in_fifo = overrun_error(overruns.stdout if overruns.returncode == 0 else overruns.stderr)
+    sampler.terminate()
+    sampler.wait()
+    sampler_out.close()
+    polled = samples
+    samples, lost = servo_samples()
+    with open(SAMPLES + ".err", encoding="utf-8") as fh:
+        overrun = fh.read().strip()
+    if overrun:
+        errors.append(f"halsampler: {overrun}")
+    if lost:
+        errors.append(f"halsampler lost {lost} servo samples")
+    if lost_in_fifo:
+        errors.append(lost_in_fifo)
+    if not samples:
+        errors.append("halsampler wrote no samples")
     if expected and len(boundary_states) != len(expected['states']):
         errors.append(f'missing boundary checks: {len(boundary_states)} of {len(expected["states"])}')
 
@@ -99,6 +144,8 @@ def main():
         by_line.setdefault(line, []).append((t, pos))
     rows = []
     for line in sorted(by_line):
+        if line <= 0:
+            continue  # no program line: before the program starts or after it ends
         run = by_line[line]
         first, last = run[0][1], run[-1][1]
         moved = [t for t, p in run if p != first]
@@ -124,7 +171,7 @@ def main():
                    "final_position": list(stat.actual_position[:4]),
                    "g92_offset": list(stat.g92_offset[:4]),
                    "boundaries": boundary_states,
-                   "samples": len(samples)}, fh, indent=1)
+                   "samples": len(samples), "polled_samples": len(polled)}, fh, indent=1)
     cmd.state(linuxcnc.STATE_ESTOP)
 
 
