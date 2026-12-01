@@ -205,8 +205,13 @@ fn setup_collisions(run: &Regeneration) -> Vec<String> {
                     crate::overview::setup_warning_in_form(
                         &setup.name,
                         w,
-                        Some(machine.rotary_origin.x),
-                        openchuck_types::position::WorkFrame::of_setup(&setup.frame),
+                        crate::overview::WarningWords {
+                            reference_x: Some(machine.rotary_origin.x),
+                            stock_follows_part: crate::setup::stock_follows_part(
+                                setup.stock.as_ref(),
+                            ),
+                            frame: openchuck_types::position::WorkFrame::of_setup(&setup.frame),
+                        },
                     )
                 }),
         );

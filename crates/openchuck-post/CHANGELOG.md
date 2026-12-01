@@ -4,6 +4,10 @@
 
 - **Family release (next release; PATH-QUALITY; issue #862):** `openchuck-path` cuts a face across the rotary axis in face flow with the side of the tool's tip, with a note, and no longer gives an infinite unreached area; no change to this crate.
 
+## 0.85.0
+
+- **Family release (0.85.0; PATH-QUALITY; issues #1076 and #1083):** `openchuck-path` keeps an end the probe alone meets a Stepdown off the rotary axis and refines face flow's notes on a face that closes round on itself; no change to this crate.
+
 ## 0.84.0
 
 - **Family release (0.84.0; PATH-QUALITY; issue #1013):** `openchuck-path` clips Round facing's unfaced stretches to the faced span and measures them there; no change to this crate.
