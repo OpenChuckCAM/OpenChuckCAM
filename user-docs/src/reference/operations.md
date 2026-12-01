@@ -433,7 +433,7 @@ With **Face free ends** on, where the stock beside a free end is deeper than the
 
 ### Tabs
 
-An operation is checked against the tabs it can reach. A tab shorter than the tool is wide gives a warning to acknowledge, "Tab length (operation '...', tool '...'): ...": the tool may not be able to cut the gap beside it to shape, and may cut through it. Use a smaller tool, or make the tab longer. A tab that is not wholly in the head or tail zone, between a held region or the end of the stock and the part, is an error for the operations that can reach it. See [Tabs](../concepts/tabs.md).
+An operation is checked against the tabs it can reach. A tab shorter than the tool is wide gives a note, "Tab length (operation '...', tool '...'): ...", that says whether the tool is boxed in beside it, all round the turn or over part of it, or whether the part is narrower than the tab so that only a collar of stock may be left. It is information and asks for no tick. Use a smaller tool, or make the tab longer. A tab that does not meet the part holds nothing and is a warning with a tick of its own (see [Tabs](../concepts/tabs.md)). A tab that is not wholly in the head or tail zone, between a held region or the end of the stock and the part, is an error for the operations that can reach it. See [Tabs](../concepts/tabs.md).
 
 ### A partial path must be acknowledged
 
@@ -446,13 +446,12 @@ These warnings may be a collision, so the export asks you to tick "I have read t
 | Asks for the tick | Does not |
 | --- | --- |
 | The stock deeper than the tool's flutes, in any of the flute-length warnings | A swarf overcut into the face it cuts |
-| A tab shorter than the tool is wide | A cut into an avoid set |
-| Swarf cutting into a face next to it | The ring of stock left at a faced end |
-| A check set the tool touches (**Warn only**) | A move beyond the machine's travel |
-| A part that can be cut free at a free end and thrown | Areas simultaneous finishing could not reach |
-| A rapid move that goes deeper than one cell into the stock, found by the simulation | A shank wider than the cutting part, where the path is broken |
-| A safe cylinder that does not enclose the stock or the part, or is inside the minimum clearance | |
-| A tool that may be too long to clear the workholding at the safe Z | |
+| Swarf cutting into a face next to it | A cut into an avoid set |
+| A check set the tool touches (**Warn only**) | The ring of stock left at a faced end |
+| A part that can be cut free at a free end and thrown | A move beyond the machine's travel |
+| A rapid move that goes deeper than one cell into the stock, found by the simulation | Areas simultaneous finishing could not reach |
+| A safe cylinder that does not enclose the stock or the part, or is inside the minimum clearance | A shank wider than the cutting part, where the path is broken |
+| A tool that may be too long to clear the workholding at the safe Z | A tab shorter than the tool is wide (a note; see [Tabs](#tabs)) |
 
 On the command line, `openchuck-cli regenerate --out` refuses to write while there are possible collisions, unless you pass `--acknowledge-collision-warnings` (see [Command line](command-line.md#regenerating-and-writing-g-code)).
 
