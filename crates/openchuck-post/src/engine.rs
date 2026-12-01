@@ -41,14 +41,16 @@ pub fn fixed_str(v: f64, decimals: usize) -> String {
 }
 
 /// The fewest significant figures a feed word is written with (decision
-/// record 0076): half a unit of the last of three is at most 0.5 % of the
-/// value, so rounding alone cannot take a move's time past gate 2's 1 %.
-pub const FEED_SIGNIFICANT_FIGURES: usize = 3;
+/// record 0076, amendment 1): the post writes the F word rounded down, never
+/// up (issue #998), and one unit of the last of four is at most 0.1 % of the
+/// value, so a move is at most 0.1 % slower and keeps most of gate 2's 1 %.
+pub const FEED_SIGNIFICANT_FIGURES: usize = 4;
 
 /// A feed as [`fixed_str`] writes it with at least `decimals` places, and
 /// more (up to 9) where the value would otherwise keep fewer than
-/// [`FEED_SIGNIFICANT_FIGURES`] significant figures: `4.237` at one decimal
-/// is `4.24`, `1200.04` stays `1200.0`. Only multiplication by a power of
+/// [`FEED_SIGNIFICANT_FIGURES`] significant figures: `4.2371` at one
+/// decimal is `4.237`, `1200.04` stays `1200.0`. It rounds to the nearest
+/// text; the post lowers a fed F word to the text not above it. Only multiplication by a power of
 /// ten is used, so the text is the same on every platform (NFR-06).
 pub fn feed_str(v: f64, decimals: usize) -> String {
     // Powers of ten by repeated multiplication, exact at these sizes: `powi`

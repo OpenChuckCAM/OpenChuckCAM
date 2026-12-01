@@ -322,6 +322,11 @@ pub struct OperationPath {
     /// on the part. They go with the path, so a path from the cache brings
     /// the areas it was made with.
     pub unreached: std::sync::Arc<[openchuck_path::Unreached]>,
+    /// The setup's tabs that do not meet the part, each as the sentence that
+    /// says so (issue #963; decision 0733), made with the path so a path from
+    /// the cache brings what it was made with. Writing waits for their
+    /// acknowledgement ([`crate::OutputPlan::unheld_tabs`]).
+    pub unheld_tabs: Vec<String>,
     /// Immutable whole-setup inputs for Facing's actual connected-path checks.
     /// None preserves legacy default Facing and every other strategy.
     pub facing: Option<crate::facing::FacingVerification>,
@@ -767,8 +772,12 @@ fn generate_unnamed(
     // strategies see (SET-09, OP-21; decision 0035 item 1). A setup without
     // them uses the model's own surface, so its G-code is unchanged.
     let mut reach_notes = Vec::new();
-    // A tab shorter than the tool, warned of (decision 0523).
-    let mut tab_warnings: Vec<String> = Vec::new();
+    // A tab shorter than the tool, told by where the tool is boxed in
+    // (decision 0733, amending 0523).
+    let mut tab_notes: Vec<String> = Vec::new();
+    // The tabs that join nothing (issue #963; decision 0733).
+    let mut unheld_tabs: Vec<String> = Vec::new();
+    let work_frame = openchuck_types::position::WorkFrame::of_setup(&setup.frame);
     // No part of the tool reaches over a gripped length while it cuts
     // (SET-09; decision 0161): each held region widened by the tool's largest
     // radius, its shank included.
@@ -802,13 +811,25 @@ fn generate_unnamed(
                 &e.to_string(),
             )
         })?;
-        tab_warnings = crate::workholding::short_tab_warnings_where(
+        tab_notes = crate::workholding::tab_length_notes_where(
             &setup.workholding,
             setup.stock.as_ref(),
             &part,
+            mesh,
+            work_frame,
             2.0 * profile.cutting_radius(),
             &|_| !limited,
         );
+        unheld_tabs = crate::workholding::unheld_tabs(
+            &setup.workholding,
+            setup.stock.as_ref(),
+            &part,
+            mesh,
+            work_frame,
+        )
+        .into_iter()
+        .map(|t| t.text)
+        .collect();
         let labelled =
             crate::workholding::labelled_solids(&setup.workholding, setup.stock.as_ref(), &part)
                 .map_err(|e| {
@@ -1117,6 +1138,12 @@ fn generate_unnamed(
             (None, None) => strategy,
         },
     };
+    // The path library writes every position in what it tells the user from
+    // the setup's work zero, the origin the G-code and the viewport use
+    // (decision record 0699).
+    let framed =
+        context.with_work_frame(openchuck_types::position::WorkFrame::of_setup(&setup.frame));
+    let context = &framed;
     let path = if zones.is_empty() {
         match &constraint {
             Some(region) => generate_in_region(strategy, &input, region, &values, context)?,
@@ -1180,10 +1207,12 @@ fn generate_unnamed(
                 &e.to_string(),
             )
         })?;
-        tab_warnings = crate::workholding::short_tab_warnings_where(
+        tab_notes = crate::workholding::tab_length_notes_where(
             &setup.workholding,
             setup.stock.as_ref(),
             &part,
+            mesh,
+            work_frame,
             2.0 * profile.cutting_radius(),
             &touched,
         );
@@ -1208,24 +1237,6 @@ fn generate_unnamed(
         .unwrap_or_default()
         .into_iter()
         .partition(|n| n.level == openchuck_path::Level::Warning);
-    warnings.extend(
-        tab_warnings
-            .into_iter()
-            // A tab shorter than the tool is wide: the tool may cut through
-            // it and the part may come loose, a possible collision to
-            // acknowledge before writing (decision record 0538).
-            .map(|text| {
-                // The check's words lead the text; the topic says them
-                // instead (decision record 0536 section 3).
-                let text = match text.strip_prefix(crate::workholding::TAB_LENGTH_LEAD) {
-                    Some(rest) => rest.to_owned(),
-                    None => text,
-                };
-                openchuck_path::Notice::warning(text)
-                    .about(crate::lead_in::topic::TAB_LENGTH)
-                    .to_acknowledge(openchuck_path::Acknowledgement::PossibleCollision)
-            }),
-    );
     // Notes about the values come first, then the notes about moves. They
     // are information: the goal is met (decision 0536 section 1).
     let mut notes: Vec<openchuck_path::Notice> = resolved
@@ -1236,6 +1247,20 @@ fn generate_unnamed(
         })
         .collect();
     notes.extend(set_notes);
+    // A tab shorter than the tool is wide: where the tool is boxed in beside
+    // it, a collar of stock may be left. Information: the path was made, and
+    // nothing is written differently, so nothing to acknowledge before writing
+    // (decision 0733, amending 0494 item 1 and 0523 items 2 to 4, which made
+    // it a possible collision).
+    notes.extend(tab_notes.into_iter().map(|text| {
+        // The check's words lead the text; the topic says them instead
+        // (decision record 0536 section 3).
+        let text = match text.strip_prefix(crate::workholding::TAB_LENGTH_LEAD) {
+            Some(rest) => rest.to_owned(),
+            None => text,
+        };
+        openchuck_path::Notice::information(text).about(crate::lead_in::topic::TAB_LENGTH)
+    }));
     // A stock to leave other than the operation's is a warning (decision
     // 0536 step 2, the owner's answer to question Q-G; P76).
     warnings.extend(leave_notes);
@@ -1345,6 +1370,7 @@ fn generate_unnamed(
             warnings
         },
         unreached: path.unreached.into(),
+        unheld_tabs,
     })
 }
 

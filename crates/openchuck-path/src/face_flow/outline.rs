@@ -15,6 +15,10 @@
 //! the last ended, and the tool steps across the face from one to the next
 //! where the step is clear (Stay down between passes).
 
+mod split;
+
+pub(super) use split::{cut_split, flat_radius};
+
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
 
@@ -77,6 +81,33 @@ pub(super) struct UvLine<'a> {
     /// which can cross a hole or notch between grid points; not for the
     /// outline itself, which lies on the trim.
     trimmed: bool,
+}
+
+/// `uv` where it is inside the face's trim, or a hair inside the seam
+/// where it lies on the seam the face closes round at (which reads as on
+/// the trim; issue #1029); `None` outside.
+fn inside(face: &ExactFace, uv: Uv, wrap: [Option<(f64, f64)>; 2]) -> Option<Uv> {
+    if face.contains(uv) {
+        return Some(uv);
+    }
+    let [wu, wv] = wrap;
+    let on_seam = |x: f64, w: Option<(f64, f64)>| {
+        w.and_then(|(start, period)| {
+            let k = ((x - start) / period).round();
+            ((x - start - k * period).abs() <= 1e-9 * period).then_some(1e-9 * period)
+        })
+    };
+    let nudged = [
+        on_seam(uv.u, wu).map(|d| Uv {
+            u: uv.u + d,
+            v: uv.v,
+        }),
+        on_seam(uv.v, wv).map(|d| Uv {
+            u: uv.u,
+            v: uv.v + d,
+        }),
+    ];
+    nudged.into_iter().flatten().find(|uv| face.contains(*uv))
 }
 
 fn wrap_back(x: f64, wrap: Option<(f64, f64)>) -> f64 {
@@ -161,9 +192,11 @@ impl PassLine for UvLine<'_> {
 
     fn at(&self, s: f64) -> Option<SurfacePoint> {
         let uv = self.wrapped(self.uv_at(s)?);
-        if self.trimmed && !self.face.contains(uv) {
-            return None;
-        }
+        let uv = if self.trimmed {
+            inside(self.face, uv, self.wrap)?
+        } else {
+            uv
+        };
         self.face.point_normal(uv)
     }
 }
@@ -196,10 +229,7 @@ impl PassLine for UvStep<'_> {
             u: wrap_back(self.a.u + (b.u - self.a.u) * t, wu),
             v: wrap_back(self.a.v + (b.v - self.a.v) * t, wv),
         };
-        if !self.face.contains(uv) {
-            return None;
-        }
-        self.face.point_normal(uv)
+        self.face.point_normal(inside(self.face, uv, self.wrap)?)
     }
 }
 
@@ -223,6 +253,9 @@ struct Grid {
     hi: Uv,
     points: Vec<Option<Point3>>,
     distance: Vec<f64>,
+    /// The edge of the outline sample each point's distance is measured
+    /// to, where it has one.
+    edge: Vec<Option<EdgeId>>,
 }
 
 /// A grid point waiting in the propagation: its distance and index.
@@ -347,9 +380,14 @@ fn line_length(face: &ExactFace, lo: Uv, hi: Uv, along_u: bool, t: f64) -> f64 {
     total
 }
 
-/// The outline's points, no more than `h` apart: every edge of the face but
-/// its seams.
-fn outline_samples(model: &BrepModel, face: &BrepFace, closed: &Closure, h: f64) -> Vec<Point3> {
+/// The outline's points, no more than `h` apart, each with its edge: every
+/// edge of the face but its seams.
+fn outline_samples(
+    model: &BrepModel,
+    face: &BrepFace,
+    closed: &Closure,
+    h: f64,
+) -> Vec<(Point3, EdgeId)> {
     let mut out = Vec::new();
     for id in &face.edges {
         if closed.seams.contains(id) {
@@ -362,10 +400,10 @@ fn outline_samples(model: &BrepModel, face: &BrepFace, closed: &Closure, h: f64)
             let [a, b] = [w.first(), w.last()].map(|p| p.copied().unwrap_or(Point3::ORIGIN));
             let n = ((a.distance(b) / h).ceil() as usize).max(1);
             for k in 0..n {
-                out.push(a + (b - a) * (k as f64 / n as f64));
+                out.push((a + (b - a) * (k as f64 / n as f64), *id));
             }
         }
-        out.extend(points.last().copied());
+        out.extend(points.last().map(|p| (*p, *id)));
     }
     out
 }
@@ -376,6 +414,7 @@ fn grid(
     face: &ExactFace,
     closed: &Closure,
     stepover: f64,
+    offset: &dyn Fn(EdgeId) -> f64,
     context: &JobContext<'_>,
 ) -> Result<Grid> {
     let (lo, hi) = face.uv_bounds();
@@ -409,26 +448,41 @@ fn grid(
         hi,
         points: Vec::with_capacity(ni * nj),
         distance: vec![f64::INFINITY; ni * nj],
+        edge: vec![None; ni * nj],
     };
     for j in 0..nj {
         context.check_cancelled()?;
         for i in 0..ni {
             let uv = g.uv(i as f64, j as f64);
-            let p = if face.contains(uv) {
-                face.point_normal(uv).map(|p| p.point)
-            } else {
-                None
-            };
+            // A point on the seam the face closes round at reads as on its
+            // trim: it is taken a hair inside the seam (issue #1029).
+            let nudge = |x: f64, lo: f64, hi: f64| x + 1e-9 * (hi - lo);
+            let seam = [
+                (wrap_u && i == 0).then(|| Uv {
+                    u: nudge(uv.u, lo.u, hi.u),
+                    v: uv.v,
+                }),
+                (wrap_v && j == 0).then(|| Uv {
+                    u: uv.u,
+                    v: nudge(uv.v, lo.v, hi.v),
+                }),
+            ];
+            let inside = std::iter::once(uv)
+                .chain(seam.into_iter().flatten())
+                .find(|uv| face.contains(*uv));
+            let p = inside.and_then(|uv| face.point_normal(uv).map(|p| p.point));
             g.points.push(p);
         }
     }
     // Seed the points beside each outline sample, then pass the nearest
-    // sample on from neighbour to neighbour.
+    // sample on from neighbour to neighbour. An edge's samples start at its
+    // offset: so the distance is measured from a line that far outside it.
     let samples = outline_samples(model, brep, closed, 0.5 * h);
     let mut seed: Vec<usize> = vec![usize::MAX; ni * nj];
     let mut heap: BinaryHeap<Queued> = BinaryHeap::new();
     let mut last_uv: Option<Uv> = None;
-    for (k, q) in samples.iter().enumerate() {
+    for (k, (q, e)) in samples.iter().enumerate() {
+        let start = offset(*e);
         let found = match last_uv {
             Some(prev) => face.closest_from(*q, prev, f64::INFINITY),
             None => face.closest(*q),
@@ -447,7 +501,7 @@ fn grid(
                 let Some(p) = g.points.get(node).copied().flatten() else {
                     continue;
                 };
-                let d = p.distance(*q);
+                let d = start + p.distance(*q);
                 if let Some(slot) = g.distance.get_mut(node)
                     && d < *slot
                 {
@@ -502,6 +556,9 @@ fn grid(
                 });
             }
         }
+    }
+    for (slot, k) in g.edge.iter_mut().zip(&seed) {
+        *slot = samples.get(*k).map(|(_, e)| *e);
     }
     // Off the face, and on it where no outline sample reached: no distance.
     for (k, d) in g.distance.iter_mut().enumerate() {
@@ -890,10 +947,26 @@ fn scallop_spacing(height: f64, rho: f64, radius: Option<f64>) -> f64 {
 // ---------------------------------------------------------------------------
 // The face cut along its outline.
 
+/// The spacing between passes along the face: the stepover, or less where
+/// a scallop height asks for it.
+fn spacing(settings: &super::Settings, face: &ExactFace) -> f64 {
+    match settings.scallop {
+        // The spacing that leaves the scallop height, for the ball or
+        // bull-nose's cutting arc, where the face curves most away from the
+        // tool (on a flat where it nowhere does; CodeRabbit on #854).
+        Some((height, rho)) if height < rho => {
+            settings
+                .stepover
+                .min(scallop_spacing(height, rho, convex_radius(face)))
+        }
+        _ => settings.stepover,
+    }
+}
+
 /// The face cut along its outline: the outline itself, then its offsets
 /// inwards at the stepover, in that order, each run directed and, with
 /// Stay down between passes, joined to the next where the step is clear.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn cut_outline(
     model: &BrepModel,
     brep: &BrepFace,
@@ -904,21 +977,9 @@ pub(super) fn cut_outline(
     profile: &RevolvedProfile,
     context: &JobContext<'_>,
 ) -> Result<FaceCut> {
-    let settings = tooling.settings;
-    let step = match settings.scallop {
-        // The spacing that leaves the scallop height, for the ball or
-        // bull-nose's cutting arc, where the face curves most away from the
-        // tool (on a flat where it nowhere does; CodeRabbit on #854).
-        Some((height, rho)) if height < rho => {
-            settings
-                .stepover
-                .min(scallop_spacing(height, rho, convex_radius(face)))
-        }
-        _ => settings.stepover,
-    };
-    let g = grid(model, brep, face, closed, step, context)?;
+    let step = spacing(&tooling.settings, face);
+    let g = grid(model, brep, face, closed, step, &|_| 0.0, context)?;
     let wrap = closed.period;
-    let to_uv = |xy: &[(f64, f64)]| -> Vec<Uv> { xy.iter().map(|(x, y)| g.uv(*x, *y)).collect() };
     // The outline itself first: the face's loops of edges, seams left out.
     let mut paths: Vec<Path> = Vec::new();
     for l in loops(model, brep, &closed.seams)? {
@@ -980,8 +1041,60 @@ pub(super) fn cut_outline(
     for p in &mut paths {
         orient(&g, p);
     }
-    // The order: level by level from the outline in, each next path the one
-    // nearest where the last ended, a closed one started at that point.
+    let (ordered, _) = order_paths(&g, face, wrap, paths, None);
+    let groups = vec![0; ordered.len()];
+    let fixed = vec![false; ordered.len()];
+    let (passes, joined, stretches) = cut_paths(
+        &g, face, wrap, &ordered, &groups, &fixed, step, id, tooling, profile, context,
+    )?;
+    let (guide_edges, guide_length) = outline_edges(model, brep, closed);
+    Ok(FaceCut {
+        id,
+        passes,
+        joined: Some(joined),
+        stretches,
+        guide_edges,
+        guide_length,
+        point_opposite: false,
+        dropped_short: 0,
+        spacing: step,
+        outline: true,
+        ring_words: String::new(),
+        one_way: false,
+        split: None,
+        strip_notes: Vec::new(),
+        narrow: Vec::new(),
+        across_axis: false,
+    })
+}
+
+/// The face's outline edges (every edge but its seams) and their length.
+fn outline_edges(model: &BrepModel, brep: &BrepFace, closed: &Closure) -> (Vec<EdgeId>, f64) {
+    let edges: Vec<EdgeId> = brep
+        .edges
+        .iter()
+        .copied()
+        .filter(|e| !closed.seams.contains(e))
+        .collect();
+    let length: f64 = edges
+        .iter()
+        .filter_map(|e| edge_points(model, *e))
+        .map(|(points, _, _)| Curve::new(points).length())
+        .sum();
+    (edges, length)
+}
+
+/// The paths in cutting order: level by level, each next path the one
+/// nearest where the last ended (from `here`, where given), a closed one
+/// started at that point and closed back to it. Returns the order and
+/// where its last path ends.
+fn order_paths(
+    g: &Grid,
+    face: &ExactFace,
+    wrap: [Option<(f64, f64)>; 2],
+    paths: Vec<Path>,
+    mut here: Option<Point3>,
+) -> (Vec<Path>, Option<Point3>) {
     let point_of = |xy: (f64, f64)| -> Option<Point3> {
         let uv = g.uv(xy.0, xy.1);
         let line = UvLine::new(face, vec![uv], wrap, false);
@@ -994,7 +1107,6 @@ pub(super) fn cut_outline(
             .cmp(&b.level)
             .then_with(|| b.xy.len().cmp(&a.xy.len()))
     });
-    let mut here: Option<Point3> = None;
     while !left.is_empty() {
         let lowest = left.iter().map(|p| p.level).min().unwrap_or(0);
         let mut best: Option<(usize, usize, f64)> = None;
@@ -1024,7 +1136,7 @@ pub(super) fn cut_outline(
         let mut p = left.remove(k);
         if p.closed && c > 0 {
             p.xy.rotate_left(c);
-            unwrap_path(&g, &mut p.xy);
+            unwrap_path(g, &mut p.xy);
         }
         if p.closed
             && let Some(first) = p.xy.first().copied()
@@ -1044,12 +1156,37 @@ pub(super) fn cut_outline(
         here = p.xy.last().copied().and_then(point_of);
         ordered.push(p);
     }
+    (ordered, here)
+}
+
+/// The cut points along the ordered paths: each path's runs, and the runs
+/// in cutting order, joined across from one path to the next with Stay
+/// down where the step is clear and the two paths are in the same group
+/// (between groups the tool lifts).
+type CutRuns = (Vec<Vec<Vec<CutPoint>>>, Vec<Vec<CutPoint>>, Vec<Stretch>);
+
+#[allow(clippy::too_many_arguments)]
+fn cut_paths(
+    g: &Grid,
+    face: &ExactFace,
+    wrap: [Option<(f64, f64)>; 2],
+    ordered: &[Path],
+    groups: &[usize],
+    fixed: &[bool],
+    step: f64,
+    id: FaceId,
+    tooling: &Tooling<'_>,
+    profile: &RevolvedProfile,
+    context: &JobContext<'_>,
+) -> Result<CutRuns> {
+    let settings = tooling.settings;
+    let to_uv = |xy: &[(f64, f64)]| -> Vec<Uv> { xy.iter().map(|(x, y)| g.uv(*x, *y)).collect() };
     // The direction: the inside of the face on the left in (u, v) to start
     // with; Climb and Conventional keep the material on the side they ask
     // for, and Meander alternates.
     let inside_right = ordered
         .first()
-        .and_then(|p| inside_on_right(&g, face, p, wrap));
+        .and_then(|p| inside_on_right(g, face, p, wrap));
     let flip_all = match (settings.direction, inside_right) {
         (Direction::Climb, Some(right)) => !right,
         (Direction::Conventional, Some(right)) => right,
@@ -1063,7 +1200,11 @@ pub(super) fn cut_outline(
     for (k, p) in ordered.iter().enumerate() {
         context.check_cancelled()?;
         let mut uv = to_uv(&p.xy);
-        let alternate = settings.direction == Direction::Meander && k % 2 == 1;
+        // A `fixed` path (a ring, a middle pass) keeps its way round,
+        // Meander or not.
+        let alternate = settings.direction == Direction::Meander
+            && k % 2 == 1
+            && !fixed.get(k).copied().unwrap_or(false);
         if flip_all != alternate {
             uv.reverse();
         }
@@ -1089,7 +1230,12 @@ pub(super) fn cut_outline(
     // The runs in order, joined across from one path to the next.
     let mut joined: Vec<Vec<CutPoint>> = Vec::new();
     let mut open: Option<Uv> = None;
-    for ((runs, spans), line) in passes.iter().zip(&spans_of).zip(&lines) {
+    let mut last_group: Option<usize> = None;
+    for (((runs, spans), line), group) in passes.iter().zip(&spans_of).zip(&lines).zip(groups) {
+        if last_group != Some(*group) {
+            open = None;
+        }
+        last_group = Some(*group);
         for (i, (points, (s0, s1))) in runs.iter().zip(spans).enumerate() {
             let start = line.uv_at(*s0);
             let steps = match (
@@ -1129,32 +1275,7 @@ pub(super) fn cut_outline(
             open = None;
         }
     }
-    let outline_edges: Vec<EdgeId> = brep
-        .edges
-        .iter()
-        .copied()
-        .filter(|e| !closed.seams.contains(e))
-        .collect();
-    let length: f64 = outline_edges
-        .iter()
-        .filter_map(|e| edge_points(model, *e))
-        .map(|(points, _, _)| Curve::new(points).length())
-        .sum();
-    Ok(FaceCut {
-        id,
-        passes,
-        joined: Some(joined),
-        stretches,
-        guide_edges: outline_edges,
-        guide_length: length,
-        point_opposite: false,
-        dropped_short: 0,
-        spacing: step,
-        outline: true,
-        ring_words: String::new(),
-        one_way: false,
-        across_axis: false,
-    })
+    Ok((passes, joined, stretches))
 }
 
 /// Whether, along `path` as oriented (the inside of the face on its left in

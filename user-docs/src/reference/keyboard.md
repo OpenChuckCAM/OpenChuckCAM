@@ -31,6 +31,7 @@ A disabled button is not in the <kbd>Tab</kbd> order. Hold the mouse over it to 
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | Post and export |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
 | <kbd>Ctrl</kbd>+<kbd>Y</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Redo |
+| <kbd>Ctrl</kbd>+<kbd>H</kbd> | Open or close the undo history |
 | <kbd>Alt</kbd>+<kbd>1</kbd> to <kbd>Alt</kbd>+<kbd>4</kbd> | The four steps: Model, Setup, Operations, Simulate |
 | <kbd>Alt</kbd>+<kbd>5</kbd> | Post and export (as <kbd>Ctrl</kbd>+<kbd>E</kbd>) |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>Ctrl</kbd>+<kbd>2</kbd>, <kbd>Ctrl</kbd>+<kbd>3</kbd> | Collapse the project panel, the inspector, the dock |
@@ -40,6 +41,7 @@ A disabled button is not in the <kbd>Tab</kbd> order. Hold the mouse over it to 
 | <kbd>N</kbd> | New operation |
 | <kbd>G</kbd> or <kbd>F5</kbd> | Generate every stale operation, as **Generate stale** does |
 | <kbd>Shift</kbd>+<kbd>G</kbd> or <kbd>Shift</kbd>+<kbd>F5</kbd> | Generate the selected operation, and the ones before it (every stale operation when none is selected) |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> | **Regenerate all**: make every operation again, ignoring the results kept from earlier runs |
 | <kbd>Ctrl</kbd>+<kbd>D</kbd>, <kbd>Del</kbd>, <kbd>F2</kbd> | Duplicate, delete, rename the selected item |
 | <kbd>Alt</kbd>+<kbd>↑</kbd>, <kbd>Alt</kbd>+<kbd>↓</kbd> | Move the selected operation earlier or later |
 | <kbd>Q</kbd>, <kbd>W</kbd>, <kbd>E</kbd>, <kbd>R</kbd> | While picking: select one, flood fill, by angle, same direction. On an edge, <kbd>Q</kbd>, <kbd>W</kbd> and <kbd>E</kbd> are select one, chain and smooth chain |

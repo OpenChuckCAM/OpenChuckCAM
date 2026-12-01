@@ -57,6 +57,7 @@ mod actions;
 mod checkpoints;
 mod dock;
 mod frame;
+mod history;
 mod inspector;
 pub(crate) mod marks;
 mod out_of_date;
@@ -69,6 +70,10 @@ mod tree;
 mod adaptive_tests;
 #[cfg(test)]
 mod checkpoint_tests;
+#[cfg(test)]
+mod first_run_copy_tests;
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod open_recovery_tests;
 #[cfg(test)]
@@ -89,10 +94,16 @@ const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z)
 const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const REDO_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+/// The undo history (UI-22; specification section 16).
+const HISTORY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::H);
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const IMPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
 const EXPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
+// "Regenerate all" (issue #559, decision 0711; the owner's choice of 26 Nov
+// 2026): with Ctrl, so it is never pressed by accident.
+const REGENERATE_ALL: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::G);
 // The main action, Generate stale, has the plain keys; Generate selected
 // has them with Shift (the owner's choice of 24 Nov 2026, decision 0707).
 const GENERATE_STALE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::G);
@@ -166,6 +177,14 @@ enum Dialog {
     /// The opened project has models outside its folder: ask, each time it
     /// is opened, whether to copy them in (decision record 0307 item 5).
     CopyLinked(usize),
+    /// The first run of the pre-release channel: ask once whether to copy the release's machine
+    /// profiles and tool library (decision record 0732 item 6). After the copy `result` holds
+    /// what it did.
+    FirstRunCopy {
+        release: PathBuf,
+        own: PathBuf,
+        result: Option<String>,
+    },
     /// Adaptive spacing is being turned on for an operation saved with a
     /// Scallop height of 0: ask for the Allowed excess first (decision
     /// record 0239 item 5). `height` is the typed text.
@@ -211,6 +230,14 @@ pub struct Shell {
     /// The recent project chosen in this frame, so the action log can leave
     /// its folder name out (NFR-18).
     recent_clicked: Option<std::path::PathBuf>,
+    /// Whether the undo history popover is open (UI-22).
+    history_open: bool,
+    /// Whether the popover's current row takes the keyboard when it is next
+    /// drawn: it was opened with Ctrl H.
+    history_focus: bool,
+    /// The history row chosen in this frame, so the action log can leave its
+    /// text, which may hold a value, out (NFR-18).
+    history_clicked: Option<String>,
     /// A model dropped with no project open: the New project dialog it
     /// opened is named after it, and OK opens the import window on it
     /// (UI-23; decision record 0697 item 2). It lives only while that
@@ -361,7 +388,53 @@ impl Shell {
     /// eframe runs without wgpu. The per-user settings are read from the
     /// configuration folder.
     pub fn new(viewport_available: bool, folder: Option<PathBuf>) -> Self {
-        Self::with_settings(viewport_available, folder, SettingsFile::default_location())
+        let mut shell =
+            Self::with_settings(viewport_available, folder, SettingsFile::default_location());
+        if let Some((release, own)) = openchuck_app::first_run_copy::channel_folders() {
+            shell.offer_first_run_copy(&release, &own);
+        }
+        shell
+    }
+
+    /// Asks, once, whether to copy the release's machine profiles and tool library, when this is
+    /// the first run of the pre-release channel: its folders are empty, the release's hold files
+    /// and no answer is kept (decision record 0732 item 6). Never when a dialog is open.
+    pub(crate) fn offer_first_run_copy(&mut self, release: &Path, own: &Path) {
+        if self.dialog.is_none() && openchuck_app::first_run_copy::offer_due(release, own) {
+            self.dialog = Some(Dialog::FirstRunCopy {
+                release: release.to_path_buf(),
+                own: own.to_path_buf(),
+                result: None,
+            });
+        }
+    }
+
+    /// Does the copy the user chose and shows what it did; a failure is said and the question
+    /// stays for the next start.
+    fn copy_first_run(&mut self, release: PathBuf, own: PathBuf) {
+        let result = match openchuck_app::first_run_copy::copy_from_release(&release, &own) {
+            Ok(report) => {
+                Self::install_default_tools_after_answer(&own);
+                report.message()
+            }
+            Err(error) => format!(
+                "The files could not be copied: {error}. Nothing in OpenChuckCAM was changed, and you will be asked again the next time this version starts."
+            ),
+        };
+        self.dialog = Some(Dialog::FirstRunCopy {
+            release,
+            own,
+            result: Some(result),
+        });
+    }
+
+    /// The default tools (TL-12) install into the pre-release's own library once the first-run
+    /// question is answered; the start-up step left them out while it was pending. Best effort,
+    /// as at start-up: a failure is logged, never fatal (NFR-07).
+    fn install_default_tools_after_answer(own: &Path) {
+        if let Err(error) = openchuck_app::first_run_copy::install_default_tools_after_answer(own) {
+            log::warn!("could not install the default tools: {error}");
+        }
     }
 
     /// A shell whose settings live in `settings` (none: defaults, never
@@ -389,6 +462,9 @@ impl Shell {
             edit_context: None,
             open_hint: None,
             recent_clicked: None,
+            history_open: false,
+            history_focus: false,
+            history_clicked: None,
             start_import: None,
             new_name: None,
             drop_note: None,
@@ -917,6 +993,18 @@ impl Shell {
         }
     }
 
+    /// Makes every operation again whatever the cache holds ("Regenerate
+    /// all", Ctrl Shift G; issue #559, decision 0711).
+    fn regenerate_all(&mut self) {
+        if self.defer(Self::regenerate_all) {
+            return;
+        }
+        if let Some(app) = &self.app {
+            self.run.start_regenerate_all(app);
+            self.overview_dirty = true;
+        }
+    }
+
     fn save(&mut self) -> bool {
         if self.defer(|s| {
             s.save();
@@ -1294,14 +1382,26 @@ impl Shell {
         if redo {
             self.redo();
         }
-        let (new, open, import, export) = ctx.input_mut(|i| {
+        if self.app.is_some() && ctx.input_mut(|i| i.consume_shortcut(&HISTORY)) {
+            self.history_open = !self.history_open;
+            self.history_focus = self.history_open;
+        }
+        // Esc closes the history first, before it would cancel a job.
+        if self.history_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.history_open = false;
+        }
+        let (new, open, import, export, regenerate_all) = ctx.input_mut(|i| {
             (
                 i.consume_shortcut(&NEW),
                 i.consume_shortcut(&OPEN),
                 i.consume_shortcut(&IMPORT),
                 i.consume_shortcut(&EXPORT),
+                i.consume_shortcut(&REGENERATE_ALL),
             )
         });
+        if regenerate_all {
+            self.regenerate_all();
+        }
         if new {
             self.request(Next::New, ctx);
         }
@@ -2455,6 +2555,49 @@ impl Shell {
                     }
                 });
             }
+            Dialog::FirstRunCopy {
+                release,
+                own,
+                result,
+            } => {
+                if let Some(text) = result {
+                    ui.label(text);
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                } else {
+                    ui.label("Copy your machine profiles and tool library from OpenChuckCAM?");
+                    ui.label(
+                        egui::RichText::new(
+                            "This is a pre-release build and keeps its own settings, machine \
+                             profiles and tools, so they start empty. Your projects and the \
+                             files of OpenChuckCAM are not changed, and your settings are not \
+                             copied.",
+                        )
+                        .color(DARK.muted),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui.button("Copy").clicked() {
+                            close = true;
+                            let (release, own) = (release.clone(), own.clone());
+                            action = Some(Box::new(move |s: &mut Self| s.copy_first_run(release, own)));
+                        }
+                        if ui.button("Start empty").clicked() {
+                            close = true;
+                            let own = own.clone();
+                            action = Some(Box::new(move |_: &mut Self| {
+                                // Best effort: if the answer cannot be kept, the question comes
+                                // again at the next start.
+                                let _ = openchuck_app::first_run_copy::remember(
+                                    &own,
+                                    openchuck_app::first_run_copy::Answer::StartEmpty,
+                                );
+                                Self::install_default_tools_after_answer(&own);
+                            }));
+                        }
+                    });
+                }
+            }
             Dialog::OfferCreate { folder } => {
                 ui.label(format!(
                     "{} holds no project. Create a new project there?",
@@ -2716,6 +2859,11 @@ impl Shell {
                 crate::pending_edits::clear(ctx);
                 self.start_import = None;
                 self.new_name = None;
+                // The drop's note was allowed to outlive the open this
+                // dialog would have made; the next open removes it (#958).
+                if let Some((_, opens)) = &mut self.drop_note {
+                    *opens = 0;
+                }
             }
             let deferred_ctx = ctx.clone();
             if !crate::pending_edits::entries(ctx).is_empty() {
@@ -3216,7 +3364,7 @@ mod tests {
         // Every generation simulates the stock now (issue 214), and Simulate
         // prepares the cut part: about 8 s uninstrumented, several times that
         // in the instrumented coverage run, so the bound leaves room for it.
-        let deadline = Instant::now() + Duration::from_secs(300);
+        let deadline = Instant::now() + crate::testing::wait_limit(300);
         let wait = |shell: &mut Shell, done: &dyn Fn(&Shell) -> bool| {
             while !done(shell) {
                 assert!(Instant::now() < deadline, "timed out");

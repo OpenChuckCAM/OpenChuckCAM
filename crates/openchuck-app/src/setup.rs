@@ -51,10 +51,18 @@ pub struct SetupReport {
     /// a tab narrower than a tool; each in the one form (decision record
     /// 0644).
     pub notes: Vec<String>,
+    /// The setup's tabs that do not meet the part and so hold nothing (issue
+    /// #963; decision 0733), as the sentences that say so, written in the
+    /// work frame. Each is a warning to acknowledge before the program is
+    /// written; [`SetupReport::warning_lines`] gives them in the one form.
+    pub unheld_tabs: Vec<String>,
     /// The machine X of the profile's rotary reference point, the setup's
     /// X 0, when the project has a machine: the travel warnings along the
     /// rotary axis give the setup's X from it (decision record 0672).
     pub rotary_reference_x: Option<f64>,
+    /// The setup's work zero, from which a position along the rotary axis in a warning is
+    /// written (decision record 0699).
+    pub work_frame: openchuck_types::position::WorkFrame,
 }
 
 impl SetupReport {
@@ -64,7 +72,21 @@ impl SetupReport {
     pub fn warning_lines(&self) -> Vec<String> {
         self.warnings
             .iter()
-            .map(|w| crate::overview::setup_warning_in_form(&self.name, w, self.rotary_reference_x))
+            .map(|w| {
+                crate::overview::setup_warning_in_form(
+                    &self.name,
+                    w,
+                    self.rotary_reference_x,
+                    self.work_frame,
+                )
+            })
+            .chain(self.unheld_tabs.iter().map(|tab| {
+                crate::lead_in::in_form(
+                    crate::lead_in::topic::TAB,
+                    &crate::lead_in::Context::setup(&self.name),
+                    tab,
+                )
+            }))
             .collect()
     }
 }
@@ -580,11 +602,12 @@ mod tests {
                 },
             )[0],
             Some(z1.rotary_origin.x),
+            openchuck_types::position::WorkFrame::default(),
         );
         for words in [
             "Stock (setup 'Setup 1'): ",
-            "he stock starts at X -1.000, 1.000 mm inside the headstock (X 0 is the headstock \
-             face on the Makera Z1).",
+            "he stock starts at X -1.000 from the rotary reference point, 1.000 mm inside the \
+             headstock (that point is the headstock face on the Makera Z1).",
             "set the stock's Start X (X from, for a box) to at least that",
         ] {
             assert!(text.contains(words), "{words}: {text}");
@@ -615,11 +638,16 @@ mod tests {
                 value: -263.16,
                 min: -207.0,
                 max: -1.0,
+                setup_x: Some(-64.77),
             },
             unconfirmed: Vec::new(),
         };
-        let text =
-            crate::overview::setup_warning_in_form("Setup 1", &warning, Some(z1.rotary_origin.x));
+        let text = crate::overview::setup_warning_in_form(
+            "Setup 1",
+            &warning,
+            Some(z1.rotary_origin.x),
+            openchuck_types::position::WorkFrame::default(),
+        );
         for words in [
             "Travel (setup 'Setup 1'): ",
             "he start of the stock, at X -64.770, is 56.160 mm past the machine's X travel: it \
@@ -637,6 +665,7 @@ mod tests {
                 value: 4.0,
                 min: -207.0,
                 max: -1.0,
+                setup_x: Some(202.39),
             },
             unconfirmed: Vec::new(),
         };
@@ -644,25 +673,57 @@ mod tests {
             "S",
             &at_end("the end of the part"),
             Some(-198.39),
+            openchuck_types::position::WorkFrame::default(),
         );
         assert!(text.contains("at X 202.390, is 5.000 mm past"), "{text}");
         assert!(
             text.contains("Move the part towards -X (Offset along X)."),
             "{text}"
         );
-        let text =
-            crate::overview::setup_warning_in_form("S", &at_end("the work zero"), Some(-198.39));
+        let text = crate::overview::setup_warning_in_form(
+            "S",
+            &at_end("the work zero"),
+            Some(-198.39),
+            openchuck_types::position::WorkFrame::default(),
+        );
         assert!(
             text.contains("Move the work zero towards -X (Zero at X)."),
             "{text}"
         );
         // Without the reference point, and across the axis, the words are
         // the library's.
-        let plain = crate::overview::setup_warning_in_form("S", &warning, None);
+        let plain = crate::overview::setup_warning_in_form(
+            "S",
+            &warning,
+            None,
+            openchuck_types::position::WorkFrame::default(),
+        );
         assert!(
-            plain.contains("is at machine X -263.160, outside the travel"),
+            plain.contains("is at X -64.770 (machine X -263.160), outside the travel"),
             "{plain}"
         );
+    }
+
+    /// Decision record 0699 (CodeRabbit on #987): a setup warning that is not a travel warning along
+    /// the axis is written from the setup's work zero, as the tabs and the held region are.
+    #[test]
+    fn req_set_05_req_ui_12_a_setup_warning_is_written_from_the_work_zero() {
+        use openchuck_types::position::WorkFrame;
+        let overlap = SetupWarning {
+            kind: SetupWarningKind::TabsOverlap {
+                auto_tab: 1,
+                hand_tab: 2,
+                x: (10.0, 20.0),
+            },
+            unconfirmed: Vec::new(),
+        };
+        let at = |frame| crate::overview::setup_warning_in_form("S", &overlap, None, frame);
+        assert!(
+            at(WorkFrame::new(7.5)).contains("X 2.500 to 12.500"),
+            "{}",
+            at(WorkFrame::new(7.5))
+        );
+        assert!(at(WorkFrame::default()).contains("X 10.000 to 20.000"));
     }
 
     /// A flat end mill with `flute` mm of flute, as the Z1 defaults are.

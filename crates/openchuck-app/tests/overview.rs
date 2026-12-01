@@ -74,6 +74,7 @@ impl Strategy for OneRing {
             })
             .collect();
         Ok(vec![Pass {
+            turn_above: None,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -1284,6 +1285,46 @@ fn req_ui_11_req_ui_12_workholding_findings_and_reach_are_messages() {
     let again = f.app.start_checks(Some(first)).wait().unwrap();
     let o2 = f.app.overview(Some(&again), &JobLog::default());
     assert_eq!(o.messages, o2.messages);
+}
+
+/// Decision record 0699 (CodeRabbit on #987): the warnings of the last checks keep the work zero the
+/// checks ran with, so changing **Zero at X** does not rewrite them before the new checks are made.
+#[test]
+fn req_ui_12_the_checks_keep_the_work_zero_they_ran_with() {
+    let mut f = fixture("check-frame", "cube_ascii.stl");
+    f.add_operation("Ring", "one_ring");
+    let mut setup = f.app.project().setup(f.setup).unwrap().clone();
+    setup.workholding.start = Some(HeldRegion {
+        length: Millimetres(8.0),
+        diameter: None,
+    });
+    setup.workholding.tabs = vec![Tab {
+        auto: None,
+        x_start: Millimetres(4.0),
+        length: Millimetres(2.0),
+        shape: TabShape::Cylinder {
+            diameter: Millimetres(4.0),
+        },
+        layout: TabLayout::OnAxis,
+    }];
+    f.app
+        .execute(Command::Replace(Item::Setup(setup.clone())))
+        .unwrap();
+    let checks = Arc::new(f.app.start_checks(None).wait().unwrap());
+    let texts = |f: &Fixture| -> Vec<String> {
+        f.app
+            .overview(Some(&checks), &JobLog::default())
+            .messages
+            .into_iter()
+            .map(|m| m.text)
+            .filter(|t| t.contains("X 4.000"))
+            .collect()
+    };
+    let before = texts(&f);
+    assert!(!before.is_empty(), "the tab outside the zones is told");
+    setup.frame.work_offset.x = Millimetres(3.0);
+    f.app.execute(Command::Replace(Item::Setup(setup))).unwrap();
+    assert_eq!(texts(&f), before, "the old checks keep the old work zero");
 }
 
 #[test]

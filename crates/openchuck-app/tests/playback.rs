@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use openchuck_testkit::calibration::assert_time_budget;
+
 use openchuck_app::gcode::{Dialect, read, replay};
 use openchuck_app::model::TransformStep;
 use openchuck_app::pathview::{
@@ -954,6 +956,84 @@ fn req_ui_11_deviation_bands_refuse_a_part_file_changed_since_the_run() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Issue #699 (OI-881): a run that keeps the comparison and the part keeps
+/// the part's deviation colours too. They are worked out again only when the
+/// comparison or the part they belong to changes, and the colours are the
+/// same either way (SIM-05, NFR-04).
+#[test]
+fn req_sim_05_req_nfr_04_part_colours_are_kept_while_the_comparison_and_part_are_unchanged() {
+    let (dir, mut app, _) = project("bands-kept");
+    let setup = app.project().setups()[0].id;
+    let first = Arc::new(app.simulate().unwrap());
+    let (model, colours) = app
+        .start_deviation_bands(Arc::clone(&first), setup)
+        .wait()
+        .unwrap();
+    assert_eq!(app.part_colours_made(), 1);
+
+    // Nothing changed: the run takes the comparison kept with the stock
+    // (decision 0217), shared, not copied, and the colours are not worked out
+    // again.
+    let again = Arc::new(app.simulate().unwrap());
+    let compared = |run: &Regeneration| {
+        Arc::clone(
+            run.simulation.as_ref().unwrap().setups[0]
+                .deviation
+                .as_ref()
+                .unwrap(),
+        )
+    };
+    assert!(Arc::ptr_eq(&compared(&first), &compared(&again)));
+    let kept = app
+        .start_deviation_bands(Arc::clone(&again), setup)
+        .wait()
+        .unwrap();
+    assert_eq!(kept, (model, colours.clone()));
+    assert_eq!(app.part_colours_made(), 1, "the colours were kept");
+
+    // A new comparison (another cell) gives new colours.
+    let mut settings = app.project().simulation();
+    settings.cell = Millimetres(settings.cell.0 * 1.5);
+    app.execute(Command::SetSimulation(settings)).unwrap();
+    let coarser = Arc::new(app.simulate().unwrap());
+    assert!(!Arc::ptr_eq(&compared(&first), &compared(&coarser)));
+    app.start_deviation_bands(Arc::clone(&coarser), setup)
+        .wait()
+        .unwrap();
+    assert_eq!(app.part_colours_made(), 2);
+    app.undo().unwrap();
+
+    // The part placed elsewhere is another part: new colours.
+    app.execute(Command::SetModelTransform {
+        model,
+        transform: vec![
+            TransformStep::CentreOnRotaryAxis,
+            TransformStep::Translate {
+                x: 0.5,
+                y: 0.0,
+                z: 0.0,
+            },
+        ],
+    })
+    .unwrap();
+    let moved = Arc::new(app.simulate().unwrap());
+    let (_, moved_colours) = app
+        .start_deviation_bands(Arc::clone(&moved), setup)
+        .wait()
+        .unwrap();
+    assert_eq!(app.part_colours_made(), 3);
+    assert_ne!(moved_colours.values, colours.values);
+
+    // An older run, asked again, is not given the newer run's colours.
+    let old = app
+        .start_deviation_bands(Arc::clone(&first), setup)
+        .wait()
+        .unwrap();
+    assert_eq!(old, (model, colours));
+    assert_eq!(app.part_colours_made(), 4);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn start_ok(app: &Application, run: &Arc<Regeneration>, setup: SetupId) {
     app.start_deviation_bands(Arc::clone(run), setup)
         .wait()
@@ -1192,7 +1272,7 @@ fn req_ui_09_req_nfr_04_polling_a_running_job_never_blocks_the_interface_thread(
         // A frame's worth of other work between polls.
         std::thread::sleep(Duration::from_millis(2));
         assert!(
-            started.elapsed() < Duration::from_secs(120),
+            started.elapsed() < openchuck_testkit::hang_limit(120),
             "the job never finished"
         );
     }
@@ -1217,10 +1297,10 @@ fn req_ui_09_req_nfr_04_polling_a_running_job_never_blocks_the_interface_thread(
     // of NFR-03). The 95th percentile, so that a thread switched out once by a
     // loaded machine does not decide it; a poll that waited would put most
     // polls far over the limit.
-    assert!(
-        p95 < Duration::from_millis(17),
-        "95% of polls took under {p95:?}"
-    );
+    // A time check kept (decision record 0725: a poll does no
+    // countable work): strict in pull request and long runs, printed in a
+    // coverage build; the test runs alone in its share (`.config/nextest.toml`).
+    assert_time_budget("p95 poll", p95, Duration::from_millis(17));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1255,9 +1335,13 @@ fn req_ui_09_cancel_stops_a_run_within_two_seconds_and_leaves_no_partial_result(
             Ok(_) => {}
             Err(e) => assert!(e.is_cancelled(), "{e}"),
         }
-        assert!(
-            took < Duration::from_secs(2),
-            "cancel asked at {delay} ms took {took:?}"
+        // A time check kept (decision record 0725): strict in pull
+        // request and long runs, printed in a coverage build, where the check
+        // below against the whole run still holds.
+        assert_time_budget(
+            &format!("cancel asked at {delay} ms"),
+            took,
+            Duration::from_secs(2),
         );
     }
     eprintln!("cancel: worst stop {worst:?}, whole run {whole:?}");

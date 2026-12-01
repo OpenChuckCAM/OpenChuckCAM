@@ -1,4 +1,4 @@
-# 0710: Face flow cuts a face across the rotary axis with the side of the tool's tip, and says so (OP-28, OP-12, NFR-06, NFR-07, NFR-12, GC-07; issue #862; lane PATH-QUALITY)
+# 0744: Face flow cuts a face across the rotary axis with the side of the tool's tip, and says so (OP-28, OP-12, NFR-06, NFR-07, NFR-12, GC-07; issue #862; lane PATH-QUALITY)
 
 - **Status:** Proposed by lane PATH-QUALITY on 28 Nov 2026. It records the owner's answer on issue #862 ("862 - A": cut such a face with the side of the tip, with a note) and the note's text as the owner approved it on 27 Nov 2026, both relayed by the coordinator (decision 0049). Only the project owner accepts this record (decision 0049).
 - **Date:** 28 Nov 2026.
@@ -7,7 +7,7 @@
 - **Amends:** nothing. It adds to [decision 0525](0525-face-flow-finishing.md) (face-flow finishing) how a sample is placed on a face square to the tool axis.
 - **Open items:** none added.
 
-Numbering: decision 0710, provisional: the coordinator gives the number at the release push. No project schema number is needed: nothing new is stored.
+Numbering: decision 0744, provisional (it was provisionally 0710, which main took; 0742 and 0743 are #917's; the coordinator gives the number at the release push). No project schema number is needed: nothing new is stored.
 
 ## Context
 
