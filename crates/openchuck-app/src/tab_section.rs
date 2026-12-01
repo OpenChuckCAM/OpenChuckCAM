@@ -86,6 +86,13 @@ impl Section {
     pub(crate) fn reach_by_angle(&self) -> Vec<f64> {
         let mut reach = vec![0.0_f64; BINS];
         for &[from, to] in &self.segments {
+            // A vertex of the section is a point of the bin it stands in,
+            // even where the pieces that end at it lie in the bin before.
+            for end in [from, to] {
+                if let Some(slot) = reach.get_mut(bin_of(end)) {
+                    *slot = slot.max(end.0.hypot(end.1));
+                }
+            }
             let mut cuts = vec![0.0_f64];
             cuts.extend(edge_crossings(from, to));
             cuts.push(1.0);
@@ -332,8 +339,28 @@ mod tests {
         assert!(on.segments.len() <= inside.segments.len());
     }
 
+    /// CodeRabbit on #1056 (issue #1085, item 3): a vertex of the section
+    /// raises the reach of the bin it stands in, even where both segments
+    /// that end at it come from the bin before: (8, 0) is at 0 degrees, the
+    /// edge of bin 0.
     #[test]
-    fn req_nfr_07_a_triangle_with_a_missing_vertex_or_a_flat_one_is_skipped() {
+    fn req_op_21_a_vertex_on_a_bin_edge_raises_its_own_bins_reach() {
+        let section = Section {
+            segments: vec![
+                [(8.0, 0.0), (6.0, -1.0)],
+                [(8.0, 0.0), (7.0, -1.0)],
+                [(6.0, -1.0), (7.0, -1.0)],
+            ],
+        };
+        let reach = section.reach_by_angle();
+        assert_eq!(bin_of((8.0, 0.0)), 0);
+        assert_eq!(reach[0], 8.0, "the vertex's own bin");
+        // The bins the segments run through keep their own (smaller) reach.
+        assert!(reach[BINS - 1] >= 7.0 && reach[BINS - 1] <= 8.0, "{}", reach[BINS - 1]);
+    }
+
+    #[test]
+    fn req_nfr_07_a_triangle_with_a_missing_vertex_is_skipped() {
         let mesh = TriangleMesh {
             vertices: vec![
                 Point3 {
@@ -348,6 +375,18 @@ mod tests {
                 },
             ],
             triangles: vec![[0, 1, 9]],
+        };
+        assert!(Section::of(&mesh, 0.5).is_empty());
+    }
+
+    /// A triangle that lies in the cutting plane, a flat one with valid
+    /// vertices, is on the high side at every corner and cuts nothing.
+    #[test]
+    fn req_nfr_07_a_triangle_lying_in_the_plane_is_skipped() {
+        let corner = |y: f64, z: f64| Point3 { x: 0.5, y, z };
+        let mesh = TriangleMesh {
+            vertices: vec![corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0)],
+            triangles: vec![[0, 1, 2]],
         };
         assert!(Section::of(&mesh, 0.5).is_empty());
     }
