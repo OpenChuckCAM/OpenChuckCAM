@@ -2413,8 +2413,7 @@ mod tests {
                 radial_offset: Millimetres(10.0),
             },
         )
-        .tabs[0]
-            .clone();
+        .tabs[0];
         let reach = vec![12.0; crate::tab_section::BINS];
         let boxing = super::tab_boxing(&tab, 0.05, &reach, 3.0);
         assert!(boxing.sector >= 1, "{boxing:?}");
