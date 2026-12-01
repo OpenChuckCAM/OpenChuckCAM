@@ -498,6 +498,33 @@ pub(crate) fn reach_warnings_of(
     Ok(selection_reach_notes(project, operation, &mesh, &solids))
 }
 
+/// What a setup report holds for the tabs that hold nothing, from the result
+/// of reading the part for them (issue #1085, item 1): the sentences, and a
+/// note when that read failed after the first read of the part (for its
+/// extent) had not, so that a part that could not be read for the tabs does
+/// not look like a part whose tabs all hold. When the first read had failed
+/// too, its note already says so, and this adds none.
+pub(crate) fn unheld_or_note(
+    found: Result<Vec<String>, AppError>,
+    setup_name: &str,
+    part_was_read: bool,
+) -> (Vec<String>, Option<String>) {
+    match found {
+        Ok(tabs) => (tabs, None),
+        Err(_) if !part_was_read => (Vec::new(), None),
+        Err(e) => (
+            Vec::new(),
+            Some(crate::lead_in::in_form(
+                crate::lead_in::topic::MODEL_FILE,
+                &crate::lead_in::Context::setup(setup_name),
+                &format!(
+                    "the part cannot be read for the tabs, so the tabs that hold nothing are not looked for: {e}"
+                ),
+            )),
+        ),
+    }
+}
+
 /// [`unheld_tabs`] for `setup` of `project`, reading and placing its part:
 /// the sentences of the tabs that do not meet it (issue #963; decision 0733).
 /// A setup with no tab, or no part, has none.
@@ -2339,6 +2366,31 @@ mod tests {
         assert!(
             !text.contains("all round") && !text.contains("degrees"),
             "{text}"
+        );
+    }
+
+    /// CodeRabbit on #1056 (issue #1085, item 1): a read of the part for the
+    /// tabs that fails is told, not taken for "every tab holds".
+    #[test]
+    fn req_nfr_07_a_failed_read_for_the_tabs_is_a_note_not_an_empty_answer() {
+        let failed = || Err(AppError::UnknownSetup("S".to_owned()));
+        let (tabs, note) = super::unheld_or_note(failed(), "Setup 1", true);
+        assert!(tabs.is_empty());
+        let note = note.expect("a note");
+        assert!(
+            note.contains("Setup 1") && note.contains("not looked for"),
+            "{note}"
+        );
+        // The first read had failed too: its own note says so, once.
+        assert_eq!(
+            super::unheld_or_note(failed(), "Setup 1", false),
+            (Vec::new(), None)
+        );
+        // A read that worked adds nothing, with or without tabs found.
+        let found = vec!["tab 1 holds nothing".to_owned()];
+        assert_eq!(
+            super::unheld_or_note(Ok(found.clone()), "Setup 1", true),
+            (found, None)
         );
     }
 
