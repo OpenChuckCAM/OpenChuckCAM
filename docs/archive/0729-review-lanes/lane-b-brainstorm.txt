@@ -1,0 +1,184 @@
+LANE B (BRAINSTORM) REPORT, as relayed by session_017vEinzDyYStNMW2pAAjDMK to SIMUL-EDGE and the coordinator on 29 Nov 2026 at 10:40Z. Copied verbatim from the message, with HTML entities decoded.
+
+Lane B (brainstorm) report: other ways to create and check the slow cases
+Code read and run: claude/lane-simul-edge-se2-review-snapshot at 6b7c7100. Read-only: nothing pushed, no repository file changed. All file:line references are to that commit.
+
+== 1. The short version ==
+
+1. I built a throwaway prototype of one alternative check and replayed the product's own moves through it. It checks a whole move (or a few stretches of it) by a separation test between the triangles and the tool shrunk by the tolerance and swept over the stretch. On the STL blisk with the 3 mm flat end (blisk_flat), over the 107,999 moves the product's Thorough check had examined when I stopped its run:
+   - prototype: 36.3 s on one thread (0.34 ms a move);
+   - product, same moves, same machine at the same time: 8,651 s of thread time (1,922,712 gap queries).
+   On the STEP blisk (step_flat), first 1,999 checked moves, against the product's own refined tessellation: prototype 1.6 s on one thread; product 901 s of thread time (66,307 queries), of which up to about 580 s is the one-off build of the refined mesh with the other threads waiting on it, so about 320 s for the queries.
+   The machine was busy throughout, so read the ratios (about 240 times on the STL, about 200 on STEP) as rough figures, not benchmarks.
+2. The independent checker (decision 0255, openchuck_testkit::contact, Geometry::clearance) agrees with the prototype on every pose I gave it: on blisk_flat, 0 of about 9,300 poses on moves the prototype passed were deeper than the tolerance (deepest 0.00991 mm against 0.01), and of the 1,436 failed moves I gave it, 1,423 have a sampled pose that the checker reads deeper than the tolerance and the other 13 are within 0.0003 mm of it. None was a false alarm. (The failed moves between the 38,000th and 86,000th logged move, about 380, were not given to the checker.)
+3. The prototype uses a different measure from the product's (see 3.1). That is an owner decision, not mine. The same method can be built on the product's measure C (3.2), but I did not build that.
+4. A finding on STEP that no faster check can fix (section 4): with exact contact off, the tool is dropped on the imported tessellation (stated deviation 0.01 mm) and then checked against the refined one (0.0031 mm). At the first pose of 1,600 checked moves of step_flat the tool already sits inside the refined surface: median 0.0029 mm, 26% deeper than 0.0069 mm (the most the check can accept once the triangles' error is taken off), 6% deeper than the 0.01 mm tolerance. On the STL blisk the same figure is 0.0000 mm. In the first 8,000 checked moves of step_flat the product's check failed 3,497 (44%). A failed move is the most expensive kind.
+   Also: STEP creation with the check off spends its time in exact ray casts on the NURBS faces, not in drops.
+5. What I think matters most for the goal (fast and accurate, neither traded): the product bounds the motion between two tested poses to first order (how far a tool point travels), so the spacing is about the tolerance: 0.01 mm. Bounding it to second order (how far a tool point leaves the straight chord) gives a spacing of about 0.6 mm for the same proof. On the first 89,999 logged moves that is 158,299 stretches instead of 10,192,877 first-level samples. This is the rigorous form of the owner's "slope/curvature bound sets the spacing" idea: the curvature that is known exactly is the motion's, not the surface's.
+
+== 2. What I measured on the product (my own counters, in a scratch copy) ==
+
+Case blisk_flat: testdata/stl/blisk.stl (6,386 triangles), 3 mm flat end, default tolerance 0.01 mm, `regenerate --thorough-gouge-check`, 4 threads, release build. Check off: 98,631 moves written; 14.3 s wall on this machine while it was busy (the brief gives 6.3 s idle).
+
+Counters at 100,000 calls of Plan::gouges (simultaneous.rs:3353), thread time, busy machine (I stopped the run at 108,000 calls, about 50 minutes in, to free the machine for the STEP case; the brief's 865.5 s is the idle figure):
+
+  stretch bounds (MoveCheck::bounded, simultaneous.rs:345), by growth level 0..3
+    asked   493,274 / 41,915 / 48,553 / 711,564
+    proven   56,326 /    470 /    471 / 230,045      (11% at level 0, 32% at the finest)
+    time    660 s / 61 s / 73 s / 825 s              (about 1.2 to 1.3 ms each)
+  single-pose samples (MoveCheck::sample, simultaneous.rs:324), by level 0..3
+    asked    43,169 / 36,183 / 46,119 / 84,506
+    time    669 s / 553 s / 1,159 s / 2,233 s        (15 to 26 ms each)
+
+  - 74% of the check's time is single-pose samples, 26% stretch bounds.
+  - Queries per move: median 2, p90 23, p99 99, max 9,274. Most moves are cheap; the tail is the cost.
+  - The cost is very uneven along the run: of the time up to 100,000 calls, the first 86,000 took about 30%; the passes on hidden surfaces (the last several thousand calls) took the rest, at about 53 queries a move.
+  - 30 gdb stack samples of the 4 threads in that slow region (120 thread samples): 91% inside MoveCheck::sample; 87.5% in gap.rs Search::measure_single (gap.rs:2582); 44% in Body::cheap_planes (gap.rs:1440), 38% in Body::column (gap.rs:1368), 10% in polytope_lowest (gap.rs:91).
+
+What the code does that sets these numbers (facts from reading, not a diagnosis of anyone's work):
+  - simultaneous.rs:263: samples per move = travel / (2 x growth); growth at level 0 is half the tolerance (simultaneous.rs:423), so the first spacing is the tolerance itself, 0.01 mm of tool-point travel. The levels after it are 4 times finer each (simultaneous.rs:427, 1096-1116).
+  - simultaneous.rs:3422: travel = straight shift + |turn| x distance from the rotary axis. That is a first-order bound: it charges the whole arc length of the turn, although a tool sliding along a surface moves mostly along it.
+  - On the logged moves: travel median 0.73 mm, p90 2.3 mm; turn median 0.70 degrees, p90 3.1 degrees. So a median move stands for 74 first-level samples, and the stretch bounds (within_pieces(0), plane bounds only) exist to avoid taking them.
+  - gap.rs:15-25: measure C counts tool points under each face, along the face's normal, inside the face's prism, down to the layer, with clips from convex neighbours. On a convex surface the tool is always below the extended planes of the neighbouring faces, so a plane bound alone cannot prove a stretch there; the prism has to be brought in (the polytope bounds and the piece splitting).
+  - brep.rs:3085: a STEP part's tessellation is refined until every triangle is within 0.25 x the query's limit of its face (0.25 x 1.25 x 0.01 = 0.0031 mm here), for the whole part, capped at 4,000,000 triangles (refine.rs:49).
+
+== 3. The alternatives ==
+
+For each: what it proves; cost; failure modes; how to test it against the independent checker; which slow cases it helps. "Proven" means: true for every pose of the move up to floating-point rounding, given the stated inputs. "Measured" means: true at the places sampled.
+
+--- 3.1 Swept, shrunk tool against the triangles by a separation test (prototyped) ---
+
+Idea. A surface point is cut deeper than the tolerance t exactly when it lies inside the tool shrunk inwards by t (true for a convex tool). The tool, and the shrunk tool, are convex. Over a stretch of a move with no turn, the shrunk tool sweeps exactly the convex hull of its first and last pose. With a turn, every tool point stays within e of the straight chord between its two end positions, where e = (stretch fraction)^2 / 8 x (turn^2 x distance from the rotary axis + 2 x |turn| x |shift|). So the swept shrunk tool lies inside hull(first pose, last pose) grown by e. If that convex body is separated from every triangle, no surface point is deeper than t at any pose of the stretch. Separation of two convex shapes is the GJK test: it ends with a separating plane (a certificate) or a common point. A stretch that is not separated is halved; e falls four times at each halving.
+
+What it proves. For every pose of the move: no point of the surface the mesh stands for lies deeper than t inside the tool. This is the measure of the independent checker's Geometry::clearance ("negative by the deepest a face point lies inside the tool"), and of the Terms of record SIMUL-EDGE-1 ("tool gap ... negative where the surface lies inside the tool"). It is NOT measure C of gap.rs (depth of tool points below each face along the face's normal). Differences (argued from the definitions, not measured, except the count in the cost list below):
+  - At a sharp outside edge it is the stricter of the two: it reads how far the edge itself is cut back, where measure C reads the depth below either face, which is smaller by the sine of half the edge's angle.
+  - A tool beside a thin wall raises nothing: the wall's far face is not inside the tool. No thin-wall classification and no second query are needed.
+  - A tool wholly inside the part with no surface point in it reads clear at a single pose. Over a continuous move it cannot get there without the surface first passing through the shrunk tool, so the proof over moves holds, but only if entries and links are checked too.
+  - The flat cap at the flute top is not a cutting surface. I shrank it like the rest to match the checker. A product version should extend the body up the shank instead.
+
+Cost, measured (prototype, one thread, no tuning):
+  - 107,999 moves: 36.3 s; 319,497 stretches (median 1 a move, p90 8, max 46); per stretch about 130 box tests and 28 triangle tests, about 540 GJK iterations.
+  - Verdicts against the product's on those moves: prototype failed 7,791; product failed 8,163; both 7,772. So 391 moves fail only in the product and 19 only in the prototype. I gave 24 of the product-only moves to the checker's measure C (Geometry::face_gap, 9 poses each): 9 have a cut deeper than the tolerance by measure C, 6 could not be bounded within my budget, 9 are within the tolerance at all 9 poses. By the tool-side measure none of the 24 is deeper than 0.0098 mm. So the two measures do disagree on real moves, on about 0.4% of them here.
+  - The slow region alone (the last 3,999 of the first 89,999 logged moves, hidden surfaces): 2.8 s, against 1,316 s of product thread time for the same moves.
+  - It needs no welded mesh, no neighbour planes, and no per-query state.
+
+Failure modes.
+  - It is a yes/no test with a certificate, not a depth. For a failed move the depth and place for the warning need one more step (the deepest triangle point inside the tool at the failing pose: a convex minimisation, or the checker's own method).
+  - Rounding: the prototype accepts a separating direction when a dot product is above zero. A product version needs a stated margin (it has 0.0025 mm of slack to spend) and a fixed iteration order; one query on one thread is deterministic as written (NFR-06).
+  - GJK that does not settle within its cap is treated as "not separated" (990 of 319,497 stretches); the stretch is halved, so it costs time, never soundness.
+  - Three bugs I hit and fixed while building it, which a product version must have tests for: a support point taken from rounding noise when the direction is along the tool axis (it gave false contacts); a flat simplex read as holding the origin; a flat triangle giving NaN.
+  - Prototype shortcuts that are not rigorous yet: the distance from the rotary axis in e uses the part's reach plus the tolerance, and should add the shift over the stretch; only the flat end was built (the shrunk ball, bull nose and tapered ball are inward offsets of a line-and-arc outline and have closed-form supports; a concave tool would use its convex cover, as today).
+  - STEP: each triangle's error against its face must come off the allowance (shrink by t minus the error, per triangle). Run with the largest error for every triangle: see 4.4.
+
+How to test against the independent checker (what I did, and what a build should add):
+  - Passed moves: at poses along the move, Geometry::clearance(...).upper >= -t. Done at 9,310 poses: none below; deepest 0.00991.
+  - Failed moves: some pose has clearance below -t (or within the stated band of it). Done on 1,436 moves: 1,423 below, 13 within 0.0003 mm, none shallower.
+  - Certificates: every (triangle, stretch) the test passes has a plane; a test can check the plane with three dot products and one support value, using nothing from the method that found it.
+  - Decision 0211's counterexample (2 mm flat cutter on a plane, exact depth 0.010000) and the closed-form cases listed in decision 0255 (ball on cylinder, sphere, torus, cone; tilted tools over a plane) as unit tests, each a pass just inside and a fail just outside.
+  - A property test: random moves with a turn over an analytic part; passed implies the checker's clearance at 100 poses is within t.
+
+Which slow cases. blisk_flat directly (measured). step_flat on its first 1,999 checked moves (4.4); but see 4.3: on STEP the larger problem is before the check. Subby tips: not run. Bull nose: same method, not built. If the cost holds, the check is cheap enough to be on always, and Q-1010's split (variant 3 when off, proof when on) would not be needed for speed; that is the owner's call and depends on the measure question.
+
+--- 3.2 The same separation test on measure C (not built) ---
+
+Measure C's "no tool point deeper than t under a face" is also a statement about two convex sets: the tool, and the slab under the face between depth t and the layer, inside the face's prism and under its convex neighbours' clip planes. That slab is a fixed convex polytope per triangle (at most a dozen corners) and can be built once per mesh. "Proven" is then: the swept tool (hull of two poses, grown by e) is separated from every slab near it. Proves exactly what the product's check proves today, with the same second-order stretches. Unknowns: I did not build it; the slabs are 0.0025 mm thick at the default layer, which GJK handles in principle but I have not measured; the clip rule at corners (gap.rs:2277, convex_neighbours gap.rs:2917) must be reproduced exactly. Test against the checker's Geometry::face_gap, as the product's tests do now (simultaneous.rs:4551).
+
+--- 3.3 Second-order bound on the turn, inside today's check ---
+
+Keep gap.rs and measure C; change only how a move is cut into stretches: by e above (distance from the chord) instead of by travel (simultaneous.rs:263, 3422). A stretch is then asked as one swept query (GapQuery::swept with rotating, already there) with the allowance less e. On the logged moves: 158,299 stretches against 10,192,877 first-level samples. What it proves: the same as today. Unknown: today the stretch query is asked with no pieces (plane bounds only) and proves 11% at level 0; a stretch query that is allowed to split pieces is the moving search the code already has (Search::measure), whose cost I did not measure.
+
+--- 3.4 Drop plus a slope or curvature bound setting the spacing (the owner's idea) ---
+
+What it can prove. If the height the tool must keep (the drop surface) has a known bound K on how fast its slope changes, then between two drops a distance L apart it cannot rise above the straight line between them by more than K L^2 / 8. So spacing L = sqrt(8 x allowance / K) is proven, with no gap query at all.
+Where the bound exists: on an exact analytic face (plane, cylinder, cone, sphere, torus: K in closed form) and on a B-spline face with a bound on its second derivatives from its control net, while the contact stays on one smooth face and on one smooth part of the tool.
+Where it does not: on a mesh (all the curvature is at the edges); across a face boundary; and for a flat or bull-nose tool whenever the rim or the flank can reach something (a wall, a blade, the far side of a slot): the drop surface jumps there, K has no bound, and two good drops say nothing about a thin blade between them. Those are exactly the slow cases.
+So: as a check it is a measured bound on these parts, unless it is paired with a test that looks at everything in the swept region (3.1 or 3.2). As a way to create the path it is useful: choose the spacing from the local curvature first, instead of halving until the quarter points agree (refine_from, simultaneous.rs:3155, three drops a level, up to 12 levels), then let the proof accept or split. Cost: fewer drops; not measured. Test: the checker's clearance at the stations of decision 0133 (quarter, middle, three-quarter) must be within the chord share.
+Note that 3.1 is the rigorous relative of this idea: it uses the curvature of the motion (known exactly from the move) and treats the surface exactly, instead of needing the curvature of the surface.
+
+--- 3.5 Per-face bounds on exact surfaces; lazy refinement (STEP) ---
+
+Today the whole STEP tessellation is refined to 0.0031 mm before the first query (brep.rs:3085). Alternatives:
+  a. Keep the imported tessellation and each triangle's measured error (BrepSurface::gap_data, brep.rs:2518). Test each triangle with the tool shrunk by t minus that triangle's error. Refine a triangle only when it fails that test, and keep the refinement. Proves the same as today. Refinement then happens only in the band the tool actually comes within a few micrometres of, which in finishing is still most of the finished surface, so the saving is in memory and start-up, and in the faces the tool never nears; size not measured.
+  b. Analytic faces as single convex shapes: a planar face that is a convex polygon is one test; the solid behind a full cylinder, cone or sphere face is itself convex, so tool-against-solid is one test with a closed-form support. Proves the exact face, no tessellation error. Covers hubs and end faces, not blades.
+  c. B-spline faces by control hulls of Bezier pieces (what the checker does, decision 0255 item 2). Exact, but the product and the judge would then rest on one method; record SIMUL-EDGE-1 Q2 B names that risk. I would not do c without a second independent judge.
+Test: checker Geometry::of_faces (exact faces), clearance or face_gap_at_edges.
+
+--- 3.6 Analytic flat-end contact on planar and cylindrical faces ---
+
+For creating the path: a flat end on a plane touches at the rim point lowest along the plane's normal (or on the whole bottom when square to it); on a cylinder the contact is a closed-form problem in the section. Exact contact and exact slope and curvature for 3.4, and no tessellation chatter. It helps Subby tips with exact contact on only if its time is in drops on such faces, which I did not measure. It does not help blades (B-splines). Test: the closed-form cases of decision 0255.
+
+--- 3.7 Local bounding volumes and caching ---
+
+  - The mesh already has a BVH (surface.rs:588-618). The prototype's cost is mostly box tests (about 130 a stretch). A candidate list per move or per pass (triangles near the hull of the whole move), reused by its stretches, would cut that; not measured.
+  - Keep each triangle's last separating plane and try it first on the next stretch: one support value instead of about six GJK iterations when it still holds. Not measured.
+  - A distance field of the part (a grid of lower bounds on the distance to the surface) can prove a move clear only when the tool is far from the part. In finishing the tool touches the part on every move, so it helps links and approaches, not the slow cases. As a proof it also needs a Lipschitz argument per cell. I would not build it for this.
+
+--- 3.8 Coarse to fine ---
+
+Already in 3.1 in three ways: in time (whole move, then halves), in space (BVH boxes, then triangles), in accuracy (3.5 a). One more level worth trying: one fat hull for a whole pass to fix its candidate triangles. Proven as long as every level is a superset of the next.
+
+--- 3.9 Parallel and GPU ---
+
+Moves are independent once made, so their checks can run on any thread and be joined in order (NFR-06 holds if each check is deterministic alone). But creation depends on the check's answer (a failed move is split), so the gain is within a pass's batch of candidate moves. A GPU could only propose separating planes for the CPU to verify (verification is deterministic and cheap); answers at the edge of rounding could still differ between devices, which GC-07 does not allow in the result. At about 0.3 ms a move on one thread I see no need for it.
+
+--- 3.10 Proven bound against measured bound ---
+
+  proven, all tools, mesh or refined STEP:   3.1 (tool-side measure), 3.2 and 3.3 (measure C)
+  proven only on smooth exact faces:          3.4, 3.6
+  measured:                                   3.4 on a mesh or near rims, walls and face boundaries; any sampled check
+  The check-off path (variant 3) is a measured one by nature; with 3.1's cost the proof may not need to be optional.
+
+== 4. STEP ==
+
+Case step_flat: testdata/step/valid/blisk.step, 3 mm flat end, defaults (exact contact off), 4 threads, release build, busy machine. Subby tips was not run (I found no public model for it).
+
+4.1 Check off. 81,075 moves; under 355 s wall here (the brief: 119.5 s idle). 25 gdb rounds over the run: in the first 70 s every busy thread was in section::zones (section.rs:122) -> station_centre (section.rs:80) -> hit_towards -> BrepSurface::cast_ray (brep.rs:3028) -> nurbs_ray (brep.rs:2104) -> lm_ray (brep.rs:2149); after that, in Plan::refine_from -> node -> drive -> ray (simultaneous.rs:2666) -> the same cast_ray -> nurbs_ray -> lm_ray, with ExactFace d1 (brep.rs:676) and the B-spline basis on top. I saw the mesh drop (cutter.rs drop_with, surface.rs triangles_for_drop) in 2 of about 50 busy samples. nurbs_ray starts a damped Newton solve (up to 120 steps, tolerance 1e-10) from every grid point of the face within reach of the ray (brep.rs:2115-2126).
+   Ways to create faster here, none built: seed each ray from its hit on the tessellation's BVH (one start, a few Newton steps) instead of one start per near grid point; evaluate faces as Bezier pieces cut once per face instead of the basis at every call; keep the section zones per part and tolerance (they do not depend on the tool).
+
+4.2 Check on, first 8,000 checked moves (995 s wall, then stopped by me):
+   - refined tessellation: 89,198 triangles from 15,936, target 0.003125 mm, largest error 0.003124, median 0.00143. So the mesh is not large; its size is not the cost.
+   - failed 3,497 of 8,000.
+   - samples by level 0..3: asked 4,973 / 6,366 / 9,245 / 19,288; time 74 s / 457 s / 880 s / 802 s of thread time: 40 to 95 ms each at levels 1 to 3 (15 to 26 ms on the STL).
+   - stretch bounds: level 0 proved 1,974 of 52,034 (3.8%; 11% on the STL). The level-0 time (605 s) includes the one-off build of the refined mesh inside the first query, with the other threads waiting on it, so I do not quote a time per query for it.
+   - the budget at level 0 on STEP: growth 0.005 + triangle error up to 0.0031 = 0.0081 of the 0.01 allowance before the move has deviated at all.
+
+4.3 The drop and the check use different surfaces (code, then measurement).
+   - Code: BrepSurface::drop_tool drops on the imported tessellation unless exact drops are on (brep.rs:3062-3074, the `fallback` mesh). BrepSurface::tool_gap answers on the tessellation refined to a quarter of the limit (brep.rs:3076-3101). The import's default deviation is 0.01 mm (openchuck-types brep.rs:476-481), the same size as the default toolpath tolerance.
+   - Measurement: the checker's clearance (tool-side measure) on the dumped refined mesh, at the first pose (a dropped node) of 1,600 moves spread over the first 7,998 checked: min -0.0268, p10 -0.0080, p25 -0.0071, median -0.0029, p75 -0.0006, p90 0.0000 mm. 58.5% deeper than 0.002; 26.1% deeper than 0.0069; 6.2% deeper than 0.01. The same on blisk_flat (STL): min 0.0000, median 0.0000, max 0.0002.
+   - So on STEP a quarter of the nodes cannot be part of any provable move, whatever the check. The check then halves and raises (up to 32 splits a move, simultaneous.rs:433) and leaves the move out.
+   - What would test this: with the Thorough check on, drop on the same refined mesh the check uses (BrepSurface::refined_for already builds a MeshSurface over it, brep.rs:2491-2513), or turn exact contact on, and count failed moves again. Expected: the failed share falls towards the STL's (about 7.6% of checked moves, most of them on hidden-surface passes). Not run: it needs a code change in the product path, which is outside a brainstorm lane's read-only brief, and I would rather the owning lane did it.
+   - This is a hypothesis with direct evidence for its premise (the node depths) but I have not shown that it accounts for the 7,000 s. The share of step_flat's time spent on moves that fail for this reason is not measured.
+
+4.4 The prototype on STEP. First 1,999 checked moves, on the dumped refined mesh, tool shrunk by 0.01 - 0.003124: 1.6 s on one thread (0.81 ms a move; 25,532 stretches, median 4 a move, p90 28: more than on the STL because the triangles' error uses 0.0031 of the allowance). Product: 901 s of thread time for the same moves, about 320 s without the one-off refinement. Prototype failed 545, product 598, both 505. Checker on the same mesh: 1,215 poses on passed moves, deepest 0.00681 against the 0.006876 allowed, none deeper; 300 of 300 failed moves have a pose deeper than 0.006876 (0.0071 to 0.743 mm, median 0.0076). I compared against the refined mesh only, not the exact faces (that needs the importer in the prototype; the checker's Geometry::of_faces would do it).
+
+== 5. Creating the slow cases ==
+
+I have less evidence here than on checking. The two findings with evidence are in section 4: on STEP the nodes are dropped on a coarser surface than they are checked against (4.3), and STEP creation time is in exact ray casts (4.1).
+  - The moves the product's refinement proposes on the hidden-surface passes of blisk_flat include real cuts: of the last 3,999 candidate moves of the first 89,999 logged, 1,365 fail the prototype, and the checker reads them 0.0098 to 1.275 mm deep (median 0.077 mm). These are candidates, before splitting, not the program's moves; but it shows the placement on those passes is where the gouges come from, and the proof is spending its time rejecting them (53 queries a move there against 7.7 before).
+  - A cheap proof changes how to create: place by drop as now, test the whole move by 3.1 or 3.2 at once, and where it fails lift the middle pose along the tool axis (or the surface normal) by bisection on the same separation test, about 10 to 15 tests of about 0.15 ms each. That replaces "split until it passes, then leave out" with "lift until it passes", for the rim and flank cases the drop does not see. Not built.
+  - Spacing from curvature (3.4) for the seed, in place of halving.
+
+== 6. What is not known ==
+
+  - Whether the owner would accept the tool-side measure of 3.1 for the Thorough check. The reasons for choosing measure C on 26 Nov and for shelving the "exact-part measure" on 29 Nov are in the record and the archive; I read the archive's index only and did not study them, to stay independent.
+  - Where exactly the two measures disagree (the 391 product-only and 19 prototype-only moves): I counted them and sampled 24, but did not look at where on the part they are.
+  - The product thread times were taken with the machine busy (a C++ build and my replays ran beside it); the ratio could be off by a factor of two either way. The counts are exact.
+  - The product's blisk_flat run with the check on was stopped by me at 108,000 checked moves; I do not have its final wall time or how many moves were left.
+  - 3.2 and 3.3 were not built. 3.1 was built for the flat end only; the bull nose and the others are argued, not run.
+  - Subby tips: not a public model as far as I can see in testdata/, so not run. With exact contact on, 4.3 would not apply to it in the same way (its drops are exact where the tool has an exact drop); its 904 s with the check off is likely the ray casts and exact drops, but I did not measure it.
+  - step_flat's full run with the check on: I ran 8,000 checked moves (995 s) and stopped. Whether the rest behaves like the start is not known.
+  - Whether the generated program is the same with a different check: it would not be (different moves fail), so goldens would move (decision SIMUL-EDGE-1 Q5 applies).
+  - Nothing here verifies generated G-code (NFR-12).
+
+== 7. Where the evidence is (scratch, this session only) ==
+
+/tmp/claude-0/-home-user-OpenChuckCAM/207cd3c6-df64-5a24-959c-194e49c738cf/scratchpad
+  LANE-B-REPORT.md             this report
+  proto/src/main.rs            the prototype (about 400 lines)
+  wt/                          the scratch copy with counters (simultaneous.rs, brep.rs)
+  blisk_flat_on.log, step_flat_on.log, step_flat_off.log   the product runs with counters
+  step_refined.stl, step_flat_moves.txt, step_verify.log   the STEP refined mesh as dumped, its move log, the replay
+  blisk_flat_moves.txt         one line per checked move: first pose, shift, turn, travel, queries, result, time
+  tail_verify.log, all_verify.log   the prototype's replays with the checker's verdicts
+  gdb.txt, gdb_step.txt, gdb_step2.txt   the stack samples
+The scratch directory does not outlive the session; say if any of it should be kept and where.
