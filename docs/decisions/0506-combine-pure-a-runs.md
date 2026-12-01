@@ -82,3 +82,18 @@ Not chosen: the post no longer combining a run of single-unit steps. It would ha
 - Generated G-code remains the user's to verify (NFR-12).
 
 Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
+
+## Follow-up, 30 Nov 2026: the same run replayed as a binary32 controller holds the words (issue #1070, lane SE-PERF)
+
+Found by the review of the follow-up above, and reproduced. The test that the next pose lies on the block compared the pose's A with the block's end exactly. A replay that holds each word as a binary32 float (the Facing written-motion check's second replay, `openchuck-app` `facing::written::verify_output`) holds A0.005 as 0.00499999989, so the last pose of a run ending there lies a float's rounding beyond the block's end, the pose before it was again taken for the end, and the file was refused with the same message. Only a file with a Facing operation is replayed that way; a file without one is checked by the decimal replay alone, which the follow-up above corrected.
+
+**The change.** The block's end and the next pose are compared at the written decimals of A (`Tolerances::a_decimals`), as the block's X, Y and Z already are (decision 0646). The tolerance checks on every matched pose are unchanged. `crates/openchuck-gcode/src/compare.rs` only.
+
+**Verification.**
+
+- Test, written first and seen failing on the follow-up above ("5 poses 0.001 apart, one block: the G-code ends before the IR does: group 0 needs a move to tip (0.000, 0.003, 30.000) A 0.005"): `rotary_runs::req_gc_08_float_replay_accepts_a_combined_rotation_in_single_written_units`, the same nine runs through the binary32 replay.
+- Suites at `03251dc5` with the change: `openchuck-gcode` 38 tests and `openchuck-post` 95 pass (debug); `openchuck-app` 331 library and 677 integration tests and `openchuck-cli` 7, 35 and 50 end to end pass (release). The decision's refusal tests are among them. No golden file changed. `cargo fmt --check`, `cargo clippy -p openchuck-gcode --all-targets`, `cargo xtask deps`, `licences`, `records` and `trace` pass.
+- Not verified: a posted file with a Facing operation and such a run, end to end. No machine run. Coverage was not measured in the container.
+- Generated G-code remains the user's to verify (NFR-12).
+
+Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049).
