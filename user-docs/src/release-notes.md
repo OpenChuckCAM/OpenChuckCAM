@@ -136,6 +136,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Auto-save.** A switch at the top left, beside the project's name, saves the project for you: at once when you turn it on, then every 5 minutes while there are changes (**File > Settings** sets from 1 to 30). It waits while you are typing a value or a dialog is open, says when it last saved, and warns once if a save fails. It is off until you turn it on (#702). See [Settings](reference/settings.md).
 - **Fixed: a long project name.** A very long project name is now cut short in the title bar, with the full name and folder on hover, and no longer pushes the save state, Undo, Redo and the undo history button out of the window (#1003).
 - **Inches.** The **mm \| in** switch at the bottom right shows and takes lengths and feeds in inches; the project keeps millimetres, and confirming a value unchanged never changes it. Any length or feed box also takes a unit after the value, such as `0.005 in`, `1/8 in` or `0.2 mm`, and says what it stored (#704). Messages, the Results tab and the G-code stay in millimetres. See [Millimetres or inches](reference/settings.md#millimetres-or-inches).
+- **A file for bug reports.** **Help > Save files for a bug report…** writes one zip file with the build information and the log, and, if you tick them, the project, its model files and the program files you last wrote. It lists what the file holds before you save it, shows your home folder as `~`, and sends nothing anywhere (#754). See [Reporting a problem](reporting.md#the-bug-report-file).
 
 ### Models, setups and workholding
 
@@ -203,6 +204,7 @@ The *latest* version of this guide describes the nightly build, the [development
 ### Command line
 
 - **Default tabs from the command line.** `openchuck-cli setup --default-tabs` now adds the default tab for each end that can have one, says where it put each, and prints a warning naming an end that cannot have one and why, so you add that one by hand. Before, it refused the whole command when one end had none. It still refuses, naming both ends, when neither end can have one (#676). See [Command line](reference/command-line.md).
+- **Bug-report file.** `openchuck-cli bug-report --out FILE` writes the same file as the Help menu, with `--log-folder`, `--project`, `--models` and `--program` to choose what goes in (#754). See [Command line](reference/command-line.md#a-bug-report-file).
 
 ### User guide and examples
 
