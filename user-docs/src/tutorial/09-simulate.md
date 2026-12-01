@@ -27,7 +27,7 @@ The results on the right say how closely the cut matches the model:
 - **By operation**: how many moves each makes and the volume it removes.
 - **Cell size 0.100 mm** is the simulation's resolution. The stepped surface in the view is that cell size; it is not the finish the machine would leave. A finer cell is more accurate and slower.
 
-Tick **Deviation colours** at the top of the Inspector to see where the material left is. Grey is on the surface, the blues show material left (darker for more, the darkest for more than 1 mm), and red would be cut below the surface.
+Tick **Deviation colours** at the top of the Inspector to see where the material left is. The colours show the finished result, so they are on the cut part at the end of the program, as in Figure 2. Grey is on the surface, the blues show material left (darker for more, the darkest for more than 1 mm), and red would be cut below the surface.
 
 <figure>
   <img src="../images/hero-2-deviation.png" width="1920" height="1080"

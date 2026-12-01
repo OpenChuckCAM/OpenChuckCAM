@@ -49,7 +49,7 @@ A disabled button is not in the <kbd>Tab</kbd> order. Hold the mouse over it to 
 | <kbd>Space</kbd> | Play or pause the simulation |
 | <kbd>←</kbd>, <kbd>→</kbd> | Step the simulation back or on |
 | <kbd>Shift</kbd>+<kbd>←</kbd>, <kbd>Shift</kbd>+<kbd>→</kbd> | Go to the previous or next operation in the simulation |
-| <kbd>Esc</kbd> | Cancel the running job, leave picking, close a list, or close a window as its **Close** does |
+| <kbd>Esc</kbd> | Cancel the running job, leave picking, close a list, or close a window as its **Close** does; on Simulate, with no job running, stop colouring the cut part, as the box at the top of the view's **Stop** does |
 
 The single-letter and digit keys and <kbd>F2</kbd>, <kbd>F5</kbd> and <kbd>Del</kbd> work whenever no text field has the keyboard, even while a button or menu has focus. <kbd>Space</kbd> and the arrow keys go to the control that has focus first: press <kbd>Esc</kbd> to leave it, then use them for the simulation.
 
