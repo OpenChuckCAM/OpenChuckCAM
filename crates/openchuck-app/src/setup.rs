@@ -828,8 +828,11 @@ mod tests {
         let moved = crate::overview::setup_warning_in_form(
             "S",
             &at_end("the end of the part"),
-            Some(-198.39),
-            openchuck_types::position::WorkFrame::new(10.0),
+            crate::overview::WarningWords {
+                reference_x: Some(-198.39),
+                stock_follows_part: false,
+                frame: openchuck_types::position::WorkFrame::new(10.0),
+            },
         );
         assert!(
             moved.contains("at X 192.390 (machine X 4.000), is 5.000 mm past"),
