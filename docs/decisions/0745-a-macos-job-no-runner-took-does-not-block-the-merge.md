@@ -1,6 +1,6 @@
 # 0745: a macOS job that no hosted runner took does not fail `CI required checks` (lane CI-HYGIENE)
 
-- **Status:** Proposed by lane CI-HYGIENE on 1 Dec 2026, built to the project owner's ruling Q-MACOS-GATE C of 1 Dec 2026, relayed by the coordinator.
+- **Status:** Accepted by the project owner on 1 Dec 2026, relayed by the coordinator (decision 0049), with option A (Q-0745). Proposed by lane CI-HYGIENE on 1 Dec 2026, built to the owner's ruling Q-MACOS-GATE C of 1 Dec 2026, relayed by the coordinator.
 - **Number:** 0745, the next free number across `main` (e591975d) and the unmerged branches (0744 the highest). No schema number, no spike.
 - **Open items:** OI-2312 (this pull request's own run and the first real waiver; open).
 - **Date:** 1 Dec 2026.
@@ -24,9 +24,9 @@ The owner's ruling Q-MACOS-GATE C: the aggregate treats such a job as non-failin
    - its check run's annotations include "was not acquired by Runner of type hosted".
 
    A job that ran a step, a cancelled job that did run, and every job on Windows or Linux still fail the aggregate.
-2. **Tests skipped because their Build never ran (option A, for the owner to choose).** The macOS Tests shares of `build-and-test.yml` need the macOS Build. When the Build gets no runner, GitHub skips them; it does not cancel them. #1054's run did exactly this.
+2. **Tests skipped because their Build never ran (option A, the owner's choice).** The macOS Tests shares of `build-and-test.yml` need the macOS Build. When the Build gets no runner, GitHub skips them; it does not cancel them. #1054's run did exactly this.
    - **Option A (built).** A skipped `macOS / Tests` job is let through only when the macOS Build of the same run was waived, and nothing else in that entry fell short. Any other skipped job still fails a due check, as before. This is one marked rule in the step.
-   - **Option B (strict).** Drop that rule. A macOS Build that no runner took then still blocks the merge, through its skipped Tests, and the Merge Manager re-runs it by hand as before. The direct cancellations (UI smoke, STEP kernel, a Tests share whose Build ran) are waived under both options.
+   - **Option B (strict, not taken).** Drop that rule. A macOS Build that no runner took then still blocks the merge, through its skipped Tests, and the Merge Manager re-runs it by hand as before. The direct cancellations (UI smoke, STEP kernel, a Tests share whose Build ran) are waived under both options.
 3. **How.** Only when a `needs` entry has not passed does the step read this run's jobs (`GET …/actions/runs/{run_id}/jobs?filter=latest`, page by page) and the annotations of each cancelled macOS job with no steps (`GET …/check-runs/{job_id}/annotations`). A job belongs to an entry by its name (`macOS / …` to `bt-macos`, `UI smoke test (…)` to `ui-smoke`, and so on). The job gains `actions: read` and `checks: read`, both read-only.
 4. **Any doubt fails.** If the jobs or the annotations cannot be read, nothing is waived and the aggregate fails as before.
 5. **Reported.** Each waived job is listed, by name and job id, in the job summary under "macOS jobs waived: no hosted runner took them (decision 0745)". A warning annotation gives the count, so the Merge Manager can keep its ledger.

@@ -962,7 +962,7 @@ jobs:
           # job is waived only when ALL hold: a macos-* runner label, conclusion `cancelled`, zero
           # steps, and the annotation "was not acquired by Runner of type hosted". A job that ran a
           # step, or a cancelled job that ran, or any job on another system, is never waived.
-          # Option A of decision 0745 (the one rule to drop for option B): the macOS Tests shares
+          # Option A of decision 0745 (the owner's choice; option B would drop this one rule): the macOS Tests shares
           # of build-and-test.yml need the macOS Build, so GitHub skips them when the Build never
           # ran; a skipped `macOS / Tests` job is let through only when that Build was waived and
           # nothing else in the entry fell short. Each waived job is listed in the job summary.
