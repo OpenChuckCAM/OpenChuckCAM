@@ -1,5 +1,10 @@
 # Changelog
 
+## Next release (PATH-QUALITY; issue #917, option A; decision 0743, proposed; version set at the release push; not breaking, output change)
+
+- **Changed output (simultaneous finishing, off-axis sections):** the zone finder tries a ray towards the axis that misses again 0.01° either side, and takes a station off the axis only where more than 2% of its rays still miss. A ray grazing the edge between two faces (the STEP blisk's blade roots) no longer makes a false 0.05 mm off-axis strip, with its split spiral, its path round a false centre and its note. A section that does not surround the axis is found as before.
+- No public API change.
+
 ## 0.85.0 (PATH-QUALITY; issues #1076, #1081 and #1083; decision 0700 Addendum 2, accepted; not breaking, output change in rare cases)
 
 - **Changed output (Finishing, Face free ends, an end the probe alone meets):** where no ray finds material under the probe's drop, the end's last layer keeps the grid rule but stays at least one Stepdown above the rotary axis, never at it; an end a ray supports is unchanged. The Free ends note says "the probe meets it" there, not "its nearest point is".
