@@ -737,10 +737,12 @@ fn tab_boxing(tab: &Tab, radius: f64, reach: &[f64], tool_diameter: f64) -> Boxi
         sector: 0,
         boxed: 0,
     };
-    for bin in 0..bins {
-        let angle = ((bin as f64) + 0.5).to_radians();
+    // The tab's surface radius along the ray at `degrees` from +Y towards +Z:
+    // the far side of the disc the ray meets, or none when it meets none.
+    let surface_along = |degrees: f64| -> f64 {
+        let angle = degrees.to_radians();
         let u = (angle.cos(), angle.sin());
-        let surface = centres
+        centres
             .iter()
             .filter_map(|c| {
                 let across = c.0 * u.1 - c.1 * u.0;
@@ -748,9 +750,29 @@ fn tab_boxing(tab: &Tab, radius: f64, reach: &[f64], tool_diameter: f64) -> Boxi
                     .then(|| c.0 * u.0 + c.1 * u.1 + (radius * radius - across * across).sqrt())
             })
             .filter(|r| *r > 0.0)
-            .fold(f64::NEG_INFINITY, f64::max);
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    for bin in 0..bins {
+        let first = bin as f64;
+        let mut surface = surface_along(first + 0.5);
         if !surface.is_finite() {
-            continue;
+            // A disc small or far enough to lie between two midpoints still
+            // stands in the bins it overlaps: look along the bin's edges and
+            // along the rays through the disc centres that fall in it, and
+            // where in doubt take the nearest surface, as the window does.
+            let mut rays = vec![first, first + 1.0];
+            rays.extend(centres.iter().filter_map(|c| {
+                let at = c.1.atan2(c.0).to_degrees().rem_euclid(360.0);
+                (c.0.hypot(c.1) > 0.0 && at >= first && at < first + 1.0).then_some(at)
+            }));
+            surface = rays
+                .into_iter()
+                .map(surface_along)
+                .filter(|r| r.is_finite())
+                .fold(f64::INFINITY, f64::min);
+            if !surface.is_finite() {
+                continue;
+            }
         }
         boxing.sector += 1;
         let half = (0.5 * tool_diameter / surface.max(1e-9))
@@ -2318,6 +2340,33 @@ mod tests {
             !text.contains("all round") && !text.contains("degrees"),
             "{text}"
         );
+    }
+
+    /// CodeRabbit on #1056 (issue #1085, item 5): a tiny tab disc far from the
+    /// axis lies between the midpoints of two one-degree bins, so a count that
+    /// tests each bin's midpoint finds it in no sector at all. A 0.1 mm tab
+    /// 10 mm out, at 0 degrees, covers about half a degree either side of
+    /// the ray it lies on, which is the edge between bins 359 and 0; the part
+    /// that reaches 12 mm there boxes the tool in over it.
+    #[test]
+    fn req_op_21_a_tiny_tab_between_two_bin_midpoints_still_counts_its_sector() {
+        let tab = tab_of(
+            3.0,
+            TabShape::Cylinder {
+                diameter: Millimetres(0.1),
+            },
+            TabLayout::AroundAxis {
+                count: 1,
+                start_angle: openchuck_types::units::Degrees(0.0),
+                radial_offset: Millimetres(10.0),
+            },
+        )
+        .tabs[0]
+            .clone();
+        let reach = vec![12.0; crate::tab_section::BINS];
+        let boxing = super::tab_boxing(&tab, 0.05, &reach, 3.0);
+        assert!(boxing.sector >= 1, "{boxing:?}");
+        assert_eq!(boxing.boxed, boxing.sector, "{boxing:?}");
     }
 
     /// Decision 0733: where only some angles of the part reach the tab, the

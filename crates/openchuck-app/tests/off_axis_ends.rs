@@ -357,9 +357,15 @@ fn req_op_21_req_set_09_req_gc_16_a_tab_that_holds_nothing_asks_for_a_tick_of_it
     plan.acknowledge_unheld_tabs();
     let report = app.write_output(&plan, false);
     assert!(report.is_complete(), "{report:?}");
-    // A newer result starts unacknowledged: an acknowledgement is of one run.
+    // A newer plan starts unacknowledged: an acknowledgement is of one plan...
     let again = app.prepare_output(&out, &run).unwrap();
     assert!(!again.unheld_tabs_acknowledged());
+    // ...and a newer result, made by regenerating, starts unacknowledged too
+    // (CodeRabbit on #1056; issue #1085, item 6).
+    let regenerated = std::sync::Arc::new(post(&mut built.app));
+    let next = built.app.prepare_output(&out, &regenerated).unwrap();
+    assert_eq!(next.unheld_tabs(), [UNHELD.to_owned()]);
+    assert!(!next.unheld_tabs_acknowledged());
 }
 
 /// CodeRabbit on #1056 (issue #1085, item 2): the write gate reads the tabs

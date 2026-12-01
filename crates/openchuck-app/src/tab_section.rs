@@ -356,7 +356,11 @@ mod tests {
         assert_eq!(bin_of((8.0, 0.0)), 0);
         assert_eq!(reach[0], 8.0, "the vertex's own bin");
         // The bins the segments run through keep their own (smaller) reach.
-        assert!(reach[BINS - 1] >= 7.0 && reach[BINS - 1] <= 8.0, "{}", reach[BINS - 1]);
+        assert!(
+            reach[BINS - 1] >= 7.0 && reach[BINS - 1] <= 8.0,
+            "{}",
+            reach[BINS - 1]
+        );
     }
 
     #[test]
