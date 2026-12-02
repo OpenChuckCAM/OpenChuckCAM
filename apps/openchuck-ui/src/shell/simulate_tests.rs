@@ -2177,3 +2177,45 @@ fn req_sim_05_the_faced_end_over_a_bore_is_violet_only_over_the_bore() {
         "{violet} against {disc}"
     );
 }
+
+/// The view's own overlays (the out-of-date banner, the waiting lozenge)
+/// stay under a dialog and never take its Esc (UI-14, specification section
+/// 16; decision 0677 item 9), whenever they appear. One that appeared after
+/// Post and export opened, as a slow run's "Preparing playback…" does, was
+/// put above the dialog, drawn over it, and the dialog's Esc did nothing.
+#[test]
+fn req_ui_14_a_banner_that_appears_after_a_dialog_stays_under_it_and_esc_closes_it() {
+    let mut rig = simulated("simui-banner-under-dialog");
+    rig.press(Key::Num5, Modifiers::ALT);
+    rig.settle();
+    assert!(rig.shell.export.is_open());
+    // The result goes out of date while the dialog is open: the banner
+    // appears over the view.
+    let app = rig.shell.app.as_mut().unwrap();
+    let operation = app.project().operations()[0].id;
+    app.set_parameter(
+        operation,
+        "stepover",
+        Some(openchuck_app::project::ParameterValue::Number(0.6)),
+    )
+    .unwrap();
+    rig.settle();
+    assert_eq!(count(&rig, super::out_of_date::TITLE), 1);
+    let (banner, dialog) = rig.ctx.memory(|m| {
+        let order: Vec<egui::LayerId> = m.layer_ids().collect();
+        let at = |name: &str| {
+            order
+                .iter()
+                .position(|l| format!("{:?}", l.id).contains(name))
+        };
+        (at("out of date banner"), at("export dialog"))
+    });
+    assert!(
+        banner.unwrap() < dialog.unwrap(),
+        "the banner is drawn under the dialog"
+    );
+    rig.press(Key::Escape, Modifiers::NONE);
+    rig.settle();
+    assert!(!rig.shell.export.is_open(), "Esc closes the dialog");
+    std::fs::remove_dir_all(&rig.dirs[0]).ok();
+}
