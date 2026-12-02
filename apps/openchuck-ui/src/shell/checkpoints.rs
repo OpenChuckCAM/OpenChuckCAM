@@ -920,7 +920,22 @@ impl Shell {
         match answer {
             Some(Ok((checked, existing))) => {
                 self.recent_check = None;
-                self.recent_ui.missing = openchuck_app::settings::missing_in(&checked, &existing);
+                // The answer may be late. It settles only the folders it
+                // looked at that are still in the list: a project relocated
+                // or removed meanwhile is not marked again, and one it did
+                // not look at (put back by Undo meanwhile) keeps its mark.
+                let listed = self.settings.recent_folders();
+                let found = openchuck_app::settings::missing_in(&checked, &existing);
+                let mut missing: Vec<PathBuf> = self
+                    .recent_ui
+                    .missing
+                    .iter()
+                    .filter(|f| !checked.contains(f))
+                    .cloned()
+                    .collect();
+                missing.extend(found);
+                missing.retain(|f| listed.contains(f));
+                self.recent_ui.missing = missing;
             }
             Some(Err(mpsc::TryRecvError::Empty)) => ctx.request_repaint_after(RECENT_POLL),
             Some(Err(mpsc::TryRecvError::Disconnected)) => self.recent_check = None,
