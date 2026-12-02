@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.86.0
+
+- **Family release (0.86.0; CLAW; decision 0748, proposed):** imported stock is measured from its mesh in `openchuck-types` and `openchuck-path`, and `Solid` gains a mesh kind; no change to this crate.
+
 ## 0.85.0
 
 - **Family release (0.85.0; PATH-QUALITY; issues #1076 and #1083):** `openchuck-path` keeps an end the probe alone meets a Stepdown off the rotary axis and refines face flow's notes on a face that closes round on itself; no change to this crate.

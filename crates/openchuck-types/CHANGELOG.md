@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.86.0 (CLAW; decision 0748, proposed; breaking)
+
+- **Imported stock is measured (SET-04):** `Stock::bounds` and `Stock::radius` measure an imported stock's mesh, and `validate_setup` checks it against the clearance like any other stock, instead of warning that it is not available.
+- **Breaking:** `SetupWarningKind::ImportedStock` is removed; nothing gives it any more.
+- **Added:** `TriangleMesh::bounds`, the box round a mesh's vertices, and `TriangleMesh::radius_about_x`, how far they reach from the X axis.
+
 ## 0.85.0
 
 - **Family release (0.85.0; PATH-QUALITY; issues #1076 and #1083):** `openchuck-path` keeps an end the probe alone meets a Stepdown off the rotary axis and refines face flow's notes on a face that closes round on itself; no change to this crate.
