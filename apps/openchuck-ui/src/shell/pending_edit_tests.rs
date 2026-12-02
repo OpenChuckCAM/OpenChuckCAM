@@ -1886,3 +1886,87 @@ fn req_set_04_req_ui_07_choosing_imported_stock_takes_a_model_or_says_what_it_ne
     assert!(!rig.shows("Imported stock needs the blank's model"));
     assert!(rig.shows("Reaches"), "what the blank measures is shown");
 }
+
+/// With no blank in the project, the Stock section offers to import one,
+/// and the model imported that way becomes the setup's stock. An import
+/// that is cancelled, or one started some other way, leaves the stock
+/// alone (SET-04, UI-07; decision record 0748 item 9).
+#[test]
+fn req_set_04_req_ui_07_the_stock_section_offers_to_import_the_blank() {
+    const OFFER: &str = "Import the blank's model\u{2026}";
+    let mut rig = Rig::cube("imported-stock-offer", None);
+    crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
+    rig.size = egui::vec2(1920.0, 1400.0);
+    let id = rig.shell.app.as_ref().unwrap().project().setups()[0].id;
+    rig.shell.choose_setup(id, None);
+    rig.shell.open_step(Step::Setup);
+    for _ in 0..6 {
+        rig.frame(Vec::new());
+    }
+    assert!(!rig.shows(OFFER), "offered only once Imported is asked for");
+    if !rig
+        .visible_text_rects()
+        .iter()
+        .any(|(t, _)| t == "Imported")
+    {
+        click(&mut rig, "Cylinder");
+    }
+    click(&mut rig, "Imported");
+    for _ in 0..3 {
+        rig.frame(Vec::new());
+    }
+    let stock = |rig: &Rig| {
+        rig.shell.app.as_ref().unwrap().project().setups()[0]
+            .stock
+            .clone()
+    };
+    let before = stock(&rig);
+    let cube =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/stl/cube_ascii.stl");
+    // Chooses `file` in the open import dialog and waits for its check.
+    let choose = |rig: &mut Rig, name: &str| {
+        let app = rig.shell.app.as_ref().unwrap();
+        let file = app.location().join("models").join(name);
+        std::fs::copy(&cube, &file).unwrap();
+        rig.shell.import.as_mut().unwrap().set_path(app, file);
+        let deadline = std::time::Instant::now() + crate::testing::wait_limit(60);
+        while rig.shell.import.as_ref().unwrap().preview.is_none() {
+            rig.frame(Vec::new());
+            assert!(std::time::Instant::now() < deadline, "the check timed out");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        for _ in 0..4 {
+            rig.frame(Vec::new());
+        }
+    };
+
+    // Cancelled: nothing is imported, and the stock stays.
+    click(&mut rig, OFFER);
+    assert!(rig.shell.import.is_some(), "the import dialog opens");
+    click(&mut rig, "Cancel");
+    rig.settle();
+    assert!(rig.shell.import.is_none());
+    assert_eq!(stock(&rig), before);
+
+    // Added: the new model is the stock, and the section measures it.
+    click(&mut rig, OFFER);
+    choose(&mut rig, "blank.stl");
+    click(&mut rig, "Add to project");
+    rig.settle();
+    for _ in 0..4 {
+        rig.frame(Vec::new());
+    }
+    let blank = rig.shell.app.as_ref().unwrap().project().models()[1].id;
+    assert_eq!(stock(&rig).and_then(|s| s.model()), Some(blank));
+    assert!(!rig.shows(OFFER));
+    assert!(rig.shows("Reaches"), "what the blank measures is shown");
+
+    // A model imported the ordinary way afterwards does not take its place.
+    rig.shell.import_model();
+    rig.frame(Vec::new());
+    choose(&mut rig, "other.stl");
+    click(&mut rig, "Add to project");
+    rig.settle();
+    assert_eq!(rig.shell.app.as_ref().unwrap().project().models().len(), 3);
+    assert_eq!(stock(&rig).and_then(|s| s.model()), Some(blank));
+}

@@ -322,6 +322,7 @@ impl Shell {
         let mut edited: Vec<(Setup, Option<String>)> = Vec::new();
         let mut command = None;
         let mut manage_machines = false;
+        let mut import_blank = false;
         for part in SetupPart::ALL {
             let setup = edited
                 .last()
@@ -408,6 +409,7 @@ impl Shell {
                                 app.project().models(),
                                 part_extent,
                                 &known,
+                                &mut import_blank,
                             ));
                         }
                         SetupPart::PartPosition => {
@@ -495,6 +497,9 @@ impl Shell {
         );
         if manage_machines {
             self.open_machine_library();
+        }
+        if import_blank {
+            self.import_blank_for(id);
         }
         let mut changed = false;
         for (command, keys) in commands {
@@ -2015,6 +2020,10 @@ fn material_pick(
     picked
 }
 
+/// The Stock section's offer to import a blank when the project holds no
+/// model but the part.
+pub(super) const IMPORT_BLANK: &str = "Import the blank's model\u{2026}";
+
 /// The Stock section (SET-03; 11.3): the shape as a segmented control, its
 /// sizes, and the material.
 #[allow(clippy::too_many_arguments)]
@@ -2027,6 +2036,7 @@ fn stock_section(
     models: &[openchuck_app::project::ModelRef],
     part: Option<openchuck_app::setup::PartExtent>,
     known_materials: &[String],
+    import_blank: &mut bool,
 ) -> Vec<(Setup, Option<String>)> {
     let shapes: Vec<&str> = StockShape::ALL.iter().map(|s| s.name()).collect();
     let current = StockShape::of(setup.stock.as_ref())
@@ -2069,11 +2079,18 @@ fn stock_section(
     if blank_model.is_none() && ui.data(|d| d.get_temp::<bool>(wanted).unwrap_or(false)) {
         ui.label(
             RichText::new(
-                "Imported stock needs the blank's model in the project. Import the blank as \
-                 you imported the part, then choose Imported again.",
+                "Imported stock needs the blank's model in the project, imported as the part \
+                 was.",
             )
             .color(DARK.warning),
         );
+        if ui
+            .button(IMPORT_BLANK)
+            .tip("Choose the blank's file. Once it is added, it becomes this setup's stock.")
+            .clicked()
+        {
+            *import_blank = true;
+        }
     }
     // An imported solid has no numbers to edit, so the section says what it
     // measures instead: the blank's extent and how far it reaches from the

@@ -270,6 +270,10 @@ pub struct Shell {
     /// (UI-23; decision record 0697 item 2). It lives only while that
     /// dialog is open.
     start_import: Option<PathBuf>,
+    /// The setup whose Stock section opened the import dialog to bring in
+    /// its blank: the model added from that dialog becomes its stock
+    /// (SET-04; decision record 0748 item 9). Cleared when the dialog goes.
+    import_as_stock: Option<SetupId>,
     /// The name the next New project dialog starts with, for that model.
     new_name: Option<String>,
     /// The Messages line about the last drop, and how many project opens
@@ -497,6 +501,7 @@ impl Shell {
             #[cfg(test)]
             bug_report_path: None,
             start_import: None,
+            import_as_stock: None,
             new_name: None,
             drop_note: None,
             drag_line: None,
@@ -800,6 +805,7 @@ impl Shell {
         self.workholding_panel = None;
         self.machine_panel = None;
         self.import = None;
+        self.import_as_stock = None;
         // A drop's note outlives only the project open the drop itself made.
         match &mut self.drop_note {
             Some((_, opens)) if *opens > 0 => *opens -= 1,
@@ -1239,6 +1245,20 @@ impl Shell {
         }
         if self.app.is_some() && self.import.is_none() {
             self.import = Some(ImportSession::blank());
+            self.import_as_stock = None;
+        }
+    }
+
+    /// Opens the import dialog for the blank of `setup`: the model it adds
+    /// becomes that setup's stock (the Stock section's offer when the
+    /// project holds no model but the part).
+    pub(super) fn import_blank_for(&mut self, setup: SetupId) {
+        if self.defer(move |s| s.import_blank_for(setup)) {
+            return;
+        }
+        if self.app.is_some() && self.import.is_none() {
+            self.import = Some(ImportSession::blank());
+            self.import_as_stock = Some(setup);
         }
     }
 
@@ -2408,6 +2428,7 @@ impl Shell {
             ImportAction::None => {}
             ImportAction::Cancel => {
                 self.import = None;
+                self.import_as_stock = None;
                 self.rebuild_scene(true);
             }
             // The file is read and checked as a job; the model is added when
@@ -2429,10 +2450,27 @@ impl Shell {
         match session.poll_adding() {
             None => {}
             Some(Ok(prepared)) => match app.add_prepared_model(prepared) {
-                Ok(_) => {
+                Ok((model, _)) => {
                     self.jobs
                         .record(&format!("Added {}", session.path.display()));
                     self.import = None;
+                    // A blank the Stock section asked for becomes that
+                    // setup's stock, as its own undoable step after the
+                    // import.
+                    let stocked = self
+                        .import_as_stock
+                        .take()
+                        .and_then(|id| app.project().setup(id).cloned())
+                        .map(|mut setup| {
+                            setup.stock = Some(openchuck_app::project::StockSpec::imported(model));
+                            app.execute(Command::Replace(openchuck_app::project::Item::Setup(
+                                setup,
+                            )))
+                        });
+                    if let Some(Err(e)) = stocked {
+                        self.dialog =
+                            Some(Dialog::Error(Failure::new("Use the blank as stock", e)));
+                    }
                     self.rebuild_scene(true);
                 }
                 Err(e) => session.error = Some(e.to_string()),
