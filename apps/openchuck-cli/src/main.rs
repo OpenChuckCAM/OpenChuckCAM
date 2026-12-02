@@ -165,8 +165,9 @@ enum Action {
         acknowledge_collision_warnings: bool,
         /// Turn on the Thorough gouge check of every simultaneous finishing
         /// operation for this run (not saved): every move is checked along
-        /// its whole length for the whole tool, and places that could not be
-        /// shown to stay within the tolerance are left out and listed.
+        /// its whole length for the whole cutting part; a wider shank is
+        /// checked at the tested points. Places that could not be shown to
+        /// stay within the tolerance are left out and listed.
         /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
         /// ball end and 2.5 to 19 times with a flat end.
         #[arg(long)]
@@ -191,8 +192,9 @@ enum Action {
         cell: Option<f64>,
         /// Turn on the Thorough gouge check of every simultaneous finishing
         /// operation for this run (not saved): every move is checked along
-        /// its whole length for the whole tool, and places that could not be
-        /// shown to stay within the tolerance are left out and listed.
+        /// its whole length for the whole cutting part; a wider shank is
+        /// checked at the tested points. Places that could not be shown to
+        /// stay within the tolerance are left out and listed.
         /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
         /// ball end and 2.5 to 19 times with a flat end.
         #[arg(long)]

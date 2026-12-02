@@ -79,6 +79,26 @@ fn req_op_12_req_prj_04_cli_turns_the_thorough_gouge_check_on_for_one_run_only()
     assert_eq!(after, before);
 }
 
+#[test]
+fn req_op_12_cli_help_claims_the_whole_move_only_for_the_cutting_part() {
+    // The help of `--thorough-gouge-check` says what the guide says (the
+    // review of 1 Dec 2026, M6; the project owner's answer A, relayed): the
+    // whole cutting part along every move; a wider shank at the tested
+    // points.
+    for command in ["regenerate", "simulate"] {
+        let out = run(&[command.as_ref(), "--help".as_ref()]);
+        assert_eq!(out.code, Some(0), "{command}: {}", out.stderr);
+        let help = out.stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            help.contains(
+                "for the whole cutting part; a wider shank is checked at the tested points"
+            ),
+            "{command}: {help}"
+        );
+        assert!(!help.contains("whole tool"), "{command}: {help}");
+    }
+}
+
 /// `--thorough-gouge-check` stays a run-only override when the same run
 /// saves the project for another reason: renumbering the tools with
 /// `--tool-numbers auto` saves the new numbers, not the check (decision

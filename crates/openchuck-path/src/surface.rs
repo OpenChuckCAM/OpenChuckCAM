@@ -862,6 +862,53 @@ mod gap_with_error_tests {
     }
 
     #[test]
+    fn req_op_12_a_value_found_only_in_a_triangles_widened_layer_is_not_a_depth() {
+        // A triangle stands for a face within its error `e`, so its layer
+        // is searched `e` deeper than the face's (finding M4). A tool point
+        // found in that extra band may be counted by the triangle and not
+        // by the face: the face may be `e` higher, and the point then more
+        // than the layer below it. Such a value proves no depth: the answer
+        // keeps its proven bound and has no real value above it. A value
+        // found within the layer less the error is counted by the face
+        // wherever it is, and gives the interval (the review of 2 Dec 2026,
+        // the witness finding; the owner's answer Q-1057-ROUND2 B).
+        let v = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+        let surface = MeshSurface::new(&TriangleMesh {
+            vertices: vec![v(-50.0, -50.0, 0.0), v(50.0, -50.0, 0.0), v(0.0, 50.0, 0.0)],
+            triangles: vec![[0, 1, 2]],
+        })
+        .unwrap();
+        let (limit, e) = (0.0125, 0.005);
+        let at = |top: f64| ToolLine {
+            origin: Point3::new(0.0, 0.0, top - 10.0),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        };
+        let query = GapQuery::pose(limit);
+        // In the band: 0.010 mm below the triangle, which may stand for a
+        // face 0.005 mm above it, 0.015 mm below that.
+        let band = surface
+            .tool_gap_with(&flat(), &at(-0.010), &query, &|_| e, e)
+            .expect("within the widened layer");
+        assert!(band.lower <= -0.010, "{band:?}");
+        assert!(band.upper.is_infinite() && band.upper > 0.0, "{band:?}");
+        // Reaching up into the layer less the error, 0.0075 mm below the
+        // triangle, the tool has a point every face within the error
+        // counts, and it reaches down through each such face's whole layer:
+        // the gap is the layer's depth whichever the face is, a real value.
+        let inside = surface
+            .tool_gap_with(&flat(), &at(-0.005), &query, &|_| e, e)
+            .unwrap();
+        assert!((inside.upper + limit).abs() < 1e-9, "{inside:?}");
+        assert!(inside.lower <= -limit, "{inside:?}");
+        // With no error, the layer is the face's: the value found at its
+        // floor is the gap, as before.
+        let exact = surface
+            .tool_gap_with(&flat(), &at(-0.010), &query, &|_| 0.0, 0.0)
+            .unwrap();
+        assert!((exact.upper + limit).abs() < 1e-9, "{exact:?}");
+    }
+
+    #[test]
     fn req_op_12_a_tool_within_the_side_margin_is_counted_by_the_face_across_it() {
         // A face's side margin (`gap::SIDE_MARGIN`, 1e-7 mm) takes a tool
         // that far over the side as off the face. Where another face is
@@ -920,6 +967,30 @@ mod gap_with_error_tests {
                 assert!(gap.lower >= -limit - 1e-9, "{name} {query:?}: {gap:?}");
             }
         }
+    }
+
+    #[test]
+    fn req_op_12_a_budgeted_query_with_no_acceptance_is_narrowed_as_the_budget_allows() {
+        // Only a query with an acceptance stops at the first value found
+        // below it: one given a number of pieces and no acceptance has no
+        // pass to settle, so it narrows its answer as far as the pieces
+        // allow, as a query with no budget does (the review of 2 Dec 2026,
+        // the budgeted early-exit finding).
+        let surface = uneven();
+        let tool = bull();
+        let line = ToolLine {
+            origin: Point3::new(0.3, -0.2, -0.3),
+            axis: UnitVec3::new(Vec3::new(0.3, 0.2, 1.0)).unwrap(),
+        };
+        let query = GapQuery::pose(4.0);
+        let exact = surface.tool_gap(&tool, &line, &query).unwrap();
+        let budgeted = surface
+            .tool_gap(&tool, &line, &query.within_pieces(4096))
+            .unwrap();
+        assert!(
+            budgeted.upper - budgeted.lower <= exact.upper - exact.lower + GAP_ACCURACY,
+            "{budgeted:?} against {exact:?}"
+        );
     }
 
     #[test]

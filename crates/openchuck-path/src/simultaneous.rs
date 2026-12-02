@@ -50,8 +50,9 @@
 //! split.
 //!
 //! **Every kept move is proven (OP-12; decision record 0729, Q3).**
-//! Before a move is kept, the whole tool is tested over the whole move, not
-//! only at those poses: in the machine's frame the tool only translates
+//! Before a move is kept, the whole cutting part is tested over the whole
+//! move, not only at those poses (a wider shank is tested at those poses
+//! only): in the machine's frame the tool only translates
 //! while the part turns under it, so each piece of the move sweeps a convex
 //! shape whose gap from the surface the source answers proven
 //! ([`SurfaceSource::tool_gap`](crate::SurfaceSource::tool_gap)), and the
@@ -116,7 +117,7 @@ pub mod parameter {
     /// finishing's (decision records 0390 and 0497).
     pub const PASS_SHAPE: &str = crate::helical::parameter::PASS_SHAPE;
     /// The Thorough gouge check: whether every move is proven within the
-    /// tolerance for the whole tool (decision record 0729; the
+    /// tolerance for the whole cutting part (decision record 0729; the
     /// project owner's answer of 29 Nov 2026). Off by default and for an
     /// operation saved before it (project schema 30).
     pub const THOROUGH_CHECK: &str = "thorough_check";
@@ -514,7 +515,8 @@ fn thorough_check_spec() -> ParameterSpec {
         name: parameter::THOROUGH_CHECK.to_owned(),
         label: "Thorough gouge check".to_owned(),
         description: "Checks every move against the part along its whole length, for the whole \
-                      tool, to within the tolerance measured into the part along each face's \
+                      cutting part; a wider shank is checked at the tested points. It checks \
+                      to within the tolerance measured into the part along each face's \
                       normal, and leaves out and lists the places that could not be shown to \
                       stay within it. Beside a sharp edge, the tool can come a little nearer \
                       than the tolerance measured another way. Generation takes longer than without \
@@ -523,7 +525,8 @@ fn thorough_check_spec() -> ParameterSpec {
                       STEP surface contact says where the tool rests; this check says how the \
                       moves between rests are checked. With it on, on a STEP part, a tool that \
                       Exact STEP surface contact does not place rests within a third of the \
-                      tolerance of the exact faces, on the surface this check measures. Off, \
+                      tolerance of the exact faces, on the surface this check measures, unless \
+                      the operation has a selection set. Off, \
                       each move is checked at points along it, and nothing between them. Either \
                       way, check the toolpath and the simulation before running the program."
             .to_owned(),
@@ -889,7 +892,8 @@ struct Plan<'a> {
     /// 0729, Q2 and Q3).
     allowed: f64,
     /// Whether the Thorough gouge check is on ([`parameter::THOROUGH_CHECK`]):
-    /// every kept move proven within the tolerance for the whole tool.
+    /// every kept move proven within the tolerance for the whole cutting
+    /// part.
     /// Off, each move is tested at its middle and quarter points, and along
     /// a long move, as before it (decision record 0729).
     thorough: bool,
@@ -3491,7 +3495,7 @@ impl Plan<'_> {
             None => {}
         }
         // The proof (decision record 0729, Q3), with the Thorough
-        // gouge check on: the move is kept only when the whole tool over the
+        // gouge check on: the move is kept only when the whole cutting part over the
         // whole move cuts no deeper than allowed. One that fails is halved,
         // then raised at its middle; after that it is left out and the place
         // marked.

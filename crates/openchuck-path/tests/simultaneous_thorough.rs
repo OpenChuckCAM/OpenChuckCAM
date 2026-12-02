@@ -3,7 +3,7 @@
 //! record 0729, the project owner's answer of 29 Nov 2026): an
 //! Advanced setting, off by default. Off, the strategy is as it was before
 //! the check: it asks the surface no gap and reports no gouge or thin wall.
-//! On, every kept move is proven within the tolerance for the whole tool,
+//! On, every kept move is proven within the tolerance for the whole cutting part,
 //! and the places that cannot be are left out and listed.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
@@ -18,6 +18,7 @@ use openchuck_path::{
     UnreachedReason,
 };
 use openchuck_types::geometry::{Aabb, Point3, UnitVec3};
+use openchuck_types::ir::MoveKind;
 use openchuck_types::job::{CancelToken, JobContext, NoProgress};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::RevolvedProfile;
@@ -201,6 +202,14 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
     let text = spec.description.to_lowercase();
     assert!(text.contains("longer"), "{text}");
     assert!(!text.contains("safe"), "{text}");
+    // It claims a whole move only for the cutting part: a wider shank is
+    // checked at the tested points (the review of 1 Dec 2026, M6; the
+    // project owner's answer A, relayed), and it names no other "whole tool".
+    assert!(
+        text.contains("for the whole cutting part; a wider shank is checked at the tested points"),
+        "{text}"
+    );
+    assert!(!text.contains("whole tool"), "{text}");
     // It says which measure the tolerance is in, and that beside a sharp edge
     // the tool can come nearer by another (the project owner's answer to
     // Q-WORDING, A, of 30 Nov 2026, relayed; until Q-MEASURE is answered).
@@ -241,6 +250,14 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
     assert!(
         spec.description
             .contains("within a third of the tolerance of the exact faces"),
+        "{}",
+        spec.description
+    );
+    // An operation with a selection set keeps the import's placement (the
+    // review of 1 Dec 2026, M2; the project owner's answer A, relayed).
+    assert!(
+        spec.description
+            .contains("unless the operation has a selection set"),
         "{}",
         spec.description
     );
@@ -790,6 +807,24 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_on_the_axis_is_proven() {
             "{pattern}: no move of the shoulder's turn was proven: the widest ring of queries \
              at one X spans {widest:.1} degrees ({} queries)",
             tips.len()
+        );
+        // And the proven turn is kept: the cutting moves at the shoulder's
+        // X, links left out, go at least half way round (the review of 2 Dec
+        // 2026, on this test).
+        let mut from = path.group.start;
+        let mut turned = 0.0;
+        for s in &path.group.segments {
+            if s.kind == MoveKind::Cutting
+                && (from.tip.x - 8.5).abs() < 0.1
+                && (s.end.tip.x - 8.5).abs() < 0.1
+            {
+                turned += (s.end.a.0 - from.a.0).abs();
+            }
+            from = s.end;
+        }
+        assert!(
+            turned >= 180.0,
+            "{pattern}: the cutting moves at the shoulder turn {turned:.1} degrees"
         );
     }
 }

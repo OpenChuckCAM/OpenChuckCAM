@@ -204,9 +204,11 @@ pub struct GapQuery {
     /// little cost, and has another way to settle it when it is not
     /// (decision record 0729, Q3: bounding a stretch of a move
     /// before sampling it). With [`accept`](Self::accept) set and no
-    /// pieces allowed, the answer is from each face's own bounds alone.
-    /// An answer cut short so is proven as far as its `lower` says and no
-    /// further: never a pass.
+    /// pieces allowed, the answer is from each face's own bounds alone, and
+    /// with some allowed the search also stops once it finds a value below
+    /// the acceptance; with no acceptance it narrows as far as the pieces
+    /// allow. An answer cut short so is proven as far as its `lower` says
+    /// and no further: never a pass.
     pub pieces: Option<usize>,
 }
 
@@ -2074,6 +2076,7 @@ pub(crate) fn search(
         queue: BinaryHeap::new(),
         order: 0,
         best: None,
+        best_on: None,
         limit,
         error,
         neighbours,
@@ -2115,8 +2118,8 @@ pub(crate) fn search(
         let Some(piece) = state.queue.pop() else {
             break found;
         };
-        // A caller that gave a number of pieces only asks whether the gap
-        // is above its acceptance (lane SE-PERF). A value found below it
+        // A caller that gave a number of pieces and an acceptance only asks
+        // whether the gap is above it (lane SE-PERF). A value found below it
         // settles that: the answer's lower bound is at most the value
         // found, kept less its triangle's error, so it can no longer reach
         // the acceptance whatever the search does next, and the answer is
@@ -2124,7 +2127,10 @@ pub(crate) fn search(
         // error is not zero this stops before a real point is confirmed
         // below the acceptance: the answer is unproven either way (the
         // review of 29 Nov 2026, lane A finding 2; the plan's step 1).
-        if budget.is_some() && state.best.is_some_and(|(value, _, _)| value < accept) {
+        if budget.is_some()
+            && accept.is_finite()
+            && state.best.is_some_and(|(value, _, _)| value < accept)
+        {
             break piece.lower.min(found);
         }
         if piece.lower >= found - GAP_ACCURACY || piece.lower >= accept || piece.lower > limit {
@@ -2197,22 +2203,35 @@ pub(crate) fn search(
             );
         }
     };
-    // The best was kept less its triangle's error, as the bounds are; the
-    // exact face's value is at most the triangle's plus that error.
-    // A search that ran out of pieces with nothing found has not shown the
-    // tool clear: it answers its bound, with no real value above it.
-    if state.best.is_none() && pieces >= cap && lower <= limit {
-        return Some(ToolGap {
+    let best = state
+        .best
+        .map(|(found, at, e)| (found, at, state.counted_upper(found, at, e)));
+    ended(best, lower, limit, body.tip)
+}
+
+/// What a search answers once it stops with `lower`, its proven bound, and
+/// `best`, the real value it found (kept less its triangle's error, as the
+/// bounds are), the face point under it and the most the exact face's
+/// value can be ([`Search::counted_upper`]): nothing when the bound is
+/// above `limit`. A search that stopped with nothing found,
+/// out of pieces or at the smallest piece it splits, has not shown the
+/// tool clear: it answers its bound, at the tool's tip, with no real value
+/// above it.
+fn ended(best: Option<(f64, Point3, f64)>, lower: f64, limit: f64, tip: Point3) -> Option<ToolGap> {
+    if lower > limit {
+        return None;
+    }
+    Some(match best {
+        None => ToolGap {
             lower,
             upper: f64::INFINITY,
-            at: body.tip,
-        });
-    }
-    let (found, at, e) = state.best?;
-    (lower <= limit).then_some(ToolGap {
-        lower: lower.min(found),
-        upper: found + 2.0 * e,
-        at,
+            at: tip,
+        },
+        Some((found, at, upper)) => ToolGap {
+            lower: lower.min(found),
+            upper,
+            at,
+        },
     })
 }
 
@@ -2247,6 +2266,12 @@ struct Search<'a, 'b> {
     /// The best value found less its triangle's error, its point and that
     /// error.
     best: Option<(f64, Point3, f64)>,
+    /// Where the best value was found: its piece's triangle, corners and
+    /// normal, the pose (a fraction), and whether it was below the face (in
+    /// the clipped region), so that a value found only in the triangle's
+    /// widened layer can be measured again in the face's own
+    /// ([`Search::counted_upper`]).
+    best_on: Option<FoundOn>,
     limit: f64,
     /// Each triangle's largest distance from the exact surface it stands
     /// for (zero for a mesh, which is its own surface): taken off every
@@ -2262,6 +2287,16 @@ struct Search<'a, 'b> {
     /// Each triangle's clips, its convex neighbours' planes moved in by
     /// `inside`, and every neighbour's normal.
     clips: BTreeMap<u32, FaceClips>,
+}
+
+/// Where a search's best value was found ([`Search::best_on`]).
+#[derive(Clone, Copy)]
+struct FoundOn {
+    triangle: u32,
+    corners: [Point3; 3],
+    normal: Vec3,
+    f: f64,
+    below: bool,
 }
 
 /// A triangle's clips (its convex neighbours' planes moved in) and every
@@ -2574,6 +2609,43 @@ impl Search<'_, '_> {
         (true, least)
     }
 
+    /// The most the exact face's gap can be, given the best value `found`
+    /// (kept less the triangle's error `e`) at the face point `at`. The
+    /// tool's lowest point found in that column is `found + e` above the
+    /// triangle, no deeper than the triangle's widened layer. A face within
+    /// `e` of the triangle counts the tool's points no deeper than its own
+    /// layer, so it reads the tool's lowest point, or its layer's floor
+    /// where the tool reaches through it: the gap is at most the larger of
+    /// `found + 2e` and the floor, `-limit`. This holds only if the
+    /// tool has a point in every such face's layer, which it does wherever
+    /// it reaches up to the layer less `e` below the triangle. A point
+    /// found deeper than that is checked again along the same column; where
+    /// the tool does not reach up to it, a face may count nothing there,
+    /// and the answer has no real value (the review of 2 Dec 2026, the
+    /// witness finding).
+    fn counted_upper(&mut self, found: f64, at: Point3, e: f64) -> f64 {
+        let upper = (found + 2.0 * e).max(-self.limit);
+        let narrow = self.limit - e;
+        if e <= 0.0 || found + e >= -narrow {
+            return upper;
+        }
+        let Some(on) = self.best_on else {
+            return f64::INFINITY;
+        };
+        let clipped = self.face(on.corners, on.normal, on.triangle);
+        let face = if on.below {
+            clipped
+        } else {
+            Face {
+                clips: Vec::new(),
+                ..clipped
+            }
+        };
+        self.body
+            .column(&face, at, on.f, narrow)
+            .map_or(f64::INFINITY, |_| upper)
+    }
+
     /// Measures a piece at a single pose (no shift or turn) by the tool's
     /// lower surface along the face's normal and its columns, without the
     /// dual (the owner's confirmation of 27 Nov 2026: at the move check's
@@ -2651,6 +2723,13 @@ impl Search<'_, '_> {
             && self.best.is_none_or(|(b, _, _)| h - e < b)
         {
             self.best = Some((h - e, at, e));
+            self.best_on = Some(FoundOn {
+                triangle: piece.triangle,
+                corners: piece.corners,
+                normal: piece.normal,
+                f: 0.0,
+                below: h < 0.0 && !clipped.clips.is_empty(),
+            });
         }
         Piece {
             lower: piece.lower.max(bound.max(-self.limit) - e),
@@ -2806,6 +2885,13 @@ impl Search<'_, '_> {
             hint = f;
             if self.best.is_none_or(|(b, _, _)| h - e < b) {
                 self.best = Some((h - e, at, e));
+                self.best_on = Some(FoundOn {
+                    triangle: piece.triangle,
+                    corners: piece.corners,
+                    normal: piece.normal,
+                    f,
+                    below: h < 0.0 && has_clips,
+                });
             }
         }
         Piece {
@@ -3009,4 +3095,32 @@ fn pr(p: ProfilePoint) -> f64 {
 /// A profile point's height.
 fn pz(p: ProfilePoint) -> f64 {
     p.height.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn req_op_12_a_search_that_found_nothing_within_its_bound_has_not_shown_the_tool_clear() {
+        // A search can stop with no real value found while its bound is
+        // still within the layer: at the smallest piece it splits, as when
+        // it runs out of pieces. It has not shown the tool clear, so it
+        // answers its bound with no real value above it, and the move check
+        // fails the move rather than skip the sample (the review of 2 Dec
+        // 2026, the minimum-piece finding).
+        let tip = Point3::new(1.0, 2.0, 3.0);
+        let gap = ended(None, -0.02, 0.0125, tip).expect("the bound is within the layer");
+        assert!((gap.lower + 0.02).abs() < 1e-12, "{gap:?}");
+        assert!(gap.upper.is_infinite() && gap.upper > 0.0, "{gap:?}");
+        assert_eq!(gap.at, tip);
+        // A bound above the layer is clear, found or not.
+        assert!(ended(None, 0.02, 0.0125, tip).is_none());
+        assert!(ended(Some((-0.01, tip, 0.0)), 0.02, 0.0125, tip).is_none());
+        // A real value found gives the interval, up to the most the exact
+        // face's value can be.
+        let at = Point3::new(0.0, 0.0, 0.0);
+        let gap = ended(Some((-0.01, at, -0.008)), -0.012, 0.0125, tip).unwrap();
+        assert_eq!((gap.lower, gap.upper, gap.at), (-0.012, -0.008, at));
+    }
 }
