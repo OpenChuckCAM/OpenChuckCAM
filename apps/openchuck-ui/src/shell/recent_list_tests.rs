@@ -454,6 +454,50 @@ fn req_ui_23_the_missing_question_removes_or_cancels() {
     std::fs::remove_dir_all(root).ok();
 }
 
+/// A missing project removed from the list and put back with Undo is still
+/// missing: greyed, and choosing it asks again.
+#[test]
+fn req_ui_23_undo_keeps_a_missing_project_missing() {
+    let (mut rig, root, made) = rig_with_recent("list-missing-undo", 2);
+    std::fs::remove_dir_all(&made[1]).unwrap();
+    checked(&mut rig);
+    rig.shell.remove_recent_entry(&made[1]);
+    rig.frame(Vec::new());
+    click_exact(&mut rig, "Undo");
+    rig.frame(Vec::new());
+    assert_eq!(folders(&rig), made);
+    assert_eq!(rig.shell.recent_ui.missing, [made[1].clone()]);
+    assert!(rig.shows("Folder not found · "), "{:?}", rig.texts());
+    click(&mut rig, "job-1");
+    rig.frame(Vec::new());
+    assert!(
+        matches!(&rig.shell.dialog, Some(Dialog::RecentMissing(f)) if *f == made[1]),
+        "{:?}",
+        rig.shell.dialog
+    );
+    std::fs::remove_dir_all(root).ok();
+}
+
+/// Locate… starts the Open dialog at the folder that held the project, as
+/// written: it does not look at the disk on the window's thread, where a
+/// drive or share that is not connected could stall it. Here that folder
+/// is gone too, and the dialog still starts there.
+#[test]
+fn req_ui_23_locate_starts_at_the_folder_that_held_it_without_looking() {
+    let (mut rig, root, made) = rig_with_recent("list-locate-gone", 1);
+    let deep = made[0].join("inner").join("part");
+    rig.shell.locate_recent(deep.clone(), &rig.ctx.clone());
+    rig.frame(Vec::new());
+    match &rig.shell.dialog {
+        Some(Dialog::Folder { create, folder, .. }) => {
+            assert!(!create);
+            assert_eq!(*folder, super::checkpoints::shown(&made[0].join("inner")));
+        }
+        other => panic!("expected the Open dialog, got {other:?}"),
+    }
+    std::fs::remove_dir_all(root).ok();
+}
+
 /// Opening a project puts it first with the time now, and an Undo still
 /// offered is withdrawn (the list has changed since).
 #[test]

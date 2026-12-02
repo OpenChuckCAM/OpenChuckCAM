@@ -63,6 +63,9 @@ pub(super) struct RecentUi {
 #[derive(Debug, Clone)]
 pub(super) struct Undone {
     pub(super) removed: Vec<(usize, RecentProject)>,
+    /// Those of `removed` whose folder was found missing: Undo marks them
+    /// missing again.
+    pub(super) missing: Vec<PathBuf>,
     pub(super) text: String,
 }
 
@@ -165,6 +168,11 @@ impl Shell {
                 ui.label(RichText::new(&undone.text).color(ui.visuals().weak_text_color()));
                 if quiet_link(ui, "Undo").clicked() {
                     self.settings.restore_recent(undone.removed);
+                    for folder in undone.missing {
+                        if !self.recent_ui.missing.contains(&folder) {
+                            self.recent_ui.missing.push(folder);
+                        }
+                    }
                     self.settings_touched();
                     self.recent_ui.undo = None;
                 }
@@ -174,6 +182,7 @@ impl Shell {
             let removed = self.settings.clear_recent();
             self.recent_ui.undo = Some(Undone {
                 removed,
+                missing: self.recent_ui.missing.clone(),
                 text: "Recent list cleared.".to_owned(),
             });
             self.recent_ui.cursor = 0;
@@ -346,8 +355,16 @@ impl Shell {
     pub(super) fn remove_recent_entry(&mut self, folder: &Path) {
         if let Some(removed) = self.settings.remove_recent(folder) {
             let name = removed.1.name();
+            let missing: Vec<PathBuf> = self
+                .recent_ui
+                .missing
+                .iter()
+                .filter(|m| *m == folder)
+                .cloned()
+                .collect();
             self.recent_ui.undo = Some(Undone {
                 removed: vec![removed],
+                missing,
                 text: format!("{name} removed from the list."),
             });
             self.recent_ui.missing.retain(|m| m != folder);
@@ -357,13 +374,12 @@ impl Shell {
     }
 
     /// Locate… for a missing project: the Open dialog, and the project
-    /// opened from it replaces the missing entry.
+    /// opened from it replaces the missing entry. The dialog starts at the
+    /// folder that held it, as written: the disk is not looked at here, on
+    /// the window's thread, where a drive or share that is not connected
+    /// could stall it (the folder check runs off the thread, issue 381).
     pub(super) fn locate_recent(&mut self, folder: PathBuf, ctx: &egui::Context) {
-        let start = folder
-            .ancestors()
-            .skip(1)
-            .find(|a| a.is_dir())
-            .map(super::checkpoints::shown);
+        let start = folder.parent().map(super::checkpoints::shown);
         self.recent_ui.relocating = Some(folder);
         self.open_hint = start;
         self.request(Next::Open, ctx);

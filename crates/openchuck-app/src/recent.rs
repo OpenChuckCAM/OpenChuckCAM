@@ -126,11 +126,20 @@ pub fn folder_forms(folder: &Path, home: Option<&Path>) -> Vec<String> {
     let mut forms = vec![full.clone()];
     let mut text = full;
     if let Some(home) = home.map(shown).filter(|h| !h.is_empty()) {
+        // Windows paths are compared without regard to case, as Windows
+        // does; others exactly, as their file systems do.
+        let same = |a: &str, b: &str| {
+            if sep == '\\' {
+                a.eq_ignore_ascii_case(b)
+            } else {
+                a == b
+            }
+        };
         let under = text.len() > home.len()
             && text.is_char_boundary(home.len())
-            && text[..home.len()].eq_ignore_ascii_case(&home)
+            && same(&text[..home.len()], &home)
             && text[home.len()..].starts_with(sep);
-        if text.eq_ignore_ascii_case(&home) {
+        if same(&text, &home) {
             text = "~".to_owned();
             forms.push(text.clone());
         } else if under {
@@ -328,6 +337,36 @@ mod tests {
                 Some(Path::new("/home/you"))
             ),
             ["/home/yourself", "/…/yourself"]
+        );
+    }
+
+    /// A Unix path is case-sensitive: a folder that differs from the home
+    /// folder only in case is another folder and is not shown under `~`.
+    /// A Windows path is not: `c:\users\you` is the home folder `C:\Users\you`.
+    #[test]
+    fn req_ui_23_the_home_folder_is_matched_with_the_systems_case_rule() {
+        assert_eq!(
+            folder_forms(
+                Path::new("/home/alice/cam/part"),
+                Some(Path::new("/home/Alice"))
+            ),
+            ["/home/alice/cam", "/home/…/cam", "/…/cam"]
+        );
+        assert_eq!(
+            folder_forms(
+                Path::new("/home/alice/part"),
+                Some(Path::new("/home/Alice"))
+            ),
+            ["/home/alice", "/…/alice"]
+        );
+        assert_eq!(
+            folder_forms(
+                Path::new(r"c:\users\you\cam\part"),
+                Some(Path::new(r"C:\Users\you"))
+            )
+            .get(1)
+            .map(String::as_str),
+            Some(r"~\cam")
         );
     }
 

@@ -819,6 +819,7 @@ impl Shell {
                 let removed = self.settings.clear_recent();
                 self.recent_ui.undo = Some(super::recent_list::Undone {
                     removed,
+                    missing: self.recent_ui.missing.clone(),
                     text: "Recent list cleared.".to_owned(),
                 });
                 self.settings_touched();
