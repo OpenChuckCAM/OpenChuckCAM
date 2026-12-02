@@ -432,6 +432,91 @@ fn req_ui_23_req_ui_15_a_missing_folder_is_kept_and_locate_replaces_it() {
     std::fs::remove_dir_all(root).ok();
 }
 
+/// A folder check asked before Locate… replaced the missing project, and
+/// answered after, does not mark the old folder missing again: only the
+/// folders still in the list take its answer. (On a slow computer the
+/// check runs again every few seconds, so such an answer can arrive at
+/// any time.)
+#[test]
+fn req_ui_23_req_ui_15_a_late_folder_check_does_not_mark_a_relocated_project_missing() {
+    let (mut rig, root, made) = rig_with_recent("list-late-relocate", 2);
+    std::fs::remove_dir_all(&made[0]).unwrap();
+    checked(&mut rig);
+    assert_eq!(rig.shell.recent_ui.missing, [made[0].clone()]);
+    // A new check of [job-0, job-1] is asked, and held.
+    let gate = std::sync::Arc::new(std::sync::Mutex::new(()));
+    let held = gate.lock().unwrap();
+    rig.shell.recent_gate = Some(std::sync::Arc::clone(&gate));
+    rig.shell.recent_checked_at = None;
+    rig.frame(Vec::new());
+    assert!(rig.shell.recent_check.is_some(), "the check was asked");
+    // Meanwhile Locate… finds the project somewhere else.
+    rig.shell.locate_recent(made[0].clone(), &rig.ctx.clone());
+    rig.frame(Vec::new());
+    let moved = root.join("moved");
+    Shell::with_settings(false, None, None).create(moved.join("job-0"), "Job");
+    let moved = moved.join("job-0").canonicalize().unwrap();
+    rig.shell.dialog = Some(Dialog::Folder {
+        create: false,
+        folder: super::checkpoints::shown(&moved),
+        name: String::new(),
+    });
+    rig.shell.accept_form_dialog();
+    rig.frame(Vec::new());
+    assert_eq!(folders(&rig), [moved, made[1].clone()]);
+    assert!(rig.shell.recent_ui.missing.is_empty());
+    // The held answer, made before the move, now arrives.
+    drop(held);
+    let deadline = std::time::Instant::now() + crate::testing::wait_limit(10);
+    while rig.shell.recent_check.is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the check never ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.frame(Vec::new());
+    }
+    assert!(
+        rig.shell.recent_ui.missing.is_empty(),
+        "a folder no longer in the list is not marked: {:?}",
+        rig.shell.recent_ui.missing
+    );
+    std::fs::remove_dir_all(root).ok();
+}
+
+/// A folder check that did not look at a project (it was out of the list
+/// when the check was asked) leaves that project's mark as it is: a
+/// missing project put back by Undo meanwhile stays missing.
+#[test]
+fn req_ui_23_a_late_folder_check_leaves_a_project_it_did_not_look_at() {
+    let (mut rig, root, made) = rig_with_recent("list-late-undo", 2);
+    std::fs::remove_dir_all(&made[1]).unwrap();
+    checked(&mut rig);
+    rig.shell.remove_recent_entry(&made[1]);
+    // A check of [job-0] alone is asked, and held.
+    let gate = std::sync::Arc::new(std::sync::Mutex::new(()));
+    let held = gate.lock().unwrap();
+    rig.shell.recent_gate = Some(std::sync::Arc::clone(&gate));
+    rig.shell.recent_checked_at = None;
+    rig.frame(Vec::new());
+    assert!(rig.shell.recent_check.is_some(), "the check was asked");
+    click_exact(&mut rig, "Undo");
+    rig.frame(Vec::new());
+    assert_eq!(rig.shell.recent_ui.missing, [made[1].clone()]);
+    drop(held);
+    let deadline = std::time::Instant::now() + crate::testing::wait_limit(10);
+    while rig.shell.recent_check.is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the check never ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.frame(Vec::new());
+    }
+    assert_eq!(rig.shell.recent_ui.missing, [made[1].clone()]);
+    std::fs::remove_dir_all(root).ok();
+}
+
 /// Remove from the list, from the missing question, takes the entry out
 /// with Undo; Cancel leaves it.
 #[test]
