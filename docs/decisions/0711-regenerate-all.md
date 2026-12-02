@@ -68,6 +68,17 @@ A Regenerate all that makes a toolpath differently, or has nothing kept to compa
 
 Tests, each watched failing without its part of the fix: `operation::req_ui_09_req_gc_07_a_toolpath_made_differently_drops_a_disabled_operation_made_on_it` (under 4 s; it also checks that nothing is dropped when nothing differs) and `pipeline::tests::req_gc_07_a_stock_from_before_a_replaced_toolpath_is_not_kept` (under 2 s).
 
+## Note of 1 Dec 2026, lane REGEN-GAPS (issue #999)
+
+Status of this note: Accepted by the project owner on 1 Dec 2026, relayed by the coordinator (decision 0049). It was proposed by lane REGEN-GAPS on 30 Nov 2026.
+
+The three findings left open on #911 are closed, all from one cause: the count of replaced toolpaths moved only when a forced run noticed a difference, not when a result was put over a different one under the same key.
+- A put that replaces a different toolpath under a key (a forced run's put after an overlapping posting run put its own in the window after the replacement was counted) is now itself a replacement, counted under the cache lock: the posted files and every result but the run's own are dropped. A forced run cancelled part way no longer leaves a replaced entry beside a dependent one (finding 1), and files posted from the other run's toolpath are not kept beside the new one (finding 2).
+- The key of the posted files holds each toolpath by identity, so files are kept only for the very toolpaths they were posted from (finding 2, the fix CodeRabbit proposed). An equal toolpath put again keeps the allocation already held, so files posted from it stay reusable.
+- A run records the count it was made under (`Regeneration::replaced`); `output_preview`, `prepare_output` and `write_output` refuse a run whose count is not the cache's (finding 3), the same refusal as a project edited since. A run made after the replacement is accepted.
+
+Tests: `pipeline::tests::req_gc_07_req_ui_09_a_put_over_a_different_path_drops_what_was_made_on_the_old_one`, `req_gc_07_posted_files_are_bound_to_the_paths_they_were_made_from`, `req_gc_07_req_nfr_12_output_from_a_run_kept_across_a_replaced_toolpath_is_refused`. No format change, no library-family change.
+
 ## Owner check
 
 1. Open the baluster tutorial project, `testdata/examples/baluster/baluster-project` (copy it first), and press **Generate stale (2)**.

@@ -1,0 +1,31 @@
+   Compiling serde v1.0.229
+   Compiling openchuck-import v0.79.0 (/home/user/OpenChuckCAM/crates/openchuck-import)
+   Compiling openchuck-types v0.79.0 (/home/user/OpenChuckCAM/crates/openchuck-types)
+   Compiling minijinja v3.1.0
+   Compiling openchuck-path v0.79.0 (/home/user/OpenChuckCAM/crates/openchuck-path)
+   Compiling openchuck-geom v0.79.0 (/home/user/OpenChuckCAM/crates/openchuck-geom)
+   Compiling openchuck-post v0.79.0 (/home/user/OpenChuckCAM/crates/openchuck-post)
+   Compiling openchuck-sim v0.79.0 (/home/user/OpenChuckCAM/crates/openchuck-sim)
+   Compiling openchuck-project v0.79.0 (/home/user/OpenChuckCAM/crates/openchuck-project)
+   Compiling openchuck-gcode v0.79.0 (/home/user/OpenChuckCAM/crates/openchuck-gcode)
+   Compiling openchuck-app v0.79.0 (/home/user/OpenChuckCAM/crates/openchuck-app)
+   Compiling openchuck-testkit v0.79.0 (/home/user/OpenChuckCAM/crates/openchuck-testkit)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 15s
+     Running `target/release/examples/step_accuracy --only m2 --ops sim_flat,sim_flat_on --parts blisk --forms d --threads all`
+# step_accuracy (decision 0211)
+cpu:   Intel(R) Xeon(R) Processor @ 2.30GHz
+cores: 4
+build: release
+
+part: /home/user/OpenChuckCAM/crates/openchuck-app/../../testdata/step/valid/blisk.step
+part placed: X 10.000 to 60.000, Y -20.000 to 20.000, Z -20.000 to 20.000
+form c deflection: 0.001 mm and 0.1 rad
+M2 bounded checker: 25 faces in 34640 starting pieces; tolerance 0.0005 mm, margin 1 mm, budget 4000000 pieces a station
+
+## form d (STEP, exact contacts where the strategy takes them): 15936 triangles
+### M2: the cut against the exact faces
+operation | stock mm | stations | deepest cut mm | proven at most | (at poses) | largest gap mm | drop error: deepest in | furthest out | proven at most | contact stations | widest interval mm | cut within 0.01 mm | gap within 0.01 mm
+sim_flat | 0 | 1158020 | 0.0898 | 0.0903 | 0.0001 | 0.0056 | 0.0070 | 0.0062 | 0.0074 | 678858 | 0.000500 | NO | yes
+sim_flat_on | 0 | 1165820 | 0.0107 | 0.0110 | 0.0001 | 0.0056 | 0.0070 | 0.0062 | 0.0074 | 690118 | 0.000500 | NO | yes
+M2 qualified: widest interval 0.000500 mm (under 0.001 mm)
+rc=0

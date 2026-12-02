@@ -1,0 +1,10 @@
+[package]
+name = "proto"
+version = "0.0.0"
+edition = "2024"
+[workspace]
+[dependencies]
+openchuck-types = { path = "../wt/crates/openchuck-types" }
+openchuck-testkit = { path = "../wt/crates/openchuck-testkit" }
+[profile.release]
+debug = false
