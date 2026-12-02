@@ -65,6 +65,7 @@ pub(crate) mod marks;
 mod out_of_date;
 mod pending;
 mod pending_pick;
+mod recent_list;
 mod reminders;
 mod tree;
 
@@ -84,6 +85,8 @@ mod history_tests;
 mod open_recovery_tests;
 #[cfg(test)]
 mod pending_edit_tests;
+#[cfg(test)]
+mod recent_list_tests;
 #[cfg(test)]
 mod recent_tests;
 #[cfg(test)]
@@ -204,6 +207,9 @@ enum Dialog {
         operation: OperationId,
         height: String,
     },
+    /// A recent project whose folder is gone was opened: Locate…, Remove
+    /// from the list, or Cancel (decision 0735 item 2).
+    RecentMissing(PathBuf),
 }
 
 /// What the dialog that turns adaptive spacing on from a saved zero says
@@ -242,6 +248,9 @@ pub struct Shell {
     /// The recent project chosen in this frame, so the action log can leave
     /// its folder name out (NFR-18).
     recent_clicked: Option<std::path::PathBuf>,
+    /// The start card's recent list: its keyboard row, Show all, Undo and
+    /// the folders found missing (decision 0735).
+    recent_ui: recent_list::RecentUi,
     /// Auto-save's clock and what it last decided (PRJ-08).
     autosave: autosave::State,
     /// Whether the undo history popover is open (UI-22).
@@ -480,6 +489,7 @@ impl Shell {
             edit_context: None,
             open_hint: None,
             recent_clicked: None,
+            recent_ui: recent_list::RecentUi::default(),
             autosave: autosave::State::default(),
             history_open: false,
             history_focus: false,
@@ -798,7 +808,7 @@ impl Shell {
         self.form.clear();
         self.highlight = None;
         if self.bench.is_none() {
-            self.settings.opened(app.location());
+            self.note_opened(app.location());
             self.settings_touched();
         }
         self.step = if app.project().models().is_empty() {
@@ -1500,10 +1510,12 @@ impl Shell {
         if new_operation {
             self.new_operation();
         }
+        // Delete in the start card's recent list removes a row there.
+        let list_has_keys = ctx.memory(|m| m.has_focus(recent_list::list_id()));
         let (duplicate, delete, rename, earlier, later) = ctx.input_mut(|i| {
             (
                 i.consume_shortcut(&DUPLICATE),
-                i.consume_shortcut(&DELETE),
+                !list_has_keys && i.consume_shortcut(&DELETE),
                 i.consume_shortcut(&RENAME),
                 i.consume_shortcut(&EARLIER),
                 i.consume_shortcut(&LATER),
@@ -2342,6 +2354,18 @@ impl Shell {
             self.start_import = None;
             self.new_name = None;
         }
+        // Locate… looks for a missing recent project only while its Open
+        // dialog (or the question before it) is open.
+        if !matches!(
+            self.dialog,
+            Some(
+                Dialog::Folder { create: false, .. }
+                    | Dialog::Unsaved(Next::Open)
+                    | Dialog::RecentMissing(_)
+            )
+        ) {
+            self.recent_ui.relocating = None;
+        }
         // Dropped files and folders (specification 11.1, 11.2; UI-23).
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -2963,6 +2987,35 @@ impl Shell {
                     }
                 });
                 self.dialog = Some(Dialog::AdaptiveHeight { operation, height });
+            }
+            Dialog::RecentMissing(folder) => {
+                let name = openchuck_app::recent::RecentProject {
+                    folder: folder.clone(),
+                    opened: None,
+                }
+                .name();
+                let place = openchuck_app::recent::parent_shown(&folder);
+                ui.heading("Project not found");
+                ui.label(format!(
+                    "{name} is not at {place}. It may have been moved, renamed or deleted, or \
+                     its drive may not be connected."
+                ));
+                ui.horizontal(|ui| {
+                    if ui.button("Locate…").clicked() {
+                        close = true;
+                        let ctx = ui.ctx().clone();
+                        let folder = folder.clone();
+                        action = Some(Box::new(move |s: &mut Self| s.locate_recent(folder, &ctx)));
+                    }
+                    if ui.button("Remove from the list").clicked() {
+                        close = true;
+                        let folder = folder.clone();
+                        action = Some(Box::new(move |s: &mut Self| s.remove_recent_entry(&folder)));
+                    }
+                    if ui.button("Cancel").clicked() {
+                        close = true;
+                    }
+                });
             }
         });
         if form_browse {

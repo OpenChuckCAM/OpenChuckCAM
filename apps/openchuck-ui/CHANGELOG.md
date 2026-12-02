@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (PROJECT-UX-A; issue #706; decision 0735, accepted)
+
+- **Changed:** the start card's recent projects are a list (`shell::recent_list`): one Tab stop over two-line rows (the name; the shortened folder that holds it; the last-opened time at the right), the whole row the target, a remove cross on hover and on the row with the keyboard; Up, Down, Home, End, Enter, Delete, and Shift F10, the menu key or a right click for Open, Copy path and Remove from the list; five rows, then Show all; the rows scroll inside the card when the view is short. "Clear list" is a link at the heading.
+- **Changed:** a recent project whose folder is missing is kept, greyed ("Folder not found"), here and in File > Open recent; opening it asks, with Locate… (the project opened replaces the entry) and Remove from the list. Removing and clearing offer Undo. The action log records "Open recent project" and "Remove recent project", never the folder's name.
+- **Added:** `focus::tip_at_cursor`, a row's tooltip on hover and at once, beside the row, for the row a list's keyboard cursor is on.
+- **Fixed:** Delete while the recent list has the keyboard removes the row and does not reach Edit > Delete.
+
 ## Unreleased (PROJECT-UX-B, B3; issue #702; decision 0738, accepted)
 
 - **Added:** auto-save (`shell::autosave`): the title bar's switch before the project's name, File > Save automatically, the Settings interval, the save-state texts while it waits or after it saved, and one Messages warning while saves fail. A save by hand restarts its clock.
