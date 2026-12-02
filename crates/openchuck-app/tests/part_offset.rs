@@ -29,6 +29,7 @@ use openchuck_app::project::{
 use openchuck_app::setup::{MachineProfile, Millimetres, Stock};
 use openchuck_app::simulation::SimulationSettings;
 use openchuck_app::{Application, Command, PostSelection, Regeneration, Threads};
+use openchuck_project::StockSpec;
 use openchuck_testkit::parts::{Cone, RadialPart};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
@@ -91,11 +92,11 @@ fn build(name: &str) -> Built {
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(24.0),
         length: Millimetres(80.0),
         x_start: Millimetres(-20.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let mut cutting_data = BTreeMap::new();
     cutting_data.insert(

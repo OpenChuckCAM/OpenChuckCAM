@@ -107,6 +107,7 @@ pub mod roughing;
 mod scallop;
 mod section;
 pub mod simultaneous;
+mod slab;
 mod solid;
 pub mod stock;
 pub mod strategy;
@@ -148,7 +149,9 @@ pub use rotary::RotaryMapping;
 pub use roughing::RotaryRoughing;
 pub use simultaneous::SimultaneousFinishing;
 pub use solid::Solid;
-pub use stock::{AcceptAll, AnalyticStock, CollisionOracle, ReachProfile, StockModel};
+pub use stock::{
+    AcceptAll, AnalyticStock, CollisionOracle, MeshStock, ReachProfile, StockModel, stock_model,
+};
 pub use strategy::{
     CutPoint, HELD_CLEARANCE, LeaveZone, Pass, PassStock, Registry, Shank, Strategy, StrategyGroup,
     StrategyInput, StrategyOutput, generate, generate_in_region, generate_in_zones,

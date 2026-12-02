@@ -19,9 +19,10 @@ use openchuck_project::id::{ModelId, OperationId, SelectionSetId, SetupId, ToolI
 use openchuck_project::{
     BoundaryOptions, ContentHash, Item, ItemId, MeshEdge, ModelCheck, ModelRef, OnBreak, Operation,
     OrderKey, ParameterValue, Placement, Project, ProjectError, RelativePath, SelectionSet,
-    SelectionTarget, SetOptions, Setup, ToolSnapshot, file,
+    SelectionTarget, SetOptions, Setup, StockSpec, ToolSnapshot, file,
 };
 use openchuck_types::brep::{EdgeId, FaceId};
+use openchuck_types::stock::Stock;
 use openchuck_types::tool::{ControllerMapping, Tool, ToolShape};
 use openchuck_types::units::Millimetres;
 
@@ -2350,4 +2351,136 @@ fn req_nfr_07_a_bad_or_premature_stick_out_is_refused_naming_the_file() {
         err.contains("000000000014") && err.contains("stick_out") && err.contains("schema 29"),
         "{err}"
     );
+}
+
+/// The setup file of the sample project.
+const SETUP_FILE: &str = "setups/00000000-0000-0000-0000-00000000000a.toml";
+
+/// The sample project with a second model, held as the setup's imported
+/// stock.
+fn with_imported_stock() -> Project {
+    let mut p = sample();
+    p.insert(Item::Model(model(2)), Placement::End).unwrap();
+    let mut setup = p.setup(SETUP).unwrap().clone();
+    setup.stock = Some(StockSpec::imported(ModelId::from_u128(2)));
+    p.replace(Item::Setup(setup)).unwrap();
+    p
+}
+
+/// Imported stock is saved as a reference to one of the project's models,
+/// never as a mesh, and reads back as the same reference (SET-04, PRJ-04;
+/// decision record 0748).
+#[test]
+fn req_set_04_req_prj_04_imported_stock_is_saved_as_a_model_reference() {
+    let dir = temp_dir("imported-stock");
+    let project = with_imported_stock();
+    file::save(&project, &dir).unwrap();
+    let tree = read_tree(&dir);
+    let setup = tree.get(SETUP_FILE).unwrap();
+    assert!(setup.contains("type = \"imported\""), "{setup}");
+    assert!(
+        setup.contains("model = \"00000000-0000-0000-0000-000000000002\""),
+        "{setup}"
+    );
+    assert!(
+        !setup.contains("vertices") && !setup.contains("triangles"),
+        "{setup}"
+    );
+    let loaded = file::load(&dir).unwrap();
+    assert_eq!(
+        loaded.setup(SETUP).unwrap().stock,
+        Some(StockSpec::imported(ModelId::from_u128(2)))
+    );
+    let again = temp_dir("imported-stock-again");
+    file::save(&loaded, &again).unwrap();
+    assert_eq!(read_tree(&again), tree);
+}
+
+/// A shape is saved exactly as it was before imported stock existed, so a
+/// saved project's files do not change (SET-03, GC-07).
+#[test]
+fn req_set_03_req_gc_07_a_shaped_stock_is_written_as_before() {
+    let mut p = sample();
+    let mut setup = p.setup(SETUP).unwrap().clone();
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
+        diameter: Millimetres(30.0),
+        length: Millimetres(60.0),
+        x_start: Millimetres(-5.0),
+    }));
+    p.replace(Item::Setup(setup)).unwrap();
+    let dir = temp_dir("shaped-stock");
+    file::save(&p, &dir).unwrap();
+    let text = read_tree(&dir).get(SETUP_FILE).unwrap().clone();
+    assert!(
+        text.contains(
+            "[stock]\ntype = \"cylinder\"\ndiameter = 30.0\nlength = 60.0\nx_start = -5.0\n"
+        ),
+        "{text}"
+    );
+}
+
+/// An imported stock in a file older than the schema that introduced it was
+/// not written by any version that knew it, so it is refused naming the
+/// file rather than guessed at; one that names a model the project does not
+/// hold is refused too (NFR-07; decision record 0748).
+#[test]
+fn req_set_04_req_nfr_07_a_premature_or_dangling_imported_stock_is_refused() {
+    let dir = temp_dir("imported-base");
+    file::save(&with_imported_stock(), &dir).unwrap();
+    let base = read_tree(&dir);
+    let old = copy_tree_with(&base, "imported-schema30", |_, text| {
+        text.replace(&current(), "schema = 30\n")
+    });
+    let err = file::load(&old).unwrap_err().to_string();
+    assert!(
+        err.contains("00000000000a") && err.contains("imported") && err.contains("schema 31"),
+        "{err}"
+    );
+    let dangling = copy_tree_with(&base, "imported-dangling", |path, text| {
+        if path == SETUP_FILE {
+            text.replace(
+                "00000000-0000-0000-0000-000000000002",
+                "00000000-0000-0000-0000-000000000099",
+            )
+        } else {
+            text.to_owned()
+        }
+    });
+    let err = file::load(&dangling).unwrap_err().to_string();
+    assert!(err.contains("000000000099"), "{err}");
+}
+
+/// A project file never holds a mesh as stock: imported stock is a
+/// reference to a model. A stock table that holds a mesh is refused when it
+/// is read, saying so, and so is one built in code (SET-04, NFR-07;
+/// decision record 0748 item 1).
+#[test]
+fn req_set_04_req_nfr_07_a_mesh_in_a_stock_table_is_refused() {
+    let dir = temp_dir("mesh-stock-base");
+    file::save(&with_imported_stock(), &dir).unwrap();
+    let base = read_tree(&dir);
+    let meshed = copy_tree_with(&base, "mesh-stock", |path, text| {
+        if path == SETUP_FILE {
+            text.replace(
+                "model = \"00000000-0000-0000-0000-000000000002\"\n",
+                "\n[stock.mesh]\nvertices = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]\n\
+                 triangles = [[0, 1, 2]]\n",
+            )
+        } else {
+            text.to_owned()
+        }
+    });
+    let err = file::load(&meshed).unwrap_err().to_string();
+    assert!(
+        err.contains("00000000000a") && err.contains("not as a mesh"),
+        "{err}"
+    );
+
+    let mut p = sample();
+    let mut setup = p.setup(SETUP).unwrap().clone();
+    setup.stock = Some(StockSpec::shape(Stock::Imported {
+        mesh: openchuck_types::mesh::TriangleMesh::default(),
+    }));
+    let err = p.replace(Item::Setup(setup)).unwrap_err().to_string();
+    assert!(err.contains("not as a mesh"), "{err}");
 }

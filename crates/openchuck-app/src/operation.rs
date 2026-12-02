@@ -18,11 +18,11 @@ use openchuck_path::extend;
 use openchuck_path::params::{EntryParameters, EntryStyle, ParameterKind, names};
 use openchuck_path::roughing::{self, parameter::STEPDOWN};
 use openchuck_path::{
-    AcceptAll, AnalyticStock, BoundaryLimits, BrepEdges, BrepSurface, ChosenSegments,
-    CompositeSurface, CurveSource, EdgeFollowing, MeshSurface, Notice, ParameterValue,
-    PencilFinishing, Protection, RegionConstraint, Registry, RotaryMapping, Shank, StockModel,
-    Strategy, StrategyInput, SurfaceSource, WatchedSurface, Window, drill, edge_following,
-    face_flow, generate, generate_in_region, generate_in_zones, pencil, swarf,
+    AcceptAll, BoundaryLimits, BrepEdges, BrepSurface, ChosenSegments, CompositeSurface,
+    CurveSource, EdgeFollowing, MeshSurface, Notice, ParameterValue, PencilFinishing, Protection,
+    RegionConstraint, Registry, RotaryMapping, Shank, StockModel, Strategy, StrategyInput,
+    SurfaceSource, WatchedSurface, Window, drill, edge_following, face_flow, generate,
+    generate_in_region, generate_in_zones, pencil, swarf,
 };
 use openchuck_project::id::{OperationId, SelectionSetId};
 use openchuck_project::{
@@ -360,7 +360,26 @@ pub fn generate_operation_on(
     stock: Option<&dyn StockModel>,
     context: &JobContext<'_>,
 ) -> Result<OperationPath, AppError> {
-    generate_with_part(root, project, id, registry, stock, None, None, context)
+    generate_with_part(
+        root, project, id, registry, stock, None, None, None, context,
+    )
+}
+
+/// As [`generate_operation_on`], for a run that has already read the
+/// setup's stock: `blank` is that stock, so an imported solid's file is not
+/// read again for each operation (SET-04; decision record 0748).
+pub(crate) fn generate_operation_in_run(
+    root: &Path,
+    project: &Project,
+    id: OperationId,
+    registry: &Registry,
+    stock: Option<&dyn StockModel>,
+    blank: Option<&openchuck_types::stock::Stock>,
+    context: &JobContext<'_>,
+) -> Result<OperationPath, AppError> {
+    generate_with_part(
+        root, project, id, registry, stock, blank, None, None, context,
+    )
 }
 
 /// How edge following builds the B-rep edges of a STEP part, beyond the
@@ -417,6 +436,7 @@ pub fn generate_operation_with(
         registry,
         stock,
         None,
+        None,
         Some(edges),
         context,
     )
@@ -438,9 +458,11 @@ fn shank_of(
     })
 }
 
-/// As [`generate_operation_on`], with the setup's part already placed when
-/// `placed` is given (the tests hand in a B-rep built without the kernel),
-/// and the edge options when `edges` is given (otherwise the project's).
+/// As [`generate_operation_on`], with the setup's stock already read when
+/// `blank` is given (a run reads it once for all its operations), the
+/// setup's part already placed when `placed` is given (the tests hand in a
+/// B-rep built without the kernel), and the edge options when `edges` is
+/// given (otherwise the project's).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn generate_with_part(
     root: &Path,
@@ -448,15 +470,17 @@ pub(crate) fn generate_with_part(
     id: OperationId,
     registry: &Registry,
     stock: Option<&dyn StockModel>,
+    blank: Option<&openchuck_types::stock::Stock>,
     placed: Option<crate::model::PlacedPart>,
     edges: Option<EdgeOptions>,
     context: &JobContext<'_>,
 ) -> Result<OperationPath, AppError> {
-    generate_unnamed(root, project, id, registry, stock, placed, edges, context).map_err(|e| {
-        match project.operation(id) {
-            Some(operation) => named(operation, registry, e),
-            None => e,
-        }
+    generate_unnamed(
+        root, project, id, registry, stock, blank, placed, edges, context,
+    )
+    .map_err(|e| match project.operation(id) {
+        Some(operation) => named(operation, registry, e),
+        None => e,
     })
 }
 
@@ -600,6 +624,7 @@ fn generate_unnamed(
     id: OperationId,
     registry: &Registry,
     stock: Option<&dyn StockModel>,
+    read_blank: Option<&openchuck_types::stock::Stock>,
     placed: Option<crate::model::PlacedPart>,
     edges: Option<EdgeOptions>,
     context: &JobContext<'_>,
@@ -693,13 +718,31 @@ fn generate_unnamed(
                 "its setup's part is missing",
             )
         })?;
-    let stock = setup.stock.as_ref().ok_or_else(|| {
+    let spec = setup.stock.as_ref().ok_or_else(|| {
         missing(
             operation,
             crate::lead_in::topic::STOCK,
             "its setup has no stock",
         )
     })?;
+    // Every measurement below is of the stock as the libraries measure it
+    // (SET-04; decision record 0748): the one the caller read, or, for an
+    // operation generated on its own, read here.
+    let read;
+    let blank: &openchuck_types::stock::Stock = match read_blank {
+        Some(stock) => stock,
+        None => {
+            read = crate::model::resolved_stock(root, project, spec, context).map_err(|e| {
+                missing(
+                    operation,
+                    crate::lead_in::topic::STOCK,
+                    &format!("its setup's stock cannot be read: {e}"),
+                )
+            })?;
+            &read
+        }
+    };
+    let stock = blank;
 
     // The part as this setup places it: the offset moves it against the
     // stock, workholding and work zero (SET-05; decision record 0201).
@@ -822,7 +865,7 @@ fn generate_unnamed(
     // No part of the tool reaches over a gripped length while it cuts
     // (SET-09; decision 0161): each held region widened by the tool's largest
     // radius, its shank included.
-    let keep_out = keep_out_of(setup, &part_bounds, &profile, &snapshot.tool);
+    let keep_out = keep_out_of(setup, stock, &part_bounds, &profile, &snapshot.tool);
     let composite = if setup.workholding.is_empty() {
         None
     } else {
@@ -841,7 +884,7 @@ fn generate_unnamed(
         let limited = operation.selection_refs().next().is_some();
         crate::workholding::check_for_tool_where(
             &setup.workholding,
-            setup.stock.as_ref(),
+            Some(stock),
             &part,
             work_frame,
             &|_| !limited,
@@ -855,7 +898,7 @@ fn generate_unnamed(
         })?;
         tab_notes = crate::workholding::tab_length_notes_where(
             &setup.workholding,
-            setup.stock.as_ref(),
+            Some(stock),
             &part,
             mesh,
             work_frame,
@@ -864,7 +907,7 @@ fn generate_unnamed(
         );
         unheld_tabs = crate::workholding::unheld_tabs(
             &setup.workholding,
-            setup.stock.as_ref(),
+            Some(stock),
             &part,
             mesh,
             work_frame,
@@ -872,15 +915,14 @@ fn generate_unnamed(
         .into_iter()
         .map(|t| t.text)
         .collect();
-        let labelled =
-            crate::workholding::labelled_solids(&setup.workholding, setup.stock.as_ref(), &part)
-                .map_err(|e| {
-                    missing(
-                        operation,
-                        crate::lead_in::topic::WORKHOLDING,
-                        &e.to_string(),
-                    )
-                })?;
+        let labelled = crate::workholding::labelled_solids(&setup.workholding, Some(stock), &part)
+            .map_err(|e| {
+                missing(
+                    operation,
+                    crate::lead_in::topic::WORKHOLDING,
+                    &e.to_string(),
+                )
+            })?;
         if placed.brep.is_none() {
             reach_notes =
                 crate::workholding::selection_reach_notes(project, operation, mesh, &labelled);
@@ -972,7 +1014,9 @@ fn generate_unnamed(
             projection_error: Some(0.0),
         }
     });
-    let analytic = AnalyticStock::from_stock(stock, Some(part_bounds))?;
+    // The setup's own stock: a shape, or an imported blank read as a mesh
+    // (SET-04, decision record 0748).
+    let own = openchuck_path::stock_model(stock, Some(part_bounds))?;
     // Stock carried from an enabled operation before this one in its setup
     // is what that operation left (SIM-06): a free end is faced only on it
     // (decision record 0344).
@@ -984,7 +1028,7 @@ fn generate_unnamed(
     let left = carried.filter(|_| earlier).map(LeftByEarlier);
     let stock: &dyn StockModel = match &left {
         Some(left) => left,
-        None => carried.unwrap_or(&analytic),
+        None => carried.unwrap_or(own.as_ref()),
     };
     let tags = PathTags {
         operation: operation.id.to_string(),
@@ -997,7 +1041,13 @@ fn generate_unnamed(
         collision: &AcceptAll,
         tool: &profile,
         rotary: RotaryMapping::of_profile(machine),
-        clearance: crate::setup::effective_clearance(machine, setup, Some(&part_bounds)).clearance,
+        clearance: crate::setup::effective_clearance(
+            machine,
+            setup,
+            Some(blank),
+            Some(&part_bounds),
+        )
+        .clearance,
         max_feeds: machine.max_feeds,
         tags: &tags,
         facing: facing_setup.as_ref(),
@@ -1063,7 +1113,7 @@ fn generate_unnamed(
     if operation.selections.is_empty()
         && CLEARS_ROUND_TABS.contains(&operation.strategy.as_str())
         && !setup.workholding.tabs.is_empty()
-        && let Some(setup_stock) = setup.stock.as_ref()
+        && let setup_stock = &blank
         && let Some(part) = openchuck_geom::part_extent(mesh)
     {
         let leave = match values.get(names::STOCK_TO_LEAVE) {
@@ -1207,7 +1257,7 @@ fn generate_unnamed(
         };
         crate::workholding::check_for_tool_where(
             &setup.workholding,
-            setup.stock.as_ref(),
+            Some(blank),
             &part,
             work_frame,
             &touched,
@@ -1221,7 +1271,7 @@ fn generate_unnamed(
         })?;
         tab_notes = crate::workholding::tab_length_notes_where(
             &setup.workholding,
-            setup.stock.as_ref(),
+            Some(blank),
             &part,
             mesh,
             work_frame,
@@ -2244,6 +2294,7 @@ fn brep_curves(
 /// when their solids are built).
 fn keep_out_of(
     setup: &openchuck_project::Setup,
+    stock: &openchuck_types::stock::Stock,
     part_bounds: &openchuck_types::geometry::Aabb,
     profile: &openchuck_types::tool::profile::RevolvedProfile,
     tool: &openchuck_types::tool::Tool,
@@ -2252,7 +2303,7 @@ fn keep_out_of(
         bounds: *part_bounds,
         radius: openchuck_types::units::Millimetres(0.0),
     };
-    let Some(bounds) = setup.stock.as_ref().and_then(|s| s.bounds(Some(&part))) else {
+    let Some(bounds) = stock.bounds(Some(&part)) else {
         return Vec::new();
     };
     let reach = tool_reach(profile, tool);
@@ -2361,6 +2412,7 @@ mod tests {
 
     use std::collections::{BTreeMap, BTreeSet};
 
+    use openchuck_project::StockSpec;
     use openchuck_project::id::{ModelId, SelectionSetId, SetupId, ToolId};
     use openchuck_project::{
         Item, OrderKey, ParameterValue as Value, Placement, RelativePath, RestrictionOptions,
@@ -2458,11 +2510,11 @@ mod tests {
         let setup_id = SetupId::new();
         let mut setup = Setup::new(setup_id, "Setup 1");
         setup.part = Some(model);
-        setup.stock = Some(Stock::Cylinder {
+        setup.stock = Some(StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(2.0 * radius + 1.0),
             length: Millimetres(LENGTH),
             x_start: Millimetres(SHIFT),
-        });
+        }));
         let snapshot = ToolSnapshot {
             id: ToolId::new(),
             order: OrderKey::default(),
@@ -2633,6 +2685,7 @@ mod tests {
                 &self.project,
                 self.operation,
                 &Registry::builtin(),
+                None,
                 None,
                 Some(placed),
                 None,
@@ -2949,6 +3002,7 @@ mod tests {
                 f.operation,
                 &Registry::builtin(),
                 None,
+                None,
                 Some(
                     PlacedPart::of_brep(&f.brep, &f.project.models()[0].transform, f.hash).unwrap(),
                 ),
@@ -2979,6 +3033,7 @@ mod tests {
                 &f.project,
                 f.operation,
                 &Registry::builtin(),
+                None,
                 None,
                 Some(placed),
                 Some(EdgeOptions { keep_tangent }),
@@ -3594,9 +3649,11 @@ mod tests {
             f.set(name, value);
         }
         let mut setup = f.project.setups()[0].clone();
-        setup.stock = Some(Stock::OffsetBoundingBox {
-            offset: Millimetres(2.0),
-        });
+        setup.stock = Some(openchuck_project::StockSpec::shape(
+            Stock::OffsetBoundingBox {
+                offset: Millimetres(2.0),
+            },
+        ));
         f.project.replace(Item::Setup(setup)).unwrap();
         f
     }

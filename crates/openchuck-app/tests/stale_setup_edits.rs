@@ -39,6 +39,7 @@ use openchuck_app::setup::{
 };
 use openchuck_app::simulation::SimulationSettings;
 use openchuck_app::{Application, Command, JobLog, Regeneration, Threads};
+use openchuck_project::StockSpec;
 use openchuck_testkit::parts::{Cone, RadialPart};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
@@ -107,11 +108,11 @@ fn build(name: &str) -> Built {
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(24.0),
         length: Millimetres(54.0),
         x_start: Millimetres(-12.0),
-    });
+    }));
     let on_axis = |x_start: f64, length: f64| Tab {
         x_start: Millimetres(x_start),
         length: Millimetres(length),
@@ -374,11 +375,11 @@ fn req_ui_11_req_nfr_12_every_setup_machine_tool_and_simulation_edit_makes_the_o
         (
             "stock",
             setup_edit(|s| {
-                s.stock = Some(Stock::Cylinder {
+                s.stock = Some(StockSpec::shape(Stock::Cylinder {
                     diameter: Millimetres(26.0),
                     length: Millimetres(54.0),
                     x_start: Millimetres(-12.0),
-                });
+                }));
             }),
         ),
         (

@@ -8,6 +8,7 @@
 //! back, such as the A limit of 3600 deg/min (issue #797, decision 0647).
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+use openchuck_project::StockSpec;
 use std::path::{Path, PathBuf};
 
 use openchuck_project::machines::{MAKERA_Z1, builtin};
@@ -100,7 +101,7 @@ fn req_set_05_req_set_06_no_sample_starts_its_stock_behind_the_headstock() {
                 &openchuck_types::setup::SetupCheck {
                     profile,
                     frame: &setup.frame,
-                    stock: setup.stock.as_ref(),
+                    stock: setup.stock.as_ref().and_then(StockSpec::as_shape),
                     clearance: setup.clearance.as_ref(),
                     rules: &rules,
                     part: None,

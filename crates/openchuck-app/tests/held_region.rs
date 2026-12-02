@@ -17,6 +17,7 @@
     clippy::float_cmp
 )]
 
+use openchuck_project::StockSpec;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -194,7 +195,7 @@ fn build(
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(shape.stock());
+    setup.stock = Some(StockSpec::shape(shape.stock()));
     let held = HeldRegion {
         length: Millimetres(GRIP),
         diameter: diameter.map(Millimetres),

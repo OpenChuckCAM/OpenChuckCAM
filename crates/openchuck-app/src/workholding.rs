@@ -115,6 +115,9 @@ pub fn labelled_solids(
                 }
                 Solid::cylinder(Point3::new(lo, 0.0, 0.0), axis, hi - lo, d.0 / 2.0)
             }
+            // Imported stock is held by the blank itself over the gripped
+            // length (decision record 0748 item 5).
+            (None, Stock::Imported { mesh }) => Solid::between(mesh, lo, hi),
             (None, _) => Solid::cuboid(openchuck_types::geometry::Aabb {
                 min: Point3::new(lo, bounds.min.y, bounds.min.z),
                 max: Point3::new(hi, bounds.max.y, bounds.max.z),
@@ -285,9 +288,10 @@ pub fn operation_label(
 pub(crate) fn narrow_tab_notes(
     project: &openchuck_project::Project,
     setup: &openchuck_project::Setup,
+    stock: Option<&openchuck_types::stock::Stock>,
     part: Option<&PartExtent>,
 ) -> Vec<String> {
-    narrow_tab_findings(project, setup, part)
+    narrow_tab_findings(project, setup, stock, part)
         .into_iter()
         .map(|f| f.text)
         .collect()
@@ -339,11 +343,12 @@ pub fn setup_tools(
 fn narrow_tab_findings(
     project: &openchuck_project::Project,
     setup: &openchuck_project::Setup,
+    stock: Option<&openchuck_types::stock::Stock>,
     part: Option<&PartExtent>,
 ) -> Vec<WorkholdingFinding> {
     narrow_findings(
         &setup.workholding,
-        setup.stock.as_ref(),
+        stock,
         part,
         &setup_tools(project, setup.id),
     )
@@ -421,11 +426,13 @@ fn finding_text(kind: SetupWarningKind, frame: openchuck_types::position::WorkFr
 /// What is wrong with the workholding of `setup` as it would be stored: tabs
 /// outside the head and tail zones (OI-180), then tabs shorter along X than a tool of
 /// its operations (OI-159). Reads and places the part for its extent; empty
-/// when the setup has no part.
+/// when the setup has no part. `stock` is the setup's stock as the
+/// application read it.
 pub(crate) fn findings_of(
     root: &std::path::Path,
     project: &openchuck_project::Project,
     setup: &openchuck_project::Setup,
+    stock: Option<&Stock>,
     context: &openchuck_types::job::JobContext<'_>,
 ) -> Result<Vec<WorkholdingFinding>, AppError> {
     let extent = match setup
@@ -440,7 +447,7 @@ pub(crate) fn findings_of(
     };
     let frame = openchuck_types::position::WorkFrame::of_setup(&setup.frame);
     let mut found: Vec<WorkholdingFinding> =
-        check_tab_zones(&setup.workholding, setup.stock.as_ref(), extent.as_ref())
+        check_tab_zones(&setup.workholding, stock, extent.as_ref())
             .into_iter()
             .map(|kind| match kind {
                 SetupWarningKind::TabOutsideEndZones { tab, x } => WorkholdingFinding {
@@ -464,16 +471,17 @@ pub(crate) fn findings_of(
                 },
             })
             .collect();
-    found.extend(narrow_tab_findings(project, setup, extent.as_ref()));
+    found.extend(narrow_tab_findings(project, setup, stock, extent.as_ref()));
     Ok(found)
 }
 
 /// [`selection_reach_notes`] for `operation` of `project`, reading and placing
-/// its part.
+/// its part. `stocks` is each setup's stock as the application read it.
 pub(crate) fn reach_warnings_of(
     root: &std::path::Path,
     project: &openchuck_project::Project,
     operation: openchuck_project::id::OperationId,
+    stocks: &crate::memo::ResolvedStocks,
     context: &openchuck_types::job::JobContext<'_>,
 ) -> Result<Vec<String>, AppError> {
     let operation = project
@@ -494,7 +502,7 @@ pub(crate) fn reach_warnings_of(
     let mesh = crate::model::setup_mesh(root, model, setup, context)?;
     let part = openchuck_geom::part_extent(&mesh)
         .ok_or_else(|| refuse("the setup's part has no extent"))?;
-    let solids = labelled_solids(&setup.workholding, setup.stock.as_ref(), &part)?;
+    let solids = labelled_solids(&setup.workholding, stocks.read(setup.id)?, &part)?;
     Ok(selection_reach_notes(project, operation, &mesh, &solids))
 }
 
@@ -505,6 +513,7 @@ pub(crate) fn unheld_tabs_of(
     root: &std::path::Path,
     project: &openchuck_project::Project,
     setup: &openchuck_project::Setup,
+    stock: Option<&Stock>,
     context: &openchuck_types::job::JobContext<'_>,
 ) -> Result<Vec<String>, AppError> {
     if setup.workholding.tabs.is_empty() {
@@ -522,7 +531,7 @@ pub(crate) fn unheld_tabs_of(
     };
     Ok(unheld_tabs(
         &setup.workholding,
-        setup.stock.as_ref(),
+        stock,
         &part,
         &mesh,
         openchuck_types::position::WorkFrame::of_setup(&setup.frame),
@@ -1300,20 +1309,17 @@ pub fn default_tabs_report(
 }
 
 /// [`default_tabs_report`] for `setup` of `project`, reading and placing its
-/// part.
+/// part. `stocks` is each setup's stock as the application read it.
 pub(crate) fn default_tabs_report_of(
     root: &std::path::Path,
     project: &openchuck_project::Project,
     setup: openchuck_project::id::SetupId,
+    stocks: &crate::memo::ResolvedStocks,
     context: &openchuck_types::job::JobContext<'_>,
 ) -> Result<DefaultTabsReport, AppError> {
     let setup = project
         .setup(setup)
         .ok_or_else(|| AppError::UnknownSetup(setup.to_string()))?;
-    let stock = setup
-        .stock
-        .as_ref()
-        .ok_or_else(|| refuse("the setup has no stock"))?;
     let model = setup
         .part
         .and_then(|id| project.models().iter().find(|m| m.id == id))
@@ -1323,7 +1329,9 @@ pub(crate) fn default_tabs_report_of(
         .ok_or_else(|| refuse("the setup's part has no extent"))?;
     default_tabs_report(
         &setup.workholding,
-        stock,
+        stocks
+            .read(setup.id)?
+            .ok_or_else(|| refuse("the setup has no stock"))?,
         &mesh,
         &part,
         openchuck_types::position::WorkFrame::of_setup(&setup.frame),
@@ -1345,10 +1353,12 @@ pub struct PartFacts {
 }
 
 /// [`PartFacts`] of `setup` of `project`, reading and placing its part.
+/// `stocks` is each setup's stock as the application read it.
 pub(crate) fn part_facts_of(
     root: &std::path::Path,
     project: &openchuck_project::Project,
     setup: openchuck_project::id::SetupId,
+    stocks: &crate::memo::ResolvedStocks,
     context: &openchuck_types::job::JobContext<'_>,
 ) -> Result<PartFacts, AppError> {
     let setup = project
@@ -1361,27 +1371,24 @@ pub(crate) fn part_facts_of(
     let mesh = crate::model::setup_mesh(root, model, setup, context)?;
     let extent = openchuck_geom::part_extent(&mesh)
         .ok_or_else(|| refuse("the setup's part has no extent"))?;
-    let defaults = setup
-        .stock
-        .as_ref()
+    let defaults = stocks
+        .read(setup.id)?
         .and_then(|stock| zone_defaults(&setup.workholding, stock, &mesh, &extent));
     Ok(PartFacts { extent, defaults })
 }
 
 /// [`default_tabs`] for `setup` of `project`, reading and placing its part.
+/// `stocks` is each setup's stock as the application read it.
 pub(crate) fn default_tabs_of(
     root: &std::path::Path,
     project: &openchuck_project::Project,
     setup: openchuck_project::id::SetupId,
+    stocks: &crate::memo::ResolvedStocks,
     context: &openchuck_types::job::JobContext<'_>,
 ) -> Result<Vec<Tab>, AppError> {
     let setup = project
         .setup(setup)
         .ok_or_else(|| AppError::UnknownSetup(setup.to_string()))?;
-    let stock = setup
-        .stock
-        .as_ref()
-        .ok_or_else(|| refuse("the setup has no stock"))?;
     let model = setup
         .part
         .and_then(|id| project.models().iter().find(|m| m.id == id))
@@ -1391,7 +1398,9 @@ pub(crate) fn default_tabs_of(
         .ok_or_else(|| refuse("the setup's part has no extent"))?;
     default_tabs(
         &setup.workholding,
-        stock,
+        stocks
+            .read(setup.id)?
+            .ok_or_else(|| refuse("the setup has no stock"))?,
         &mesh,
         &part,
         openchuck_types::position::WorkFrame::of_setup(&setup.frame),
@@ -1411,7 +1420,8 @@ pub struct DeviationTarget {
     model_triangles: usize,
     solids: Vec<Solid>,
     /// Each solid's triangles in `mesh`: a held region of a box section has
-    /// 12 and a round solid `4 * TARGET_SEGMENTS`.
+    /// 12, a round solid `4 * TARGET_SEGMENTS`, and a held length of an
+    /// imported blank its own.
     ranges: Vec<std::ops::Range<usize>>,
     /// The model's surface, for the samples on the solids.
     model: Option<openchuck_path::MeshSurface>,
@@ -1580,6 +1590,7 @@ fn unit_normal(a: Point3, b: Point3, c: Point3) -> Option<Vec3> {
 /// triangles come first and keep their indices either way.
 pub(crate) fn setup_deviation_target(
     setup: &openchuck_project::Setup,
+    stock: Option<&openchuck_types::stock::Stock>,
     mesh: TriangleMesh,
 ) -> Result<DeviationTarget, AppError> {
     if setup.workholding.is_empty() {
@@ -1587,7 +1598,7 @@ pub(crate) fn setup_deviation_target(
     }
     let part = openchuck_geom::part_extent(&mesh)
         .ok_or_else(|| refuse("the setup's part has no extent"))?;
-    let solids = solids(&setup.workholding, setup.stock.as_ref(), &part)?;
+    let solids = solids(&setup.workholding, stock, &part)?;
     let surface = openchuck_path::MeshSurface::new(&mesh)?;
     Ok(DeviationTarget::new(&mesh, surface, solids))
 }
@@ -1928,6 +1939,60 @@ mod tests {
         assert_eq!(
             target.classify(wall, Point3::new(7.5, 0.0, 5.0), Vec3::new(0.0, 0.0, 1.0)),
             SampleOn::Workholding
+        );
+    }
+
+    #[test]
+    fn req_sim_05_req_set_09_a_held_length_of_an_imported_blank_is_compared_as_the_blank() {
+        // Decision record 0748 item 5: a held region of imported stock is
+        // the blank itself over the gripped length. On a round blank the
+        // target's held region is round: it has a face where the blank has
+        // material and nothing in the corner of the box round it.
+        let mesh = openchuck_testkit::parts::revolve(&[(10.0, 15.0), (60.0, 15.0)], 24);
+        let blank = Stock::Imported {
+            mesh: openchuck_testkit::parts::revolve(&[(0.0, 20.0), (60.0, 20.0)], 48),
+        };
+        let w = Workholding {
+            start: Some(HeldRegion {
+                length: Millimetres(5.0),
+                diameter: None,
+            }),
+            end: None,
+            tabs: Vec::new(),
+        };
+        let extent = openchuck_geom::part_extent(&mesh).unwrap();
+        let solids = solids(&w, Some(&blank), &extent).unwrap();
+        assert_eq!(solids.len(), 1);
+        assert!(solids[0].as_mesh().is_some());
+        assert!(solids[0].contains(Point3::new(2.5, 17.0, 0.0)));
+        assert!(!solids[0].contains(Point3::new(2.5, 19.0, 19.0)));
+        // A 48-sided section of radius 20 over 5 mm.
+        let section = 24.0 * 400.0 * (std::f64::consts::TAU / 48.0).sin();
+        assert!((solids[0].volume() - 5.0 * section).abs() < 1e-6);
+
+        let surface = openchuck_path::MeshSurface::new(&mesh).unwrap();
+        let target = DeviationTarget::new(&mesh, surface, solids);
+        let plus_x = Vec3::new(1.0, 0.0, 0.0);
+        // Every triangle of the held region lies within the blank's radius.
+        for t in mesh.triangles.len()..target.mesh.triangles.len() {
+            let [a, b, c] = target.mesh.triangle(t).unwrap();
+            for p in [a, b, c] {
+                assert!(p.y.hypot(p.z) <= 20.0 + 1e-9, "{p:?}");
+            }
+        }
+        let held = triangle_at(&target, |c| {
+            (c.x - 5.0).abs() < 1e-9 && c.y.hypot(c.z) > 16.0
+        });
+        assert!(held >= mesh.triangles.len(), "{held}");
+        assert_eq!(
+            target.classify(held, Point3::new(5.0, 17.0, 0.0), plus_x),
+            SampleOn::Workholding
+        );
+        // The part's own samples are never affected.
+        let face = triangle_at(&target, |c| (c.x - 10.0).abs() < 1e-9);
+        assert_eq!(
+            target.classify(face, Point3::new(10.0, 12.0, 0.0), -plus_x),
+            SampleOn::Part
         );
     }
 

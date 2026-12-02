@@ -25,6 +25,7 @@ use openchuck_app::setup::{
 use openchuck_app::{
     Application, Command, OutputGrouping, PostSelection, SetupSheet, Threads, Traceability,
 };
+use openchuck_project::StockSpec;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
 use openchuck_types::units::{FeedRate, SpindleSpeed};
 
@@ -168,11 +169,11 @@ fn project(name: &str, second_setup: bool) -> (PathBuf, Application) {
         let mut setup = Setup::new(*id, *label);
         setup.part = Some(model);
         setup.material = Some("oak".into());
-        setup.stock = Some(Stock::Cylinder {
+        setup.stock = Some(StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(20.0),
             length: Millimetres(14.0),
             x_start: Millimetres(-7.0),
-        });
+        }));
         add(&mut app, Item::Setup(setup));
     }
     let (a, b) = (snapshot("4 mm ball", 4.0, 1), snapshot("6 mm ball", 6.0, 2));
@@ -1032,11 +1033,17 @@ fn req_gc_12_req_nfr_08_the_sheet_content_matches_its_snapshot() {
 fn req_gc_12_req_set_09_req_nfr_08_a_sheet_with_held_regions_and_tabs_matches_its_snapshot() {
     let (dir, app) = held_sheet_project();
     // No toolpath and fixed traceability, as in the snapshot above.
-    let sheet = SetupSheet::with_parts(app.project(), app.strategies(), None, &|setup| {
-        let model = setup.part?;
-        let extent = app.inspect_model(model).ok()?.extent?;
-        Some(extent.in_setup(&setup.frame))
-    })
+    let sheet = SetupSheet::with_parts(
+        app.project(),
+        app.strategies(),
+        None,
+        &|setup| {
+            let model = setup.part?;
+            let extent = app.inspect_model(model).ok()?.extent?;
+            Some(extent.in_setup(&setup.frame))
+        },
+        &|s| app.setup_blank(s.id),
+    )
     .with_traceability(&Traceability {
         generated: "2026-10-22T09:30:05Z".into(),
         saved: "2026-10-22T09:12:00Z".into(),
@@ -1056,15 +1063,23 @@ fn req_gc_12_req_set_09_req_nfr_08_a_sheet_with_held_regions_and_tabs_matches_it
 fn req_gc_12_req_set_09_offset_stock_held_region_shows_its_x_interval() {
     let (dir, mut app) = held_sheet_project();
     let mut setup = app.project().setups()[0].clone();
-    setup.stock = Some(openchuck_types::stock::Stock::OffsetBoundingBox {
-        offset: Millimetres(1.0),
-    });
+    setup.stock = Some(StockSpec::shape(
+        openchuck_types::stock::Stock::OffsetBoundingBox {
+            offset: Millimetres(1.0),
+        },
+    ));
     app.execute(Command::Replace(Item::Setup(setup))).unwrap();
-    let sheet = SetupSheet::with_parts(app.project(), app.strategies(), None, &|setup| {
-        let model = setup.part?;
-        let extent = app.inspect_model(model).ok()?.extent?;
-        Some(extent.in_setup(&setup.frame))
-    });
+    let sheet = SetupSheet::with_parts(
+        app.project(),
+        app.strategies(),
+        None,
+        &|setup| {
+            let model = setup.part?;
+            let extent = app.inspect_model(model).ok()?.extent?;
+            Some(extent.in_setup(&setup.frame))
+        },
+        &|s| app.setup_blank(s.id),
+    );
     let held = facts(&sheet, "Setup: Setup 1");
     let start = &held
         .iter()
@@ -1083,9 +1098,11 @@ fn req_gc_12_req_set_09_offset_stock_held_region_shows_its_x_interval() {
 fn req_gc_12_req_set_06_offset_stock_clearance_from_stock_measures_the_part() {
     let (dir, mut app) = sheet_project();
     let mut setup = app.project().setups()[0].clone();
-    setup.stock = Some(openchuck_types::stock::Stock::OffsetBoundingBox {
-        offset: Millimetres(0.0),
-    });
+    setup.stock = Some(StockSpec::shape(
+        openchuck_types::stock::Stock::OffsetBoundingBox {
+            offset: Millimetres(0.0),
+        },
+    ));
     setup.workholding = Default::default();
     setup.clearance_rules.from_stock = Some(Millimetres(5.0));
     app.execute(Command::Replace(Item::Setup(setup))).unwrap();
@@ -1097,15 +1114,22 @@ fn req_gc_12_req_set_06_offset_stock_clearance_from_stock_measures_the_part() {
         radius: Millimetres(40.0_f64.hypot(40.0)),
     };
     let asked = std::cell::Cell::new(0);
-    let sheet = SetupSheet::with_parts(app.project(), app.strategies(), None, &|_| {
-        asked.set(asked.get() + 1);
-        Some(part)
-    });
+    let sheet = SetupSheet::with_parts(
+        app.project(),
+        app.strategies(),
+        None,
+        &|_| {
+            asked.set(asked.get() + 1);
+            Some(part)
+        },
+        &|s| app.setup_blank(s.id),
+    );
     assert_eq!(asked.get(), 1);
     let setup = &app.project().setups()[0];
     let expected = openchuck_app::setup::effective_clearance(
         app.project().machine().unwrap(),
         setup,
+        app.setup_blank(setup.id).as_deref(),
         Some(&part.bounds),
     )
     .clearance;
@@ -1129,10 +1153,16 @@ fn req_gc_12_req_set_06_offset_stock_clearance_from_stock_measures_the_part() {
 fn req_gc_12_a_setup_without_workholding_does_not_ask_for_the_part() {
     let (dir, app) = sheet_project();
     let asked = std::cell::Cell::new(0);
-    let _ = SetupSheet::with_parts(app.project(), app.strategies(), None, &|_| {
-        asked.set(asked.get() + 1);
-        None
-    });
+    let _ = SetupSheet::with_parts(
+        app.project(),
+        app.strategies(),
+        None,
+        &|_| {
+            asked.set(asked.get() + 1);
+            None
+        },
+        &|s| app.setup_blank(s.id),
+    );
     assert_eq!(asked.get(), 0);
     std::fs::remove_dir_all(dir).unwrap();
 }

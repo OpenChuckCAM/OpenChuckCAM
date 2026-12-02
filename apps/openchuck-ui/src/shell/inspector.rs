@@ -322,6 +322,7 @@ impl Shell {
         let mut edited: Vec<(Setup, Option<String>)> = Vec::new();
         let mut command = None;
         let mut manage_machines = false;
+        let mut import_blank = false;
         for part in SetupPart::ALL {
             let setup = edited
                 .last()
@@ -404,8 +405,11 @@ impl Shell {
                                 &mut self.form,
                                 &setup,
                                 copy.as_ref(),
+                                app.setup_blank(setup.id).as_deref(),
+                                app.project().models(),
                                 part_extent,
                                 &known,
+                                &mut import_blank,
                             ));
                         }
                         SetupPart::PartPosition => {
@@ -453,6 +457,7 @@ impl Shell {
                                 &mut self.form,
                                 &setup,
                                 copy.as_ref(),
+                                app.setup_blank(setup.id).as_deref(),
                                 extent.as_ref(),
                             ));
                         }
@@ -492,6 +497,9 @@ impl Shell {
         );
         if manage_machines {
             self.open_machine_library();
+        }
+        if import_blank {
+            self.import_blank_for(id);
         }
         let mut changed = false;
         for (command, keys) in commands {
@@ -2012,46 +2020,121 @@ fn material_pick(
     picked
 }
 
+/// The Stock section's offer to import a blank when the project holds no
+/// model but the part.
+pub(super) const IMPORT_BLANK: &str = "Import the blank's model\u{2026}";
+
 /// The Stock section (SET-03; 11.3): the shape as a segmented control, its
 /// sizes, and the material.
+#[allow(clippy::too_many_arguments)]
 fn stock_section(
     ui: &mut egui::Ui,
     state: &mut field_row::FieldState,
     setup: &Setup,
     machine: Option<&openchuck_app::setup::MachineProfile>,
+    blank: Option<&openchuck_app::setup::Stock>,
+    models: &[openchuck_app::project::ModelRef],
     part: Option<openchuck_app::setup::PartExtent>,
     known_materials: &[String],
+    import_blank: &mut bool,
 ) -> Vec<(Setup, Option<String>)> {
     let shapes: Vec<&str> = StockShape::ALL.iter().map(|s| s.name()).collect();
     let current = StockShape::of(setup.stock.as_ref())
         .and_then(|s| StockShape::ALL.iter().position(|a| *a == s));
-    let imported = setup.stock.is_some() && current.is_none();
-    if imported {
-        field_row::read_only_row(ui, "Shape", "", "Imported");
-    } else if setup.stock.is_none() {
+    if setup.stock.is_none() {
         ui.label(RichText::new("No stock yet: choose its shape.").color(DARK.warning));
     }
     let mut chosen_shape = None;
-    if !imported
-        && let Some(i) = field_row::choice_row(
-            ui,
-            "stock shape",
-            "Shape",
-            "A cylinder on the rotary axis, a box, or the model's bounding box plus an offset.",
-            &shapes,
-            current,
-            true,
-        )
-        && let Some(shape) = StockShape::ALL.get(i)
+    if let Some(i) = field_row::choice_row(
+        ui,
+        "stock shape",
+        "Shape",
+        "A cylinder on the rotary axis, a box, the model's bounding box plus an offset, or \
+             a solid imported from one of the project's models \u{2014} a casting, or a blank \
+             cut by hand.",
+        &shapes,
+        current,
+        true,
+    ) && let Some(shape) = StockShape::ALL.get(i)
     {
         chosen_shape = Some(*shape);
+    }
+    // Imported takes the first model that is not the part, so choosing it
+    // has something to read at once; the Solid row then offers the rest.
+    // With no such model there is nothing to take: the section says what
+    // is needed until another shape is chosen or the blank is imported
+    // (SET-04, NFR-07; decision record 0748 item 9).
+    let blank_model = models
+        .iter()
+        .find(|m| Some(m.id) != setup.part)
+        .map(|m| m.id);
+    let wanted = egui::Id::unique(("imported stock wanted", setup.id));
+    if let Some(shape) = chosen_shape {
+        let unmet = shape == StockShape::Imported && blank_model.is_none();
+        ui.data_mut(|d| d.insert_temp(wanted, unmet));
+        if unmet {
+            chosen_shape = None;
+        }
+    }
+    if blank_model.is_none() && ui.data(|d| d.get_temp::<bool>(wanted).unwrap_or(false)) {
+        ui.label(
+            RichText::new(
+                "Imported stock needs the blank's model in the project, imported as the part \
+                 was.",
+            )
+            .color(DARK.warning),
+        );
+        if ui
+            .button(IMPORT_BLANK)
+            .tip("Choose the blank's file. Once it is added, it becomes this setup's stock.")
+            .clicked()
+        {
+            *import_blank = true;
+        }
+    }
+    // An imported solid has no numbers to edit, so the section says what it
+    // measures instead: the blank's extent and how far it reaches from the
+    // rotary axis, which is what decides whether it clears (SET-04,
+    // SET-06; decision record 0748).
+    if setup.stock.as_ref().is_some_and(|s| s.model().is_some()) {
+        match blank {
+            Some(stock) => {
+                if let Some(b) = stock.bounds(None) {
+                    field_row::read_only_row(
+                        ui,
+                        "Size",
+                        "mm",
+                        format!(
+                            "{:.3} along the axis, {:.3} by {:.3} across",
+                            b.max.x - b.min.x,
+                            b.max.y - b.min.y,
+                            b.max.z - b.min.z
+                        ),
+                    );
+                }
+                if let Some(r) = stock.radius(None) {
+                    field_row::read_only_row(
+                        ui,
+                        "Reaches",
+                        "mm",
+                        format!("{:.3} from the rotary axis", r.0),
+                    );
+                }
+            }
+            None => {
+                ui.label(
+                    RichText::new("This stock's model cannot be read; the Messages say why.")
+                        .color(DARK.warning),
+                );
+            }
+        }
     }
     let mut edited: Vec<_> = rows(
         ui,
         state,
         setup,
         machine,
-        &setup_form::stock_rows(setup),
+        &setup_form::stock_rows(models, setup),
         known_materials,
     )
     .into_iter()
@@ -2065,7 +2148,7 @@ fn stock_section(
     if let Some(shape) = chosen_shape {
         let current = edited.last().map(|(s, _)| s).unwrap_or(setup);
         edited.push((
-            setup_form::with_stock_shape(current, shape, part.as_ref()),
+            setup_form::with_stock_shape(current, shape, part.as_ref(), blank_model),
             None,
         ));
     }
@@ -2081,6 +2164,7 @@ fn clearance_section(
     state: &mut field_row::FieldState,
     setup: &Setup,
     machine: Option<&openchuck_app::setup::MachineProfile>,
+    blank: Option<&openchuck_app::setup::Stock>,
     part: Option<&openchuck_app::setup::PartExtent>,
 ) -> Vec<(Setup, Option<String>)> {
     let (names, current) = setup_form::registers(setup);
@@ -2118,7 +2202,7 @@ fn clearance_section(
         setup_form::clearance_from_stock(setup),
         true,
     );
-    if let Some(line) = setup_form::clearance_in_use(setup, machine, part) {
+    if let Some(line) = setup_form::clearance_in_use(setup, machine, blank, part) {
         field_row::note_line(ui, &line, DARK.muted);
     }
     if let Some(on) = from_stock {

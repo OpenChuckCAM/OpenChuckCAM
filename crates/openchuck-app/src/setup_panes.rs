@@ -108,12 +108,16 @@ pub struct FrontPane {
 }
 
 /// The stock in the end view.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum EndStock {
     /// A cylinder of this radius.
     Circle(f64),
     /// A box as (Y, Z) bounds.
     Box(Rect2),
+    /// An imported blank: its edges seen along the rotary axis, each as two
+    /// (Y, Z) points. An edge that runs along the axis is seen end on and
+    /// left out (SET-04; decision record 0748).
+    Outline(Vec<[[f64; 2]; 2]>),
 }
 
 /// A tab in the end view: a circle at its largest diameter.
@@ -270,9 +274,9 @@ pub fn setup_panes(
 ) -> Option<SetupPanes> {
     let setup = project.setups().iter().find(|s| Some(s.id) == view.setup)?;
     let machine = project.machine();
-    let stock = setup
+    let stock = view
         .stock
-        .as_ref()
+        .as_deref()
         .and_then(|s| s.bounds(view.part_extent.as_ref()).map(|b| (s, b)));
     let clearance = setup.clearance.or(machine.map(|m| m.clearance));
 
@@ -351,6 +355,7 @@ pub fn setup_panes(
         });
         end.stock = Some(match s {
             Stock::Cylinder { diameter, .. } => EndStock::Circle(diameter.0 / 2.0),
+            Stock::Imported { mesh } => EndStock::Outline(end_outline(mesh)),
             _ => EndStock::Box(Rect2 {
                 h0: b.min.y,
                 h1: b.max.y,
@@ -509,11 +514,46 @@ fn travel_limit(profile: &MachineProfile) -> f64 {
     profile.travel.max.z - axis.z
 }
 
+/// An imported blank's edges seen along the rotary axis, as (Y, Z)
+/// segments (SET-04; decision record 0748). An edge along the axis is seen
+/// end on, as a point, and left out; edges that land on one another, as the
+/// two ends of a bar do, are drawn once.
+fn end_outline(mesh: &TriangleMesh) -> Vec<[[f64; 2]; 2]> {
+    // Alike to a thousandth of a millimetre, the written resolution.
+    let key = |p: [f64; 2]| {
+        #[allow(clippy::cast_possible_truncation)]
+        (
+            (p[0] * 1000.0).round() as i64,
+            (p[1] * 1000.0).round() as i64,
+        )
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    crate::scene::blank_edges(mesh)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|edge| {
+            let (a, b) = (edge.first()?, edge.get(1)?);
+            let (a, b) = ([a.y, a.z], [b.y, b.z]);
+            if (a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-9 {
+                return None;
+            }
+            let (ka, kb) = (key(a), key(b));
+            seen.insert(if ka <= kb { (ka, kb) } else { (kb, ka) })
+                .then_some([a, b])
+        })
+        .collect()
+}
+
 /// The radius the A+ arrow is drawn at: a little inside the stock or part.
 fn end_arrow_radius(end: &EndPane) -> f64 {
-    let outer = match end.stock {
-        Some(EndStock::Circle(r)) => r,
+    let outer = match &end.stock {
+        Some(EndStock::Circle(r)) => *r,
         Some(EndStock::Box(b)) => b.v1.abs().max(b.v0.abs()),
+        Some(EndStock::Outline(edges)) => edges
+            .iter()
+            .flatten()
+            .map(|p| p[1].abs())
+            .fold(0.0, f64::max),
         None => end.part_radius.unwrap_or(10.0),
     };
     1.35 * outer.max(1.0)

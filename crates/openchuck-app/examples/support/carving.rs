@@ -10,7 +10,7 @@ use std::path::Path;
 use openchuck_app::{Application, Command, Threads};
 use openchuck_project::id::{OperationId, SetupId, ToolId};
 use openchuck_project::{
-    Item, Operation, OrderKey, ParameterValue, Placement, Setup, ToolSnapshot,
+    Item, Operation, OrderKey, ParameterValue, Placement, Setup, StockSpec, ToolSnapshot,
 };
 use openchuck_types::machine::MachineProfile;
 use openchuck_types::stock::Stock;
@@ -87,11 +87,11 @@ pub fn carving_project(
     let mut s = Setup::new(setup, "Setup 1");
     s.part = Some(model);
     s.material = Some("oak".into());
-    s.stock = Some(Stock::Cylinder {
+    s.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(28.0),
         length: Millimetres(34.0),
         x_start: Millimetres(-2.0),
-    });
+    }));
     let ball = tool("3 mm ball", ToolShape::BallEnd, 3.0, 1.0);
     let vbit = tool(
         "60 degree V-bit",

@@ -33,6 +33,7 @@ use openchuck_app::project::{
 };
 use openchuck_app::setup::{Millimetres, Stock, builtin};
 use openchuck_app::{Application, Command, PostSelection, Threads};
+use openchuck_project::StockSpec;
 use openchuck_testkit::parts::revolve;
 use openchuck_types::geometry::Point3;
 use openchuck_types::ir::MoveKind;
@@ -216,11 +217,11 @@ fn build(job: &Job, tag: &str) -> (PathBuf, Application) {
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(2.0 * job.radius + 2.0),
         length: Millimetres(x1 - x0 + 2.0),
         x_start: Millimetres(x0 - 1.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let mut cutting_data = BTreeMap::new();
     cutting_data.insert(

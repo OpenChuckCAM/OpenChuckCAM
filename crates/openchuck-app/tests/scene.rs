@@ -20,6 +20,7 @@ use openchuck_app::project::{Item, Placement, Setup};
 use openchuck_app::scene::{SceneRole, SceneView};
 use openchuck_app::setup::{ASense, MachineProfile, Millimetres, Stock};
 use openchuck_app::{Application, Command, Threads};
+use openchuck_project::StockSpec;
 
 /// A project with the corpus cube (10 mm) centred on the rotary axis and one
 /// setup with cylinder stock, work zero at X 3.
@@ -39,11 +40,11 @@ fn project(name: &str) -> (PathBuf, Application, SetupId) {
     let id = SetupId::new();
     let mut setup = Setup::new(id, "Setup 1");
     setup.part = Some(model);
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-2.0),
-    });
+    }));
     setup.frame.work_offset.x = Millimetres(3.0);
     app.execute(Command::Add {
         item: Item::Setup(setup),

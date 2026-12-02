@@ -11,6 +11,7 @@ use openchuck_app::project::ParameterValue;
 
 use super::Selection;
 use super::frame_tests::Rig;
+use openchuck_app::project::StockSpec;
 
 pub(super) fn generated(name: &str) -> Rig {
     let mut rig = Rig::cube(name, None);
@@ -696,7 +697,7 @@ fn req_ui_07_req_ui_08_setup_form_keep_uses_the_existing_undoable_edit() {
     rig.settle();
     assert_eq!(rig.shell.step, Step::Operations);
     assert!(
-        matches!(rig.shell.app.as_ref().unwrap().project().setups()[0].stock,
+        matches!(rig.shell.app.as_ref().unwrap().project().setups()[0].stock.as_ref().and_then(StockSpec::as_shape),
         Some(openchuck_app::setup::Stock::Cylinder { diameter, .. }) if diameter.0 == 22.0)
     );
     rig.shell.undo();
@@ -975,7 +976,8 @@ fn req_ui_07_req_nfr_07_interacting_setup_entries_are_validated_together() {
     crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
     rig.size = egui::vec2(1920.0, 1400.0);
     let app = rig.shell.app.as_mut().unwrap();
-    let setup = setup_form::with_stock_shape(&app.project().setups()[0], StockShape::Box, None);
+    let setup =
+        setup_form::with_stock_shape(&app.project().setups()[0], StockShape::Box, None, None);
     let id = setup.id;
     app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     let before = app.project().clone();
@@ -1376,9 +1378,15 @@ fn req_ui_07_req_ui_08_setup_field_confirmation_and_shape_choice_both_apply() {
     }
     click(&mut rig, "Box");
     assert!(!rig.shows("Unconfirmed changes"));
-    match rig.shell.app.as_ref().unwrap().project().setups()[0].stock {
-        Some(Stock::Box { bounds }) => assert_eq!(bounds.max.y - bounds.min.y, 22.0),
-        ref other => panic!("both the confirmed size and chosen shape must survive: {other:?}"),
+    match rig.shell.app.as_ref().unwrap().project().setups()[0]
+        .stock
+        .as_ref()
+        .and_then(StockSpec::as_shape)
+    {
+        Some(Stock::Box { bounds }) => {
+            assert_eq!(bounds.max.y - bounds.min.y, 22.0)
+        }
+        other => panic!("both the confirmed size and chosen shape must survive: {other:?}"),
     }
 }
 
@@ -1817,4 +1825,148 @@ fn req_ui_07_req_tl_01_req_tl_07_cleanup_takes_pending_library_fields_without_sa
         rig.shows("Pending library name"),
         "the draft holds the name"
     );
+}
+
+/// Choosing Imported as the stock's shape takes the project's model that is
+/// not the part. With no such model there is nothing to take, and the
+/// section says what to do; it does not ignore the click (SET-04, UI-07,
+/// NFR-07; decision record 0748 item 9).
+#[test]
+fn req_set_04_req_ui_07_choosing_imported_stock_takes_a_model_or_says_what_it_needs() {
+    let mut rig = Rig::cube("imported-stock-choice", None);
+    crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
+    rig.size = egui::vec2(1920.0, 1400.0);
+    let id = rig.shell.app.as_ref().unwrap().project().setups()[0].id;
+    rig.shell.choose_setup(id, None);
+    rig.shell.open_step(Step::Setup);
+    for _ in 0..6 {
+        rig.frame(Vec::new());
+    }
+    let choose = |rig: &mut Rig, shown: &str, shape: &str| {
+        // A segmented control when it fits, else a drop-down list that
+        // shows the present shape (decision 0440).
+        if !rig.visible_text_rects().iter().any(|(t, _)| t == shape) {
+            click(rig, shown);
+        }
+        click(rig, shape);
+        for _ in 0..3 {
+            rig.frame(Vec::new());
+        }
+    };
+    let stock = |rig: &Rig| {
+        rig.shell.app.as_ref().unwrap().project().setups()[0]
+            .stock
+            .clone()
+    };
+    let before = stock(&rig);
+
+    // The cube is the part and the only model: the stock stays, and the
+    // section says why.
+    choose(&mut rig, "Cylinder", "Imported");
+    assert_eq!(stock(&rig), before);
+    assert!(
+        rig.shows("Imported stock needs the blank's model"),
+        "the click must not be ignored silently"
+    );
+
+    // Another shape takes the message away.
+    choose(&mut rig, "Cylinder", "Box");
+    assert!(!rig.shows("Imported stock needs the blank's model"));
+
+    // With the blank in the project, Imported takes it.
+    let cube =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/stl/cube_ascii.stl");
+    let app = rig.shell.app.as_mut().unwrap();
+    let blank = app.location().join("models/blank.stl");
+    std::fs::copy(cube, &blank).unwrap();
+    let (blank, _) = app.add_model(&blank, None).unwrap();
+    rig.settle();
+    choose(&mut rig, "Box", "Imported");
+    assert_eq!(stock(&rig).and_then(|s| s.model()), Some(blank));
+    assert!(!rig.shows("Imported stock needs the blank's model"));
+    assert!(rig.shows("Reaches"), "what the blank measures is shown");
+}
+
+/// With no blank in the project, the Stock section offers to import one,
+/// and the model imported that way becomes the setup's stock. An import
+/// that is cancelled, or one started some other way, leaves the stock
+/// alone (SET-04, UI-07; decision record 0748 item 9).
+#[test]
+fn req_set_04_req_ui_07_the_stock_section_offers_to_import_the_blank() {
+    const OFFER: &str = "Import the blank's model\u{2026}";
+    let mut rig = Rig::cube("imported-stock-offer", None);
+    crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
+    rig.size = egui::vec2(1920.0, 1400.0);
+    let id = rig.shell.app.as_ref().unwrap().project().setups()[0].id;
+    rig.shell.choose_setup(id, None);
+    rig.shell.open_step(Step::Setup);
+    for _ in 0..6 {
+        rig.frame(Vec::new());
+    }
+    assert!(!rig.shows(OFFER), "offered only once Imported is asked for");
+    if !rig
+        .visible_text_rects()
+        .iter()
+        .any(|(t, _)| t == "Imported")
+    {
+        click(&mut rig, "Cylinder");
+    }
+    click(&mut rig, "Imported");
+    for _ in 0..3 {
+        rig.frame(Vec::new());
+    }
+    let stock = |rig: &Rig| {
+        rig.shell.app.as_ref().unwrap().project().setups()[0]
+            .stock
+            .clone()
+    };
+    let before = stock(&rig);
+    let cube =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/stl/cube_ascii.stl");
+    // Chooses `file` in the open import dialog and waits for its check.
+    let choose = |rig: &mut Rig, name: &str| {
+        let app = rig.shell.app.as_ref().unwrap();
+        let file = app.location().join("models").join(name);
+        std::fs::copy(&cube, &file).unwrap();
+        rig.shell.import.as_mut().unwrap().set_path(app, file);
+        let deadline = std::time::Instant::now() + crate::testing::wait_limit(60);
+        while rig.shell.import.as_ref().unwrap().preview.is_none() {
+            rig.frame(Vec::new());
+            assert!(std::time::Instant::now() < deadline, "the check timed out");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        for _ in 0..4 {
+            rig.frame(Vec::new());
+        }
+    };
+
+    // Cancelled: nothing is imported, and the stock stays.
+    click(&mut rig, OFFER);
+    assert!(rig.shell.import.is_some(), "the import dialog opens");
+    click(&mut rig, "Cancel");
+    rig.settle();
+    assert!(rig.shell.import.is_none());
+    assert_eq!(stock(&rig), before);
+
+    // Added: the new model is the stock, and the section measures it.
+    click(&mut rig, OFFER);
+    choose(&mut rig, "blank.stl");
+    click(&mut rig, "Add to project");
+    rig.settle();
+    for _ in 0..4 {
+        rig.frame(Vec::new());
+    }
+    let blank = rig.shell.app.as_ref().unwrap().project().models()[1].id;
+    assert_eq!(stock(&rig).and_then(|s| s.model()), Some(blank));
+    assert!(!rig.shows(OFFER));
+    assert!(rig.shows("Reaches"), "what the blank measures is shown");
+
+    // A model imported the ordinary way afterwards does not take its place.
+    rig.shell.import_model();
+    rig.frame(Vec::new());
+    choose(&mut rig, "other.stl");
+    click(&mut rig, "Add to project");
+    rig.settle();
+    assert_eq!(rig.shell.app.as_ref().unwrap().project().models().len(), 3);
+    assert_eq!(stock(&rig).and_then(|s| s.model()), Some(blank));
 }

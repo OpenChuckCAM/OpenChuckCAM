@@ -27,6 +27,7 @@ use openchuck_app::setup::{
     HeldRegion, Millimetres, Stock, Tab, TabLayout, TabShape, Workholding, builtin,
 };
 use openchuck_app::{Application, Command, PostSelection, Threads};
+use openchuck_project::StockSpec;
 use openchuck_testkit::parts::{Cone, HelicalGroove, LobedVase, RadialPart, Sphere};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
@@ -280,11 +281,11 @@ fn build(job: &Job, tag: &str) -> (PathBuf, Application) {
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(2.0 * job.radius + job.oversize),
         length: Millimetres(x1 - x0 + 2.0 * job.margin),
         x_start: Millimetres(shifted(x0 - job.margin)),
-    });
+    }));
     setup.frame.part_offset = Millimetres(shifted(0.0));
     setup.frame.work_offset.x = Millimetres(shifted(0.0));
     setup.workholding = job.workholding.clone();

@@ -5,6 +5,12 @@
 - **Added:** `Application::add_roughing_before`: rotary roughing just before an operation that is the first to cut in its setup, with the tool `tool_load::roughing_tool` chooses (a flat end with cutting data for its material, the operation's own first) and a stock to leave never below the operation's own, as one undoable step; refused, saying why, otherwise. `overview::MessageAction::AddRoughingBefore`, offered on such an operation's Tool load warning. `OperationSimulation::id`, the simulated operation's id.
 - **Changed:** the Tool load warning and information line give the cut section as an area ("a cut section … above 12.70 mm²", "the heaviest cut section is 5.30 mm²"), not "mm² per millimetre of travel". No toolpath or G-code changes.
 
+## Unreleased (CLAW; decision 0748, proposed; breaking)
+
+- **Added (imported stock, SET-04):** `Application::setup_stock`, a setup's stock as the libraries measure it or why it could not be read, and `setup_blank`, the stock alone. An imported blank is read from its model once and shared with the scene, the checks, the forms, the setup sheet and each run (`Regeneration::stocks`); a change that leaves the blank's model as it was does not read it again.
+- **Added:** `StockShape::Imported` in the setup form, with a Solid row that names the model and rows for what the blank measures; `SetupField::StockModel`; `EndStock::Outline` in the Setup panes, an imported blank drawn by its own edges; `SceneView::stock`.
+- **Changed (breaking):** `setup_form::stock_rows` takes the project's models, and `stock_of_shape` and `with_stock_shape` the model an imported stock names. A held region of imported stock with no holding diameter is the blank itself over the gripped length (SET-09), drawn by its own edges.
+
 ## Unreleased (PROJECT-UX-A; issue #706; decision 0735, accepted)
 
 - **Added:** `recent::RecentProject`, a recent project's folder and when it was last opened (seconds since 1970); a settings file's older bare folder entries still load, with no time. `recent::folder_forms` (the folder that holds a project, shortened home first then from the middle, keeping the drive or share), `recent::parent_shown`, `recent::shown` (no `\\?\` prefix) `recent::opened_label` (the last-opened time in words on the local calendar: "Just now", "5 min ago", "2 h ago", "Yesterday", the weekday, "12 Nov", "12 Nov 2025") and `recent::LocalZone` (the computer's time zone, or a named or fixed one), through the new dependency `jiff` 1.0.3 (`default-features = false`; `std`, `tz-system`, `tzdb-zoneinfo`, `tzdb-bundle-platform`).

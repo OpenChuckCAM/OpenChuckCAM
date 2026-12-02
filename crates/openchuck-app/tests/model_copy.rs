@@ -22,6 +22,7 @@ use openchuck_app::project::{
 };
 use openchuck_app::setup::{MachineProfile, Millimetres, Stock};
 use openchuck_app::{AppError, Application, Command, JobLog, ModelStorage, PostSelection, Threads};
+use openchuck_project::StockSpec;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
 use openchuck_types::units::{FeedRate, SpindleSpeed};
 
@@ -375,11 +376,11 @@ fn machine_it(app: &mut Application, model: openchuck_app::project::id::ModelId)
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let mut cutting_data = BTreeMap::new();
     cutting_data.insert(

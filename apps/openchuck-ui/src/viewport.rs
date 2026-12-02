@@ -2309,6 +2309,7 @@ fn ray_mesh(o: [f64; 3], d: [f64; 3], mesh: &TriangleMesh) -> Option<f64> {
 #[cfg(test)]
 pub(crate) mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::float_cmp)]
+    use openchuck_app::project::StockSpec;
 
     use openchuck_app::scene::{SceneLabel, ScenePolyline};
     use openchuck_app::setup::Point3;
@@ -3268,11 +3269,11 @@ pub(crate) mod tests {
         let id = SetupId::new();
         let mut setup = Setup::new(id, "Setup 1");
         setup.part = Some(model);
-        setup.stock = Some(Stock::Cylinder {
+        setup.stock = Some(StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(20.0),
             length: Millimetres(14.0),
             x_start: Millimetres(-2.0),
-        });
+        }));
         setup.frame.work_offset.x = Millimetres(3.0);
         app.execute(Command::Add {
             item: Item::Setup(setup),

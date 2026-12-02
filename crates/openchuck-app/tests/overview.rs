@@ -204,11 +204,11 @@ fn fixture(name: &str, file: &str) -> Fixture {
     let mut s = Setup::new(setup, "Setup 1");
     s.part = Some(model);
     s.material = Some("oak".into());
-    s.stock = Some(Stock::Cylinder {
+    s.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     let tool = ToolId::new();
     let mut cutting_data = BTreeMap::new();
     cutting_data.insert(
@@ -339,11 +339,11 @@ fn req_ui_10_req_ui_11_req_ui_14_post_and_export_names_the_first_thing_missing()
     let mut s = Setup::new(setup, "Setup 1");
     s.part = Some(model);
     s.material = Some("oak".into());
-    s.stock = Some(Stock::Cylinder {
+    s.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     app.execute(Command::Add {
         item: Item::Setup(s),
         placement: Placement::End,
@@ -815,11 +815,11 @@ fn req_ui_12_each_source_gives_one_message_and_fixing_it_removes_the_message() {
     // A setup check: the stock outgrows the safe cylinder.
     let mut setup = f.app.project().setup(f.setup).unwrap().clone();
     let before = setup.clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(400.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     f.app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     // A generation error: the operation loses its tool.
     let mut operation = f.app.project().operation(op).unwrap().clone();
@@ -946,11 +946,11 @@ fn req_ui_12_every_message_of_a_setup_and_a_model_leads_with_its_topic_and_item(
     changed.extend_from_slice(b"\n");
     std::fs::write(&file, &changed).unwrap();
     let mut setup = f.app.project().setup(f.setup).unwrap().clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(400.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     f.app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     let mut operation = f.app.project().operation(op).unwrap().clone();
     operation.tool = None;
@@ -1443,18 +1443,18 @@ fn req_ui_11_setup_rows_say_what_each_part_holds() {
     let mut setup = f.app.project().setup(f.setup).unwrap().clone();
     let cases = [
         (
-            Some(Stock::Box {
+            Some(StockSpec::shape(Stock::Box {
                 bounds: Aabb {
                     min: Point3::new(-1.0, -6.0, -6.0),
                     max: Point3::new(11.0, 6.0, 6.0),
                 },
-            }),
+            })),
             "Stock · box 12 × 12 × 12",
         ),
         (
-            Some(Stock::OffsetBoundingBox {
+            Some(StockSpec::shape(Stock::OffsetBoundingBox {
                 offset: Millimetres(1.5),
-            }),
+            })),
             "Stock · bounds + 1.5 mm",
         ),
     ];
@@ -1637,7 +1637,15 @@ fn req_nfr_15_setup_messages_name_machine_values_in_plain_words() {
     // The stock far along the axis: it runs past the X travel. (The part
     // offset moves only the part, decision record 0201.)
     let mut setup = f.app.project().setup(f.setup).unwrap().clone();
-    match setup.stock.as_mut().unwrap() {
+    match setup
+        .stock
+        .as_mut()
+        .and_then(|s| match s {
+            StockSpec::Shape(stock) => Some(stock),
+            _ => None,
+        })
+        .unwrap()
+    {
         Stock::Cylinder { x_start, .. } => x_start.0 += 195.0,
         Stock::Box { bounds } => {
             bounds.min.x += 195.0;
@@ -1837,17 +1845,18 @@ fn calm(name: &str) -> Fixture {
     let mut setup = f.app.project().setup(f.setup).unwrap().clone();
     // Within the 10 mm ball's flutes above the 10 mm cube: a ring cut in
     // deeper stock is refused (decision record 0509).
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(24.0),
         length: Millimetres(60.0),
         x_start: Millimetres(-30.0),
-    });
+    }));
     f.app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     f
 }
 
 use openchuck_app::overview::StepHealth;
 use openchuck_app::requirements::RequirementField;
+use openchuck_project::StockSpec;
 
 fn health(o: &Overview, step: Step) -> StepHealth {
     o.step(step).health
@@ -2064,11 +2073,11 @@ fn req_ui_11_machine_values_not_confirmed_stay_in_the_footer_and_not_the_bar() {
     assert_eq!(o.health(), StepHealth::Good);
     // A real setup warning still counts.
     let mut setup = f.app.project().setup(f.setup).unwrap().clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(5.0),
         length: Millimetres(5.0),
         x_start: Millimetres(0.0),
-    });
+    }));
     f.app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     assert_eq!(health(&f.overview(), Step::Setup), StepHealth::Attention);
 }
@@ -2841,11 +2850,11 @@ fn req_set_05_req_ui_11_a_stock_behind_the_headstock_warns_on_the_stock_row() {
     // A stock far past the X travel, then the reference moved after the
     // checks ran: the stale checks keep their own reference.
     let mut setup = f.app.project().setup(f.setup).unwrap().clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-64.77),
-    });
+    }));
     f.app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     let checks = f.app.start_checks(None).wait().unwrap();
     z1.rotary_origin.x = -180.4;

@@ -26,6 +26,7 @@ use openchuck_app::{
     Acknowledgements, Application, CheckLevel, Command, OutputGrouping, PostSelection, Threads,
     write_gcode_files,
 };
+use openchuck_project::StockSpec;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
 use openchuck_types::units::{FeedRate, SpindleSpeed};
 
@@ -169,11 +170,11 @@ fn project(name: &str, second_setup: bool) -> (PathBuf, Application) {
         let mut setup = Setup::new(*id, *label);
         setup.part = Some(model);
         setup.material = Some("oak".into());
-        setup.stock = Some(Stock::Cylinder {
+        setup.stock = Some(StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(20.0),
             length: Millimetres(14.0),
             x_start: Millimetres(-7.0),
-        });
+        }));
         add(&mut app, Item::Setup(setup));
     }
     let (a, b) = (snapshot("4 mm ball", 4.0, 1), snapshot("6 mm ball", 6.0, 2));

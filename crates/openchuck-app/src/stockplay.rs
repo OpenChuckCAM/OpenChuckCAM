@@ -411,14 +411,9 @@ impl Application {
                         .first()
                         .and_then(|g| run.groups.get(*g))
                         .ok_or_else(|| AppError::Playback("a group has no record".to_owned()))?;
-                    let operation = project.operation(first.operation).ok_or_else(|| {
-                        AppError::Playback(
-                            "the project changed since the toolpath was made; regenerate it"
-                                .to_owned(),
-                        )
+                    let stock_definition = run.stocks.get(&first.setup).ok_or_else(|| {
+                        AppError::Playback("the run recorded no stock for this setup".to_owned())
                     })?;
-                    let (_, stock_definition, _) =
-                        crate::pipeline::setup_parts(&project, operation)?;
                     let stock = DexelStock::from_stock(
                         stock_definition,
                         Some(first.part_bounds),
@@ -702,8 +697,12 @@ impl Application {
                 // The deviation was measured against the part with the held
                 // regions and tabs; the colours are of the part's triangles,
                 // which come first.
-                let target =
-                    crate::workholding::setup_deviation_target(setup_ref, mesh.clone())?.mesh;
+                let target = crate::workholding::setup_deviation_target(
+                    setup_ref,
+                    run.stocks.get(&setup_ref.id).map(AsRef::as_ref),
+                    mesh.clone(),
+                )?
+                .mesh;
                 let options = DeviationOptions::for_cell(report.settings.cell.0);
                 // Pockets too small to measure have no value: the worst of a
                 // triangle is of its other samples, and one with none is

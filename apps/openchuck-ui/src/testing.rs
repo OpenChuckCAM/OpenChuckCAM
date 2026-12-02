@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use openchuck_app::model::TransformStep;
+use openchuck_app::project::StockSpec;
 use openchuck_app::project::id::{OperationId, SetupId, ToolId};
 use openchuck_app::project::{
     Item, Operation, OrderKey, ParameterValue, Placement, Setup, ToolSnapshot,
@@ -65,11 +66,11 @@ pub fn cube_project(name: &str) -> (PathBuf, Application, OperationId, SetupId) 
 pub fn tube_project(name: &str) -> (PathBuf, Application, OperationId, SetupId) {
     let (dir, mut app, op, setup_id) = model_project(name, &tube_stl(9.0, 7.0, -5.0, 5.0));
     let mut setup = app.project().setup(setup_id).unwrap().clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(12.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     (dir, app, op, setup_id)
 }
@@ -133,11 +134,11 @@ fn model_project(name: &str, stl: &str) -> (PathBuf, Application, OperationId, S
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let mut cutting_data = BTreeMap::new();
     cutting_data.insert(
@@ -285,11 +286,11 @@ pub fn dovetail_project(name: &str) -> (PathBuf, Application, OperationId, Setup
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(22.0),
         length: Millimetres(32.0),
         x_start: Millimetres(-1.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let cutting_data = BTreeMap::from([(
         "oak".to_owned(),

@@ -19,6 +19,7 @@ use openchuck_app::setup::{
     Clearance, MAKERA_Z1, MachineProfile, Millimetres, SetupWarningKind, Stock, builtin,
 };
 use openchuck_app::{Application, Command, Threads};
+use openchuck_project::StockSpec;
 
 /// A project with the corpus cube (10 mm) centred on the rotary axis and one
 /// setup machining it.
@@ -38,11 +39,11 @@ fn project(name: &str) -> (PathBuf, Application, SetupId) {
     let id = SetupId::new();
     let mut setup = Setup::new(id, "Setup 1");
     setup.part = Some(model);
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-2.0),
-    });
+    }));
     app.execute(Command::Add {
         item: Item::Setup(setup),
         placement: Placement::End,
@@ -134,7 +135,15 @@ fn req_set_01_z1_warnings_name_unconfirmed_values() {
     // The stock far along the axis: it runs past the X travel. (The part
     // offset moves only the part, decision record 0201.)
     let mut setup = app.find_setup("Setup 1").unwrap().clone();
-    match setup.stock.as_mut().unwrap() {
+    match setup
+        .stock
+        .as_mut()
+        .and_then(|s| match s {
+            StockSpec::Shape(stock) => Some(stock),
+            _ => None,
+        })
+        .unwrap()
+    {
         Stock::Cylinder { x_start, .. } => x_start.0 += 195.0,
         Stock::Box { bounds } => {
             bounds.min.x += 195.0;

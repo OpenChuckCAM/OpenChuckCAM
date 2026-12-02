@@ -27,6 +27,7 @@ use openchuck_app::tool_library::{operation_spindle, set_operation_spindle};
 use openchuck_app::{Application, Command, Threads};
 use openchuck_path::params::names;
 use openchuck_path::{CutPoint, ParameterSchema, Parameters, Pass, Strategy, StrategyInput};
+use openchuck_project::StockSpec;
 use openchuck_types::ir::MoveKind;
 use openchuck_types::job::JobContext;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
@@ -120,11 +121,11 @@ fn project(name: &str) -> (PathBuf, Application, OperationId) {
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let tool = ball();
     let mut cutting_data = BTreeMap::new();

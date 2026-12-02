@@ -16,6 +16,7 @@ use openchuck_app::model::{
     Axis, AxisDirection, Degrees, LengthUnit, ModelInspection, TransformStep, UnitConcern,
     UnitQuestion, orient_to_rotary_axis,
 };
+use openchuck_app::project::StockSpec;
 use openchuck_app::project::id::SetupId;
 use openchuck_app::project::{Item, ModelCheck, ModelRef, Placement, Setup};
 use openchuck_app::setup::{
@@ -323,7 +324,8 @@ enum Action {
         #[arg(long)]
         part: Option<String>,
         /// `cylinder=DIAMETER,LENGTH,X_START`, `box=X0,Y0,Z0,X1,Y1,Z1`,
-        /// `bbox=OFFSET` (the part's bounding box grown by OFFSET), or `none`.
+        /// `bbox=OFFSET` (the part's bounding box grown by OFFSET), `imported=MODEL` (a
+        /// model of the project, by ID or path, read as the blank), or `none`.
         /// Millimetres. X_START, X0 and X1 are along the rotary axis, from the
         /// work zero (Zero at X, with --work-x in the same command if you give
         /// it); the others are in the model frame.
@@ -1264,7 +1266,14 @@ fn run(cli: Cli) -> Result<()> {
             }
             let frame = openchuck_app::position::WorkFrame::of_setup(&edited.frame);
             if let Some(stock) = stock {
-                edited.stock = parse_stock(&stock, frame)?;
+                // `imported=MODEL` names one of the project's models as the
+                // blank (SET-04); the other forms are shapes.
+                edited.stock = match stock.split_once('=') {
+                    Some(("imported", model)) => {
+                        Some(StockSpec::imported(app.find_model(model.trim())?.id))
+                    }
+                    _ => parse_stock(&stock, frame)?.map(StockSpec::shape),
+                };
             }
             if let Some(material) = material {
                 edited.material = (material != "none").then_some(material);
@@ -1963,7 +1972,7 @@ fn parse_stock(text: &str, frame: openchuck_app::position::WorkFrame) -> Result<
         },
         _ => anyhow::bail!(
             "'{text}' is not a stock: use cylinder=DIAMETER,LENGTH,X_START, box=X0,Y0,Z0,X1,Y1,Z1, \
-             bbox=OFFSET or none"
+             bbox=OFFSET, imported=MODEL or none"
         ),
     };
     Ok(Some(stock))
@@ -2259,19 +2268,45 @@ fn print_setup(app: &Application, report: &SetupReport) {
         .and_then(|id| app.project().models().iter().find(|m| m.id == id))
         .map_or("none".to_owned(), |m| m.path.as_str().to_owned());
     println!("part:       {part}");
-    let stock = match &setup.stock {
+    let blank = app.setup_blank(setup.id);
+    let stock = match setup.stock.as_ref() {
         None => "none".to_owned(),
-        Some(Stock::Cylinder {
+        Some(StockSpec::Imported { model }) => {
+            let named = app
+                .project()
+                .models()
+                .iter()
+                .find(|m| m.id == *model)
+                .map_or_else(|| model.to_string(), |m| m.path.as_str().to_owned());
+            match blank
+                .as_deref()
+                .and_then(|b| b.bounds(None).zip(b.radius(None)))
+            {
+                Some((b, r)) => format!(
+                    "imported from {named}, {} mm, Y {} to {}, Z {} to {} mm, reaching {} mm \
+                     from the axis",
+                    openchuck_app::position::WorkFrame::of_setup(&setup.frame)
+                        .x_span(b.min.x, b.max.x),
+                    b.min.y,
+                    b.max.y,
+                    b.min.z,
+                    b.max.z,
+                    r.0
+                ),
+                None => format!("imported from {named} (it cannot be read)"),
+            }
+        }
+        Some(StockSpec::Shape(Stock::Cylinder {
             diameter,
             length,
             x_start,
-        }) => format!(
+        })) => format!(
             "cylinder, diameter {} mm, length {} mm, from {}",
             diameter.0,
             length.0,
             openchuck_app::position::WorkFrame::of_setup(&setup.frame).x(x_start.0)
         ),
-        Some(Stock::Box { bounds: b }) => format!(
+        Some(StockSpec::Shape(Stock::Box { bounds: b })) => format!(
             "box, {} mm, Y {} to {}, Z {} to {} mm",
             openchuck_app::position::WorkFrame::of_setup(&setup.frame).x_span(b.min.x, b.max.x),
             b.min.y,
@@ -2279,15 +2314,15 @@ fn print_setup(app: &Application, report: &SetupReport) {
             b.min.z,
             b.max.z
         ),
-        Some(Stock::OffsetBoundingBox { offset }) => {
+        Some(StockSpec::Shape(Stock::OffsetBoundingBox { offset })) => {
             format!("the part's bounding box plus {} mm", offset.0)
         }
-        Some(_) => "imported (not available yet)".to_owned(),
+        Some(_) => "a shape this build does not know".to_owned(),
     };
     println!("stock:      {stock}");
     print_workholding(
         &setup.workholding,
-        setup.stock.as_ref(),
+        blank.as_deref(),
         openchuck_app::position::WorkFrame::of_setup(&setup.frame),
     );
     println!(
@@ -2325,6 +2360,7 @@ fn print_setup(app: &Application, report: &SetupReport) {
         let e = openchuck_app::setup::effective_clearance(
             m,
             setup,
+            blank.as_deref(),
             report.part.as_ref().map(|p| &p.bounds),
         );
         if let Some((minimum, source)) = e.minimum {

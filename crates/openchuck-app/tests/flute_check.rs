@@ -16,6 +16,7 @@ use openchuck_app::project::{
 use openchuck_app::setup::{Millimetres, Stock, builtin};
 use openchuck_app::simulation::SimulationSettings;
 use openchuck_app::{Application, Command, Threads};
+use openchuck_project::StockSpec;
 use openchuck_types::geometry::{Aabb, Point3};
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
 use openchuck_types::units::{FeedRate, SpindleSpeed};
@@ -49,12 +50,12 @@ fn crankshaft_with(
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Box {
+    setup.stock = Some(StockSpec::shape(Stock::Box {
         bounds: Aabb {
             min: Point3::new(-1.0, -17.5, -17.5),
             max: Point3::new(41.0, 17.5, 17.5),
         },
-    });
+    }));
     let tool_id = ToolId::new();
     let cutting_data = BTreeMap::from([(
         "oak".to_owned(),
@@ -240,12 +241,12 @@ fn held_and_roughed_with(name: &str, flute: f64) -> Application {
     );
     let mut app = crankshaft(name, flute, &[rough, finish]);
     let mut setup = app.project().setups().first().unwrap().clone();
-    setup.stock = Some(Stock::Box {
+    setup.stock = Some(StockSpec::shape(Stock::Box {
         bounds: Aabb {
             min: Point3::new(-12.0, -17.5, -17.5),
             max: Point3::new(46.0, 17.5, 17.5),
         },
-    });
+    }));
     setup.workholding = Workholding {
         start: Some(HeldRegion {
             length: Millimetres(4.0),

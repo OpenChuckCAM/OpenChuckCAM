@@ -47,6 +47,7 @@ use openchuck_path::{
     AcceptAll, AnalyticStock, Contact, MeshSurface, RotaryMapping, StockModel, StrategyInput,
     SurfaceSource, ToolLine, generate,
 };
+use openchuck_project::StockSpec;
 use openchuck_sim::{DexelStock, Simulator};
 use openchuck_types::geometry::{Aabb, Point3, UnitVec3, Vec3};
 use openchuck_types::ir::{PathTags, ToolpathGroup};
@@ -295,11 +296,11 @@ fn project(
         .into_iter()
         .map(f64::abs)
         .fold(0.0, f64::max);
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(2.0 * radius + 2.0),
         length: Millimetres(bounds.max.x - bounds.min.x + 2.0),
         x_start: Millimetres(bounds.min.x - 1.0),
-    });
+    }));
     let mut items = vec![Item::Setup(setup)];
     let mut ids = Vec::new();
     for (label, strategy, snapshot, parameters) in operations() {
@@ -426,7 +427,13 @@ impl Job<'_> {
         let stock_def = setup.stock.as_ref().ok_or("no stock")?;
         let cell = self.project.simulation().cell.0;
         Ok(Simulator::without_checkpoints(
-            DexelStock::from_stock(stock_def, Some(self.bounds), cell)?,
+            DexelStock::from_stock(
+                stock_def
+                    .as_shape()
+                    .ok_or("imported stock is not read by this example")?,
+                Some(self.bounds),
+                cell,
+            )?,
             self.machine,
         ))
     }
@@ -435,8 +442,14 @@ impl Job<'_> {
     /// their timings.
     fn carried(&self, ids: &[OperationId]) -> Result<(DexelStock, Vec<Timing>), Error> {
         let setup = self.project.setups().first().ok_or("no setup")?;
-        let analytic =
-            AnalyticStock::from_stock(setup.stock.as_ref().ok_or("no stock")?, Some(self.bounds))?;
+        let analytic = AnalyticStock::from_stock(
+            setup
+                .stock
+                .as_ref()
+                .and_then(StockSpec::as_shape)
+                .ok_or("no stock, or an imported one this example does not read")?,
+            Some(self.bounds),
+        )?;
         let mut simulator = self.simulator()?;
         let mut timings = Vec::new();
         for (i, id) in ids.iter().enumerate() {

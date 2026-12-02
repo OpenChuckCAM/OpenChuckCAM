@@ -141,7 +141,7 @@ fn req_op_24_req_op_21_part_plus_tabs_uses_exact_analytic_projections() {
     let plane = FacingPlane::end(FacingEnd::Far);
     let part = [Point3::new(30., -1., -1.), Point3::new(35., 1., 1.)];
     let tab = Solid::frustum(Point3::new(35., 4., 0.), UnitVec3::X, 10., 2., 3.).unwrap();
-    let b = plane.bounds(part, &[tab], 0.0).unwrap();
+    let b = plane.bounds(part, std::slice::from_ref(&tab), 0.0).unwrap();
     assert_eq!(b.min(), [-1., -3.]);
     assert_eq!(b.max(), [7., 3.]);
     let box_tab = Solid::cuboid(Aabb {

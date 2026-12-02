@@ -469,10 +469,13 @@ fn unfaced_label(
 /// `part` is what Facing checks against (a STEP part's enclosure of its
 /// exact faces, or the tessellation), `extent` the placed tessellation's
 /// extent, which places the stock box and the tabs as generation does (issue
-/// #859 items 3 and 4).
+/// #859 items 3 and 4). `resolved_stock` is the setup's stock as the
+/// application read it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn preview(
     project: &openchuck_project::Project,
     setup: &openchuck_project::Setup,
+    resolved_stock: Option<&openchuck_types::stock::Stock>,
     part: &TriangleMesh,
     extent: &openchuck_types::setup::PartExtent,
     projection_error: Option<f64>,
@@ -491,9 +494,7 @@ pub(crate) fn preview(
             let machine = project
                 .machine()
                 .ok_or_else(|| AppError::Post("choose a machine for the Facing preview".into()))?;
-            let stock = setup
-                .stock
-                .as_ref()
+            let stock = resolved_stock
                 .ok_or_else(|| AppError::Post("define stock for the Facing preview".into()))?;
             let tool = operation
                 .tool

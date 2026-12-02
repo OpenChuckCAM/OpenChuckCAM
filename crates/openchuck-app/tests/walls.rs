@@ -22,6 +22,7 @@ use openchuck_app::project::{
 };
 use openchuck_app::setup::{Millimetres, Stock, builtin};
 use openchuck_app::{Application, Command, PostSelection, Threads};
+use openchuck_project::StockSpec;
 use openchuck_testkit::parts::revolve;
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
@@ -102,11 +103,11 @@ pub(super) fn build_with(
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(2.0 * radius + 2.0),
         length: Millimetres(x1 - x0 + 1.0 + beyond),
         x_start: Millimetres(super::reference_jobs::shifted(x0 - 1.0)),
-    });
+    }));
     // Laid out from the Z1's headstock face as the reference jobs are
     // (decision record 0649).
     setup.frame.part_offset = Millimetres(super::reference_jobs::LAYOUT_SHIFT);

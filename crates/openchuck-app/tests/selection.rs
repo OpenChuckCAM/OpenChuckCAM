@@ -25,6 +25,7 @@ use openchuck_app::setup::{MachineProfile, Millimetres, Stock};
 use openchuck_app::{
     AppError, Application, Command, Event, PostSelection, RegionRequest, SelectionEdit, Threads,
 };
+use openchuck_project::StockSpec;
 use openchuck_types::geometry::{Point3, Vec3};
 use openchuck_types::ir::{MoveKind, ToolpathGroup};
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
@@ -68,11 +69,11 @@ fn project(name: &str) -> (PathBuf, Application, OperationId, ModelId) {
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let tool = ball();
     let mut cutting_data = BTreeMap::new();
@@ -923,11 +924,11 @@ fn req_op_11_req_op_03_roughing_leaves_at_least_the_largest_and_finishing_each_i
     // The cube runs from X 0 to 10: stock over all of it, so that every face
     // has material to leave.
     let mut setup = app.project().setups()[0].clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-2.0),
-    });
+    }));
     app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     let (top, _) = roughing_in_two_sets(&mut app, op, model, 0.3);
     app.edit_selection(top, SelectionEdit::StockToLeave(Some(0.8)))

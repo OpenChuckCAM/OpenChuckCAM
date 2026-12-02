@@ -41,6 +41,19 @@ use crate::viewport::WorkholdingDraft;
 const ERROR: Color32 = DARK.error;
 const NOTE: Color32 = DARK.warning;
 
+/// The blank of `setup` as it is drawn now: a shape as it stands, so an
+/// edit not yet stored is followed, and an imported blank as the
+/// application read it for the stored setup (decision record 0748).
+fn blank_of(
+    app: &Application,
+    setup: &Setup,
+) -> Option<std::sync::Arc<openchuck_app::setup::Stock>> {
+    match setup.stock.as_ref()?.as_shape() {
+        Some(shape) => Some(std::sync::Arc::new(shape.clone())),
+        None => app.setup_blank(setup.id),
+    }
+}
+
 /// A held region or a tab of the section: a row of its own, a solid in the
 /// view (7.5). The view model's own item, shared with the viewport.
 pub use openchuck_app::scene::WorkholdingItem as HeldItem;
@@ -83,6 +96,10 @@ const CHECK_BUTTON_HOVER: &str =
 pub struct WorkholdingPanel {
     deferred: Option<(crate::pending_edits::Ticket, u8)>,
     setup: SetupId,
+    /// The setup's stock as the libraries measure it (SET-04; decision
+    /// record 0748), kept so the section and the viewport draft read the
+    /// same blank without reading an imported model's file again.
+    blank: Option<std::sync::Arc<openchuck_app::setup::Stock>>,
     draft: Draft,
     /// Typed text and refused text of the rows.
     fields: FieldState,
@@ -273,6 +290,7 @@ impl WorkholdingPanel {
     pub fn new(setup: &Setup) -> Self {
         Self {
             setup: setup.id,
+            blank: None,
             draft: Draft::new(&setup.workholding),
             fields: FieldState::default(),
             deferred: None,
@@ -313,6 +331,7 @@ impl WorkholdingPanel {
         app: &Application,
         setup: &Setup,
     ) -> Option<Command> {
+        self.blank = blank_of(app, setup);
         self.poll_check(ctx, app, setup)
     }
 
@@ -385,7 +404,7 @@ impl WorkholdingPanel {
         let shown = view.draft.as_ref().unwrap_or(&setup.workholding);
         let (meshes, solids) = match display_items(
             shown,
-            setup.stock.as_ref(),
+            self.blank.as_deref(),
             &part,
             WorkFrame::of_setup(&setup.frame),
         ) {
@@ -403,7 +422,7 @@ impl WorkholdingPanel {
             };
             display_items(
                 &tabs,
-                setup.stock.as_ref(),
+                self.blank.as_deref(),
                 &part,
                 WorkFrame::of_setup(&setup.frame),
             )
@@ -492,7 +511,7 @@ impl WorkholdingPanel {
     pub fn draft_view(&self, setup: &Setup) -> DraftView {
         let problem = check_draft(
             self.draft.workholding(),
-            setup.stock.as_ref(),
+            self.blank.as_deref(),
             WorkFrame::of_setup(&setup.frame),
         );
         let mut failing: Vec<HeldItem> = problem.iter().map(|p| field_item(p.field)).collect();
@@ -534,6 +553,9 @@ impl WorkholdingPanel {
         setup: &Setup,
         context: &Context,
     ) -> Option<Command> {
+        // The setup as the Setup step hands it this frame, which may be ahead
+        // of the stored one.
+        self.blank = blank_of(app, setup);
         self.follow_project(setup);
         self.poll_facts(ui.ctx(), app, setup);
         self.focused = None;
@@ -574,7 +596,7 @@ impl WorkholdingPanel {
 
         let problem = check_draft(
             self.draft.workholding(),
-            setup.stock.as_ref(),
+            self.blank.as_deref(),
             WorkFrame::of_setup(&setup.frame),
         );
         let tools = setup_tools(app.project(), setup.id);
@@ -730,7 +752,7 @@ impl WorkholdingPanel {
         let grip_note = grip_warning(
             self.draft.workholding(),
             end,
-            setup.stock.as_ref(),
+            self.blank.as_deref(),
             self.part_extent().as_ref(),
             WorkFrame::of_setup(&setup.frame),
         );
@@ -761,7 +783,7 @@ impl WorkholdingPanel {
         }
         // Without a diameter the held region is the stock's own diameter or
         // outline (decision 0160).
-        let hint = holding_hint(setup.stock.as_ref());
+        let hint = holding_hint(self.blank.as_deref());
         if let Some(v) = self.number_row(
             ui,
             &format!("diameter {key}"),
@@ -783,7 +805,7 @@ impl WorkholdingPanel {
                 );
             });
         }
-        if let Some(stock) = &setup.stock
+        if let Some(stock) = self.blank.as_deref()
             && let Some(span) = held_span(
                 self.draft.workholding(),
                 end,
@@ -795,7 +817,7 @@ impl WorkholdingPanel {
         }
         // Where the tools keep clear of the grip, from the widest tool of
         // the setup, as the draft stands (issue #774; information).
-        if let Some(stock) = &setup.stock {
+        if let Some(stock) = self.blank.as_deref() {
             let [start, at_end] = kept_clear(
                 self.draft.workholding(),
                 stock,
@@ -827,7 +849,7 @@ impl WorkholdingPanel {
             );
             return;
         }
-        let Some(stock) = &setup.stock else {
+        let Some(stock) = self.blank.as_deref() else {
             ui.label(RichText::new("Set the stock first: the zones need it.").color(DARK.muted));
             return;
         };
@@ -894,8 +916,8 @@ impl WorkholdingPanel {
         // 0202).
         let part = self.part_extent();
         let draft = self.draft.workholding().clone();
-        let tabs = draft.resolved(setup.stock.as_ref(), part.as_ref()).tabs;
-        let without_room = draft.auto_tabs_without_room(setup.stock.as_ref(), part.as_ref());
+        let tabs = draft.resolved(self.blank.as_deref(), part.as_ref()).tabs;
+        let without_room = draft.auto_tabs_without_room(self.blank.as_deref(), part.as_ref());
         for (i, tab) in tabs.iter().enumerate() {
             let marked = problem.is_some_and(|p| field_item(p.field) == HeldItem::Tab(i));
             // Each line with its own colour: a warning found with a refusal
@@ -907,7 +929,7 @@ impl WorkholdingPanel {
                 .map(|f| (f.text.clone(), self.finding_colour(f)))
                 .collect();
             let stopped = self.row_state(i) == Some(ItemState::Error);
-            let zone = match (&setup.stock, self.part_extent()) {
+            let zone = match (self.blank.as_deref(), self.part_extent()) {
                 (Some(stock), Some(part)) => tab_zone(tab, &draft, stock, &part),
                 _ => None,
             };
@@ -1075,7 +1097,7 @@ impl WorkholdingPanel {
         self.defaults_offered(ui, setup);
         ui.horizontal(|ui| {
             if ui.button("Add tab").clicked() {
-                let tab = new_tab(self.draft.workholding(), setup.stock.as_ref());
+                let tab = new_tab(self.draft.workholding(), self.blank.as_deref());
                 self.edit(|w| w.tabs.push(tab));
                 self.focus_new_tab = true;
             }
@@ -1110,7 +1132,7 @@ impl WorkholdingPanel {
             for (end, label) in [(TabEnd::Head, "Head tab"), (TabEnd::Tail, "Tail tab")] {
                 let made = end_tab(
                     self.draft.workholding(),
-                    setup.stock.as_ref(),
+                    self.blank.as_deref(),
                     part.as_ref(),
                     setup.part.is_some(),
                     end,
@@ -1644,7 +1666,7 @@ impl WorkholdingPanel {
                 // record 0202); they are worked out again wherever used. The
                 // draft takes the same values, so the stored workholding is
                 // what it holds.
-                let resolved = draft.resolved(setup.stock.as_ref(), self.part_extent().as_ref());
+                let resolved = draft.resolved(self.blank.as_deref(), self.part_extent().as_ref());
                 if resolved != draft {
                     *self.draft.edit() = resolved.clone();
                 }
@@ -1753,6 +1775,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::testing::cube_project;
+    use openchuck_app::project::StockSpec;
 
     fn tab(x_start: f64, length: f64, diameter: f64) -> Tab {
         Tab {
@@ -1833,11 +1856,11 @@ mod tests {
         // A change to the stock is a change to what a check depends on.
         let before = check_inputs(&app, &setup);
         let mut moved = setup.clone();
-        moved.stock = Some(openchuck_app::setup::Stock::Cylinder {
+        moved.stock = Some(StockSpec::shape(openchuck_app::setup::Stock::Cylinder {
             diameter: Millimetres(22.0),
             length: Millimetres(14.0),
             x_start: Millimetres(-7.0),
-        });
+        }));
         app.execute(Command::Replace(Item::Setup(moved))).unwrap();
         let after_setup = app.project().setup(setup_id).unwrap().clone();
         assert_ne!(before, check_inputs(&app, &after_setup));
@@ -2184,11 +2207,11 @@ mod tests {
             "{text}"
         );
         let mut longer = setup.clone();
-        longer.stock = Some(openchuck_app::setup::Stock::Cylinder {
+        longer.stock = Some(StockSpec::shape(openchuck_app::setup::Stock::Cylinder {
             diameter: Millimetres(20.0),
             length: Millimetres(20.0),
             x_start: Millimetres(-7.0),
-        });
+        }));
         // The Setup step hands the section the setup as edited this frame; the
         // command that stores it runs after the frame (issue 604 cause).
         let _ = painted(&mut panel, &ctx, &app, &longer);

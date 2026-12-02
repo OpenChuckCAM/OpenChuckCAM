@@ -27,6 +27,7 @@ use openchuck_app::{AppError, Application, Command, Threads};
 use openchuck_path::params::names;
 use openchuck_path::rest::parameter;
 use openchuck_path::{CutPoint, ParameterSchema, Parameters, Pass, Strategy, StrategyInput};
+use openchuck_project::StockSpec;
 use openchuck_types::ir::MoveKind;
 use openchuck_types::job::JobContext;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
@@ -120,11 +121,11 @@ fn project(name: &str) -> (PathBuf, Application, OperationId) {
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let tool = ball();
     let mut cutting_data = BTreeMap::new();
@@ -2280,11 +2281,11 @@ fn req_op_24_req_set_09_facing_receives_whole_part_stock_and_separate_protection
     let (dir, mut app, op) = project("facing-whole-inputs");
     let id = app.project().operation(op).unwrap().setup;
     let mut setup = app.project().setup(id).unwrap().clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.),
         length: Millimetres(24.),
         x_start: Millimetres(-7.),
-    });
+    }));
     setup.workholding.start = Some(HeldRegion {
         length: Millimetres(1.),
         diameter: None,
@@ -2370,11 +2371,11 @@ fn req_op_24_req_nfr_12_a_path_past_the_machines_travel_is_refused() {
     // exceeds travel; the unextended part and safe boundary must still fit.
     let setup_id = app.project().operation(op).unwrap().setup;
     let mut setup = app.project().setup(setup_id).unwrap().clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(24.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     let far = [(extend::EXTEND, ParameterValue::Text(extend::FAR_END.into()))];
     set_strategy(&mut app, op, "helical_finishing", &far);
@@ -2443,7 +2444,7 @@ fn req_op_24_req_gc_07_legacy_default_imported_stock_keeps_the_pre_scope_refusal
         .unwrap();
     let id = app.project().operation(op).unwrap().setup;
     let mut setup = app.project().setup(id).unwrap().clone();
-    setup.stock = Some(Stock::Imported {
+    setup.stock = Some(StockSpec::shape(Stock::Imported {
         mesh: TriangleMesh {
             vertices: vec![
                 Point3::new(0., 0., 0.),
@@ -2452,11 +2453,12 @@ fn req_op_24_req_gc_07_legacy_default_imported_stock_keeps_the_pre_scope_refusal
             ],
             triangles: vec![[0, 1, 2]],
         },
-    });
+    }));
     let parameters = [("size", ParameterValue::Number(7.))];
-    // SET-04 rejects this stock while applying the setup, before either
-    // strategy can generate it. Preserve that pre-existing refusal, not a
-    // newly invented ability to machine imported stock.
+    // A mesh written into the setup itself is refused while applying it,
+    // before either strategy can generate it: imported stock is held as a
+    // reference to one of the project's models (SET-04; decision record
+    // 0748).
     set_strategy(&mut app, op, "pre_scope_facing", &parameters);
     let before = app
         .execute(Command::Replace(Item::Setup(setup.clone())))
@@ -2464,7 +2466,7 @@ fn req_op_24_req_gc_07_legacy_default_imported_stock_keeps_the_pre_scope_refusal
     assert!(
         before
             .to_string()
-            .contains("imported stock is not available yet"),
+            .contains("imported stock is held as a reference to a model"),
         "{before}"
     );
     set_strategy(&mut app, op, "facing", &parameters);
