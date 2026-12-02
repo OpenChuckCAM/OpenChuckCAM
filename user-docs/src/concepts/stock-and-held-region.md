@@ -17,7 +17,7 @@ The program can fill in a size that surrounds the part with a small allowance. M
 
 ### Imported stock
 
-Import the blank's model into the project as you imported the part (an STL or STEP file), then choose **Imported** as the stock's shape. The program takes the first model that is not the part; the **Solid** row names it. The blank keeps its own units and its own placement, so a blank modelled in a different file, or in inches, can still be lined up with the part.
+Import the blank's model into the project as you imported the part (an STL or STEP file), then choose **Imported** as the stock's shape. The program takes the first model that is not the part; the **Solid** row names it. If the part is the only model in the project, the stock stays as it was and the Stock section says the blank's model is needed. The blank keeps its own units and its own placement, so a blank modelled in a different file, or in inches, can still be lined up with the part.
 
 An imported blank has no sizes to type in. The Setup step shows what it measures instead: its **Size** along and across the rotary axis, and how far it **Reaches** from the axis. The last is the one that matters most on a machine with little room: it is what the safe cylinder must clear. A square bar reaches out to its corners; cutting a chamfer off each corner brings it in, and only an imported blank tells the program that the corners are gone.
 

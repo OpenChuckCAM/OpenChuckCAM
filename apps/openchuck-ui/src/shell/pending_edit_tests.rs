@@ -1826,3 +1826,63 @@ fn req_ui_07_req_tl_01_req_tl_07_cleanup_takes_pending_library_fields_without_sa
         "the draft holds the name"
     );
 }
+
+/// Choosing Imported as the stock's shape takes the project's model that is
+/// not the part. With no such model there is nothing to take, and the
+/// section says what to do; it does not ignore the click (SET-04, UI-07,
+/// NFR-07; decision record 0748 item 9).
+#[test]
+fn req_set_04_req_ui_07_choosing_imported_stock_takes_a_model_or_says_what_it_needs() {
+    let mut rig = Rig::cube("imported-stock-choice", None);
+    crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
+    rig.size = egui::vec2(1920.0, 1400.0);
+    let id = rig.shell.app.as_ref().unwrap().project().setups()[0].id;
+    rig.shell.choose_setup(id, None);
+    rig.shell.open_step(Step::Setup);
+    for _ in 0..6 {
+        rig.frame(Vec::new());
+    }
+    let choose = |rig: &mut Rig, shown: &str, shape: &str| {
+        // A segmented control when it fits, else a drop-down list that
+        // shows the present shape (decision 0440).
+        if !rig.visible_text_rects().iter().any(|(t, _)| t == shape) {
+            click(rig, shown);
+        }
+        click(rig, shape);
+        for _ in 0..3 {
+            rig.frame(Vec::new());
+        }
+    };
+    let stock = |rig: &Rig| {
+        rig.shell.app.as_ref().unwrap().project().setups()[0]
+            .stock
+            .clone()
+    };
+    let before = stock(&rig);
+
+    // The cube is the part and the only model: the stock stays, and the
+    // section says why.
+    choose(&mut rig, "Cylinder", "Imported");
+    assert_eq!(stock(&rig), before);
+    assert!(
+        rig.shows("Imported stock needs the blank's model"),
+        "the click must not be ignored silently"
+    );
+
+    // Another shape takes the message away.
+    choose(&mut rig, "Cylinder", "Box");
+    assert!(!rig.shows("Imported stock needs the blank's model"));
+
+    // With the blank in the project, Imported takes it.
+    let cube =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/stl/cube_ascii.stl");
+    let app = rig.shell.app.as_mut().unwrap();
+    let blank = app.location().join("models/blank.stl");
+    std::fs::copy(cube, &blank).unwrap();
+    let (blank, _) = app.add_model(&blank, None).unwrap();
+    rig.settle();
+    choose(&mut rig, "Box", "Imported");
+    assert_eq!(stock(&rig).and_then(|s| s.model()), Some(blank));
+    assert!(!rig.shows("Imported stock needs the blank's model"));
+    assert!(rig.shows("Reaches"), "what the blank measures is shown");
+}

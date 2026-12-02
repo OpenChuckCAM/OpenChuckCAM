@@ -2049,6 +2049,32 @@ fn stock_section(
     {
         chosen_shape = Some(*shape);
     }
+    // Imported takes the first model that is not the part, so choosing it
+    // has something to read at once; the Solid row then offers the rest.
+    // With no such model there is nothing to take: the section says what
+    // is needed until another shape is chosen or the blank is imported
+    // (SET-04, NFR-07; decision record 0748 item 9).
+    let blank_model = models
+        .iter()
+        .find(|m| Some(m.id) != setup.part)
+        .map(|m| m.id);
+    let wanted = egui::Id::unique(("imported stock wanted", setup.id));
+    if let Some(shape) = chosen_shape {
+        let unmet = shape == StockShape::Imported && blank_model.is_none();
+        ui.data_mut(|d| d.insert_temp(wanted, unmet));
+        if unmet {
+            chosen_shape = None;
+        }
+    }
+    if blank_model.is_none() && ui.data(|d| d.get_temp::<bool>(wanted).unwrap_or(false)) {
+        ui.label(
+            RichText::new(
+                "Imported stock needs the blank's model in the project. Import the blank as \
+                 you imported the part, then choose Imported again.",
+            )
+            .color(DARK.warning),
+        );
+    }
     // An imported solid has no numbers to edit, so the section says what it
     // measures instead: the blank's extent and how far it reaches from the
     // rotary axis, which is what decides whether it clears (SET-04,
@@ -2105,18 +2131,7 @@ fn stock_section(
     if let Some(shape) = chosen_shape {
         let current = edited.last().map(|(s, _)| s).unwrap_or(setup);
         edited.push((
-            setup_form::with_stock_shape(
-                current,
-                shape,
-                part.as_ref(),
-                // The blank is the first model that is not the part, so
-                // choosing Imported has something to read at once; the
-                // Solid row then offers the rest (SET-04).
-                models
-                    .iter()
-                    .find(|m| Some(m.id) != current.part)
-                    .map(|m| m.id),
-            ),
+            setup_form::with_stock_shape(current, shape, part.as_ref(), blank_model),
             None,
         ));
     }
