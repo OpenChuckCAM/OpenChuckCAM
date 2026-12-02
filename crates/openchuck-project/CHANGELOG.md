@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (CLAW; decision 0748, proposed; breaking)
+
+- **Changed (breaking):** `Setup::stock` is an `Option<StockSpec>`, the stock as the project file stores it: `StockSpec::Shape(Stock)` for a cylinder, a box or the offset bounding box, written exactly as before, and `StockSpec::Imported { model }`, a reference to one of the project's models (SET-04). `StockSpec::shape`, `imported`, `as_shape`, `model` and `validate`. A stock table that holds a mesh is refused when it is read, and a setup whose imported stock names a model the project does not hold is refused.
+- **Changed:** project schema 32. The 31-to-32 step changes only the number and refuses a schema 31 setup that already holds `type = "imported"`.
+
 ## Unreleased (TOOL-LOAD, TL-1b; issue #844; decision 0698, accepted)
 
 - **Changed:** the project schema is 31 (`file::SCHEMA`) and the tool library schema 3 (`tools::LIBRARY_SCHEMA`): a cutting-data entry may hold `largest_cut_section`, written only when set. A tool file declares library schema 3 only when one of its entries holds it, else the lower number it had, so released builds still read it. The 30 to 31 and 2 to 3 steps change only the number and refuse an older tool file that already holds the field.

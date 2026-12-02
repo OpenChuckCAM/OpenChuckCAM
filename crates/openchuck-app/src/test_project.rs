@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use openchuck_project::id::{OperationId, SetupId, ToolId};
-use openchuck_project::{Item, Operation, OrderKey, Placement, Setup, ToolSnapshot};
+use openchuck_project::{Item, Operation, OrderKey, Placement, Setup, StockSpec, ToolSnapshot};
 use openchuck_types::machine::MachineProfile;
 use openchuck_types::stock::Stock;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
@@ -56,11 +56,11 @@ impl TestProject {
         let mut s = Setup::new(setup, "Setup 1");
         s.part = Some(model);
         s.material = Some("oak".into());
-        s.stock = Some(Stock::Cylinder {
+        s.stock = Some(StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(20.0),
             length: Millimetres(14.0),
             x_start: Millimetres(-7.0),
-        });
+        }));
         let tool = ToolId::new();
         let mut cutting_data = BTreeMap::new();
         cutting_data.insert(

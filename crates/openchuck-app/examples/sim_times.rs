@@ -81,7 +81,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         None => {
                             let setup = project.setup(info.setup).ok_or("no setup")?;
                             let stock = setup.stock.as_ref().ok_or("no stock")?;
-                            let stock = DexelStock::from_stock(stock, Some(info.part_bounds), cell)?;
+                            let stock = DexelStock::from_stock(
+                            stock.as_shape().ok_or("imported stock is not read by this example")?,
+                            Some(info.part_bounds),
+                            cell,
+                        )?;
                             setups.push((info.setup, Simulator::without_checkpoints(stock, machine)));
                             setups.len() - 1
                         }

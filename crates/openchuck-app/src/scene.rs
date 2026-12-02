@@ -248,6 +248,11 @@ pub struct SceneView {
     pub picking: Picking,
     /// The held region and tab solids among `meshes`, in mesh order.
     pub solids: Vec<SceneSolid>,
+    /// The chosen setup's stock as the libraries measure it, as the scene
+    /// was drawn (SET-04; decision record 0748). An imported solid is read
+    /// from its model when the scene is built, so the panes beside the
+    /// viewport measure the same blank without reading it again.
+    pub stock: Option<std::sync::Arc<openchuck_types::stock::Stock>>,
     /// The work offset register of the setup shown ("G54"), which names the
     /// frame of the viewport's readout (specification 7.2).
     pub work_register: Option<String>,
@@ -300,10 +305,14 @@ const CIRCLE_SEGMENTS: usize = 96;
 
 /// Builds the scene of `setup` (or the first setup, or every model when the
 /// project has no setup). Reads and places the models, so it runs as a job.
+/// `stocks` is each setup's stock as the application read it: the drawing,
+/// the Facing preview and the stock outline all use the chosen setup's
+/// (SET-04; decision record 0748).
 pub(crate) fn build_scene(
     root: &std::path::Path,
     project: &Project,
     setup: Option<SetupId>,
+    stocks: &crate::memo::ResolvedStocks,
     context: &JobContext<'_>,
 ) -> Result<SceneView, AppError> {
     let chosen = match setup {
@@ -319,6 +328,15 @@ pub(crate) fn build_scene(
     let mut view = SceneView {
         setup: chosen.map(|s| s.id),
         ..SceneView::default()
+    };
+    let chosen_stock = match chosen.and_then(|s| stocks.get(s.id)) {
+        Some(Ok(stock)) => Some(std::sync::Arc::clone(stock)),
+        Some(Err(reason)) => {
+            view.notes
+                .push(format!("the stock cannot be shown: {reason}"));
+            None
+        }
+        None => None,
     };
 
     // The models to draw: the setup's part, or every model without a setup.
@@ -372,7 +390,14 @@ pub(crate) fn build_scene(
                     // The stock box and the tabs are the tessellation's,
                     // as generation places them (issue #859).
                     crate::facing::display::preview(
-                        project, setup, bound, extent, error, &mut view, context,
+                        project,
+                        setup,
+                        chosen_stock.as_deref(),
+                        bound,
+                        extent,
+                        error,
+                        &mut view,
+                        context,
                     )?;
                 }
                 view.part_silhouette = crate::setup_panes::silhouette(&placed.mesh);
@@ -403,7 +428,7 @@ pub(crate) fn build_scene(
         && !s.workholding.is_empty()
         && let Ok((meshes, lines, solids)) = crate::workholding_view::display_items(
             &s.workholding,
-            s.stock.as_ref(),
+            chosen_stock.as_deref(),
             extent,
             openchuck_types::position::WorkFrame::of_setup(&s.frame),
         )
@@ -417,16 +442,18 @@ pub(crate) fn build_scene(
         }));
     }
 
+    view.stock.clone_from(&chosen_stock);
     view.part_extent = part;
     let mut bounds = part.map(|p| p.bounds);
-    if let Some(stock) = chosen.and_then(|s| s.stock.as_ref()) {
+    if let Some(stock) = chosen_stock.as_deref() {
         match stock_outline(stock, part.as_ref()) {
             Some((lines, stock_bounds)) => {
                 view.lines.extend(lines);
                 bounds = Some(union(bounds, stock_bounds));
             }
             None => view.notes.push(
-                "the stock cannot be drawn yet (imported stock, or bounding-box stock without a readable part)"
+                "the stock cannot be drawn: a bounding-box stock needs a part that can be read, \
+                 and an imported one edges that can be found"
                     .to_owned(),
             ),
         }
@@ -650,9 +677,29 @@ fn stock_outline(stock: &Stock, part: Option<&PartExtent>) -> Option<(Vec<SceneP
             }
             lines
         }
+        // An imported blank is drawn by its own edges, where its faces meet
+        // at more than the crease angle, so a chamfered bar shows its
+        // chamfers rather than the box round it (SET-04; decision 0748).
+        Stock::Imported { mesh } => blank_edges(mesh)?.into_iter().map(line).collect(),
         _ => box_edges(&bounds).into_iter().map(line).collect(),
     };
     Some((lines, bounds))
+}
+
+/// The feature edges of an imported blank, as two-point lines in the model
+/// frame. `None` when the mesh's edges cannot be found.
+pub(crate) fn blank_edges(mesh: &openchuck_types::mesh::TriangleMesh) -> Option<Vec<Vec<Point3>>> {
+    let edges = feature_edges(mesh, DEFAULT_CREASE_DEGREES).ok()?;
+    Some(
+        edges
+            .into_iter()
+            .filter_map(|[a, b]| {
+                let a = *mesh.vertices.get(usize::try_from(a).ok()?)?;
+                let b = *mesh.vertices.get(usize::try_from(b).ok()?)?;
+                Some(vec![a, b])
+            })
+            .collect(),
+    )
 }
 
 /// The twelve edges of a box, as two-point lines.
@@ -826,4 +873,67 @@ pub(crate) fn model_scene(
     );
     view.bounds = Some(bounds);
     Ok(view)
+}
+
+#[cfg(test)]
+mod blank_tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::float_cmp)]
+    use super::*;
+
+    /// A square bar along X with a chamfer off each corner.
+    fn chamfered_bar() -> openchuck_types::mesh::TriangleMesh {
+        let (half, s) = (33.4, 23.4);
+        let section = [
+            (s, half),
+            (-s, half),
+            (-half, s),
+            (-half, -s),
+            (-s, -half),
+            (s, -half),
+            (half, -s),
+            (half, s),
+        ];
+        let mut vertices = Vec::new();
+        for x in [0.0, 60.0] {
+            for (y, z) in section {
+                vertices.push(Point3::new(x, y, z));
+            }
+        }
+        let n = 8_u32;
+        let mut triangles = Vec::new();
+        for i in 0..n {
+            let j = (i + 1) % n;
+            triangles.push([i, j, j + n]);
+            triangles.push([i, j + n, i + n]);
+        }
+        for i in 1..n - 1 {
+            triangles.push([0, i + 1, i]);
+            triangles.push([n, n + i, n + i + 1]);
+        }
+        openchuck_types::mesh::TriangleMesh {
+            vertices,
+            triangles,
+        }
+    }
+
+    /// The viewport draws an imported blank by its own edges: a chamfered bar
+    /// is its two octagonal ends and the eight long edges between them,
+    /// twenty-four lines, none at a corner the chamfer took off (SET-04,
+    /// UI-03; decision record 0748).
+    #[test]
+    fn req_set_04_req_ui_03_an_imported_blank_is_drawn_by_its_own_edges() {
+        let stock = Stock::Imported {
+            mesh: chamfered_bar(),
+        };
+        let (lines, bounds) = stock_outline(&stock, None).unwrap();
+        assert_eq!(lines.len(), 24, "{}", lines.len());
+        assert!(lines.iter().all(|l| l.role == SceneRole::Stock));
+        let far = lines
+            .iter()
+            .flat_map(|l| &l.points)
+            .map(|p| p.y.hypot(p.z))
+            .fold(0.0, f64::max);
+        assert!((far - 23.4_f64.hypot(33.4)).abs() < 1e-9, "{far}");
+        assert_eq!(bounds.max.x, 60.0);
+    }
 }

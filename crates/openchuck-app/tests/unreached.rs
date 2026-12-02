@@ -26,6 +26,7 @@ use openchuck_app::unreached::{
 use openchuck_app::{Application, Command, Threads};
 use openchuck_geom::select::TriangleSet;
 use openchuck_path::{Unreached, UnreachedReason};
+use openchuck_project::StockSpec;
 use openchuck_testkit::parts::revolve;
 use openchuck_types::geometry::Point3;
 use openchuck_types::machine::ASense;
@@ -283,11 +284,11 @@ fn build(name: &str, part_offset: f64) -> Built {
     setup.part = Some(model);
     setup.material = Some("oak".into());
     setup.frame.part_offset = Millimetres(part_offset);
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(22.0),
         length: Millimetres(32.0),
         x_start: Millimetres(-1.0 + part_offset),
-    });
+    }));
     let tool_id = ToolId::new();
     let mut cutting_data = BTreeMap::new();
     cutting_data.insert(

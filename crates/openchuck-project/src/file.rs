@@ -35,13 +35,12 @@ use crate::hash::ContentHash;
 use crate::id::{ModelId, OperationId, SelectionSetId, SetupId, ToolId};
 use crate::model::{
     BoundaryOptions, Descriptor, ModelRef, Operation, ParameterValue, Project, RestrictionOptions,
-    SelectionSet, SelectionTarget, SetOptions, Setup, ToolSnapshot,
+    SelectionSet, SelectionTarget, SetOptions, Setup, StockSpec, ToolSnapshot,
 };
 use crate::order::OrderKey;
 use openchuck_types::machine::{Clearance, MachineProfile};
 use openchuck_types::setup::{ClearanceRules, SetupFrame, WorkOffset};
 use openchuck_types::simulation::SimulationSettings;
-use openchuck_types::stock::Stock;
 use openchuck_types::tool::{ControllerMapping, CuttingTable};
 use openchuck_types::units::Millimetres;
 use openchuck_types::workholding::Workholding;
@@ -150,7 +149,11 @@ use openchuck_types::workholding::Workholding;
 /// - 31: each cutting-data entry of a tool gains the optional
 ///   `largest_cut_section` (mm²), written only when set; an entry without it
 ///   takes the fallback rule of decision record 0698.
-pub const SCHEMA: i64 = 31;
+/// - 32: a setup's stock may be `type = "imported"` with `model`, a
+///   reference to one of the project's models, read as the blank; the
+///   three shapes are written exactly as before, so a schema 31 file needs
+///   no change but its number (decision record 0748).
+pub const SCHEMA: i64 = 32;
 
 /// Name of the machine profile file in the project folder.
 pub const MACHINE_FILE: &str = "machine.toml";
@@ -195,6 +198,7 @@ const MIGRATIONS: &[Migration] = &[
     schema_28_to_29,
     schema_29_to_30,
     schema_30_to_31,
+    schema_31_to_32,
 ];
 
 /// The strategies whose operations gained `exact_contact` in schema 27 on,
@@ -312,6 +316,30 @@ fn schema_30_to_31(kind: FileKind, table: &mut toml::Table) -> Result<(), String
         return Err(
             "this schema 30 tool file has `largest_cut_section`, a field schema 31 \
              introduced; remove it, or set `schema = 31` if the file was written for schema 31"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// Schema 32 (decision record 0748): a setup's stock may be an imported
+/// solid, held as a reference to one of the project's models. The three
+/// shapes are written as they always were, so an older file needs nothing
+/// but its number. An older setup file that already holds an imported stock
+/// was not written by any version that knew it, so it is refused rather than
+/// guessed at.
+fn schema_31_to_32(kind: FileKind, table: &mut toml::Table) -> Result<(), String> {
+    let stated = kind == FileKind::Setup
+        && table
+            .get("stock")
+            .and_then(toml::Value::as_table)
+            .and_then(|t| t.get("type"))
+            .and_then(toml::Value::as_str)
+            == Some("imported");
+    if stated {
+        return Err(
+            "this schema 31 setup file has an imported stock, which schema 32 introduced; \
+             set `schema = 32` if the file was written for schema 32"
                 .to_owned(),
         );
     }
@@ -939,7 +967,7 @@ struct SetupFile {
     #[serde(default)]
     work_offset: WorkOffset,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    stock: Option<Stock>,
+    stock: Option<StockSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clearance: Option<Clearance>,
     #[serde(default, skip_serializing_if = "ClearanceRules::is_default")]

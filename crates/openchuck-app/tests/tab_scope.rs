@@ -38,6 +38,7 @@ use openchuck_app::setup::{
 };
 use openchuck_app::simulation::SimulationSettings;
 use openchuck_app::{Application, Command, Threads};
+use openchuck_project::StockSpec;
 use openchuck_testkit::parts::{Cone, RadialPart};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
@@ -109,11 +110,11 @@ fn build_with(name: &str, shape: ToolShape) -> Built {
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(24.0),
         length: Millimetres(54.0),
         x_start: Millimetres(-12.0),
-    });
+    }));
     setup.workholding = Workholding {
         start: Some(HeldRegion {
             length: Millimetres(4.0),

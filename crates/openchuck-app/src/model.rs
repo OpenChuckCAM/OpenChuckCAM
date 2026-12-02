@@ -14,13 +14,14 @@ use openchuck_geom::transform::{
     brep_placement, placement, transform_brep, transform_mesh, transform_normals,
 };
 use openchuck_import::{ImportOptions, ImportedModel, import_bytes};
-use openchuck_project::{ContentHash, ModelRef, RelativePath};
+use openchuck_project::{ContentHash, ModelRef, Project, RelativePath, StockSpec};
 use openchuck_types::brep::BrepModel;
 use openchuck_types::geometry::Vec3;
 use openchuck_types::job::JobContext;
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::model::ModelGeometry;
 use openchuck_types::setup::SetupFrame;
+use openchuck_types::stock::Stock;
 
 use crate::AppError;
 
@@ -500,6 +501,44 @@ pub(crate) fn placed_part(
     )?;
     let (mesh, _, brep) = place(&imported, &model.transform)?;
     Ok(PlacedPart { mesh, brep, hash })
+}
+
+/// The stock `spec` as the libraries see it (SET-04; decision record 0748):
+/// a shape with a formula as it is stored, and an imported solid read from
+/// the model it names, with that model's units override (IMP-03) and
+/// placement steps (IMP-05) applied, as the part is read.
+///
+/// This is the one place a stored stock becomes one the libraries can
+/// measure. It reads a file for an imported solid, so nothing calls it for
+/// each thing it measures: the application reads each setup's stock once
+/// ([`crate::Application::setup_stock`]) and hands it to whatever draws,
+/// checks or cuts, and a host with no application (a single operation
+/// generated on its own) reads it once for that operation.
+pub(crate) fn resolved_stock(
+    project_root: &Path,
+    project: &Project,
+    spec: &StockSpec,
+    context: &JobContext<'_>,
+) -> Result<Stock, AppError> {
+    match spec {
+        StockSpec::Shape(stock) => Ok(stock.clone()),
+        StockSpec::Imported { model } => {
+            let model = project
+                .models()
+                .iter()
+                .find(|m| m.id == *model)
+                .ok_or_else(|| AppError::UnknownModel(model.to_string()))?;
+            let placed = placed_part(project_root, model, context)?;
+            Ok(Stock::Imported { mesh: placed.mesh })
+        }
+        // `StockSpec` may gain a kind in a later version of the project
+        // crate; one this code does not know is refused, not guessed at.
+        _ => Err(openchuck_path::PathError::refused(
+            openchuck_path::topic::STOCK,
+            "the setup's stock is of a kind this version cannot read",
+        )
+        .into()),
+    }
 }
 
 /// The triangles of `mesh` as the setup of `frame` places them: each vertex

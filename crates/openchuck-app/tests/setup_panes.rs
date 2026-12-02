@@ -20,6 +20,7 @@ use openchuck_app::setup::{
 use openchuck_app::setup_panes::{EndStock, LegendEntry, setup_panes};
 use openchuck_app::workholding_view::display_items;
 use openchuck_app::{Application, Command, Threads};
+use openchuck_project::StockSpec;
 use openchuck_types::setup::PartExtent;
 use openchuck_types::units::Degrees;
 
@@ -87,7 +88,7 @@ fn project(name: &str, machine: bool) -> (std::path::PathBuf, Application, Setup
     }
     let id = SetupId::new();
     let mut setup = Setup::new(id, "Setup 1");
-    setup.stock = Some(cyl());
+    setup.stock = Some(StockSpec::shape(cyl()));
     setup.workholding = workholding();
     app.execute(Command::Add {
         item: Item::Setup(setup),
@@ -97,9 +98,10 @@ fn project(name: &str, machine: bool) -> (std::path::PathBuf, Application, Setup
     (dir, app, id)
 }
 
-fn view(id: SetupId) -> SceneView {
+fn view(app: &Application, id: SetupId) -> SceneView {
     SceneView {
         setup: Some(id),
+        stock: app.setup_blank(id),
         part_extent: Some(extent()),
         part_silhouette: vec![[-8.0, -10.0, 10.0], [8.0, -10.0, 10.0]],
         ..SceneView::default()
@@ -109,7 +111,7 @@ fn view(id: SetupId) -> SceneView {
 #[test]
 fn req_ui_03_the_front_view_draws_stock_clearance_safe_z_and_dimensions() {
     let (dir, app, id) = project("front", true);
-    let view = view(id);
+    let view = view(&app, id);
     let panes = setup_panes(app.project(), &view, &[], &[], &[]).unwrap();
     let f = &panes.front;
     let stock = f.stock.unwrap();
@@ -149,7 +151,7 @@ fn req_ui_03_the_front_view_draws_stock_clearance_safe_z_and_dimensions() {
 #[test]
 fn req_ui_25_req_ui_03_both_panes_draw_held_regions_and_tabs_in_section() {
     let (dir, app, id) = project("section", true);
-    let view = view(id);
+    let view = view(&app, id);
     let wh = workholding();
     let (_, _, solids) = display_items(
         &wh,
@@ -236,7 +238,7 @@ fn req_ui_25_the_default_tabs_offered_are_in_both_panes() {
         openchuck_app::position::WorkFrame::default(),
     )
     .unwrap();
-    let panes = setup_panes(app.project(), &view(id), &[], &[], &solids).unwrap();
+    let panes = setup_panes(app.project(), &view(&app, id), &[], &[], &solids).unwrap();
     let f = &panes.front;
     assert!(f.tabs.is_empty());
     assert_eq!(f.offered.len(), 1);
@@ -262,7 +264,7 @@ fn req_ui_25_the_default_tabs_offered_are_in_both_panes() {
 #[test]
 fn req_ui_03_the_a_arrow_follows_the_machine_and_is_absent_without_one() {
     let (dir, app, id) = project("arrow", true);
-    let panes = setup_panes(app.project(), &view(id), &[], &[], &[]).unwrap();
+    let panes = setup_panes(app.project(), &view(&app, id), &[], &[], &[]).unwrap();
     let arc = &panes.end.a_arc;
     assert_eq!(arc.len(), 55);
     // It starts at the top of the part (Z up) and turns through 270 degrees.
@@ -274,7 +276,7 @@ fn req_ui_03_the_a_arrow_follows_the_machine_and_is_absent_without_one() {
     std::fs::remove_dir_all(dir).unwrap();
 
     let (dir, app, id) = project("noarrow", false);
-    let panes = setup_panes(app.project(), &view(id), &[], &[], &[]).unwrap();
+    let panes = setup_panes(app.project(), &view(&app, id), &[], &[], &[]).unwrap();
     assert!(panes.end.a_arc.is_empty());
     assert!(panes.front.travel_z.is_none());
     // Without a machine, no clearance either: the legend leaves them out.
@@ -322,18 +324,82 @@ fn req_set_03_box_stock_is_a_rectangle_in_the_end_view() {
     let (dir, mut app, id) = project("box", true);
     let mut setup = app.project().setup(id).unwrap().clone();
     setup.workholding = Workholding::default();
-    setup.stock = Some(Stock::Box {
+    setup.stock = Some(StockSpec::shape(Stock::Box {
         bounds: Aabb {
             min: Point3::new(-10.0, -8.0, -6.0),
             max: Point3::new(10.0, 8.0, 6.0),
         },
-    });
+    }));
     app.execute(Command::Replace(Item::Setup(setup))).unwrap();
-    let panes = setup_panes(app.project(), &view(id), &[], &[], &[]).unwrap();
+    let panes = setup_panes(app.project(), &view(&app, id), &[], &[], &[]).unwrap();
     let Some(EndStock::Box(b)) = panes.end.stock else {
         panic!("a box")
     };
     assert_eq!((b.h0, b.h1, b.v0, b.v1), (-8.0, 8.0, -6.0, 6.0));
     assert!(panes.front.dimensions.iter().any(|d| d.text == "12.000"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A square bar along X with a 10 mm chamfer off each corner, as a closed
+/// mesh: the owner's blank.
+fn chamfered_bar(half: f64, chamfer: f64, x0: f64, x1: f64) -> openchuck_types::mesh::TriangleMesh {
+    let s = half - chamfer;
+    let section = [
+        (s, half),
+        (-s, half),
+        (-half, s),
+        (-half, -s),
+        (-s, -half),
+        (s, -half),
+        (half, -s),
+        (half, s),
+    ];
+    let mut vertices = Vec::new();
+    for x in [x0, x1] {
+        for (y, z) in section {
+            vertices.push(Point3::new(x, y, z));
+        }
+    }
+    let n = section.len() as u32;
+    let mut triangles = Vec::new();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        triangles.push([i, j, j + n]);
+        triangles.push([i, j + n, i + n]);
+    }
+    for i in 1..n - 1 {
+        triangles.push([0, i + 1, i]);
+        triangles.push([n, n + i, n + i + 1]);
+    }
+    openchuck_types::mesh::TriangleMesh {
+        vertices,
+        triangles,
+    }
+}
+
+/// An imported blank is drawn in the end view by its own edges seen along
+/// the axis, not by the box round it: a chamfered bar shows its eight
+/// sides, and no line reaches a square corner the chamfer took off (SET-04,
+/// UI-03; decision record 0748).
+#[test]
+fn req_set_04_req_ui_03_an_imported_blank_is_drawn_by_its_own_edges_in_the_end_view() {
+    let (dir, app, id) = project("imported", true);
+    let mut v = view(&app, id);
+    v.stock = Some(std::sync::Arc::new(Stock::Imported {
+        mesh: chamfered_bar(33.4, 10.0, -5.0, 60.0),
+    }));
+    let panes = setup_panes(app.project(), &v, &[], &[], &[]).unwrap();
+    let Some(EndStock::Outline(edges)) = &panes.end.stock else {
+        panic!("an outline, not {:?}", panes.end.stock)
+    };
+    // The octagon: eight edges, each one of its sides.
+    assert_eq!(edges.len(), 8, "{edges:?}");
+    let far = edges
+        .iter()
+        .flatten()
+        .map(|p| p[0].hypot(p[1]))
+        .fold(0.0, f64::max);
+    assert!((far - 23.4_f64.hypot(33.4)).abs() < 1e-9, "{far}");
+    assert!(far < 33.4_f64.hypot(33.4) - 1.0);
     std::fs::remove_dir_all(dir).unwrap();
 }

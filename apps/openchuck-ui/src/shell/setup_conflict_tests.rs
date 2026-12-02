@@ -95,7 +95,12 @@ fn click_text(rig: &mut Rig, text: &str) {
 
 fn stock(rig: &Rig) -> (f64, f64, f64) {
     let app = rig.shell.app.as_ref().unwrap();
-    match app.project().setups()[0].stock.as_ref().unwrap() {
+    match app.project().setups()[0]
+        .stock
+        .as_ref()
+        .and_then(openchuck_app::project::StockSpec::as_shape)
+        .unwrap()
+    {
         Stock::Cylinder {
             diameter,
             length,

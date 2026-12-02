@@ -279,6 +279,127 @@ impl ModelRef {
     }
 }
 
+/// The stock of a setup as the project file stores it (SET-03, SET-04;
+/// decision record 0748).
+///
+/// A cylinder, a box or the part's bounding box is held as the
+/// [`Stock`] it already was, and writes exactly the table it always wrote.
+/// An imported solid is held as a reference to one of the project's models,
+/// which carries the file, its content hash, the units override (IMP-03) and
+/// the placement steps (IMP-05); the mesh itself is never written into a
+/// project file. The host resolves the reference to
+/// [`Stock::Imported`] before anything measures or cuts it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "StoredStock", into = "StoredStock")]
+#[non_exhaustive]
+pub enum StockSpec {
+    /// A cylinder, a box, or the part's bounding box grown by an offset.
+    /// Never [`Stock::Imported`]: a file that holds a mesh is refused when
+    /// it is read, and [`StockSpec::validate`] refuses one built in code.
+    Shape(Stock),
+    /// An imported solid, by the project model whose file holds it.
+    Imported {
+        /// The model.
+        model: ModelId,
+    },
+}
+
+/// A setup's `[stock]` table as it is written: `type = "imported"` with
+/// `model`, or one of the shapes, each with the `type` and the fields
+/// [`Stock`] gives it.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum StoredStock {
+    Imported(StoredImport),
+    Shape(Stock),
+}
+
+/// `type = "imported"` and `model = "<id>"`, and nothing else.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredImport {
+    #[serde(rename = "type")]
+    kind: ImportedKind,
+    model: ModelId,
+}
+
+/// The `type` of an imported stock's table.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ImportedKind {
+    Imported,
+}
+
+impl From<StockSpec> for StoredStock {
+    fn from(spec: StockSpec) -> Self {
+        match spec {
+            StockSpec::Shape(stock) => Self::Shape(stock),
+            StockSpec::Imported { model } => Self::Imported(StoredImport {
+                kind: ImportedKind::Imported,
+                model,
+            }),
+        }
+    }
+}
+
+impl TryFrom<StoredStock> for StockSpec {
+    type Error = &'static str;
+
+    fn try_from(stored: StoredStock) -> Result<Self, Self::Error> {
+        match stored {
+            StoredStock::Imported(StoredImport { model, .. }) => Ok(Self::Imported { model }),
+            StoredStock::Shape(Stock::Imported { .. }) => Err(MESH_IN_FILE),
+            StoredStock::Shape(stock) => Ok(Self::Shape(stock)),
+        }
+    }
+}
+
+/// Why a stock that holds a mesh is refused.
+const MESH_IN_FILE: &str =
+    "imported stock is held as a reference to a model (`model = \"<id>\"`), not as a mesh";
+
+impl StockSpec {
+    /// A stock of a shape with a formula.
+    pub fn shape(stock: Stock) -> Self {
+        Self::Shape(stock)
+    }
+
+    /// An imported solid, by the model that holds it.
+    pub fn imported(model: ModelId) -> Self {
+        Self::Imported { model }
+    }
+
+    /// The shape, where this is one that has a formula; `None` for an
+    /// imported solid, which only the host can measure, once it has read
+    /// the model's file.
+    pub fn as_shape(&self) -> Option<&Stock> {
+        match self {
+            Self::Shape(stock) => Some(stock),
+            Self::Imported { .. } => None,
+        }
+    }
+
+    /// The model an imported solid is read from.
+    pub fn model(&self) -> Option<ModelId> {
+        match self {
+            Self::Imported { model } => Some(*model),
+            Self::Shape(_) => None,
+        }
+    }
+
+    /// Fails when the values are out of range, or when a shape with a
+    /// formula is an imported mesh, which is held by reference instead.
+    pub fn validate(&self, field: &str) -> Result<(), ProjectError> {
+        match self {
+            Self::Shape(Stock::Imported { .. }) => {
+                Err(openchuck_types::Error::invalid(format!("{field}.stock"), MESH_IN_FILE).into())
+            }
+            Self::Shape(stock) => stock.validate().map_err(Into::into),
+            Self::Imported { .. } => Ok(()),
+        }
+    }
+}
+
 /// A setup: one way the stock is held on the machine (SET-03, SET-05,
 /// SET-06; decision record 0011).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -295,7 +416,7 @@ pub struct Setup {
     /// and the setup checks measure it.
     pub part: Option<ModelId>,
     /// The stock, once chosen (SET-03).
-    pub stock: Option<Stock>,
+    pub stock: Option<StockSpec>,
     /// The stock material, as a plain name (SET-03).
     pub material: Option<String>,
     /// Where the part and the work zero sit on the machine (SET-05).
@@ -1653,6 +1774,11 @@ impl Project {
                 if let Some(model) = s.part {
                     require(ItemId::Model(model))?;
                 }
+                // An imported stock names a model the project must hold
+                // (SET-04; decision record 0748).
+                if let Some(model) = s.stock.as_ref().and_then(StockSpec::model) {
+                    require(ItemId::Model(model))?;
+                }
                 check_setup_values(s)
             }
             Item::Tool(t) => Ok(openchuck_types::tool::validate_entry(
@@ -1818,12 +1944,20 @@ pub fn check_setup_values(s: &Setup) -> Result<(), ProjectError> {
         .into());
     }
     let field = format!("setup {}", s.id);
-    validate_setup(&s.frame, s.stock.as_ref(), s.clearance.as_ref(), &field)?;
+    if let Some(stock) = s.stock.as_ref() {
+        stock.validate(&field)?;
+    }
+    validate_setup(
+        &s.frame,
+        s.stock.as_ref().and_then(StockSpec::as_shape),
+        s.clearance.as_ref(),
+        &field,
+    )?;
     s.clearance_rules
         .validate(&format!("{field}.clearance_rules"))?;
     Ok(validate_workholding(
         &s.workholding,
-        s.stock.as_ref(),
+        s.stock.as_ref().and_then(StockSpec::as_shape),
         openchuck_types::position::WorkFrame::of_setup(&s.frame),
         &field,
     )?)

@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::float_cmp)]
 use crate::test_project::TestProject;
 use crate::{Application, Command, OutputGrouping, PostSelection, Threads};
-use openchuck_project::{Item, ParameterValue};
+use openchuck_project::{Item, ParameterValue, StockSpec};
 use openchuck_types::geometry::{Aabb, Point3};
 use openchuck_types::stock::Stock;
 use openchuck_types::tool::ToolShape;
@@ -13,11 +13,11 @@ use openchuck_types::units::Millimetres;
 fn req_op_24_req_ui_03_invalid_box_stock_draft_explains_why_it_cannot_generate() {
     let (mut p, _) = project("facing-invalid-draft", "box");
     let mut setup = p.app.project().setups()[0].clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(24.),
         length: Millimetres(20.),
         x_start: Millimetres(-5.),
-    });
+    }));
     p.app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     let view = p.app.start_scene(None).wait().unwrap();
     assert!(
@@ -321,18 +321,18 @@ fn project(name: &str, shape: &str) -> (TestProject, openchuck_project::id::Oper
     p.app.execute(Command::Replace(Item::Tool(tool))).unwrap();
     let mut setup = p.app.project().setups()[0].clone();
     setup.stock = Some(if shape == "round" {
-        Stock::Cylinder {
+        StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(24.),
             length: Millimetres(20.),
             x_start: Millimetres(-5.),
-        }
+        })
     } else {
-        Stock::Box {
+        StockSpec::shape(Stock::Box {
             bounds: Aabb {
                 min: Point3::new(-5., -8., -8.),
                 max: Point3::new(15., 8., 8.),
             },
-        }
+        })
     });
     if shape == "end" {
         setup.workholding.start = Some(openchuck_types::workholding::HeldRegion {

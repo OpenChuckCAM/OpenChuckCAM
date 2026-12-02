@@ -809,11 +809,16 @@ fn end(
                 .flat_map(|g| &g.points)
                 .map(|p| p[0].hypot(p[1])),
         )
-        .chain(match e.stock {
-            Some(EndStock::Circle(r)) => Some(r),
+        .chain(match &e.stock {
+            Some(EndStock::Circle(r)) => Some(*r),
             Some(EndStock::Box(b)) => {
                 Some(b.h1.abs().max(b.h0.abs()).hypot(b.v1.abs().max(b.v0.abs())))
             }
+            Some(EndStock::Outline(edges)) => edges
+                .iter()
+                .flatten()
+                .map(|p| p[0].hypot(p[1]))
+                .reduce(f64::max),
             None => None,
         })
         .fold(10.0, f64::max);
@@ -856,14 +861,27 @@ fn end(
             Stroke::new(roles::LINE_WIDTH, to_color32(roles::FEATURE_EDGES)),
         );
     }
-    match e.stock {
+    match &e.stock {
         Some(EndStock::Circle(r)) => styled(
             &painter,
-            &circle_points(centre, r as f32 * map.scale),
+            &circle_points(centre, *r as f32 * map.scale),
             roles::STOCK,
             1.5,
             LineStyle::Dashed,
         ),
+        // An imported blank: its own edges seen along the axis, so a
+        // chamfered bar shows its chamfers (SET-04).
+        Some(EndStock::Outline(edges)) => {
+            for [a, b] in edges {
+                styled(
+                    &painter,
+                    &[map.at(a[0], a[1]), map.at(b[0], b[1])],
+                    roles::STOCK,
+                    1.5,
+                    LineStyle::Dashed,
+                );
+            }
+        }
         Some(EndStock::Box(b)) => {
             let r = Rect::from_two_pos(map.at(b.h0, b.v1), map.at(b.h1, b.v0));
             styled(

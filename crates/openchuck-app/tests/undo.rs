@@ -20,6 +20,7 @@ use openchuck_app::project::{
 };
 use openchuck_app::setup::{Clearance, MachineProfile, Stock, WorkOffsetRegister};
 use openchuck_app::{AppError, Application, Command, Threads};
+use openchuck_project::StockSpec;
 use openchuck_types::brep::FaceId;
 use openchuck_types::tool::{ControllerMapping, Tool, ToolShape};
 use openchuck_types::units::Millimetres;
@@ -329,10 +330,12 @@ fn command(p: &Project, edit: Edit, next: &mut u128) -> Option<Command> {
                 Some(m) => Some(pick(p.models(), m)?.id),
                 None => None,
             };
-            setup.stock = stock.map(|d| Stock::Cylinder {
-                diameter: Millimetres(d),
-                length: Millimetres(2.0 * d),
-                x_start: Millimetres(offset),
+            setup.stock = stock.map(|d| {
+                StockSpec::shape(Stock::Cylinder {
+                    diameter: Millimetres(d),
+                    length: Millimetres(2.0 * d),
+                    x_start: Millimetres(offset),
+                })
             });
             setup.material = stock.map(|d| format!("material {d}"));
             setup.frame.part_offset = Millimetres(offset);
@@ -501,11 +504,11 @@ fn req_ui_08_req_set_09_req_op_21_workholding_edit_undoes_and_redoes() {
     })
     .unwrap();
     let mut setup = app.project().setup(id).unwrap().clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(40.0),
         length: Millimetres(100.0),
         x_start: Millimetres(0.0),
-    });
+    }));
     app.execute(Command::Replace(Item::Setup(setup.clone())))
         .unwrap();
     setup.workholding = Workholding {
