@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.86.0 (CLAW; decision 0748, proposed; breaking)
+
+- **Added (imported stock, SET-04):** `MeshStock`, a `StockModel` over a closed triangle mesh: what is inside it, where a ray enters it, how far it reaches from the rotary axis, its reach profile, and `MeshStock::spans_along`, the stretches of a ray that are inside it. A mesh whose surface does not enclose a solid is refused, saying how many edges are open and where one of them is. `stock_model` gives the model for any `Stock`: the formula for a cylinder or a box, the mesh for an imported solid.
+- **Added (the held region of imported stock, SET-09):** a closed mesh is a kind of `Solid`. `Solid::from_mesh` makes one, and `Solid::between` makes the part of a closed mesh between two positions along X, cut there and closed with the mesh's own section: the held region of imported stock is the blank itself over the gripped length. `Solid::as_mesh` gives its triangles, and `Solid::is_round` says whether a solid is a cylinder or frustum, whose base, top and radii are the solid itself. A mesh solid answers `project`, `cast_ray`, `drop_tool`, `contains`, `bounds`, `volume`, `surface_area` and `mesh` like any other, so it joins a `CompositeSurface` and the facing setup unchanged.
+- **Breaking:** `Solid` is no longer `Copy` (a mesh solid shares its triangles); clone it where it was copied. `AnalyticStock::from_stock` refuses an imported stock by saying it has no formula; use `stock_model`.
+
 ## 0.85.0 (PATH-QUALITY; issues #1076, #1081 and #1083; decision 0700 Addendum 2, accepted; not breaking, output change in rare cases)
 
 - **Changed output (Finishing, Face free ends, an end the probe alone meets):** where no ray finds material under the probe's drop, the end's last layer keeps the grid rule but stays at least one Stepdown above the rotary axis, never at it; an end a ray supports is unchanged. The Free ends note says "the probe meets it" there, not "its nearest point is".

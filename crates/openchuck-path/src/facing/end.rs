@@ -418,7 +418,7 @@ fn reject_known_frustum_obstruction(
         // nearly axial solid needs its own bound, not an angular tolerance.
         let exactly_axial = axis == openchuck_types::geometry::UnitVec3::X.get()
             || axis == -openchuck_types::geometry::UnitVec3::X.get();
-        if tab.as_cuboid().is_some() || !exactly_axial {
+        if !tab.is_round() || !exactly_axial {
             continue;
         }
         let base = tab.base();

@@ -443,7 +443,7 @@ fn req_set_09_the_composite_answers_as_the_union_of_its_parts() {
         8.0,
     )
     .unwrap();
-    let composite = CompositeSurface::new(Arc::clone(&m), vec![held, tab]);
+    let composite = CompositeSurface::new(Arc::clone(&m), vec![held.clone(), tab.clone()]);
     assert_eq!(composite.solids().len(), 2);
     let b = composite.bounds();
     assert!(b.min.x <= -6.0 && b.max.x >= 40.0 && b.max.y >= 18.0);
@@ -914,4 +914,256 @@ fn req_gc_07_a_solid_below_the_part_is_skipped_with_the_same_answer() {
         on_solid > 100 && on_model > 1000,
         "{on_solid} on solids, {on_model} on the model"
     );
+}
+
+/// A bar along X from `x0` to `x1` with the convex section `section`, as
+/// (Y, Z) corners counter-clockwise seen from +X.
+fn bar(section: &[(f64, f64)], x0: f64, x1: f64) -> openchuck_types::mesh::TriangleMesh {
+    let n = section.len() as u32;
+    let mut mesh = openchuck_types::mesh::TriangleMesh::default();
+    for x in [x0, x1] {
+        mesh.vertices
+            .extend(section.iter().map(|&(y, z)| Point3::new(x, y, z)));
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        mesh.triangles.push([i, j, j + n]);
+        mesh.triangles.push([i, j + n, i + n]);
+    }
+    for i in 1..n - 1 {
+        mesh.triangles.push([0, i + 1, i]);
+        mesh.triangles.push([n, n + i, n + i + 1]);
+    }
+    mesh
+}
+
+/// A bar 58 across the flats with 10 mm chamfers, from X 0 to X 60: the
+/// blank of the example with imported stock.
+fn chamfered_blank() -> openchuck_types::mesh::TriangleMesh {
+    bar(
+        &[
+            (19.0, -29.0),
+            (29.0, -19.0),
+            (29.0, 19.0),
+            (19.0, 29.0),
+            (-19.0, 29.0),
+            (-29.0, 19.0),
+            (-29.0, -19.0),
+            (-19.0, -29.0),
+        ],
+        0.0,
+        60.0,
+    )
+}
+
+/// The held region of imported stock is the blank itself over the gripped
+/// length (SET-09; decision record 0748 item 5): where the blank's corner is
+/// chamfered away the held region has no material, and a tool comes down
+/// onto the chamfer, not onto the box round it.
+#[test]
+fn req_set_09_a_held_length_of_a_blank_is_the_blank_there_and_nothing_more() {
+    let held = Solid::between(&chamfered_blank(), 0.0, 5.0).unwrap();
+    assert!(!held.is_round());
+    assert_eq!(held.as_cuboid(), None);
+    assert!(held.as_mesh().is_some());
+    let b = held.bounds();
+    assert_eq!((b.min.x, b.max.x), (0.0, 5.0));
+    assert_eq!(
+        (b.min.y, b.max.y, b.min.z, b.max.z),
+        (-29.0, 29.0, -29.0, 29.0)
+    );
+    // 58 x 58 less four corners of 10 x 10 / 2, over 5 mm.
+    let section = 58.0 * 58.0 - 4.0 * 50.0;
+    assert!((held.volume() - 5.0 * section).abs() < 1e-9);
+    assert!((mesh_volume(&held.mesh(0)) - held.volume()).abs() < 1e-9);
+    // The ends and eight sides: four of 38 and four chamfers of 10 sqrt 2.
+    let around = 4.0 * 38.0 + 4.0 * 200f64.sqrt();
+    assert!((held.surface_area() - (2.0 * section + 5.0 * around)).abs() < 1e-9);
+
+    assert!(held.contains(Point3::new(2.5, 0.0, 0.0)));
+    assert!(held.contains(Point3::new(2.5, 23.0, 23.0)));
+    // In the corner of the box round it, where the chamfer took the material.
+    assert!(!held.contains(Point3::new(2.5, 27.0, 27.0)));
+    assert!(!held.contains(Point3::new(6.0, 0.0, 0.0)));
+
+    // Straight down over the chamfer (Y 24): the surface is at Z 24, not 29.
+    let down = held
+        .cast_ray(Point3::new(2.5, 24.0, 50.0), dir(0.0, 0.0, -1.0), 100.0)
+        .unwrap();
+    assert!((down.distance - 26.0).abs() < 1e-9, "{}", down.distance);
+    let n = down.normal.get();
+    assert!((n.y - 0.5f64.sqrt()).abs() < 1e-9 && (n.z - 0.5f64.sqrt()).abs() < 1e-9);
+    // Onto the cut end, which the blank's own section closes.
+    let end = held
+        .cast_ray(Point3::new(20.0, 3.0, 4.0), dir(-1.0, 0.0, 0.0), 100.0)
+        .unwrap();
+    assert!(
+        (end.distance - 15.0).abs() < 1e-9 && end.normal.get().x > 1.0 - 1e-12,
+        "{end:?}"
+    );
+    let near = held.project(Point3::new(2.5, 0.0, 40.0)).unwrap();
+    assert!((near.point.z - 29.0).abs() < 1e-9);
+
+    // A flat tool of 2 mm over the chamfer touches at its low edge, Y 23,
+    // where the chamfer is at Z 25; the box round the blank would stop it at 29.
+    let flat = profile(ToolShape::FlatEnd, 2.0);
+    let line = ToolLine {
+        origin: Point3::new(2.5, 24.0, 0.0),
+        axis: UnitVec3::Z,
+    };
+    let contact = held.drop_tool(&flat, &line).unwrap();
+    assert!((contact.tip.z - 25.0).abs() < 1e-9, "{}", contact.tip.z);
+}
+
+/// A mesh solid answers as the mesh's own surface does, and joins the model
+/// in a composite like any other solid (SET-09, OP-21).
+#[test]
+fn req_set_09_a_mesh_solid_answers_as_its_own_surface_does() {
+    let held = Solid::between(&chamfered_blank(), 0.0, 5.0).unwrap();
+    let surface = MeshSurface::new(held.as_mesh().unwrap()).unwrap();
+    let ballnose = profile(ToolShape::BallEnd, 6.0);
+    let mut rng = Lcg(7);
+    let mut hits = 0;
+    for _ in 0..300 {
+        let origin = Point3::new(
+            rng.between(-3.0, 8.0),
+            rng.between(-35.0, 35.0),
+            rng.between(-35.0, 35.0),
+        );
+        let axis = dir(
+            rng.between(-0.3, 0.3),
+            rng.between(-1.0, 1.0),
+            rng.between(-1.0, 1.0),
+        );
+        let line = ToolLine { origin, axis };
+        let (got, want) = (
+            held.drop_tool(&ballnose, &line),
+            surface.drop_tool(&ballnose, &line),
+        );
+        assert_eq!(got.map(|c| c.offset), want.map(|c| c.offset));
+        hits += usize::from(got.is_some());
+        let far = Point3::new(origin.x, origin.y * 3.0, origin.z * 3.0);
+        assert_eq!(
+            held.project(far).map(|p| p.point),
+            surface.project(far).map(|p| p.point)
+        );
+    }
+    assert!(hits > 100, "{hits}");
+
+    let composite = CompositeSurface::new(model(), vec![held.clone()]);
+    let line = ToolLine {
+        origin: Point3::new(2.5, 24.0, 0.0),
+        axis: UnitVec3::Z,
+    };
+    let flat = profile(ToolShape::FlatEnd, 2.0);
+    let alone = held.drop_tool(&flat, &line).unwrap();
+    let joined = composite.drop_tool(&flat, &line).unwrap();
+    assert!(joined.offset >= alone.offset);
+    // Two solids of the same mesh are the same solid.
+    assert_eq!(held, Solid::between(&chamfered_blank(), 0.0, 5.0).unwrap());
+    assert_ne!(held, Solid::between(&chamfered_blank(), 0.0, 6.0).unwrap());
+}
+
+/// A round blank cut to a length is closed across its many-cornered section,
+/// and a solid cannot be made of a surface that encloses nothing (SET-09,
+/// NFR-07).
+#[test]
+fn req_set_09_req_nfr_07_a_round_blank_is_cut_and_an_open_one_is_refused() {
+    let round = Solid::cylinder(Point3::new(0.0, 0.0, 0.0), UnitVec3::X, 60.0, 20.0)
+        .unwrap()
+        .mesh(96);
+    let held = Solid::between(&round, 3.0, 9.0).unwrap();
+    assert!((held.volume() - mesh_volume(&round) / 10.0).abs() < 1e-6);
+    // A tilted frustum, so no edge of the section lies along the strips.
+    let tilted = Solid::frustum(
+        Point3::new(-5.0, 1.0, 2.0),
+        dir(1.0, 0.2, 0.1),
+        70.0,
+        18.0,
+        11.0,
+    )
+    .unwrap()
+    .mesh(37);
+    let held = Solid::between(&tilted, 10.0, 31.0).unwrap();
+    assert!(held.volume() > 0.0 && held.contains(Point3::new(20.0, 4.0, 3.5)));
+
+    let mut open = chamfered_blank();
+    open.triangles.truncate(open.triangles.len() - 3);
+    assert!(Solid::from_mesh(&open).is_err());
+    let err = Solid::between(&chamfered_blank(), 70.0, 80.0)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("no material"), "{err}");
+    let flat = openchuck_types::mesh::TriangleMesh {
+        vertices: vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(0.0, 1.0, 0.0),
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 1]],
+    };
+    assert!(Solid::from_mesh(&flat).is_err());
+}
+
+/// A turned blank with a waist and a step is cut wherever the gripped
+/// length ends: between its rings, exactly on a ring of vertices, and
+/// exactly on the wall of a step. Each time the solid is the blank there,
+/// by volume (SET-09, NFR-07; decision record 0748 item 5).
+#[test]
+fn req_set_09_a_blank_is_cut_through_its_vertices_as_well_as_between_them() {
+    let around = 40u32;
+    // (X, radius): a waist at X 20, a step up at X 40.
+    let profile = [
+        (0.0, 20.0),
+        (10.0, 20.0),
+        (20.0, 12.0),
+        (30.0, 20.0),
+        (40.0, 20.0),
+        (40.0, 26.0),
+        (60.0, 26.0),
+    ];
+    let blank = openchuck_testkit::parts::revolve(&profile, around);
+    // The area of the `around`-sided section of radius `r`.
+    let section = |r: f64| {
+        0.5 * f64::from(around) * r * r * (std::f64::consts::TAU / f64::from(around)).sin()
+    };
+    // The volume between `a` and `b`: each sloping or level piece of the
+    // profile, cut to that length, is a frustum of the section.
+    let volume = |a: f64, b: f64| {
+        profile
+            .windows(2)
+            .filter(|pair| pair[1].0 > pair[0].0)
+            .map(|pair| {
+                let ((x0, r0), (x1, r1)) = (pair[0], pair[1]);
+                let (lo, hi) = (a.max(x0), b.min(x1));
+                if hi <= lo {
+                    return 0.0;
+                }
+                let at = |x: f64| section(r0 + (r1 - r0) * (x - x0) / (x1 - x0));
+                (hi - lo) / 3.0 * (at(lo) + at(hi) + (at(lo) * at(hi)).sqrt())
+            })
+            .sum::<f64>()
+    };
+    for (a, b) in [
+        (3.0, 7.0),
+        (5.0, 25.0),
+        (10.0, 30.0),
+        (20.0, 35.0),
+        (15.0, 40.0),
+        (40.0, 50.0),
+        (35.0, 45.0),
+        (0.0, 60.0),
+    ] {
+        let held = Solid::between(&blank, a, b).unwrap();
+        let want = volume(a, b);
+        assert!(
+            (held.volume() - want).abs() < 1e-6 * want,
+            "{a} to {b}: {} for {want}",
+            held.volume()
+        );
+        let bounds = held.bounds();
+        assert_eq!((bounds.min.x, bounds.max.x), (a, b));
+        // The same cut twice is the same solid, bit for bit (NFR-06).
+        assert_eq!(held, Solid::between(&blank, a, b).unwrap());
+    }
 }

@@ -107,6 +107,7 @@ pub mod roughing;
 mod scallop;
 mod section;
 pub mod simultaneous;
+mod slab;
 mod solid;
 pub mod stock;
 pub mod strategy;

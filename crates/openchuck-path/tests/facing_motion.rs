@@ -162,8 +162,8 @@ fn req_op_24_req_op_21_rapid_with_clear_endpoints_still_refuses_a_thin_interveni
         stock: &stock,
         tool: &tool,
         machine: &m,
-        tabs: &[tab],
-        protected: &[tab],
+        tabs: std::slice::from_ref(&tab),
+        protected: std::slice::from_ref(&tab),
         held: [None, None],
         projection_error: Some(0.),
     };
@@ -238,7 +238,7 @@ fn req_op_24_req_op_12_req_op_21_complete_fed_body_preserves_tabs_and_whole_part
         max: Point3::new(5., 10., 12.),
     })
     .unwrap();
-    let protections = [tab, held];
+    let protections = [tab.clone(), held];
     let setup = FacingSetup {
         part: &part,
         stock: &stock,
