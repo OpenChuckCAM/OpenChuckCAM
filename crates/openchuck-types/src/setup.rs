@@ -170,8 +170,11 @@ impl PartExtent {
 }
 
 impl Stock {
-    /// The stock's bounding box in the model frame. Offset bounding-box stock
-    /// needs the part; imported stock (SET-04) is not measured here.
+    /// The stock's bounding box in the model frame. Offset bounding-box
+    /// stock needs the part; every other shape, imported stock included
+    /// (SET-04), measures itself. `None` where there is nothing to measure:
+    /// bounding-box stock with no part, or an imported mesh with no
+    /// vertices.
     pub fn bounds(&self, part: Option<&PartExtent>) -> Option<Aabb> {
         match self {
             Self::Cylinder {
@@ -198,7 +201,7 @@ impl Stock {
                     p.bounds.max.z + offset.0,
                 ),
             }),
-            Self::Imported { .. } => None,
+            Self::Imported { mesh } => mesh.bounds(),
         }
     }
 
@@ -206,7 +209,11 @@ impl Stock {
     pub fn radius(&self, part: Option<&PartExtent>) -> Option<Millimetres> {
         match self {
             Self::Cylinder { diameter, .. } => Some(Millimetres(diameter.0 / 2.0)),
-            Self::Imported { .. } => None,
+            // The mesh's own vertices, not its bounding box: a box's corner
+            // can stand further from the axis than any material does, and on
+            // a blank whose corners have been chamfered off that difference
+            // is the whole point (decision record 0748).
+            Self::Imported { mesh } => mesh.radius_about_x().map(Millimetres),
             _ => self.bounds(part).map(|b| corner_radius(&b)),
         }
     }
@@ -371,8 +378,6 @@ pub enum SetupWarningKind {
     NoStock,
     /// Bounding-box stock needs a part to measure.
     StockNeedsPart,
-    /// Imported stock is SET-04 (P2) and cannot be checked.
-    ImportedStock,
     /// The safe cylinder does not enclose the stock.
     ClearanceInsideStock {
         /// Safe cylinder radius.
@@ -490,9 +495,6 @@ impl SetupWarning {
             SetupWarningKind::NoStock => f.write_str("the setup has no stock")?,
             SetupWarningKind::StockNeedsPart => {
                 f.write_str("bounding-box stock needs a part model; set the setup's part")?
-            }
-            SetupWarningKind::ImportedStock => {
-                f.write_str("imported stock is not available yet, so it is not checked")?
             }
             SetupWarningKind::ClearanceInsideStock { radius, stock } => write!(
                 f,
@@ -638,8 +640,9 @@ pub struct SetupCheck<'a> {
     pub part: Option<&'a PartExtent>,
 }
 
-/// Fails if a setup's values are invalid: the frame is not finite, the stock
-/// or clearance is out of range, or the stock is imported (SET-04, P2).
+/// Fails if a setup's values are invalid: the frame is not finite, or the
+/// stock or clearance is out of range. Imported stock is checked like any
+/// other, by its own mesh (SET-04, decision record 0748).
 pub fn validate_setup(
     frame: &SetupFrame,
     stock: Option<&Stock>,
@@ -648,12 +651,6 @@ pub fn validate_setup(
 ) -> Result<()> {
     frame.validate(field)?;
     if let Some(stock) = stock {
-        if matches!(stock, Stock::Imported { .. }) {
-            return Err(Error::invalid(
-                format!("{field}.stock"),
-                "imported stock is not available yet; use a cylinder, a box or the bounding box",
-            ));
-        }
         stock.validate()?;
     }
     if let Some(clearance) = clearance {
@@ -696,10 +693,6 @@ pub fn check_setup(check: &SetupCheck<'_>) -> Vec<SetupWarning> {
     let stock_bounds = match check.stock {
         None => {
             warnings.push(warn(SetupWarningKind::NoStock, &[]));
-            None
-        }
-        Some(Stock::Imported { .. }) => {
-            warnings.push(warn(SetupWarningKind::ImportedStock, &[]));
             None
         }
         Some(stock) => match (stock.bounds(check.part), stock.radius(check.part)) {
@@ -1382,20 +1375,107 @@ mod tests {
         assert_eq!(WorkOffsetRegister::parse("G60"), None);
     }
 
+    /// A closed box as a mesh, from `min` to `max`, for imported stock.
+    fn box_mesh(min: Point3, max: Point3) -> crate::mesh::TriangleMesh {
+        let v = |i: usize| {
+            Point3::new(
+                if i & 1 == 0 { min.x } else { max.x },
+                if i & 2 == 0 { min.y } else { max.y },
+                if i & 4 == 0 { min.z } else { max.z },
+            )
+        };
+        let faces: [[u32; 4]; 6] = [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ];
+        let mut triangles = Vec::new();
+        for f in faces {
+            triangles.push([f[0], f[1], f[2]]);
+            triangles.push([f[0], f[2], f[3]]);
+        }
+        crate::mesh::TriangleMesh {
+            vertices: (0..8).map(v).collect(),
+            triangles,
+        }
+    }
+
+    /// Imported stock is measured from its own mesh, not refused and not
+    /// left unmeasured (SET-04).
     #[test]
-    fn req_set_03_imported_stock_is_refused() {
+    fn req_set_04_imported_stock_is_measured_from_its_mesh() {
         let stock = Stock::Imported {
+            mesh: box_mesh(Point3::new(-5.0, -3.0, -4.0), Point3::new(55.0, 3.0, 4.0)),
+        };
+        validate_setup(&SetupFrame::default(), Some(&stock), None, "setup").unwrap();
+        let bounds = stock.bounds(None).expect("imported stock has bounds");
+        assert_eq!(bounds.min, Point3::new(-5.0, -3.0, -4.0));
+        assert_eq!(bounds.max, Point3::new(55.0, 3.0, 4.0));
+        // The farthest corner from the rotary axis, which is X.
+        let radius = stock.radius(None).expect("imported stock has a radius");
+        assert!((radius.0 - 3.0_f64.hypot(4.0)).abs() < 1e-12, "{radius:?}");
+        // It needs no part to be measured, unlike bounding-box stock.
+        assert_eq!(stock.bounds(None), stock.bounds(Some(&part())));
+    }
+
+    /// A setup with imported stock is checked like any other: it is not
+    /// skipped, so a clearance that does not enclose it is still reported
+    /// (SET-04, SET-06).
+    #[test]
+    fn req_set_04_req_set_06_imported_stock_is_checked_against_the_clearance() {
+        let profile = MachineProfile::example_x_rotary();
+        let stock = Stock::Imported {
+            mesh: box_mesh(
+                Point3::new(0.0, -30.0, -30.0),
+                Point3::new(60.0, 30.0, 30.0),
+            ),
+        };
+        let small = Clearance {
+            radius: Millimetres(10.0),
+            safe_z: Millimetres(10.0),
+        };
+        let kinds: Vec<_> = check_setup(&SetupCheck {
+            profile: &profile,
+            frame: &SetupFrame::default(),
+            stock: Some(&stock),
+            clearance: Some(&small),
+            rules: &ClearanceRules::default(),
+            part: None,
+        })
+        .into_iter()
+        .map(|w| w.kind)
+        .collect();
+        assert!(
+            kinds
+                .iter()
+                .any(|k| matches!(k, SetupWarningKind::ClearanceInsideStock { .. })),
+            "{kinds:?}"
+        );
+    }
+
+    /// An imported mesh that is not valid geometry is refused, naming the
+    /// field, never silently taken as empty (NFR-07).
+    #[test]
+    fn req_set_04_req_nfr_07_a_bad_imported_mesh_is_refused() {
+        let stock = Stock::Imported {
+            mesh: crate::mesh::TriangleMesh {
+                vertices: vec![Point3::new(f64::NAN, 0.0, 0.0)],
+                triangles: vec![],
+            },
+        };
+        assert!(validate_setup(&SetupFrame::default(), Some(&stock), None, "setup").is_err());
+        // A mesh with no triangles has no extent to measure.
+        let empty = Stock::Imported {
             mesh: crate::mesh::TriangleMesh {
                 vertices: vec![],
                 triangles: vec![],
             },
         };
-        let err = validate_setup(&SetupFrame::default(), Some(&stock), None, "setup").unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("imported stock is not available yet"),
-            "{err}"
-        );
+        assert_eq!(empty.bounds(None), None);
+        assert_eq!(empty.radius(None), None);
     }
 
     fn rules(min: Option<f64>, margin: Option<f64>) -> ClearanceRules {

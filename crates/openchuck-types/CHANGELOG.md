@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.91.0 (CLAW; decision 0748, proposed; breaking)
+
+- **Imported stock is measured (SET-04):** `Stock::bounds` and `Stock::radius` measure an imported stock's mesh, and `validate_setup` checks it against the clearance like any other stock, instead of warning that it is not available.
+- **Breaking:** `SetupWarningKind::ImportedStock` is removed; nothing gives it any more.
+- **Added:** `TriangleMesh::bounds`, the box round a mesh's vertices, and `TriangleMesh::radius_about_x`, how far they reach from the X axis.
+
 ## 0.90.0 (TOOL-LOAD, TL-1b; issue #844; decision 0698, accepted)
 
 - **Added (breaking):** the optional `CuttingData::largest_cut_section` (mm²), the most material the tool should remove per millimetre it travels in a material. It is written only when set, must be finite and above zero (`CuttingData::validate` names `<field>.largest_cut_section`), and an entry without it takes the fallback rule of the record. The struct's fields are public, so a literal of `CuttingData` needs the new field.

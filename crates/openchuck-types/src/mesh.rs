@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::geometry::Point3;
+use crate::geometry::{Aabb, Point3};
 
 /// An indexed triangle mesh in millimetres.
 ///
@@ -44,5 +44,27 @@ impl TriangleMesh {
         let [a, b, c] = *self.triangles.get(index)?;
         let get = |i: u32| self.vertices.get(usize::try_from(i).ok()?).copied();
         Some([get(a)?, get(b)?, get(c)?])
+    }
+
+    /// The box the vertices lie in, or `None` when the mesh has none.
+    pub fn bounds(&self) -> Option<Aabb> {
+        let first = *self.vertices.first()?;
+        let (mut min, mut max) = (first, first);
+        for v in &self.vertices {
+            min = Point3::new(min.x.min(v.x), min.y.min(v.y), min.z.min(v.z));
+            max = Point3::new(max.x.max(v.x), max.y.max(v.y), max.z.max(v.z));
+        }
+        Some(Aabb { min, max })
+    }
+
+    /// How far the farthest vertex lies from the X axis, which is the rotary
+    /// axis in the model frame, or `None` when the mesh has no vertices.
+    /// Less than the corner of [`TriangleMesh::bounds`] wherever the mesh
+    /// does not fill that corner.
+    pub fn radius_about_x(&self) -> Option<f64> {
+        self.vertices
+            .iter()
+            .map(|v| v.y.hypot(v.z))
+            .reduce(f64::max)
     }
 }
