@@ -304,7 +304,7 @@ def heroes():
 
 def tutorial(args):
     # 1. A new project.
-    click(773, 340, 2)                               # New project...
+    click(704, 369, 2)                               # New project... (the start card, #706)
     click(922, 519, 0.5)                             # Parent folder
     type_text(str(WORK))
     click(922, 570, 0.5)                             # Project name
@@ -315,7 +315,7 @@ def tutorial(args):
     shot("02-project-created")
 
     # 2. Import the model.
-    click(774, 341, 2)                               # Import model...
+    click(708, 325, 2)                               # Import model... (the start card, #706)
     click(839, 350, 0.5)                             # path field
     type_text(str(WORK / "baluster.stl"))
     key("Return")
