@@ -2,7 +2,7 @@
 //! Application inputs to shared operation-boundary assembly (decision 0241).
 
 use openchuck_path::program::{ConnectedGroup, ConnectionOptions, connect_group};
-use openchuck_path::{AnalyticStock, StockModel};
+
 use openchuck_project::Project;
 use openchuck_types::geometry::Aabb;
 use openchuck_types::ir::{Toolpath, ToolpathGroup};
@@ -23,6 +23,7 @@ fn radius(bounds: Aabb) -> f64 {
 
 pub(crate) fn connect(
     project: &Project,
+    blank: Option<&openchuck_types::stock::Stock>,
     previous: Option<&ToolpathGroup>,
     next: &ToolpathGroup,
     part_bounds: Aabb,
@@ -38,12 +39,14 @@ pub(crate) fn connect(
                 next.tags.operation
             ))
         })?;
-    let (setup, stock, machine) = crate::pipeline::setup_parts(project, operation)?;
+    let (setup, machine) = crate::pipeline::setup_parts(project, operation)?;
+    let stock =
+        blank.ok_or_else(|| AppError::Post("the setup has no stock for the connection".into()))?;
     let part = PartExtent {
         bounds: part_bounds,
         radius: Millimetres(radius(part_bounds)),
     };
-    let stock = AnalyticStock::from_stock(stock, Some(part_bounds))?;
+    let stock = openchuck_path::stock_model(stock, Some(part_bounds))?;
     let mut enclosing_radius = radius(part_bounds).max(
         stock
             .max_radius()
@@ -52,12 +55,13 @@ pub(crate) fn connect(
     // Keep target, stock and protected geometry separate. The connection's
     // conservative envelope includes all three, independent of the selected
     // cutting region or intended stock outside a facing extent.
-    for solid in crate::workholding::solids(&setup.workholding, setup.stock.as_ref(), &part)? {
+    for solid in crate::workholding::solids(&setup.workholding, blank, &part)? {
         enclosing_radius = enclosing_radius.max(radius(solid.bounds()));
     }
     let options = ConnectionOptions {
         machine,
-        clearance: crate::setup::effective_clearance(machine, setup, Some(&part_bounds)).clearance,
+        clearance: crate::setup::effective_clearance(machine, setup, blank, Some(&part_bounds))
+            .clearance,
         enclosing_radius,
         required_start_a: None,
     };
@@ -73,10 +77,18 @@ pub(crate) fn connect(
     })
 }
 
+/// Each setup's stock as a run measured it ([`crate::Regeneration::stocks`]).
+pub(crate) type Stocks = std::collections::BTreeMap<
+    openchuck_project::id::SetupId,
+    std::sync::Arc<openchuck_types::stock::Stock>,
+>;
+
 /// Assemble one file from canonical operation groups. Metadata comes from
-/// the same regeneration, never a fresh model read or a different project.
+/// the same regeneration, never a fresh model read or a different project,
+/// and so does each setup's stock (`stocks`).
 pub(crate) fn assemble(
     project: &Project,
+    stocks: &Stocks,
     groups: Vec<ToolpathGroup>,
     info: &[GroupInfo],
     context: &JobContext<'_>,
@@ -95,6 +107,7 @@ pub(crate) fn assemble(
             })?;
         let linked = connect(
             project,
+            stocks.get(&data.setup).map(AsRef::as_ref),
             result.groups.last(),
             &group,
             data.part_bounds,
@@ -123,6 +136,7 @@ mod tests {
         let context = JobContext::new(&cancel, &NoProgress);
         let error = connect(
             p.app.project(),
+            run.stocks.get(&run.groups[0].setup).map(AsRef::as_ref),
             None,
             &run.canonical_toolpath.groups[0],
             run.groups[0].part_bounds,

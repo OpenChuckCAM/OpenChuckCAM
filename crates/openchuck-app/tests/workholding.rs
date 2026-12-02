@@ -24,6 +24,7 @@ use openchuck_app::setup::{
 };
 use openchuck_app::simulation::SimulationSettings;
 use openchuck_app::{Application, Command, PostSelection, Threads};
+use openchuck_project::StockSpec;
 use openchuck_testkit::gouge::{Outline, Pose, max_gouge};
 use openchuck_testkit::parts::{Cone, RadialPart};
 use openchuck_types::ir::Toolpath;
@@ -150,11 +151,11 @@ fn build_with_mesh(
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(24.0),
         length: Millimetres(STOCK_X.1 - STOCK_X.0),
         x_start: Millimetres(STOCK_X.0),
-    });
+    }));
     setup.workholding = workholding;
     let tool_id = ToolId::new();
     let mut cutting_data = BTreeMap::new();
@@ -788,7 +789,7 @@ fn req_ui_25_the_part_extent_job_gives_the_extent_and_each_zones_default() {
     let stock = setup.stock.as_ref().unwrap();
     let lines = zone_lines(
         &setup.workholding,
-        stock,
+        stock.as_shape().unwrap(),
         &facts.extent,
         openchuck_app::position::WorkFrame::default(),
     )
@@ -802,7 +803,7 @@ fn req_ui_25_the_part_extent_job_gives_the_extent_and_each_zones_default() {
     });
     let lines = zone_lines(
         &empty,
-        stock,
+        stock.as_shape().unwrap(),
         &facts.extent,
         openchuck_app::position::WorkFrame::default(),
     )

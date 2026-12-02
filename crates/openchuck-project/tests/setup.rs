@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
+use openchuck_project::StockSpec;
 use openchuck_project::id::{ModelId, SetupId};
 use openchuck_project::machines::{MAKERA_Z1, builtin};
 use openchuck_project::{
@@ -51,7 +52,7 @@ fn project_with(stocks: &[Stock]) -> Project {
     for (i, stock) in stocks.iter().enumerate() {
         let mut setup = Setup::new(SetupId::from_u128(10 + i as u128), format!("Setup {i}"));
         setup.part = Some(MODEL);
-        setup.stock = Some(stock.clone());
+        setup.stock = Some(StockSpec::shape(stock.clone()));
         setup.material = Some("6061 aluminium".into());
         setup.frame = SetupFrame {
             part_offset: Millimetres(12.5),
@@ -232,11 +233,11 @@ fn req_set_05_req_set_06_invalid_setups_are_refused() {
         ),
         (
             Setup {
-                stock: Some(Stock::Cylinder {
+                stock: Some(StockSpec::shape(Stock::Cylinder {
                     diameter: Millimetres(0.0),
                     length: Millimetres(10.0),
                     x_start: Millimetres(0.0),
-                }),
+                })),
                 ..setup.clone()
             },
             "stock.diameter",
@@ -393,11 +394,11 @@ fn req_prj_04_req_set_05_an_older_part_offset_moves_the_stock_tabs_and_work_zero
     );
     assert_eq!(
         cylinder.stock,
-        Some(Stock::Cylinder {
+        Some(StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(20.0),
             length: Millimetres(34.0),
             x_start: Millimetres(18.0),
-        })
+        }))
     );
     // The held region is measured from the end of the stock, so it moves with
     // it unchanged; the tab moves by the offset and stays a manual tab.
@@ -417,7 +418,7 @@ fn req_prj_04_req_set_05_an_older_part_offset_moves_the_stock_tabs_and_work_zero
         boxed.frame.work_offset.register,
         WorkOffsetRegister::default()
     );
-    let Some(Stock::Box { bounds }) = boxed.stock else {
+    let Some(StockSpec::Shape(Stock::Box { bounds })) = boxed.stock else {
         panic!("box stock expected");
     };
     assert_eq!((bounds.min.x, bounds.max.x), (2.0, 45.0));
@@ -427,9 +428,9 @@ fn req_prj_04_req_set_05_an_older_part_offset_moves_the_stock_tabs_and_work_zero
     let bounds = by_name("Bounds");
     assert_eq!(
         bounds.stock,
-        Some(Stock::OffsetBoundingBox {
+        Some(StockSpec::shape(Stock::OffsetBoundingBox {
             offset: Millimetres(2.0)
-        })
+        }))
     );
     assert_eq!(bounds.frame.work_offset.x, Millimetres(3.0));
 
@@ -437,11 +438,11 @@ fn req_prj_04_req_set_05_an_older_part_offset_moves_the_stock_tabs_and_work_zero
     assert_eq!(still.frame, SetupFrame::default());
     assert_eq!(
         still.stock,
-        Some(Stock::Cylinder {
+        Some(StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(20.0),
             length: Millimetres(34.0),
             x_start: Millimetres(-2.0),
-        })
+        }))
     );
 
     // Saved again, the folder is schema 17 and loads to the same project.

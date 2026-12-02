@@ -17,9 +17,10 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
-use openchuck_project::id::OperationId;
+use openchuck_project::id::{OperationId, SetupId};
 
 use openchuck_project::Project;
+use openchuck_types::stock::Stock;
 
 use crate::cache::StatusKey;
 use crate::export::KeysAnswer;
@@ -39,6 +40,59 @@ pub(crate) struct Answers {
     pub(crate) export_keys: Memo<u64, KeysAnswer>,
     /// The cache keys of the project a run was made from, with that project.
     pub(crate) run_keys: ByProject<KeysAnswer>,
+    /// Each setup's stock as the libraries measure it, at a revision
+    /// (SET-04; decision record 0748).
+    pub(crate) stocks: Memo<u64, ResolvedStocks>,
+    /// The imported blanks read so far, each with the model it was read
+    /// from as the project stores it (file, content hash, units and
+    /// placement). A change of the project that leaves a blank's model as
+    /// it was does not read the file again.
+    pub(crate) blanks: Mutex<Vec<(openchuck_project::ModelRef, Arc<Stock>)>>,
+}
+
+/// Each setup's stock as the libraries measure it, or why it could not be
+/// read (SET-04; decision record 0748).
+///
+/// A cylinder, a box or the bounding box is the shape the setup stores. An
+/// imported solid is read from its model file, which must not happen for
+/// each frame drawn or each thing measured, so the application reads it
+/// once and everything else is handed this: the scene, the checks, the
+/// panes, the forms, the run and the sheet. The stock is shared, not
+/// copied: an imported blank is a mesh of tens of thousands of triangles.
+/// A setup whose stock cannot be read keeps the reason, so the checks say
+/// so rather than treating it as no stock.
+#[derive(Debug, Default)]
+pub(crate) struct ResolvedStocks(pub(crate) std::collections::BTreeMap<SetupId, ReadStock>);
+
+/// A setup's stock, or why it could not be read.
+pub(crate) type ReadStock = Result<Arc<Stock>, String>;
+
+impl ResolvedStocks {
+    /// The stock of setup `id`, or why it could not be read; `None` when
+    /// the setup has no stock.
+    pub(crate) fn get(&self, id: SetupId) -> Option<&ReadStock> {
+        self.0.get(&id)
+    }
+
+    /// The stock of setup `id` for a job that needs it: `None` when the
+    /// setup has none, and an error that gives the reason when it could not
+    /// be read.
+    pub(crate) fn read(&self, id: SetupId) -> Result<Option<&Stock>, crate::AppError> {
+        match self.get(id) {
+            None => Ok(None),
+            Some(Ok(stock)) => Ok(Some(stock)),
+            Some(Err(reason)) => Err(openchuck_path::PathError::refused(
+                openchuck_path::topic::STOCK,
+                format!("the setup's stock cannot be read: {reason}"),
+            )
+            .into()),
+        }
+    }
+
+    /// The stock of setup `id` where it has one that could be read.
+    pub(crate) fn blank(&self, id: SetupId) -> Option<&Arc<Stock>> {
+        self.get(id).and_then(|r| r.as_ref().ok())
+    }
 }
 
 /// One answer and the stamp it was made at.

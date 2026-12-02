@@ -31,6 +31,7 @@ use openchuck_app::setup::{
 };
 use openchuck_app::simulation::SimulationSettings;
 use openchuck_app::{Application, Command, Regeneration, Threads};
+use openchuck_project::StockSpec;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
 use openchuck_types::units::{FeedRate, SpindleSpeed};
 
@@ -139,11 +140,11 @@ fn build(name: &str, leave: f64, rest: bool) -> (PathBuf, Application) {
     setup.part = Some(model);
     setup.material = Some("Plastic".into());
     setup.frame.part_offset = Millimetres(4.0);
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(42.0),
         length: Millimetres(64.0),
         x_start: Millimetres(-8.0),
-    });
+    }));
     setup.workholding = Workholding {
         start: Some(HeldRegion {
             length: Millimetres(8.0),

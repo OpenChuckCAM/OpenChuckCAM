@@ -147,6 +147,7 @@ pub fn direction_name(v: Vec3) -> &'static str {
 pub fn effective_clearance(
     machine: &MachineProfile,
     setup: &openchuck_project::Setup,
+    stock: Option<&openchuck_types::stock::Stock>,
     part_bounds: Option<&Aabb>,
 ) -> EffectiveClearance {
     let part = part_bounds.map(part_extent);
@@ -154,7 +155,7 @@ pub fn effective_clearance(
         machine,
         setup.clearance.as_ref(),
         &setup.clearance_rules,
-        setup.stock.as_ref(),
+        stock,
         part.as_ref(),
     )
 }
@@ -746,7 +747,7 @@ mod tests {
         let help = |stock: Option<Stock>| {
             let mut setup =
                 openchuck_project::Setup::new(openchuck_project::id::SetupId::new(), "Setup 1");
-            setup.stock = stock;
+            setup.stock = stock.map(openchuck_project::StockSpec::shape);
             crate::setup_form::part_position_rows(&setup)[0].description
         };
         let bounds = help(Some(stock));
@@ -957,6 +958,7 @@ mod tests {
             &z1,
             &openchuck_project::Setup::new(SetupId::from_u128(1), "S"),
             None,
+            None,
         )
         .clearance
         .safe_z
@@ -1143,19 +1145,35 @@ mod tests {
     fn req_set_06_req_nfr_12_the_spindle_height_uses_the_safe_z_grown_from_stock() {
         let z1 = z1();
         let mut setup = openchuck_project::Setup::new(SetupId::from_u128(1), "S");
-        setup.stock = Some(Stock::Cylinder {
+        setup.stock = Some(openchuck_project::StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(100.0),
             length: Millimetres(50.0),
             x_start: Millimetres(0.0),
-        });
-        let base = effective_clearance(&z1, &setup, None);
+        }));
+        let base = effective_clearance(
+            &z1,
+            &setup,
+            setup
+                .stock
+                .as_ref()
+                .and_then(openchuck_project::StockSpec::as_shape),
+            None,
+        );
         assert_eq!(base.clearance, z1.clearance);
         assert_eq!(
             spindle_height(&z1, base.clearance.safe_z.0, None, &tool(25.0)),
             None
         );
         setup.clearance_rules.from_stock = Some(DEFAULT_STOCK_MARGIN);
-        let grown = effective_clearance(&z1, &setup, None);
+        let grown = effective_clearance(
+            &z1,
+            &setup,
+            setup
+                .stock
+                .as_ref()
+                .and_then(openchuck_project::StockSpec::as_shape),
+            None,
+        );
         assert_eq!(grown.clearance.safe_z, Millimetres(55.0));
         let found = spindle_height(&z1, grown.clearance.safe_z.0, None, &tool(25.0)).unwrap();
         // 55 - 43.1

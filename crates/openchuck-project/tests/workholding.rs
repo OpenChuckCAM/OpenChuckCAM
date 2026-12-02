@@ -13,7 +13,7 @@
 use std::path::PathBuf;
 
 use openchuck_project::id::SetupId;
-use openchuck_project::{Item, Placement, Project, Setup, file};
+use openchuck_project::{Item, Placement, Project, Setup, StockSpec, file};
 use openchuck_types::stock::Stock;
 use openchuck_types::units::{Degrees, Millimetres};
 use openchuck_types::workholding::{HeldRegion, Tab, TabLayout, TabShape, Workholding};
@@ -34,11 +34,11 @@ fn temp_dir(name: &str) -> PathBuf {
 fn project_with(workholding: Workholding) -> Project {
     let mut p = Project::new("hold");
     let mut setup = Setup::new(SETUP, "Setup");
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: mm(40.0),
         length: mm(100.0),
         x_start: mm(0.0),
-    });
+    }));
     setup.workholding = workholding;
     p.insert(Item::Setup(setup), Placement::End).unwrap();
     p
@@ -245,11 +245,11 @@ fn req_op_21_req_prj_04_an_automatic_tab_survives_save_and_load() {
 fn req_set_09_req_nfr_07_the_setup_check_refuses_what_replace_refuses() {
     let p = project_with(full());
     let mut moved = p.setups()[0].clone();
-    moved.stock = Some(Stock::Cylinder {
+    moved.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: mm(40.0),
         length: mm(60.0),
         x_start: mm(0.0),
-    });
+    }));
     let check = openchuck_project::check_setup_values(&moved)
         .unwrap_err()
         .to_string();

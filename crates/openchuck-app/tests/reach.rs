@@ -25,6 +25,7 @@ use openchuck_app::setup::{MachineProfile, Millimetres, Stock};
 use openchuck_app::sim::ReachClass;
 use openchuck_app::{Application, Command, Threads};
 use openchuck_path::{CutPoint, ParameterSchema, Parameters, Pass, Strategy, StrategyInput};
+use openchuck_project::StockSpec;
 use openchuck_types::job::JobContext;
 use openchuck_types::tool::{ControllerMapping, CuttingData, Tool, ToolShape};
 use openchuck_types::units::{Degrees, FeedRate, SpindleSpeed};
@@ -199,11 +200,11 @@ fn project_with(
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(stock),
         length: Millimetres(length + 4.0),
         x_start: Millimetres(-2.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let mut cutting_data = BTreeMap::new();
     cutting_data.insert(
@@ -412,11 +413,11 @@ fn req_sim_05_req_nfr_12_enclosed_material_is_a_warning_in_messages_while_the_si
     assert_eq!(warnings(&app).len(), 1);
     // Another stock makes the simulation stale: the warning goes.
     let mut changed = app.project().setups()[0].clone();
-    changed.stock = Some(Stock::Cylinder {
+    changed.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(19.0),
         length: Millimetres(24.0),
         x_start: Millimetres(-2.0),
-    });
+    }));
     app.execute(Command::Replace(Item::Setup(changed))).unwrap();
     assert!(warnings(&app).is_empty(), "stale: not shown");
     std::fs::remove_dir_all(&dir).unwrap();

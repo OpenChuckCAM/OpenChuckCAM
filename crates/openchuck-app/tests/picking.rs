@@ -21,6 +21,7 @@ use openchuck_app::project::{Item, Operation, OrderKey, Placement, Setup};
 use openchuck_app::scene::{SceneRole, triangles_mesh};
 use openchuck_app::setup::{MachineProfile, Millimetres, Stock};
 use openchuck_app::{Application, Command, SelectionRole, Threads};
+use openchuck_project::StockSpec;
 
 /// A project with the 10 mm corpus cube centred on the rotary axis, a machine,
 /// a setup with the cube as its part, and one helical finishing operation
@@ -45,11 +46,11 @@ fn project(name: &str) -> (PathBuf, Application, OperationId, ModelId) {
     let setup_id = SetupId::new();
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     let op = OperationId::new();
     for item in [
         Item::Setup(setup),

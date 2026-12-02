@@ -12,6 +12,7 @@ use openchuck_path::{Registry, StockModel};
 use openchuck_project::Project;
 use openchuck_types::ir::Toolpath;
 use openchuck_types::job::JobContext;
+use openchuck_types::stock::Stock;
 
 use openchuck_project::id::OperationId;
 
@@ -46,7 +47,6 @@ pub(crate) fn setup_parts<'a>(
 ) -> Result<
     (
         &'a openchuck_project::Setup,
-        &'a openchuck_types::stock::Stock,
         &'a openchuck_types::machine::MachineProfile,
     ),
     AppError,
@@ -55,17 +55,13 @@ pub(crate) fn setup_parts<'a>(
     let setup = project
         .setup(operation.setup)
         .ok_or_else(|| fail(crate::lead_in::topic::SETUP, "its setup is missing"))?;
-    let stock = setup
-        .stock
-        .as_ref()
-        .ok_or_else(|| fail(crate::lead_in::topic::STOCK, "its setup has no stock"))?;
     let machine = project.machine().ok_or_else(|| {
         fail(
             crate::lead_in::topic::MACHINE_PROFILE,
             "the project has no machine profile",
         )
     })?;
-    Ok((setup, stock, machine))
+    Ok((setup, machine))
 }
 use crate::cache::PipelineCache;
 
@@ -193,6 +189,12 @@ pub struct Regeneration {
     /// later replacement may hold a toolpath that was out of date, so it is
     /// not written, planned or previewed.
     pub replaced: u64,
+    /// Each setup's stock as the libraries measured it in this run (SET-04;
+    /// decision record 0748). An imported solid is read from its model file
+    /// while the run is made, and kept here for the same reason the project
+    /// is: so that playback, the deviation colours and the export checks
+    /// measure what the run measured, whatever has changed since.
+    pub stocks: std::collections::BTreeMap<openchuck_project::id::SetupId, Arc<Stock>>,
 }
 
 impl Regeneration {
@@ -272,6 +274,7 @@ pub(crate) fn regenerate(
     record: &crate::overview::GenerationRecord,
     until: Option<OperationId>,
     force: bool,
+    stocks: &crate::memo::ResolvedStocks,
     context: &JobContext<'_>,
 ) -> Result<Regeneration, AppError> {
     // Playback's checkpoints are kept only by a run that simulates every
@@ -350,6 +353,14 @@ pub(crate) fn regenerate(
     } else {
         crate::cache::ModelFiles::default()
     };
+    // Each setup's stock as the application read it (SET-04; decision
+    // record 0748), shared with the run. One that could not be read is left
+    // out, and the first operation that needs it says why.
+    regeneration.stocks = stocks
+        .0
+        .iter()
+        .filter_map(|(id, stock)| Some((*id, Arc::clone(stock.as_ref().ok()?))))
+        .collect();
     let mut previous = None;
     // Each operation of the run by the key of its result, for reusing the
     // posted files (issue #698); `None` once one has no key.
@@ -407,12 +418,13 @@ pub(crate) fn regenerate(
                 .iter()
                 .find(|s| s.id == operation.setup)
                 .map(|s| s.stock() as &dyn StockModel);
-            let mut made = Arc::new(crate::operation::generate_operation_on(
+            let mut made = Arc::new(crate::operation::generate_operation_in_run(
                 location,
                 project,
                 operation.id,
                 registry,
                 carried,
+                regeneration.stocks.get(&operation.setup).map(AsRef::as_ref),
                 &within,
             )?);
             if let Some((kept, key)) = kept.as_ref().zip(key)
@@ -450,8 +462,10 @@ pub(crate) fn regenerate(
         };
         previous = key;
         paths.push(crate::cache::PathId(Arc::clone(&path)));
+        let setup_stock = regeneration.stocks.get(&operation.setup).cloned();
         let linked = crate::connections::connect(
             project,
+            setup_stock.as_deref(),
             regeneration.toolpath.groups.last(),
             &path.group,
             path.part_bounds,
@@ -500,7 +514,14 @@ pub(crate) fn regenerate(
                 let at = match index {
                     Some(at) => at,
                     None => {
-                        let (setup, stock, machine) = setup_parts(project, operation)?;
+                        let (setup, machine) = setup_parts(project, operation)?;
+                        let stock = setup_stock.as_ref().ok_or_else(|| {
+                            AppError::refused(
+                                crate::lead_in::topic::STOCK,
+                                &operation.name,
+                                "its setup has no stock",
+                            )
+                        })?;
                         setups.push(Arc::new(SetupState::new(
                             setup.id,
                             &setup.name,
@@ -694,11 +715,13 @@ pub(crate) fn regenerate(
                     .filter_map(|t| project.tools().iter().find(|s| s.id == t))
                     .map(|s| &s.tool),
             );
+            let made_stocks = &regeneration.stocks;
             let (compared_now, compared) = state.compare(
                 || match (part, setup) {
                     (Some(model), Some(setup)) => {
                         Ok(Some(crate::workholding::setup_deviation_target(
                             setup,
+                            made_stocks.get(&setup.id).map(AsRef::as_ref),
                             crate::model::setup_mesh(location, model, setup, &within)?,
                         )?))
                     }
@@ -1012,6 +1035,7 @@ mod tests {
             &app.record,
             None,
             false,
+            &app.resolved_stocks(),
             &context,
         )
         .unwrap();
@@ -1320,6 +1344,7 @@ mod tests {
             &p.app.record,
             None,
             false,
+            &p.app.resolved_stocks(),
             &context,
         )
     }
@@ -1409,6 +1434,7 @@ mod tests {
                 &p.app.record,
                 None,
                 false,
+                &p.app.resolved_stocks(),
                 &context,
             );
             let regeneration = result.unwrap_or_else(|e| panic!("simulate {simulate}: {e}"));

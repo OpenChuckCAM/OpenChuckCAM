@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (CLAW; decision 0748, proposed; breaking)
+
+- **Changed (breaking):** `Setup::stock` is an `Option<StockSpec>`, the stock as the project file stores it: `StockSpec::Shape(Stock)` for a cylinder, a box or the offset bounding box, written exactly as before, and `StockSpec::Imported { model }`, a reference to one of the project's models (SET-04). `StockSpec::shape`, `imported`, `as_shape`, `model` and `validate`. A stock table that holds a mesh is refused when it is read, and a setup whose imported stock names a model the project does not hold is refused.
+- **Changed:** project schema 31. The 30-to-31 step changes only the number and refuses a schema 30 setup that already holds `type = "imported"`; the 29-to-30 step changes nothing (schema 30 is another lane's).
+
 ## Unreleased (MOPUP-1, PR B7; issue #864; decision 0703, accepted)
 
 - **Changed:** the standalone tool library has its own schema, now 2 (`tools::LIBRARY_SCHEMA`, the newest read). A tool file declares the lowest schema that holds it: 2 when its tool has a `stick_out`, else 1; tool set files declare 1. Schema 1 files read as before, and nothing is rewritten on reading.

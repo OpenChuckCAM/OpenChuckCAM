@@ -35,13 +35,12 @@ use crate::hash::ContentHash;
 use crate::id::{ModelId, OperationId, SelectionSetId, SetupId, ToolId};
 use crate::model::{
     BoundaryOptions, Descriptor, ModelRef, Operation, ParameterValue, Project, RestrictionOptions,
-    SelectionSet, SelectionTarget, SetOptions, Setup, ToolSnapshot,
+    SelectionSet, SelectionTarget, SetOptions, Setup, StockSpec, ToolSnapshot,
 };
 use crate::order::OrderKey;
 use openchuck_types::machine::{Clearance, MachineProfile};
 use openchuck_types::setup::{ClearanceRules, SetupFrame, WorkOffset};
 use openchuck_types::simulation::SimulationSettings;
-use openchuck_types::stock::Stock;
 use openchuck_types::tool::{ControllerMapping, CuttingTable};
 use openchuck_types::units::Millimetres;
 use openchuck_types::workholding::Workholding;
@@ -143,7 +142,13 @@ use openchuck_types::workholding::Workholding;
 ///   face, written only when set; an older tool has none and the tool-length
 ///   checks assume its flute length + 5 mm, as before (decision record
 ///   0673).
-pub const SCHEMA: i64 = 29;
+/// - 30: lane SIMUL-EDGE's number (claimed, not yet merged); passed through
+///   here by a step that changes nothing, which its merge replaces.
+/// - 31: a setup's stock may be `type = "imported"` with `model`, a
+///   reference to one of the project's models, read as the blank; the
+///   three shapes are written exactly as before, so a schema 30 file needs
+///   no change but its number (decision record 0748).
+pub const SCHEMA: i64 = 31;
 
 /// Name of the machine profile file in the project folder.
 pub const MACHINE_FILE: &str = "machine.toml";
@@ -186,6 +191,8 @@ const MIGRATIONS: &[Migration] = &[
     schema_26_to_27,
     schema_27_to_28,
     schema_28_to_29,
+    schema_29_to_30,
+    schema_30_to_31,
 ];
 
 /// The strategies whose operations gained `exact_contact` in schema 27 on,
@@ -242,6 +249,37 @@ fn schema_26_to_27(kind: FileKind, table: &mut toml::Table) -> Result<(), String
 /// none and the checks assume one, as before (decision record 0673). A
 /// schema 28 tool file that already holds the field was not written by any
 /// version that knew it, so it is refused rather than guessed at.
+/// Schema 30 is lane SIMUL-EDGE's, claimed and not yet merged: this branch
+/// passes through it unchanged, and that lane's merge replaces this step
+/// with its real one (the claims table's rule 2).
+fn schema_29_to_30(_: FileKind, _: &mut toml::Table) -> Result<(), String> {
+    Ok(())
+}
+
+/// Schema 31 (decision record 0748): a setup's stock may be an imported
+/// solid, held as a reference to one of the project's models. The three
+/// shapes are written as they always were, so an older file needs nothing
+/// but its number. An older setup file that already holds an imported stock
+/// was not written by any version that knew it, so it is refused rather than
+/// guessed at.
+fn schema_30_to_31(kind: FileKind, table: &mut toml::Table) -> Result<(), String> {
+    let stated = kind == FileKind::Setup
+        && table
+            .get("stock")
+            .and_then(toml::Value::as_table)
+            .and_then(|t| t.get("type"))
+            .and_then(toml::Value::as_str)
+            == Some("imported");
+    if stated {
+        return Err(
+            "this schema 30 setup file has an imported stock, which schema 31 introduced; \
+             set `schema = 31` if the file was written for schema 31"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
 fn schema_28_to_29(kind: FileKind, table: &mut toml::Table) -> Result<(), String> {
     let stated = kind == FileKind::Tool
         && table
@@ -879,7 +917,7 @@ struct SetupFile {
     #[serde(default)]
     work_offset: WorkOffset,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    stock: Option<Stock>,
+    stock: Option<StockSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clearance: Option<Clearance>,
     #[serde(default, skip_serializing_if = "ClearanceRules::is_default")]

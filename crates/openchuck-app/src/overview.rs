@@ -30,7 +30,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use openchuck_project::id::{ModelId, OperationId, SelectionSetId, SetupId, ToolId};
-use openchuck_project::{ModelCheck, ModelRef, Project};
+use openchuck_project::{ModelCheck, ModelRef, Project, StockSpec};
 use openchuck_types::job::JobContext;
 use openchuck_types::machine::ProfileField;
 use openchuck_types::setup::{PartExtent, SetupWarning, SetupWarningKind};
@@ -1395,6 +1395,7 @@ pub(crate) fn run_checks(
     project: &Project,
     revision: u64,
     previous: Option<&Checks>,
+    stocks: &crate::memo::ResolvedStocks,
     context: &JobContext<'_>,
 ) -> Result<Checks, AppError> {
     let mut checks = Checks {
@@ -1452,13 +1453,28 @@ pub(crate) fn run_checks(
             // Where this setup's offset puts the part (decision record 0201).
             .map(|e| e.in_setup(&s.frame));
         let mut notes = Vec::new();
+        // The checks measure the stock as the application read it (SET-04;
+        // decision record 0748). One that cannot be read is a note, not a
+        // silent "no stock".
+        let blank = match stocks.get(s.id) {
+            Some(Ok(stock)) => Some(stock.as_ref()),
+            Some(Err(e)) => {
+                notes.push(crate::lead_in::in_form(
+                    crate::lead_in::topic::STOCK,
+                    &crate::lead_in::Context::setup(&s.name),
+                    &format!("the stock cannot be read, so it is not checked: {e}"),
+                ));
+                None
+            }
+            None => None,
+        };
         let warnings = match project.machine() {
             Some(profile) => crate::setup::check_setup(
                 project.machine_id(),
                 &openchuck_types::setup::SetupCheck {
                     profile,
                     frame: &s.frame,
-                    stock: s.stock.as_ref(),
+                    stock: blank,
                     clearance: s.clearance.as_ref(),
                     rules: &s.clearance_rules,
                     part: part.as_ref(),
@@ -1468,48 +1484,40 @@ pub(crate) fn run_checks(
         };
         let mut warnings = warnings;
         warnings.extend(
-            openchuck_types::workholding::check_tab_zones(
-                &s.workholding,
-                s.stock.as_ref(),
-                part.as_ref(),
-            )
-            .into_iter()
-            .map(|kind| SetupWarning {
-                kind,
-                unconfirmed: Vec::new(),
-            }),
+            openchuck_types::workholding::check_tab_zones(&s.workholding, blank, part.as_ref())
+                .into_iter()
+                .map(|kind| SetupWarning {
+                    kind,
+                    unconfirmed: Vec::new(),
+                }),
         );
         warnings.extend(
-            openchuck_types::workholding::check_held_regions(
-                &s.workholding,
-                s.stock.as_ref(),
-                part.as_ref(),
-            )
-            .into_iter()
-            .map(|kind| SetupWarning {
-                kind,
-                unconfirmed: Vec::new(),
-            }),
+            openchuck_types::workholding::check_held_regions(&s.workholding, blank, part.as_ref())
+                .into_iter()
+                .map(|kind| SetupWarning {
+                    kind,
+                    unconfirmed: Vec::new(),
+                }),
         );
         notes.extend(crate::workholding::narrow_tab_notes(
             project,
             s,
+            blank,
             part.as_ref(),
         ));
         let unbuildable = match (&part, s.workholding.is_empty()) {
-            (Some(part), false) => {
-                crate::workholding::labelled_solids(&s.workholding, s.stock.as_ref(), part)
-                    .err()
-                    .map(|e| e.to_string())
-            }
+            (Some(part), false) => crate::workholding::labelled_solids(&s.workholding, blank, part)
+                .err()
+                .map(|e| e.to_string()),
             _ => None,
         };
         // A part that cannot be read is reported by its model.
-        let unheld_tabs = match crate::workholding::unheld_tabs_of(location, project, s, context) {
-            Ok(found) => found,
-            Err(e) if e.is_cancelled() => return Err(e),
-            Err(_) => Vec::new(),
-        };
+        let unheld_tabs =
+            match crate::workholding::unheld_tabs_of(location, project, s, blank, context) {
+                Ok(found) => found,
+                Err(e) if e.is_cancelled() => return Err(e),
+                Err(_) => Vec::new(),
+            };
         checks.setups.push(SetupChecked {
             setup: s.id,
             warnings,
@@ -1519,7 +1527,11 @@ pub(crate) fn run_checks(
             has_machine: project.machine().is_some(),
             rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
             work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
-            stock_follows_part: crate::setup::stock_follows_part(s.stock.as_ref()),
+            stock_follows_part: crate::setup::stock_follows_part(
+                s.stock
+                    .as_ref()
+                    .and_then(openchuck_project::StockSpec::as_shape),
+            ),
         });
     }
     let keys = status_keys(project);
@@ -1547,6 +1559,7 @@ pub(crate) fn run_checks(
                 location,
                 project,
                 operation.id,
+                stocks,
                 context,
             ) {
                 Ok(notes) => notes,
@@ -1722,7 +1735,6 @@ fn part_of(kind: &SetupWarningKind) -> Option<SetupPart> {
     match kind {
         SetupWarningKind::NoStock
         | SetupWarningKind::StockNeedsPart
-        | SetupWarningKind::ImportedStock
         | SetupWarningKind::PartOutsideStock => Some(SetupPart::Stock),
         // The stock is fixed by its own position along X, the part by its
         // Offset along X (decision record 0672).
@@ -1901,6 +1913,7 @@ impl Application {
     pub fn start_checks(&self, previous: Option<Arc<Checks>>) -> JobHandle<Checks> {
         let document = self.document.clone();
         let revision = self.revision;
+        let stocks = self.resolved_stocks();
         self.jobs
             .submit("project checks", self.events_tx.clone(), move |context| {
                 run_checks(
@@ -1908,6 +1921,7 @@ impl Application {
                     &document.project,
                     revision,
                     previous.as_deref(),
+                    &stocks,
                     context,
                 )
             })
@@ -1976,25 +1990,28 @@ pub fn setup_row(project: &Project, setup: &openchuck_project::Setup, part: Setu
             project.machine().map(|m| m.name.clone()),
         ),
         SetupPart::Stock => {
-            let what = match &setup.stock {
+            let what = match setup.stock.as_ref().map(StockSpec::as_shape) {
                 None => "none".to_owned(),
-                Some(Stock::Cylinder {
+                // An imported solid is named by its model elsewhere; here
+                // the row says only what kind of stock it is (SET-04).
+                Some(None) => "imported".to_owned(),
+                Some(Some(Stock::Cylinder {
                     diameter, length, ..
-                }) => format!(
+                })) => format!(
                     "cylinder Ø{} × {}",
                     short_mm(diameter.0),
                     short_mm(length.0)
                 ),
-                Some(Stock::Box { bounds }) => format!(
+                Some(Some(Stock::Box { bounds })) => format!(
                     "box {} × {} × {}",
                     short_mm(bounds.max.x - bounds.min.x),
                     short_mm(bounds.max.y - bounds.min.y),
                     short_mm(bounds.max.z - bounds.min.z)
                 ),
-                Some(Stock::OffsetBoundingBox { offset }) => {
+                Some(Some(Stock::OffsetBoundingBox { offset })) => {
                     format!("bounds + {} mm", short_mm(offset.0))
                 }
-                Some(_) => "imported".to_owned(),
+                Some(Some(_)) => "imported".to_owned(),
             };
             row(format!("Stock · {what}"), None)
         }
@@ -2122,6 +2139,7 @@ fn operation_name(index: usize, name: &str) -> String {
 
 #[allow(clippy::too_many_lines)]
 fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview {
+    let stocks = app.resolved_stocks();
     let project = app.project();
     let record = app.record.snapshot();
     let keys_in_order = app.status_keys();
@@ -2649,7 +2667,12 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
                     .and_then(|model| model.findings.as_ref().ok())
                     .and_then(|f| f.extent)
                     .map(|e| e.in_setup(&s.frame).bounds);
-                let effective = crate::setup::effective_clearance(m, s, part_bounds.as_ref());
+                let effective = crate::setup::effective_clearance(
+                    m,
+                    s,
+                    stocks.blank(s.id).map(AsRef::as_ref),
+                    part_bounds.as_ref(),
+                );
                 let safe_z = effective.clearance.safe_z.0;
                 let minimum = effective.minimum.map(|(r, _)| r.0);
                 for snapshot in project.tools().iter().filter(|t| {

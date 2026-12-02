@@ -890,11 +890,23 @@ fn square(x: f64, b: openchuck_types::geometry::Aabb) -> Vec<Point3> {
     ]
 }
 
-/// The meshes, end circles and solids [`display_items`] gives.
+/// The section a box's worth of space takes in the Setup panes: `b` drawn
+/// by its height along Z about its own centre.
+fn boxed_section(b: openchuck_types::geometry::Aabb) -> SolidSection {
+    SolidSection {
+        x: (b.min.x, b.max.x),
+        radii: ((b.max.z - b.min.z) / 2.0, (b.max.z - b.min.z) / 2.0),
+        centre: ((b.min.y + b.max.y) / 2.0, (b.min.z + b.max.z) / 2.0),
+    }
+}
+
+/// The meshes, end outlines and solids [`display_items`] gives.
 pub type DisplayItems = (Vec<SceneMesh>, Vec<ScenePolyline>, Vec<SceneSolid>);
 
 /// The shaded solids of `workholding` for the viewport (7.5), each with
-/// both end circles as polylines of its role, and with which held region or
+/// its outline as polylines of its role (both end circles of a round solid,
+/// both end sections of a box, the edges of a held length of an imported
+/// blank), and with which held region or
 /// tab it is and its tooltip. The view draws each solid's outline and a held
 /// region's cross-hatch in screen space, so the two roles differ by more
 /// than colour (NFR-15).
@@ -917,39 +929,37 @@ pub fn display_items(
             SceneRole::HeldRegion
         };
         let (base, top) = (solid.base(), solid.top());
-        let (base_line, top_line, section) = match solid.as_cuboid() {
-            // A held region on stock that is not round: the stock's box
-            // section at each end (decision 0160). The Setup panes' front
-            // view shows its height along Z.
-            Some(b) => (
-                square(base.x, b),
-                square(top.x, b),
-                SolidSection {
-                    x: (b.min.x, b.max.x),
-                    radii: ((b.max.z - b.min.z) / 2.0, (b.max.z - b.min.z) / 2.0),
-                    centre: ((b.min.y + b.max.y) / 2.0, (b.min.z + b.max.z) / 2.0),
-                },
-            ),
-            None => (
-                ring(base, solid.base_radius(), SEGMENTS),
-                ring(top, solid.top_radius(), SEGMENTS),
+        // The Setup panes' front view shows a solid that is not round by
+        // its height along Z.
+        let (outline, section) = if let Some(b) = solid.as_cuboid() {
+            // A held region on box stock: the stock's box section at each
+            // end (decision 0160).
+            (vec![square(base.x, b), square(top.x, b)], boxed_section(b))
+        } else if let Some(mesh) = solid.as_mesh() {
+            // A held length of an imported blank: the blank's own edges
+            // there, the cut ends included (decision record 0748 item 6).
+            (
+                crate::scene::blank_edges(mesh).unwrap_or_default(),
+                boxed_section(solid.bounds()),
+            )
+        } else {
+            (
+                vec![
+                    ring(base, solid.base_radius(), SEGMENTS),
+                    ring(top, solid.top_radius(), SEGMENTS),
+                ],
                 SolidSection {
                     x: (base.x, top.x),
                     radii: (solid.base_radius(), solid.top_radius()),
                     centre: (base.y, base.z),
                 },
-            ),
+            )
         };
-        lines.push(ScenePolyline {
+        lines.extend(outline.into_iter().map(|points| ScenePolyline {
             facing: None,
             role,
-            points: base_line,
-        });
-        lines.push(ScenePolyline {
-            facing: None,
-            role,
-            points: top_line,
-        });
+            points,
+        }));
         let nth = match previous {
             Some((last, k)) if last == item => k + 1,
             _ => 0,
@@ -1007,6 +1017,16 @@ fn describe(
             if let Some(b) = solid.as_cuboid() {
                 return format!(
                     "Held region at the {end} · {:.3} mm · stock outline {:.3} × {:.3} mm",
+                    hi - lo,
+                    b.max.y - b.min.y,
+                    b.max.z - b.min.z
+                );
+            }
+            if solid.as_mesh().is_some() {
+                let b = solid.bounds();
+                return format!(
+                    "Held region at the {end} · {:.3} mm · the stock's own shape, within \
+                     {:.3} × {:.3} mm",
                     hi - lo,
                     b.max.y - b.min.y,
                     b.max.z - b.min.z

@@ -67,7 +67,7 @@ pub use hash::ContentHash;
 pub use model::{
     BoundaryOptions, Descriptor, Item, ItemId, ListKind, MODELS_FOLDER, MeshEdge, ModelCheck,
     ModelRef, OldKeys, OldPlace, OnBreak, Operation, ParameterValue, Placement, Project,
-    RelativePath, RestrictionOptions, SelectionSet, SelectionTarget, SetOptions, Setup,
+    RelativePath, RestrictionOptions, SelectionSet, SelectionTarget, SetOptions, Setup, StockSpec,
     ToolSnapshot, check_setup_values, is_set_colour,
 };
 pub use order::OrderKey;

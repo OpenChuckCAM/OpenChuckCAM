@@ -326,8 +326,13 @@ pub(crate) fn plan_files(
                         unit.setup
                     ))
                 })?;
-            let assembled =
-                crate::connections::assemble(project, unit.groups, &run.groups, &context)?;
+            let assembled = crate::connections::assemble(
+                project,
+                &run.stocks,
+                unit.groups,
+                &run.groups,
+                &context,
+            )?;
             let name = file_name(
                 project,
                 &setup.name,
@@ -851,10 +856,15 @@ pub(crate) fn post_toolpath_with(
             .iter()
             .find(|g| g.setup == setup.id)
             .map(|g| g.part_bounds);
-        let safe_z = crate::setup::effective_clearance(machine, setup, part_bounds.as_ref())
-            .clearance
-            .safe_z
-            .0;
+        let safe_z = crate::setup::effective_clearance(
+            machine,
+            setup,
+            run.stocks.get(&setup.id).map(AsRef::as_ref),
+            part_bounds.as_ref(),
+        )
+        .clearance
+        .safe_z
+        .0;
         let mut tools = BTreeMap::new();
         let mut operation_spindle = BTreeMap::new();
         for group in &groups {
@@ -929,7 +939,8 @@ pub(crate) fn post_toolpath_with(
             generator: Some(generator_comment()),
             work_offset: Some(format!("{:?}", setup.frame.work_offset.register)),
         };
-        let part = crate::connections::assemble(project, groups, &run.groups, context)?;
+        let part =
+            crate::connections::assemble(project, &run.stocks, groups, &run.groups, context)?;
         // The certificate's 0.002 mm linear allowance covers decimal
         // rounding plus <=0.0001 mm float ULP on each work-coordinate word.
         // A large work offset can otherwise lose clearance in a float

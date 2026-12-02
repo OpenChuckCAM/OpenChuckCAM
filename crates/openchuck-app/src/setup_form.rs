@@ -9,14 +9,15 @@
 //! command (`Command::Replace`), so the project is unchanged when a value is
 //! refused.
 
-use openchuck_project::Setup;
+use openchuck_project::{Setup, StockSpec};
 use openchuck_types::geometry::{Aabb, Point3};
 use openchuck_types::position::WorkFrame;
 
 use crate::setup::{Clearance, MachineProfile, Millimetres, PartExtent, Stock, WorkOffsetRegister};
 
 /// The stock's shape, as the segmented control offers it (11.3). Imported
-/// stock (SET-04) is P2 and is shown, not offered.
+/// stock is a solid the user picks from the project's models (SET-04;
+/// decision record 0748).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StockShape {
     /// A cylinder on the rotary axis.
@@ -25,11 +26,13 @@ pub enum StockShape {
     Box,
     /// The model's bounding box plus an offset.
     Bounds,
+    /// A solid imported from a model of the project (SET-04).
+    Imported,
 }
 
 impl StockShape {
     /// The shapes, in the order of the control.
-    pub const ALL: [Self; 3] = [Self::Cylinder, Self::Box, Self::Bounds];
+    pub const ALL: [Self; 4] = [Self::Cylinder, Self::Box, Self::Bounds, Self::Imported];
 
     /// The shape's name on the control.
     pub const fn name(self) -> &'static str {
@@ -37,15 +40,20 @@ impl StockShape {
             Self::Cylinder => "Cylinder",
             Self::Box => "Box",
             Self::Bounds => "Bounds",
+            Self::Imported => "Imported",
         }
     }
 
-    /// The shape of `stock`; `None` for no stock or imported stock.
-    pub fn of(stock: Option<&Stock>) -> Option<Self> {
+    /// The shape of `stock`; `None` where the setup has none.
+    pub fn of(stock: Option<&StockSpec>) -> Option<Self> {
         match stock? {
-            Stock::Cylinder { .. } => Some(Self::Cylinder),
-            Stock::Box { .. } => Some(Self::Box),
-            Stock::OffsetBoundingBox { .. } => Some(Self::Bounds),
+            StockSpec::Imported { .. } => Some(Self::Imported),
+            StockSpec::Shape(Stock::Cylinder { .. }) => Some(Self::Cylinder),
+            StockSpec::Shape(Stock::Box { .. }) => Some(Self::Box),
+            StockSpec::Shape(Stock::OffsetBoundingBox { .. }) => Some(Self::Bounds),
+            // `Stock` and `StockSpec` are both non-exhaustive: a shape this
+            // build does not know is shown as no shape, never as the wrong
+            // one.
             _ => None,
         }
     }
@@ -67,6 +75,8 @@ pub enum SetupField {
     BoxMax(usize),
     /// The offset added to the model's bounding box.
     BoundsOffset,
+    /// The project model an imported stock is read from (SET-04).
+    StockModel,
     /// The stock material.
     Material,
     /// How far this setup moves the part along X (decision record 0201).
@@ -197,12 +207,12 @@ fn stored(frame: WorkFrame, v: f64, axis: usize) -> f64 {
 }
 
 /// The rows of the Stock section for the setup's stock, then the material.
-pub fn stock_rows(setup: &Setup) -> Vec<SetupRow> {
+pub fn stock_rows(models: &[openchuck_project::ModelRef], setup: &Setup) -> Vec<SetupRow> {
     // Start X and the box's X pair are shown from the setup's work zero
     // (decision 0699); they are stored from the rotary reference point.
     let frame = WorkFrame::of_setup(&setup.frame);
     let mut rows = Vec::new();
-    match &setup.stock {
+    match setup.stock.as_ref().and_then(StockSpec::as_shape) {
         Some(Stock::Cylinder {
             diameter,
             length,
@@ -260,6 +270,22 @@ pub fn stock_rows(setup: &Setup) -> Vec<SetupRow> {
         )),
         _ => {}
     }
+    if let Some(id) = setup.stock.as_ref().and_then(StockSpec::model) {
+        let named = models
+            .iter()
+            .find(|m| m.id == id)
+            .map(openchuck_project::ModelRef::label);
+        rows.push(SetupRow {
+            field: SetupField::StockModel,
+            label: "Solid",
+            description: "The model this stock is read from: the blank as it really is, with \
+                          its own units and placement. Pick one of the project's models.",
+            unit: "",
+            value: named.unwrap_or_else(|| "a model the project no longer holds".to_owned()),
+            hint: Some("Choose a model".to_owned()),
+            range: None,
+        });
+    }
     rows.push(SetupRow {
         field: SetupField::Material,
         label: "Material",
@@ -306,7 +332,7 @@ pub fn part_position_rows(setup: &Setup) -> Vec<SetupRow> {
     vec![row(
         SetupField::PartOffset,
         "Offset along X",
-        if crate::setup::stock_follows_part(setup.stock.as_ref()) {
+        if crate::setup::stock_follows_part(setup.stock.as_ref().and_then(StockSpec::as_shape)) {
             PART_OFFSET_EXPLAINED_BOUNDS
         } else {
             PART_OFFSET_EXPLAINED
@@ -434,10 +460,12 @@ pub fn with_clearance_from_stock(setup: &Setup, on: bool) -> Setup {
 pub fn clearance_in_use(
     setup: &Setup,
     machine: Option<&MachineProfile>,
+    stock: Option<&Stock>,
     part: Option<&PartExtent>,
 ) -> Option<String> {
     let machine = machine?;
-    let effective = crate::setup::effective_clearance(machine, setup, part.map(|p| &p.bounds));
+    let effective =
+        crate::setup::effective_clearance(machine, setup, stock, part.map(|p| &p.bounds));
     let c = effective.clearance;
     let mut line = format!(
         "In use: safe radius {} mm, safe Z {} mm",
@@ -476,11 +504,12 @@ pub fn with_register(setup: &Setup, index: usize) -> Setup {
 /// its diameter, and without either the stock is sized from `part` with 1 mm
 /// to spare (or 20 by 30 mm with no part).
 pub fn stock_of_shape(
-    current: Option<&Stock>,
+    current: Option<&StockSpec>,
     shape: StockShape,
     part: Option<&PartExtent>,
-) -> Stock {
-    let (diameter, length, x_start) = match current {
+    model: Option<openchuck_project::id::ModelId>,
+) -> Option<StockSpec> {
+    let (diameter, length, x_start) = match current.and_then(StockSpec::as_shape) {
         Some(Stock::Cylinder {
             diameter,
             length,
@@ -500,31 +529,45 @@ pub fn stock_of_shape(
             None => (20.0, 30.0, -15.0),
         },
     };
+    let shaped = |stock| Some(StockSpec::shape(stock));
     match shape {
-        StockShape::Cylinder => Stock::Cylinder {
+        StockShape::Cylinder => shaped(Stock::Cylinder {
             diameter: Millimetres(diameter),
             length: Millimetres(length),
             x_start: Millimetres(x_start),
-        },
+        }),
         StockShape::Box => {
             let r = diameter / 2.0;
-            Stock::Box {
+            shaped(Stock::Box {
                 bounds: Aabb {
                     min: Point3::new(x_start, -r, -r),
                     max: Point3::new(x_start + length, r, r),
                 },
-            }
+            })
         }
-        StockShape::Bounds => Stock::OffsetBoundingBox {
+        StockShape::Bounds => shaped(Stock::OffsetBoundingBox {
             offset: Millimetres(1.0),
-        },
+        }),
+        // An imported solid needs a model to read: the caller offers the
+        // ones the project holds. Without one there is nothing to make, and
+        // the setup keeps the stock it had.
+        StockShape::Imported => model
+            .map(StockSpec::imported)
+            .or_else(|| current.filter(|c| c.model().is_some()).cloned()),
     }
 }
 
 /// `setup` with its stock of `shape` (one undoable command for the caller).
-pub fn with_stock_shape(setup: &Setup, shape: StockShape, part: Option<&PartExtent>) -> Setup {
+pub fn with_stock_shape(
+    setup: &Setup,
+    shape: StockShape,
+    part: Option<&PartExtent>,
+    model: Option<openchuck_project::id::ModelId>,
+) -> Setup {
     let mut edited = setup.clone();
-    edited.stock = Some(stock_of_shape(setup.stock.as_ref(), shape, part));
+    if let Some(stock) = stock_of_shape(setup.stock.as_ref(), shape, part, model) {
+        edited.stock = Some(stock);
+    }
     edited
 }
 
@@ -572,7 +615,13 @@ pub fn apply(
     }
     let v = number(text)?;
     let frame = WorkFrame::of_setup(&setup.frame);
-    match (field, &mut edited.stock) {
+    // Only a shape has numbers to edit: an imported solid is the model it
+    // names, and is changed by choosing another (SET-04).
+    let shape = edited.stock.as_mut().and_then(|spec| match spec {
+        StockSpec::Shape(stock) => Some(stock),
+        _ => None,
+    });
+    match (field, shape) {
         (
             SetupField::Diameter,
             Some(Stock::Cylinder {
@@ -725,30 +774,35 @@ mod tests {
 
     use super::*;
 
+    /// The setup's stock where it is a shape.
+    fn shape(setup: &Setup) -> Option<&Stock> {
+        setup.stock.as_ref().and_then(StockSpec::as_shape)
+    }
+
     fn setup() -> Setup {
         let mut s = Setup::new(SetupId::new(), "Setup 1");
-        s.stock = Some(Stock::Cylinder {
+        s.stock = Some(StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(26.0),
             length: Millimetres(32.0),
             x_start: Millimetres(-16.0),
-        });
+        }));
         s
     }
 
     #[test]
     fn req_set_03_the_stock_rows_follow_its_shape_and_a_shape_change_keeps_its_size() {
         let s = setup();
-        let rows = stock_rows(&s);
+        let rows = stock_rows(&[], &s);
         let labels: Vec<&str> = rows.iter().map(|r| r.label).collect();
         assert_eq!(labels, ["Diameter", "Length", "Start X", "Material"]);
         assert_eq!(rows[0].value, "26.000");
-        let boxed = with_stock_shape(&s, StockShape::Box, None);
+        let boxed = with_stock_shape(&s, StockShape::Box, None, None);
         assert_eq!(StockShape::of(boxed.stock.as_ref()), Some(StockShape::Box));
-        assert_eq!(stock_rows(&boxed).len(), 7);
-        let back = with_stock_shape(&boxed, StockShape::Cylinder, None);
+        assert_eq!(stock_rows(&[], &boxed).len(), 7);
+        let back = with_stock_shape(&boxed, StockShape::Cylinder, None, None);
         assert_eq!(back.stock, s.stock);
-        let bounds = with_stock_shape(&s, StockShape::Bounds, None);
-        assert_eq!(stock_rows(&bounds)[0].label, "Offset");
+        let bounds = with_stock_shape(&s, StockShape::Bounds, None, None);
+        assert_eq!(stock_rows(&[], &bounds)[0].label, "Offset");
     }
 
     /// The two ways of moving a part are told apart in plain words, and the
@@ -795,16 +849,16 @@ mod tests {
         let mut s = setup();
         s.frame.work_offset.x = Millimetres(10.0);
         // Stored -16, shown from the work zero.
-        assert_eq!(stock_rows(&s)[2].value, "-26.000");
+        assert_eq!(stock_rows(&[], &s)[2].value, "-26.000");
         let edited = apply(&s, None, SetupField::StartX, "-20").unwrap();
-        let Some(Stock::Cylinder { x_start, .. }) = edited.stock else {
+        let Some(Stock::Cylinder { x_start, .. }) = shape(&edited) else {
             panic!("a cylinder");
         };
         assert!((x_start.0 - -10.0).abs() < 1e-9, "stored {x_start:?}");
-        assert_eq!(stock_rows(&edited)[2].value, "-20.000");
+        assert_eq!(stock_rows(&[], &edited)[2].value, "-20.000");
         // A box: X from and X to are work X; Y and Z are not along the axis.
-        let boxed = with_stock_shape(&s, StockShape::Box, None);
-        let rows = stock_rows(&boxed);
+        let boxed = with_stock_shape(&s, StockShape::Box, None, None);
+        let rows = stock_rows(&[], &boxed);
         assert_eq!(
             (rows[0].label, rows[0].value.as_str()),
             ("X from", "-26.000")
@@ -812,7 +866,7 @@ mod tests {
         assert_eq!((rows[1].label, rows[1].value.as_str()), ("X to", "6.000"));
         assert_eq!(rows[2].value, rows[2].value.trim(), "Y is untouched");
         let moved = apply(&boxed, None, SetupField::BoxMin(0), "-30").unwrap();
-        let Some(Stock::Box { bounds }) = &moved.stock else {
+        let Some(Stock::Box { bounds }) = shape(&moved) else {
             panic!("a box");
         };
         assert!((bounds.min.x - -20.0).abs() < 1e-9, "{bounds:?}");
@@ -827,10 +881,10 @@ mod tests {
         // Changing Zero at X moves nothing that is stored.
         let zeroed = apply(&s, None, SetupField::WorkZeroX, "25").unwrap();
         assert_eq!(zeroed.stock, s.stock);
-        assert_eq!(stock_rows(&zeroed)[2].value, "-41.000");
+        assert_eq!(stock_rows(&[], &zeroed)[2].value, "-41.000");
         // A zero of 0 reads as it always did.
         let plain = setup();
-        assert_eq!(stock_rows(&plain)[2].value, "-16.000");
+        assert_eq!(stock_rows(&[], &plain)[2].value, "-16.000");
         let typed = apply(&plain, None, SetupField::StartX, "-12").unwrap();
         assert_eq!(
             typed.stock,
@@ -839,7 +893,7 @@ mod tests {
                 .stock
         );
         assert!(
-            matches!(typed.stock, Some(Stock::Cylinder { x_start, .. }) if (x_start.0 - -12.0).abs() < 1e-9)
+            matches!(shape(&typed), Some(Stock::Cylinder { x_start, .. }) if (x_start.0 - -12.0).abs() < 1e-9)
         );
     }
 
@@ -847,7 +901,7 @@ mod tests {
     fn req_set_03_req_ui_07_a_typed_value_is_checked_in_plain_words() {
         let s = setup();
         let edited = apply(&s, None, SetupField::Diameter, "30").unwrap();
-        assert_eq!(stock_rows(&edited)[0].value, "30.000");
+        assert_eq!(stock_rows(&[], &edited)[0].value, "30.000");
         assert_eq!(
             apply(&s, None, SetupField::Diameter, "0").unwrap_err(),
             "Must be more than 0 mm."
@@ -860,7 +914,7 @@ mod tests {
             apply(&s, None, SetupField::Length, "").unwrap_err(),
             "Needs a value."
         );
-        let boxed = with_stock_shape(&s, StockShape::Box, None);
+        let boxed = with_stock_shape(&s, StockShape::Box, None, None);
         assert_eq!(
             apply(&boxed, None, SetupField::BoxMin(0), "50").unwrap_err(),
             "Must be less than X to (16.000 mm)."
@@ -922,22 +976,22 @@ mod tests {
     #[test]
     fn req_set_03_box_and_bounds_values_are_checked_in_plain_words() {
         let s = setup();
-        let boxed = with_stock_shape(&s, StockShape::Box, None);
+        let boxed = with_stock_shape(&s, StockShape::Box, None, None);
         assert_eq!(
             apply(&boxed, None, SetupField::BoxMax(2), "-50").unwrap_err(),
             "Must be more than Z from (\u{2212}13.000 mm).".replace('\u{2212}', "-")
         );
         let wider = apply(&boxed, None, SetupField::BoxMax(1), "20").unwrap();
-        assert_eq!(stock_rows(&wider)[3].value, "20.000");
+        assert_eq!(stock_rows(&[], &wider)[3].value, "20.000");
         let lower = apply(&boxed, None, SetupField::BoxMin(0), "-20").unwrap();
-        assert_eq!(stock_rows(&lower)[0].value, "-20.000");
-        let bounds = with_stock_shape(&s, StockShape::Bounds, None);
+        assert_eq!(stock_rows(&[], &lower)[0].value, "-20.000");
+        let bounds = with_stock_shape(&s, StockShape::Bounds, None, None);
         assert_eq!(
             apply(&bounds, None, SetupField::BoundsOffset, "-1").unwrap_err(),
             "Must be 0 mm or more."
         );
         let grown = apply(&bounds, None, SetupField::BoundsOffset, "2").unwrap();
-        assert_eq!(stock_rows(&grown)[0].value, "2.000");
+        assert_eq!(stock_rows(&[], &grown)[0].value, "2.000");
         // A row of another shape than the stock's is refused, not misapplied.
         assert!(apply(&bounds, None, SetupField::Diameter, "3").is_err());
         // Sized from the part when there is no stock to keep.
@@ -948,11 +1002,12 @@ mod tests {
             },
             radius: Millimetres(5.0),
         };
-        let Stock::Cylinder {
+        let Some(Stock::Cylinder {
             diameter,
             length,
             x_start,
-        } = stock_of_shape(None, StockShape::Cylinder, Some(&part))
+        }) = stock_of_shape(None, StockShape::Cylinder, Some(&part), None)
+            .and_then(|s| s.as_shape().cloned())
         else {
             panic!("not a cylinder");
         };
@@ -1012,7 +1067,13 @@ mod tests {
         // Clearance from stock: off by default; on with a 5 mm margin.
         assert!(!clearance_from_stock(&s));
         assert_eq!(
-            clearance_in_use(&s, Some(&z1), None).unwrap(),
+            clearance_in_use(
+                &s,
+                Some(&z1),
+                s.stock.as_ref().and_then(StockSpec::as_shape),
+                None
+            )
+            .unwrap(),
             "In use: safe radius 45.000 mm, safe Z 45.000 mm"
         );
         let on = with_clearance_from_stock(&s, true);
@@ -1023,12 +1084,24 @@ mod tests {
         assert_eq!(rows[4].value, "5.000");
         // The 45 mm minimum is the largest: radius and safe Z grow to it.
         assert_eq!(
-            clearance_in_use(&on, Some(&z1), None).unwrap(),
+            clearance_in_use(
+                &on,
+                Some(&z1),
+                on.stock.as_ref().and_then(StockSpec::as_shape),
+                None
+            )
+            .unwrap(),
             "In use: safe radius 45.000 mm, safe Z 45.000 mm (Clearance from stock)"
         );
         let wide = apply(&on, Some(&z1), SetupField::StockMargin, "40").unwrap();
         assert_eq!(
-            clearance_in_use(&wide, Some(&z1), None).unwrap(),
+            clearance_in_use(
+                &wide,
+                Some(&z1),
+                wide.stock.as_ref().and_then(StockSpec::as_shape),
+                None
+            )
+            .unwrap(),
             "In use: safe radius 53.000 mm, safe Z 53.000 mm (Clearance from stock)"
         );
         for bad in ["-1", ""] {
@@ -1047,7 +1120,7 @@ mod tests {
         let off = with_clearance_from_stock(&wide, false);
         assert_eq!(off.clearance_rules.from_stock, None);
         assert_eq!(clearance_rows(&off, Some(&z1)).len(), 4);
-        assert_eq!(clearance_in_use(&s, None, None), None);
+        assert_eq!(clearance_in_use(&s, None, None, None), None);
     }
 
     /// A setup value refused because the setup's tabs or held regions would
@@ -1058,11 +1131,11 @@ mod tests {
     fn req_set_09_req_nfr_07_a_value_refused_for_the_tabs_names_the_tab_and_both_ways_out() {
         use openchuck_types::workholding::{HeldRegion, Tab, TabLayout, TabShape};
         let mut s = setup();
-        s.stock = Some(Stock::Cylinder {
+        s.stock = Some(StockSpec::shape(Stock::Cylinder {
             diameter: Millimetres(20.0),
             length: Millimetres(14.0),
             x_start: Millimetres(-7.0),
-        });
+        }));
         s.workholding.tabs = vec![Tab {
             auto: None,
             x_start: Millimetres(-6.5),

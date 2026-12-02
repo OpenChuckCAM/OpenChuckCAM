@@ -192,7 +192,7 @@ fn setup_collisions(run: &Regeneration) -> Vec<String> {
         let found = openchuck_types::setup::check_setup(&openchuck_types::setup::SetupCheck {
             profile: machine,
             frame: &setup.frame,
-            stock: setup.stock.as_ref(),
+            stock: run.stocks.get(&setup.id).map(AsRef::as_ref),
             clearance: setup.clearance.as_ref(),
             rules: &setup.clearance_rules,
             part: Some(&part),
@@ -208,7 +208,10 @@ fn setup_collisions(run: &Regeneration) -> Vec<String> {
                         crate::overview::WarningWords {
                             reference_x: Some(machine.rotary_origin.x),
                             stock_follows_part: crate::setup::stock_follows_part(
-                                setup.stock.as_ref(),
+                                setup
+                                    .stock
+                                    .as_ref()
+                                    .and_then(openchuck_project::StockSpec::as_shape),
                             ),
                             frame: openchuck_types::position::WorkFrame::of_setup(&setup.frame),
                         },
@@ -217,7 +220,12 @@ fn setup_collisions(run: &Regeneration) -> Vec<String> {
         );
         // The tools of the setup's operations in this run, in the tool
         // list's order, as the setup check names them.
-        let effective = crate::setup::effective_clearance(machine, setup, Some(&group.part_bounds));
+        let effective = crate::setup::effective_clearance(
+            machine,
+            setup,
+            run.stocks.get(&setup.id).map(AsRef::as_ref),
+            Some(&group.part_bounds),
+        );
         let minimum = effective.minimum.map(|(r, _)| r.0);
         for snapshot in project.tools().iter().filter(|t| {
             run.groups.iter().any(|g| {

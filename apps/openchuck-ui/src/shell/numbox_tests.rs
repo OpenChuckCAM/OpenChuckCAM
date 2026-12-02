@@ -82,7 +82,11 @@ fn req_ui_26_a_sum_is_worked_out_and_only_the_number_is_kept() {
     let at = unit_box(&rig);
     let diameter = |rig: &Rig| {
         let setup = &rig.shell.app.as_ref().unwrap().project().setups()[0];
-        match setup.stock.as_ref() {
+        match setup
+            .stock
+            .as_ref()
+            .and_then(openchuck_app::project::StockSpec::as_shape)
+        {
             Some(openchuck_app::setup::Stock::Cylinder { diameter, .. }) => diameter.0,
             other => panic!("the cube rig must have cylindrical stock: {other:?}"),
         }

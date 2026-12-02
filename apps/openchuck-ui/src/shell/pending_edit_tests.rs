@@ -11,6 +11,7 @@ use openchuck_app::project::ParameterValue;
 
 use super::Selection;
 use super::frame_tests::Rig;
+use openchuck_app::project::StockSpec;
 
 pub(super) fn generated(name: &str) -> Rig {
     let mut rig = Rig::cube(name, None);
@@ -696,7 +697,7 @@ fn req_ui_07_req_ui_08_setup_form_keep_uses_the_existing_undoable_edit() {
     rig.settle();
     assert_eq!(rig.shell.step, Step::Operations);
     assert!(
-        matches!(rig.shell.app.as_ref().unwrap().project().setups()[0].stock,
+        matches!(rig.shell.app.as_ref().unwrap().project().setups()[0].stock.as_ref().and_then(StockSpec::as_shape),
         Some(openchuck_app::setup::Stock::Cylinder { diameter, .. }) if diameter.0 == 22.0)
     );
     rig.shell.undo();
@@ -975,7 +976,8 @@ fn req_ui_07_req_nfr_07_interacting_setup_entries_are_validated_together() {
     crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
     rig.size = egui::vec2(1920.0, 1400.0);
     let app = rig.shell.app.as_mut().unwrap();
-    let setup = setup_form::with_stock_shape(&app.project().setups()[0], StockShape::Box, None);
+    let setup =
+        setup_form::with_stock_shape(&app.project().setups()[0], StockShape::Box, None, None);
     let id = setup.id;
     app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     let before = app.project().clone();
@@ -1376,9 +1378,15 @@ fn req_ui_07_req_ui_08_setup_field_confirmation_and_shape_choice_both_apply() {
     }
     click(&mut rig, "Box");
     assert!(!rig.shows("Unconfirmed changes"));
-    match rig.shell.app.as_ref().unwrap().project().setups()[0].stock {
-        Some(Stock::Box { bounds }) => assert_eq!(bounds.max.y - bounds.min.y, 22.0),
-        ref other => panic!("both the confirmed size and chosen shape must survive: {other:?}"),
+    match rig.shell.app.as_ref().unwrap().project().setups()[0]
+        .stock
+        .as_ref()
+        .and_then(StockSpec::as_shape)
+    {
+        Some(Stock::Box { bounds }) => {
+            assert_eq!(bounds.max.y - bounds.min.y, 22.0)
+        }
+        other => panic!("both the confirmed size and chosen shape must survive: {other:?}"),
     }
 }
 

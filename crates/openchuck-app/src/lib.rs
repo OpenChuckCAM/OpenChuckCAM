@@ -506,10 +506,16 @@ impl Application {
         run: Option<std::sync::Arc<Regeneration>>,
     ) -> JobHandle<scene::SceneView> {
         let document = self.document.clone();
+        let stocks = self.resolved_stocks();
         self.jobs
             .submit("build scene", self.events_tx.clone(), move |context| {
-                let mut view =
-                    scene::build_scene(&document.location, &document.project, setup, context)?;
+                let mut view = scene::build_scene(
+                    &document.location,
+                    &document.project,
+                    setup,
+                    &stocks,
+                    context,
+                )?;
                 if let Some(run) = run {
                     facing::display::add_generated(&mut view, &run, &document.project, context)?;
                 }
@@ -528,9 +534,16 @@ impl Application {
         setup: openchuck_project::id::SetupId,
     ) -> JobHandle<Vec<openchuck_types::workholding::Tab>> {
         let document = self.document.clone();
+        let stocks = self.resolved_stocks();
         self.jobs
             .submit("default tabs", self.events_tx.clone(), move |context| {
-                workholding::default_tabs_of(&document.location, &document.project, setup, context)
+                workholding::default_tabs_of(
+                    &document.location,
+                    &document.project,
+                    setup,
+                    &stocks,
+                    context,
+                )
             })
     }
 
@@ -543,12 +556,14 @@ impl Application {
         setup: openchuck_project::id::SetupId,
     ) -> JobHandle<workholding::DefaultTabsReport> {
         let document = self.document.clone();
+        let stocks = self.resolved_stocks();
         self.jobs
             .submit("default tabs", self.events_tx.clone(), move |context| {
                 workholding::default_tabs_report_of(
                     &document.location,
                     &document.project,
                     setup,
+                    &stocks,
                     context,
                 )
             })
@@ -564,9 +579,16 @@ impl Application {
         setup: openchuck_project::id::SetupId,
     ) -> JobHandle<workholding::PartFacts> {
         let document = self.document.clone();
+        let stocks = self.resolved_stocks();
         self.jobs
             .submit("part extent", self.events_tx.clone(), move |context| {
-                workholding::part_facts_of(&document.location, &document.project, setup, context)
+                workholding::part_facts_of(
+                    &document.location,
+                    &document.project,
+                    setup,
+                    &stocks,
+                    context,
+                )
             })
     }
 
@@ -584,6 +606,7 @@ impl Application {
     ) -> JobHandle<Vec<workholding::WorkholdingFinding>> {
         let document = self.document.clone();
         let draft = draft.clone();
+        let stocks = self.resolved_stocks();
         self.jobs.submit(
             "check workholding",
             self.events_tx.clone(),
@@ -594,7 +617,13 @@ impl Application {
                     .ok_or_else(|| AppError::UnknownSetup(setup.to_string()))?
                     .clone();
                 edited.workholding = draft;
-                workholding::findings_of(&document.location, &document.project, &edited, context)
+                workholding::findings_of(
+                    &document.location,
+                    &document.project,
+                    &edited,
+                    stocks.read(setup)?,
+                    context,
+                )
             },
         )
     }
@@ -609,12 +638,30 @@ impl Application {
     ) -> Result<Vec<workholding::WorkholdingFinding>, AppError> {
         let document = self.document.clone();
         let s = s.clone();
+        // The setup need not be in the project, so its stock is read for it.
+        let stock = s
+            .stock
+            .as_ref()
+            .map(|spec| self.resolve_stock(spec))
+            .transpose()
+            .map_err(|reason| {
+                AppError::from(openchuck_path::PathError::refused(
+                    openchuck_path::topic::STOCK,
+                    format!("the setup's stock cannot be read: {reason}"),
+                ))
+            })?;
         self.jobs
             .submit(
                 "check workholding",
                 self.events_tx.clone(),
                 move |context| {
-                    workholding::findings_of(&document.location, &document.project, &s, context)
+                    workholding::findings_of(
+                        &document.location,
+                        &document.project,
+                        &s,
+                        stock.as_deref(),
+                        context,
+                    )
                 },
             )
             .wait()
@@ -629,6 +676,7 @@ impl Application {
         operation: openchuck_project::id::OperationId,
     ) -> JobHandle<Vec<String>> {
         let document = self.document.clone();
+        let stocks = self.resolved_stocks();
         self.jobs.submit(
             "workholding warnings",
             self.events_tx.clone(),
@@ -637,6 +685,7 @@ impl Application {
                     &document.location,
                     &document.project,
                     operation,
+                    &stocks,
                     context,
                 )
             },
@@ -1045,12 +1094,88 @@ impl Application {
         self.start_inspect_model(id)?.wait()
     }
 
+    /// The stock `spec` as the libraries measure it (SET-04; decision
+    /// record 0748), or why it could not be read. An imported blank already
+    /// read from the same model, stored the same way, is the one kept.
+    fn resolve_stock(
+        &self,
+        spec: &openchuck_project::StockSpec,
+    ) -> Result<std::sync::Arc<openchuck_types::stock::Stock>, String> {
+        let project = &self.document.project;
+        let model = spec
+            .model()
+            .and_then(|id| project.models().iter().find(|m| m.id == id));
+        let mut blanks = self
+            .memo
+            .blanks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Only the blanks of models the project still holds as they were.
+        blanks.retain(|(kept, _)| project.models().contains(kept));
+        if let Some(model) = model
+            && let Some((_, stock)) = blanks.iter().find(|(kept, _)| kept == model)
+        {
+            return Ok(std::sync::Arc::clone(stock));
+        }
+        let cancel = openchuck_types::job::CancelToken::new();
+        let context =
+            openchuck_types::job::JobContext::new(&cancel, &openchuck_types::job::NoProgress);
+        let stock = crate::model::resolved_stock(&self.document.location, project, spec, &context)
+            .map(std::sync::Arc::new)
+            .map_err(|e| e.to_string())?;
+        if let Some(model) = model {
+            blanks.push((model.clone(), std::sync::Arc::clone(&stock)));
+        }
+        Ok(stock)
+    }
+
+    /// Each setup's stock as the libraries measure it, made once per change
+    /// of the project ([`memo::ResolvedStocks`]). Every job the application
+    /// starts is handed this, so none reads a blank's file itself.
+    pub(crate) fn resolved_stocks(&self) -> std::sync::Arc<memo::ResolvedStocks> {
+        self.memo.stocks.get(self.revision, || {
+            memo::ResolvedStocks(
+                self.document
+                    .project
+                    .setups()
+                    .iter()
+                    .filter_map(|s| Some((s.id, self.resolve_stock(s.stock.as_ref()?))))
+                    .collect(),
+            )
+        })
+    }
+
+    /// The stock of the setup `id` as the libraries measure it (SET-04;
+    /// decision record 0748), or why it could not be read; `None` when the
+    /// setup has no stock.
+    ///
+    /// A cylinder, a box or the part's bounding box is the shape the setup
+    /// stores. An imported solid is read from the model it names and
+    /// shared: the interface, the checks, the scene and the sheet all
+    /// measure the same blank.
+    pub fn setup_stock(
+        &self,
+        id: openchuck_project::id::SetupId,
+    ) -> Option<Result<std::sync::Arc<openchuck_types::stock::Stock>, String>> {
+        self.resolved_stocks().get(id).cloned()
+    }
+
+    /// [`Application::setup_stock`] where the setup has a stock that could
+    /// be read.
+    pub fn setup_blank(
+        &self,
+        id: openchuck_project::id::SetupId,
+    ) -> Option<std::sync::Arc<openchuck_types::stock::Stock>> {
+        self.resolved_stocks().blank(id).cloned()
+    }
+
     /// Checks every setup against its stock, part and the project's machine
     /// (SET-05, SET-06). Each setup's part is imported and placed to measure
     /// it; a part that cannot be read is noted, not an error. Problems are
     /// warnings: nothing is refused.
     pub fn check_setups(&self) -> Result<Vec<SetupReport>, AppError> {
         let project = &self.document.project;
+        let stocks = self.resolved_stocks();
         let mut parts: Vec<(ModelId, Result<Option<PartExtent>, String>)> = Vec::new();
         let mut reports = Vec::new();
         for s in project.setups() {
@@ -1088,7 +1213,7 @@ impl Application {
                         &openchuck_types::setup::SetupCheck {
                             profile,
                             frame: &s.frame,
-                            stock: s.stock.as_ref(),
+                            stock: stocks.blank(s.id).map(AsRef::as_ref),
                             clearance: s.clearance.as_ref(),
                             rules: &s.clearance_rules,
                             part: part.as_ref(),
@@ -1109,7 +1234,7 @@ impl Application {
             warnings.extend(
                 openchuck_types::workholding::check_tab_zones(
                     &s.workholding,
-                    s.stock.as_ref(),
+                    stocks.blank(s.id).map(AsRef::as_ref),
                     part.as_ref(),
                 )
                 .into_iter()
@@ -1121,7 +1246,7 @@ impl Application {
             warnings.extend(
                 openchuck_types::workholding::check_held_regions(
                     &s.workholding,
-                    s.stock.as_ref(),
+                    stocks.blank(s.id).map(AsRef::as_ref),
                     part.as_ref(),
                 )
                 .into_iter()
@@ -1134,15 +1259,20 @@ impl Application {
             // refused when they are generated (OI-159); say so here, when the
             // tab or the tool is chosen.
             notes.extend(
-                workholding::narrow_tab_notes(project, s, part.as_ref())
-                    .into_iter()
-                    .map(|note| {
-                        lead_in::in_form(
-                            lead_in::topic::TAB_LENGTH,
-                            &lead_in::Context::setup(&s.name),
-                            &note,
-                        )
-                    }),
+                workholding::narrow_tab_notes(
+                    project,
+                    s,
+                    stocks.blank(s.id).map(AsRef::as_ref),
+                    part.as_ref(),
+                )
+                .into_iter()
+                .map(|note| {
+                    lead_in::in_form(
+                        lead_in::topic::TAB_LENGTH,
+                        &lead_in::Context::setup(&s.name),
+                        &note,
+                    )
+                }),
             );
             // The tabs that join nothing need the part's mesh (issue #963;
             // decision 0733). A part that cannot be read is noted above.
@@ -1151,12 +1281,14 @@ impl Application {
             } else {
                 let document = self.document.clone();
                 let setup = s.clone();
+                let stock = stocks.blank(s.id).cloned();
                 self.jobs
                     .submit("check tabs", self.events_tx.clone(), move |context| {
                         workholding::unheld_tabs_of(
                             &document.location,
                             &document.project,
                             &setup,
+                            stock.as_deref(),
                             context,
                         )
                     })
@@ -1173,7 +1305,11 @@ impl Application {
                 unheld_tabs,
                 rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
                 work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
-                stock_follows_part: setup::stock_follows_part(s.stock.as_ref()),
+                stock_follows_part: setup::stock_follows_part(
+                    s.stock
+                        .as_ref()
+                        .and_then(openchuck_project::StockSpec::as_shape),
+                ),
             });
         }
         Ok(reports)
@@ -1684,6 +1820,7 @@ impl Application {
         let cache = self.cache.clone();
         let record = std::sync::Arc::clone(&self.record);
         let playback = self.playback_with_generation;
+        let stocks = self.resolved_stocks();
         self.jobs
             .submit(name, self.events_tx.clone(), move |context| {
                 let result = pipeline::regenerate(
@@ -1697,6 +1834,7 @@ impl Application {
                     &record,
                     until,
                     force,
+                    &stocks,
                     context,
                 );
                 match &result {
@@ -2261,10 +2399,18 @@ impl Application {
             .transpose()
             .map(|post| post.map(|post| post.options))
             .map_err(|error| error.to_string());
-        SetupSheet::with_parts(&self.document.project, &self.strategies, toolpath, &part)
-            .with_block_time(&self.document.project, toolpath, options)
-            .with_program_files(&[])
-            .with_traceability(&self.traceability())
+        let stocks = self.resolved_stocks();
+        let blank = |setup: &openchuck_project::Setup| stocks.blank(setup.id).cloned();
+        SetupSheet::with_parts(
+            &self.document.project,
+            &self.strategies,
+            toolpath,
+            &part,
+            &blank,
+        )
+        .with_block_time(&self.document.project, toolpath, options)
+        .with_program_files(&[])
+        .with_traceability(&self.traceability())
     }
 
     /// The selected post's same-run setup sheet, including its adjusted
@@ -2336,11 +2482,15 @@ impl Application {
                 .extent?;
             Some(extent.in_setup(&setup.frame))
         };
+        // The sheet of a run reports what the run measured, not what the
+        // project holds now (decision record 0748).
+        let blank = |setup: &openchuck_project::Setup| run.stocks.get(&setup.id).cloned();
         let mut sheet = SetupSheet::with_parts(
             &run.project,
             &self.strategies,
             Some(run.posted_toolpath.as_ref().unwrap_or(&run.toolpath)),
             &part,
+            &blank,
         )
         .with_short_blocks(&run.project, &run.short_blocks);
         if let Some((settings, sources)) = run.effective_short_blocks {

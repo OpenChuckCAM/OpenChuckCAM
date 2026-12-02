@@ -31,6 +31,7 @@ use openchuck_app::project::{Item, ItemId, Operation, OrderKey, Placement, Setup
 use openchuck_app::setup::{MachineProfile, Millimetres, Stock};
 use openchuck_app::stockplay::DEFAULT_PLAYBACK_MEMORY;
 use openchuck_app::{Application, Command, PostSelection, Regeneration, Threads};
+use openchuck_project::StockSpec;
 use openchuck_types::geometry::Point3;
 use openchuck_types::ir::MoveKind;
 use openchuck_types::kinematics::{RotaryFrame, machine_xyz};
@@ -75,11 +76,11 @@ fn project(name: &str) -> (PathBuf, Application, OperationId) {
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-7.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let mut cutting_data = BTreeMap::new();
     cutting_data.insert(
@@ -1798,11 +1799,11 @@ fn req_sim_04_stock_playback_uses_the_stock_the_run_was_made_with() {
 
     // The stock is made much bigger after the run.
     let mut setup = app.project().setups()[0].clone();
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(40.0),
         length: Millimetres(30.0),
         x_start: Millimetres(-15.0),
-    });
+    }));
     app.execute(Command::Replace(Item::Setup(setup))).unwrap();
     let mut settings = app.project().simulation();
     settings.cell = Millimetres(0.2);

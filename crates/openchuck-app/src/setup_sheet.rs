@@ -14,7 +14,7 @@ use std::fmt::{self, Write as _};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use openchuck_path::Registry;
-use openchuck_project::{ModelRef, Operation, Project, Setup, ToolSnapshot};
+use openchuck_project::{ModelRef, Operation, Project, Setup, StockSpec, ToolSnapshot};
 use openchuck_types::ir::Toolpath;
 use openchuck_types::notice::VERIFY_GCODE_NOTICE;
 use openchuck_types::position::WorkFrame;
@@ -615,7 +615,16 @@ impl SetupSheet {
     /// the program sees the limit a warning was measured against (decision
     /// record 0175).
     pub fn new(project: &Project, registry: &Registry, toolpath: Option<&Toolpath>) -> Self {
-        Self::with_parts(project, registry, toolpath, &|_| None)
+        // A shape needs no file read; an imported blank, which does, is
+        // given by the host through `with_parts` (decision record 0748).
+        Self::with_parts(project, registry, toolpath, &|_| None, &|setup| {
+            setup
+                .stock
+                .as_ref()
+                .and_then(StockSpec::as_shape)
+                .cloned()
+                .map(std::sync::Arc::new)
+        })
     }
 
     /// [`SetupSheet::new`], with `part` giving each setup's part as the setup
@@ -627,6 +636,7 @@ impl SetupSheet {
         registry: &Registry,
         toolpath: Option<&Toolpath>,
         part: &dyn Fn(&Setup) -> Option<PartExtent>,
+        stock: &dyn Fn(&Setup) -> Option<std::sync::Arc<Stock>>,
     ) -> Self {
         let mut times: BTreeMap<String, f64> = BTreeMap::new();
         if let Some(toolpath) = toolpath {
@@ -683,13 +693,24 @@ impl SetupSheet {
             let from_stock = setup.clearance_rules.from_stock.is_some();
             let needs_part = setup.workholding.tabs.iter().any(|t| t.auto.is_some())
                 || ((held || from_stock)
-                    && matches!(setup.stock, Some(Stock::OffsetBoundingBox { .. })));
+                    && matches!(
+                        setup.stock.as_ref().and_then(StockSpec::as_shape),
+                        Some(Stock::OffsetBoundingBox { .. })
+                    ));
             let extent = if needs_part { part(setup) } else { None };
+            // The blank as the libraries measure it: an imported solid is
+            // the model it names (SET-04; decision record 0748).
+            let blank = stock(setup);
             let workholding = setup
                 .workholding
-                .resolved(setup.stock.as_ref(), extent.as_ref());
-            let mut facts = setup_facts(project, setup, extent.as_ref());
-            facts.extend(workholding_facts(setup, &workholding, extent.as_ref()));
+                .resolved(blank.as_deref(), extent.as_ref());
+            let mut facts = setup_facts(project, setup, blank.as_deref(), extent.as_ref());
+            facts.extend(workholding_facts(
+                setup,
+                blank.as_deref(),
+                &workholding,
+                extent.as_ref(),
+            ));
             sections.push(SheetSection {
                 heading: format!("Setup: {}", setup.name),
                 body: SheetBody::Facts(facts),
@@ -913,16 +934,30 @@ fn used_tools(project: &Project) -> Vec<&ToolSnapshot> {
 fn setup_facts(
     project: &Project,
     setup: &Setup,
+    blank: Option<&Stock>,
     extent: Option<&PartExtent>,
 ) -> Vec<(String, String)> {
     let part = setup
         .part
         .and_then(|id| project.models().iter().find(|m| m.id == id))
         .map_or_else(|| "none chosen".to_string(), ModelRef::label);
-    let stock = setup.stock.as_ref().map_or_else(
-        || "none chosen".to_string(),
-        |stock| describe_stock(stock, WorkFrame::of_setup(&setup.frame)),
-    );
+    let frame = WorkFrame::of_setup(&setup.frame);
+    // An imported blank is named by the model it is read from, as the part
+    // is, and then measured (SET-04).
+    let stock = match (setup.stock.as_ref().and_then(StockSpec::model), blank) {
+        (Some(id), measured) => {
+            let named = project.models().iter().find(|m| m.id == id).map_or_else(
+                || "a model the project no longer holds".to_owned(),
+                ModelRef::label,
+            );
+            match measured {
+                Some(stock) => format!("{named}, {}", describe_stock(stock, frame)),
+                None => format!("{named} (it could not be read)"),
+            }
+        }
+        (None, Some(stock)) => describe_stock(stock, frame),
+        (None, None) => "none chosen".to_string(),
+    };
     let mut facts = vec![
         ("Part".to_string(), part),
         ("Stock".to_string(), stock),
@@ -960,7 +995,7 @@ fn setup_facts(
     if !setup.clearance_rules.is_default()
         && let Some(machine) = project.machine()
     {
-        let e = crate::setup::effective_clearance(machine, setup, extent.map(|p| &p.bounds));
+        let e = crate::setup::effective_clearance(machine, setup, blank, extent.map(|p| &p.bounds));
         if let Some((minimum, source)) = e.minimum {
             facts.push((
                 "Minimum clearance".to_string(),
@@ -978,7 +1013,7 @@ fn setup_facts(
                     mm(e.clearance.safe_z.0)
                 )
             };
-            let value = match &setup.stock {
+            let value = match blank {
                 // With no stock the clearance is the base and the minimum,
                 // which are known (CodeRabbit on #495).
                 None => in_use("; no stock is set"),
@@ -1000,12 +1035,11 @@ fn tabs_heading(setup: &Setup) -> String {
 /// The setup's grips and a count of its tabs, in plain words.
 fn workholding_facts(
     setup: &Setup,
+    blank: Option<&Stock>,
     workholding: &Workholding,
     part: Option<&PartExtent>,
 ) -> Vec<(String, String)> {
-    let stock_x = setup
-        .stock
-        .as_ref()
+    let stock_x = blank
         .and_then(|s| s.bounds(part))
         .map(|b| (b.min.x, b.max.x));
     let (start, end) = stock_x.map_or((None, None), |x| workholding.held_intervals(x));
@@ -1659,21 +1693,31 @@ mod tests {
         machine.min_clearance_radius = Some(Millimetres(45.0));
         project.set_machine(Some(machine)).unwrap();
         let mut setup = Setup::new(openchuck_project::id::SetupId::from_u128(1), "S");
-        setup.stock = Some(openchuck_types::stock::Stock::Cylinder {
+        setup.stock = Some(StockSpec::shape(openchuck_types::stock::Stock::Cylinder {
             diameter: Millimetres(100.0),
             length: Millimetres(20.0),
             x_start: Millimetres(0.0),
-        });
+        }));
         let names = |facts: Vec<(String, String)>| -> Vec<String> {
             facts.into_iter().map(|(name, _)| name).collect()
         };
-        let plain = names(setup_facts(&project, &setup, None));
+        let plain = names(setup_facts(
+            &project,
+            &setup,
+            setup.stock.as_ref().and_then(StockSpec::as_shape),
+            None,
+        ));
         assert!(!plain.iter().any(|n| n.contains("lear")), "{plain:?}");
         setup.clearance_rules = ClearanceRules {
             min_radius: None,
             from_stock: Some(Millimetres(5.0)),
         };
-        let facts = setup_facts(&project, &setup, None);
+        let facts = setup_facts(
+            &project,
+            &setup,
+            setup.stock.as_ref().and_then(StockSpec::as_shape),
+            None,
+        );
         let get = |name: &str| {
             facts
                 .iter()
@@ -1688,10 +1732,17 @@ mod tests {
         );
         // Bounding-box stock with no part to measure: the clearance in use is
         // not known, and the sheet does not state the base one as in use.
-        setup.stock = Some(openchuck_types::stock::Stock::OffsetBoundingBox {
-            offset: Millimetres(1.0),
-        });
-        let facts = setup_facts(&project, &setup, None);
+        setup.stock = Some(StockSpec::shape(
+            openchuck_types::stock::Stock::OffsetBoundingBox {
+                offset: Millimetres(1.0),
+            },
+        ));
+        let facts = setup_facts(
+            &project,
+            &setup,
+            setup.stock.as_ref().and_then(StockSpec::as_shape),
+            None,
+        );
         let in_use = &facts
             .iter()
             .find(|(n, _)| n == "Clearance in use")
@@ -1701,7 +1752,12 @@ mod tests {
         // No stock: the base clearance and the minimum are known and given,
         // saying that no stock is set.
         setup.stock = None;
-        let facts = setup_facts(&project, &setup, None);
+        let facts = setup_facts(
+            &project,
+            &setup,
+            setup.stock.as_ref().and_then(StockSpec::as_shape),
+            None,
+        );
         let in_use = &facts
             .iter()
             .find(|(n, _)| n == "Clearance in use")

@@ -25,6 +25,7 @@ use openchuck_app::workholding_view::{
     to_field_places,
 };
 use openchuck_app::{Application, Command, Threads};
+use openchuck_project::StockSpec;
 use openchuck_types::units::Degrees;
 
 fn cyl() -> Stock {
@@ -488,7 +489,7 @@ fn project(name: &str) -> (std::path::PathBuf, Application, SetupId) {
     let mut app = Application::create(&dir, name, Threads::Exactly(2)).unwrap();
     let id = SetupId::new();
     let mut setup = Setup::new(id, "Setup 1");
-    setup.stock = Some(cyl());
+    setup.stock = Some(StockSpec::shape(cyl()));
     app.execute(Command::Add {
         item: Item::Setup(setup),
         placement: Placement::End,
@@ -694,11 +695,11 @@ fn selection_project(
     let setup_id = SetupId::new();
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-2.0),
-    });
+    }));
     setup.workholding = workholding;
     app.execute(Command::Add {
         item: Item::Setup(setup),
@@ -1343,4 +1344,91 @@ fn req_ui_12_req_ui_25_the_section_texts_give_x_from_the_work_zero() {
         Some("to X \u{2212}17.500 mm")
     );
     assert!(tab_zone(&cylinder_tab(-9.0, 4.0, 4.0), &w, &stock, &part).is_some());
+}
+
+/// Imported stock is held by the blank itself over the gripped length, so
+/// a square bar with its corners chamfered off shows a chamfered held
+/// region, not the box round it: the viewport's solid and its outline are
+/// the bar's own (SET-09, UI-03; decision record 0748 item 5).
+#[test]
+fn req_set_09_req_ui_03_an_imported_blank_is_held_and_drawn_as_itself() {
+    // A 58 mm square bar, 60 mm long, with 10 mm chamfers.
+    let (h, c) = (29.0, 19.0);
+    let octagon = [
+        (c, -h),
+        (h, -c),
+        (h, c),
+        (c, h),
+        (-c, h),
+        (-h, c),
+        (-h, -c),
+        (-c, -h),
+    ];
+    let mut mesh = openchuck_types::mesh::TriangleMesh::default();
+    for x in [0.0, 60.0] {
+        mesh.vertices
+            .extend(octagon.iter().map(|&(y, z)| Point3::new(x, y, z)));
+    }
+    for i in 0..8 {
+        let j = (i + 1) % 8;
+        mesh.triangles.push([i, j, j + 8]);
+        mesh.triangles.push([i, j + 8, i + 8]);
+    }
+    for i in 1..7 {
+        mesh.triangles.push([0, i + 1, i]);
+        mesh.triangles.push([8, 8 + i, 9 + i]);
+    }
+    let blank = Stock::Imported { mesh };
+    let w = Workholding {
+        start: Some(held(5.0)),
+        end: None,
+        tabs: Vec::new(),
+    };
+    let part = PartExtent {
+        bounds: Aabb {
+            min: Point3::new(10.0, -20.0, -20.0),
+            max: Point3::new(50.0, 20.0, 20.0),
+        },
+        radius: Millimetres(20.0),
+    };
+    let (meshes, lines, solids) = openchuck_app::workholding_view::display_items(
+        &w,
+        Some(&blank),
+        &part,
+        openchuck_app::position::WorkFrame::default(),
+    )
+    .unwrap();
+    assert_eq!(solids.len(), 1);
+    // The outline is the bar's edges over the first 5 mm: no line reaches a
+    // corner of the box the bar was cut from, and the chamfers are drawn.
+    let held: Vec<_> = lines
+        .iter()
+        .filter(|l| l.role == SceneRole::HeldRegion)
+        .collect();
+    assert!(held.len() >= 24, "{}", held.len());
+    let on_bar = |p: &Point3| {
+        (0.0..=5.0).contains(&p.x)
+            && p.y.abs() <= h + 1e-9
+            && p.z.abs() <= h + 1e-9
+            && p.y.abs() + p.z.abs() <= h + c + 1e-9
+    };
+    assert!(held.iter().all(|l| l.points.iter().all(on_bar)));
+    let chamfer = |a: &Point3, b: &Point3| {
+        (a.y - b.y).abs() > 1.0 && (a.z - b.z).abs() > 1.0 && (a.x - b.x).abs() < 1e-9
+    };
+    assert_eq!(
+        held.iter()
+            .filter(|l| chamfer(&l.points[0], &l.points[1]))
+            .count(),
+        8,
+        "four chamfers at each end"
+    );
+    // The shaded solid is the same shape.
+    assert!(meshes[solids[0].mesh].mesh.vertices.iter().all(on_bar));
+    assert_eq!(solids[0].section.x, (0.0, 5.0));
+    assert!(
+        solids[0].description.contains("the stock's own shape"),
+        "{}",
+        solids[0].description
+    );
 }

@@ -1512,6 +1512,7 @@ impl Job<'_> {
             clearance: setup.clearance.unwrap_or(self.machine.clearance),
             enclosing_radius: radius.max(stock.max_radius().ok_or("no stock radius")?),
             required_start_a: None,
+            tool_radius: 0.0,
         };
         let cancel = CancelToken::new();
         let context = JobContext::new(&cancel, &NoProgress);

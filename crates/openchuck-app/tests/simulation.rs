@@ -17,7 +17,9 @@ use std::sync::Arc;
 
 use openchuck_app::model::TransformStep;
 use openchuck_app::project::id::{OperationId, SetupId, ToolId};
-use openchuck_app::project::{Item, Operation, OrderKey, Placement, Setup, ToolSnapshot};
+use openchuck_app::project::{
+    Item, Operation, OrderKey, Placement, Setup, StockSpec, ToolSnapshot,
+};
 use openchuck_app::setup::{MachineProfile, Millimetres, Stock};
 use openchuck_app::simulation::SimulationSettings;
 use openchuck_app::{Application, Command, Threads};
@@ -136,11 +138,11 @@ fn project(name: &str, ops: usize, threads: usize) -> (Folder, Application) {
     let mut setup = Setup::new(setup_id, "Setup 1");
     setup.part = Some(model);
     setup.material = Some("oak".into());
-    setup.stock = Some(Stock::Cylinder {
+    setup.stock = Some(StockSpec::shape(Stock::Cylinder {
         diameter: Millimetres(20.0),
         length: Millimetres(14.0),
         x_start: Millimetres(-2.0),
-    });
+    }));
     let tool_id = ToolId::new();
     let mut cutting_data = BTreeMap::new();
     cutting_data.insert(
@@ -579,4 +581,80 @@ fn req_sim_03_req_sim_07_req_gc_16_a_finer_cell_makes_the_same_rapid_a_warning_a
     let refused = app.write_output(&plan, false);
     let reason = &refused.failed.as_ref().unwrap().reason;
     assert!(reason.contains("possible collision"), "{reason}");
+}
+
+/// A closed box from `lo` to `hi` as an ASCII STL.
+fn box_stl(lo: [f64; 3], hi: [f64; 3]) -> String {
+    let c = |i: usize| {
+        [
+            if i & 1 == 0 { lo[0] } else { hi[0] },
+            if i & 2 == 0 { lo[1] } else { hi[1] },
+            if i & 4 == 0 { lo[2] } else { hi[2] },
+        ]
+    };
+    // Each face as a quad wound outward.
+    let quads = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let mut out = String::from("solid blank\n");
+    for q in quads {
+        for t in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
+            out.push_str(" facet normal 0 0 0\n  outer loop\n");
+            for v in t {
+                let p = c(v);
+                out.push_str(&format!("   vertex {} {} {}\n", p[0], p[1], p[2]));
+            }
+            out.push_str("  endloop\n endfacet\n");
+        }
+    }
+    out.push_str("endsolid blank\n");
+    out
+}
+
+/// A setup whose stock is imported from one of the project's models is
+/// generated, simulated and posted like any other: the operations are
+/// planned against the blank's own mesh, the first one included, and the
+/// connections between them measure it. The application reads the blank
+/// once and hands the same one to the run and the interface, and a change
+/// that leaves the blank's model as it was does not read it again (SET-04,
+/// SIM-06; decision record 0748 items 1 and 8).
+#[test]
+fn req_set_04_req_sim_06_a_job_on_an_imported_blank_generates_and_posts() {
+    let (dir, mut app) = project("imported-blank", 2, 2);
+    std::fs::write(
+        dir.join("models/blank.stl"),
+        box_stl([-2.0, -9.0, -9.0], [12.0, 9.0, 9.0]),
+    )
+    .unwrap();
+    let (blank, _) = app.add_model(&dir.join("models/blank.stl"), None).unwrap();
+    let mut setup = app.project().setups()[0].clone();
+    let id = setup.id;
+    setup.stock = Some(StockSpec::imported(blank));
+    app.execute(Command::Replace(Item::Setup(setup))).unwrap();
+    app.set_post(Some(openchuck_app::PostSelection::Builtin(
+        "makera-z1".into(),
+    )));
+    let run = app.simulate().unwrap();
+    assert_eq!(run.toolpath.groups.len(), 2);
+    let report = run.simulation.as_ref().unwrap();
+    // The blank is the box: 14 by 18 by 18.
+    let initial = report.setups[0].initial_volume;
+    assert!(
+        (initial - 14.0 * 18.0 * 18.0).abs() < 0.02 * initial,
+        "{initial}"
+    );
+
+    // One blank: the run measured the one the application read.
+    let read = app.setup_blank(id).unwrap();
+    assert!(matches!(&*read, Stock::Imported { mesh } if mesh.triangles.len() == 12));
+    assert!(Arc::ptr_eq(&read, &run.stocks[&id]));
+    let mut renamed = app.project().setups()[0].clone();
+    renamed.name = "Renamed".into();
+    app.execute(Command::Replace(Item::Setup(renamed))).unwrap();
+    assert!(Arc::ptr_eq(&read, &app.setup_blank(id).unwrap()));
 }

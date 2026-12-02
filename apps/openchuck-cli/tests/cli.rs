@@ -2064,3 +2064,63 @@ fn req_nfr_20_cli_writes_the_bug_report_file_with_what_was_asked() {
     assert!(!out.stderr.contains("--create"), "{}", out.stderr);
     assert!(!plain.join("project.toml").exists());
 }
+
+/// `--stock imported=MODEL` takes one of the project's models as the setup's
+/// stock, and the setup is listed with what the blank measures (SET-04;
+/// decision record 0748 item 9). A model the project does not hold is
+/// refused.
+#[test]
+fn req_set_04_cli_takes_an_imported_model_as_the_stock() {
+    let project = empty_project("imported-stock");
+    let p = project.to_str().unwrap();
+    std::fs::create_dir_all(project.join("models")).unwrap();
+    let cube =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/stl/cube_ascii.stl");
+    for name in ["cube.stl", "blank.stl"] {
+        let model = project.join("models").join(name);
+        std::fs::copy(&cube, &model).unwrap();
+        assert_eq!(
+            run(&args(&["import", p, model.to_str().unwrap()])).code,
+            Some(0)
+        );
+    }
+    assert_eq!(run(&args(&["machine", p, "makera-z1"])).code, Some(0));
+    let out = run(&args(&[
+        "setup",
+        p,
+        "--new",
+        "Setup 1",
+        "--part",
+        "models/cube.stl",
+        "--stock",
+        "imported=models/blank.stl",
+    ]));
+    assert_eq!(out.code, Some(0), "{}", out.stderr);
+    // The corpus cube is 10 mm, from the origin: the blank is measured, and
+    // reaches to its far corner.
+    assert!(
+        out.stdout.contains(
+            "imported from models/blank.stl, X 0.000 to 10.000 mm, Y 0 to 10, Z 0 to 10 mm, \
+             reaching 14.142135623730951 mm from the axis"
+        ),
+        "{}",
+        out.stdout
+    );
+    let setup = std::fs::read_dir(project.join("setups"))
+        .unwrap()
+        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+        .next()
+        .unwrap();
+    assert!(setup.contains("type = \"imported\""), "{setup}");
+    assert!(!setup.contains("vertices"), "{setup}");
+
+    let out = run(&args(&[
+        "setup",
+        p,
+        "Setup 1",
+        "--stock",
+        "imported=models/none.stl",
+    ]));
+    assert_ne!(out.code, Some(0));
+    assert!(out.stderr.contains("no model"), "{}", out.stderr);
+}

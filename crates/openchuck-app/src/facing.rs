@@ -481,8 +481,16 @@ mod tests {
             unheld_tabs: Vec::new(),
         };
         let canonical = group.clone();
+        let stocks: crate::connections::Stocks = project
+            .app
+            .project()
+            .setups()
+            .iter()
+            .filter_map(|s| Some((s.id, project.app.setup_blank(s.id)?)))
+            .collect();
         let output = crate::connections::assemble(
             project.app.project(),
+            &stocks,
             vec![group.clone()],
             std::slice::from_ref(&metadata),
             &ctx,
@@ -501,8 +509,14 @@ mod tests {
         leg.end.tip = Point3::new(15., 0., 0.);
         leg.duration = Seconds(100.);
         assert!(
-            crate::connections::assemble(project.app.project(), vec![group], &[metadata], &ctx)
-                .is_err(),
+            crate::connections::assemble(
+                project.app.project(),
+                &stocks,
+                vec![group],
+                &[metadata],
+                &ctx
+            )
+            .is_err(),
             "File assembly must not return an unchecked actual Facing group"
         );
     }
@@ -1034,6 +1048,13 @@ mod tests {
             },
             groups: vec![metadata],
             project: std::sync::Arc::new(p.app.project().clone()),
+            stocks: p
+                .app
+                .project()
+                .setups()
+                .iter()
+                .filter_map(|s| Some((s.id, p.app.setup_blank(s.id)?)))
+                .collect(),
             ..Default::default()
         };
         let result = crate::posting::post_toolpath(
