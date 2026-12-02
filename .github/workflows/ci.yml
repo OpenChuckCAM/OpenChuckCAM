@@ -881,6 +881,9 @@ jobs:
   #   a due job that was skipped, failed or was cancelled fails the run. A job that is not
   #   due may be skipped. So a skipped job passes only because a path filter or the event
   #   turned it off, never because of the draft condition.
+  # - The one exception (decision 0745): a macOS job that no hosted runner took (cancelled,
+  #   no steps, annotated "not acquired by Runner of type hosted"), and a skipped job beside
+  #   it, do not fail the run. The step lists each such job in its summary.
   # To make a new job required, add it to `needs:` and to the list below; to make one
   # advisory, remove it from both.
   # The user guide (decision 0400, NFR-19): built and checked exactly as it is published
@@ -923,6 +926,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Decision 0745: read this run's jobs and their annotations, to tell a macOS job that never
+      # got a runner from one that ran.
+      actions: read
+      checks: read
     steps:
       - name: Check the required jobs
         shell: bash
@@ -930,6 +937,9 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
@@ -947,15 +957,92 @@ jobs:
           # Every job in `needs` must be checked below: a job that is listed and never checked
           # would pass without anyone looking at its result.
           checked=" changes "
+          # Decision 0745 (the owner's ruling Q-MACOS-GATE C): a macOS job that GitHub cancelled
+          # because no hosted runner took it ran nothing, so it says nothing about the change. Such a
+          # job is waived only when ALL hold: a macos-* runner label, conclusion `cancelled`, zero
+          # steps, and the annotation "was not acquired by Runner of type hosted". A job that ran a
+          # step, or a cancelled job that ran, or any job on another system, is never waived.
+          # Option A of decision 0745 (the owner's choice; option B would drop this one rule): the macOS Tests shares
+          # of build-and-test.yml need the macOS Build, so GitHub skips them when the Build never
+          # ran; a skipped `macOS / Tests` job is let through only when that Build was waived and
+          # nothing else in the entry fell short. Each waived job is listed in the job summary.
+          jobs=""
+          waived_list=""
+          # entry JOB-NAME: the `needs` key a job of this run belongs to (empty: none of ours).
+          entry() {
+            case "$1" in
+              "Gate 3 ("*) echo gate3 ;;
+              "Windows / "*) echo bt-windows ;;
+              "Ubuntu / "*) echo bt-ubuntu ;;
+              "macOS / "*) echo bt-macos ;;
+              "UI smoke test ("*) echo ui-smoke ;;
+              "STEP kernel ("*) echo step-kernel ;;
+              "Each library alone ("*) echo libraries-alone ;;
+              "Fast checks ("*) echo fast-checks ;;
+              "Fuzz smoke"*) echo fuzz-smoke ;;
+              "User guide") echo docs ;;
+            esac
+          }
+          # not_acquired JOB-ID: the job's annotations say no hosted runner took it.
+          not_acquired() {
+            gh api "repos/$REPO/check-runs/$1/annotations?per_page=100" --jq '.[].message' 2>/dev/null \
+              | grep -q 'was not acquired by Runner of type hosted'
+          }
+          # waived NEEDS-KEY: every job of the entry that did not succeed is a waivable macOS job (or,
+          # under option A, a Tests share skipped because its waived Build never ran), and there is
+          # at least one. Any doubt (no job data) is no.
+          waived() {
+            local id name conclusion macos steps n=0 rest="" mine="" build=false tests=0
+            if [ -z "$jobs" ]; then
+              local page=1 got all="[]"
+              jobs=unreadable
+              while :; do
+                got=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100&page=$page" \
+                  --jq '[.jobs[] | {id, name, conclusion, macos: ([.labels[]? | select(startswith("macos"))] | length > 0), steps: (.steps // [] | length)}]') || return 1
+                [ "$(echo "$got" | jq length)" -gt 0 ] || break
+                all=$(jq -c -n --argjson a "$all" --argjson b "$got" '$a + $b')
+                page=$((page + 1))
+              done
+              jobs=$all
+            fi
+            [ "$jobs" != unreadable ] || return 1
+            # Fields joined by the unit separator: a tab is whitespace to `read`, so an empty field
+            # (a job with no conclusion yet) would shift the others.
+            while IFS=$'\x1f' read -r id name conclusion macos steps; do
+              [ "$(entry "$name")" = "$1" ] || continue
+              case "$conclusion" in
+                success) ;;
+                skipped)
+                  case "$name" in
+                    "macOS / Tests"*) tests=$((tests + 1)) ;;
+                    *) rest="$rest skipped" ;;
+                  esac ;;
+                cancelled)
+                  if [ "$macos" = true ] && [ "$steps" = 0 ] && not_acquired "$id"; then
+                    n=$((n + 1))
+                    mine="$mine| $name | $id |"$'\n'
+                    case "$name" in "macOS / Build"*) build=true ;; esac
+                  else
+                    rest="$rest $conclusion"
+                  fi ;;
+                *) rest="$rest ${conclusion:-unfinished}" ;;
+              esac
+            done < <(echo "$jobs" | jq -r '.[] | [.id, .name, .conclusion // "", .macos, .steps] | map(tostring) | join("\u001f")')
+            # Option A: skipped Tests shares count only beside the waived Build they need.
+            [ "$tests" = 0 ] || [ "$build" = true ] || rest="$rest skipped"
+            [ "$n" -gt 0 ] && [ -z "$(echo "$rest" | tr -d ' ')" ] || return 1
+            waived_list="$waived_list$mine"
+          }
           # check JOB DUE: a job that is due must have succeeded; any other job may have been skipped.
+          # A job whose only shortfall is macOS jobs that never got a runner passes (decision 0745).
           check() {
             local r
             checked="$checked$1 "
             r=$(res "$1")
             if [ "$2" = true ]; then
-              [ "$r" = success ] || bad="$bad, $1 ($r, due)"
+              [ "$r" = success ] || waived "$1" || bad="$bad, $1 ($r, due)"
             else
-              [ "$r" = skipped ] || [ "$r" = success ] || bad="$bad, $1 ($r)"
+              [ "$r" = skipped ] || [ "$r" = success ] || waived "$1" || bad="$bad, $1 ($r)"
             fi
           }
           check gate3 "$(out gate3)"
@@ -986,6 +1073,16 @@ jobs:
               *) bad="$bad, $job (in needs, never checked)" ;;
             esac
           done
+          if [ -n "$waived_list" ]; then
+            {
+              echo "### macOS jobs waived: no hosted runner took them (decision 0745)"
+              echo
+              echo "| Job | Job id |"
+              echo "| --- | --- |"
+              printf '%s' "$waived_list"
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=macOS jobs not run::$(printf '%s' "$waived_list" | grep -c '^|') macOS job(s) got no hosted runner and were waived; see the job summary"
+          fi
           if [ -n "$bad" ]; then
             echo "::error title=Required jobs did not pass::${bad#, }"
             exit 1

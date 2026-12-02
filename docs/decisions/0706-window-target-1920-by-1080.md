@@ -95,4 +95,20 @@ Until the wording is agreed and the second pull request merges, lanes treat 1366
 *To be filled in by each pull request:*
 
 - **First pull request** (the window's opening): the tests `req_ui_15_req_ui_16_the_first_start_opens_maximised`, `req_ui_15_req_ui_16_a_normal_window_opens_centred_at_its_size`, `req_ui_15_req_ui_16_a_window_closed_maximised_opens_maximised_and_keeps_its_normal_size`, `req_ui_15_req_nfr_07_a_minimised_window_or_a_size_out_of_range_is_not_kept` and `req_ui_15_an_older_file_without_the_maximised_state_opens_centred` (`openchuck-app`); `window_start::tests::*` and `shell::frame_tests::req_ui_15_req_ui_16_a_maximised_window_keeps_its_normal_size_for_the_next_start` (`openchuck-ui`). The real window on Windows is the owner's check (OI-2275), with a pack from lane OWNERCHECKS-PACKS.
-- **Second pull request** (option C): to be filled in.
+- **Second pull request** (option C, OI-2277; lane DISPLAY-TARGET, branch `claude/lane-display-target-b`, from `main` at `61b2f777`). Test-only.
+  - `frame.rs`'s `SMALLEST` is `COMPACT_WINDOW`, the same 1366 by 768. `testing.rs` names `VERIFIED_WINDOWS` (1920 by 1080 and 1920 by 1000) and `BEST_EFFORT_WINDOW` (1366 by 768).
+  - **The smoke test** (`shell::smoke_tests`):
+    - `req_ui_01_req_ui_10_req_ui_16_every_step_opens_and_draws_at_the_verified_sizes` and `req_ui_16_the_three_regions_collapse_and_reopen_at_the_verified_sizes` run at both verified sizes.
+    - `…_best_effort_at_1366_by_768` tests replace the two named for 1366 by 768.
+    - The dock-height, message-link and playback-tab checks run at the two verified sizes and at 1366 by 768.
+  - **1920 by 1000 at 100% is added** beside 1920 by 1080 in the layout tests that had it:
+    - in `shell`: `four_step_tests`, `strategy_picker_tests`, `import_layout_tests`, `start_page_tests`, `facing_labels_tests` and `frame_tests` (the step bar, the entry boxes);
+    - elsewhere: `export_panel::layout_tests`, `setup_panes` and `label_layout`.
+  - **The verified sizes are added** where a test ran at 1366 by 768 only: `tool_library_tests` (the panes and the scroll bar), `focus_tests::req_ui_14_tab_scrolls_the_focused_control_into_view`, `floating`, `selection_panel`.
+  - `frame_tests::req_ui_16_panels_collapse_with_ctrl_1_2_3_and_on_a_small_window` now checks that every region is open at both verified sizes.
+  - The 1366 by 768 cases stay, commented as best effort.
+  - The playback-dock test is split so that neither half runs over a minute: `req_ui_16_req_sim_04_the_playback_dock_lays_out_whole_in_every_state` (verified sizes, 21 s uninstrumented) and `…_best_effort_in_smaller_windows` (1366 by 768 and 1440 by 900, 26 s). Together they took 63 s.
+  - `import_panel`'s `req_ui_16_the_window_fits_a_small_screen_at_120_percent` keeps its name, which decisions 0294 and 0706 cite; its comment marks it best effort.
+  - `run_panel` and `export_panel::write_feedback_tests` keep a 1366 by 768 screen. It is only the size they draw at, and they check content, not layout.
+  - **Results:** `cargo nextest run -p openchuck-ui` passed 848 of 848 (before the split). The longest changed test after the split is the playback dock's best-effort half at 26 s; no changed test is over a minute.
+  - **Coverage:** not re-measured. The only product change is the constant's name, and every other change is in tests.

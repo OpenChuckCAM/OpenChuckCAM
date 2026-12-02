@@ -492,10 +492,9 @@ fn req_sim_05_the_part_s_bore_is_drawn_in_pieces_where_its_strips_hold_two_bands
 
 #[test]
 fn req_sim_04_req_sim_05_only_a_still_frame_draws_the_cut_part_in_pieces() {
-    // Decision 0514 (the owner's choice B, 2 Nov 2026): the pieces cost
-    // about a second on a large cut part, so a frame shown while playback
-    // plays is coloured by whole triangles, as before, and a still frame is
-    // drawn in pieces.
+    // Decision 0514 (the owner's choice B, 2 Nov 2026): a still frame is
+    // drawn in pieces. A frame shown while playback plays is now plain (the
+    // owner's decision of 26 Nov 2026, issue #454; decision 0740).
     use openchuck_app::playback::Timeline;
     use openchuck_app::stockplay::DEFAULT_PLAYBACK_MEMORY;
     let (dir, app) = project("still-pieces", &tube_stl(8.0, 4.0, 20.0), 20.0, 20.0);
@@ -507,17 +506,17 @@ fn req_sim_04_req_sim_05_only_a_still_frame_draws_the_cut_part_in_pieces() {
             .wait()
             .unwrap(),
     );
-    let still = app.start_stock_surface(&playback, end).wait().unwrap();
+    let still = app
+        .start_stock_surface(&playback, end, true)
+        .wait()
+        .unwrap();
     let still = still.bands.as_ref().expect("the cut part is coloured");
     assert!(still.pieces.is_some(), "a still frame is drawn in pieces");
     let playing = app
         .start_playing_stock_surface(&playback, end)
         .wait()
         .unwrap();
-    let playing = playing.bands.as_ref().expect("the cut part is coloured");
-    assert!(playing.pieces.is_none(), "a playing frame is not");
-    // Whole triangles carry the same values either way.
-    assert_eq!(playing.values, still.values);
+    assert!(playing.bands.is_none(), "a playing frame is plain");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -675,4 +674,80 @@ fn req_nfr_06_the_too_small_report_is_the_same_at_any_thread_count() {
         .collect();
     assert_eq!(reports[0], reports[1]);
     assert!(reports[0].too_small.is_some());
+}
+
+/// Adds a second operation like the first to the project's setup, and gives
+/// its ID.
+fn add_second_operation(app: &mut Application) -> OperationId {
+    let mut second = app.project().operations()[0].clone();
+    second.id = OperationId::new();
+    second.name = "Second ring".into();
+    let id = second.id;
+    app.execute(Command::Add {
+        item: Item::Operation(second),
+        placement: Placement::End,
+    })
+    .unwrap();
+    id
+}
+
+/// Turns the operation `id` on or off.
+fn set_enabled(app: &mut Application, id: OperationId, enabled: bool) {
+    let mut operation = app.project().operation(id).unwrap().clone();
+    operation.enabled = enabled;
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+}
+
+/// The messages whose text holds `words`.
+fn messages_with(app: &Application, words: &str) -> usize {
+    app.overview(None, &openchuck_app::JobLog::default())
+        .messages
+        .into_iter()
+        .filter(|m| m.text.contains(words))
+        .count()
+}
+
+#[test]
+fn req_sim_05_req_nfr_12_the_notes_of_a_simulation_go_when_an_operation_it_simulated_is_turned_off()
+{
+    // Issue 1018: a run that simulated operations A and B found the pockets
+    // too narrow to measure (and the enclosed material) with both. Turning B
+    // off leaves A's key unchanged, but what was found is not what the
+    // enabled operations would leave: both go, and come back when B is on
+    // again, since the same run is then what the setup asks for.
+    let (dir, mut app) = hairline("turned-off", 0.12);
+    let second = add_second_operation(&mut app);
+    app.simulate().unwrap();
+    assert_eq!(messages_with(&app, TOO_SMALL), 1, "after the simulation");
+    set_enabled(&mut app, second, false);
+    assert_eq!(messages_with(&app, TOO_SMALL), 0, "B turned off");
+    set_enabled(&mut app, second, true);
+    assert_eq!(messages_with(&app, TOO_SMALL), 1, "B turned on again");
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let (dir, mut app) = project("turned-off-tube", &tube_stl(8.0, 4.0, 20.0), 20.0, 20.0);
+    let second = add_second_operation(&mut app);
+    app.simulate().unwrap();
+    assert_eq!(messages_with(&app, ENCLOSED), 1, "after the simulation");
+    set_enabled(&mut app, second, false);
+    assert_eq!(messages_with(&app, ENCLOSED), 0, "B turned off");
+    set_enabled(&mut app, second, true);
+    assert_eq!(messages_with(&app, ENCLOSED), 1, "B turned on again");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn req_sim_05_the_notes_stay_when_the_operation_turned_on_later_is_not_in_the_run() {
+    // The other way round: an operation added after the run is not in it, so
+    // what the run found is not shown for the enabled operations (the
+    // existing "current" test, here with the operation turned on later).
+    let (dir, mut app) = hairline("turned-on-later", 0.12);
+    let second = add_second_operation(&mut app);
+    set_enabled(&mut app, second, false);
+    app.simulate().unwrap();
+    assert_eq!(messages_with(&app, TOO_SMALL), 1, "A alone was simulated");
+    set_enabled(&mut app, second, true);
+    assert_eq!(messages_with(&app, TOO_SMALL), 0, "B is not in the run");
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -54,6 +54,8 @@ use crate::viewport::Viewport;
 use crate::workholding_panel::WorkholdingPanel;
 
 mod actions;
+mod autosave;
+mod bug_report;
 mod checkpoints;
 mod dock;
 mod frame;
@@ -63,13 +65,20 @@ pub(crate) mod marks;
 mod out_of_date;
 mod pending;
 mod pending_pick;
+mod recent_list;
 mod reminders;
 mod tree;
 
 #[cfg(test)]
 mod adaptive_tests;
 #[cfg(test)]
+mod autosave_tests;
+#[cfg(test)]
+mod bug_report_tests;
+#[cfg(test)]
 mod checkpoint_tests;
+#[cfg(test)]
+mod first_run_copy_tests;
 #[cfg(test)]
 mod history_tests;
 #[cfg(test)]
@@ -77,11 +86,17 @@ mod open_recovery_tests;
 #[cfg(test)]
 mod pending_edit_tests;
 #[cfg(test)]
+mod recent_list_tests;
+#[cfg(test)]
 mod recent_tests;
 #[cfg(test)]
 mod reminder_tests;
 #[cfg(test)]
 mod start_page_tests;
+#[cfg(test)]
+mod tree_selection_tests;
+#[cfg(test)]
+mod units_tests;
 
 use dock::DockTab;
 pub(crate) use frame::{chip, primary_button};
@@ -166,6 +181,8 @@ enum Dialog {
     Keys,
     /// About the program (Help).
     About,
+    /// Help > Save files for a bug report… (NFR-20).
+    BugReport(bug_report::Draft),
     /// The settings the program keeps for the user on this computer: what is
     /// recorded in the log (NFR-18).
     Settings,
@@ -175,6 +192,14 @@ enum Dialog {
     /// The opened project has models outside its folder: ask, each time it
     /// is opened, whether to copy them in (decision record 0307 item 5).
     CopyLinked(usize),
+    /// The first run of the pre-release channel: ask once whether to copy the release's machine
+    /// profiles and tool library (decision record 0732 item 6). After the copy `result` holds
+    /// what it did.
+    FirstRunCopy {
+        release: PathBuf,
+        own: PathBuf,
+        result: Option<String>,
+    },
     /// Adaptive spacing is being turned on for an operation saved with a
     /// Scallop height of 0: ask for the Allowed excess first (decision
     /// record 0239 item 5). `height` is the typed text.
@@ -182,6 +207,9 @@ enum Dialog {
         operation: OperationId,
         height: String,
     },
+    /// A recent project whose folder is gone was opened: Locate…, Remove
+    /// from the list, or Cancel (decision 0735 item 2).
+    RecentMissing(PathBuf),
 }
 
 /// What the dialog that turns adaptive spacing on from a saved zero says
@@ -220,6 +248,11 @@ pub struct Shell {
     /// The recent project chosen in this frame, so the action log can leave
     /// its folder name out (NFR-18).
     recent_clicked: Option<std::path::PathBuf>,
+    /// The start card's recent list: its keyboard row, Show all, Undo and
+    /// the folders found missing (decision 0735).
+    recent_ui: recent_list::RecentUi,
+    /// Auto-save's clock and what it last decided (PRJ-08).
+    autosave: autosave::State,
     /// Whether the undo history popover is open (UI-22).
     history_open: bool,
     /// Whether the popover's current row takes the keyboard when it is next
@@ -228,6 +261,10 @@ pub struct Shell {
     /// The history row chosen in this frame, so the action log can leave its
     /// text, which may hold a value, out (NFR-18).
     history_clicked: Option<String>,
+    /// Where a test has the bug-report file saved, instead of the platform's
+    /// save dialog.
+    #[cfg(test)]
+    bug_report_path: Option<PathBuf>,
     /// A model dropped with no project open: the New project dialog it
     /// opened is named after it, and OK opens the import window on it
     /// (UI-23; decision record 0697 item 2). It lives only while that
@@ -378,7 +415,53 @@ impl Shell {
     /// eframe runs without wgpu. The per-user settings are read from the
     /// configuration folder.
     pub fn new(viewport_available: bool, folder: Option<PathBuf>) -> Self {
-        Self::with_settings(viewport_available, folder, SettingsFile::default_location())
+        let mut shell =
+            Self::with_settings(viewport_available, folder, SettingsFile::default_location());
+        if let Some((release, own)) = openchuck_app::first_run_copy::channel_folders() {
+            shell.offer_first_run_copy(&release, &own);
+        }
+        shell
+    }
+
+    /// Asks, once, whether to copy the release's machine profiles and tool library, when this is
+    /// the first run of the pre-release channel: its folders are empty, the release's hold files
+    /// and no answer is kept (decision record 0732 item 6). Never when a dialog is open.
+    pub(crate) fn offer_first_run_copy(&mut self, release: &Path, own: &Path) {
+        if self.dialog.is_none() && openchuck_app::first_run_copy::offer_due(release, own) {
+            self.dialog = Some(Dialog::FirstRunCopy {
+                release: release.to_path_buf(),
+                own: own.to_path_buf(),
+                result: None,
+            });
+        }
+    }
+
+    /// Does the copy the user chose and shows what it did; a failure is said and the question
+    /// stays for the next start.
+    fn copy_first_run(&mut self, release: PathBuf, own: PathBuf) {
+        let result = match openchuck_app::first_run_copy::copy_from_release(&release, &own) {
+            Ok(report) => {
+                Self::install_default_tools_after_answer(&own);
+                report.message()
+            }
+            Err(error) => format!(
+                "The files could not be copied: {error}. Nothing in OpenChuckCAM was changed, and you will be asked again the next time this version starts."
+            ),
+        };
+        self.dialog = Some(Dialog::FirstRunCopy {
+            release,
+            own,
+            result: Some(result),
+        });
+    }
+
+    /// The default tools (TL-12) install into the pre-release's own library once the first-run
+    /// question is answered; the start-up step left them out while it was pending. Best effort,
+    /// as at start-up: a failure is logged, never fatal (NFR-07).
+    fn install_default_tools_after_answer(own: &Path) {
+        if let Err(error) = openchuck_app::first_run_copy::install_default_tools_after_answer(own) {
+            log::warn!("could not install the default tools: {error}");
+        }
     }
 
     /// A shell whose settings live in `settings` (none: defaults, never
@@ -406,9 +489,13 @@ impl Shell {
             edit_context: None,
             open_hint: None,
             recent_clicked: None,
+            recent_ui: recent_list::RecentUi::default(),
+            autosave: autosave::State::default(),
             history_open: false,
             history_focus: false,
             history_clicked: None,
+            #[cfg(test)]
+            bug_report_path: None,
             start_import: None,
             new_name: None,
             drop_note: None,
@@ -694,6 +781,9 @@ impl Shell {
         self.jobs.clear();
         self.tool_numbers_changed = false;
         self.dropped_pick = None;
+        // Auto-save's clock, its failure and its last save belong to the
+        // project that was open (PRJ-08).
+        self.autosave.schedule = openchuck_app::autosave::Schedule::default();
         // What the user did is a Jobs entry, not a message (decision record
         // 0536 section 8).
         self.jobs
@@ -718,7 +808,7 @@ impl Shell {
         self.form.clear();
         self.highlight = None;
         if self.bench.is_none() {
-            self.settings.opened(app.location());
+            self.note_opened(app.location());
             self.settings_touched();
         }
         self.step = if app.project().models().is_empty() {
@@ -890,6 +980,7 @@ impl Shell {
             for message in [
                 reminders::recovered(app),
                 reminders::tool_numbers(app, self.tool_numbers_changed),
+                self.autosave_message(),
                 self.dropped_pick
                     .map(|d| reminders::dropped_pick(app.project(), d)),
             ]
@@ -959,6 +1050,9 @@ impl Shell {
         match app.save() {
             Ok(()) => {
                 self.recovery.saved(app.revision());
+                // A save by hand also restarts auto-save's clock, and ends
+                // a failure it was reporting.
+                self.autosave.schedule.saved_by_hand();
                 self.jobs
                     .record(&format!("Saved {}", app.location().display()));
                 // The warnings of unsaved work clear (decision record 0536
@@ -1015,6 +1109,25 @@ impl Shell {
         if let Some(app) = &mut self.app {
             app.set_playback_with_generation(memory);
         }
+    }
+
+    /// Whether "Prepare deviation data in the background" is on: the user's
+    /// choice, or this computer's default, the rule of decision 0333 (issue
+    /// #454).
+    fn deviation_in_background_on(&self) -> bool {
+        self.settings
+            .simulate
+            .deviation_in_background
+            .unwrap_or_else(|| {
+                crate::memory::playback_with_generation_default(self.physical_memory)
+            })
+    }
+
+    /// Sets "Prepare deviation data in the background": the user's choice,
+    /// or `None` for this computer's default.
+    fn set_deviation_in_background(&mut self, choice: Option<bool>) {
+        self.settings.simulate.deviation_in_background = choice;
+        self.settings_touched();
     }
 
     /// Sets "Generate playback information with toolpath generation": the
@@ -1397,10 +1510,12 @@ impl Shell {
         if new_operation {
             self.new_operation();
         }
+        // Delete in the start card's recent list removes a row there.
+        let list_has_keys = ctx.memory(|m| m.has_focus(recent_list::list_id()));
         let (duplicate, delete, rename, earlier, later) = ctx.input_mut(|i| {
             (
                 i.consume_shortcut(&DUPLICATE),
-                i.consume_shortcut(&DELETE),
+                !list_has_keys && i.consume_shortcut(&DELETE),
                 i.consume_shortcut(&RENAME),
                 i.consume_shortcut(&EARLIER),
                 i.consume_shortcut(&LATER),
@@ -1794,6 +1909,18 @@ impl Shell {
                 }
                 return;
             }
+            TreeAction::ClearSelection => {
+                if matches!(
+                    self.selected,
+                    Some(Selection::Operation(_) | Selection::Model(_) | Selection::Setup(_))
+                ) {
+                    self.model_section = None;
+                    self.setup_section = None;
+                    self.selected = None;
+                    self.form.clear();
+                }
+                return;
+            }
             TreeAction::SelectSet(id) => {
                 self.selection.show_set(Some(id));
                 self.select(Selection::Set(id));
@@ -1880,6 +2007,7 @@ impl Shell {
         let mut added = None;
         let mut results_tab = false;
         let windowed = self.window_open();
+        let background = self.deviation_in_background_on();
         if let Some(app) = &mut self.app {
             let polled = self.run.poll(&self.jobs, ctx);
             results_tab = self.run.take_results_request();
@@ -1926,6 +2054,20 @@ impl Shell {
             let dt = f64::from(ctx.input(|i| i.stable_dt)).min(0.25);
             if self.play.frame(app, &mut self.viewport, dt) {
                 ctx.request_repaint();
+            }
+            // Deviation data is prepared in the background only while no
+            // generation, simulation, posting or playback preparation runs
+            // (issue #454).
+            let idle = self.jobs.running().iter().all(|e| {
+                !matches!(
+                    e.name.as_str(),
+                    "regenerate" | "regenerate all" | "simulate" | "post" | "prepare playback"
+                )
+            }) && !self.run.is_running();
+            self.play.set_deviation_in_background(background);
+            self.play.prepare_in_background(app, idle);
+            if self.play.preparing_in_background() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
             }
             // The unreachable areas, and a "Show in view" waiting for them.
             if self.areas.frame(app, &mut self.viewport, self.run.last()) {
@@ -2224,6 +2366,18 @@ impl Shell {
             self.start_import = None;
             self.new_name = None;
         }
+        // Locate… looks for a missing recent project only while its Open
+        // dialog (or the question before it) is open.
+        if !matches!(
+            self.dialog,
+            Some(
+                Dialog::Folder { create: false, .. }
+                    | Dialog::Unsaved(Next::Open)
+                    | Dialog::RecentMissing(_)
+            )
+        ) {
+            self.recent_ui.relocating = None;
+        }
         // Dropped files and folders (specification 11.1, 11.2; UI-23).
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -2511,6 +2665,49 @@ impl Shell {
                     }
                 });
             }
+            Dialog::FirstRunCopy {
+                release,
+                own,
+                result,
+            } => {
+                if let Some(text) = result {
+                    ui.label(text);
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                } else {
+                    ui.label("Copy your machine profiles and tool library from OpenChuckCAM?");
+                    ui.label(
+                        egui::RichText::new(
+                            "This is a pre-release build and keeps its own settings, machine \
+                             profiles and tools, so they start empty. Your projects and the \
+                             files of OpenChuckCAM are not changed, and your settings are not \
+                             copied.",
+                        )
+                        .color(DARK.muted),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui.button("Copy").clicked() {
+                            close = true;
+                            let (release, own) = (release.clone(), own.clone());
+                            action = Some(Box::new(move |s: &mut Self| s.copy_first_run(release, own)));
+                        }
+                        if ui.button("Start empty").clicked() {
+                            close = true;
+                            let own = own.clone();
+                            action = Some(Box::new(move |_: &mut Self| {
+                                // Best effort: if the answer cannot be kept, the question comes
+                                // again at the next start.
+                                let _ = openchuck_app::first_run_copy::remember(
+                                    &own,
+                                    openchuck_app::first_run_copy::Answer::StartEmpty,
+                                );
+                                Self::install_default_tools_after_answer(&own);
+                            }));
+                        }
+                    });
+                }
+            }
             Dialog::OfferCreate { folder } => {
                 ui.label(format!(
                     "{} holds no project. Create a new project there?",
@@ -2588,6 +2785,13 @@ impl Shell {
                     close = true;
                 }
             }
+            Dialog::BugReport(mut draft) => {
+                if self.bug_report_dialog(ui, &mut draft) {
+                    close = true;
+                } else {
+                    self.dialog = Some(Dialog::BugReport(draft));
+                }
+            }
             Dialog::About => {
                 let build = openchuck_buildinfo::current_text();
                 let project = self.project_facts().map(|(_, _, path)| path);
@@ -2606,6 +2810,16 @@ impl Shell {
                     }
                 });
                 ui.label("Keeps three periodic checkpoints and one interim checkpoint after 15 seconds without a confirmed change. Recovery never saves over your project automatically.");
+                let (least, _, most) = openchuck_app::autosave::MINUTES;
+                let mut auto_minutes = self.settings.auto_save_minutes;
+                ui.horizontal(|ui| {
+                    ui.label("Auto-save interval (minutes)");
+                    if ui.add(egui::DragValue::new(&mut auto_minutes).range(least..=most)).changed() {
+                        self.settings.auto_save_minutes = auto_minutes;
+                        self.settings_touched();
+                    }
+                });
+                ui.label("With Auto-save on (the switch in the title bar), the project is saved this often while it has changes, as File > Save saves it.");
                 let (least, _, most, step) = openchuck_app::settings::PLAYBACK_MEMORY_MB;
                 let mut memory = self.settings.simulate.playback_memory_mb;
                 ui.horizontal(|ui| {
@@ -2676,6 +2890,43 @@ impl Shell {
                      played, which takes about as long as the simulation. The toolpaths, the \
                      G-code and the cut part are the same either way. A change applies from \
                      the next generation.",
+                );
+                let mut background = self.deviation_in_background_on();
+                if ui
+                    .checkbox(&mut background, "Prepare deviation data in the background")
+                    .changed()
+                {
+                    action = Some(Box::new(move |s: &mut Self| {
+                        s.set_deviation_in_background(Some(background));
+                    }));
+                }
+                ui.horizontal(|ui| {
+                    let default =
+                        crate::memory::playback_with_generation_default(self.physical_memory);
+                    let state = if default { "On" } else { "Off" };
+                    ui.label(match crate::memory::gigabytes(self.physical_memory) {
+                        Some(gb) => format!("{state} by default on this computer ({gb} GB)"),
+                        None => format!(
+                            "{state} by default: this computer's memory could not be read"
+                        ),
+                    });
+                    if self.settings.simulate.deviation_in_background.is_some()
+                        && ui
+                            .button("Use this computer's default")
+                            .tip("For preparing deviation data in the background")
+                            .clicked()
+                    {
+                        action = Some(Box::new(|s: &mut Self| {
+                            s.set_deviation_in_background(None);
+                        }));
+                    }
+                });
+                ui.label(
+                    "On: after each simulation, while nothing else runs, the colours of the \
+                     final cut part are made on one processor thread, so they show at once \
+                     when Deviation colours is ticked. They hold memory while the result is \
+                     shown. Off: nothing is made until Deviation colours is ticked, then they \
+                     are made while you wait. What is shown is the same either way.",
                 );
                 let mut skip = self.settings.simulate.skip_stock_simulation;
                 if ui
@@ -2748,6 +2999,35 @@ impl Shell {
                     }
                 });
                 self.dialog = Some(Dialog::AdaptiveHeight { operation, height });
+            }
+            Dialog::RecentMissing(folder) => {
+                let name = openchuck_app::recent::RecentProject {
+                    folder: folder.clone(),
+                    opened: None,
+                }
+                .name();
+                let place = openchuck_app::recent::parent_shown(&folder);
+                ui.heading("Project not found");
+                ui.label(format!(
+                    "{name} is not at {place}. It may have been moved, renamed or deleted, or \
+                     its drive may not be connected."
+                ));
+                ui.horizontal(|ui| {
+                    if ui.button("Locate…").clicked() {
+                        close = true;
+                        let ctx = ui.ctx().clone();
+                        let folder = folder.clone();
+                        action = Some(Box::new(move |s: &mut Self| s.locate_recent(folder, &ctx)));
+                    }
+                    if ui.button("Remove from the list").clicked() {
+                        close = true;
+                        let folder = folder.clone();
+                        action = Some(Box::new(move |s: &mut Self| s.remove_recent_entry(&folder)));
+                    }
+                    if ui.button("Cancel").clicked() {
+                        close = true;
+                    }
+                });
             }
         });
         if form_browse {
@@ -3035,6 +3315,10 @@ enum TreeAction {
     Generate(OperationId),
     /// The "+" of a group header.
     Add(tree::Group),
+    /// A click on empty space in the project panel: no item is selected,
+    /// and the inspector shows what it shows when a project opens (issue
+    /// #925). Picking and a shown selection set keep their own ways out.
+    ClearSelection,
 }
 
 /// What the inspector shows.
@@ -3090,6 +3374,11 @@ impl Shell {
     fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         crate::focus::begin_frame(&ctx);
+        // Every number box of the frame reads the user's units (UI-18).
+        crate::units::set_display(
+            &ctx,
+            crate::units::Display::from_setting(&self.settings.units),
+        );
         self.edit_context = Some(ctx.clone());
         if self.recovery.is_closing() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -3133,6 +3422,7 @@ impl Shell {
             self.recovery.cancel_install(app.location());
         }
         self.checkpoint_frame(&ctx);
+        self.autosave_frame(&ctx);
         crate::focus::end_frame(&ctx);
         self.text_had_focus = ctx.text_edit_focused();
         self.record_actions_frame(&ctx);

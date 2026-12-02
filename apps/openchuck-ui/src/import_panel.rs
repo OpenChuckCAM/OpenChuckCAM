@@ -24,7 +24,8 @@ use crate::roles;
 use crate::theme::DARK;
 
 /// The dialog's window key, and its fixed size in points (UI-16, OI-431):
-/// short enough for 1366 × 768 at 120 % with the task bar showing (600 points).
+/// short enough for 1366 × 768 at 120 % with the task bar showing (600 points),
+/// a size kept from the old reference window (decision 0706; OI-2276).
 /// 24 points taller than before egui 0.37, which sets the dialog's content
 /// about 12 points taller (its rows, unit buttons and check box pad more), so
 /// that every mesh finding still shows without scrolling (decision record 0294).
@@ -871,8 +872,8 @@ mod tests {
         assert!((below[1] - below[2]).abs() < 0.01);
     }
 
-    /// The window fits the smallest screen the interface supports at 100 %
-    /// and at 120 % scale (UI-16): 1366 × 768 less a task bar.
+    /// Best effort (decision 0706): the window fits a 1366 × 768 screen less a
+    /// task bar at 100 % and at 120 % scale, and so every verified size.
     #[test]
     fn req_ui_16_the_window_fits_a_small_screen_at_120_percent() {
         let usable = [1366.0 / 1.2, (768.0 - 48.0) / 1.2];

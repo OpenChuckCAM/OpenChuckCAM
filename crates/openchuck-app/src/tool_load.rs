@@ -143,12 +143,17 @@ pub fn warns(strategy: &str) -> bool {
     strategy != openchuck_path::drill::NAME
 }
 
-/// Where move `index` of `group` ends, as a message says it.
-fn place(group: &ToolpathGroup, index: usize) -> String {
+/// Where move `index` of `group` ends, as a message says it: X from the
+/// setup's work zero (decision 0699).
+fn place(
+    group: &ToolpathGroup,
+    index: usize,
+    frame: openchuck_types::position::WorkFrame,
+) -> String {
     group.segments.get(index).map_or_else(String::new, |s| {
         format!(
-            " at X {:.3}, A {:.1} (move {})",
-            s.end.tip.x,
+            " at {}, A {:.1} (move {})",
+            frame.x(s.end.tip.x),
             s.end.a.0,
             index + 1
         )
@@ -164,6 +169,7 @@ pub fn warning(
     limit: &Limit,
     group: &ToolpathGroup,
     flute_length: f64,
+    frame: openchuck_types::position::WorkFrame,
 ) -> Option<Notice> {
     if summary.over == 0 {
         return None;
@@ -182,7 +188,7 @@ pub fn warning(
         limit.value,
         limit.source_words(),
         heaviest.section,
-        place(group, heaviest.last),
+        place(group, heaviest.last, frame),
         heaviest.engaged,
         flute_length,
         openchuck_types::notice::VERIFY_GCODE_NOTICE,
@@ -325,6 +331,7 @@ pub fn not_measured() -> String {
 mod tests {
     use super::*;
     use openchuck_sim::Stretch;
+    use openchuck_types::position::WorkFrame;
 
     fn summary(over: usize, section: f64) -> LoadSummary {
         let stretch = Stretch {
@@ -381,9 +388,45 @@ mod tests {
         }
     }
 
+    /// Decision 0699, WF-2a: the place the heaviest stretch ends at is written
+    /// from the setup's work zero, as the readout and the program give it.
+    #[test]
+    fn req_ui_12_req_sim_16_the_place_of_the_heaviest_stretch_is_written_from_the_work_zero() {
+        let moved = |zero: f64| {
+            warning(
+                &summary(4757, 185.7),
+                &twice(),
+                &group(),
+                22.0,
+                WorkFrame::new(zero),
+            )
+            .unwrap()
+            .text
+        };
+        let (here, there) = (moved(0.0), moved(3.0));
+        let place = |text: &str| -> f64 {
+            text.split(" at X ")
+                .nth(1)
+                .and_then(|rest| rest.split(',').next())
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("no place in {text}"))
+        };
+        assert!(
+            ((place(&here) - 3.0) - place(&there)).abs() < 1e-9,
+            "{here} / {there}"
+        );
+    }
+
     #[test]
     fn req_sim_16_req_nfr_12_the_warning_gives_the_figures_the_place_and_the_remedies() {
-        let w = warning(&summary(4757, 185.7), &twice(), &group(), 22.0).unwrap();
+        let w = warning(
+            &summary(4757, 185.7),
+            &twice(),
+            &group(),
+            22.0,
+            WorkFrame::default(),
+        )
+        .unwrap();
         assert!(w.is_warning());
         assert_eq!(w.topic.as_deref(), Some(topic::TOOL_LOAD));
         assert_eq!(w.setting.as_deref(), Some(LARGEST_CUT_SECTION));
@@ -411,12 +454,28 @@ mod tests {
 
     #[test]
     fn req_sim_16_no_stretch_past_the_limit_gives_no_warning() {
-        assert!(warning(&summary(0, 5.3), &twice(), &group(), 22.0).is_none());
+        assert!(
+            warning(
+                &summary(0, 5.3),
+                &twice(),
+                &group(),
+                22.0,
+                WorkFrame::default()
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn req_sim_16_one_stretch_is_counted_in_the_singular() {
-        let w = warning(&summary(1, 7.0), &twice(), &group(), 22.0).unwrap();
+        let w = warning(
+            &summary(1, 7.0),
+            &twice(),
+            &group(),
+            22.0,
+            WorkFrame::default(),
+        )
+        .unwrap();
         assert!(w.text.starts_with("1 stretch of the path"), "{}", w.text);
     }
 

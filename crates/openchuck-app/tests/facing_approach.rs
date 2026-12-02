@@ -739,7 +739,7 @@ fn req_ui_03_req_op_24_baluster_box_labels_are_short_and_say_what_they_measure()
         );
         assert_eq!(
             of(FacingLabel::Stop),
-            ["Faced from X 25.490 (held start)"],
+            [format!("Faced from X {} (held start)", w(25.49))],
             "{what}"
         );
         assert!(of(FacingLabel::Margin).is_empty(), "{what}");
@@ -812,7 +812,7 @@ fn req_ui_03_req_op_24_the_generated_flat_stop_marker_is_where_its_cut_stops() {
     };
     assert_eq!(
         stops(&draft),
-        [format!("Faced from X {limit:.3} (held start)")]
+        [format!("Faced from X {} (held start)", w(limit))]
     );
     let note = grip_note(&run);
     let at = note.find("finished from X ").unwrap() + "finished from X ".len();
@@ -822,10 +822,12 @@ fn req_ui_03_req_op_24_the_generated_flat_stop_marker_is_where_its_cut_stops() {
         .unwrap()
         .parse()
         .unwrap();
-    // The note writes the stop from the work zero (decision record 0699); the marker, a label of
-    // the view, still reads the setup's X.
-    let x = x + ZERO;
-    assert!(x > limit + 0.5, "the cut stops past the limit here: {x}");
+    // The note and the marker's label both write the stop from the work zero (decision record
+    // 0699).
+    assert!(
+        x + ZERO > limit + 0.5,
+        "the cut stops past the limit here: {x} from the work zero"
+    );
     let labels = stops(&generated);
     assert_eq!(labels.len(), 1, "{labels:?}");
     let shown: f64 = labels[0]
@@ -849,7 +851,11 @@ fn req_ui_03_req_op_24_the_generated_flat_stop_marker_is_where_its_cut_stops() {
         .collect();
     assert_eq!(stop_lines.len(), 1, "{stop_lines:?}");
     assert!(
-        stop_lines[0].points.iter().all(|p| (p.x - x).abs() < 1e-3),
+        // The marker's line is geometry in the setup frame; its label is from the work zero.
+        stop_lines[0]
+            .points
+            .iter()
+            .all(|p| (p.x - (x + ZERO)).abs() < 1e-3),
         "{stop_lines:?}"
     );
     // The draft is said once, in a note, until the operation is generated.
@@ -912,21 +918,25 @@ fn req_op_24_req_set_09_round_facing_beside_a_grip_keeps_its_ring_with_a_stock_t
         // The ring at the grip's end: fed moves at the tool's centre limit,
         // X 27.078, turning A a whole turn without moving along X.
         let limit = HELD_END + RADIUS + HELD_CLEAR;
+        // The angles the fed moves there cut, as intervals of a turn: their
+        // union is the whole turn, however the moves go (issue #1013 item 6:
+        // a move back over the same angles is not counted twice).
         let group = facing(&run);
         let mut from = group.start;
-        let mut turned = 0.0;
+        let mut cut: Vec<(f64, f64)> = Vec::new();
         for s in &group.segments {
             if s.kind.is_fed()
                 && (from.tip.x - limit).abs() < 1e-3
                 && (s.end.tip.x - limit).abs() < 1e-3
             {
-                turned += (s.end.a.0 - from.a.0).abs();
+                cut.extend(turn_intervals(from.a.0, s.end.a.0));
             }
             from = s.end;
         }
+        let missed = missed_of_a_turn(cut);
         assert!(
-            turned >= 360.0 - 1e-6,
-            "{name}: the ring at the grip turns {turned}°"
+            missed <= 1e-6,
+            "{name}: the ring at the grip misses {missed}° of the turn"
         );
     }
     std::fs::remove_dir_all(dir).unwrap();
@@ -1174,17 +1184,34 @@ fn req_op_24_req_nfr_07_round_facing_to_23_5_with_none_to_leave_on_the_baluster_
 }
 
 /// Issue #996: the Baluster bar's Round facing with stretches left unfaced
-/// makes the same toolpath at 1, 2 and N threads (GC-07, NFR-06).
+/// makes the same toolpath, and through each built-in post the same bytes,
+/// at 1, 2 and N threads (GC-07, NFR-06; issue #1013 item 7).
 #[test]
 fn req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count() {
     let dir = round_on_round_bar("round-996-threads", 22.0, 1.0, true);
-    let gcode = |threads: usize| {
-        let app = Application::open(&dir, Threads::Exactly(threads)).unwrap();
-        format!("{:?}", app.regenerate().unwrap().toolpath)
-    };
-    let one = gcode(1);
-    assert_eq!(one, gcode(2));
-    assert_eq!(one, gcode(8));
+    for name in ["makera-z1", "linuxcnc"] {
+        let run = |threads: usize| {
+            let mut app = Application::open(&dir, Threads::Exactly(threads)).unwrap();
+            let run = app
+                .start_regenerate_with_post(
+                    PostSelection::Builtin(name.into()),
+                    OutputGrouping::Setup,
+                )
+                .wait()
+                .unwrap_or_else(|e| panic!("{name}, {threads} threads: {e}"));
+            (format!("{:?}", run.toolpath), run.gcode)
+        };
+        let one = run(1);
+        assert!(!one.1.is_empty(), "{name}: no program");
+        for threads in [2, 8] {
+            let other = run(threads);
+            assert_eq!(one.0, other.0, "{name}: toolpath at {threads} threads");
+            assert!(
+                one.1 == other.1,
+                "{name}: posted bytes differ at {threads} threads"
+            );
+        }
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1214,4 +1241,47 @@ fn req_op_24_req_gc_08_round_facing_on_the_round_bar_posts_through_linuxcnc() {
     let run = post(&dir, "linuxcnc");
     assert!(!facing(&run).segments.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The angles a move from A `a0` to A `a1` (degrees) passes over, as
+/// intervals within 0 to 360: a whole turn when it turns that far, else one
+/// interval, or two where it crosses 0.
+fn turn_intervals(a0: f64, a1: f64) -> Vec<(f64, f64)> {
+    let (lo, hi) = (a0.min(a1), a0.max(a1));
+    if hi - lo >= 360.0 {
+        return vec![(0.0, 360.0)];
+    }
+    let start = lo.rem_euclid(360.0);
+    let end = start + (hi - lo);
+    if end <= 360.0 {
+        vec![(start, end)]
+    } else {
+        vec![(start, 360.0), (0.0, end - 360.0)]
+    }
+}
+
+/// How many degrees of the turn 0 to 360 the intervals `cut` leave out.
+fn missed_of_a_turn(mut cut: Vec<(f64, f64)>) -> f64 {
+    cut.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut missed, mut x) = (0.0, 0.0);
+    for (a, b) in cut {
+        if a > x {
+            missed += a - x;
+        }
+        x = f64::max(x, b);
+    }
+    missed + (360.0 - x).max(0.0)
+}
+
+#[test]
+fn req_op_24_the_angles_of_a_turn_are_counted_once() {
+    // Issue #1013 item 6: a move from A 0 to A 180 and back covers half a
+    // turn, not a whole one; a ring across A 0 covers it all.
+    let mut cut = turn_intervals(0.0, 180.0);
+    cut.extend(turn_intervals(180.0, 0.0));
+    assert!((missed_of_a_turn(cut) - 180.0).abs() < 1e-9);
+    let mut cut = turn_intervals(-90.0, 90.0);
+    cut.extend(turn_intervals(90.0, 270.0));
+    assert!(missed_of_a_turn(cut).abs() < 1e-9);
+    assert!(missed_of_a_turn(turn_intervals(745.0, 1105.0)).abs() < 1e-9);
 }

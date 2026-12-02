@@ -16,6 +16,7 @@
 use crate::focus::Tip as _;
 use eframe::egui::{self, Color32, RichText, Stroke};
 use openchuck_app::overview::ItemState;
+use openchuck_app::position::WorkFrame;
 use openchuck_app::project::id::SetupId;
 use openchuck_app::project::{Item, Setup};
 use openchuck_app::setup::{
@@ -183,12 +184,8 @@ impl std::fmt::Debug for WorkholdingPanel {
     }
 }
 
-fn mm(v: f64) -> String {
-    field_row::number(v, Some(3))
-}
-
-/// A computed length shown to the 3 places of 14.3. A stored value uses [`mm`], which adds places
-/// so it is never misread; a default tab's size is only a proposal.
+/// A computed length shown to the 3 places of 14.3. A stored value is shown by the field row, which
+/// adds places so it is never misread; a default tab's size is only a proposal.
 fn mm_fixed(v: f64) -> String {
     format!("{v:.3}")
 }
@@ -386,7 +383,12 @@ impl WorkholdingPanel {
             return draft.clone();
         }
         let shown = view.draft.as_ref().unwrap_or(&setup.workholding);
-        let (meshes, solids) = match display_items(shown, setup.stock.as_ref(), &part) {
+        let (meshes, solids) = match display_items(
+            shown,
+            setup.stock.as_ref(),
+            &part,
+            WorkFrame::of_setup(&setup.frame),
+        ) {
             Ok((meshes, _, solids)) => (meshes, solids),
             // A draft that cannot be built draws no solids; its failing
             // fields are marked in the section.
@@ -399,9 +401,14 @@ impl WorkholdingPanel {
                 tabs: view.offered.clone(),
                 ..Workholding::default()
             };
-            display_items(&tabs, setup.stock.as_ref(), &part)
-                .map(|(meshes, _, solids)| (meshes, solids))
-                .unwrap_or_default()
+            display_items(
+                &tabs,
+                setup.stock.as_ref(),
+                &part,
+                WorkFrame::of_setup(&setup.frame),
+            )
+            .map(|(meshes, _, solids)| (meshes, solids))
+            .unwrap_or_default()
         };
         let draft = Some(WorkholdingDraft {
             meshes,
@@ -483,7 +490,11 @@ impl WorkholdingPanel {
     /// it has unapplied changes, its failing parts, the defaults offered while
     /// the setup and the draft have no tabs, and the focused row.
     pub fn draft_view(&self, setup: &Setup) -> DraftView {
-        let problem = check_draft(self.draft.workholding(), setup.stock.as_ref());
+        let problem = check_draft(
+            self.draft.workholding(),
+            setup.stock.as_ref(),
+            WorkFrame::of_setup(&setup.frame),
+        );
         let mut failing: Vec<HeldItem> = problem.iter().map(|p| field_item(p.field)).collect();
         if self.refused {
             // Only what refused fails; a warning found with it does not
@@ -561,7 +572,11 @@ impl WorkholdingPanel {
             );
         }
 
-        let problem = check_draft(self.draft.workholding(), setup.stock.as_ref());
+        let problem = check_draft(
+            self.draft.workholding(),
+            setup.stock.as_ref(),
+            WorkFrame::of_setup(&setup.frame),
+        );
         let tools = setup_tools(app.project(), setup.id);
         self.held_block(ui, setup, End::Start, problem.as_ref(), context, &tools);
         self.held_block(ui, setup, End::End, problem.as_ref(), context, &tools);
@@ -717,6 +732,7 @@ impl WorkholdingPanel {
             end,
             setup.stock.as_ref(),
             self.part_extent().as_ref(),
+            WorkFrame::of_setup(&setup.frame),
         );
         let set = |w: &mut Workholding, region: HeldRegion| match end {
             End::Start => w.start = Some(region),
@@ -768,14 +784,24 @@ impl WorkholdingPanel {
             });
         }
         if let Some(stock) = &setup.stock
-            && let Some(span) = held_span(self.draft.workholding(), end, stock)
+            && let Some(span) = held_span(
+                self.draft.workholding(),
+                end,
+                stock,
+                WorkFrame::of_setup(&setup.frame),
+            )
         {
             field_row::read_only_row(ui, "Held span", "", format!("{span} mm"));
         }
         // Where the tools keep clear of the grip, from the widest tool of
         // the setup, as the draft stands (issue #774; information).
         if let Some(stock) = &setup.stock {
-            let [start, at_end] = kept_clear(self.draft.workholding(), stock, tools);
+            let [start, at_end] = kept_clear(
+                self.draft.workholding(),
+                stock,
+                tools,
+                WorkFrame::of_setup(&setup.frame),
+            );
             let value = match end {
                 End::Start => start,
                 End::End => at_end,
@@ -809,7 +835,12 @@ impl WorkholdingPanel {
             Facts::Found { facts, .. } => {
                 // The draft's held regions, as typed: the zones need only
                 // them, the stock and the part's extent (issue #767).
-                match zone_lines(self.draft.workholding(), stock, &facts.extent) {
+                match zone_lines(
+                    self.draft.workholding(),
+                    stock,
+                    &facts.extent,
+                    WorkFrame::of_setup(&setup.frame),
+                ) {
                     Some(lines) => {
                         for line in lines {
                             ui.label(line);
@@ -881,15 +912,17 @@ impl WorkholdingPanel {
                 _ => None,
             };
             let header = format!(
-                "Tab {} \u{b7} {} \u{b7} X {} to {}{}{}",
+                "Tab {} \u{b7} {} \u{b7} {}{}{}",
                 i + 1,
                 if matches!(tab.shape, TabShape::Cylinder { .. }) {
                     "Cylinder"
                 } else {
                     "Frustum"
                 },
-                mm(tab.x_start.0).replacen('-', "\u{2212}", 1),
-                mm(tab.x_start.0 + tab.length.0).replacen('-', "\u{2212}", 1),
+                // From the setup's work zero (decision 0699).
+                WorkFrame::of_setup(&setup.frame)
+                    .x_span(tab.x_start.0, tab.x_start.0 + tab.length.0)
+                    .replace('-', "\u{2212}"),
                 zone.map_or(String::new(), |z| format!(" \u{b7} {}", z.name())),
                 if tab.auto.is_some() {
                     " \u{b7} Automatic"
@@ -1028,6 +1061,7 @@ impl WorkholdingPanel {
                         problem,
                         tools,
                         focus && i == last || opened,
+                        WorkFrame::of_setup(&setup.frame),
                     );
                     reached_line(ui, &context.reach, HeldItem::Tab(i));
                 });
@@ -1152,17 +1186,22 @@ impl WorkholdingPanel {
                             };
                             ui.add_enabled_ui(false, |ui| {
                                 ui.label(format!(
-                                    "Default tab, not added \u{b7} {} \u{b7} Frustum \u{b7} X {} to {} \u{b7} \u{d8} {} to \u{d8} {} mm",
+                                    "Default tab, not added \u{b7} {} \u{b7} Frustum \u{b7} {} \u{b7} \u{d8} {} to \u{d8} {} mm",
                                     zone.name(),
-                                    mm_fixed(tab.x_start.0),
-                                    mm_fixed(tab.x_start.0 + tab.length.0),
+                                    WorkFrame::of_setup(&setup.frame)
+                                        .x_span(tab.x_start.0, tab.x_start.0 + tab.length.0),
                                     mm_fixed(d0),
                                     mm_fixed(d1),
                                 ));
                             });
                         }
                         other => {
-                            if let Some(line) = no_default_line(zone, other, &setup.workholding) {
+                            if let Some(line) = no_default_line(
+                                zone,
+                                other,
+                                &setup.workholding,
+                                WorkFrame::of_setup(&setup.frame),
+                            ) {
                                 ui.label(RichText::new(line).color(DARK.muted));
                             }
                         }
@@ -1183,6 +1222,7 @@ impl WorkholdingPanel {
         problem: Option<&FieldProblem>,
         tools: &[SetupTool],
         focus: bool,
+        frame: WorkFrame,
     ) {
         let set = |this: &mut Self, f: &dyn Fn(&mut Tab)| {
             this.edit(|w| {
@@ -1242,13 +1282,15 @@ impl WorkholdingPanel {
             &key("start"),
             "Start X",
             "mm",
-            Some(tab.x_start.0),
+            Some(frame.to_work(tab.x_start.0)),
             None,
             problem_of(problem, Field::TabStartX(i)),
             None,
             focus,
         ) {
-            set(self, &|t| set_tab_span(t, &tab, Some(v), None));
+            set(self, &|t| {
+                set_tab_span(t, &tab, Some(frame.to_setup(v)), None);
+            });
         }
         if let Some(Some(v)) = self.number_row(
             ui,
