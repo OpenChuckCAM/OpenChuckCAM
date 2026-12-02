@@ -65,6 +65,7 @@ mod pipeline;
 pub mod playback;
 mod posting;
 pub mod preset;
+pub mod recent;
 pub mod requirements;
 pub mod scene;
 pub mod selection;
