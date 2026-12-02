@@ -54,10 +54,24 @@ fn folders(rig: &Rig) -> Vec<PathBuf> {
 
 /// Waits until the background folder check has answered.
 fn checked(rig: &mut Rig) {
+    // A check still running from before (the start-up one) is let finish
+    // first, so the one asked here looks at the folders as they are now.
+    settle_checks(rig);
     rig.shell.recent_checked_at = None;
     rig.frame(Vec::new());
+    settle_checks(rig);
+    rig.frame(Vec::new());
+}
+
+/// Waits until no folder check is running, and keeps a new one from being
+/// asked by itself meanwhile (one is due every few seconds).
+fn settle_checks(rig: &mut Rig) {
     let deadline = std::time::Instant::now() + crate::testing::wait_limit(10);
-    while rig.shell.recent_check.is_some() {
+    loop {
+        rig.shell.recent_checked_at = Some(std::time::Instant::now());
+        if rig.shell.recent_check.is_none() {
+            return;
+        }
         assert!(
             std::time::Instant::now() < deadline,
             "the check never ended"
@@ -65,7 +79,22 @@ fn checked(rig: &mut Rig) {
         std::thread::sleep(std::time::Duration::from_millis(5));
         rig.frame(Vec::new());
     }
+}
+
+/// Asks a folder check that waits on `gate` (held by the caller): no other
+/// check is running when it is asked, and the one running is this one (its
+/// thread holds the third reference to the gate).
+fn ask_held_check(rig: &mut Rig, gate: &std::sync::Arc<std::sync::Mutex<()>>) {
+    settle_checks(rig);
+    rig.shell.recent_gate = Some(std::sync::Arc::clone(gate));
+    rig.shell.recent_checked_at = None;
     rig.frame(Vec::new());
+    assert!(rig.shell.recent_check.is_some(), "the check was asked");
+    assert_eq!(
+        std::sync::Arc::strong_count(gate),
+        3,
+        "the check running is the held one"
+    );
 }
 
 /// The list is one Tab stop: no row is a Tab stop of its own, the arrow
@@ -446,10 +475,7 @@ fn req_ui_23_req_ui_15_a_late_folder_check_does_not_mark_a_relocated_project_mis
     // A new check of [job-0, job-1] is asked, and held.
     let gate = std::sync::Arc::new(std::sync::Mutex::new(()));
     let held = gate.lock().unwrap();
-    rig.shell.recent_gate = Some(std::sync::Arc::clone(&gate));
-    rig.shell.recent_checked_at = None;
-    rig.frame(Vec::new());
-    assert!(rig.shell.recent_check.is_some(), "the check was asked");
+    ask_held_check(&mut rig, &gate);
     // Meanwhile Locate… finds the project somewhere else.
     rig.shell.locate_recent(made[0].clone(), &rig.ctx.clone());
     rig.frame(Vec::new());
@@ -496,10 +522,7 @@ fn req_ui_23_a_late_folder_check_leaves_a_project_it_did_not_look_at() {
     // A check of [job-0] alone is asked, and held.
     let gate = std::sync::Arc::new(std::sync::Mutex::new(()));
     let held = gate.lock().unwrap();
-    rig.shell.recent_gate = Some(std::sync::Arc::clone(&gate));
-    rig.shell.recent_checked_at = None;
-    rig.frame(Vec::new());
-    assert!(rig.shell.recent_check.is_some(), "the check was asked");
+    ask_held_check(&mut rig, &gate);
     click_exact(&mut rig, "Undo");
     rig.frame(Vec::new());
     assert_eq!(rig.shell.recent_ui.missing, [made[1].clone()]);
