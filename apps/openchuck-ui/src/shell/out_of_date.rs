@@ -122,9 +122,14 @@ impl Shell {
         // Without the banner, the lozenge takes its place; with it, the
         // lozenge sits 6 px under it.
         let mut top = rect.top() + 12.0;
+        // The banner and the lozenge are drawn on the background, over the
+        // view and under every dialog, as the import preview's cards are
+        // (issue 222). On the dialogs' level, one that appeared after a
+        // dialog opened went on top of it: drawn over it, and the dialog's
+        // Esc, which only the top dialog takes, did nothing (UI-14).
         if self.out_of_date.reason().is_some() {
             let shown = egui::Area::new(egui::Id::unique("out of date banner"))
-                .order(egui::Order::Middle)
+                .order(egui::Order::Background)
                 .pivot(egui::Align2::CENTER_TOP)
                 .fixed_pos(rect.center_top() + egui::vec2(0.0, 12.0))
                 .show(ctx, |ui| {
@@ -149,7 +154,7 @@ impl Shell {
             return;
         };
         let stop = egui::Area::new(egui::Id::unique("waiting lozenge"))
-            .order(egui::Order::Middle)
+            .order(egui::Order::Background)
             .pivot(egui::Align2::CENTER_TOP)
             .fixed_pos(egui::pos2(rect.center().x, top))
             .show(ctx, |ui| {
