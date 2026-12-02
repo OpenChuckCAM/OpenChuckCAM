@@ -22,7 +22,8 @@ pub(super) struct Draft {
     /// The entries for the choice and files they were built for, kept so
     /// the files are read when the choice or the files change, not on every
     /// frame (a large model file ticked would be read many times a second).
-    built: Option<(Key, Vec<bug_report::Entry>)>,
+    /// Shared, because the shell copies the open dialog every frame.
+    built: Option<(Key, std::sync::Arc<[bug_report::Entry]>)>,
 }
 
 /// What a list of entries was built from: the choice and every file path.
@@ -52,7 +53,7 @@ impl Draft {
     fn entries(&mut self, sources: &Sources, choice: Choice) -> &[bug_report::Entry] {
         let key = Key::of(sources, choice);
         if self.built.as_ref().is_none_or(|(built, _)| *built != key) {
-            self.built = Some((key, bug_report::entries(sources, choice)));
+            self.built = Some((key, bug_report::entries(sources, choice).into()));
         }
         self.built.as_ref().map_or(&[], |(_, entries)| entries)
     }
@@ -211,5 +212,36 @@ impl Shell {
             .add_filter("Zip file", &["zip"])
             .set_file_name(FILE_NAME)
             .save_file()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn req_nfr_20_a_copy_of_the_dialog_shares_the_files_read_for_it() {
+        // The shell copies the open dialog every frame: the files read for
+        // the list are shared by the copy, not copied with it.
+        let dir =
+            std::env::temp_dir().join(format!("openchuck-draft-share-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("openchuckcam.log");
+        std::fs::write(&log, vec![b'x'; 1 << 20]).unwrap();
+        let sources = Sources {
+            logs: vec![log],
+            ..Sources::default()
+        };
+        let mut draft = Draft::default();
+        let choice = draft.choice;
+        assert!(!draft.entries(&sources, choice).is_empty());
+        let copy = draft.clone();
+        let (Some((_, a)), Some((_, b))) = (&draft.built, &copy.built) else {
+            panic!("the list was not kept");
+        };
+        assert!(std::sync::Arc::ptr_eq(a, b));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
