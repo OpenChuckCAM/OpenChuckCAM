@@ -188,6 +188,11 @@ pub struct Regeneration {
     /// colours read the stock, the cell size and the part from here, so they
     /// match the run even if the project has been edited since.
     pub project: Arc<Project>,
+    /// How many times a kept toolpath had been made again differently when
+    /// the run was made (issue #999, decision 0711). A run from before a
+    /// later replacement may hold a toolpath that was out of date, so it is
+    /// not written, planned or previewed.
+    pub replaced: u64,
 }
 
 impl Regeneration {
@@ -321,6 +326,7 @@ pub(crate) fn regenerate(
     let mut regeneration = Regeneration {
         project: Arc::new(project.clone()),
         stopped_after: until,
+        replaced: cache.replaced(),
         ..Regeneration::default()
     };
     // Each setup's simulation so far. It is shared with the cache, which keeps
@@ -348,6 +354,9 @@ pub(crate) fn regenerate(
     // Each operation of the run by the key of its result, for reusing the
     // posted files (issue #698); `None` once one has no key.
     let mut keys: Option<Vec<(OperationId, crate::cache::Key)>> = caching.then(Vec::new);
+    // The toolpath each of them stood for in this run, by identity (issue
+    // #999): files posted from them are kept for these toolpaths only.
+    let mut paths: Vec<crate::cache::PathId> = Vec::new();
     for (i, operation) in operations.iter().enumerate() {
         context.check_cancelled()?;
         // A failure from here to the next operation is this operation's.
@@ -398,7 +407,7 @@ pub(crate) fn regenerate(
                 .iter()
                 .find(|s| s.id == operation.setup)
                 .map(|s| s.stock() as &dyn StockModel);
-            let made = Arc::new(crate::operation::generate_operation_on(
+            let mut made = Arc::new(crate::operation::generate_operation_on(
                 location,
                 project,
                 operation.id,
@@ -426,13 +435,21 @@ pub(crate) fn regenerate(
             if let Some(key) = key
                 && files.unchanged(location, project, operation)
             {
-                cache.put(operation.id, key, Arc::clone(&made), generation, replaced);
+                // A put that replaced a result another run had put under
+                // this key counts as a replacement of this run's too.
+                let (held, now) =
+                    cache.put(operation.id, key, made, generation, replaced, &made_here);
+                made = held;
+                if let Some(now) = now {
+                    replaced = now;
+                }
                 made_here.push((operation.id, key));
             }
             regeneration.generated.push(operation.id);
             (made, None)
         };
         previous = key;
+        paths.push(crate::cache::PathId(Arc::clone(&path)));
         let linked = crate::connections::connect(
             project,
             regeneration.toolpath.groups.last(),
@@ -743,6 +760,9 @@ pub(crate) fn regenerate(
         state.keep_comparison(compared);
     }
     regeneration.toolpath.validate()?;
+    // The count after this run's own replacements; one made by another run
+    // since leaves this run's toolpaths in doubt.
+    regeneration.replaced = replaced;
     if let Some((selection, grouping)) = post {
         context.check_cancelled()?;
         let definition = selection.load()?;
@@ -750,6 +770,7 @@ pub(crate) fn regenerate(
         // same bytes (GC-07), without posting the whole program again.
         let key = keys.map(|operations| crate::cache::PostedKey {
             operations,
+            paths,
             project: Arc::clone(&regeneration.project),
             post: definition.clone(),
             grouping,
@@ -1012,7 +1033,7 @@ mod tests {
         let (generation, replaced) = (cache.generation(), cache.replaced());
         // A forced run replaces the toolpath and keeps its own under the key.
         cache.replaced_differently(&[]);
-        cache.put(id, key, path, generation, cache.replaced());
+        cache.put(id, key, path, generation, cache.replaced(), &[]);
         assert_eq!(cache.stocks_kept(), 0);
         cache.put_stock(id, key, stock, generation, replaced);
         assert_eq!(
@@ -1020,6 +1041,196 @@ mod tests {
             0,
             "the earlier run's stock is not kept"
         );
+    }
+
+    /// The posted files of a run that made `paths`, under the count as it is.
+    fn posted_under(
+        p: &TestProject,
+        paths: &[(
+            OperationId,
+            crate::cache::Key,
+            Arc<crate::operation::OperationPath>,
+        )],
+    ) -> (crate::cache::PostedKey, Arc<crate::posting::PostedFiles>) {
+        let cache = &p.app.cache;
+        let key = crate::cache::PostedKey {
+            operations: paths.iter().map(|(id, key, _)| (*id, *key)).collect(),
+            paths: paths
+                .iter()
+                .map(|(_, _, path)| crate::cache::PathId(Arc::clone(path)))
+                .collect(),
+            project: Arc::new(p.app.project().clone()),
+            post: crate::PostSelection::parse("linuxcnc").load().unwrap(),
+            grouping: crate::posting::OutputGrouping::default(),
+            generation: cache.generation(),
+            replaced: cache.replaced(),
+        };
+        let files = Arc::new(crate::posting::PostedFiles {
+            files: vec![("01.ngc".into(), "G0 X0\n".into())],
+            reports: Vec::new(),
+            notes: Vec::new(),
+            warnings: Vec::new(),
+            short_blocks: Vec::new(),
+            toolpath: openchuck_types::ir::Toolpath::default(),
+            file_seconds: std::collections::BTreeMap::new(),
+            settings: None,
+        });
+        (key, files)
+    }
+
+    /// The same toolpath with one more note: a toolpath made differently
+    /// under the same key.
+    fn made_differently(
+        path: &crate::operation::OperationPath,
+    ) -> Arc<crate::operation::OperationPath> {
+        let mut other = path.clone();
+        other
+            .notes
+            .push(openchuck_path::Notice::information("made differently"));
+        Arc::new(other)
+    }
+
+    /// Issue #999 gaps 1 and 2 (decision 0711): a forced run puts a toolpath
+    /// that differs from the one a posting run put under the same key in the
+    /// window after the forced run counted its replacement. The put itself
+    /// is a replacement: the operations made after the old one, and the
+    /// files posted from it, are dropped, so a forced run cancelled after
+    /// this put leaves no dependent entry beside the new toolpath.
+    #[test]
+    fn req_gc_07_req_ui_09_a_put_over_a_different_path_drops_what_was_made_on_the_old_one() {
+        let mut p = TestProject::new("put-over-different");
+        p.app.register_strategy(Arc::new(OneRing)).unwrap();
+        let first = p.add_operation("Ring", "one_ring");
+        p.add_operation("Ring again", "one_ring");
+        p.app.regenerate().unwrap();
+        let cache = &p.app.cache;
+        let kept = cache.entries_kept();
+        assert_eq!(kept.len(), 2);
+        let (_, key, path) = kept.iter().find(|(id, ..)| *id == first).unwrap().clone();
+        // The forced run counted its replacement; the posting run, started
+        // after, kept its own toolpath and the files it posted from it.
+        cache.replaced_differently(&[]);
+        let (generation, replaced) = (cache.generation(), cache.replaced());
+        cache.put(first, key, Arc::clone(&path), generation, replaced, &[]);
+        let dependent = kept.iter().find(|(id, ..)| *id != first).unwrap();
+        let dependent_path = Arc::clone(&dependent.2);
+        cache.put(
+            dependent.0,
+            dependent.1,
+            dependent_path,
+            generation,
+            replaced,
+            &[],
+        );
+        let (posted_key, files) = posted_under(&p, &[(first, key, Arc::clone(&path))]);
+        cache.put_posted(Some(posted_key.clone()), files);
+        assert!(cache.has_posted());
+        assert_eq!(cache.entries_kept().len(), 2);
+        // The forced run's put replaces that toolpath under the same key.
+        let after = cache.put(
+            first,
+            key,
+            made_differently(&path),
+            generation,
+            replaced,
+            &[],
+        );
+        assert_eq!(after.1, Some(replaced + 1), "counted as a replacement");
+        assert_eq!(cache.replaced(), replaced + 1);
+        assert!(!cache.has_posted(), "the files posted from the old one");
+        let now = cache.entries_kept();
+        assert_eq!(now.len(), 1, "no dependent beside the replaced entry");
+        assert_eq!(now[0].0, first);
+        // The same toolpath again is not a replacement.
+        assert_eq!(
+            cache
+                .put(
+                    first,
+                    key,
+                    Arc::clone(&now[0].2),
+                    generation,
+                    replaced + 1,
+                    &[]
+                )
+                .1,
+            None
+        );
+        assert_eq!(cache.replaced(), replaced + 1);
+        // The run's own earlier results are kept.
+        let own = (dependent.0, dependent.1);
+        cache.put(
+            own.0,
+            own.1,
+            Arc::clone(&dependent.2),
+            generation,
+            replaced + 1,
+            &[],
+        );
+        cache.put(
+            first,
+            key,
+            made_differently(&now[0].2),
+            generation,
+            replaced + 1,
+            &[own],
+        );
+        assert_eq!(cache.entries_kept().len(), 2);
+    }
+
+    /// Issue #999 gap 2 (CodeRabbit, Major): posted files are kept for the
+    /// toolpaths they were posted from, not for any toolpath that has the
+    /// same key.
+    #[test]
+    fn req_gc_07_posted_files_are_bound_to_the_paths_they_were_made_from() {
+        let mut p = TestProject::new("posted-bound-to-paths");
+        p.app.register_strategy(Arc::new(OneRing)).unwrap();
+        let ring = p.add_operation("Ring", "one_ring");
+        p.app.regenerate().unwrap();
+        let cache = &p.app.cache;
+        let (_, key, path) = cache.entries_kept().remove(0);
+        let (posted_key, files) = posted_under(&p, &[(ring, key, Arc::clone(&path))]);
+        cache.put_posted(Some(posted_key.clone()), files);
+        assert!(cache.posted(&posted_key).is_some());
+        // The same key and an equal toolpath that is not the one posted from.
+        let other = crate::cache::PostedKey {
+            paths: vec![crate::cache::PathId(Arc::new((*path).clone()))],
+            ..posted_key
+        };
+        assert!(cache.posted(&other).is_none());
+    }
+
+    /// Issue #999 gap 3 (decision 0711, NFR-12): a run kept from before a
+    /// forced run made a toolpath differently is not written, previewed or
+    /// planned, and a plan made before it is not written; a run made after
+    /// is.
+    #[test]
+    fn req_gc_07_req_nfr_12_output_from_a_run_kept_across_a_replaced_toolpath_is_refused() {
+        let mut p = TestProject::new("output-across-replaced");
+        p.app.register_strategy(Arc::new(OneRing)).unwrap();
+        p.add_operation("Ring", "one_ring");
+        let out = p.dir.join("out");
+        p.app
+            .set_post(Some(crate::PostSelection::Builtin("makera-z1".into())));
+        let run = Arc::new(p.app.regenerate().unwrap());
+        assert!(!run.gcode.is_empty());
+        let plan = p.app.prepare_output(&out, &run).unwrap();
+        assert!(p.app.output_preview(&run).is_ok());
+        p.app.note_toolpath_replaced_for_tests();
+        assert!(matches!(
+            p.app.output_preview(&run),
+            Err(crate::AppError::OutOfDate)
+        ));
+        assert!(matches!(
+            p.app.prepare_output(&out, &run),
+            Err(crate::AppError::OutOfDate)
+        ));
+        let report = p.app.write_output(&plan, false);
+        assert!(!report.is_complete(), "a plan from before is refused");
+        assert!(!out.exists(), "nothing written");
+        // A run made after the replacement is current.
+        let now = Arc::new(p.app.regenerate().unwrap());
+        assert!(p.app.output_preview(&now).is_ok());
+        assert!(p.app.prepare_output(&out, &now).is_ok());
     }
 
     #[test]
