@@ -139,12 +139,17 @@ fn req_ui_23_the_whole_row_is_the_target() {
     let (mut rig, root, made) = rig_with_recent("list-row", 2);
     let name = text_at(&rig, "job-1").unwrap();
     let when = text_at(&rig, "10 min ago").unwrap();
-    // Between the name and the time, at the row's middle.
-    let at = egui::pos2((name.right() + when.left()) / 2.0, name.bottom() + 2.0);
-    assert!(
-        !rig.visible_text_rects().iter().any(|(_, r)| r.contains(at)),
-        "the point is on no text"
-    );
+    // On the name's line, between the name and the time, away from any
+    // text. The folder line under it can be as wide as the row (a long
+    // temporary folder on Windows), so the point stays on the first line.
+    let texts = rig.visible_text_rects();
+    let at = (1..20)
+        .map(|i| {
+            let x = name.right() + (when.left() - name.right()) * i as f32 / 20.0;
+            egui::pos2(x, name.center().y)
+        })
+        .find(|p| !texts.iter().any(|(_, r)| r.contains(*p)))
+        .unwrap_or_else(|| panic!("a point on no text beside {name:?}: {texts:?}"));
     rig.click(at);
     rig.frame(Vec::new());
     match &rig.shell.dialog {
