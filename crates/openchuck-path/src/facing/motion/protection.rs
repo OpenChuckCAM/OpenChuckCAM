@@ -139,7 +139,7 @@ pub fn verify_protected_clearance(
         }
         for solid in setup.protected.iter().chain(setup.tabs) {
             context.check_cancelled()?;
-            if !body.clear_solid(*solid, previous.a == end.a, rotary, end, margin + roundoff)? {
+            if !body.clear_solid(solid, previous.a == end.a, rotary, end, margin + roundoff)? {
                 return Err(refuse(&format!(
                     "move {index} has no continuous complete-tool separation from protected geometry"
                 )));
@@ -180,7 +180,7 @@ impl Body {
     #[allow(clippy::float_cmp)] // Exactly axial is required by the disc proof.
     fn clear_solid(
         &self,
-        solid: Solid,
+        solid: &Solid,
         fixed: bool,
         rotary: RotaryMapping,
         end: ToolPose,
@@ -206,7 +206,7 @@ impl Body {
         // actual overlapping axial slab, not over the tab's unrelated end.
         // Its disc and the full swept-body UH rectangle must be disjoint.
         let axis = solid.axis().get();
-        if solid.as_cuboid().is_none() && axis.x.abs() == 1. && axis.y == 0. && axis.z == 0. {
+        if solid.is_round() && axis.x.abs() == 1. && axis.y == 0. && axis.z == 0. {
             let s0 = ((self.x.0 - gap - solid.base().x) * axis.x)
                 .min((self.x.1 + gap - solid.base().x) * axis.x)
                 .max(0.);
@@ -230,8 +230,12 @@ impl Body {
         // boxes and other tab orientations. Failure is refusal, not collision
         // sampling or an inference from clear endpoints.
         let plane = FacingPlane::side(rotary, end.a)?;
-        let rect = plane.bounds(std::iter::empty::<Point3>(), &[solid], 0.)?;
-        let support = plane.support(std::iter::empty::<Point3>(), &[solid])?;
+        let rect = plane.bounds(
+            std::iter::empty::<Point3>(),
+            std::slice::from_ref(solid),
+            0.,
+        )?;
+        let support = plane.support(std::iter::empty::<Point3>(), std::slice::from_ref(solid))?;
         Ok(separated(self.across, (rect.min()[1], rect.max()[1]), gap)
             || self.height.0 >= support + gap)
     }

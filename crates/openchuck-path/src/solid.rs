@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Analytic solids for workholding and retaining tabs (requirements SET-09
-//! and OP-21; work breakdown slice 21b; decision record 0035 item 2).
+//! Solids for workholding and retaining tabs (requirements SET-09 and
+//! OP-21; work breakdown slice 21b; decision record 0035 item 2).
 //!
-//! A [`Solid`] is a capped cylinder or frustum on any axis, or a box with
-//! faces parallel to the model's planes: the held region of a setup (a
-//! cylinder about the rotary axis on round stock, the stock's own box section
-//! on box stock; decision record 0160) and each tab. It answers the
-//! queries of [`SurfaceSource`](crate::SurfaceSource) in closed form, so a
+//! A [`Solid`] is a capped cylinder or frustum on any axis, a box with
+//! faces parallel to the model's planes, or a closed mesh: the held region
+//! of a setup (a cylinder about the rotary axis on round stock, the stock's
+//! own box section on box stock, decision record 0160; the blank itself
+//! over the gripped length on imported stock, decision record 0748 item 5)
+//! and each tab. It answers the queries of
+//! [`SurfaceSource`](crate::SurfaceSource), so a
 //! [`CompositeSurface`](crate::CompositeSurface) can join it to the model's
-//! surface:
+//! surface. A cylinder or frustum answers in closed form:
 //!
 //! - **closest point**: the problem reduces to the solid's half-plane section
 //!   (axial position `s`, radius `rho`), where the boundary is three line
@@ -31,6 +33,10 @@
 //! it, the ray by the slab method, and the tool drop by the mesh
 //! drop-cutter's vertex, edge and facet tests on its twelve triangles.
 //!
+//! A mesh ([`Solid::from_mesh`], [`Solid::between`]) answers from its
+//! triangles through their bounding volume hierarchy, as the model's own
+//! mesh does, and says what is inside it as [`MeshStock`] does.
+//!
 //! Everything is double precision, millimetres and the model frame, and
 //! nothing depends on threads or randomness, so results are identical at any
 //! thread count (NFR-06). Bad input is an error, never a panic (NFR-07).
@@ -43,10 +49,11 @@ use openchuck_types::tool::profile::RevolvedProfile;
 
 use crate::cutter::{Contact, ToolLine};
 use crate::error::{PathError, Result};
-use crate::surface::{RayHit, SurfacePoint};
+use crate::stock::{MeshStock, StockModel};
+use crate::surface::{RayHit, SurfacePoint, SurfaceSource};
 
-/// A capped cylinder or frustum (the solid between two parallel discs), or a
-/// box with faces parallel to the model's planes.
+/// A capped cylinder or frustum (the solid between two parallel discs), a
+/// box with faces parallel to the model's planes, or a closed mesh.
 ///
 /// The base disc is centred on `base`, the top disc lies `length` along
 /// `axis`; the radius changes linearly between them (equal radii give a
@@ -54,8 +61,10 @@ use crate::surface::{RayHit, SurfacePoint};
 /// solid (OP-21 validation). A box ([`Solid::cuboid`]) reads as a solid along
 /// X: its base is the centre of its low-X face, its length its X extent, and
 /// both radii the radius of the circle about its X centre line through the
-/// corners of its section.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// corners of its section. A mesh ([`Solid::from_mesh`]) reads as the box
+/// round it does. Only a cylinder or frustum is the solid its reading
+/// describes ([`Solid::is_round`]); the reading of a box or a mesh holds it.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Solid {
     base: Point3,
     axis: UnitVec3,
@@ -64,8 +73,39 @@ pub struct Solid {
     length: f64,
     base_radius: f64,
     top_radius: f64,
-    /// The box, for a solid made by [`Solid::cuboid`].
-    cuboid: Option<Aabb>,
+    form: Form,
+}
+
+/// What a solid is, and so how it answers.
+#[derive(Debug, Clone, PartialEq)]
+enum Form {
+    /// A cylinder or frustum: the reading along the axis is the solid.
+    Round,
+    /// A box with faces parallel to the model's planes.
+    Box(Aabb),
+    /// A closed mesh. Shared, so a solid is cheap to copy.
+    Mesh(std::sync::Arc<MeshSolid>),
+}
+
+/// A closed mesh as a solid.
+#[derive(Debug)]
+struct MeshSolid {
+    /// The mesh: its triangles for the surface queries, and what is inside.
+    stock: MeshStock,
+    volume: f64,
+    area: f64,
+}
+
+impl MeshSolid {
+    fn surface(&self) -> &crate::surface::MeshSurface {
+        self.stock.surface()
+    }
+}
+
+impl PartialEq for MeshSolid {
+    fn eq(&self, other: &Self) -> bool {
+        self.surface().tessellation() == other.surface().tessellation()
+    }
 }
 
 fn positive(name: &str, value: f64) -> Result<()> {
@@ -124,7 +164,7 @@ impl Solid {
             length,
             base_radius,
             top_radius,
-            cuboid: None,
+            form: Form::Round,
         })
     }
 
@@ -152,14 +192,69 @@ impl Solid {
             size.x,
             corner,
         )?;
-        solid.cuboid = Some(bounds);
+        solid.form = Form::Box(bounds);
         Ok(solid)
     }
 
-    /// The box, for a solid made by [`Solid::cuboid`]; `None` for a cylinder
-    /// or frustum.
+    /// A closed mesh as a solid. Fails when the mesh is not usable geometry,
+    /// does not enclose a solid ([`MeshStock::new`]) or has no volume. A
+    /// mesh whose faces all look inward is taken the right way out.
+    pub fn from_mesh(mesh: &TriangleMesh) -> Result<Self> {
+        mesh.validate()?;
+        let (volume, area) = crate::slab::volume_and_area(mesh);
+        let turned;
+        let mesh = if volume < 0.0 {
+            turned = TriangleMesh {
+                vertices: mesh.vertices.clone(),
+                triangles: mesh.triangles.iter().map(|&[a, b, c]| [a, c, b]).collect(),
+            };
+            &turned
+        } else {
+            mesh
+        };
+        positive("solid's volume", volume.abs())?;
+        let stock = MeshStock::new(mesh)?;
+        let mut solid = Self::cuboid(stock.bounds())?;
+        solid.form = Form::Mesh(std::sync::Arc::new(MeshSolid {
+            stock,
+            volume: volume.abs(),
+            area,
+        }));
+        Ok(solid)
+    }
+
+    /// The part of the closed mesh `mesh` from `x_start` to `x_end` along X,
+    /// as a solid: the held region of imported stock, which is the blank
+    /// itself over the gripped length (SET-09; decision record 0748 item 5).
+    /// The mesh is cut at the two planes and closed across each cut with its
+    /// own section there, whatever its outline. Fails when the mesh does not
+    /// enclose a solid or has no material in that length.
+    pub fn between(mesh: &TriangleMesh, x_start: f64, x_end: f64) -> Result<Self> {
+        Self::from_mesh(&crate::slab::between(mesh, x_start, x_end)?)
+    }
+
+    /// The box, for a solid made by [`Solid::cuboid`]; `None` for any other.
     pub fn as_cuboid(&self) -> Option<Aabb> {
-        self.cuboid
+        match self.form {
+            Form::Box(b) => Some(b),
+            Form::Round | Form::Mesh(_) => None,
+        }
+    }
+
+    /// The triangles of a solid that is a mesh ([`Solid::from_mesh`],
+    /// [`Solid::between`]); `None` for any other.
+    pub fn as_mesh(&self) -> Option<&TriangleMesh> {
+        match &self.form {
+            Form::Mesh(m) => Some(m.surface().tessellation()),
+            Form::Round | Form::Box(_) => None,
+        }
+    }
+
+    /// Whether the solid is a cylinder or frustum, so that its base, top,
+    /// axis and radii are the solid itself. For a box or a mesh they only
+    /// hold it.
+    pub fn is_round(&self) -> bool {
+        matches!(self.form, Form::Round)
     }
 
     /// The centre of the base disc.
@@ -194,9 +289,13 @@ impl Solid {
 
     /// The exact volume, `pi/3 L (R0^2 + R0 R1 + R1^2)`.
     pub fn volume(&self) -> f64 {
-        if let Some(b) = self.cuboid {
-            let d = b.max - b.min;
-            return d.x * d.y * d.z;
+        match &self.form {
+            Form::Box(b) => {
+                let d = b.max - b.min;
+                return d.x * d.y * d.z;
+            }
+            Form::Mesh(m) => return m.volume,
+            Form::Round => {}
         }
         let (r0, r1) = (self.base_radius, self.top_radius);
         PI / 3.0 * self.length * (r0 * r0 + r0 * r1 + r1 * r1)
@@ -204,21 +303,30 @@ impl Solid {
 
     /// The exact area of the two discs and the side.
     pub fn surface_area(&self) -> f64 {
-        if let Some(b) = self.cuboid {
-            let d = b.max - b.min;
-            return 2.0 * (d.x * d.y + d.y * d.z + d.z * d.x);
+        match &self.form {
+            Form::Box(b) => {
+                let d = b.max - b.min;
+                return 2.0 * (d.x * d.y + d.y * d.z + d.z * d.x);
+            }
+            Form::Mesh(m) => return m.area,
+            Form::Round => {}
         }
         let (r0, r1) = (self.base_radius, self.top_radius);
         let slant = self.length.hypot(r1 - r0);
         PI * (r0 * r0 + r1 * r1 + (r0 + r1) * slant)
     }
 
-    /// True when `point` lies inside the solid or on its surface.
+    /// True when `point` lies inside the solid or on its surface. A point
+    /// exactly on the surface of a mesh may read either way.
     pub fn contains(&self, point: Point3) -> bool {
-        if let Some(b) = self.cuboid {
-            return (b.min.x..=b.max.x).contains(&point.x)
-                && (b.min.y..=b.max.y).contains(&point.y)
-                && (b.min.z..=b.max.z).contains(&point.z);
+        match &self.form {
+            Form::Box(b) => {
+                return (b.min.x..=b.max.x).contains(&point.x)
+                    && (b.min.y..=b.max.y).contains(&point.y)
+                    && (b.min.z..=b.max.z).contains(&point.z);
+            }
+            Form::Mesh(m) => return m.stock.contains(point),
+            Form::Round => {}
         }
         let (s, w) = self.split(point);
         (0.0..=self.length).contains(&s) && w.length() <= self.radius_at(s)
@@ -226,8 +334,10 @@ impl Solid {
 
     /// A box that holds the whole solid.
     pub fn bounds(&self) -> Aabb {
-        if let Some(b) = self.cuboid {
-            return b;
+        match &self.form {
+            Form::Box(b) => return *b,
+            Form::Mesh(m) => return m.stock.bounds(),
+            Form::Round => {}
         }
         let a = self.axis.get();
         let top = self.top();
@@ -254,11 +364,15 @@ impl Solid {
         }
     }
 
-    /// The solid as triangles with `segments` around, counter-clockwise seen
-    /// from outside. Used for display and fallback; the queries do not use it.
+    /// The solid as triangles, counter-clockwise seen from outside: a
+    /// cylinder or frustum with `segments` around, a box as its twelve, a
+    /// mesh as its own. Used for display and fallback; the queries of a
+    /// cylinder, frustum or box do not use it.
     pub fn mesh(&self, segments: u32) -> TriangleMesh {
-        if let Some(b) = self.cuboid {
-            return box_mesh(b);
+        match &self.form {
+            Form::Box(b) => return box_mesh(*b),
+            Form::Mesh(m) => return m.surface().tessellation().clone(),
+            Form::Round => {}
         }
         let n = segments.max(3);
         let top = self.top();
@@ -292,8 +406,10 @@ impl Solid {
         if !point.is_finite() {
             return None;
         }
-        if let Some(b) = self.cuboid {
-            return Some(box_project(b, point));
+        match &self.form {
+            Form::Box(b) => return Some(box_project(*b, point)),
+            Form::Mesh(m) => return m.surface().project(point),
+            Form::Round => {}
         }
         let (s, w) = self.split(point);
         let rho = w.length();
@@ -340,8 +456,10 @@ impl Solid {
         if !origin.is_finite() {
             return None;
         }
-        if let Some(b) = self.cuboid {
-            return box_ray(b, origin, direction, max_distance);
+        match &self.form {
+            Form::Box(b) => return box_ray(*b, origin, direction, max_distance),
+            Form::Mesh(m) => return m.surface().cast_ray(origin, direction, max_distance),
+            Form::Round => {}
         }
         let a = self.axis.get();
         let d = direction.get();
@@ -412,7 +530,10 @@ impl Solid {
     /// side and returns where it first touches the solid; `None` when the
     /// tool would not touch it anywhere on the line.
     pub fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
-        if let Some(b) = self.cuboid {
+        if let Form::Mesh(m) = &self.form {
+            return m.surface().drop_tool(profile, line);
+        }
+        if let Form::Box(b) = self.form {
             // A box out of the tool's reach gives nothing: every candidate of
             // the triangle tests lies within the cutting radius of the line.
             // Saying so at once gives the same answer (issue #382).
@@ -492,7 +613,14 @@ impl Solid {
     pub(crate) fn highest_along(&self, line: &ToolLine) -> f64 {
         let u = line.axis.get();
         let along = |p: Point3| (p - line.origin).dot(u);
-        if let Some(b) = self.cuboid {
+        // A mesh by the box round it: no point of it is higher than the
+        // highest corner of that box, which is all the caller needs.
+        let boxed = match &self.form {
+            Form::Box(b) => Some(*b),
+            Form::Mesh(m) => Some(m.stock.bounds()),
+            Form::Round => None,
+        };
+        if let Some(b) = boxed {
             return (0..8u8)
                 .map(|i| {
                     along(Point3::new(

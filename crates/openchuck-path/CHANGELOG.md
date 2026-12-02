@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.91.0 (CLAW; decision 0748, proposed; breaking)
+
+- **Added (imported stock, SET-04):** `MeshStock`, a `StockModel` over a closed triangle mesh: what is inside it, where a ray enters it, how far it reaches from the rotary axis, its reach profile, and `MeshStock::spans_along`, the stretches of a ray that are inside it. A mesh whose surface does not enclose a solid is refused, saying how many edges are open and where one of them is. `stock_model` gives the model for any `Stock`: the formula for a cylinder or a box, the mesh for an imported solid.
+- **Added (the held region of imported stock, SET-09):** a closed mesh is a kind of `Solid`. `Solid::from_mesh` makes one, and `Solid::between` makes the part of a closed mesh between two positions along X, cut there and closed with the mesh's own section: the held region of imported stock is the blank itself over the gripped length. `Solid::as_mesh` gives its triangles, and `Solid::is_round` says whether a solid is a cylinder or frustum, whose base, top and radii are the solid itself. A mesh solid answers `project`, `cast_ray`, `drop_tool`, `contains`, `bounds`, `volume`, `surface_area` and `mesh` like any other, so it joins a `CompositeSurface` and the facing setup unchanged.
+- **Breaking:** `Solid` is no longer `Copy` (a mesh solid shares its triangles); clone it where it was copied. `AnalyticStock::from_stock` refuses an imported stock by saying it has no formula; use `stock_model`.
+
 ## Unreleased (issue #1161; decision 0756, proposed; not breaking, output unchanged)
 
 - **Added:** `BrepBase`, `BrepSurface::base()` and `BrepSurface::from_base()`: a surface over the faces of another, with its own drop settings (`with_exact_drops`, `with_refined_placement`) and the other's exact-face error data and refined tessellations, built once. `BrepSurface::new` and `with_faces` are unchanged and make their own base.

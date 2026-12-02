@@ -217,8 +217,8 @@ fn req_op_24_req_op_21_outward_widening_tab_refuses_with_independent_collision_w
         stock: &stock,
         tool: &tool,
         machine: &machine,
-        tabs: &[tab],
-        protected: &[tab],
+        tabs: std::slice::from_ref(&tab),
+        protected: std::slice::from_ref(&tab),
         held: [Some((0., 5.)), None],
         projection_error: Some(0.),
     };
@@ -295,8 +295,8 @@ fn req_op_24_req_op_21_frustum_obstruction_mirrors_with_held_end_and_off_axis_ta
             stock: &stock,
             tool: &tool,
             machine: &machine,
-            tabs: &[tab],
-            protected: &[tab],
+            tabs: std::slice::from_ref(&tab),
+            protected: std::slice::from_ref(&tab),
             held,
             projection_error: Some(0.),
         };
@@ -323,8 +323,8 @@ fn req_op_24_req_op_21_cylindrical_tab_flanks_stay_outside_and_cover_the_remaini
         stock: &stock,
         tool: &tool,
         machine: &machine,
-        tabs: &[tab],
-        protected: &[tab],
+        tabs: std::slice::from_ref(&tab),
+        protected: std::slice::from_ref(&tab),
         held: [Some((0., 5.)), None],
         projection_error: Some(0.),
     };
@@ -388,8 +388,8 @@ fn req_op_24_req_op_21_cylindrical_tab_flanks_stay_outside_and_cover_the_remaini
     .unwrap();
     let head = Solid::cylinder(Point3::new(5., 0., 0.), UnitVec3::X, 5., 3.).unwrap();
     let both_tabs = FacingSetup {
-        tabs: &[head, tab],
-        protected: &[head, tab],
+        tabs: &[head.clone(), tab.clone()],
+        protected: &[head.clone(), tab.clone()],
         ..setup
     };
     assert!(
@@ -466,8 +466,8 @@ fn req_op_24_req_op_21_end_tab_views_follow_negative_a_sense_offset_and_maximum_
         stock: &stock,
         tool: &tool,
         machine: &machine,
-        tabs: &[tab],
-        protected: &[tab],
+        tabs: std::slice::from_ref(&tab),
+        protected: std::slice::from_ref(&tab),
         held: [Some((0., 5.)), None],
         projection_error: Some(0.),
     };

@@ -246,9 +246,7 @@ pub fn verify_end_coverage(
             )?;
             let protected = setup.protected.iter().chain(setup.tabs).any(|solid| {
                 let axis = solid.axis();
-                if solid.as_cuboid().is_some()
-                    || !(axis == UnitVec3::X || axis.get() == -UnitVec3::X.get())
-                {
+                if !solid.is_round() || !(axis == UnitVec3::X || axis.get() == -UnitVec3::X.get()) {
                     return false;
                 }
                 let base = solid.base();

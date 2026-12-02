@@ -50,7 +50,7 @@ pub(super) fn bands(
         [] => (1, None, None),
         [tab] => {
             let axial = tab.axis() == UnitVec3::X || tab.axis().get() == -UnitVec3::X.get();
-            if tab.as_cuboid().is_some()
+            if !tab.is_round()
                 || !axial
                 || target < tab.base().x.min(tab.top().x)
                 || target > tab.base().x.max(tab.top().x)

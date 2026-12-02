@@ -365,6 +365,13 @@ impl Range {
             self.include(lo)?;
             return self.include(hi);
         }
+        if let Some(mesh) = solid.as_mesh() {
+            // A mesh reaches as far as its furthest corner.
+            for v in &mesh.vertices {
+                self.include(v.to_vec().dot(direction))?;
+            }
+            return Ok(());
+        }
         // A frustum is the convex hull of its cap discs; a linear functional
         // attains its extremes on those discs. Cross length avoids cancellation
         // when the projection direction is almost parallel to the solid axis.

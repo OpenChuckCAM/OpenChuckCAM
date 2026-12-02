@@ -34,12 +34,12 @@ fn req_op_24_all_planar_extents_and_margins_use_their_own_geometry() {
     let part = part();
     let tab = Solid::cylinder(Point3::new(50., 7., 0.), UnitVec3::X, 10., 2.).unwrap();
     let whole = FacingExtent::default()
-        .planar(plane, &stock(), &part, &[tab], 0.)
+        .planar(plane, &stock(), &part, std::slice::from_ref(&tab), 0.)
         .unwrap();
     assert_eq!(whole.min(), [-10., -8.]);
     assert_eq!(whole.max(), [10., 8.]);
     let p = FacingExtent::Part
-        .planar(plane, &stock(), &part, &[tab], 0.)
+        .planar(plane, &stock(), &part, std::slice::from_ref(&tab), 0.)
         .unwrap();
     assert_eq!(p.min(), [-2., -3.]);
     assert_eq!(p.max(), [4., 5.]);
@@ -58,7 +58,11 @@ fn req_op_24_round_extent_is_axial_span_with_full_circumference_and_axial_margin
         (FacingExtent::Part, (8., 52.)),
         (FacingExtent::PartPlusTabs, (8., 62.)),
     ] {
-        assert_eq!(mode.axial(&stock(), &part(), &[tab], 2.).unwrap(), expected);
+        assert_eq!(
+            mode.axial(&stock(), &part(), std::slice::from_ref(&tab), 2.)
+                .unwrap(),
+            expected
+        );
     }
 }
 
