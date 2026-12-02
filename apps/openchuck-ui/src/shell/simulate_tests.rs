@@ -2298,3 +2298,74 @@ fn req_ui_14_a_banner_that_appears_after_a_dialog_stays_under_it_and_esc_closes_
     assert!(!rig.shell.export.is_open(), "Esc closes the dialog");
     std::fs::remove_dir_all(&rig.dirs[0]).ok();
 }
+
+#[test]
+fn req_sim_16_req_ui_08_add_roughing_from_simulate_opens_the_new_operation() {
+    // Taking "Add roughing before this operation" on Simulate opens the
+    // Operations step on the new roughing, so its settings are in the
+    // inspector before the user generates (decision record 0698, TL-3; the
+    // follow-up to #1051's review).
+    let mut rig = simulated("sim-rough-opens");
+    let app = rig.shell.app.as_mut().unwrap();
+    let mut flat = app.project().tools()[0].clone();
+    flat.id = openchuck_app::project::id::ToolId::new();
+    flat.name = "4 mm flat".into();
+    flat.tool.shape = openchuck_app::tools::ToolShape::FlatEnd;
+    app.execute(openchuck_app::Command::Add {
+        item: openchuck_app::project::Item::Tool(flat),
+        placement: openchuck_app::project::Placement::End,
+    })
+    .unwrap();
+    let op = app.project().operations()[0].id;
+    assert_eq!(rig.shell.step, Step::Simulate);
+    rig.shell
+        .message_action(openchuck_app::overview::MessageAction::AddRoughingBefore(
+            op,
+        ));
+    for _ in 0..3 {
+        rig.frame(Vec::new());
+    }
+    let added = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    assert_ne!(added, op, "the roughing is placed first");
+    assert_eq!(rig.shell.step, Step::Operations);
+    assert_eq!(rig.shell.selected, Some(Selection::Operation(added)));
+    assert!(rig.shows("Roughing for"), "{:?}", rig.texts());
+}
+
+#[test]
+fn req_sim_16_a_go_to_chosen_while_playback_prepares_is_applied_when_it_is_ready() {
+    // A Go to chosen while playback is still being prepared is kept and
+    // applied once it is ready, not dropped (issue #935; the follow-up to
+    // #1051's review). A new run drops it, since its stretch is the old
+    // run's.
+    let mut rig = simulated("sim-go-to-wait");
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    let start = rig.shell.play.first_move_of(op).unwrap();
+    let run = rig.shell.run.last().unwrap().clone();
+    rig.shell
+        .play
+        .set_run(rig.shell.app.as_ref().unwrap(), run.clone());
+    assert!(rig.shell.play.is_preparing());
+    assert!(!rig.shell.play.go_to(op, 3), "not ready yet");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while rig.shell.play.is_preparing() {
+        assert!(Instant::now() < deadline, "playback never got ready");
+        rig.frame(Vec::new());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rig.frame(Vec::new());
+    assert_eq!(rig.shell.play.moves_done(), start + 3);
+    // Chosen, then replaced by a new run before it was ready: dropped.
+    rig.shell
+        .play
+        .set_run(rig.shell.app.as_ref().unwrap(), run.clone());
+    assert!(!rig.shell.play.go_to(op, 5));
+    rig.shell.play.set_run(rig.shell.app.as_ref().unwrap(), run);
+    while rig.shell.play.is_preparing() {
+        assert!(Instant::now() < deadline, "playback never got ready");
+        rig.frame(Vec::new());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rig.frame(Vec::new());
+    assert_ne!(rig.shell.play.moves_done(), start + 5);
+}

@@ -615,3 +615,31 @@ fn req_sim_16_req_nfr_07_drilling_is_not_offered_roughing_first() {
     let refused = app.add_roughing_before(id).unwrap_err().to_string();
     assert!(refused.contains("not warned"), "{refused}");
 }
+
+#[test]
+fn req_sim_16_a_whole_number_stock_to_leave_is_carried_to_the_added_roughing() {
+    // A stock to leave saved as a whole number (1, not 1.0) is the same
+    // allowance: the roughing added before the operation leaves at least it
+    // (decision record 0698, TL-3; the follow-up to #1051's review).
+    let mut app = crankshaft("load-rough-whole", 25.0, &[finish()]);
+    let finish_id = app.project().operations()[0].id;
+    app.set_parameter(
+        finish_id,
+        "stock_to_leave",
+        Some(ParameterValue::Integer(1)),
+    )
+    .unwrap();
+    assert_eq!(
+        app.project()
+            .operation(finish_id)
+            .and_then(|o| o.parameters.get("stock_to_leave").cloned()),
+        Some(ParameterValue::Integer(1)),
+        "the whole number is kept as it was set"
+    );
+    let rough = app.add_roughing_before(finish_id).unwrap();
+    let leave = app
+        .project()
+        .operation(rough)
+        .and_then(|o| o.parameters.get("stock_to_leave").cloned());
+    assert_eq!(leave, Some(ParameterValue::Number(1.0)));
+}

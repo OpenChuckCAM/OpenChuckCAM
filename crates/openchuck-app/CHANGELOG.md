@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (TOOL-LOAD, TL-3 follow-up; issue #1051's review)
+
+- **Fixed:** `Application::add_roughing_before` takes the operation's own Stock to leave when it is stored as a whole number (`ParameterValue::Integer`), not only as a decimal.
+
 ## Unreleased (TOOL-LOAD, TL-3; issues #844 and #935; decision 0698, accepted)
 
 - **Added:** `Application::add_roughing_before`: rotary roughing just before an operation that is the first to cut in its setup, with the tool `tool_load::roughing_tool` chooses (a flat end with cutting data for its material, the operation's own first) and a stock to leave never below the operation's own, as one undoable step; refused, saying why, otherwise. `overview::MessageAction::AddRoughingBefore`, offered on such an operation's Tool load warning. `OperationSimulation::id`, the simulated operation's id.

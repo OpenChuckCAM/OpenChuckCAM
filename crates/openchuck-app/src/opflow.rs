@@ -204,6 +204,10 @@ impl Application {
             .get(openchuck_path::params::names::STOCK_TO_LEAVE)
         {
             Some(openchuck_project::ParameterValue::Number(v)) if v.is_finite() => *v,
+            // A whole number of millimetres is the same allowance, as the
+            // path reads it.
+            #[allow(clippy::cast_precision_loss)]
+            Some(openchuck_project::ParameterValue::Integer(v)) => *v as f64,
             _ => 0.0,
         };
         let diameter = project
