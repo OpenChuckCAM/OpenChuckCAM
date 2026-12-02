@@ -392,6 +392,9 @@ pub struct PlaybackPanel {
     run: Option<Arc<Regeneration>>,
     data_job: Option<JobHandle<PlaybackData>>,
     data: Option<PlaybackData>,
+    /// A Go to chosen while the playback was being prepared, applied once
+    /// it is ready (issue #935); a new run drops it.
+    pending_go_to: Option<(openchuck_app::project::id::OperationId, usize)>,
     playback: Playback,
     /// Which groups' paths are drawn, as the project says (issue 213), as
     /// last given to the path jobs.
@@ -467,6 +470,7 @@ impl Default for PlaybackPanel {
             run: None,
             data_job: None,
             data: None,
+            pending_go_to: None,
             playback: Playback::new(),
             visible: Vec::new(),
             moves: ShownMoves::ALL,
@@ -1118,6 +1122,9 @@ impl PlaybackPanel {
                         self.tool_dirty = true;
                         self.data = Some(data);
                         self.window_numbers();
+                        if let Some((operation, first)) = self.pending_go_to.take() {
+                            self.go_to(operation, first);
+                        }
                     }
                     Err(e) => self.error = Some(e.to_string()),
                 }
@@ -1729,13 +1736,18 @@ impl PlaybackPanel {
     /// Moves the play head to the start of move `first` (counted from 0) of
     /// `operation`'s moves and pauses: Go to on the removal-rate block
     /// (issue #935; decision record 0698, Q2). False, with nothing moved,
-    /// while the playback is not ready or the operation is not in it.
+    /// while the playback is not ready (a Go to chosen while it is being
+    /// prepared is applied once it is) or the operation is not in it.
     pub fn go_to(
         &mut self,
         operation: openchuck_app::project::id::OperationId,
         first: usize,
     ) -> bool {
         let Some(data) = self.data.clone() else {
+            // Kept until the playback being prepared is ready.
+            if self.data_job.is_some() {
+                self.pending_go_to = Some((operation, first));
+            }
             return false;
         };
         let timeline = &data.timeline;

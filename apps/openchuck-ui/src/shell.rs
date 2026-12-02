@@ -1713,7 +1713,12 @@ impl Shell {
             MessageAction::AddRoughingBefore(operation) => {
                 let Some(app) = &mut self.app else { return };
                 match app.add_roughing_before(operation) {
-                    Ok(added) => self.show_item(ItemRef::Operation(added)),
+                    // On Operations, so its settings are in the inspector
+                    // whichever step the link was taken on.
+                    Ok(added) => {
+                        self.open_step(Step::Operations);
+                        self.show_item(ItemRef::Operation(added));
+                    }
                     Err(e) => {
                         self.dialog = Some(Dialog::Error(Failure::new("Add roughing", e)));
                     }

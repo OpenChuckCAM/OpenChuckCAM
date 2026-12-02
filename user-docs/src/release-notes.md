@@ -213,6 +213,9 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Go to the heaviest cut.** In the Simulate step's removal-rate results, choose an operation's **Highest** or **Load** figure to move playback to the start of that stretch (#935).
 - **Fixed: the cut section's unit.** The **Tool load** warning and the Results line gave the cut section as "mm² per millimetre of travel"; they now give it as a cut section in mm², with what it means.
 - **Fixed: drilling's Load figure.** A radial drilling operation past its limit no longer shows its **Load** figure in the warning colour, since drilling is measured but not warned of.
+- **Fixed: a whole-number stock to leave and Add roughing.** An operation whose **Stock to leave** was saved as a whole number (such as 1) got roughing that left only the usual default; the roughing now leaves at least the operation's own.
+- **Fixed: Add roughing opens the new operation.** Taking **Add roughing before this operation** while on the Simulate step now opens the **Operations** step on the new roughing, so its settings are shown.
+- **Fixed: Go to while playback is being prepared.** Choosing **Highest** or **Load** before playback is ready no longer does nothing; playback goes there as soon as it is ready.
 
 ### G-code generation and posts
 
