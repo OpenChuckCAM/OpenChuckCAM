@@ -69,6 +69,19 @@ struct State {
     replaced: u64,
 }
 
+impl State {
+    /// Counts a replacement, and drops the posted files and every result but
+    /// those in `made`.
+    fn drop_for_replacement(&mut self, made: &[(OperationId, Key)]) {
+        self.posted = None;
+        self.replaced += 1;
+        for (id, versions) in &mut self.entries {
+            versions.retain(|(key, _)| made.contains(&(*id, *key)));
+        }
+        self.entries.retain(|_, versions| !versions.is_empty());
+    }
+}
+
 /// Everything posting reads (issue #698, OI-2022): every operation of the run
 /// by the key of its result, which fixes its toolpath and the stock it was
 /// made on, the project, which holds every name, number and setting the
@@ -78,6 +91,9 @@ struct State {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PostedKey {
     pub(crate) operations: Vec<(OperationId, Key)>,
+    /// The toolpath of each of `operations`, by identity: an equal key can
+    /// stand for a toolpath made differently (issue #999).
+    pub(crate) paths: Vec<PathId>,
     pub(crate) project: Arc<Project>,
     pub(crate) post: openchuck_post::PostDefinition,
     pub(crate) grouping: crate::posting::OutputGrouping,
@@ -86,6 +102,16 @@ pub(crate) struct PostedKey {
     /// read it, with its own (decision 0711): files posted by a run that
     /// overlapped a later one are from the old toolpath.
     pub(crate) replaced: u64,
+}
+
+/// A toolpath by identity: equal only to the very same allocation.
+#[derive(Debug, Clone)]
+pub(crate) struct PathId(pub(crate) Arc<OperationPath>);
+
+impl PartialEq for PathId {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// Cached results by operation, shared between the application and its jobs.
@@ -158,8 +184,19 @@ impl PipelineCache {
         self.lock().generation
     }
 
-    /// Stores a result. Nothing is stored if the cache was cleared since
-    /// `generation` was read, because the result may predate the change.
+    /// Stores a result and returns the toolpath now kept under the key (the
+    /// one already there when it is equal) with the count of replacements
+    /// after it when it was a replacement itself (issue #999). Nothing is stored if the
+    /// cache was cleared since `generation` was read, or a replacement was
+    /// counted since `replaced` was read, because the result may predate it.
+    ///
+    /// A result that differs from the one kept under the same key is a
+    /// toolpath made differently, as "Regenerate all" finds (decision 0711).
+    /// It is counted here, under the same lock as the store, because a
+    /// result another run put in the window after that run counted its own
+    /// replacement would otherwise stay, with the results and posted files
+    /// made on it. They are dropped, but for `made`, the results of the
+    /// caller's own run so far.
     pub(crate) fn put(
         &self,
         id: OperationId,
@@ -167,11 +204,29 @@ impl PipelineCache {
         value: Arc<OperationPath>,
         generation: u64,
         replaced: u64,
-    ) {
+        made: &[(OperationId, Key)],
+    ) -> (Arc<OperationPath>, Option<u64>) {
         let mut state = self.lock();
         let keep = state.versions;
         if keep == 0 || state.generation != generation || state.replaced != replaced {
-            return;
+            return (value, None);
+        }
+        let existing = state
+            .entries
+            .get(&id)
+            .and_then(|versions| versions.iter().find(|(k, _)| *k == key))
+            .map(|(_, entry)| Arc::clone(&entry.path));
+        let differs = existing.as_ref().is_some_and(|old| **old != *value);
+        // An equal toolpath keeps the allocation already held, so the files
+        // posted from it stay the ones for this toolpath.
+        let value = match existing {
+            Some(old) if !differs => old,
+            _ => value,
+        };
+        if differs {
+            let mut own = made.to_vec();
+            own.push((id, key));
+            state.drop_for_replacement(&own);
         }
         let versions = state.entries.entry(id).or_default();
         versions.retain(|(k, _)| *k != key);
@@ -180,12 +235,14 @@ impl PipelineCache {
             (
                 key,
                 Entry {
-                    path: value,
+                    path: Arc::clone(&value),
                     stock: None,
                 },
             ),
         );
         versions.truncate(keep);
+        let now = differs.then_some(state.replaced);
+        (value, now)
     }
 
     /// Keeps `stock`, the setup's simulation just after the operation, with
@@ -266,13 +323,7 @@ impl PipelineCache {
     /// stock, under a key that is still equal. A result, a stock or posted
     /// files from a run that read the count before this are not kept.
     pub(crate) fn replaced_differently(&self, made: &[(OperationId, Key)]) {
-        let mut state = self.lock();
-        state.posted = None;
-        state.replaced += 1;
-        for (id, versions) in &mut state.entries {
-            versions.retain(|(key, _)| made.contains(&(*id, *key)));
-        }
-        state.entries.retain(|_, versions| !versions.is_empty());
+        self.lock().drop_for_replacement(made);
     }
 
     /// The first stock kept, with its operation and key: lets a test hand it
@@ -289,6 +340,27 @@ impl PipelineCache {
                     .map(|s| (*id, *key, Arc::clone(&entry.path), Arc::clone(s)))
             })
         })
+    }
+
+    /// Every result kept, as a test reads them.
+    #[cfg(test)]
+    pub(crate) fn entries_kept(&self) -> Vec<(OperationId, Key, Arc<OperationPath>)> {
+        let state = self.lock();
+        state
+            .entries
+            .iter()
+            .flat_map(|(id, versions)| {
+                versions
+                    .iter()
+                    .map(|(key, entry)| (*id, *key, Arc::clone(&entry.path)))
+            })
+            .collect()
+    }
+
+    /// Whether posted files are kept.
+    #[cfg(test)]
+    pub(crate) fn has_posted(&self) -> bool {
+        self.lock().posted.is_some()
     }
 
     /// How many times a kept toolpath was made again differently.
@@ -580,6 +652,7 @@ mod tests {
         let cache = PipelineCache::default();
         let key = PostedKey {
             operations: Vec::new(),
+            paths: Vec::new(),
             project: Arc::new(test.app.project().clone()),
             post: crate::PostSelection::parse("linuxcnc").load().unwrap(),
             grouping: crate::posting::OutputGrouping::default(),

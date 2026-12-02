@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased (PROJECT-UX-A; issue #706; decision 0735, accepted)
+
+- **Added:** `recent::RecentProject`, a recent project's folder and when it was last opened (seconds since 1970); a settings file's older bare folder entries still load, with no time. `recent::folder_forms` (the folder that holds a project, shortened home first then from the middle, keeping the drive or share), `recent::parent_shown`, `recent::shown` (no `\\?\` prefix) `recent::opened_label` (the last-opened time in words on the local calendar: "Just now", "5 min ago", "2 h ago", "Yesterday", the weekday, "12 Nov", "12 Nov 2025") and `recent::LocalZone` (the computer's time zone, or a named or fixed one), through the new dependency `jiff` 1.0.3 (`default-features = false`; `std`, `tz-system`, `tzdb-zoneinfo`, `tzdb-bundle-platform`).
+- **Changed:** `UserSettings::recent` holds `RecentProject` entries; `UserSettings::opened` takes the time. Added `recent_folders`, `remove_recent`, `restore_recent`, `relocated` and `clear_recent` (for Undo and Locate…), and `settings::missing_in`, which reports the folders not found among those asked about. `forget_missing` and `forget_missing_in` are removed: a missing folder is kept until the user removes it.
+
+## Unreleased (PROJECT-UX-B, B3; issue #702; decision 0738, accepted)
+
+- **Added:** `autosave`: `Schedule` (when to save: at once when turned on with changes, then an interval after the first unsaved change; waits for typing, a dialog or an unsaved recovery; a failure said once and retried), `Frame`, `Step`, `Wait`, `MINUTES`. `UserSettings::auto_save` (off by default) and `auto_save_minutes` (1 to 30, default 5).
+
+## Unreleased (PROJECT-UX-B, B2; issue #704; decision 0737, accepted)
+
+- **Changed:** `UserSettings::units` keeps "in" as well as "mm" (any other text reads as "mm"); it chooses how the interface shows and reads lengths and feeds. Nothing stored in a project changes.
+
+## Unreleased (PROJECT-UX-B, B4; issue #754; decision 0739, accepted)
+
+- **Added:** `bug_report`: `Sources`, `Choice`, `entries` (build information, logs, and the project's own files, model files and program files when chosen, with `contents.txt`), `without_home` (the home folder as "~"), `preview`, `crc32`, `zip_bytes` and `write_zip` (a stored zip written through a temporary file), `home_folder`.
+
+## Unreleased (SIM-UX; issues #454 and #538; decision 0740, accepted)
+
+- **Changed:** `Application::start_stock_surface` takes `colours` and colours only the cut part at the end of a setup's program; an earlier cut part, and every frame from `start_playing_stock_surface`, is plain. Both return `Arc<StockSurface>`; the final coloured cut part is made once and kept with the playback.
+- **Changed:** preparing playback no longer builds the sample index; it is built the first time colours are made (#538).
+- **Added:** `StockPlayback::is_final` and `colours_ready`, the hidden `samples_built`, `Application::start_preparing_deviation` (job "prepare deviation colours") and `SimulateSettings::deviation_in_background`.
+
 ## Unreleased (MOPUP-1, PR B5; issues #859 items 3 and 4, #860 items 4 and 5)
 
 - **Changed output (Facing a STEP part in a bounding-box stock):** Facing's stock box, its held intervals and its automatic tabs come from the placed tessellation, in the preview and in generation alike (`facing::setup_inputs`), as the simulation, the held regions and the setup checks take them; a bounding-box stock is resolved once, as the box round the tessellation. Facing still checks the part against the enclosure of its exact faces. Before, the preview placed automatic tabs from the enclosure and Facing derived its stock box from it, so they could differ by the tessellation's gap to the exact faces. An STL part, and other stock shapes, are unchanged.

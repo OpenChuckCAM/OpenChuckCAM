@@ -48,11 +48,13 @@ impl Dialog {
             Self::Rename { .. } => "Rename",
             Self::Keys => "Keyboard shortcuts",
             Self::About => "About",
+            Self::BugReport(_) => "Save files for a bug report",
             Self::Settings => "Settings",
             Self::Error(_) => "Error message",
             Self::CopyLinked(_) => "Copy linked models",
             Self::FirstRunCopy { .. } => "Copy from the release",
             Self::AdaptiveHeight { .. } => "Turn on adaptive spacing",
+            Self::RecentMissing(_) => "Recent project not found",
         }
     }
 }
@@ -218,7 +220,12 @@ impl Shell {
             .map(openchuck_app::Application::drain_actions);
         let chosen = self.recent_clicked.take();
         let clicks = ctx.output(|o| o.events.iter().filter_map(click_text).collect::<Vec<_>>());
-        let clicks = without_folder_name(clicks, chosen.as_deref());
+        let mut clicks = without_folder_name(clicks, chosen.as_deref());
+        // The start card's rows are list items, never logged by their label
+        // (it holds the folder); what was done is logged by name (NFR-18).
+        if let Some(done) = self.recent_ui.logged.take() {
+            clicks.push(format!("click: '{done}'"));
+        }
         let step = self.history_clicked.take();
         let clicks = without_step_text(clicks, step.as_deref());
         #[cfg(test)]
