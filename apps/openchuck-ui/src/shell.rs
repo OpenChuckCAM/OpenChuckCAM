@@ -54,6 +54,8 @@ use crate::viewport::Viewport;
 use crate::workholding_panel::WorkholdingPanel;
 
 mod actions;
+mod autosave;
+mod bug_report;
 mod checkpoints;
 mod dock;
 mod frame;
@@ -68,6 +70,10 @@ mod tree;
 
 #[cfg(test)]
 mod adaptive_tests;
+#[cfg(test)]
+mod autosave_tests;
+#[cfg(test)]
+mod bug_report_tests;
 #[cfg(test)]
 mod checkpoint_tests;
 #[cfg(test)]
@@ -84,6 +90,8 @@ mod recent_tests;
 mod reminder_tests;
 #[cfg(test)]
 mod start_page_tests;
+#[cfg(test)]
+mod units_tests;
 
 use dock::DockTab;
 pub(crate) use frame::{chip, primary_button};
@@ -168,6 +176,8 @@ enum Dialog {
     Keys,
     /// About the program (Help).
     About,
+    /// Help > Save files for a bug report… (NFR-20).
+    BugReport(bug_report::Draft),
     /// The settings the program keeps for the user on this computer: what is
     /// recorded in the log (NFR-18).
     Settings,
@@ -230,6 +240,8 @@ pub struct Shell {
     /// The recent project chosen in this frame, so the action log can leave
     /// its folder name out (NFR-18).
     recent_clicked: Option<std::path::PathBuf>,
+    /// Auto-save's clock and what it last decided (PRJ-08).
+    autosave: autosave::State,
     /// Whether the undo history popover is open (UI-22).
     history_open: bool,
     /// Whether the popover's current row takes the keyboard when it is next
@@ -238,6 +250,10 @@ pub struct Shell {
     /// The history row chosen in this frame, so the action log can leave its
     /// text, which may hold a value, out (NFR-18).
     history_clicked: Option<String>,
+    /// Where a test has the bug-report file saved, instead of the platform's
+    /// save dialog.
+    #[cfg(test)]
+    bug_report_path: Option<PathBuf>,
     /// A model dropped with no project open: the New project dialog it
     /// opened is named after it, and OK opens the import window on it
     /// (UI-23; decision record 0697 item 2). It lives only while that
@@ -462,9 +478,12 @@ impl Shell {
             edit_context: None,
             open_hint: None,
             recent_clicked: None,
+            autosave: autosave::State::default(),
             history_open: false,
             history_focus: false,
             history_clicked: None,
+            #[cfg(test)]
+            bug_report_path: None,
             start_import: None,
             new_name: None,
             drop_note: None,
@@ -750,6 +769,9 @@ impl Shell {
         self.jobs.clear();
         self.tool_numbers_changed = false;
         self.dropped_pick = None;
+        // Auto-save's clock, its failure and its last save belong to the
+        // project that was open (PRJ-08).
+        self.autosave.schedule = openchuck_app::autosave::Schedule::default();
         // What the user did is a Jobs entry, not a message (decision record
         // 0536 section 8).
         self.jobs
@@ -946,6 +968,7 @@ impl Shell {
             for message in [
                 reminders::recovered(app),
                 reminders::tool_numbers(app, self.tool_numbers_changed),
+                self.autosave_message(),
                 self.dropped_pick
                     .map(|d| reminders::dropped_pick(app.project(), d)),
             ]
@@ -1015,6 +1038,9 @@ impl Shell {
         match app.save() {
             Ok(()) => {
                 self.recovery.saved(app.revision());
+                // A save by hand also restarts auto-save's clock, and ends
+                // a failure it was reporting.
+                self.autosave.schedule.saved_by_hand();
                 self.jobs
                     .record(&format!("Saved {}", app.location().display()));
                 // The warnings of unsaved work clear (decision record 0536
@@ -2709,6 +2735,13 @@ impl Shell {
                     close = true;
                 }
             }
+            Dialog::BugReport(mut draft) => {
+                if self.bug_report_dialog(ui, &mut draft) {
+                    close = true;
+                } else {
+                    self.dialog = Some(Dialog::BugReport(draft));
+                }
+            }
             Dialog::About => {
                 let build = openchuck_buildinfo::current_text();
                 let project = self.project_facts().map(|(_, _, path)| path);
@@ -2727,6 +2760,16 @@ impl Shell {
                     }
                 });
                 ui.label("Keeps three periodic checkpoints and one interim checkpoint after 15 seconds without a confirmed change. Recovery never saves over your project automatically.");
+                let (least, _, most) = openchuck_app::autosave::MINUTES;
+                let mut auto_minutes = self.settings.auto_save_minutes;
+                ui.horizontal(|ui| {
+                    ui.label("Auto-save interval (minutes)");
+                    if ui.add(egui::DragValue::new(&mut auto_minutes).range(least..=most)).changed() {
+                        self.settings.auto_save_minutes = auto_minutes;
+                        self.settings_touched();
+                    }
+                });
+                ui.label("With Auto-save on (the switch in the title bar), the project is saved this often while it has changes, as File > Save saves it.");
                 let (least, _, most, step) = openchuck_app::settings::PLAYBACK_MEMORY_MB;
                 let mut memory = self.settings.simulate.playback_memory_mb;
                 ui.horizontal(|ui| {
@@ -3248,6 +3291,11 @@ impl Shell {
     fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         crate::focus::begin_frame(&ctx);
+        // Every number box of the frame reads the user's units (UI-18).
+        crate::units::set_display(
+            &ctx,
+            crate::units::Display::from_setting(&self.settings.units),
+        );
         self.edit_context = Some(ctx.clone());
         if self.recovery.is_closing() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -3291,6 +3339,7 @@ impl Shell {
             self.recovery.cancel_install(app.location());
         }
         self.checkpoint_frame(&ctx);
+        self.autosave_frame(&ctx);
         crate::focus::end_frame(&ctx);
         self.text_had_focus = ctx.text_edit_focused();
         self.record_actions_frame(&ctx);

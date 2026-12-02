@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (PROJECT-UX-B, B3; issue #702; decision 0738, accepted)
+
+- **Added:** `autosave`: `Schedule` (when to save: at once when turned on with changes, then an interval after the first unsaved change; waits for typing, a dialog or an unsaved recovery; a failure said once and retried), `Frame`, `Step`, `Wait`, `MINUTES`. `UserSettings::auto_save` (off by default) and `auto_save_minutes` (1 to 30, default 5).
+
+## Unreleased (PROJECT-UX-B, B2; issue #704; decision 0737, accepted)
+
+- **Changed:** `UserSettings::units` keeps "in" as well as "mm" (any other text reads as "mm"); it chooses how the interface shows and reads lengths and feeds. Nothing stored in a project changes.
+
+## Unreleased (PROJECT-UX-B, B4; issue #754; decision 0739, accepted)
+
+- **Added:** `bug_report`: `Sources`, `Choice`, `entries` (build information, logs, and the project's own files, model files and program files when chosen, with `contents.txt`), `without_home` (the home folder as "~"), `preview`, `crc32`, `zip_bytes` and `write_zip` (a stored zip written through a temporary file), `home_folder`.
+
 ## Unreleased (SIM-UX; issues #454 and #538; decision 0740, accepted)
 
 - **Changed:** `Application::start_stock_surface` takes `colours` and colours only the cut part at the end of a setup's program; an earlier cut part, and every frame from `start_playing_stock_surface`, is plain. Both return `Arc<StockSurface>`; the final coloured cut part is made once and kept with the playback.
