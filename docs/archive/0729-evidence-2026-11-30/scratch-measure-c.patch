@@ -1,0 +1,107 @@
+diff --git a/crates/openchuck-app/tests/step_accuracy.rs b/crates/openchuck-app/tests/step_accuracy.rs
+index b36a5e04..3ec3bebc 100644
+--- a/crates/openchuck-app/tests/step_accuracy.rs
++++ b/crates/openchuck-app/tests/step_accuracy.rs
+@@ -436,3 +436,102 @@ fn req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_t
+         assert!(c.upper <= target + settings().tolerance, "{o:?}: {c:?}");
+     }
+ }
++
++#[test]
++fn scratch_measure_c_at_the_deep_stations() {
++    use openchuck_path::surface::SurfaceSource;
++    use openchuck_path::{BrepSurface, GapQuery, ToolLine};
++    use openchuck_types::geometry::UnitVec3;
++    let bytes = std::fs::read(
++        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/step/valid/blisk.step"),
++    )
++    .unwrap();
++    let cancel = CancelToken::new();
++    let imported = StepImporter::new()
++        .import(
++            &bytes,
++            &ImportOptions::default(),
++            &JobContext::new(&cancel, &NoProgress),
++        )
++        .unwrap();
++    let ModelGeometry::Brep(model) = imported.geometry else {
++        panic!()
++    };
++    // The harness's placement: the disk's axis (its longest extent) along X,
++    // centred, its start at X 10.
++    let bounds = |m: &BrepModel| {
++        let mut lo = [f64::INFINITY; 3];
++        let mut hi = [f64::NEG_INFINITY; 3];
++        for f in &m.faces {
++            for v in &f.tessellation.vertices {
++                for (i, c) in [v.x, v.y, v.z].into_iter().enumerate() {
++                    lo[i] = lo[i].min(c);
++                    hi[i] = hi[i].max(c);
++                }
++            }
++        }
++        (lo, hi)
++    };
++    let (lo, hi) = bounds(&model);
++    let spans = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
++    let mut steps = Vec::new();
++    if spans[2] > spans[0] && spans[2] > spans[1] {
++        steps.push(TransformStep::Rotate {
++            axis: Axis::Y,
++            angle: Degrees(90.0),
++        });
++    } else if spans[1] > spans[0] && spans[1] > spans[2] {
++        steps.push(TransformStep::Rotate {
++            axis: Axis::Z,
++            angle: Degrees(-90.0),
++        });
++    }
++    steps.push(TransformStep::CentreOnRotaryAxis);
++    let rotated = transform_brep(&model, &brep_placement(&model, &steps).unwrap()).unwrap();
++    let x0 = bounds(&rotated).0[0];
++    steps.push(TransformStep::Translate {
++        x: 10.0 - x0,
++        y: 0.0,
++        z: 0.0,
++    });
++    let placed = transform_brep(&model, &brep_placement(&model, &steps).unwrap()).unwrap();
++    let profile = flat_end(3.0).profile().unwrap();
++    let tool = ConvexTool::new(&profile).unwrap();
++    let exact = Geometry::of_faces(&placed).unwrap();
++    let surface = BrepSurface::new(&placed)
++        .unwrap()
++        .with_refined_placement(Some(0.003125));
++    let list = std::fs::read_to_string(std::env::var("DEEP").unwrap()).unwrap();
++    for l in list.lines() {
++        let v: Vec<&str> = l.split_whitespace().collect();
++        let n = |i: usize| v[i].parse::<f64>().unwrap();
++        let tip = Point3::new(n(2), n(3), n(4));
++        let axis = Vec3::new(n(5), n(6), n(7));
++        let c = exact.clearance(&tool, tip, axis, &settings()).unwrap();
++        let line = ToolLine {
++            origin: tip,
++            axis: UnitVec3::new(axis).unwrap(),
++        };
++        let g = surface
++            .tool_gap(&profile, &line, &GapQuery::pose(1.25 * 0.01))
++            .unwrap();
++        println!(
++            "station {} {}: logged M-T [{}, {}], again [{:.6}, {:.6}]; measure C [{:.6}, {:.6}] -> {}",
++            v[0],
++            v[1],
++            v[9],
++            v[8],
++            c.lower,
++            c.upper,
++            g.lower,
++            g.upper,
++            if g.lower >= -0.01 {
++                "C proven within 0.01"
++            } else if g.upper < -0.01 {
++                "C deeper than 0.01"
++            } else {
++                "C not decided"
++            }
++        );
++    }
++}

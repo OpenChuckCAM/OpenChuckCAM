@@ -1,0 +1,76 @@
+LANE A (REVIEW) REPORT, as relayed by session_017vEio245niXQJSTVjJArCW to SIMUL-EDGE and the coordinator on 29 Nov 2026 at 10:19Z. Thorough gouge check, commit 6b7c7100 (read-only; no commits, no pushes). Copied verbatim from the message, with HTML entities decoded.
+
+VERDICT
+The proof code (check_motion, the gap search) is not runaway-faulty: a move asking 26k to 35k queries is inside its designed worst case. But the slow cases are much slower than the proof needs, for five reasons that are faults or waste, not the proof. On STEP with a flat end the largest cost is not the proof at all: the tool is placed on a different surface from the one the proof measures (finding 1), and the gap search then grinds on questions it can already tell it cannot settle (finding 2).
+
+HOW I MEASURED
+Read the code, then ran an instrumented scratch copy of 6b7c7100 (counters only; outside the repository). Cases: public blisk STL and public blisk STEP (testdata), 3 mm flat end with 16 mm flute, tolerance T = 0.01, stepover 8 mm (wider than the parent's, to fit the time), adaptive spacing off, part at X 10 to 60. 4 cores. Counts repeat exactly between runs. Times are CPU sums on a shared machine: use them as shares, not as clean timings. STEP runs were cancelled at 9 to 10 minutes and did not finish.
+
+FINDINGS, LARGEST FIRST
+
+1. STEP, flat end: the tool is dropped on the import tessellation, the proof measures the refined one. FAULT. Dominant on step_flat.
+- Simultaneous finishing's exact contact is of kind Ball (simultaneous.rs:528-530), and supports() is true only for a ball (contact.rs:64-69), so the host drops a flat end on the tessellation whatever the setting (openchuck-app operation.rs:743; brep.rs:3062-3074).
+- Measured on blisk.step: the import tessellation is up to 0.04288 mm from the faces (4.3 T; refine.rs:7-9 says the same). The proof measures a tessellation refined to 0.003125 mm (brep.rs:3085).
+- So at many nodes the tool as placed really is deeper than T in the exact surface. The proof fails correctly, but halving cannot move a node, and raised() uses the same drop (simultaneous.rs:3048), so each place is retried to the depth limit.
+- Evidence, 600 s, tessellation drops (as the code does): 195 visible moves done; 1,497 of 2,807 proofs failed; 1,360 of those were repeats at a spot already failed in the same move; 1,161 failed proofs were of moves shorter than 0.01 mm; failures at every depth up to 24; single moves took 85 s, 98 s, 141 s. True depth of the real tool in the exact faces at poses the finest level failed: median 1.68 T.
+- Same run with the flat end forced onto the exact faces (the outline drop that already exists), 540 s including a 104 s refinement: 454 visible and 1,205 hidden moves done; no failed proof under 0.03 mm; per visible move median 30 (was 62), max 2,781 (was 3,349).
+- Obvious fix: with the check on, place on the surface the proof measures (the exact drop where the tool has one, else the refined tessellation). A bull nose has no exact drop (OI-1350), so it needs the refined mesh.
+
+2. The gap search keeps splitting when it can no longer prove the answer. FAULT (waste). Dominant STEP proof cost.
+- Every bound is lowered by the triangle's error e (gap.rs:2328, 2651, 2788) and the result's lower is at most best = h - e (gap.rs:2211-2216). Once best < accept the query can never be proven.
+- The early exit only fires when h + e < accept, and only with a piece budget (gap.rs:2123-2129). Between the two the search runs to its budget (4,096 pieces, simultaneous.rs:379) or, at the finest level, to convergence.
+- On a mesh e = 0, so below the finest level this is rare on STL (69 samples; the 569 at the finest are readings within 1% of T). On STEP it is most of the time: exact-drop run, levels 1 and 2: 5,601 of 6,081 samples ended this way, about 526 s of about 900 s gap CPU; finest: 1,200 of 1,204 failures, 184 s. Pieces per sample 210 to 389 on STEP against 30 on STL.
+- 996 of 1,204 failed proofs in that run had a real reading shallower than 0.5 T: not a cut found, a bound that e stops from closing.
+- Obvious fix: stop as unproven as soon as best < accept.
+
+3. On STEP the error e also eats the allowance. Loose bound, by design (OI-9974).
+- e may be up to 0.3125 T (0.25 x 1.25 T, brep.rs:3085; spline and torus errors are doubled, brep.rs:778). Level 0 grows the tool by 0.5 T (simultaneous.rs:423), so it proves only a real depth under about 0.19 T; the finest only under about 0.69 T (0.99 T on a mesh).
+- Level-0 stretch queries proven: 4.4% on STEP, 9.6% on STL. Level-0 samples proven: 15% on STEP, 59% on STL.
+
+4. The fitter hands the proof moves that already use nearly the whole tolerance. Inherent to this proof, given those moves; this is why a move can ask 26k to 35k queries.
+- A sample proves real depth d only if d + growth (+ e) <= T, and samples are 2 x growth apart (simultaneous.rs:263): 0.01 mm at level 0, 0.000156 mm at the finest.
+- Measured on STL blisk_flat: 2,774 of 2,782 failing level-0 samples sit at the flat end's rim corner, 97% on hidden passes. The real tool's true depth in the part there: median 0.97 T in the main class (1,737 samples, none over T); median 1.00 T, 44% over T, where the finest also fails (710). They are real cuts just under or just over T, not artefacts of the measure.
+- The fitter accepts 0.4 T at three test poses (wrap_fit.rs:33; simultaneous.rs:3205-3209) and up to T after 12 halvings (simultaneous.rs:3230-3275), and its measure does not see the rim between poses (the known blindness).
+- Worst case by the code, when every slot passes only at the finest: 4 + 13 + 52 + 112 = 181 queries per level-0 slot (0.01 mm of travel). Travel counts A's turn at up to 27.5 mm from the axis (flute top plus radius, simultaneous.rs:3396-3422): one degree is 0.48 mm, 48 slots, up to about 8,700 queries. 2 mm of travel is 36k. Observed: proofs with travel of 3 mm or more are 10% of proofs and hold 47% of queries.
+- The coordinator's inference is half right. The stride is set by the growth, not the gap, and one stretch query can stand for many samples (34% of STL proofs took one query). A flat end resting at gap 0 is not the problem; a rim 0.9 to 1.0 T deep is.
+
+5. A failed proof is retried by halving, which cannot cure a failure at one spot. WASTE.
+- simultaneous.rs:3318-3336, up to GOUGE_SPLITS = 32 per move (line 433) and depth 24. Each retry proves its prefix again.
+- STL: 1,526 of 15,981 proofs failed; 630 were repeats at a spot (within 0.02 mm) already failed in that move, holding 44,613 queries, 15% of all. The 12% of moves with any failed proof hold 71% of all queries.
+- STEP as the code runs: 1,360 of 1,497 are repeats, 69% of failed-proof queries.
+- The split also recomputes the quarter nodes it had (middle passed as None, lines 3330-3331). Minor.
+
+6. The stretch query at a level's own growth is almost always redundant. WASTE, cheap to fix.
+- simultaneous.rs:274 asks the level's growth, then line 284 the finest. STL: 111,672 own-growth queries below the finest (38% of all queries, about 12% of gap CPU) proved 9,182 stretches; only 26 of those were not also proven at the finest growth (STEP: 341 of 4,580).
+- Obvious fix: ask the finest first.
+
+7. The whole stretch is asked twice on entering the finest level. FAULT, small.
+- The parent's finest-growth query on a single sample (line 284) is repeated as the child's first query (line 274); the asked flag guards only line 284. STL 6,622 duplicates (2.3% of queries), STEP 1,446 (3.3%).
+
+8. The failing finest sample narrows to GAP_ACCURACY after the answer is decided. WASTE.
+- The last level has no piece budget (simultaneous.rs:300-301), so the exit at gap.rs:2123 never applies. STL: 1,526 such samples, 0.5% of queries, took about 199 s of about 982 s gap CPU (20%), up to 6.9 s each.
+- Caveat: stopping early returns the first point found below T, not the deepest, which changes what gouges() reports (lines 3447-3457).
+
+9. Levels 1 and 2 buy little here. Tuning, not a fault.
+- STL pass rates: level 1 6%, level 2 23%, finest 93%. Levels 1 and 2 cost about 27% of gap CPU.
+
+10. STEP per-query and one-time costs.
+- Refinement: 15,936 to 89,198 triangles took 104 s, once per run, inside a mutex (brep.rs:2491-2513); the other threads wait. Every STEP query also takes that mutex (brep.rs:2496).
+- Triangles per query 77 to 94 on STEP, 25 to 30 on STL. A stretch query costs about 0.3 to 0.7 ms on both. The BVH is not the problem.
+
+11. Small: the travel bound takes the box's corners, about 1.41 x a round part's radius (simultaneous.rs:3407-3415); the comment at 1094 says a tenth where CHECK_GROWTH is a half; the outline is rebuilt on every query (surface.rs:599).
+
+WHAT I DID NOT FIND
+No pose asked twice apart from finding 7. No unbounded loop: every loop has a cap (GOUGE_SPLITS, depth 24, 4 levels, piece budgets).
+
+NOT KNOWN
+- Whether step_flat finishes, and in what time, with findings 1 and 2 fixed: neither STEP run finished, and no fix was tried except forcing exact drops.
+- The parent's settings (stepover, tolerance) and the cause of its 35,791-query move: my largest move was 5,885 at stepover 8. The 181 per slot figure is from the code, not observed.
+- Subby tips: not run (not a public model here).
+- Ball end and bull nose: not measured. A bull nose on STEP has no exact drop, so finding 1 applies to it in full.
+- Whether the fitter's rim cuts over T are in main's output with the check off: I measured depth only at poses the check failed.
+- My true-depth probe samples points on the real tool: a lower bound on depth; on STEP near thin blades its large values (tens of T) are noise and I used only medians.
+- How much findings 6 to 9 save together: the shares overlap and are not additive.
+- Clean timings: the machine was shared with a kernel build during the STL runs.
+
+Logs and the instrumented copy are in this session's scratch directory (session_017vEio245niXQJSTVjJArCW); ask if you want any raw log pasted.

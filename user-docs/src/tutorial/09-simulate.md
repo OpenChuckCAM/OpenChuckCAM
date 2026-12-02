@@ -27,7 +27,7 @@ The results on the right say how closely the cut matches the model:
 - **By operation**: how many moves each makes and the volume it removes.
 - **Cell size 0.100 mm** is the simulation's resolution. The stepped surface in the view is that cell size; it is not the finish the machine would leave. A finer cell is more accurate and slower.
 
-Tick **Deviation colours** at the top of the Inspector to see where the material left is. Grey is on the surface, the blues show material left (darker for more, the darkest for more than 1 mm), and red would be cut below the surface.
+Tick **Deviation colours** at the top of the Inspector to see where the material left is. The colours show the finished result, so they are on the cut part at the end of the program, as in Figure 2. Grey is on the surface, the blues show material left (darker for more, the darkest for more than 1 mm), and red would be cut below the surface.
 
 <figure>
   <img src="../images/hero-2-deviation.png" width="1920" height="1080"
@@ -40,6 +40,6 @@ The most material left in this run, 0.924 mm, is at the inside corner where the 
 > [!WARNING]
 > Treat the simulation as a check on the toolpaths, not a guarantee. It does not model the chuck, the holder or the machine, and it cannot show whether your tool, speed and feed will cut well.
 
-The **Playback** panel also shows the programmed time: about 49 minutes 46 seconds here. This is the sum of the moves at their programmed feeds. It is not an estimate of the machine's time.
+The **Playback** panel also shows the programmed time: about 68 minutes here, about 41 minutes of it the Rough operation, whose ramps into each layer make it longer than a plunge would (with Entry Plunge it is about 23 minutes). This is the sum of the moves at their programmed feeds. It is not an estimate of the machine's time.
 
 When you are satisfied, press **Post and export...** at the bottom right.

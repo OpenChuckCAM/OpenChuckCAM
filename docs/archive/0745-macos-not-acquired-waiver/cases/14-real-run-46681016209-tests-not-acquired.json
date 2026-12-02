@@ -1,0 +1,213 @@
+{
+ "source": "run 46681016209 (main push, caad9af4): macOS Build succeeded, both macOS Tests shares never got a runner (MM, 1 Dec 2026); needs reconstructed",
+ "needs": {
+  "changes": {
+   "result": "success",
+   "outputs": {
+    "gate3": "false",
+    "rust": "true",
+    "win_shards": "",
+    "ubu_shards": "6",
+    "mac_shards": "2",
+    "others": "false",
+    "libs": "true",
+    "step": "false",
+    "records": "true",
+    "any": "true",
+    "fuzz": "false",
+    "docs": "false"
+   }
+  },
+  "gate3": {
+   "result": "skipped",
+   "outputs": {}
+  },
+  "bt-windows": {
+   "result": "skipped",
+   "outputs": {}
+  },
+  "bt-ubuntu": {
+   "result": "success",
+   "outputs": {}
+  },
+  "ui-smoke": {
+   "result": "skipped",
+   "outputs": {}
+  },
+  "step-kernel": {
+   "result": "skipped",
+   "outputs": {}
+  },
+  "libraries-alone": {
+   "result": "success",
+   "outputs": {}
+  },
+  "fast-checks": {
+   "result": "success",
+   "outputs": {}
+  },
+  "fuzz-smoke": {
+   "result": "skipped",
+   "outputs": {}
+  },
+  "docs": {
+   "result": "skipped",
+   "outputs": {}
+  },
+  "bt-macos": {
+   "result": "cancelled",
+   "outputs": {}
+  }
+ },
+ "jobs": [
+  {
+   "id": 142762351508,
+   "name": "macOS / Build (macos-latest)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "macos-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009666",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    },
+    {
+     "number": 11
+    },
+    {
+     "number": 12
+    },
+    {
+     "number": 13
+    },
+    {
+     "number": 14
+    },
+    {
+     "number": 15
+    }
+   ]
+  },
+  {
+   "id": 142773455743,
+   "name": "macOS / Tests (macos-latest, share 1 of 2)",
+   "conclusion": "cancelled",
+   "status": "completed",
+   "labels": [
+    "macos-latest"
+   ],
+   "runner_name": "",
+   "steps": []
+  },
+  {
+   "id": 142773455866,
+   "name": "macOS / Tests (macos-latest, share 2 of 2)",
+   "conclusion": "cancelled",
+   "status": "completed",
+   "labels": [
+    "macos-latest"
+   ],
+   "runner_name": "",
+   "steps": []
+  },
+  {
+   "id": 142790074177,
+   "name": "Each library alone (macos-latest, share 1 of 1)",
+   "conclusion": "success",
+   "status": "completed",
+   "labels": [
+    "macos-latest"
+   ],
+   "runner_name": "GitHub Actions 1000009686",
+   "steps": [
+    {
+     "number": 1
+    },
+    {
+     "number": 2
+    },
+    {
+     "number": 3
+    },
+    {
+     "number": 4
+    },
+    {
+     "number": 5
+    },
+    {
+     "number": 6
+    },
+    {
+     "number": 7
+    },
+    {
+     "number": 8
+    },
+    {
+     "number": 9
+    },
+    {
+     "number": 10
+    }
+   ]
+  }
+ ],
+ "annotations": {
+  "142773455743": [
+   {
+    "annotation_level": "failure",
+    "title": "",
+    "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+   },
+   {
+    "annotation_level": "notice",
+    "title": "",
+    "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+   }
+  ],
+  "142773455866": [
+   {
+    "annotation_level": "failure",
+    "title": "",
+    "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+   },
+   {
+    "annotation_level": "notice",
+    "title": "",
+    "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+   }
+  ]
+ },
+ "event": "push",
+ "expect": 0
+}

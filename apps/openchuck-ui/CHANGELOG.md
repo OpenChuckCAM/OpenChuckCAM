@@ -14,6 +14,10 @@
 
 - **Added:** Help > Save files for a bug report… (`shell::bug_report`): the always-included and chosen parts, the list of what the file holds, and Save through the platform's save dialog. `ExportPanel::written_files`.
 
+## Unreleased (MOPUP-1, PR B5; issue #839 items 1 and 2)
+
+- **Fixed:** in the machine library, Cancel on a saved copy of a machine keeps the warning that its confirmed marks were made on the machine it was copied from; and a value refused at the foot of the window is cleared when Esc puts the applied value back in its box, which sends no change.
+
 ## Unreleased (PROJECT-UX-B; issue #705; decision 0712, accepted)
 
 - **Added:** the undo history popover: the title bar's history button at the right of Undo and Redo, Edit > Undo history and Ctrl H open it; steps newest first, undone steps in italics marked "undone", "Saved … ago" under the step last saved; choosing a row returns to it through the Undo guard; a chosen row is logged without its text (NFR-18).

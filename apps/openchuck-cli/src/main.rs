@@ -158,10 +158,17 @@ enum Action {
         acknowledge_partial_path: bool,
         /// Write the files of this run even though they hold possible
         /// collisions of the tool, its shank or its holder (such as stock
-        /// past the flutes or a tab shorter than the tool; the warnings say
-        /// where). It acknowledges this run only; read each warning first.
+        /// past the flutes or a tool too long to clear the workholding; the
+        /// warnings say where). It acknowledges this run only; read each
+        /// warning first.
         #[arg(long)]
         acknowledge_collision_warnings: bool,
+        /// Write the files of this run even though a retaining tab does not
+        /// meet the part and so holds nothing there (the warning says which
+        /// tab): the part may drop or shift when it is cut free. It
+        /// acknowledges this run only; read each warning first.
+        #[arg(long)]
+        acknowledge_unheld_tabs: bool,
     },
     /// Regenerate and simulate material removal for every operation, then
     /// compare the stock left with each setup's part. Fails when the stock
@@ -317,7 +324,9 @@ enum Action {
         part: Option<String>,
         /// `cylinder=DIAMETER,LENGTH,X_START`, `box=X0,Y0,Z0,X1,Y1,Z1`,
         /// `bbox=OFFSET` (the part's bounding box grown by OFFSET), or `none`.
-        /// Millimetres, in the model frame.
+        /// Millimetres. X_START, X0 and X1 are along the rotary axis, from the
+        /// work zero (Zero at X, with --work-x in the same command if you give
+        /// it); the others are in the model frame.
         #[arg(long)]
         stock: Option<String>,
         /// The stock material's name, or `none`.
@@ -330,8 +339,10 @@ enum Action {
         /// The work offset register (G54 to G59).
         #[arg(long)]
         work_offset: Option<String>,
-        /// Model X of the work zero, which is on the rotary axis, measured
-        /// from the machine's rotary reference point, in mm.
+        /// Zero at X: where the work zero is on the rotary axis, measured from
+        /// the machine's rotary reference point, in mm. It moves only the
+        /// program's X0: the stock, the held regions and the tabs stay where
+        /// they are, and the X values typed for them are from this zero.
         #[arg(long, allow_hyphen_values = true)]
         work_x: Option<f64>,
         /// `RADIUS,SAFE_Z` in mm from the rotary axis, or `machine` to use
@@ -667,6 +678,7 @@ fn run(cli: Cli) -> Result<()> {
             setup_sheet,
             acknowledge_partial_path,
             acknowledge_collision_warnings,
+            acknowledge_unheld_tabs,
         } => {
             let mut app = open_project(&project, threads, create)?;
             if setup_sheet && out.is_none() {
@@ -795,6 +807,26 @@ fn run(cli: Cli) -> Result<()> {
                      check each before running the program",
                     collisions.len(),
                     if collisions.len() == 1 { "" } else { "s" }
+                );
+            }
+            // A tab that holds nothing is written only when this run is
+            // acknowledged, with a flag of its own (issue #963; decision
+            // 0733). A flag asks nothing (GC-16).
+            let unheld = openchuck_app::unheld_tab_warnings(&result);
+            if out.is_some() && !unheld.is_empty() {
+                if !acknowledge_unheld_tabs {
+                    println!("{VERIFY_GCODE_NOTICE}");
+                    anyhow::bail!(
+                        "{} Pass --acknowledge-unheld-tabs to write the files.",
+                        openchuck_app::unheld_tab_refusal(&unheld)
+                    );
+                }
+                eprintln!(
+                    "warning: writing with {} tab{} that hold{} nothing acknowledged for this \
+                     run: the part may drop or shift when it is cut free",
+                    unheld.len(),
+                    if unheld.len() == 1 { "" } else { "s" },
+                    if unheld.len() == 1 { "s" } else { "" },
                 );
             }
             if let Some(out) = &out {
@@ -1217,8 +1249,14 @@ fn run(cli: Cli) -> Result<()> {
                     text => Some(app.find_model(text)?.id),
                 };
             }
+            // Zero at X first: the X values typed for the stock and the tabs in
+            // this command are from the work zero it sets (decision 0699).
+            if let Some(x) = work_x {
+                edited.frame.work_offset.x = Millimetres(x);
+            }
+            let frame = openchuck_app::position::WorkFrame::of_setup(&edited.frame);
             if let Some(stock) = stock {
-                edited.stock = parse_stock(&stock)?;
+                edited.stock = parse_stock(&stock, frame)?;
             }
             if let Some(material) = material {
                 edited.material = (material != "none").then_some(material);
@@ -1231,9 +1269,6 @@ fn run(cli: Cli) -> Result<()> {
                     .with_context(|| {
                         format!("'{register}' is not a work offset; use G54 to G59")
                     })?;
-            }
-            if let Some(x) = work_x {
-                edited.frame.work_offset.x = Millimetres(x);
             }
             if let Some(clearance) = clearance {
                 edited.clearance = parse_clearance(&clearance)?;
@@ -1256,7 +1291,7 @@ fn run(cli: Cli) -> Result<()> {
                 edited.workholding.tabs.clear();
             }
             for text in &tabs {
-                edited.workholding.tabs.push(parse_tab(text)?);
+                edited.workholding.tabs.push(parse_tab(text, frame)?);
             }
             let id = edited.id;
             // The workholding is checked as Apply checks it: a tab outside the
@@ -1291,12 +1326,13 @@ fn run(cli: Cli) -> Result<()> {
                 let report = app.start_default_tabs_report(id).wait()?;
                 for (end, tab) in &report.created {
                     let end_x = tab.x_start.0 + tab.length.0;
+                    // From the setup's work zero (decision 0699).
                     println!(
-                        "Workholding (setup '{}'): added a default tab at the {}, X {:.3} to {:.3} mm",
+                        "Workholding (setup '{}'): added a default tab at the {}, {}",
                         edited.name,
                         end.name(),
-                        tab.x_start.0,
-                        end_x
+                        openchuck_app::position::WorkFrame::of_setup(&edited.frame)
+                            .x_span(tab.x_start.0, end_x)
                     );
                 }
                 for (end, why) in &report.skipped {
@@ -1889,7 +1925,7 @@ fn find_profile(text: &str, library: Option<&Path>) -> Result<ProfileEntry> {
 }
 
 /// Reads the `--stock` option.
-fn parse_stock(text: &str) -> Result<Option<Stock>> {
+fn parse_stock(text: &str, frame: openchuck_app::position::WorkFrame) -> Result<Option<Stock>> {
     if text == "none" {
         return Ok(None);
     }
@@ -1906,12 +1942,12 @@ fn parse_stock(text: &str) -> Result<Option<Stock>> {
         ("cylinder", [d, l, x]) => Stock::Cylinder {
             diameter: Millimetres(*d),
             length: Millimetres(*l),
-            x_start: Millimetres(*x),
+            x_start: Millimetres(frame.to_setup(*x)),
         },
         ("box", [x0, y0, z0, x1, y1, z1]) => Stock::Box {
             bounds: Aabb {
-                min: Point3::new(*x0, *y0, *z0),
-                max: Point3::new(*x1, *y1, *z1),
+                min: Point3::new(frame.to_setup(*x0), *y0, *z0),
+                max: Point3::new(frame.to_setup(*x1), *y1, *z1),
             },
         },
         ("bbox", [offset]) => Stock::OffsetBoundingBox {
@@ -1960,7 +1996,7 @@ fn parse_numbers(values: &str, whole: &str) -> Result<Vec<f64>> {
 /// Reads a `--tab`: `cylinder=X_START,LENGTH,DIAMETER` or
 /// `frustum=X_START,LENGTH,START_DIAMETER,END_DIAMETER`, with an optional
 /// `@COUNT,START_ANGLE,RADIAL_OFFSET` for tabs around the axis.
-fn parse_tab(text: &str) -> Result<Tab> {
+fn parse_tab(text: &str, frame: openchuck_app::position::WorkFrame) -> Result<Tab> {
     let usage = || {
         format!(
             "'{text}' is not a tab: use cylinder=X_START,LENGTH,DIAMETER or \
@@ -2007,7 +2043,7 @@ fn parse_tab(text: &str) -> Result<Tab> {
     };
     Ok(Tab {
         auto: None,
-        x_start: Millimetres(x_start),
+        x_start: Millimetres(frame.to_setup(x_start)),
         length: Millimetres(length),
         shape,
         layout,
@@ -2078,8 +2114,13 @@ fn print_machine(profile: &MachineProfile) {
     }
     let (lo, hi) = (p.travel.min, p.travel.max);
     println!(
-        "travel:     X {} to {}, Y {} to {}, Z {} to {} mm",
-        lo.x, hi.x, lo.y, hi.y, lo.z, hi.z
+        "travel:     {} to {}, Y {} to {}, Z {} to {} mm",
+        openchuck_app::position::machine_x(lo.x),
+        openchuck_app::position::machine_x(hi.x).trim_start_matches("machine X "),
+        lo.y,
+        hi.y,
+        lo.z,
+        hi.z
     );
     let f = p.max_feeds;
     println!(
@@ -2140,7 +2181,11 @@ fn print_machine(profile: &MachineProfile) {
 /// Prints the held regions and tabs of a setup (SET-09, OP-21). Without a
 /// holding diameter a held region is the stock's own diameter on round stock,
 /// else its outline (decision 0160).
-fn print_workholding(w: &Workholding, stock: Option<&Stock>) {
+fn print_workholding(
+    w: &Workholding,
+    stock: Option<&Stock>,
+    frame: openchuck_app::position::WorkFrame,
+) {
     let own = if matches!(stock, None | Some(Stock::Cylinder { .. })) {
         "the stock's diameter"
     } else {
@@ -2167,11 +2212,11 @@ fn print_workholding(w: &Workholding, stock: Option<&Stock>) {
                 start_diameter,
                 end_diameter,
             } => format!(
-                "frustum, diameter {} mm at X {} to {} mm at X {}",
+                "frustum, diameter {} mm at {} to {} mm at {}",
                 start_diameter.0,
-                t.x_start.0,
+                frame.x(t.x_start.0),
                 end_diameter.0,
-                t.x_start.0 + t.length.0
+                frame.x(t.x_start.0 + t.length.0)
             ),
             _ => "unknown shape".to_owned(),
         };
@@ -2188,10 +2233,9 @@ fn print_workholding(w: &Workholding, stock: Option<&Stock>) {
             _ => "unknown layout".to_owned(),
         };
         println!(
-            "tab {}:      {shape}, X {} to {} mm, {layout}",
+            "tab {}:      {shape}, {} mm, {layout}",
             i + 1,
-            t.x_start.0,
-            t.x_start.0 + t.length.0
+            frame.x_span(t.x_start.0, t.x_start.0 + t.length.0)
         );
     }
 }
@@ -2214,12 +2258,18 @@ fn print_setup(app: &Application, report: &SetupReport) {
             length,
             x_start,
         }) => format!(
-            "cylinder, diameter {} mm, length {} mm, from X {}",
-            diameter.0, length.0, x_start.0
+            "cylinder, diameter {} mm, length {} mm, from {}",
+            diameter.0,
+            length.0,
+            openchuck_app::position::WorkFrame::of_setup(&setup.frame).x(x_start.0)
         ),
         Some(Stock::Box { bounds: b }) => format!(
-            "box, X {} to {}, Y {} to {}, Z {} to {} mm",
-            b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z
+            "box, {} mm, Y {} to {}, Z {} to {} mm",
+            openchuck_app::position::WorkFrame::of_setup(&setup.frame).x_span(b.min.x, b.max.x),
+            b.min.y,
+            b.max.y,
+            b.min.z,
+            b.max.z
         ),
         Some(Stock::OffsetBoundingBox { offset }) => {
             format!("the part's bounding box plus {} mm", offset.0)
@@ -2227,7 +2277,11 @@ fn print_setup(app: &Application, report: &SetupReport) {
         Some(_) => "imported (not available yet)".to_owned(),
     };
     println!("stock:      {stock}");
-    print_workholding(&setup.workholding, setup.stock.as_ref());
+    print_workholding(
+        &setup.workholding,
+        setup.stock.as_ref(),
+        openchuck_app::position::WorkFrame::of_setup(&setup.frame),
+    );
     println!(
         "material:   {}",
         setup.material.as_deref().unwrap_or("not set")
@@ -2283,11 +2337,12 @@ fn print_setup(app: &Application, report: &SetupReport) {
     }
     if let Some(e) = report.part {
         println!(
-            "part size:  radius {:.3} mm about the rotary axis, X {} to {}",
-            e.radius.0, e.bounds.min.x, e.bounds.max.x
+            "part size:  radius {:.3} mm about the rotary axis, {}",
+            e.radius.0,
+            report.work_frame.x_span(e.bounds.min.x, e.bounds.max.x)
         );
     }
-    if report.warnings.is_empty() && report.notes.is_empty() {
+    if report.warnings.is_empty() && report.notes.is_empty() && report.unheld_tabs.is_empty() {
         println!("checks:     no problems found");
     }
     // Each check and note in the one form, with its topic (decision
@@ -2445,8 +2500,13 @@ fn print_inspection(inspection: &ModelInspection) {
     );
     if let Some(b) = summary.bounds {
         println!(
-            "bounds:    X {} to {}, Y {} to {}, Z {} to {} mm (model frame; X is the rotary axis)",
-            b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z
+            "bounds:    {} to {}, Y {} to {}, Z {} to {} mm (model frame; X is the rotary axis)",
+            openchuck_app::position::model_x(b.min.x),
+            openchuck_app::position::model_x(b.max.x).trim_start_matches("model X "),
+            b.min.y,
+            b.max.y,
+            b.min.z,
+            b.max.z
         );
     }
     match report.volume {

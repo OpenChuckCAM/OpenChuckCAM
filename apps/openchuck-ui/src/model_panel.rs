@@ -169,13 +169,19 @@ pub fn unit_source(units: &openchuck_app::model::Units) -> String {
 pub fn describe(step: &TransformStep, display: crate::units::Display) -> String {
     let mm = |v: f64| crate::units::shown_text(&field_row::number(v, Some(3)), "mm", display);
     match step {
-        TransformStep::Translate { x, y, z } => format!(
-            "Translate X {} Y {} Z {} {}",
-            mm(*x),
-            mm(*y),
-            mm(*z),
-            crate::units::shown_unit("mm", display)
-        ),
+        TransformStep::Translate { x, y, z } => {
+            // A placement moves the model before any setup places it, so its X
+            // is a model position and says so (decision 0699, question 3),
+            // with every value in the user's unit (UI-18).
+            format!(
+                "Translate {} {} Y {} Z {} {}",
+                openchuck_app::position::label::MODEL_X,
+                mm(*x),
+                mm(*y),
+                mm(*z),
+                crate::units::shown_unit("mm", display)
+            )
+        }
         TransformStep::Rotate { axis, angle } => format!(
             "Rotate {} about {}",
             field_row::number(angle.0, Some(2)) + "\u{b0}",
@@ -1012,7 +1018,7 @@ mod tests {
                 },
                 crate::units::Display::Millimetres
             ),
-            "Translate X 1.000 Y 0.000 Z -2.500 mm"
+            "Translate model X 1.000 Y 0.000 Z -2.500 mm"
         );
         // In inches (UI-18).
         assert_eq!(
@@ -1024,7 +1030,7 @@ mod tests {
                 },
                 crate::units::Display::Inches
             ),
-            "Translate X 1.0000 Y 0.0000 Z -0.5000 in"
+            "Translate model X 1.0000 Y 0.0000 Z -0.5000 in"
         );
     }
 

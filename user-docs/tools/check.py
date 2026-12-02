@@ -290,7 +290,7 @@ def release_download_problems(site, version):
     install = _page(site, "start/install.html")
     if install is None:
         problems.append("start/install.html is missing")
-    elif f"releases/tag/app-v{version}" not in install:
+    elif not re.search(rf'href="[^"]*releases/tag/app-v{re.escape(version)}(?:[#?][^"]*)?"', install):
         problems.append(f"start/install.html does not link the release page releases/tag/app-v{version}")
     return problems
 

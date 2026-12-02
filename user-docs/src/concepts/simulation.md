@@ -30,6 +30,8 @@ The scale on the view shows the bands from **Overcut** through **On** to **Left 
 
 The colours are drawn on the cut part from the nearest point the comparison measured. Tick **Part** in the view's **Show** to see them on the part's own model, which is finer.
 
+The colours show the finished result, so they are drawn only on the cut part at the end of the program. A cut part before the end, and the cut part while playback plays, is plain, and a line under **Deviation colours** says "Colours show the finished result at the end of the program." The first time the colours are made for a run they can take a few seconds. While you wait, a box at the top of the view says "Colouring the cut part…" with how far it has got, and **Stop** (or <kbd>Esc</kbd>) stops it and turns **Deviation colours** off. With **Prepare deviation data in the background** on, in [Settings](../reference/settings.md), the colours are made after each simulation while nothing else runs, so they show at once.
+
 ## The results
 
 Under **SIMULATION RESULTS**, for each setup:

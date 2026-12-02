@@ -260,7 +260,7 @@ fn req_op_21_req_set_09_roughing_says_when_it_cannot_cut_down_beside_a_tab() {
     assert!(note.contains("', tool '"), "{note}");
     for want in [
         "the tool cannot cut down beside tab 1",
-        "X 0.000 to 4.000 mm",
+        "(X 0.000 to 4.000)",
         "it is 3.175 mm wide and has 3.000 mm of room",
     ] {
         assert!(note.contains(want), "{want:?} not in {note}");

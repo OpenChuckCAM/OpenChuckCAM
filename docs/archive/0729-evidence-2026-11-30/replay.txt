@@ -1,0 +1,45 @@
+    pose plain: Some((-0.014132962067222908, -0.010867037932777093))
+    pose accept: Some((-0.0096438971945907, inf))
+move 788253 len 0.706: stretch None | samples only None | whole swept Some((-0.008263080158275758, inf)) | worst pose f=0.203 [-0.01413, -0.01087]
+    pose plain: Some((-0.0125, -0.0125))
+    pose accept: Some((-0.009824813654125613, inf))
+move 807656 len 0.166: stretch None | samples only None | whole swept Some((-0.015280031280746443, 0.0027800312807464422)) | worst pose f=0.062 [-0.01250, -0.01250]
+    pose plain: Some((-0.01416239291646879, -0.01083760708353121))
+    pose accept: Some((-0.01023456925899093, 0.0006493564998990564))
+move 886825 len 0.713: stretch None | samples only None | whole swept Some((-0.007602681954530554, inf)) | worst pose f=0.266 [-0.01416, -0.01084]
+    pose plain: Some((-0.013856028029824975, -0.011143971970175026))
+    pose accept: Some((-0.0073877751815589355, inf))
+move 896405 len 0.720: stretch None | samples only None | whole swept Some((-0.013856028029824975, 0.0013560280298249743)) | worst pose f=0.156 [-0.01386, -0.01114]
+    pose plain: Some((-0.013856028029824975, -0.011143971970175026))
+    pose accept: Some((-0.00966833830931767, inf))
+move 896409 len 0.718: stretch None | samples only None | whole swept Some((-0.009490347386682463, -0.007175251222413692)) | worst pose f=0.203 [-0.01386, -0.01114]
+    pose plain: Some((-0.013302819715131352, -0.011697180284868647))
+    pose accept: Some((-0.006478456522539503, inf))
+move 913621 len 0.659: stretch None | samples only None | whole swept Some((-0.008865762064702852, inf)) | worst pose f=0.141 [-0.01330, -0.01170]
+    pose plain: Some((-0.01551478529785914, -0.00948521470214086))
+    pose accept: Some((-0.006855480974687005, inf))
+move 914197 len 0.661: stretch None | samples only Some((-0.010652138416321323, 0.00301478529785914)) | whole swept Some((-0.010958510229237106, 0.00301478529785914)) | worst pose f=0.156 [-0.01551, -0.00949]
+    pose plain: Some((-0.01383217698844144, -0.01116782301155856))
+    pose accept: Some((-0.0067092514418857765, inf))
+move 949081 len 0.689: stretch None | samples only None | whole swept Some((-0.007960435956143022, inf)) | worst pose f=0.156 [-0.01383, -0.01117]
+    pose plain: Some((-0.014316368697350059, -0.010683631302649944))
+    pose accept: Some((-0.011714984226416494, 0.002780031276991224))
+move 985693 len 0.719: stretch None | samples only None | whole swept Some((-0.009946760180406633, 0.002780031276991224)) | worst pose f=0.234 [-0.01432, -0.01068]
+    pose plain: Some((-0.013315301377677764, -0.011684698622322236))
+    pose accept: Some((-0.008008550257094403, inf))
+move 1028417 len 0.680: stretch None | samples only None | whole swept Some((-0.0027077777380918075, inf)) | worst pose f=0.172 [-0.01332, -0.01168]
+    pose plain: Some((-0.013802105768277395, -0.011197894231722605))
+    pose accept: Some((-0.007162717355332024, inf))
+move 1128785 len 0.686: stretch None | samples only None | whole swept Some((-0.00993647355269811, -0.008019955976145354)) | worst pose f=0.156 [-0.01380, -0.01120]
+    pose plain: Some((-0.013599703538553786, -0.011400296461446217))
+    pose accept: Some((-0.0063526377188341514, inf))
+move 1135825 len 0.696: stretch None | samples only None | whole swept Some((-0.008598803544082233, inf)) | worst pose f=0.125 [-0.01360, -0.01140]
+    pose plain: Some((-0.013904530839414852, -0.011095469160585151))
+    pose accept: Some((-0.011420462234978744, 0.0019192673853396514))
+move 1147045 len 0.704: stretch None | samples only Some((-0.010007254294416146, 0.0019192673853396514)) | whole swept Some((-0.009716763926746808, inf)) | worst pose f=0.234 [-0.01390, -0.01110]
+    pose plain: Some((-0.015081735073887617, -0.009918264926112384))
+    pose accept: Some((-0.011150023975891349, 0.0017852143500469708))
+move 1157253 len 0.712: stretch None | samples only Some((-0.010414722038647, 0.0017852143500469708)) | whole swept Some((-0.009973289462750667, -0.006162038991373464)) | worst pose f=0.203 [-0.01508, -0.00992]
+    pose plain: Some((-0.015274903656406658, -0.009725096343593344))
+    pose accept: Some((-0.0066586006185822555, inf))
+move 1162685 len 0.717: stretch None | samples only None | whole swept Some((-0.009479809821848938, inf)) | worst pose f=0.281 [-0.01527, -0.00973]
