@@ -69,6 +69,13 @@ impl Shell {
         let step = self.autosave.schedule.step(now, minutes, frame);
         self.autosave.step = step;
         if step != Step::Save {
+            // The window redraws only on input; it is woken when the save is
+            // due, so an untouched window still saves.
+            if step == Step::Idle
+                && let Some(due) = self.autosave.schedule.due()
+            {
+                ctx.request_repaint_after(due.saturating_sub(now));
+            }
             return;
         }
         match app.save() {
@@ -76,9 +83,10 @@ impl Shell {
                 self.recovery.saved(app.revision());
                 self.jobs
                     .record(&format!("Saved automatically {}", app.location().display()));
-                if self.autosave.schedule.saved(now) {
-                    self.overview_dirty = true;
-                }
+                self.autosave.schedule.saved(now);
+                // As after File > Save: what the overview says about unsaved
+                // things (a failure, tool numbers) is said again.
+                self.overview_dirty = true;
             }
             Err(e) => {
                 if self.autosave.schedule.failed(now, minutes, e.to_string()) {

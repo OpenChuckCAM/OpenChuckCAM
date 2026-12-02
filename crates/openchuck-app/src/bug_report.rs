@@ -67,6 +67,11 @@ const fn dos_date(year: u16, month: u16, day: u16) -> u16 {
 /// The folders of a project folder that are not the project's own files.
 const NOT_PROJECT: [&str; 2] = ["models", ".openchuck-recovery"];
 
+/// The start of the name of every recovery folder, the project's own and the
+/// `.openchuck-recovery-copied-…` ones that hold another project's recovery
+/// data: none of them is the project's own files.
+const RECOVERY_PREFIX: &str = ".openchuck-recovery";
+
 /// The entries of the file for `sources` and `choice`, in the order they
 /// are written: the build information, the logs, then the chosen parts, and
 /// last `contents.txt`, which lists them and says what is not included and
@@ -143,20 +148,33 @@ fn add_file(
     match std::fs::read(path) {
         Ok(bytes) => {
             let bytes = if text {
-                match String::from_utf8(bytes) {
-                    Ok(t) => without_home(&t, home).into_bytes(),
-                    Err(e) => e.into_bytes(),
-                }
+                bytes_without_home(bytes, home)
             } else {
                 bytes
             };
             out.push(Entry {
-                name: format!("{folder}/{name}"),
+                name: free_name(out, folder, &name),
                 bytes,
             });
         }
         Err(_) => unread.push(name),
     }
+}
+
+/// `folder/name`, or, when an earlier entry already has that name (two
+/// files of the same name from different folders), `folder/2-name`,
+/// `folder/3-name` and so on: every chosen file is kept, and the same
+/// choice gives the same names.
+fn free_name(out: &[Entry], folder: &str, name: &str) -> String {
+    let taken = |candidate: &str| out.iter().any(|e| e.name == candidate);
+    let first = format!("{folder}/{name}");
+    if !taken(&first) {
+        return first;
+    }
+    (2..)
+        .map(|n| format!("{folder}/{n}-{name}"))
+        .find(|candidate| !taken(candidate))
+        .unwrap_or(first)
 }
 
 /// Adds the project's own text files, in name order, without its model
@@ -172,10 +190,7 @@ fn add_project(out: &mut Vec<Entry>, unread: &mut Vec<String>, folder: &Path, ho
         let path = folder.join(&relative);
         match std::fs::read(&path) {
             Ok(bytes) => {
-                let bytes = match String::from_utf8(bytes) {
-                    Ok(t) => without_home(&t, home).into_bytes(),
-                    Err(e) => e.into_bytes(),
-                };
+                let bytes = bytes_without_home(bytes, home);
                 out.push(Entry {
                     name: format!("project/{relative}"),
                     bytes,
@@ -194,7 +209,9 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result<()
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         if entry.file_type()?.is_dir() {
-            if dir == root && NOT_PROJECT.contains(&name.as_str()) {
+            if dir == root
+                && (NOT_PROJECT.contains(&name.as_str()) || name.starts_with(RECOVERY_PREFIX))
+            {
                 continue;
             }
             collect(root, &path, out)?;
@@ -211,25 +228,71 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result<()
 
 /// `text` with the home folder `home` written as "~", in either separator.
 pub fn without_home(text: &str, home: Option<&Path>) -> String {
+    // A root folder as the home would hide every path; it leaves the text.
+    home_forms(home).iter().fold(text.to_owned(), |text, form| {
+        text.replace(form.as_str(), "~")
+    })
+}
+
+/// The bytes of a text file with the home folder `home` written as "~".
+/// A file that is not all UTF-8 (a log with one stray byte, a file in
+/// another encoding) has the home folder's bytes replaced where they occur,
+/// and every other byte kept, so the home folder never reaches the file
+/// unchanged (NFR-20).
+pub fn bytes_without_home(bytes: Vec<u8>, home: Option<&Path>) -> Vec<u8> {
+    match String::from_utf8(bytes) {
+        Ok(text) => without_home(&text, home).into_bytes(),
+        Err(e) => {
+            let mut bytes = e.into_bytes();
+            for form in home_forms(home) {
+                bytes = replace_bytes(&bytes, form.as_bytes(), b"~");
+            }
+            bytes
+        }
+    }
+}
+
+/// The ways the home folder is written: as it is, and with the other
+/// separator. None for no home folder or a root folder, which would hide
+/// every path.
+fn home_forms(home: Option<&Path>) -> Vec<String> {
     let Some(home) = home else {
-        return text.to_owned();
+        return Vec::new();
     };
     let shown = home.display().to_string();
-    let shown = shown.trim_end_matches(['/', '\\']);
+    let shown = shown.trim_end_matches(['/', '\\']).to_owned();
     if shown.len() < 2 {
-        // A root folder as the home would hide every path; leave the text.
-        return text.to_owned();
+        return Vec::new();
     }
-    let mut result = text.replace(shown, "~");
     let other = if shown.contains('\\') {
         shown.replace('\\', "/")
     } else {
         shown.replace('/', "\\")
     };
-    if other != shown {
-        result = result.replace(&other, "~");
+    if other == shown {
+        vec![shown]
+    } else {
+        vec![shown, other]
     }
-    result
+}
+
+/// `bytes` with every `from` replaced by `to`.
+fn replace_bytes(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while !from.is_empty() {
+        if let Some(after) = rest.strip_prefix(from) {
+            out.extend_from_slice(to);
+            rest = after;
+        } else if let Some((first, after)) = rest.split_first() {
+            out.push(*first);
+            rest = after;
+        } else {
+            break;
+        }
+    }
+    out.extend_from_slice(rest);
+    out
 }
 
 /// The user's home folder, from `HOME` (or `USERPROFILE` on Windows), when
@@ -334,12 +397,15 @@ pub fn write_zip(path: &Path, entries: &[Entry], time: (u16, u16)) -> Result<(),
     let shown = path.display();
     let fail = |e: std::io::Error| format!("Could not write {shown}: {e}.");
     let partial = path.with_extension("zip.part");
-    let mut file = std::fs::File::create(&partial).map_err(fail)?;
-    file.write_all(&bytes).map_err(fail)?;
-    file.sync_all().map_err(fail)?;
-    drop(file);
-    std::fs::rename(&partial, path).map_err(|e| {
-        let _ = std::fs::remove_file(&partial);
-        fail(e)
-    })
+    let written = std::fs::File::create(&partial).and_then(|mut file| {
+        file.write_all(&bytes)?;
+        file.sync_all()
+    });
+    // Whatever failed, the temporary file does not stay behind.
+    written
+        .and_then(|()| std::fs::rename(&partial, path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&partial);
+            fail(e)
+        })
 }

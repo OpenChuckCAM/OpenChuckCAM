@@ -19,6 +19,43 @@ pub(super) struct Draft {
     pub(super) choice: Choice,
     /// The last save's result: the file written, or why it was not.
     pub(super) result: Option<Result<PathBuf, String>>,
+    /// The entries for the choice and files they were built for, kept so
+    /// the files are read when the choice or the files change, not on every
+    /// frame (a large model file ticked would be read many times a second).
+    built: Option<(Key, Vec<bug_report::Entry>)>,
+}
+
+/// What a list of entries was built from: the choice and every file path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Key {
+    choice: Choice,
+    paths: Vec<PathBuf>,
+}
+
+impl Key {
+    fn of(sources: &Sources, choice: Choice) -> Self {
+        let paths = sources
+            .logs
+            .iter()
+            .chain(&sources.project)
+            .chain(&sources.models)
+            .chain(&sources.programs)
+            .cloned()
+            .collect();
+        Self { choice, paths }
+    }
+}
+
+impl Draft {
+    /// The entries for `sources` and `choice`, built again only when they
+    /// changed since the last frame.
+    fn entries(&mut self, sources: &Sources, choice: Choice) -> &[bug_report::Entry] {
+        let key = Key::of(sources, choice);
+        if self.built.as_ref().is_none_or(|(built, _)| *built != key) {
+            self.built = Some((key, bug_report::entries(sources, choice)));
+        }
+        self.built.as_ref().map_or(&[], |(_, entries)| entries)
+    }
 }
 
 impl Default for Draft {
@@ -32,6 +69,7 @@ impl Default for Draft {
                 programs: false,
             },
             result: None,
+            built: None,
         }
     }
 }
@@ -112,7 +150,6 @@ impl Shell {
             models: draft.choice.models && has_project,
             programs: draft.choice.programs && has_programs,
         };
-        let entries = bug_report::entries(&sources, choice);
         field_row::note_line(
             ui,
             "Folder names show your home folder as \"~\". Do not include a project you do not \
@@ -126,7 +163,7 @@ impl Shell {
                 egui::ScrollArea::vertical()
                     .max_height(180.0)
                     .show_keeping_focus(ui, |ui| {
-                        for (name, size) in bug_report::preview(&entries) {
+                        for (name, size) in bug_report::preview(draft.entries(&sources, choice)) {
                             ui.monospace(format!("{name}  ({size} bytes)"));
                         }
                     });
@@ -147,8 +184,12 @@ impl Shell {
             if ui.button("Save…").clicked()
                 && let Some(path) = self.bug_report_target()
             {
+                // Saved as the files are now: the logs may have grown since
+                // the list was built, and the list then shows what was saved.
+                draft.built = None;
+                let entries = draft.entries(&sources, choice);
                 draft.result = Some(
-                    bug_report::write_zip(&path, &entries, bug_report::FIXED_TIME).map(|()| path),
+                    bug_report::write_zip(&path, entries, bug_report::FIXED_TIME).map(|()| path),
                 );
             }
             if ui.button("Close").clicked() {

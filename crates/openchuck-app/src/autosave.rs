@@ -116,8 +116,11 @@ impl Schedule {
     }
 
     /// A save the user made (File > Save) also counts: the clock starts
-    /// again at the next change, and a failure is over.
+    /// again at the next change, and a failure is over. The project is then
+    /// saved by hand, not automatically, so the time of the last automatic
+    /// save no longer describes it.
     pub fn saved_by_hand(&mut self) -> bool {
+        self.last = None;
         self.due = None;
         self.failure.take().is_some()
     }
@@ -136,6 +139,12 @@ impl Schedule {
     /// Why the last save failed, until one works.
     pub fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
+    }
+
+    /// When the next save is due, while one is: the window is woken then,
+    /// so a due save does not wait for the user to move the mouse.
+    pub fn due(&self) -> Option<Duration> {
+        self.due
     }
 
     /// When the last automatic save was made.

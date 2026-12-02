@@ -2047,4 +2047,20 @@ fn req_nfr_20_cli_writes_the_bug_report_file_with_what_was_asked() {
     ]);
     assert_ne!(out.code, Some(0));
     assert!(out.stderr.contains("report.zip"), "{}", out.stderr);
+    // A folder with no project, with --models, is refused and stays as it
+    // was: a report never makes a project (NFR-20, NFR-07).
+    let plain = project.with_extension("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    let out = run(&[
+        "bug-report".as_ref(),
+        "--out".as_ref(),
+        project.with_extension("plain.zip").as_os_str(),
+        "--project".as_ref(),
+        plain.as_os_str(),
+        "--models".as_ref(),
+    ]);
+    assert_ne!(out.code, Some(0));
+    assert!(out.stderr.contains("no project in"), "{}", out.stderr);
+    assert!(!out.stderr.contains("--create"), "{}", out.stderr);
+    assert!(!plain.join("project.toml").exists());
 }

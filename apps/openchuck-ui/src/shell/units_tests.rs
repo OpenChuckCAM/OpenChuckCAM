@@ -154,3 +154,23 @@ fn req_ui_18_req_ui_07_switching_units_resolves_a_typed_value_first() {
     assert_eq!(stepover(&rig), Some(ParameterValue::Number(1.6)));
     assert_eq!(rig.shell.settings.units, "in");
 }
+
+#[test]
+fn req_ui_18_req_nfr_07_esc_after_a_refused_entry_leaves_no_stored_as_note() {
+    let mut rig = generated("units-refused-esc");
+    // An entry with a unit that the operation refuses: nothing is stored.
+    enter(&mut rig, "Stepover", "-1 mm");
+    assert_eq!(stepover(&rig), Some(ParameterValue::Number(0.8)));
+    assert!(!rig.shows("Stored as -1 mm"), "{:?}", rig.texts());
+    // Esc puts back the last applied value, with no note saying something
+    // was stored.
+    rig.click(field(&rig, "Stepover"));
+    rig.press(Key::Escape, Modifiers::NONE);
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    assert!(
+        !rig.texts().iter().any(|(t, _)| t.starts_with("Stored as")),
+        "{:?}",
+        rig.texts()
+    );
+}

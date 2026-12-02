@@ -989,7 +989,15 @@ fn run(cli: Cli) -> Result<()> {
                 .unwrap_or_default();
             let model_files = match (&project, models) {
                 (Some(folder), true) => {
-                    let app = open_project(folder, threads, false)?;
+                    // Read only: a report never makes a project, so no
+                    // offer to create one (NFR-20).
+                    let app = match Application::open(folder, threads) {
+                        Err(AppError::NoProject(path)) => anyhow::bail!(
+                            "no project in '{}': --models takes a project folder",
+                            path.display()
+                        ),
+                        other => other?,
+                    };
                     app.project()
                         .models()
                         .iter()

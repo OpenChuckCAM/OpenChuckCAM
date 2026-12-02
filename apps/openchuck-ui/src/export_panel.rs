@@ -154,6 +154,9 @@ pub struct Outcome {
 pub struct ExportPanel {
     overwrite: Option<PendingOutput>,
     result: Option<OutputReport>,
+    /// The files the last write made, kept after its feedback is dismissed:
+    /// they are still on disk, and the bug-report file offers them.
+    last_written: Vec<std::path::PathBuf>,
     deferred: Option<(crate::pending_edits::Ticket, Act)>,
     open: bool,
     posts: Vec<PostSummary>,
@@ -230,10 +233,7 @@ impl ExportPanel {
     /// The program files and setup sheets the last write made, for the file
     /// of a bug report (NFR-20); none before a write.
     pub fn written_files(&self) -> Vec<std::path::PathBuf> {
-        self.result
-            .as_ref()
-            .map(|r| r.written.clone())
-            .unwrap_or_default()
+        self.last_written.clone()
     }
 
     /// A closed dialog that keeps acknowledgements in `ack` (the user's
@@ -243,6 +243,7 @@ impl ExportPanel {
         Self {
             overwrite: None,
             result: None,
+            last_written: Vec::new(),
             deferred: None,
             open: false,
             posts: builtin_post_summaries(),
@@ -932,6 +933,9 @@ impl ExportPanel {
             }
         }
         outcome.reported = true;
+        if !report.written.is_empty() {
+            self.last_written.clone_from(&report.written);
+        }
         self.show_report(report);
         outcome
     }
@@ -1960,6 +1964,11 @@ mod tests {
         assert_eq!(outcome.error, None);
         assert_eq!(panel.result.as_ref().unwrap().summary(), "Wrote 3 files.");
         assert_eq!(panel.result.as_ref().unwrap().written.len(), 3);
+        // The bug-report file offers them, also after the feedback is
+        // dismissed: the files are still there (NFR-20).
+        assert_eq!(panel.written_files().len(), 3);
+        panel.result = None;
+        assert_eq!(panel.written_files().len(), 3);
         assert!(out.join(&posted.gcode[0].0).exists());
         // The setup sheet is written with the G-code (decision 0189).
         for name in app.setup_sheet_file_names().unwrap() {

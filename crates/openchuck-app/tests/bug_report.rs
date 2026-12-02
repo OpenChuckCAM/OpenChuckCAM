@@ -371,3 +371,125 @@ fn req_nfr_20_a_file_that_is_not_text_is_kept_byte_for_byte() {
     assert_eq!(held("logs/openchuckcam.1.log"), bytes);
     assert_eq!(held("project/thumbnail.bin"), bytes);
 }
+
+#[test]
+fn req_nfr_20_req_nfr_09_a_text_file_with_a_stray_byte_still_hides_the_home_folder() {
+    let mut src = sources("stray-byte");
+    let home = src.home.clone().unwrap();
+    let log = home.join("logs").join("openchuckcam.log");
+    let mut bytes = format!("0.001 INFO opened {}/Projects/demo\n", home.display()).into_bytes();
+    bytes.push(0xFF);
+    bytes.extend_from_slice(b" end\n");
+    std::fs::write(&log, &bytes).unwrap();
+    write(
+        &src.project.clone().unwrap().join("notes.txt"),
+        &format!("{}", home.display()),
+    );
+    let mut notes = std::fs::read(src.project.clone().unwrap().join("notes.txt")).unwrap();
+    notes.push(0xFE);
+    std::fs::write(src.project.clone().unwrap().join("notes.txt"), &notes).unwrap();
+    src.logs = vec![log];
+    let entries = bug_report::entries(
+        &src,
+        Choice {
+            project: true,
+            ..Choice::default()
+        },
+    );
+    let home_bytes = home.display().to_string().into_bytes();
+    for entry in &entries {
+        assert!(
+            !entry
+                .bytes
+                .windows(home_bytes.len())
+                .any(|w| w == home_bytes.as_slice()),
+            "{} holds the home folder",
+            entry.name
+        );
+    }
+    let log = entries
+        .iter()
+        .find(|e| e.name == "logs/openchuckcam.log")
+        .unwrap();
+    // Every other byte is kept, the stray one included.
+    assert_eq!(
+        log.bytes,
+        b"0.001 INFO opened ~/Projects/demo\n\xFF end\n".to_vec()
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn req_nfr_20_another_projects_copied_recovery_data_is_left_out() {
+    let src = sources("copied-recovery");
+    let project = src.project.clone().unwrap();
+    write(
+        &project
+            .join(".openchuck-recovery-copied-0b8f")
+            .join("periodic-1"),
+        "another project's recovery",
+    );
+    let entries = bug_report::entries(
+        &src,
+        Choice {
+            project: true,
+            ..Choice::default()
+        },
+    );
+    assert!(
+        entries.iter().all(|e| !e.name.contains("recovery")),
+        "{:?}",
+        entries.iter().map(|e| &e.name).collect::<Vec<_>>()
+    );
+    let _ = std::fs::remove_dir_all(src.home.unwrap());
+}
+
+#[test]
+fn req_nfr_20_two_program_files_of_the_same_name_are_both_kept() {
+    let mut src = sources("same-name");
+    let home = src.home.clone().unwrap();
+    let other = home.join("Other").join("demo.nc");
+    write(&other, "G21\nG0 X1\nM30\n");
+    src.programs.push(other);
+    let choice = Choice {
+        programs: true,
+        ..Choice::default()
+    };
+    let entries = bug_report::entries(&src, choice);
+    let programs: Vec<(&str, &[u8])> = entries
+        .iter()
+        .filter(|e| e.name.starts_with("programs/"))
+        .map(|e| (e.name.as_str(), e.bytes.as_slice()))
+        .collect();
+    assert_eq!(
+        programs,
+        vec![
+            ("programs/demo.nc", b"G21\nM30\n".as_slice()),
+            ("programs/2-demo.nc", b"G21\nG0 X1\nM30\n".as_slice()),
+        ]
+    );
+    // The same choice gives the same names.
+    assert_eq!(bug_report::entries(&src, choice), entries);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn req_nfr_20_req_nfr_07_a_failed_write_leaves_no_temporary_file() {
+    let home = home("failed-write");
+    // The chosen name is a folder, so the rename fails after the write.
+    let target = home.join("report.zip");
+    std::fs::create_dir_all(target.join("inside")).unwrap();
+    let entries = vec![bug_report::Entry {
+        name: "a.txt".to_owned(),
+        bytes: b"a".to_vec(),
+    }];
+    let result = bug_report::write_zip(&target, &entries, bug_report::FIXED_TIME);
+    assert!(result.is_err());
+    assert!(!home.join("report.zip.part").exists());
+    // A folder that does not exist fails at once, and leaves nothing.
+    let missing = home.join("no-such-folder").join("report.zip");
+    let message = bug_report::write_zip(&missing, &entries, bug_report::FIXED_TIME).unwrap_err();
+    assert!(message.starts_with("Could not write "), "{message}");
+    assert!(!home.join("no-such-folder").exists());
+    let _ = std::fs::remove_dir_all(home);
+}

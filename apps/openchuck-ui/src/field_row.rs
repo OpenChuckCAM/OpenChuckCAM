@@ -61,6 +61,7 @@ impl FieldState {
         self.forgiven.clear();
         self.unreadable.clear();
         self.stored.clear();
+        self.committed.clear();
         self.shown = None;
     }
 
@@ -103,6 +104,8 @@ impl FieldState {
         self.text.retain(|key, _| !key.starts_with(prefix));
         self.errors.retain(|key, _| !key.starts_with(prefix));
         self.unreadable.retain(|key, _| !key.starts_with(prefix));
+        self.stored.retain(|key, _| !key.starts_with(prefix));
+        self.committed.retain(|key, _| !key.starts_with(prefix));
     }
 
     /// Records the outcome of applying a committed value of `key`: accepted
@@ -115,6 +118,7 @@ impl FieldState {
                 self.unreadable.remove(key);
                 self.conflicts.remove(key);
                 self.forgiven.remove(key);
+                self.committed.remove(key);
             }
             Err(e) => {
                 self.errors.insert(key.to_owned(), e);
@@ -672,11 +676,15 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
             state.conflicts.remove(row.key);
             state.forgiven.remove(row.key);
             state.stored.remove(row.key);
+            // What was committed before is not what is typed now.
+            state.committed.remove(row.key);
         }
         if crate::pending_edits::take_discard(ui.ctx(), response.id) {
             state.text.remove(row.key);
             state.errors.remove(row.key);
             state.unreadable.remove(row.key);
+            // Nothing was stored, so no note says it was.
+            state.stored.remove(row.key);
             typed = shown_applied.clone();
         }
         if let Some(reason) = crate::pending_edits::take_refusal(ui.ctx(), response.id) {
@@ -698,10 +706,12 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
                     || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape))))
         {
             if ui.input(|i| i.key_pressed(Key::Escape)) {
-                // Esc puts back the last applied text (section 8).
+                // Esc puts back the last applied text (section 8), and a
+                // refused entry's "Stored as" note goes with it.
                 state.text.remove(row.key);
                 state.errors.remove(row.key);
                 state.unreadable.remove(row.key);
+                state.stored.remove(row.key);
             } else if state.text.contains_key(row.key) {
                 // A sum is worked out here, so what is applied and kept is
                 // only the number (UI-26); an entry that cannot be read is
@@ -1389,6 +1399,60 @@ mod tests {
         assert_eq!(outcome, Outcome::Commit("0.25".to_owned()));
         state.result("stepover", Ok(()));
         assert_eq!(state.typed("stepover"), None);
+    }
+
+    #[test]
+    fn req_ui_26_req_ui_07_a_refusal_after_an_undo_shows_what_was_typed_then() {
+        let ctx = egui::Context::default();
+        let mut state = FieldState::default();
+        let row = |focus| TextRow {
+            number: true,
+            ..stepover(focus)
+        };
+        let type_sum = |state: &mut FieldState, text: &str| {
+            frame(&ctx, state, &row(true), Vec::new());
+            frame(
+                &ctx,
+                state,
+                &row(false),
+                vec![
+                    key(Key::End),
+                    egui::Event::Key {
+                        key: Key::Home,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::SHIFT,
+                    },
+                ],
+            );
+            frame(
+                &ctx,
+                state,
+                &row(false),
+                vec![egui::Event::Text(text.to_owned())],
+            );
+            frame(&ctx, state, &row(false), vec![key(Key::Enter)])
+        };
+        // A sum committed and applied: 1.2 is stored.
+        assert_eq!(
+            type_sum(&mut state, "1+0.2"),
+            Outcome::Commit("1.200".to_owned())
+        );
+        state.result("stepover", Ok(()));
+        // An undo clears the form; 1.200 is then typed and refused. The box
+        // keeps the 1.200 the user typed, not the earlier sum.
+        state.clear();
+        state.refuse("stepover", "1.200", "Refused.".to_owned());
+        assert_eq!(state.typed("stepover"), Some("1.200"));
+        // A refusal of the commit itself still shows the entry as typed.
+        state.clear();
+        assert_eq!(
+            type_sum(&mut state, "2+0.5"),
+            Outcome::Commit("2.500".to_owned())
+        );
+        state.refuse("stepover", "2.500", "Refused.".to_owned());
+        assert_eq!(state.typed("stepover"), Some("2+0.5"));
     }
 
     #[test]

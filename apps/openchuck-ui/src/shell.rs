@@ -769,6 +769,9 @@ impl Shell {
         self.jobs.clear();
         self.tool_numbers_changed = false;
         self.dropped_pick = None;
+        // Auto-save's clock, its failure and its last save belong to the
+        // project that was open (PRJ-08).
+        self.autosave.schedule = openchuck_app::autosave::Schedule::default();
         // What the user did is a Jobs entry, not a message (decision record
         // 0536 section 8).
         self.jobs

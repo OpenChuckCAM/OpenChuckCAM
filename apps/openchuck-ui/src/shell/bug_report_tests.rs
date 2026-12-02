@@ -123,3 +123,29 @@ fn req_nfr_20_req_nfr_07_a_file_that_cannot_be_written_says_why() {
     rig.frame(Vec::new());
     assert!(!rig.shows("Save files for a bug report"));
 }
+
+#[test]
+fn req_nfr_20_the_file_is_saved_from_the_files_as_they_are_when_saved() {
+    let mut rig = Rig::cube("bug-report-fresh", None);
+    open(&mut rig);
+    rig.frame(Vec::new());
+    // A file the project gains while the dialog is open (the list is not
+    // read again on every frame) is in the file saved, and then listed.
+    let dir = rig.shell.app.as_ref().unwrap().location().to_path_buf();
+    std::fs::write(dir.join("notes.txt"), "added while the dialog was open").unwrap();
+    rig.frame(Vec::new());
+    let out = out("bug-report-fresh-out");
+    rig.shell.bug_report_path = Some(out.clone());
+    rig.click(at(&rig, "Save…").center());
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    let names = zip_names(&std::fs::read(&out).unwrap());
+    assert!(names.iter().any(|n| n == "project/notes.txt"), "{names:?}");
+    assert!(
+        listed(&rig)
+            .iter()
+            .any(|l| l.starts_with("project/notes.txt")),
+        "{:?}",
+        listed(&rig)
+    );
+}

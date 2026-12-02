@@ -194,3 +194,82 @@ fn req_prj_08_a_due_save_waits_for_an_open_dialog() {
     rig.frame(Vec::new());
     assert!(!modified(&rig));
 }
+
+#[test]
+fn req_prj_08_an_untouched_window_is_woken_when_a_save_is_due() {
+    let mut rig = Rig::cube("autosave-wake", None);
+    rig.shell.set_auto_save(true);
+    rig.frame(Vec::new());
+    // The settings file is written now, not a second later, so nothing
+    // else wakes the window.
+    rig.shell.save_settings();
+    edit(&mut rig, "Changed");
+    // The checks the edit started finish, and the window comes to rest.
+    rig.settle();
+    for _ in 0..3 {
+        rig.frame(Vec::new());
+    }
+    assert!(modified(&rig), "not due yet");
+    // egui draws only on input: the frame asks to be drawn again by the
+    // time the save is due, so it is made with no input at all.
+    let interval = std::time::Duration::from_secs(60 * 5);
+    assert!(
+        rig.repaint_after <= interval,
+        "the window waits {:?} for input",
+        rig.repaint_after
+    );
+}
+
+#[test]
+fn req_prj_08_a_save_by_hand_after_an_automatic_one_is_not_called_automatic() {
+    let mut rig = Rig::cube("autosave-by-hand", None);
+    edit(&mut rig, "Changed");
+    rig.shell.set_auto_save(true);
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    assert!(rig.shows("\u{2713} Saved automatically just now"));
+    edit(&mut rig, "Changed again");
+    assert!(rig.shell.save());
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    assert!(
+        !rig.texts()
+            .iter()
+            .any(|(t, _)| t.contains("Saved automatically")),
+        "{:?}",
+        rig.texts()
+    );
+}
+
+#[test]
+fn req_prj_08_another_project_opened_does_not_keep_the_last_ones_auto_save_state() {
+    let mut rig = Rig::cube("autosave-reopen", None);
+    let dir = rig.shell.app.as_ref().unwrap().location().to_path_buf();
+    edit(&mut rig, "Changed");
+    let file = dir.join("project.toml");
+    let kept = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    rig.shell.set_auto_save(true);
+    for _ in 0..4 {
+        rig.frame(Vec::new());
+    }
+    assert!(rig.shows(super::autosave::FAILED));
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::write(&file, kept).unwrap();
+    // The same folder opened afresh stands for another project here: what
+    // matters is that a new project is installed.
+    let other = Application::open(&dir, Threads::Exactly(1)).unwrap();
+    rig.shell.set_app(other);
+    rig.settle();
+    assert!(!rig.shows(super::autosave::FAILED), "{:?}", rig.texts());
+    assert!(
+        !rig.shell
+            .overview
+            .messages
+            .iter()
+            .any(|m| m.text.starts_with("Auto-save")),
+        "{:?}",
+        rig.shell.overview.messages
+    );
+}
