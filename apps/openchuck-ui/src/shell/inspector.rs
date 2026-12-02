@@ -423,7 +423,7 @@ impl Shell {
                                 ui,
                                 "Position",
                                 setup_form::POSITION_EXPLAINED,
-                                setup_form::position_on_axis(extent.as_ref()),
+                                setup_form::position_on_axis(&setup, extent.as_ref()),
                             );
                             field_row::note_line(
                                 ui,

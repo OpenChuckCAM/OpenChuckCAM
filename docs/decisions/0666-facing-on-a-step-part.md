@@ -83,6 +83,15 @@ How item 3 was built, and where it is narrower or wider than the words above. Ea
 8. **Items 1 and 2 are removed.** The STEP import notice now says Facing takes its bounds of the part from the exact faces (the listing #800 asked for), and the scene's Facing preview draws from the same enclosure.
 9. **Version.** `openchuck-path` gains `enclose`, `Enclosure`, `ANALYTIC_EXCESS` and `SPLINE_TARGET`; no existing signature changes. It ships with its own workspace minor bump to 0.58.0, after 0.57.0 on main (decision 0048; the coordinator's assignment by merge order).
 
+## Later changes
+
+- **27 Nov 2026, lane MOPUP-1, PR B5 (issue #859 items 3 and 4, the owner's option A; issue #860 items 4 and 5).**
+  - *What it changes in item 8 above:* the preview and generation take Facing's stock box, its held intervals and its automatic tabs from the placed tessellation (`facing::setup_inputs` in `openchuck-app`), as the simulation, the held regions and the setup checks do. A bounding-box stock is resolved once, as the box round the tessellation. Facing still checks the part against this enclosure. Before, the preview placed automatic tabs from the enclosure, and Facing derived a bounding-box stock from it, so the two could differ by the tessellation's gap to the exact faces.
+  - *Output:* this is an intended output change for a STEP part in bounding-box stock with checked Facing. An STL part and other stock shapes are unchanged. No golden program or example changes: none uses that combination, and the full suites of `openchuck-app`, `openchuck-ui` and `openchuck-path` pass unchanged.
+  - *Refusals and note (#860):* the enclosure is made before the exact surface, so a face the exact surface cannot evaluate (a cone of |semi-angle| 1.5 rad or more) refuses checked Facing in Facing's words, with the advice to use the part as an STL. Item 7's note now says that each curved face, and each flat face without exact edges, is bounded over its whole parameter range.
+  - *Tests:* `facing::tests::req_op_23_req_op_24_facing_takes_its_stock_and_tabs_from_the_tessellation`, `operation::tests::req_op_23_req_op_24_facing_a_step_part_takes_its_stock_box_from_the_tessellation` and `operation::tests::req_op_24_req_nfr_07_a_steep_cone_refuses_checked_facing_with_its_advice`. Each failed with the change undone. The kernel tests `step_pipeline` (Facing) pass with the C++ kernel.
+  - Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
+
 ## Verification
 
 On `main` `57b8ac1b` with this lane's changes, Linux container (4 cores, 15 GB), debug build, OpenCASCADE kernel built locally (`kernel-tests`).
