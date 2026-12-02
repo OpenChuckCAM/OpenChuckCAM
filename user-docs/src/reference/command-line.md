@@ -86,7 +86,7 @@ A model can be named by its ID, its path or its file name.
 | --- | --- |
 | `--new NAME`, `--name NAME` | Add a setup, or rename one. |
 | `--part MODEL` | The part, or `none`. |
-| `--stock` | `cylinder=DIAMETER,LENGTH,X_START`, `box=X0,Y0,Z0,X1,Y1,Z1`, `bbox=OFFSET` (the part's bounding box grown by the offset), or `none`. In millimetres. `X_START`, `X0` and `X1` are along the rotary axis and are measured from the work zero (**Zero at X**; if you give `--work-x` in the same command, from that one); the other numbers are in the model frame. |
+| `--stock` | `cylinder=DIAMETER,LENGTH,X_START`, `box=X0,Y0,Z0,X1,Y1,Z1`, `bbox=OFFSET` (the part's bounding box grown by the offset), `imported=MODEL` (one of the project's models, by ID or path, as the blank), or `none`. In millimetres. `X_START`, `X0` and `X1` are along the rotary axis and are measured from the work zero (**Zero at X**; if you give `--work-x` in the same command, from that one); the other numbers are in the model frame. |
 | `--material NAME` | The stock material, or `none`. It chooses the tools' cutting data. |
 | `--part-offset MM` | Moves the part along the rotary axis; the stock, tabs and work zero stay. |
 | `--work-offset G54` to `G59` | The work offset register. |

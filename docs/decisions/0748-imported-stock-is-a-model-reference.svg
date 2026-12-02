@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 330" role="img" aria-labelledby="t d">
+  <title id="t">Why the owner's blank needs imported stock</title>
+  <desc id="d">Two sections across the rotary axis. On the left a box stock of 66.8 mm square: its corners stand 47.2 mm from the axis, outside the 45 mm safe cylinder, so links are refused. On the right the same blank with a 10 mm chamfer taken off each corner: the corners now stand 40.8 mm from the axis, inside the safe cylinder. No cylinder, box or bounding box describes the chamfered blank, so it must be imported.</desc>
+  <style>
+    .clear{fill:none;stroke:#9b5de5;stroke-width:2;stroke-dasharray:6 4}
+    .blank{fill:#e8edf2;stroke:#5b6770;stroke-width:2}
+    .over{fill:#f4857d;stroke:#5b6770;stroke-width:2}
+    .axis{fill:#1d2630}
+    text{font:13px sans-serif;fill:#1d2630}
+    .h{font-weight:bold;font-size:14px}
+    .note{fill:#5b6770;font-size:12px}
+  </style>
+
+  <text class="h" x="24" y="24">Box stock, 66.8 mm square</text>
+  <g transform="translate(150,150)">
+    <path class="over" d="M -66.8 -66.8 L 66.8 -66.8 L 66.8 66.8 L -66.8 66.8 Z"/>
+    <circle class="clear" cx="0" cy="0" r="90"/>
+    <circle class="axis" cx="0" cy="0" r="3"/>
+  </g>
+  <text class="note" x="24" y="268">The corners reach 47.2 mm from the axis,</text>
+  <text class="note" x="24" y="284">past the 45 mm safe cylinder, so every link</text>
+  <text class="note" x="24" y="300">is refused: the stock crosses the clearance.</text>
+
+  <text class="h" x="400" y="24">The blank, chamfered by hand</text>
+  <g transform="translate(526,150)">
+    <path class="blank" d="M -46.8 -66.8 L 46.8 -66.8 L 66.8 -46.8 L 66.8 46.8 L 46.8 66.8 L -46.8 66.8 L -66.8 46.8 L -66.8 -46.8 Z"/>
+    <circle class="clear" cx="0" cy="0" r="90"/>
+    <circle class="axis" cx="0" cy="0" r="3"/>
+  </g>
+  <text class="note" x="400" y="268">A 10 mm chamfer off each corner brings them</text>
+  <text class="note" x="400" y="284">to 40.8 mm, inside the safe cylinder. No cylinder,</text>
+  <text class="note" x="400" y="300">box or bounding box is this shape: it is imported.</text>
+
+  <text class="note" x="24" y="322">Sections across the rotary axis, to scale. The dashed circle is the Makera Z1's 45 mm safe cylinder (SET-06).</text>
+</svg>
