@@ -284,8 +284,8 @@ With the check on, generation takes longer, and how much depends most on the too
 
 | Tool | Extra time with the check on | Places listed as not shown |
 | --- | --- | --- |
-| Ball end | measured at 1.8 times on one test part made of triangles (STL) and 1.6 times on one STEP part | 163 on the STEP part, where curved faces meet at sharp edges; no cut deeper than the tolerance was found in any of them |
-| Flat end | measured at 19 times on one test part with surfaces hidden from a straight approach, made of triangles (STL), and 2.5 times on one STEP part | 123 areas on the STEP part, and 10 hidden areas it cannot reach |
+| Ball end | measured at 1.8 times on one test part made of triangles (STL) and 1.6 times on one STEP part | 6 on the STEP part, where curved faces meet at sharp edges; no cut deeper than the tolerance was found in any of them |
+| Flat end | measured at 19 times on one test part with surfaces hidden from a straight approach, made of triangles (STL), and 2.5 times on one STEP part | 3 areas on the STEP part, and 10 hidden areas it cannot reach |
 | Bull nose | not measured | not measured |
 | Tapered ball | not measured | not measured |
 | V-bit, chamfer | not measured | not measured |

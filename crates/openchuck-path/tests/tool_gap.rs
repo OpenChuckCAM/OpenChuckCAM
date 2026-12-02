@@ -1135,9 +1135,15 @@ proptest! {
         let axis = Vec3::new(lean.0, lean.1, 1.0);
         let unit = UnitVec3::new(axis).unwrap().get();
         // Rested near the part: lowered by its gap from above, then set
-        // `height` from there.
+        // `height` from there. A gap with no real value (a search that
+        // proved only that the tool is at least some way clear, as where it
+        // stands beyond the part's edge) gives nothing to rest on, as no
+        // answer does.
         let start = Point3::new(tip.0, tip.1, 3.0);
-        let Some(g0) = surface.tool_gap(&profile, &line(start, axis), &GapQuery::pose(8.0)) else {
+        let Some(g0) = surface
+            .tool_gap(&profile, &line(start, axis), &GapQuery::pose(8.0))
+            .filter(|g| g.upper.is_finite())
+        else {
             return Ok(());
         };
         let tip = start + UP * (height - g0.upper);

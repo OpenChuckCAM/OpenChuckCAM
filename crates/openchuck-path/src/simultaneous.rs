@@ -3356,6 +3356,10 @@ impl Plan<'_> {
             Some(given) => (given, None),
             None => self.node_or_lost(track, axis, t),
         };
+        // Set where the pass breaks on this move: the move is then a link,
+        // not a cut, and the gouge check has nothing to prove on it (the
+        // review of 2 Dec 2026, the broken-move finding).
+        let mut broken = false;
         match middle {
             Some(mid) => {
                 let (mid_line, mid_drop) = self.straight_drop(a, b, &mid);
@@ -3410,6 +3414,7 @@ impl Plan<'_> {
                         a: mid.a.0,
                     });
                     out.points.push(None);
+                    broken = true;
                 } else if (error.abs() > self.chord || jumps) && !self.wall_move(a, b) {
                     // After every halving the tool still cuts in, or still
                     // jumps further than its radius between two points as
@@ -3445,6 +3450,7 @@ impl Plan<'_> {
                             ));
                         }
                         out.points.push(None);
+                        broken = true;
                     } else if error > self.tolerance {
                         // The pass breaks where it cannot be kept within the
                         // tolerance, on every pass (OP-20; decision record
@@ -3481,6 +3487,7 @@ impl Plan<'_> {
             None if track.contour.is_some() || shank_mid.is_some() => {
                 out.breaks.extend(shank_mid);
                 out.points.push(None);
+                broken = true;
             }
             // No tool at the middle of a move that travels further than the
             // tool reaches: nothing tests the straight move, and its two
@@ -3489,7 +3496,10 @@ impl Plan<'_> {
             // and the two ends are linked (OP-12; issue #1009). On the STEP
             // blisk such moves, up to 31 mm long with A turning up to 90
             // degrees, cut up to 0.9 mm into the part.
-            None if self.travel(a, b) > self.reach => out.points.push(None),
+            None if self.travel(a, b) > self.reach => {
+                out.points.push(None);
+                broken = true;
+            }
             // A shorter one is kept: a middle with nothing under it (a hole
             // or a seam narrower than the tool) is no reason to break.
             None => {}
@@ -3499,7 +3509,9 @@ impl Plan<'_> {
         // whole move cuts no deeper than allowed. One that fails is halved,
         // then raised at its middle; after that it is left out and the place
         // marked.
-        let proof = self.thorough.then(|| self.gouges(a, b)).flatten();
+        let proof = (self.thorough && !broken)
+            .then(|| self.gouges(a, b))
+            .flatten();
         self.cancel.check()?;
         if let Some((cut, deepest, thin, found)) = proof {
             // A thin wall stays thin however the move is split.

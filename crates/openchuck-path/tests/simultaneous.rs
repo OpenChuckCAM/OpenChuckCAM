@@ -900,6 +900,9 @@ struct NoToolBetween<'a> {
     x: (f64, f64),
     /// How many drops found nothing for being there.
     refused: std::sync::atomic::AtomicUsize,
+    /// How many tool gap queries had a move across that X range longer than
+    /// any move fed there: the move across, which is not fed.
+    checked_inside: std::sync::atomic::AtomicUsize,
 }
 
 impl openchuck_path::SurfaceSource for NoToolBetween<'_> {
@@ -931,6 +934,22 @@ impl openchuck_path::SurfaceSource for NoToolBetween<'_> {
             return None;
         }
         self.surface.drop_tool(profile, line)
+    }
+    fn tool_gap(
+        &self,
+        profile: &openchuck_types::tool::RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+        query: &openchuck_path::GapQuery,
+    ) -> Option<openchuck_path::ToolGap> {
+        // A move near that X range longer than any move fed beside it
+        // (1.5 mm, as the tests below allow).
+        let (x0, x1) = (line.origin.x, line.origin.x + query.sweep.x);
+        if x0.min(x1) < self.x.1 + 0.5 && x0.max(x1) > self.x.0 - 0.5 && query.sweep.length() > 1.5
+        {
+            self.checked_inside
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.surface.tool_gap(profile, line, query)
     }
 }
 
@@ -971,6 +990,7 @@ fn req_op_12_a_long_move_with_no_tool_at_its_middle_is_not_fed_across() {
         surface: &f.surface,
         x: (lo - 1e-4, hi + 1e-4),
         refused: std::sync::atomic::AtomicUsize::new(0),
+        checked_inside: std::sync::atomic::AtomicUsize::new(0),
     };
     let input = openchuck_path::StrategyInput {
         surface: &surface,
@@ -988,6 +1008,60 @@ fn req_op_12_a_long_move_with_no_tool_at_its_middle_is_not_fed_across() {
     let xs: Vec<f64> = cuts(&path).iter().map(|(_, s)| s.end.tip.x).collect();
     assert!(xs.iter().any(|x| *x < lo - 1.0));
     assert!(xs.iter().any(|x| *x > hi + 1.0));
+}
+
+#[test]
+fn req_op_12_with_the_check_on_a_move_left_out_as_a_link_is_not_checked_or_fed() {
+    // Issue #1009's move again, with the Thorough gouge check on (decision
+    // record 0729, the review of 2 Dec 2026, the broken-move finding). The
+    // move across the step has no tool at its middle, so the pass breaks
+    // there and the move is a link, not a cut: the check has nothing to
+    // prove on it, so it is not checked (a failed check would list a gouge
+    // area for a move that is not cut, and split it), and it is not fed.
+    let mesh = MeshSurface::new(&openchuck_testkit::parts::revolve(
+        &[(0.0, 6.0), (10.005, 6.0), (10.005, 12.0), (20.0, 12.0)],
+        180,
+    ))
+    .unwrap();
+    let f = Fixture::new(mesh, 13.0, &ball(3.0));
+    // Where the step is, found with the check off as issue #1009's test
+    // finds it.
+    let plain = simultaneous(&f, &values(1.0, &[]));
+    let (length, from, to) = longest_cut(&plain);
+    assert!(length > 4.0, "{length}");
+    let (lo, hi) = (from.tip.x.min(to.tip.x), from.tip.x.max(to.tip.x));
+    let surface = NoToolBetween {
+        surface: &f.surface,
+        x: (lo - 1e-4, hi + 1e-4),
+        refused: std::sync::atomic::AtomicUsize::new(0),
+        checked_inside: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let input = openchuck_path::StrategyInput {
+        surface: &surface,
+        ..f.input()
+    };
+    let mut v = values(1.0, &[]);
+    v.insert(
+        parameter::THOROUGH_CHECK.to_owned(),
+        ParameterValue::Flag(true),
+    );
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
+    assert!(surface.refused.load(std::sync::atomic::Ordering::Relaxed) > 0);
+    let (longest, a, b) = longest_cut(&path);
+    assert!(
+        longest <= 1.5,
+        "a cutting move of {longest:.3} mm from X {:.4} to X {:.4} crosses where no tool was found",
+        a.tip.x,
+        b.tip.x
+    );
+    // The move across is not checked: no query of the gouge check has a
+    // move across the step, where no tool was found.
+    assert_eq!(
+        surface
+            .checked_inside
+            .load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
 }
 
 #[test]
@@ -1015,6 +1089,7 @@ fn req_op_12_a_short_move_with_no_tool_at_its_middle_is_kept() {
         surface: &f.surface,
         x: (middle - half, middle + half),
         refused: std::sync::atomic::AtomicUsize::new(0),
+        checked_inside: std::sync::atomic::AtomicUsize::new(0),
     };
     let input = openchuck_path::StrategyInput {
         surface: &surface,
