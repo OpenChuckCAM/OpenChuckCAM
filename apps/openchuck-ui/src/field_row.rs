@@ -121,6 +121,11 @@ impl FieldState {
                 self.committed.remove(key);
             }
             Err(e) => {
+                // The box shows the entry as it was typed, as `refuse` does,
+                // not the number it was read as (UI-18, UI-26).
+                if let Some((_, typed)) = self.committed.get(key) {
+                    self.text.insert(key.to_owned(), typed.clone());
+                }
                 self.errors.insert(key.to_owned(), e);
             }
         }
@@ -1517,6 +1522,45 @@ mod tests {
         );
         state.refuse("stepover", "2.500", "Refused.".to_owned());
         assert_eq!(state.typed("stepover"), Some("2+0.5"));
+    }
+
+    #[test]
+    fn req_ui_26_req_ui_07_a_value_its_caller_refuses_keeps_the_entry_as_typed() {
+        let ctx = egui::Context::default();
+        let mut state = FieldState::default();
+        let row = |focus| TextRow {
+            number: true,
+            ..stepover(focus)
+        };
+        frame(&ctx, &mut state, &row(true), Vec::new());
+        frame(
+            &ctx,
+            &mut state,
+            &row(false),
+            vec![
+                key(Key::End),
+                egui::Event::Key {
+                    key: Key::Home,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::SHIFT,
+                },
+            ],
+        );
+        frame(
+            &ctx,
+            &mut state,
+            &row(false),
+            vec![egui::Event::Text("2+0.5".to_owned())],
+        );
+        let outcome = frame(&ctx, &mut state, &row(false), vec![key(Key::Enter)]);
+        assert_eq!(outcome, Outcome::Commit("2.500".to_owned()));
+        // The caller refuses the value through `result`, as the machine
+        // library and the facing rows do: the box keeps what was typed.
+        state.result("stepover", Err("Refused.".to_owned()));
+        assert_eq!(state.typed("stepover"), Some("2+0.5"));
+        assert_eq!(state.error("stepover"), Some("Refused."));
     }
 
     #[test]
