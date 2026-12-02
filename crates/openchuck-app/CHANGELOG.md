@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (TOOL-LOAD, TL-3; issues #844 and #935; decision 0698, accepted)
+
+- **Added:** `Application::add_roughing_before`: rotary roughing just before an operation that is the first to cut in its setup, with the tool `tool_load::roughing_tool` chooses (a flat end with cutting data for its material, the operation's own first) and a stock to leave never below the operation's own, as one undoable step; refused, saying why, otherwise. `overview::MessageAction::AddRoughingBefore`, offered on such an operation's Tool load warning. `OperationSimulation::id`, the simulated operation's id.
+- **Changed:** the Tool load warning and information line give the cut section as an area ("a cut section … above 12.70 mm²", "the heaviest cut section is 5.30 mm²"), not "mm² per millimetre of travel". No toolpath or G-code changes.
+
+## Unreleased (PROJECT-UX-A; issue #706; decision 0735, accepted)
+
+- **Added:** `recent::RecentProject`, a recent project's folder and when it was last opened (seconds since 1970); a settings file's older bare folder entries still load, with no time. `recent::folder_forms` (the folder that holds a project, shortened home first then from the middle, keeping the drive or share), `recent::parent_shown`, `recent::shown` (no `\\?\` prefix) `recent::opened_label` (the last-opened time in words on the local calendar: "Just now", "5 min ago", "2 h ago", "Yesterday", the weekday, "12 Nov", "12 Nov 2025") and `recent::LocalZone` (the computer's time zone, or a named or fixed one), through the new dependency `jiff` 1.0.3 (`default-features = false`; `std`, `tz-system`, `tzdb-zoneinfo`, `tzdb-bundle-platform`).
+- **Changed:** `UserSettings::recent` holds `RecentProject` entries; `UserSettings::opened` takes the time. Added `recent_folders`, `remove_recent`, `restore_recent`, `relocated` and `clear_recent` (for Undo and Locate…), and `settings::missing_in`, which reports the folders not found among those asked about. `forget_missing` and `forget_missing_in` are removed: a missing folder is kept until the user removes it.
+
 ## Unreleased (PROJECT-UX-B, B3; issue #702; decision 0738, accepted)
 
 - **Added:** `autosave`: `Schedule` (when to save: at once when turned on with changes, then an interval after the first unsaved change; waits for typing, a dialog or an unsaved recovery; a failure said once and retried), `Frame`, `Step`, `Wait`, `MINUTES`. `UserSettings::auto_save` (off by default) and `auto_save_minutes` (1 to 30, default 5).

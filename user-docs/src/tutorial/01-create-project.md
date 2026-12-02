@@ -19,8 +19,8 @@ You can also start by dragging the model file onto the window: **New project** t
 
 <figure>
   <img src="images/02-project-created.png" width="1920" height="1080"
-       alt="The empty project: the Model step, with Import model... offered in the middle of the window.">
-  <figcaption><b>Figure 2.</b> The empty project on the Model step. The row of steps runs along the top.</figcaption>
+       alt="The empty project: the Model step, with Import model..., a drop zone and the recent projects list, where Baluster was opened just now, in the middle of the window.">
+  <figcaption><b>Figure 2.</b> The empty project on the Model step. The row of steps runs along the top; under the drop zone, the projects you opened recently.</figcaption>
 </figure>
 
 The row of four steps along the top is the order you work in. The marks beside each step show whether it is ready, and **G-code not written** says that nothing has been posted yet. At this point the program notes in **Messages** that the project has no machine; you add one in [step 3](03-machine.md).
