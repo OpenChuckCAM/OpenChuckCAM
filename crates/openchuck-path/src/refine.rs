@@ -212,7 +212,9 @@ impl<'a> Work<'a> {
     }
 
     /// The longest side of triangle `t`, as its two vertices in order, and
-    /// its length (ties to the earlier side).
+    /// its length. Sides of equal length go to the lower vertex pair, one
+    /// order for every triangle, so the triangles on a side agree on it and
+    /// the walk in [`Self::refine`] ends.
     fn longest(&self, t: usize) -> ((u32, u32), f64) {
         let Some(&v) = self.tri.get(t) else {
             return ((0, 0), -1.0);
@@ -225,7 +227,13 @@ impl<'a> Work<'a> {
                 continue;
             };
             let len = pa.distance(*pb);
-            if len > best.1 {
+            let (p, q) = best.0;
+            let longer = match len.total_cmp(&best.1) {
+                std::cmp::Ordering::Greater => true,
+                std::cmp::Ordering::Equal => Self::key(a, b) < Self::key(p, q),
+                std::cmp::Ordering::Less => false,
+            };
+            if longer {
                 best = ((a, b), len);
             }
         }
@@ -388,6 +396,27 @@ impl<'a> Work<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fan round a cone's apex whose radial sides are all the same length
+    /// is still split: each side's triangles choose the same longest side,
+    /// so the walk to it ends (NFR-07; decision record 0729).
+    #[test]
+    fn req_nfr_07_refine_splits_a_fan_whose_sides_tie() {
+        let mesh = TriangleMesh {
+            vertices: vec![
+                Point3::new(0.0, 0.0, 2.0),
+                Point3::new(1.0, 0.0, 0.0),
+                Point3::new(0.0, 1.0, 0.0),
+                Point3::new(-1.0, 0.0, 0.0),
+                Point3::new(0.0, -1.0, 0.0),
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1]],
+        };
+        let index = BTreeMap::new();
+        let mut work = Work::new(&mesh, &[], &[1.0; 4], &index);
+        work.refine(0, &[]);
+        assert!(work.tri.len() > 4, "nothing was split: {:?}", work.tri);
+    }
 
     fn setup(
         model: &openchuck_types::brep::BrepModel,

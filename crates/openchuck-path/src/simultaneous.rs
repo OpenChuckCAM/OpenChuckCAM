@@ -1249,10 +1249,22 @@ fn run(
     let mut groups: Vec<Vec<Pass>> = Vec::with_capacity(face_turns.len());
     for (k, turn) in face_turns.into_iter().enumerate() {
         context.check_cancelled()?;
-        if let Some(zone) = zones
+        // With the Thorough gouge check on, a turn round the rotary axis
+        // goes the same way, in the zone that holds it, so that its moves
+        // are proven as every other move is (the review of 1 Dec 2026,
+        // finding M5; the owner's answer Q-FACETURN A). Off, it is helical
+        // finishing's turn, as before.
+        let in_zone = |z: &crate::section::Zone| turn.0 >= z.x0 && turn.0 <= z.x1;
+        let tracked = zones
             .iter()
-            .position(|z| z.centres.is_some() && turn.0 >= z.x0 && turn.0 <= z.x1)
-        {
+            .position(|z| z.centres.is_some() && in_zone(z))
+            .or_else(|| {
+                plan.thorough
+                    .then(|| zones.iter().position(in_zone))
+                    .flatten()
+            });
+        if let Some(zone) = tracked {
+            let off_axis = zones.get(zone).is_some_and(|z| z.centres.is_some());
             let th0 = 90.0 - sense * turn.1;
             let track = Track {
                 x0: turn.0,
@@ -1266,7 +1278,7 @@ fn run(
             };
             let axis = plan.axis_plan(&track, 0.0, max_tilt, &mut findings);
             groups.push(plan.track_passes(&track, &axis, 0.0, &mut findings, context)?);
-            if !plan.flat_bottom {
+            if off_axis && !plan.flat_bottom {
                 let up = face_up.get(k).copied().unwrap_or(true);
                 corners.push(faces::face_of(
                     turn.0,
@@ -1390,7 +1402,6 @@ fn run(
             continue;
         };
         findings.merge(&found);
-        findings.gouges.extend(found.gouges);
         match groups.last_mut() {
             Some(group) if area == Some(c.area) => group.extend(cut),
             _ => groups.push(cut),
@@ -1606,9 +1617,17 @@ fn axis_turn(
     let point = on(0.0);
     let axis = UnitVec3::new(on(1.0) - point).ok()?;
     // The sense of A against the right-handed turn about the axis: the
-    // one of the two that carries the machine point's place at `a0` to its
-    // place at `a1`.
-    let (from, to) = (rotary.to_model(at, a0), rotary.to_model(at, a1));
+    // one of the two that carries a machine point's place at `a0` to its
+    // place at `a1`. The point is a millimetre off the axis at the move's
+    // place along it: the part turns as one, so any point off the axis
+    // tells the two apart, and one on it (a tip on the axis) cannot (the
+    // review of 1 Dec 2026).
+    let beside = AxisPosition {
+        along: at.along,
+        across: 1.0,
+        height: 0.0,
+    };
+    let (from, to) = (rotary.to_model(beside, a0), rotary.to_model(beside, a1));
     let probe = |angle: f64| {
         let q = from - point;
         let along = axis.get() * q.dot(axis.get());
@@ -1693,9 +1712,11 @@ fn gouge_areas(mut gouges: Vec<Gouge>, tolerance: f64) -> Vec<crate::assemble::U
                             face: f,
                             ..
                         },
-                    ) => {
-                        *thickness = thickness.min(t);
-                        *face = face.or(f);
+                    ) if t < *thickness => {
+                        // The thinnest place's thickness and its face,
+                        // together.
+                        *thickness = t;
+                        *face = f;
                     }
                     _ => {}
                 }
@@ -2122,6 +2143,7 @@ impl Findings {
             self.lean_at = other.lean_at;
         }
         self.shank_breaks.extend_from_slice(&other.shank_breaks);
+        self.gouges.extend_from_slice(&other.gouges);
     }
 }
 
@@ -2471,7 +2493,11 @@ fn ring_passes(
         let off_axis = plan.zones.get(zone).is_some_and(|z| z.centres.is_some());
         // Start where the step before held A, or at the start angle.
         let a0 = held.map_or(a, |phi| sense * (90.0 - phi));
-        let ring_end = if face.is_some() && !off_axis {
+        // A face's ring round the rotary axis is helical finishing's turn,
+        // except with the Thorough gouge check on, where it is tracked as
+        // the other rings are so that its moves are proven (the review of 1
+        // Dec 2026, finding M5; the owner's answer Q-FACETURN A).
+        let ring_end = if face.is_some() && !off_axis && !plan.thorough {
             crate::helical::join(
                 &mut passes,
                 crate::helical::turn_passes(
@@ -4028,6 +4054,102 @@ fn taut_vertices(x: &[f64], lo: &[f64], hi: &[f64], start: f64, end: f64) -> Vec
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
+
+    /// The turn a move's gap query sweeps the tool through is the machine's,
+    /// under either sense of A, even with the tip on the rotary axis, where
+    /// the tip alone cannot tell the two directions apart (the review of 1
+    /// Dec 2026).
+    #[test]
+    fn req_op_12_a_move_s_turn_follows_the_sense_of_a_with_its_tip_on_the_axis() {
+        use crate::rotary::{AxisPosition, RotaryMapping};
+        use openchuck_types::machine::{ASense, MachineProfile};
+        for sense in [ASense::Positive, ASense::Negative] {
+            let mut rotary = RotaryMapping::of_profile(&MachineProfile::example_x_rotary());
+            rotary.sense = sense;
+            let (a0, a1) = (Degrees(0.0), Degrees(30.0));
+            for tip in [
+                AxisPosition {
+                    along: 5.0,
+                    across: 0.0,
+                    height: 0.0,
+                },
+                AxisPosition {
+                    along: 5.0,
+                    across: 2.0,
+                    height: 3.0,
+                },
+            ] {
+                let turn = axis_turn(&rotary, a0, a1, tip).unwrap();
+                let off = AxisPosition {
+                    along: 5.0,
+                    across: 4.0,
+                    height: 1.0,
+                };
+                let (from, to) = (rotary.to_model(off, a0), rotary.to_model(off, a1));
+                let q = from - turn.point;
+                let axis = turn.axis.get();
+                let along = axis * q.dot(axis);
+                let (s, c) = turn.angle.sin_cos();
+                let turned = turn.point + along + (q - along) * c + axis.cross(q) * s;
+                assert!(
+                    turned.distance(to) < 1e-9,
+                    "{sense:?}, tip {tip:?}: turned to {turned:?}, the machine puts it at {to:?}"
+                );
+            }
+        }
+    }
+
+    /// Two thin-wall areas joined keep the thinner one's thickness and the
+    /// face it was measured on together (the review of 1 Dec 2026).
+    #[test]
+    fn req_op_12_a_joined_thin_wall_names_the_face_of_its_thinnest_place() {
+        let thin = |thickness: f64, face: Option<u32>| Gouge {
+            points: [Point3::new(1.0, 0.0, 5.0); 3],
+            a: (0.0, 2.0),
+            depth: 0.0,
+            width: 3.0,
+            thin: Some((thickness, face)),
+            found: false,
+            hull: false,
+        };
+        for (first, second, expected) in [
+            (thin(0.008, Some(7)), thin(0.004, Some(9)), (0.004, Some(9))),
+            (thin(0.004, Some(9)), thin(0.008, Some(7)), (0.004, Some(9))),
+            (thin(0.008, Some(7)), thin(0.004, None), (0.004, None)),
+        ] {
+            let areas = gouge_areas(vec![first, second], 0.01);
+            assert_eq!(areas.len(), 1, "{areas:?}");
+            match areas[0].reason {
+                crate::assemble::UnreachedReason::ThinWall {
+                    thickness, face, ..
+                } => assert_eq!((thickness, face), expected),
+                ref other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    /// Adaptive spacing gathers what its added tracks found with
+    /// `Findings::merge`, so a move one of them left out for a gouge must
+    /// reach the warning and the unreached areas (decision record 0729, Q4).
+    #[test]
+    fn req_op_12_merged_findings_keep_the_gouges() {
+        let gouge = Gouge {
+            points: [Point3::new(1.0, 0.0, 5.0); 3],
+            a: (0.0, 2.0),
+            depth: 0.05,
+            width: 3.0,
+            thin: None,
+            found: true,
+            hull: false,
+        };
+        let added = Findings {
+            gouges: vec![gouge],
+            ..Findings::default()
+        };
+        let mut all = Findings::default();
+        all.merge(&added);
+        assert_eq!(all.gouges, vec![gouge]);
+    }
 
     /// An area left out for a gouge, at X 1 to 2 all round.
     fn gouged_area(depth: f64, found: bool, hull: bool) -> crate::assemble::Unreached {

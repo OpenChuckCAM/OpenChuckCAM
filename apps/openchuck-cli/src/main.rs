@@ -706,9 +706,6 @@ fn run(cli: Cli) -> Result<()> {
             acknowledge_unheld_tabs,
         } => {
             let mut app = open_project(&project, threads, create)?;
-            if thorough_gouge_check {
-                thorough_check_on(&mut app)?;
-            }
             if setup_sheet && out.is_none() {
                 anyhow::bail!("--setup-sheet needs --out: say which folder to write it into");
             }
@@ -718,6 +715,11 @@ fn run(cli: Cli) -> Result<()> {
             app.set_output_grouping(grouping);
             if post.is_some() {
                 confirm_tool_numbers(&mut app, tool_numbers)?;
+            }
+            // After the tool numbers, which may save the project: the check
+            // is for this run only.
+            if thorough_gouge_check {
+                thorough_check_on(&mut app)?;
             }
             app.set_post(post.as_deref().map(PostSelection::parse));
             let result = app.regenerate()?;

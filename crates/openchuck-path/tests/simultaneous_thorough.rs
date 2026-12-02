@@ -37,6 +37,8 @@ struct Counted {
     gaps: AtomicU64,
     cancel: Option<(u64, CancelToken)>,
     after: AtomicU64,
+    /// Where each gap query put the tool's tip.
+    tips: std::sync::Mutex<Vec<Point3>>,
 }
 
 impl Counted {
@@ -46,6 +48,7 @@ impl Counted {
             gaps: AtomicU64::new(0),
             cancel,
             after: AtomicU64::new(0),
+            tips: std::sync::Mutex::new(Vec::new()),
         }
     }
 }
@@ -90,6 +93,7 @@ impl SurfaceSource for Counted {
         query: &GapQuery,
     ) -> Option<ToolGap> {
         let asked = self.gaps.fetch_add(1, Ordering::Relaxed) + 1;
+        self.tips.lock().unwrap().push(line.origin);
         if let Some((at, token)) = &self.cancel {
             if token.is_cancelled() {
                 self.after.fetch_add(1, Ordering::Relaxed);
@@ -716,4 +720,76 @@ fn req_op_12_the_refined_placement_is_asked_for_only_with_the_check_on() {
         openchuck_path::HelicalFinishing.refined_placement(&BTreeMap::new()),
         None
     );
+}
+
+#[test]
+fn req_op_12_req_op_04_with_the_check_on_a_face_turn_on_the_axis_is_proven() {
+    // A stepped shaft on the rotary axis: its shoulder at X 10 is a face
+    // the tool turns at, a whole ring at one X, in the spiral pattern and
+    // in rings. With the Thorough gouge check on, those moves are proven
+    // too, as every other move is (the review of 1 Dec 2026, finding M5;
+    // the owner's answer Q-FACETURN A): the turn's tips share one X and go
+    // round the axis, where a pass along the shaft crosses any one X at one
+    // angle a turn.
+    let shaft = openchuck_testkit::parts::revolve(
+        &[(0.0, 5.0), (10.0, 5.0), (10.0, 8.0), (20.0, 8.0)],
+        180,
+    );
+    let f = Fixture::new(MeshSurface::new(&shaft).unwrap(), 18.0, &ball(3.0));
+    for pattern in [
+        openchuck_path::helical::parameter::HELIX,
+        openchuck_path::helical::parameter::RINGS,
+    ] {
+        let counted = Counted::new(MeshSurface::new(&shaft).unwrap(), None);
+        let input = StrategyInput {
+            surface: &counted,
+            ..f.input()
+        };
+        let v: BTreeMap<String, ParameterValue> = [
+            (names::STEPOVER, ParameterValue::Number(1.0)),
+            (names::TOLERANCE, ParameterValue::Number(TOLERANCE)),
+            (names::FEED, ParameterValue::Number(300.0)),
+            (names::PLUNGE_FEED, ParameterValue::Number(100.0)),
+            (parameter::THOROUGH_CHECK, ParameterValue::Flag(true)),
+            (
+                parameter::PASS_SHAPE,
+                ParameterValue::Text(pattern.to_owned()),
+            ),
+        ]
+        .into_iter()
+        .map(|(k, x)| (k.to_owned(), x))
+        .collect();
+        let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
+        assert!(!path.group.segments.is_empty(), "{pattern}");
+        let tips = counted.tips.lock().unwrap();
+        let mut rings: BTreeMap<i64, Vec<f64>> = BTreeMap::new();
+        for t in tips.iter().filter(|t| (t.x - 8.5).abs() < 0.1) {
+            rings
+                .entry((t.x * 1e6).round() as i64)
+                .or_default()
+                .push(t.z.atan2(t.y).to_degrees());
+        }
+        // The shoulder's turn: the ball's centre 1.5 mm short of the face,
+        // its tip there (in rings, the rings either side are a stepover
+        // away).
+        let widest = rings
+            .values()
+            .map(|angles| {
+                let mut a = angles.clone();
+                a.sort_by(f64::total_cmp);
+                a.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
+                let mut gaps: Vec<f64> = a.windows(2).map(|w| w[1] - w[0]).collect();
+                if let (Some(first), Some(last)) = (a.first(), a.last()) {
+                    gaps.push(first + 360.0 - last);
+                }
+                360.0 - gaps.into_iter().fold(0.0, f64::max)
+            })
+            .fold(0.0, f64::max);
+        assert!(
+            widest >= 180.0,
+            "{pattern}: no move of the shoulder's turn was proven: the widest ring of queries \
+             at one X spans {widest:.1} degrees ({} queries)",
+            tips.len()
+        );
+    }
 }

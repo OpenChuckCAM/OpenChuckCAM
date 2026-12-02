@@ -2275,7 +2275,9 @@ impl Search<'_, '_> {
     /// counts below itself (the only part its clips are used for, see
     /// [`Search::measure`]), so it is left out.
     fn face(&mut self, corners: [Point3; 3], m: Vec3, triangle: u32) -> Face {
-        let (neighbours, inside, limit) = (self.neighbours, self.inside, self.limit);
+        // Down to the layer of the face the triangle stands for.
+        let limit = self.limit + (self.error)(triangle);
+        let (neighbours, inside) = (self.neighbours, self.inside);
         let (clips, around) = self.clips.entry(triangle).or_insert_with(|| {
             let all = neighbours(triangle);
             (
@@ -2361,6 +2363,10 @@ impl Search<'_, '_> {
             ..clipped.clone()
         };
         let e = (self.error)(piece.triangle);
+        // The layer of the face the triangle stands for: up to the
+        // triangle's error lower than the triangle's own (review finding M4
+        // of 1 Dec 2026), so no tool counted by the face is left out.
+        let floor = self.limit + e;
         let (s0, s1) = if self.body.moves() {
             piece.span
         } else {
@@ -2370,7 +2376,7 @@ impl Search<'_, '_> {
             return Bound::Empty;
         }
         let top = self.body.top_over(&open, s0, s1);
-        if top < -self.limit {
+        if top < -floor {
             return Bound::Empty;
         }
         // At the corners only a plane facing along the face's normal bounds
@@ -2403,14 +2409,14 @@ impl Search<'_, '_> {
         let foot =
             |face: &Face, y: Point3| y + face.m * (-(face.m.dot(y - Point3::ORIGIN) - face.d));
         let mut probes: Vec<(bool, Point3)> = Vec::new();
-        if open_lower < -self.inside && self.body.parted(&open, None, self.limit, s0, s1) {
+        if open_lower < -self.inside && self.body.parted(&open, None, floor, s0, s1) {
             return Bound::Empty;
         }
         if open_lower < -self.inside {
             let region: Vec<(Vec3, f64)> = open.sides.to_vec();
-            let (v, at) =
-                self.body
-                    .polytope_bound(&open, &region, &planes, self.limit, top.max(0.0));
+            let (v, at) = self
+                .body
+                .polytope_bound(&open, &region, &planes, floor, top.max(0.0));
             if v == f64::INFINITY {
                 return Bound::Empty;
             }
@@ -2430,18 +2436,15 @@ impl Search<'_, '_> {
                 // The clipped region between the layer's floor and the
                 // face, closed.
                 let mut closed = region.clone();
-                closed.push((-clipped.m, self.limit - clipped.d));
+                closed.push((-clipped.m, floor - clipped.d));
                 closed.push((clipped.m, clipped.d));
-                if self
-                    .body
-                    .parted(&clipped, Some(&closed), self.limit, s0, s1)
-                {
+                if self.body.parted(&clipped, Some(&closed), floor, s0, s1) {
                     f64::INFINITY
                 } else {
                     let cplanes = self.body.cheap_planes(&clipped, s0, s1, &mut |_| false);
                     let (v, at) = self
                         .body
-                        .polytope_bound(&clipped, &region, &cplanes, self.limit, 0.0);
+                        .polytope_bound(&clipped, &region, &cplanes, floor, 0.0);
                     probes.extend(at.map(|y| (true, foot(&clipped, y))));
                     v.max(open_lower)
                 }
@@ -2581,6 +2584,8 @@ impl Search<'_, '_> {
     /// [`Self::measure`].
     fn measure_single(&mut self, piece: Piece) -> Piece {
         let e = (self.error)(piece.triangle);
+        // The face's layer, as in [`Self::bound`].
+        let floor = self.limit + e;
         let empty = Piece {
             lower: f64::INFINITY,
             measured: true,
@@ -2602,7 +2607,7 @@ impl Search<'_, '_> {
         let columns = |face: &Face| {
             std::iter::once(centre)
                 .chain(face.corners)
-                .filter_map(|x| self.body.column(face, x, 0.0, self.limit))
+                .filter_map(|x| self.body.column(face, x, 0.0, floor))
                 .fold(None, |best: Option<(f64, Point3)>, c| match best {
                     Some(b) if b.0 <= c.0 => Some(b),
                     _ => Some(c),
@@ -2610,12 +2615,12 @@ impl Search<'_, '_> {
         };
         // And the tool's own lowest point along the face's normal, with the
         // column nearest its foot.
-        let free = self.body.found(&open, &[0.0; 3], 0.0, self.limit);
+        let free = self.body.found(&open, &[0.0; 3], 0.0, floor);
         let probe = |face: &Face, clipped: bool| {
             probes
                 .iter()
                 .filter(|(c, _)| *c == clipped)
-                .filter_map(|(_, x)| self.body.column(face, *x, 0.0, self.limit))
+                .filter_map(|(_, x)| self.body.column(face, *x, 0.0, floor))
                 .fold(None, |best: Option<(f64, Point3)>, c| match best {
                     Some(b) if b.0 <= c.0 => Some(b),
                     _ => Some(c),
@@ -2675,6 +2680,8 @@ impl Search<'_, '_> {
         let (s0, s1) = piece.span;
         let fm = 0.5 * (s0 + s1);
         let e = (self.error)(piece.triangle);
+        // The face's layer, as in [`Self::bound`].
+        let floor = self.limit + e;
         let mut hint = piece.hint;
         let mut poses = vec![s0, fm, s1];
         if !self.body.turns() && self.body.sweep.length() <= 0.0 {
@@ -2707,10 +2714,10 @@ impl Search<'_, '_> {
                     .fold(f64::INFINITY, f64::min)
             };
             let mut top = top_with(self.body.multipliers(&open, f, true));
-            if top >= -self.limit && self.body.below_layer(&open, self.limit, s0, s1) {
+            if top >= -floor && self.body.below_layer(&open, floor, s0, s1) {
                 top = f64::NEG_INFINITY;
             }
-            if top < -self.limit {
+            if top < -floor {
                 return empty;
             }
             let bound_of = |face: &Face, lam: &[f64]| {
@@ -2723,7 +2730,7 @@ impl Search<'_, '_> {
             };
             let lam = self.body.multipliers(&open, f, false);
             open_lower = open_lower.max(bound_of(&open, &lam));
-            if let Some((h, at)) = self.body.found(&open, &lam, f, self.limit)
+            if let Some((h, at)) = self.body.found(&open, &lam, f, floor)
                 && near.is_none_or(|(b, _, _)| h < b)
             {
                 near = Some((h, at, f));
@@ -2735,9 +2742,7 @@ impl Search<'_, '_> {
         if single && open_lower < -self.inside {
             let top = self.body.top_over(&open, s0, s1);
             let region: Vec<(Vec3, f64)> = open.sides.to_vec();
-            let v = self
-                .body
-                .lower_surface(&open, &region, self.limit, top.max(0.0));
+            let v = self.body.lower_surface(&open, &region, floor, top.max(0.0));
             if v == f64::INFINITY {
                 return empty;
             }
@@ -2761,7 +2766,7 @@ impl Search<'_, '_> {
         if has_clips && wanted && !clipped_beside && single {
             let region: Vec<(Vec3, f64)> = clipped.bounding();
             clipped_lower =
-                clipped_lower.max(self.body.lower_surface(&clipped, &region, self.limit, 0.0));
+                clipped_lower.max(self.body.lower_surface(&clipped, &region, floor, 0.0));
         }
         if has_clips && wanted && !clipped_beside {
             for &f in &poses {
@@ -2773,7 +2778,7 @@ impl Search<'_, '_> {
                     })
                     .fold(f64::NEG_INFINITY, f64::max);
                 clipped_lower = clipped_lower.max(bound);
-                if let Some((h, at)) = self.body.found(&clipped, &lam, f, self.limit)
+                if let Some((h, at)) = self.body.found(&clipped, &lam, f, floor)
                     && near_clipped.is_none_or(|(b, _)| h < b)
                 {
                     near_clipped = Some((h, at));

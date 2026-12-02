@@ -79,6 +79,68 @@ fn req_op_12_req_prj_04_cli_turns_the_thorough_gouge_check_on_for_one_run_only()
     assert_eq!(after, before);
 }
 
+/// `--thorough-gouge-check` stays a run-only override when the same run
+/// saves the project for another reason: renumbering the tools with
+/// `--tool-numbers auto` saves the new numbers, not the check (decision
+/// record 0729; GC-14).
+#[test]
+fn req_op_12_req_gc_14_cli_a_renumbering_save_does_not_keep_the_thorough_gouge_check() {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/examples/baluster/baluster-project");
+    let dir = std::env::temp_dir().join(format!("openchuck-thorough-save-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for entry in walk(&from) {
+        let target = dir.join(entry.strip_prefix(&from).unwrap());
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::copy(&entry, target).unwrap();
+    }
+    // Only the finishing operation is kept (the run is shorter), and it
+    // becomes simultaneous finishing at its defaults (the check off), so the
+    // override has an operation to turn on.
+    std::fs::remove_file(dir.join("operations/1a280b59-8da1-4ee1-97e9-1e2b40c356f5.toml")).unwrap();
+    let finish = dir.join("operations/34e3aa5e-36cc-4614-be6d-ec39cf22f5f8.toml");
+    std::fs::write(
+        &finish,
+        "schema = 29\n\
+         id = \"34e3aa5e-36cc-4614-be6d-ec39cf22f5f8\"\n\
+         order = \"W\"\n\
+         name = \"Finish\"\n\
+         setup = \"57ad6798-2544-4dfb-90a0-caf67ec69484\"\n\
+         strategy = \"simultaneous_finishing\"\n\
+         tool = \"c0de0001-0000-4000-8000-000000000204\"\n\
+         selections = []\n",
+    )
+    .unwrap();
+    let p = dir.to_str().unwrap();
+    // T204, the only tool in use, renumbers to T1, which saves the project.
+    let out = run(&args(&[
+        "regenerate",
+        p,
+        "--post",
+        "linuxcnc",
+        "--tool-numbers",
+        "auto",
+        "--thorough-gouge-check",
+    ]));
+    assert!(
+        out.stderr.contains("Tool numbers changed and saved"),
+        "{}",
+        out.stderr
+    );
+    assert!(
+        out.stderr
+            .contains("thorough gouge check on for 1 simultaneous finishing operation"),
+        "{}",
+        out.stderr
+    );
+    let saved = std::fs::read_to_string(&finish).unwrap();
+    assert!(
+        !saved.contains("thorough_check = true"),
+        "the run-only check was saved:\n{saved}"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn req_nfr_12_cli_prints_the_verify_notice_on_regenerate() {
     let project = empty_project("notice");

@@ -810,6 +810,118 @@ mod gap_with_error_tests {
         .unwrap()
     }
 
+    /// A flat end of radius 1.5, 10 mm of flute.
+    fn flat() -> RevolvedProfile {
+        ToolProfile {
+            segments: vec![
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.5, 0.0),
+                },
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.5, 10.0),
+                },
+            ],
+        }
+        .validate()
+        .unwrap()
+    }
+
+    #[test]
+    fn req_op_12_a_tool_below_a_triangles_layer_but_within_its_faces_is_counted() {
+        // A triangle stands for a face within its error `e`, so the face's
+        // layer reaches `e` lower than the triangle's. A tool whose whole
+        // cutting part is between the two floors is in the face's material
+        // there: the answer must count it, not read it as clear (the review
+        // of 1 Dec 2026, finding M4; the owner's answer Q-GAPERR A).
+        let v = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+        let surface = MeshSurface::new(&TriangleMesh {
+            vertices: vec![v(-50.0, -50.0, 0.0), v(50.0, -50.0, 0.0), v(0.0, 50.0, 0.0)],
+            triangles: vec![[0, 1, 2]],
+        })
+        .unwrap();
+        let (limit, e) = (0.0125, 0.005);
+        let top = -(limit + 0.5 * e);
+        let line = ToolLine {
+            origin: Point3::new(0.0, 0.0, top - 10.0),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        };
+        for query in [
+            GapQuery::pose(limit),
+            GapQuery::pose(limit).accept_above(-0.01).within_pieces(0),
+            GapQuery::swept(Vec3::new(2.0, 0.0, 0.0), limit),
+            GapQuery::swept(Vec3::new(2.0, 0.0, 0.0), limit)
+                .accept_above(-0.01)
+                .within_pieces(0),
+        ] {
+            let gap = surface.tool_gap_with(&flat(), &line, &query, &|_| e, e);
+            let Some(gap) = gap else {
+                panic!("{query:?}: read as clear, below the triangle's layer");
+            };
+            assert!(gap.lower <= top + e, "{query:?}: {gap:?}");
+        }
+    }
+
+    #[test]
+    fn req_op_12_a_tool_within_the_side_margin_is_counted_by_the_face_across_it() {
+        // A face's side margin (`gap::SIDE_MARGIN`, 1e-7 mm) takes a tool
+        // that far over the side as off the face. Where another face is
+        // across the side, that face counts it, whatever the edge: a flat
+        // end cutting 0.02 mm below a face at z = 0 and over its side at
+        // x = 0 by 5e-8 mm is read as cutting with a coplanar neighbour or
+        // one sloping away at 45 degrees, and at its true depth into the
+        // material, 5e-8 mm, beside a wall going down (the review of 1 Dec
+        // 2026, the side-margin finding; the owner's answer Q-SIDEMARGIN
+        // (i): at an open mesh edge, with no face across, nothing is
+        // counted by convention, OI-2316).
+        let v = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+        let (a, b, c) = (v(-50.0, -50.0, 0.0), v(0.0, -50.0, 0.0), v(0.0, 50.0, 0.0));
+        let limit = 0.0125;
+        let line = ToolLine {
+            origin: Point3::new(1.5 - 5e-8, 0.0, -0.02),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        };
+        for (name, d, e, at_most) in [
+            (
+                "coplanar",
+                v(50.0, -50.0, 0.0),
+                v(50.0, 50.0, 0.0),
+                -limit + 1e-9,
+            ),
+            (
+                "convex, 45 degrees",
+                v(50.0, -50.0, -50.0),
+                v(50.0, 50.0, -50.0),
+                -limit + 1e-9,
+            ),
+            (
+                "convex, a wall down",
+                v(0.0, -50.0, -50.0),
+                v(0.0, 50.0, -50.0),
+                -4e-8,
+            ),
+        ] {
+            let surface = MeshSurface::new(&TriangleMesh {
+                vertices: vec![a, b, c, d, e],
+                triangles: vec![[0, 1, 2], [1, 3, 4], [1, 4, 2]],
+            })
+            .unwrap();
+            for query in [
+                GapQuery::pose(limit),
+                GapQuery::pose(limit).accept_above(-0.01).within_pieces(0),
+                GapQuery::pose(limit)
+                    .accept_above(-0.01)
+                    .within_pieces(4096),
+            ] {
+                let gap = surface.tool_gap(&flat(), &line, &query);
+                let Some(gap) = gap else {
+                    panic!("{name} {query:?}: read as clear");
+                };
+                assert!(gap.lower <= at_most, "{name} {query:?}: {gap:?}");
+                assert!(gap.lower >= -limit - 1e-9, "{name} {query:?}: {gap:?}");
+            }
+        }
+    }
+
     #[test]
     fn req_op_12_a_budgeted_query_stops_once_its_answer_cannot_be_a_pass() {
         // A caller that gives the search a number of pieces only asks

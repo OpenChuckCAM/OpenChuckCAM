@@ -60,6 +60,23 @@ pub struct ResolvedValues {
 }
 
 /// Stored values translated without defaults, preserving inactive mode edits.
+/// The target error of the refined tessellation `operation` places its
+/// drops on, on a STEP part: the strategy's, which places them on the
+/// surface it checks moves against (simultaneous finishing with the
+/// Thorough gouge check on; decision record 0729, Q-O2). An operation with
+/// a region, boundary, avoid or check set keeps the import's placement:
+/// its sets are the import's triangles, and a contact on the refined
+/// surface can lie farther from them than they allow, so it would be
+/// refused on a selected face or missed on an avoided one (the review of
+/// 1 Dec 2026, finding M2; the owner's answer Q-1057-M2 A; issue #1116).
+#[must_use]
+pub fn placement_refinement(strategy: &dyn Strategy, operation: &Operation) -> Option<f64> {
+    if operation.selection_refs().next().is_some() {
+        return None;
+    }
+    strategy.refined_placement(&stored_values(operation))
+}
+
 pub(crate) fn stored_values(operation: &Operation) -> BTreeMap<String, ParameterValue> {
     operation
         .parameters
@@ -771,10 +788,7 @@ fn generate_unnamed(
     // Face-flow finishing chooses its own faces and drops onto the whole part
     // (OP-28; decision 0525), so its entries, exits and links are checked
     // against the whole part too, walls its face set leaves out included.
-    // A strategy may place its drops on a STEP part's tessellation refined
-    // to the surface it checks moves against: simultaneous finishing with
-    // the Thorough gouge check on (decision record 0729, Q-O2).
-    let refined = strategy.refined_placement(&stored_values(operation));
+    let refined = placement_refinement(strategy, operation);
     let model_surface: Arc<dyn SurfaceSource> = match (&placed.brep, &brep_choice) {
         (Some(brep), Some(choice))
             if !choice.faces.is_empty() && operation.strategy != face_flow::NAME =>
@@ -2382,6 +2396,69 @@ mod tests {
     use openchuck_types::tool::{ControllerMapping, Tool, ToolShape};
     use openchuck_types::transform::TransformStep;
     use openchuck_types::units::{Degrees, Millimetres};
+
+    /// With the Thorough gouge check on, a flat end or bull nose on a STEP
+    /// part rests on the refined tessellation, but an operation's region,
+    /// avoid and check sets are its import triangles, which a contact on the
+    /// refined surface can lie farther from than they allow: an operation
+    /// with any set keeps the import's placement (the review of 1 Dec 2026,
+    /// finding M2; the owner's answer Q-1057-M2 A; issue #1116 for the
+    /// fuller fix).
+    #[test]
+    fn req_op_02_req_op_12_an_operation_with_a_selection_set_keeps_the_import_placement() {
+        use openchuck_path::simultaneous::{self, parameter};
+        let strategy = openchuck_path::SimultaneousFinishing;
+        let mut operation = Operation {
+            enabled: true,
+            id: OperationId::new(),
+            order: OrderKey::default(),
+            name: "Finish".into(),
+            setup: SetupId::new(),
+            strategy: simultaneous::NAME.into(),
+            tool: Some(ToolId::new()),
+            selections: Vec::new(),
+            boundary: None,
+            avoid: Vec::new(),
+            check: Vec::new(),
+            restriction_options: RestrictionOptions::default(),
+            spindle_speed: None,
+            material: None,
+            parameters: BTreeMap::from([
+                (parameter::THOROUGH_CHECK.to_owned(), Value::Flag(true)),
+                (
+                    openchuck_path::params::names::TOLERANCE.to_owned(),
+                    Value::Number(0.01),
+                ),
+            ]),
+        };
+        // No set: on the refined tessellation, as the check measures.
+        assert_eq!(
+            super::placement_refinement(&strategy, &operation),
+            Some(0.003125)
+        );
+        let set = SelectionSetId::new();
+        type Role = fn(&mut Operation, SelectionSetId);
+        let roles: [(&str, Role); 4] = [
+            ("region", |o, s| o.selections.push(s)),
+            ("boundary", |o, s| o.boundary = Some(s)),
+            ("avoid", |o, s| o.avoid.push(s)),
+            ("check", |o, s| o.check.push(s)),
+        ];
+        for (name, add) in roles {
+            let mut with = operation.clone();
+            add(&mut with, set);
+            assert_eq!(
+                super::placement_refinement(&strategy, &with),
+                None,
+                "with a {name} set"
+            );
+        }
+        // Off, nothing is refined, with or without a set.
+        operation
+            .parameters
+            .insert(parameter::THOROUGH_CHECK.to_owned(), Value::Flag(false));
+        assert_eq!(super::placement_refinement(&strategy, &operation), None);
+    }
 
     use super::*;
     use crate::model::PlacedPart;

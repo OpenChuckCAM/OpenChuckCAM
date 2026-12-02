@@ -344,16 +344,16 @@ fn main() -> Result<(), Error> {
     let mut forms: Vec<(&str, Form<'_>)> = vec![
         (
             "b (STEP, import tessellation 0.01 mm)",
-            Form::Brep(BrepSurface::new(&placed_b)?, None, &placed_b),
+            Form::Brep(Box::new(BrepSurface::new(&placed_b)?), None, &placed_b),
         ),
         (
             "c (STEP, finer tessellation)",
-            Form::Brep(BrepSurface::new(&placed_c)?, None, &placed_c),
+            Form::Brep(Box::new(BrepSurface::new(&placed_c)?), None, &placed_c),
         ),
         (
             "d (STEP, exact contacts where the strategy takes them)",
             Form::Brep(
-                BrepSurface::new(&placed_b)?,
+                Box::new(BrepSurface::new(&placed_b)?),
                 Some(Box::new(
                     BrepSurface::new(&placed_b)?.with_exact_drops(true),
                 )),
@@ -364,7 +364,10 @@ fn main() -> Result<(), Error> {
     if let Some((mesh, _)) = &stl {
         forms.insert(
             0,
-            ("a (owner's blisk.stl)", Form::Mesh(MeshSurface::new(mesh)?)),
+            (
+                "a (owner's blisk.stl)",
+                Form::Mesh(Box::new(MeshSurface::new(mesh)?)),
+            ),
         );
     }
     println!("form c deflection: {fine} mm and {} rad", args.angular);
@@ -1251,15 +1254,15 @@ const APP_FORM: char = 'd';
 /// ball drops, which the operations whose strategy takes exact contacts use
 /// (decision 0277), as the application does.
 enum Form<'a> {
-    Brep(BrepSurface, Option<Box<BrepSurface>>, &'a BrepModel),
-    Mesh(MeshSurface),
+    Brep(Box<BrepSurface>, Option<Box<BrepSurface>>, &'a BrepModel),
+    Mesh(Box<MeshSurface>),
 }
 
 impl Form<'_> {
     fn surface(&self) -> &dyn SurfaceSource {
         match self {
-            Self::Brep(s, _, _) => s,
-            Self::Mesh(s) => s,
+            Self::Brep(s, _, _) => s.as_ref(),
+            Self::Mesh(s) => s.as_ref(),
         }
     }
 

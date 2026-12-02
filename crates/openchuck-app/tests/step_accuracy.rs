@@ -436,3 +436,109 @@ fn req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_t
         assert!(c.upper <= target + settings().tolerance, "{o:?}: {c:?}");
     }
 }
+
+#[test]
+fn req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_contact() {
+    // An operation's region and avoid sets are its import triangles; a
+    // contact on the refined tessellation can lie farther from them than
+    // the 1e-4 mm the sets allow, so a selected face would refuse it and an
+    // avoided face miss it. With the Thorough gouge check on, an operation
+    // with a set keeps the import's placement (the review of 1 Dec 2026,
+    // finding M2; the owner's answer Q-1057-M2 A; issue #1116). On the
+    // public blisk at the pose where the drop line grazes a face (the
+    // import's triangles there are 0.005 mm off the exact face), the
+    // contact of the operation's placement lies on the selected face's
+    // triangles, both as a region and as an avoid set.
+    use openchuck_app::operation::placement_refinement;
+    use openchuck_app::project::id::{OperationId, SelectionSetId, SetupId, ToolId};
+    use openchuck_app::project::{Operation, OrderKey, ParameterValue as Value};
+    use openchuck_path::region::{ON_SURFACE, RegionConstraint};
+    use openchuck_path::simultaneous::{self, parameter};
+    use openchuck_path::surface::{MeshSurface, SurfaceSource};
+    use openchuck_path::{BrepSurface, SimultaneousFinishing, ToolLine};
+    use openchuck_types::geometry::UnitVec3;
+    let model = blisk();
+    let profile = flat_end(3.0).profile().unwrap();
+    let line = ToolLine {
+        origin: Point3::new(41.266417, -2.008165, -15.885710),
+        axis: UnitVec3::new(Vec3::new(0.0, 0.970823, -0.239796)).unwrap(),
+    };
+    let operation = |avoid: Vec<SelectionSetId>, selections: Vec<SelectionSetId>| Operation {
+        enabled: true,
+        id: OperationId::new(),
+        order: OrderKey::default(),
+        name: "Finish".into(),
+        setup: SetupId::new(),
+        strategy: simultaneous::NAME.into(),
+        tool: Some(ToolId::new()),
+        selections,
+        boundary: None,
+        avoid,
+        check: Vec::new(),
+        restriction_options: Default::default(),
+        spindle_speed: None,
+        material: None,
+        parameters: std::collections::BTreeMap::from([
+            (parameter::THOROUGH_CHECK.to_owned(), Value::Flag(true)),
+            (
+                openchuck_path::params::names::TOLERANCE.to_owned(),
+                Value::Number(0.01),
+            ),
+        ]),
+    };
+    let place = |op: &Operation| {
+        BrepSurface::new(&model)
+            .unwrap()
+            .with_refined_placement(placement_refinement(&SimultaneousFinishing, op))
+            .drop_tool(&profile, &line)
+            .unwrap()
+    };
+    // The set: the import triangles of the face the import's drop rests on,
+    // as the application makes a face set for a tool with no exact drop.
+    let (mesh, face_of) = model.joined_tessellation();
+    let refined = place(&operation(Vec::new(), Vec::new()));
+    let unrefined = BrepSurface::new(&model)
+        .unwrap()
+        .drop_tool(&profile, &line)
+        .unwrap();
+    let faces: std::collections::BTreeSet<_> = face_of.iter().copied().collect();
+    let set = faces
+        .into_iter()
+        .map(|face| {
+            let chosen: openchuck_geom::select::TriangleSet = (0..mesh.triangles.len())
+                .filter(|&i| face_of[i] == face)
+                .map(|i| u32::try_from(i).unwrap())
+                .collect();
+            MeshSurface::new(&openchuck_geom::select::submesh(&mesh, &chosen).unwrap()).unwrap()
+        })
+        .find(|set| set.within(unrefined.contact, ON_SURFACE))
+        .unwrap();
+    // The premise: on the refined surface the contact is off the set's
+    // triangles by more than a set allows.
+    assert!(
+        !set.within(refined.contact, ON_SURFACE),
+        "the refined contact {:?} is on the import triangles",
+        refined.contact
+    );
+    let id = SelectionSetId::new();
+    // A region set: the contact is in it, so the tool cuts there.
+    let contact = place(&operation(Vec::new(), vec![id]));
+    let region = RegionConstraint {
+        region: Some(&set),
+        ..RegionConstraint::default()
+    };
+    assert!(
+        region.allows(contact.contact, contact.tip, &profile, &line),
+        "a region set refuses its own face's contact {contact:?}"
+    );
+    // An avoid set: the contact is on it, so the tool does not cut there.
+    let contact = place(&operation(vec![id], Vec::new()));
+    let avoid = RegionConstraint {
+        avoid: Some(&set),
+        ..RegionConstraint::default()
+    };
+    assert!(
+        !avoid.allows(contact.contact, contact.tip, &profile, &line),
+        "an avoid set misses its own face's contact {contact:?}"
+    );
+}
