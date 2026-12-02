@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (CLAW; decision 0748, proposed)
+
+- **Added:** `DexelStock::from_stock` builds an imported stock (SET-04): each column's material is the stretches of its line inside the blank's mesh. A mesh that is not a closed solid is refused.
+
 ## Unreleased (TOOL-LOAD, TL-1c; issue #844; decision 0698, the owner's ruling B on Q-TL2A-2)
 
 - **Added:** `MoveLoad::swept`, how far the middle of the flute in the material travelled during the move. **Changed:** `ToolLoad::summarise` takes the stretches and their cut sections along it instead of the tip's travel, so a turn of A near the rotary axis gives the cut's cross-section, not a figure without bound. Passes along X are unchanged; the removal rate and the engaged length are unchanged.

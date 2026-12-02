@@ -5,7 +5,7 @@
 //! span along each column's line (any tool, any tilt), subtracted from that
 //! column's intervals. Holds walls, undercuts and islands.
 
-use openchuck_path::StockModel;
+use openchuck_path::{MeshStock, StockModel};
 use openchuck_types::geometry::{Aabb, Point3, UnitVec3, Vec3};
 use openchuck_types::job::CancelToken;
 use openchuck_types::stock::Stock;
@@ -239,7 +239,7 @@ pub const MAX_COLUMNS: usize = 64_000_000;
 
 impl DexelStock {
     /// The stock of a setup at resolution `cell`. `part_bounds` resolves
-    /// bounding-box stock; imported stock (SET-04, P2) is refused.
+    /// bounding-box stock.
     pub fn from_stock(stock: &Stock, part_bounds: Option<Aabb>, cell: f64) -> Result<Self> {
         stock.validate()?;
         match stock {
@@ -275,11 +275,66 @@ impl DexelStock {
                     cell,
                 )
             }
-            _ => Err(Error::invalid(
+            Stock::Imported { mesh } => Self::of_mesh(mesh, cell),
+            // `Stock` is non-exhaustive: a shape added later is refused by
+            // name rather than taken as something it is not (NFR-07).
+            other => Err(Error::invalid(
                 "stock",
-                "imported stock is not supported yet",
+                format!("this build cannot simulate the stock shape {other:?}"),
             )),
         }
+    }
+
+    /// The stock of an imported solid (SET-04; decision record 0748). Each
+    /// column is the material a ray along the dexel axis finds in the mesh,
+    /// its crossings paired. The mesh must enclose a solid, which
+    /// [`MeshStock::new`] checks once and names where it does not (NFR-07).
+    fn of_mesh(mesh: &openchuck_types::mesh::TriangleMesh, cell: f64) -> Result<Self> {
+        let solid = MeshStock::new(mesh).map_err(|e| Error::invalid("stock", e.to_string()))?;
+        let b = solid.bounds();
+        let up = UnitVec3::new(Vec3::new(0.0, 0.0, 1.0))
+            .map_err(|e| Error::invalid("stock", e.to_string()))?;
+        // From just below the solid, so every ray starts outside it, and far
+        // enough to leave it.
+        let height = b.max.z - b.min.z;
+        if !(height.is_finite() && height > 0.0) {
+            return Err(Error::invalid(
+                "stock",
+                "the imported stock has no height along the dexel axis",
+            ));
+        }
+        let start = b.min.z - height * 1e-3 - 1e-3;
+        let reach = b.max.z - start + height * 1e-3 + 1e-3;
+        // A column whose readings cannot be trusted is recorded, and the
+        // stock refused: it is never quietly left empty (NFR-07).
+        let unread = std::cell::Cell::new(0_usize);
+        let stock = Self::grid(
+            (b.min.x, b.max.x),
+            (b.min.y, b.max.y),
+            cell,
+            |x, y| match solid.spans_along(Point3::new(x, y, start), up, reach) {
+                Some(spans) => spans
+                    .into_iter()
+                    .map(|[a, c]| [start + a, start + c])
+                    .collect(),
+                None => {
+                    unread.set(unread.get() + 1);
+                    Vec::new()
+                }
+            },
+        )?;
+        if unread.get() > 0 {
+            return Err(Error::invalid(
+                "stock",
+                format!(
+                    "the imported stock could not be read along {} of its columns: a ray through \
+                     it crosses the surface more times than a solid can. Mend the model and \
+                     import it again",
+                    unread.get()
+                ),
+            ));
+        }
+        Ok(stock)
     }
 
     fn of_box(b: Aabb, cell: f64) -> Result<Self> {
