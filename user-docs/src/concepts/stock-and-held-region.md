@@ -11,8 +11,17 @@ In the program's Setup step you choose the stock's shape:
 | Cylinder | A round bar. You give its diameter and length. |
 | Box | A square or rectangular block. |
 | Bounding box | A box that just surrounds the part, with an allowance you set. |
+| Imported | A blank of any other shape: a casting, or a bar whose corners you have cut off by hand. You model it and import it like the part, and choose it as the stock. |
 
 The program can fill in a size that surrounds the part with a small allowance. Measure your real stock and enter its true size: if the real stock is larger than the project's, the first passes cut more than the program planned.
+
+### Imported stock
+
+Import the blank's model into the project as you imported the part (an STL or STEP file), then choose **Imported** as the stock's shape. The program takes the first model that is not the part; the **Solid** row names it. The blank keeps its own units and its own placement, so a blank modelled in a different file, or in inches, can still be lined up with the part.
+
+An imported blank has no sizes to type in. The Setup step shows what it measures instead: its **Size** along and across the rotary axis, and how far it **Reaches** from the axis. The last is the one that matters most on a machine with little room: it is what the safe cylinder must clear. A square bar reaches out to its corners; cutting a chamfer off each corner brings it in, and only an imported blank tells the program that the corners are gone.
+
+The blank's model must be a closed solid, with no gap in its surface. One with a hole is refused when the program reads it, and the message says how many edges are open and where one of them is. A held region with no holding diameter is the blank itself over the gripped length, whatever its shape: a bar with its corners chamfered off is held, and drawn, chamfered, and a blank with a groove or a hole in that length is held with it.
 
 You also choose the stock's [material](../glossary.md#material). The tool library holds cutting data for each material, which the operations use for their speeds and feeds.
 
