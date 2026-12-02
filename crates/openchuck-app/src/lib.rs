@@ -2163,7 +2163,7 @@ impl Application {
     /// make the run's files out of date (issue #607). The export dialog asks
     /// the same question (`Project::same_output`).
     fn run_has_project_output(&self, run: &Regeneration) -> bool {
-        run.project.same_output(&self.document.project)
+        run.project.same_output(&self.document.project) && run.replaced == self.cache.replaced()
     }
 
     /// Revalidates the reviewed plan and writes in order, stopping at the
