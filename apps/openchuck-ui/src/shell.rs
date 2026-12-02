@@ -54,6 +54,8 @@ use crate::viewport::Viewport;
 use crate::workholding_panel::WorkholdingPanel;
 
 mod actions;
+mod autosave;
+mod bug_report;
 mod checkpoints;
 mod dock;
 mod frame;
@@ -68,6 +70,10 @@ mod tree;
 
 #[cfg(test)]
 mod adaptive_tests;
+#[cfg(test)]
+mod autosave_tests;
+#[cfg(test)]
+mod bug_report_tests;
 #[cfg(test)]
 mod checkpoint_tests;
 #[cfg(test)]
@@ -86,6 +92,8 @@ mod reminder_tests;
 mod start_page_tests;
 #[cfg(test)]
 mod tree_selection_tests;
+#[cfg(test)]
+mod units_tests;
 
 use dock::DockTab;
 pub(crate) use frame::{chip, primary_button};
@@ -170,6 +178,8 @@ enum Dialog {
     Keys,
     /// About the program (Help).
     About,
+    /// Help > Save files for a bug report… (NFR-20).
+    BugReport(bug_report::Draft),
     /// The settings the program keeps for the user on this computer: what is
     /// recorded in the log (NFR-18).
     Settings,
@@ -232,6 +242,8 @@ pub struct Shell {
     /// The recent project chosen in this frame, so the action log can leave
     /// its folder name out (NFR-18).
     recent_clicked: Option<std::path::PathBuf>,
+    /// Auto-save's clock and what it last decided (PRJ-08).
+    autosave: autosave::State,
     /// Whether the undo history popover is open (UI-22).
     history_open: bool,
     /// Whether the popover's current row takes the keyboard when it is next
@@ -240,6 +252,10 @@ pub struct Shell {
     /// The history row chosen in this frame, so the action log can leave its
     /// text, which may hold a value, out (NFR-18).
     history_clicked: Option<String>,
+    /// Where a test has the bug-report file saved, instead of the platform's
+    /// save dialog.
+    #[cfg(test)]
+    bug_report_path: Option<PathBuf>,
     /// A model dropped with no project open: the New project dialog it
     /// opened is named after it, and OK opens the import window on it
     /// (UI-23; decision record 0697 item 2). It lives only while that
@@ -464,9 +480,12 @@ impl Shell {
             edit_context: None,
             open_hint: None,
             recent_clicked: None,
+            autosave: autosave::State::default(),
             history_open: false,
             history_focus: false,
             history_clicked: None,
+            #[cfg(test)]
+            bug_report_path: None,
             start_import: None,
             new_name: None,
             drop_note: None,
@@ -752,6 +771,9 @@ impl Shell {
         self.jobs.clear();
         self.tool_numbers_changed = false;
         self.dropped_pick = None;
+        // Auto-save's clock, its failure and its last save belong to the
+        // project that was open (PRJ-08).
+        self.autosave.schedule = openchuck_app::autosave::Schedule::default();
         // What the user did is a Jobs entry, not a message (decision record
         // 0536 section 8).
         self.jobs
@@ -948,6 +970,7 @@ impl Shell {
             for message in [
                 reminders::recovered(app),
                 reminders::tool_numbers(app, self.tool_numbers_changed),
+                self.autosave_message(),
                 self.dropped_pick
                     .map(|d| reminders::dropped_pick(app.project(), d)),
             ]
@@ -1017,6 +1040,9 @@ impl Shell {
         match app.save() {
             Ok(()) => {
                 self.recovery.saved(app.revision());
+                // A save by hand also restarts auto-save's clock, and ends
+                // a failure it was reporting.
+                self.autosave.schedule.saved_by_hand();
                 self.jobs
                     .record(&format!("Saved {}", app.location().display()));
                 // The warnings of unsaved work clear (decision record 0536
@@ -1073,6 +1099,25 @@ impl Shell {
         if let Some(app) = &mut self.app {
             app.set_playback_with_generation(memory);
         }
+    }
+
+    /// Whether "Prepare deviation data in the background" is on: the user's
+    /// choice, or this computer's default, the rule of decision 0333 (issue
+    /// #454).
+    fn deviation_in_background_on(&self) -> bool {
+        self.settings
+            .simulate
+            .deviation_in_background
+            .unwrap_or_else(|| {
+                crate::memory::playback_with_generation_default(self.physical_memory)
+            })
+    }
+
+    /// Sets "Prepare deviation data in the background": the user's choice,
+    /// or `None` for this computer's default.
+    fn set_deviation_in_background(&mut self, choice: Option<bool>) {
+        self.settings.simulate.deviation_in_background = choice;
+        self.settings_touched();
     }
 
     /// Sets "Generate playback information with toolpath generation": the
@@ -1938,6 +1983,7 @@ impl Shell {
         let mut added = None;
         let mut results_tab = false;
         let windowed = self.window_open();
+        let background = self.deviation_in_background_on();
         if let Some(app) = &mut self.app {
             let polled = self.run.poll(&self.jobs, ctx);
             results_tab = self.run.take_results_request();
@@ -1984,6 +2030,20 @@ impl Shell {
             let dt = f64::from(ctx.input(|i| i.stable_dt)).min(0.25);
             if self.play.frame(app, &mut self.viewport, dt) {
                 ctx.request_repaint();
+            }
+            // Deviation data is prepared in the background only while no
+            // generation, simulation, posting or playback preparation runs
+            // (issue #454).
+            let idle = self.jobs.running().iter().all(|e| {
+                !matches!(
+                    e.name.as_str(),
+                    "regenerate" | "regenerate all" | "simulate" | "post" | "prepare playback"
+                )
+            }) && !self.run.is_running();
+            self.play.set_deviation_in_background(background);
+            self.play.prepare_in_background(app, idle);
+            if self.play.preparing_in_background() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
             }
             // The unreachable areas, and a "Show in view" waiting for them.
             if self.areas.frame(app, &mut self.viewport, self.run.last()) {
@@ -2689,6 +2749,13 @@ impl Shell {
                     close = true;
                 }
             }
+            Dialog::BugReport(mut draft) => {
+                if self.bug_report_dialog(ui, &mut draft) {
+                    close = true;
+                } else {
+                    self.dialog = Some(Dialog::BugReport(draft));
+                }
+            }
             Dialog::About => {
                 let build = openchuck_buildinfo::current_text();
                 let project = self.project_facts().map(|(_, _, path)| path);
@@ -2707,6 +2774,16 @@ impl Shell {
                     }
                 });
                 ui.label("Keeps three periodic checkpoints and one interim checkpoint after 15 seconds without a confirmed change. Recovery never saves over your project automatically.");
+                let (least, _, most) = openchuck_app::autosave::MINUTES;
+                let mut auto_minutes = self.settings.auto_save_minutes;
+                ui.horizontal(|ui| {
+                    ui.label("Auto-save interval (minutes)");
+                    if ui.add(egui::DragValue::new(&mut auto_minutes).range(least..=most)).changed() {
+                        self.settings.auto_save_minutes = auto_minutes;
+                        self.settings_touched();
+                    }
+                });
+                ui.label("With Auto-save on (the switch in the title bar), the project is saved this often while it has changes, as File > Save saves it.");
                 let (least, _, most, step) = openchuck_app::settings::PLAYBACK_MEMORY_MB;
                 let mut memory = self.settings.simulate.playback_memory_mb;
                 ui.horizontal(|ui| {
@@ -2777,6 +2854,43 @@ impl Shell {
                      played, which takes about as long as the simulation. The toolpaths, the \
                      G-code and the cut part are the same either way. A change applies from \
                      the next generation.",
+                );
+                let mut background = self.deviation_in_background_on();
+                if ui
+                    .checkbox(&mut background, "Prepare deviation data in the background")
+                    .changed()
+                {
+                    action = Some(Box::new(move |s: &mut Self| {
+                        s.set_deviation_in_background(Some(background));
+                    }));
+                }
+                ui.horizontal(|ui| {
+                    let default =
+                        crate::memory::playback_with_generation_default(self.physical_memory);
+                    let state = if default { "On" } else { "Off" };
+                    ui.label(match crate::memory::gigabytes(self.physical_memory) {
+                        Some(gb) => format!("{state} by default on this computer ({gb} GB)"),
+                        None => format!(
+                            "{state} by default: this computer's memory could not be read"
+                        ),
+                    });
+                    if self.settings.simulate.deviation_in_background.is_some()
+                        && ui
+                            .button("Use this computer's default")
+                            .tip("For preparing deviation data in the background")
+                            .clicked()
+                    {
+                        action = Some(Box::new(|s: &mut Self| {
+                            s.set_deviation_in_background(None);
+                        }));
+                    }
+                });
+                ui.label(
+                    "On: after each simulation, while nothing else runs, the colours of the \
+                     final cut part are made on one processor thread, so they show at once \
+                     when Deviation colours is ticked. They hold memory while the result is \
+                     shown. Off: nothing is made until Deviation colours is ticked, then they \
+                     are made while you wait. What is shown is the same either way.",
                 );
                 let mut skip = self.settings.simulate.skip_stock_simulation;
                 if ui
@@ -3195,6 +3309,11 @@ impl Shell {
     fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         crate::focus::begin_frame(&ctx);
+        // Every number box of the frame reads the user's units (UI-18).
+        crate::units::set_display(
+            &ctx,
+            crate::units::Display::from_setting(&self.settings.units),
+        );
         self.edit_context = Some(ctx.clone());
         if self.recovery.is_closing() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -3238,6 +3357,7 @@ impl Shell {
             self.recovery.cancel_install(app.location());
         }
         self.checkpoint_frame(&ctx);
+        self.autosave_frame(&ctx);
         crate::focus::end_frame(&ctx);
         self.text_had_focus = ctx.text_edit_focused();
         self.record_actions_frame(&ctx);

@@ -13,6 +13,7 @@
 
 use crate::focus::Tip as _;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, RichText};
 use openchuck_app::pathview::{
@@ -201,8 +202,20 @@ struct StockState {
     show: bool,
     prepare: Option<JobHandle<StockPlayback>>,
     playback: Option<Arc<StockPlayback>>,
-    mesh: Option<(JobHandle<StockSurface>, Cursor)>,
+    mesh: Option<(JobHandle<Arc<StockSurface>>, Cursor)>,
     surface: Option<Arc<StockSurface>>,
+    /// Whether the job running made, and the cut part on screen was made,
+    /// as a still frame with deviation colours asked for (`Some(true)`),
+    /// without (`Some(false)`), or as a plain frame to show at once
+    /// (`None`; issue #454, the owner's Q1 B).
+    pending_colours: Option<bool>,
+    shown_colours: Option<bool>,
+    /// The wait the user is watching, and since when (issue #454).
+    wait: Option<(WaitKind, Instant)>,
+    /// The deviation data being prepared in the background, and whether it
+    /// was prepared for this playback (issue #454).
+    background: Option<JobHandle<()>>,
+    background_done: bool,
     /// The cursor of the cut part on screen. While playing the tool follows
     /// the clock and this may be behind it; when still they match.
     shown: Option<Cursor>,
@@ -255,6 +268,37 @@ enum PartShown {
     Changed,
     /// The part coloured by the values found for this setup.
     Bands(SetupId),
+}
+
+/// Under "Deviation colours" while the cut part on screen is plain because
+/// it is not the one at the end (the owner's decision of 26 Nov 2026, issue
+/// #454).
+pub(crate) const INTERIM_NOTE: &str = "Colours show the finished result at the end of the program.";
+
+/// A wait the user may be watching in the 3D view on Simulate, shown as a
+/// lozenge at the top of the view once it has lasted [`LOZENGE_DELAY`] (the
+/// owner's Q1 B on issue #454).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WaitKind {
+    /// Simulating again to prepare playback: no Stop, since without it
+    /// there is nothing to play.
+    PreparingPlayback,
+    /// Colouring the final cut part on screen.
+    ColouringCutPart,
+    /// Colouring the part model (Part ticked).
+    ColouringPart,
+}
+
+/// How long a wait lasts before its lozenge shows, so a quick step never
+/// flickers.
+pub(crate) const LOZENGE_DELAY: Duration = Duration::from_millis(300);
+
+/// The lozenge's contents.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Lozenge {
+    pub(crate) text: String,
+    /// Whether it has a Stop button.
+    pub(crate) stop: bool,
 }
 
 /// What the cut-part bar under the position bar shows (decision record
@@ -362,6 +406,8 @@ pub struct PlaybackPanel {
     /// The user's "Memory for playback checkpoints", bytes (decision record
     /// 0322).
     playback_memory: usize,
+    /// "Prepare deviation data in the background" (issue #454).
+    deviation_in_background: bool,
     /// The window as drawn last, to tell when the path must be made again.
     drawn_window: Option<MoveWindow>,
     /// The faint trace of the whole path, made once per path, visible
@@ -430,6 +476,7 @@ impl Default for PlaybackPanel {
             show_tool: true,
             hide_outside: false,
             playback_memory: openchuck_app::stockplay::DEFAULT_PLAYBACK_MEMORY,
+            deviation_in_background: false,
             drawn_window: None,
             trace_job: None,
             trace: None,
@@ -500,6 +547,89 @@ impl PlaybackPanel {
             fraction: None,
             percent: None,
         })
+    }
+
+    /// The wait the user is watching now, if any.
+    fn current_wait(&self) -> Option<WaitKind> {
+        if self.stock.show && self.stock.prepare.is_some() {
+            return Some(WaitKind::PreparingPlayback);
+        }
+        if self.bands_on
+            && self.stock.pending_colours == Some(true)
+            && let (Some((_, cursor)), Some(playback)) = (&self.stock.mesh, &self.stock.playback)
+            && playback.is_final(*cursor)
+        {
+            return Some(WaitKind::ColouringCutPart);
+        }
+        if self.bands_on && self.part.job.is_some() {
+            return Some(WaitKind::ColouringPart);
+        }
+        None
+    }
+
+    /// Notes the wait the user is watching, keeping when it began while it
+    /// lasts.
+    fn follow_wait(&mut self) {
+        let now = self.current_wait();
+        self.stock.wait = match (now, self.stock.wait) {
+            (Some(kind), Some((was, since))) if kind == was => Some((kind, since)),
+            (Some(kind), _) => Some((kind, Instant::now())),
+            (None, _) => None,
+        };
+    }
+
+    /// The lozenge at the top of the view: the wait once it has lasted
+    /// [`LOZENGE_DELAY`], with the progress its job reported.
+    pub(crate) fn lozenge(&self, jobs: &openchuck_app::JobLog) -> Option<Lozenge> {
+        let (kind, since) = self.stock.wait?;
+        if since.elapsed() < LOZENGE_DELAY {
+            return None;
+        }
+        let fraction = |id| jobs.get(id).and_then(openchuck_app::JobEntry::fraction);
+        let percent = |f: Option<f32>| {
+            f.map_or_else(String::new, |f| format!(" {}%", (f * 100.0).floor() as u32))
+        };
+        let (words, job, stop) = match kind {
+            WaitKind::PreparingPlayback => (
+                "Preparing playback…",
+                self.stock.prepare.as_ref().map(JobHandle::id),
+                false,
+            ),
+            WaitKind::ColouringCutPart => (
+                "Colouring the cut part…",
+                self.stock.mesh.as_ref().map(|(job, _)| job.id()),
+                true,
+            ),
+            WaitKind::ColouringPart => (
+                "Colouring the part…",
+                self.part.job.as_ref().map(|(.., job)| job.id()),
+                true,
+            ),
+        };
+        Some(Lozenge {
+            text: format!("{words}{}", percent(job.and_then(fraction))),
+            stop,
+        })
+    }
+
+    /// The lozenge's Stop: ends the colouring and turns Deviation colours
+    /// off, so the tick box shows what happened and the colouring does not
+    /// start again on the next frame (the owner's Q1 B on issue #454). The
+    /// cut part stays on screen, plain.
+    pub(crate) fn stop_colouring(&mut self, viewport: &mut Viewport) {
+        if self.stock.pending_colours == Some(true)
+            && let Some((job, _)) = self.stock.mesh.take()
+        {
+            job.cancel();
+            self.stock.pending_colours = None;
+        }
+        if let Some((.., job)) = self.part.job.take() {
+            job.cancel();
+        }
+        self.bands_on = false;
+        self.stock.wait = None;
+        self.show_bands(viewport);
+        self.show_part_bands(viewport);
     }
 
     /// What the cut-part bar shows, with the progress the jobs reported;
@@ -645,6 +775,9 @@ impl PlaybackPanel {
         if let Some((job, _)) = &self.stock.mesh {
             job.cancel();
         }
+        if let Some(job) = &self.stock.background {
+            job.cancel();
+        }
     }
 
     /// Forgets everything: a project was closed or opened.
@@ -655,6 +788,7 @@ impl PlaybackPanel {
             view: self.view,
             hide_outside: self.hide_outside,
             playback_memory: self.playback_memory,
+            deviation_in_background: self.deviation_in_background,
             colour_by: self.colour_by,
             band_filter: self.band_filter.clone(),
             // The kinds of move shown are the user's setting, not the run's
@@ -674,6 +808,7 @@ impl PlaybackPanel {
             show_tool: self.show_tool,
             hide_outside: self.hide_outside,
             playback_memory: self.playback_memory,
+            deviation_in_background: self.deviation_in_background,
             budget: self.budget,
             colour_by: self.colour_by,
             band_filter: self.band_filter.clone(),
@@ -775,6 +910,77 @@ impl PlaybackPanel {
     /// is prepared.
     pub fn set_playback_memory(&mut self, bytes: usize) {
         self.playback_memory = bytes;
+    }
+
+    /// Moves the cursor to the end of the program, where the final cut part
+    /// carries its colours (issue #454), for tests that check them.
+    #[cfg(test)]
+    pub(crate) fn go_to_end(&mut self) {
+        if let Some(data) = self.data.clone() {
+            self.playback.seek(&data.timeline, 1.0);
+        }
+    }
+
+    /// Turns Deviation colours on, for tests that check them.
+    #[cfg(test)]
+    pub(crate) fn set_bands_on(&mut self, on: bool) {
+        self.bands_on = on;
+    }
+
+    /// Sets "Prepare deviation data in the background" (issue #454).
+    pub fn set_deviation_in_background(&mut self, on: bool) {
+        self.deviation_in_background = on;
+    }
+
+    /// Prepares the final cut part's colours in the background, with
+    /// "Prepare deviation data in the background" on, once playback is
+    /// ready and while `idle` (no generation, simulation, posting or
+    /// preparing playback runs), so they show at once when colours are
+    /// turned on, even with colours off now (the owner's decision of 26 Nov
+    /// 2026, issues #454 and #538). The work stops when that ends, when the
+    /// user waits for those colours in the foreground, or when the run
+    /// changes; then the part's own colours are made, kept by the
+    /// application (decision 0708).
+    pub fn prepare_in_background(&mut self, app: &Application, idle: bool) {
+        let Some(playback) = self.stock.playback.clone() else {
+            return;
+        };
+        let foreground = matches!(self.stock.wait, Some((WaitKind::ColouringCutPart, _)));
+        if !self.deviation_in_background || !idle || foreground {
+            if let Some(job) = self.stock.background.take() {
+                job.cancel();
+            }
+            return;
+        }
+        if let Some(job) = &self.stock.background {
+            match job.try_result() {
+                None => {}
+                Some(Ok(())) => {
+                    self.stock.background = None;
+                    self.stock.background_done = true;
+                    if let Some(run) = &self.run {
+                        for setup in playback.setups() {
+                            // Kept by the application; the handle is not
+                            // needed.
+                            drop(app.start_deviation_bands(Arc::clone(run), setup));
+                        }
+                    }
+                }
+                Some(Err(_)) => {
+                    self.stock.background = None;
+                    self.stock.background_done = true;
+                }
+            }
+            return;
+        }
+        if !self.stock.background_done && !playback.colours_ready() {
+            self.stock.background = Some(app.start_preparing_deviation(&playback));
+        }
+    }
+
+    /// Whether deviation data is being prepared in the background.
+    pub fn preparing_in_background(&self) -> bool {
+        self.stock.background.is_some()
     }
 
     /// The playback window, if one is set (issue 205).
@@ -891,6 +1097,9 @@ impl PlaybackPanel {
             }));
         }
         busy |= self.update_bands(app, viewport);
+        self.follow_wait();
+        // A wait not yet shown is drawn again when its lozenge is due.
+        busy |= self.stock.wait.is_some();
         busy
     }
 
@@ -1094,6 +1303,7 @@ impl PlaybackPanel {
         pose: &PoseSample,
     ) -> bool {
         let playing = self.playback.is_playing();
+        let colours = self.bands_on;
         let stock = &mut self.stock;
         let mut busy = false;
         if let Some(job) = &stock.prepare {
@@ -1125,10 +1335,10 @@ impl PlaybackPanel {
                     stock.mesh = None;
                     match result {
                         Ok(surface) => {
-                            let surface = Arc::new(surface);
                             viewport.set_stock_surface(Some(Arc::clone(&surface)));
                             stock.surface = Some(surface);
                             stock.shown = Some(done);
+                            stock.shown_colours = stock.pending_colours;
                         }
                         Err(e) if e.is_cancelled() => {}
                         Err(e) => {
@@ -1149,22 +1359,31 @@ impl PlaybackPanel {
             return busy;
         }
         let done = pose.cursor;
-        // While playing, frames are made without their picker, so they are
-        // ready sooner; once playback is still, the frame shown is made
-        // again with one, so pointing at it works (the owner's decision D5
-        // on issue #382; decision record 0322).
-        let cannot_pick = stock.surface.as_ref().is_some_and(|s| !s.can_pick());
+        // While playing, frames are plain, so they are ready soonest. Once
+        // playback is still at a new point, the plain cut part is shown at
+        // once and then made again as a still frame: with its colours and
+        // picker when Deviation colours are on, so pointing at it works (the
+        // owner's decision D5 on issue #382, decision record 0322; the
+        // owner's Q1 B on issue #454). Colours are only on the cut part at
+        // the end of a setup's program.
+        let moved = stock.shown != Some(done);
+        let finished = stock.shown_colours == Some(colours)
+            && stock.surface.as_ref().is_some_and(|s| s.can_pick());
         if let Some(playback) = &stock.playback
             && stock.mesh.is_none()
             && stock.error.is_none()
-            && (stock.shown != Some(done) || (!playing && cannot_pick))
+            && (moved || (!playing && !finished))
         {
-            let job = if playing {
-                app.start_playing_stock_surface(playback, done)
+            let (job, made) = if playing || (moved && colours) {
+                (app.start_playing_stock_surface(playback, done), None)
             } else {
-                app.start_stock_surface(playback, done)
+                (
+                    app.start_stock_surface(playback, done, colours),
+                    Some(colours),
+                )
             };
             stock.mesh = Some((job, done));
+            stock.pending_colours = made;
             busy = true;
         }
         busy
@@ -1188,12 +1407,27 @@ impl PlaybackPanel {
                 available && self.stock.error.is_none(),
                 egui::Checkbox::new(&mut self.bands_on, "Deviation colours"),
             )
-            .tip("Show overcut, on the surface, and material left; untick for the plain cut part")
+            .tip(
+                "Colour the cut part at the end of the program, and the part, by how far they \
+                 are from the finished part: overcut, on the surface, or material left; untick \
+                 for the plain cut part",
+            )
             .on_disabled_hover_text(self.stock.error.as_deref().unwrap_or(NO_STOCK_SIMULATION));
         if let Some(error) = &self.stock.error {
             ui.weak(format!("Deviation colours unavailable: {error}"));
+        } else if self.bands_on && self.shows_interim_cut_part() {
+            ui.weak(INTERIM_NOTE);
         }
         response
+    }
+
+    /// Whether the cut part on screen is one before the end of its setup's
+    /// program, which is drawn plain (issue #454).
+    fn shows_interim_cut_part(&self) -> bool {
+        match (self.stock.show, self.stock.shown, &self.stock.playback) {
+            (true, Some(shown), Some(playback)) => !playback.is_final(shown),
+            _ => false,
+        }
     }
 
     /// Sets the deviation bands shown (SIM-15), and redraws the colours.
@@ -1976,18 +2210,29 @@ impl PlaybackPanel {
                 openchuck_app::playback::MoveKind::LeadIn => "lead-in",
                 openchuck_app::playback::MoveKind::LeadOut => "lead-out",
             });
-            let feed = pose
-                .feed
-                .map_or_else(String::new, |f| format!("   Feed {f:.0} mm/min"));
+            // Positions and the feed in the user's unit (UI-18).
+            let display = crate::units::display(ui.ctx());
+            let feed = pose.feed.map_or_else(String::new, |f| {
+                format!(
+                    "   Feed {} {}",
+                    crate::units::shown_text(
+                        &crate::field_row::number(f, Some(0)),
+                        "mm/min",
+                        display
+                    ),
+                    crate::units::shown_unit("mm/min", display)
+                )
+            });
+            let at = |mm: f64| crate::units::length_number(mm, display, 3);
             // A reads 0 to 360 degrees; the tooltip gives the continuous
             // value the G-code holds, to compare with it (issue 207).
             ui.monospace(format!(
-                "{}  move {}  {kind}   X{:.3} Y{:.3} Z{:.3} A{}{feed}",
+                "{}  move {}  {kind}   X{} Y{} Z{} A{}{feed}",
                 timeline.operation_name(pose.group).unwrap_or(""),
                 pose.cursor.done.min(moves),
-                pose.work[0],
-                pose.work[1],
-                pose.work[2],
+                at(pose.work[0]),
+                at(pose.work[1]),
+                at(pose.work[2]),
                 wrapped_a_text(pose.work[3], 3),
             ))
             .tip(continuous_a_tip(pose.work[3], 3));
@@ -2538,18 +2783,172 @@ mod tests {
                 .start_stock_surface(
                     panel.stock.playback.as_ref().unwrap(),
                     panel.playback.cursor(),
+                    panel.bands_on,
                 )
                 .wait()
                 .unwrap();
-            assert_eq!(viewport.stock_surface().unwrap().as_ref(), &expected);
+            assert_eq!(
+                viewport.stock_surface().unwrap().as_ref(),
+                expected.as_ref()
+            );
             assert!(
                 drawn_surface
                     .as_ref()
-                    .is_some_and(|s| s.as_ref() == &expected),
+                    .is_some_and(|s| s.as_ref() == expected.as_ref()),
                 "the final cut surface must be handed to the renderer without another user action"
             );
             assert!(!viewport.layer(Layer::Stock).unwrap().meshes.is_empty());
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Prepares the cut part on Simulate and waits for the first one.
+    fn simulating(name: &str) -> (Application, PlaybackPanel, Viewport, std::path::PathBuf) {
+        let (app, mut panel, mut viewport, dir) = prepared(name);
+        viewport.set_step(Some(crate::viewport::ViewStep::Simulate));
+        let started = Instant::now();
+        loop {
+            let busy = panel.frame(&app, &mut viewport, 0.0);
+            if !busy && panel.stock.shown.is_some() {
+                break;
+            }
+            assert!(started.elapsed() < crate::testing::wait_limit(120));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        (app, panel, viewport, dir)
+    }
+
+    /// The owner's Q1 B on issue #454: a step to a new point shows the new
+    /// cut part at once, plain, and its colours follow; only the cut part
+    /// at the end of the program is coloured.
+    #[test]
+    fn req_sim_04_req_sim_05_the_new_cut_part_shows_at_once_and_its_colours_follow() {
+        let (app, mut panel, mut viewport, dir) = simulating("plain-first");
+        let data = panel.data.clone().unwrap();
+        panel.bands_on = true;
+        panel.playback.seek(&data.timeline, 1.0);
+        let end = panel.playback.cursor();
+        let started = Instant::now();
+        let mut seen = Vec::new();
+        while panel.frame(&app, &mut viewport, 0.0) {
+            assert!(started.elapsed() < crate::testing::wait_limit(120));
+            if panel.stock.shown == Some(end)
+                && let Some(surface) = &panel.stock.surface
+                && seen.last().is_none_or(|s| !Arc::ptr_eq(s, surface))
+            {
+                seen.push(Arc::clone(surface));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let first = seen.first().expect("the cut part at the end was shown");
+        assert!(first.bands.is_none(), "first shown plain");
+        let last = panel.stock.surface.clone().unwrap();
+        assert!(last.bands.is_some(), "then coloured");
+        assert!(last.can_pick());
+        assert!(panel.bands.is_some(), "the colours reach the viewport");
+
+        // An interim point stays plain even with colours on.
+        panel.playback.seek(&data.timeline, 0.5);
+        while panel.frame(&app, &mut viewport, 0.0) {
+            assert!(started.elapsed() < crate::testing::wait_limit(120));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let interim = panel.stock.surface.clone().unwrap();
+        assert!(interim.bands.is_none() && interim.can_pick());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The lozenge (the owner's Q1 B on issue #454): it shows a wait only
+    /// once it has lasted 0.3 s, with the job's words, and its Stop ends the
+    /// colouring and turns Deviation colours off.
+    #[test]
+    fn req_sim_05_req_ui_09_the_lozenge_shows_a_wait_and_stop_turns_colours_off() {
+        let (app, mut panel, mut viewport, dir) = simulating("lozenge");
+        let data = panel.data.clone().unwrap();
+        let jobs = openchuck_app::JobLog::default();
+        assert_eq!(panel.lozenge(&jobs), None, "nothing to wait for");
+        panel.bands_on = true;
+        panel.playback.seek(&data.timeline, 1.0);
+        let end = panel.playback.cursor();
+        // Hold the coloured cut part's job so the wait lasts.
+        let pool = openchuck_app::JobManager::new(openchuck_app::Threads::Exactly(1)).unwrap();
+        let (events, _) = std::sync::mpsc::channel();
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let surface = app
+            .start_stock_surface(panel.stock.playback.as_ref().unwrap(), end, true)
+            .wait()
+            .unwrap();
+        panel.stock.mesh = Some((
+            pool.submit("delayed surface", events, move |_| {
+                let _ = blocked.recv();
+                Ok(surface)
+            }),
+            end,
+        ));
+        panel.stock.pending_colours = Some(true);
+        panel.follow_wait();
+        assert_eq!(panel.lozenge(&jobs), None, "not before 0.3 s");
+        let (kind, _) = panel.stock.wait.unwrap();
+        assert_eq!(kind, WaitKind::ColouringCutPart);
+        panel.stock.wait = Some((kind, Instant::now() - LOZENGE_DELAY));
+        let lozenge = panel.lozenge(&jobs).unwrap();
+        assert!(lozenge.text.starts_with("Colouring the cut part…"));
+        assert!(lozenge.stop);
+
+        panel.stop_colouring(&mut viewport);
+        drop(release);
+        assert!(!panel.bands_on, "Stop turns Deviation colours off");
+        assert!(panel.stock.mesh.is_none() && panel.lozenge(&jobs).is_none());
+        let started = Instant::now();
+        while panel.frame(&app, &mut viewport, 0.0) {
+            assert!(started.elapsed() < crate::testing::wait_limit(120));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(panel.stock.surface.as_ref().unwrap().bands.is_none());
+        assert!(panel.bands.is_none(), "the cut part stays on screen, plain");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// "Prepare deviation data in the background" (the owner's decision of
+    /// 26 Nov 2026, issue #454): with it on and nothing else running, the
+    /// final cut part's colours are made even with colours off; anything
+    /// else running stops the work, and it starts again when idle.
+    #[test]
+    fn req_sim_05_req_nfr_04_the_final_colours_are_prepared_while_idle() {
+        let (app, mut panel, mut viewport, dir) = simulating("background");
+        let playback = panel.stock.playback.clone().unwrap();
+        panel.prepare_in_background(&app, true);
+        assert!(!panel.preparing_in_background(), "the setting is off");
+        panel.set_deviation_in_background(true);
+        panel.prepare_in_background(&app, true);
+        assert!(panel.preparing_in_background());
+        panel.prepare_in_background(&app, false);
+        assert!(!panel.preparing_in_background(), "busy: the work stops");
+        assert!(!panel.bands_on);
+        let started = Instant::now();
+        loop {
+            panel.prepare_in_background(&app, true);
+            if !panel.preparing_in_background() && playback.colours_ready() {
+                break;
+            }
+            assert!(started.elapsed() < crate::testing::wait_limit(120));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Colours ticked at the end: the prepared colours are shown.
+        let data = panel.data.clone().unwrap();
+        panel.bands_on = true;
+        panel.playback.seek(&data.timeline, 1.0);
+        while panel.frame(&app, &mut viewport, 0.0) {
+            assert!(started.elapsed() < crate::testing::wait_limit(120));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let end = panel.playback.cursor();
+        let kept = app
+            .start_stock_surface(&playback, end, true)
+            .wait()
+            .unwrap();
+        assert!(Arc::ptr_eq(panel.stock.surface.as_ref().unwrap(), &kept));
+        assert_eq!(playback.samples_built(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2584,11 +2983,19 @@ mod tests {
         panel.frame(&app, &mut viewport, 0.0);
         assert!(viewport.layer(Layer::Stock).unwrap().meshes.is_empty());
         // With Cut part hidden its colours are hidden too. Showing it again
-        // maps the final samples onto the actual stock surface.
+        // maps the final samples onto the actual stock surface, at the end of
+        // the program only: an interim cut part stays plain (the owner's
+        // decision of 26 Nov 2026, issue #454).
         panel.bands_on = true;
         panel.frame(&app, &mut viewport, 0.0);
         assert!(panel.bands.is_none());
         viewport.set_simulate_show(SimulateShow::default());
+        while panel.frame(&app, &mut viewport, 0.0) {
+            assert!(started.elapsed() < crate::testing::wait_limit(120));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(panel.bands.is_none(), "an interim cut part is plain");
+        panel.playback.seek(&data.timeline, 1.0);
         while panel.frame(&app, &mut viewport, 0.0) {
             assert!(started.elapsed() < crate::testing::wait_limit(120));
             std::thread::sleep(Duration::from_millis(5));
@@ -2639,11 +3046,18 @@ mod tests {
         let still = panel.stock.surface.clone().unwrap();
         assert!(still.can_pick());
         let expected = app
-            .start_stock_surface(panel.stock.playback.as_ref().unwrap(), cursor)
+            .start_stock_surface(
+                panel.stock.playback.as_ref().unwrap(),
+                cursor,
+                panel.bands_on,
+            )
             .wait()
             .unwrap();
-        assert_eq!(still.as_ref(), &expected);
-        assert_eq!(viewport.stock_surface().unwrap().as_ref(), &expected);
+        assert_eq!(still.as_ref(), expected.as_ref());
+        assert_eq!(
+            viewport.stock_surface().unwrap().as_ref(),
+            expected.as_ref()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2782,7 +3196,11 @@ mod tests {
         let target = panel.playback.cursor();
         assert_ne!(shown, target);
         let surface = app
-            .start_stock_surface(panel.stock.playback.as_ref().unwrap(), target)
+            .start_stock_surface(
+                panel.stock.playback.as_ref().unwrap(),
+                target,
+                panel.bands_on,
+            )
             .wait()
             .unwrap();
         let pool = openchuck_app::JobManager::new(openchuck_app::Threads::Exactly(1)).unwrap();
@@ -3059,6 +3477,9 @@ mod tests {
             cut_part: true,
             toolpath: false,
         });
+        // The cut part is coloured at the end of the program only (issue
+        // #454).
+        panel.go_to_end();
         settle_panel(&app, &mut panel, &mut viewport);
         let cut = viewport.bands().expect("the cut part is coloured too");
         assert!(
@@ -3082,6 +3503,9 @@ mod tests {
             toolpath: false,
         });
         panel.bands_on = true;
+        // The cut part is coloured at the end of the program only (issue
+        // #454).
+        panel.go_to_end();
         settle_panel(&app, &mut panel, &mut viewport);
         assert!(viewport.part_coloured() && viewport.bands().is_some());
         for solid in [false, true] {
