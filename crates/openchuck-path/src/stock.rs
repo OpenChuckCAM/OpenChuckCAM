@@ -7,6 +7,8 @@
 //! which accepts every move and relies on the clearance geometry
 //! (verification plan section 5, the openchuck-path row).
 
+use std::collections::BTreeMap;
+
 use openchuck_types::geometry::{Aabb, Point3, UnitVec3, Vec3};
 use openchuck_types::ir::{MoveKind, ToolPose};
 use openchuck_types::stock::Stock;
@@ -279,6 +281,302 @@ fn wrap(angle: f64) -> f64 {
     if w > 0.5 * t { w - t } else { w }
 }
 
+/// Imported stock: a closed triangle mesh, as a [`StockModel`] (SET-04;
+/// decision record 0748).
+///
+/// It answers from the mesh itself, not from its bounding box. A blank whose
+/// corners have been chamfered off reaches less far from the rotary axis
+/// than the box round it, and on a machine whose clearance is tight that
+/// difference decides whether the job can be linked at all.
+///
+/// **Inside and outside** are decided by counting how many times a ray from
+/// the point crosses the surface: an odd count is inside. The ray is cast in
+/// a direction that lies along no axis and in no plane of a usual mesh, so
+/// it does not graze an edge or pass exactly through a vertex. The count
+/// means something only for a surface that encloses a solid, so
+/// [`MeshStock::new`] refuses one that does not (NFR-07).
+///
+/// **The reach profile** is built from each triangle's box in each slice it
+/// spans, which is all [`ReachProfile::add`] takes. A triangle lying across
+/// a chamfer is therefore recorded at the square corner its box reaches, so
+/// the bound about the axis is no tighter than the box in that direction
+/// (OI-2329). It is never less than the material, which is what the flute
+/// check needs, and that check takes the smaller of this and the bound from
+/// [`StockModel::max_radius`], so a loose reading never makes it worse. What
+/// the profile does give is the extent along the rotary axis: a tool past
+/// the end of the blank is not held to the farthest radius of the whole of
+/// it (issue #547).
+pub struct MeshStock {
+    /// The mesh with its bounding volume hierarchy.
+    surface: crate::surface::MeshSurface,
+    bounds: Aabb,
+    max_radius: f64,
+    triangles: usize,
+    reach: ReachProfile,
+}
+
+/// How far past a crossing the next cast along the same ray starts. A cast
+/// that starts on a triangle meets it again at no distance, and a ray
+/// through an edge meets both the triangles that share it at one distance:
+/// starting past the crossing counts it once. Far below the written
+/// resolution of any coordinate.
+const SAME_CROSSING: f64 = 1e-9;
+
+/// The slices a mesh stock's reach profile is cut into along X.
+const REACH_SLICES: usize = 256;
+
+/// The most crossings of the surface one ray may have before the reading is
+/// refused. A ray crosses a solid's surface twice for each time it passes
+/// through material, so a blank's count is small; this is far above any
+/// stock and bounds the work of one reading.
+const MAX_CROSSINGS: usize = 512;
+
+impl std::fmt::Debug for MeshStock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MeshStock")
+            .field("triangles", &self.triangles)
+            .field("bounds", &self.bounds)
+            .field("max_radius", &self.max_radius)
+            .finish_non_exhaustive()
+    }
+}
+
+impl MeshStock {
+    /// Builds the stock from `mesh`. Fails when the mesh has no triangles,
+    /// an index out of range, a coordinate that is not finite, or a surface
+    /// that does not enclose a solid: stock is never taken as empty space,
+    /// and never guessed at (NFR-07; decision record 0748 item 4).
+    pub fn new(mesh: &openchuck_types::mesh::TriangleMesh) -> Result<Self> {
+        let surface = crate::surface::MeshSurface::new(mesh)?;
+        Self::check_closed(mesh)?;
+        let unmeasured = || {
+            PathError::refused(
+                crate::topic::STOCK,
+                "the imported stock's extent cannot be measured".to_owned(),
+            )
+        };
+        let bounds = mesh.bounds().ok_or_else(unmeasured)?;
+        bounds.validate("stock.mesh")?;
+        let max_radius = mesh.radius_about_x().ok_or_else(unmeasured)?;
+        let reach = Self::build_reach(mesh, &bounds).ok_or_else(unmeasured)?;
+        Ok(Self {
+            surface,
+            bounds,
+            max_radius,
+            triangles: mesh.triangles.len(),
+            reach,
+        })
+    }
+
+    /// Fails unless the surface of `mesh` encloses a solid: every edge is
+    /// used as often one way round as the other, so each face has a
+    /// neighbour across each of its edges and the faces agree which side is
+    /// out. A ray then crosses the surface once on the way into the solid
+    /// and once on the way out, which is what [`MeshStock::contains`] and
+    /// [`MeshStock::spans_along`] count.
+    ///
+    /// An edge shared by more than two faces passes where they balance (two
+    /// solids touching along an edge): the count still holds there.
+    fn check_closed(mesh: &openchuck_types::mesh::TriangleMesh) -> Result<()> {
+        let mut balance: BTreeMap<(u32, u32), i32> = BTreeMap::new();
+        for &[a, b, c] in &mesh.triangles {
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                let (key, step) = match from.cmp(&to) {
+                    std::cmp::Ordering::Less => ((from, to), 1),
+                    std::cmp::Ordering::Greater => ((to, from), -1),
+                    // A triangle with two corners the same has no edge here.
+                    std::cmp::Ordering::Equal => continue,
+                };
+                *balance.entry(key).or_insert(0) += step;
+            }
+        }
+        let open: Vec<(u32, u32)> = balance
+            .into_iter()
+            .filter(|(_, n)| *n != 0)
+            .map(|(edge, _)| edge)
+            .collect();
+        let Some(first) = open.first() else {
+            return Ok(());
+        };
+        let at = mesh.vertices.get(first.0 as usize).map_or_else(
+            || "an edge".to_owned(),
+            |p| format!("the edge at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
+        );
+        Err(PathError::refused(
+            crate::topic::STOCK,
+            format!(
+                "the imported stock's surface is not closed: {} of its edges have a face on one \
+                 side only, {at} among them. A stock model must enclose a solid, so that the \
+                 material along a line can be read; mend the model and import it again",
+                open.len()
+            ),
+        ))
+    }
+
+    /// The box the mesh lies in.
+    pub fn bounds(&self) -> Aabb {
+        self.bounds
+    }
+
+    /// The mesh as a surface, for the queries a solid answers from it.
+    pub(crate) fn surface(&self) -> &crate::surface::MeshSurface {
+        &self.surface
+    }
+
+    /// The material along the ray from `origin` (unit `direction`) to
+    /// `max_distance`: each stretch inside the solid as `[enter, leave]`
+    /// distances along it, in order. The ray may start or end inside the
+    /// solid; a stretch then runs from 0 or to `max_distance`. Fills a
+    /// column of the simulated stock (SIM-03).
+    ///
+    /// Each stretch between two crossings is material or not by its own
+    /// middle ([`MeshStock::contains`]), not by counting the crossings before
+    /// it: a ray that grazes an edge of the silhouette reads a crossing that
+    /// is neither in nor out, and a count would turn every stretch after it
+    /// inside out. `None` where there are more crossings than
+    /// [`MAX_CROSSINGS`].
+    pub fn spans_along(
+        &self,
+        origin: Point3,
+        direction: UnitVec3,
+        max_distance: f64,
+    ) -> Option<Vec<[f64; 2]>> {
+        let crossings = self.crossings(origin, direction, max_distance)?;
+        let mut spans: Vec<[f64; 2]> = Vec::new();
+        let mut from = 0.0_f64;
+        for to in crossings.into_iter().chain([max_distance]) {
+            let middle = origin + direction.get() * (0.5 * (from + to));
+            if to - from > SAME_CROSSING && self.contains(middle) {
+                match spans.last_mut() {
+                    Some(last) if from - last[1] <= SAME_CROSSING => last[1] = to,
+                    _ => spans.push([from, to]),
+                }
+            }
+            from = to;
+        }
+        Some(spans)
+    }
+
+    /// The bound on how far the material reaches from the axis, slice by
+    /// slice along X: each triangle recorded in every slice it spans, by the
+    /// box it lies in. A bound from the whole triangle in each slice is
+    /// never less than the material's, which is what the profile needs.
+    fn build_reach(
+        mesh: &openchuck_types::mesh::TriangleMesh,
+        bounds: &Aabb,
+    ) -> Option<ReachProfile> {
+        // A margin at each end, so a reading taken at exactly the end of
+        // the stock falls inside the last slice rather than past it.
+        let length = bounds.max.x - bounds.min.x;
+        let margin = (length * 1e-6).max(1e-6);
+        let start = bounds.min.x - margin;
+        let dx = ((length + 2.0 * margin) / REACH_SLICES as f64).max(f64::MIN_POSITIVE);
+        let mut reach = ReachProfile::new(start, dx, REACH_SLICES)?;
+        for i in 0..mesh.triangles.len() {
+            let Some(t) = mesh.triangle(i) else { continue };
+            let (mut x0, mut x1) = (f64::INFINITY, f64::NEG_INFINITY);
+            let (mut y0, mut y1) = (f64::INFINITY, f64::NEG_INFINITY);
+            let (mut z0, mut z1) = (f64::INFINITY, f64::NEG_INFINITY);
+            for p in t {
+                (x0, x1) = (x0.min(p.x), x1.max(p.x));
+                (y0, y1) = (y0.min(p.y), y1.max(p.y));
+                (z0, z1) = (z0.min(p.z), z1.max(p.z));
+            }
+            let first = ((x0 - start) / dx).floor().max(0.0);
+            let last = ((x1 - start) / dx).floor().min(REACH_SLICES as f64 - 1.0);
+            if !(first.is_finite() && last.is_finite()) || last < first {
+                continue;
+            }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            for slice in (first as usize)..=(last as usize) {
+                reach.add(slice, [y0, y1], [z0, z1]);
+            }
+        }
+        Some(reach)
+    }
+
+    /// A direction along no axis and in no plane of a usual mesh, so a ray
+    /// along it meets faces squarely rather than grazing them.
+    fn probe() -> Option<UnitVec3> {
+        UnitVec3::new(Vec3::new(0.577_216_2, 0.606_942_7, 0.546_312_9)).ok()
+    }
+
+    /// Where the ray from `origin` along `direction` crosses the surface, in
+    /// order, to `max_distance`. `None` where there are more crossings than
+    /// [`MAX_CROSSINGS`], which no solid used as stock has: the reading is
+    /// then not trusted (NFR-07).
+    fn crossings(
+        &self,
+        origin: Point3,
+        direction: UnitVec3,
+        max_distance: f64,
+    ) -> Option<Vec<f64>> {
+        use crate::surface::SurfaceSource;
+        let mut at: Vec<f64> = Vec::new();
+        let mut from = 0.0_f64;
+        while at.len() < MAX_CROSSINGS {
+            let left = max_distance - from;
+            if left <= 0.0 {
+                return Some(at);
+            }
+            let start = origin + direction.get() * from;
+            let Some(hit) = self.surface.cast_ray(start, direction, left) else {
+                return Some(at);
+            };
+            at.push(from + hit.distance);
+            from += hit.distance + SAME_CROSSING;
+        }
+        None
+    }
+}
+
+impl StockModel for MeshStock {
+    fn contains(&self, point: Point3) -> bool {
+        if !point.is_finite() || !self.bounds.contains(point) {
+            return false;
+        }
+        let Some(d) = Self::probe() else {
+            return false;
+        };
+        // Far enough to leave the mesh whatever direction it is cast in.
+        let diagonal = (self.bounds.max - self.bounds.min).length();
+        match self.crossings(point, d, diagonal * 2.0 + 1.0) {
+            Some(at) => at.len() % 2 == 1,
+            // An answer that cannot be trusted is not used to call material
+            // empty: the caller is told it is material (NFR-07).
+            None => true,
+        }
+    }
+
+    fn ray_entry(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<f64> {
+        use crate::surface::SurfaceSource;
+        if self.contains(origin) {
+            return Some(0.0);
+        }
+        let hit = self.surface.cast_ray(origin, direction, max_distance)?;
+        (hit.distance <= max_distance).then_some(hit.distance.max(0.0))
+    }
+
+    fn max_radius(&self) -> Option<f64> {
+        Some(self.max_radius)
+    }
+
+    fn x_extent(&self) -> Option<(f64, f64)> {
+        Some((self.bounds.min.x, self.bounds.max.x))
+    }
+
+    fn reach_profile(&self) -> Option<ReachProfile> {
+        Some(self.reach.clone())
+    }
+
+    fn describe(&self) -> Option<String> {
+        Some(format!(
+            "an imported solid of {} triangles, its material {:.3} mm from the rotary axis",
+            self.triangles, self.max_radius
+        ))
+    }
+}
+
 /// Stock as a solid of simple shape: a cylinder on the rotary axis or a box
 /// (SET-03). Bounding-box stock is a box once the part's bounds are known.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -297,8 +595,9 @@ pub enum AnalyticStock {
 }
 
 impl AnalyticStock {
-    /// The stock of a setup. `part_bounds` resolves bounding-box stock;
-    /// imported stock (SET-04, P2) is refused.
+    /// The stock of a setup that is a cylinder, a box or the part's bounding
+    /// box. `part_bounds` resolves bounding-box stock. An imported solid has
+    /// no formula and is refused here: [`stock_model`] reads any stock.
     pub fn from_stock(stock: &Stock, part_bounds: Option<Aabb>) -> Result<Self> {
         stock.validate()?;
         match stock {
@@ -327,9 +626,22 @@ impl AnalyticStock {
             }
             _ => Err(PathError::refused(
                 crate::topic::STOCK,
-                "imported stock is not supported yet".to_owned(),
+                "this stock is not a cylinder or a box, so it has no formula to read".to_owned(),
             )),
         }
+    }
+}
+
+/// The stock of a setup as a [`StockModel`]: an [`AnalyticStock`] for a
+/// cylinder, a box or the part's bounding box, and a [`MeshStock`] for an
+/// imported solid (SET-04; decision record 0748). `part_bounds` resolves
+/// bounding-box stock.
+///
+/// One place decides, so every host reads an imported blank the same way.
+pub fn stock_model(stock: &Stock, part_bounds: Option<Aabb>) -> Result<Box<dyn StockModel>> {
+    match stock {
+        Stock::Imported { mesh } => Ok(Box::new(MeshStock::new(mesh)?)),
+        other => Ok(Box::new(AnalyticStock::from_stock(other, part_bounds)?)),
     }
 }
 
