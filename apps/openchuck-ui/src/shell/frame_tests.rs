@@ -34,6 +34,9 @@ pub(super) struct Rig {
     /// The scope id of the root `Ui` the shell draws into: egui 0.37 derives a
     /// panel's id from its parent's scope id and its salt.
     root: egui::Id,
+    /// How long after the last frame the window asked to be drawn again,
+    /// with no input (`Duration::MAX` for not until the next input).
+    pub(super) repaint_after: Duration,
 }
 
 impl Rig {
@@ -47,6 +50,7 @@ impl Rig {
             focused: None,
             events: Vec::new(),
             root: egui::Id::NULL,
+            repaint_after: Duration::MAX,
         };
         rig.frame(Vec::new());
         rig
@@ -134,6 +138,10 @@ impl Rig {
                 .and_then(|id| ui.ctx().read_response(id));
         });
         output.textures_delta.clear();
+        self.repaint_after = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or(Duration::MAX, |v| v.repaint_delay);
         self.events = output.platform_output.events;
         self.shapes = output.shapes;
     }
