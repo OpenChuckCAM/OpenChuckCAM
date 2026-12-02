@@ -159,6 +159,13 @@ pub struct SimulateSettings {
     /// while simulating, so the cut part plays at once. Unset, the
     /// computer's default applies: on with 16 GB of memory or more.
     pub playback_with_generation: Option<bool>,
+    /// "Prepare deviation data in the background" (the owner's decision of
+    /// 26 Nov 2026, issues #454 and #538): after a simulating run, while
+    /// nothing else runs, the final cut part's colours are made on one
+    /// thread, so they show at once when colours are turned on. Unset, the
+    /// computer's default applies: on with 16 GB of memory or more, as for
+    /// `playback_with_generation`.
+    pub deviation_in_background: Option<bool>,
 }
 
 /// The memory for playback checkpoints, MB of 2^20 bytes: the least, the
@@ -177,6 +184,7 @@ impl Default for SimulateSettings {
             skip_stock_simulation: false,
             playback_memory_mb: PLAYBACK_MEMORY_MB.1,
             playback_with_generation: None,
+            deviation_in_background: None,
         }
     }
 }
@@ -205,8 +213,9 @@ pub struct UserSettings {
     pub scale: f32,
     /// The theme.
     pub theme: ThemeChoice,
-    /// The display units. Only millimetres and degrees exist in P1 (inch
-    /// display is UI-18, P2), so this is "mm".
+    /// How lengths and feeds are shown and typed: "mm" or "in" (UI-18;
+    /// decision 0737). Values are stored in millimetres whatever this
+    /// says (NFR-05); anything else reads as "mm".
     pub units: String,
     /// The window's normal (not maximised) size in logical pixels, when it
     /// has been opened before.
@@ -236,6 +245,13 @@ pub struct UserSettings {
     /// Periodic recovery checkpoint interval, in whole minutes (PRJ-08).
     /// The independent interim checkpoint uses the fixed 15-second debounce.
     pub checkpoint_minutes: u16,
+    /// Whether the project is saved automatically (PRJ-08; decision
+    /// 0738): the title bar's switch, off by default, for every
+    /// project. A file written before the field existed reads as off.
+    pub auto_save: bool,
+    /// How often auto-save saves while there are changes, in whole minutes
+    /// from 1 to 30 (`autosave::MINUTES`).
+    pub auto_save_minutes: u16,
     /// The Simulate step's choices.
     pub simulate: SimulateSettings,
     /// The tool library's folded groups and size filter (decision record
@@ -272,6 +288,8 @@ impl Default for UserSettings {
             open_sections: BTreeMap::new(),
             record_actions: true,
             checkpoint_minutes: 3,
+            auto_save: false,
+            auto_save_minutes: crate::autosave::MINUTES.1,
             simulate: SimulateSettings::default(),
             tool_library: ToolLibraryView::default(),
             file_names: FileNameTemplates::default(),
@@ -291,8 +309,15 @@ impl UserSettings {
         } else {
             d.scale
         };
-        self.units = "mm".to_owned();
+        self.units = if self.units.trim().eq_ignore_ascii_case("in") {
+            "in".to_owned()
+        } else {
+            "mm".to_owned()
+        };
         self.checkpoint_minutes = self.checkpoint_minutes.clamp(1, 15);
+        self.auto_save_minutes = self
+            .auto_save_minutes
+            .clamp(crate::autosave::MINUTES.0, crate::autosave::MINUTES.2);
         let range = |r: (f32, f32, f32)| (r.1, r.2);
         self.project_panel = self
             .project_panel

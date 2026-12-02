@@ -27,6 +27,8 @@
 
 mod acknowledgement;
 mod action_log;
+pub mod autosave;
+pub mod bug_report;
 mod cache;
 pub mod checkpoint_schedule;
 pub mod checkpoints;

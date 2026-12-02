@@ -1,0 +1,47 @@
+diff --git a/crates/openchuck-app/examples/step_accuracy/main.rs b/crates/openchuck-app/examples/step_accuracy/main.rs
+index ada5d6d3..7679e6fd 100644
+--- a/crates/openchuck-app/examples/step_accuracy/main.rs
++++ b/crates/openchuck-app/examples/step_accuracy/main.rs
+@@ -1108,6 +1108,24 @@ fn operations(args: &Args) -> Vec<Op> {
+             leave: 0.0,
+             ball: true,
+         },
++        // Scratch for lane SIMUL-EDGE's plan step 2, exit item 2 (not committed):
++        // the 3 mm flat end of the lane's step_flat case, defaults, check off and on.
++        Op {
++            label: "sim_flat",
++            strategy: "simultaneous_finishing",
++            tool: tool("3 mm flat end mill", 1, ToolShape::FlatEnd, 3.0, 16.0),
++            parameters: Vec::new(),
++            leave: 0.0,
++            ball: false,
++        },
++        Op {
++            label: "sim_flat_on",
++            strategy: "simultaneous_finishing",
++            tool: tool("3 mm flat end mill", 1, ToolShape::FlatEnd, 3.0, 16.0),
++            parameters: vec![("thorough_check", ParameterValue::Flag(true))],
++            leave: 0.0,
++            ball: false,
++        },
+     ];
+     if args.ops.is_empty() {
+         all
+diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
+index daebab93..d7aec0c0 100644
+--- a/crates/openchuck-path/src/simultaneous.rs
++++ b/crates/openchuck-path/src/simultaneous.rs
+@@ -3486,6 +3486,13 @@ impl Plan<'_> {
+             out.gouges.push(self.gouge(a, b, cut, deepest, thin, found));
+             out.points.push(None);
+         }
++        if self.thorough && std::env::var_os("OC_MOVETRACE").is_some() {
++            eprintln!(
++                "KEPT {:.6} {:.6} {:.6} -> {:.6} {:.6} {:.6} depth {}",
++                a.contact.tip.x, a.contact.tip.y, a.contact.tip.z,
++                b.contact.tip.x, b.contact.tip.y, b.contact.tip.z, depth
++            );
++        }
+         out.points.push(Some(*b));
+         Ok(())
+     }

@@ -674,24 +674,41 @@ impl Shell {
                     (a.project().name().to_owned(), a.is_modified())
                 });
             ui.add_space(24.0);
+            // The auto-save switch, before the name (decision 0738).
+            if self.app.is_some() {
+                self.autosave_switch(ui);
+                ui.add_space(8.0);
+            }
             let folder = self
                 .app
                 .as_ref()
                 .map(|a| a.location().display().to_string());
-            let label = ui.label(RichText::new(name).strong());
+            let state = self.app.is_some().then(|| self.save_state_text(modified));
+            // The name takes the width the save state and the buttons at
+            // the right leave, cut short with "…" (#1003): a name of any
+            // length is allowed, and it must not push them out of the window.
+            let room = (ui.available_width() - title_bar_reserve(ui, state.as_ref())).max(40.0);
+            let label = ui
+                .scope(|ui| {
+                    ui.set_max_width(room);
+                    ui.add(egui::Label::new(RichText::new(name).strong()).truncate())
+                })
+                .inner;
             if let Some(folder) = folder {
                 label.tip(folder);
             }
-            if self.app.is_some() {
+            if let Some((text, colour, tip)) = state {
                 // A neutral dot and "Edited", or "· saved"; amber is kept
-                // for warnings (specification section 10).
-                let (text, tip) = crate::window_title::save_state(modified);
-                if modified {
+                // for warnings (specification section 10). With auto-save
+                // on, what it did or waits for.
+                if colour == DARK.warning {
+                    super::mark_beside(ui, openchuck_app::overview::ItemState::Warning, &text);
+                } else if modified {
                     let (rect, _) =
                         ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                     ui.painter().circle_filled(rect.center(), 3.5, DARK.muted);
                 }
-                let label = ui.label(RichText::new(text).color(DARK.muted));
+                let label = ui.label(RichText::new(text).color(colour));
                 if let Some(tip) = tip {
                     label.tip(tip);
                 }
@@ -720,6 +737,44 @@ impl Shell {
                 }
             });
         });
+    }
+
+    /// The footer's "mm | in" switch (UI-18; specification section 10):
+    /// how lengths and feeds are shown and typed, remembered per user.
+    /// Values are stored in millimetres either way (NFR-05). A box holding
+    /// unconfirmed text is resolved first, as Undo is (decision 0233), so a
+    /// typed number is never read in the other unit.
+    fn units_switch(&mut self, ui: &mut egui::Ui) {
+        let current = crate::units::Display::from_setting(&self.settings.units);
+        let options = [
+            crate::units::Display::Millimetres,
+            crate::units::Display::Inches,
+        ];
+        let chosen = ui
+            .scope(|ui| {
+                crate::field_row::segmented(
+                    ui,
+                    &["mm", "in"],
+                    options.iter().position(|o| *o == current),
+                    true,
+                )
+            })
+            .inner;
+        if let Some(index) = chosen
+            && let Some(display) = options.get(index).copied()
+            && display != current
+        {
+            self.set_units(display);
+        }
+    }
+
+    /// Shows and reads lengths and feeds in `display`'s unit from now on.
+    pub(super) fn set_units(&mut self, display: crate::units::Display) {
+        if self.defer(move |s| s.set_units(display)) {
+            return;
+        }
+        display.setting().clone_into(&mut self.settings.units);
+        self.settings_touched();
     }
 
     /// The File menu's "Open recent" submenu (issue 381; UI-15): the recent
@@ -802,6 +857,14 @@ impl Shell {
                 let save = egui::Button::new("Save").shortcut_text(ctx.format_shortcut(&SAVE));
                 if ui.add_enabled(open, save).clicked() {
                     self.save();
+                }
+                let mut auto = self.settings.auto_save;
+                if ui
+                    .add_enabled(open, egui::Checkbox::new(&mut auto, "Save automatically"))
+                    .clicked()
+                {
+                    self.set_auto_save(auto);
+                    ui.close();
                 }
                 let export = egui::Button::new("Post and export…")
                     .shortcut_text(ctx.format_shortcut(&EXPORT));
@@ -1094,6 +1157,10 @@ impl Shell {
                     self.open_dialog(Dialog::Settings);
                     ui.close();
                 }
+                if ui.button("Save files for a bug report…").clicked() {
+                    self.open_dialog(Dialog::BugReport(super::bug_report::Draft::default()));
+                    ui.close();
+                }
                 if ui.button("About OpenChuckCAM…").clicked() {
                     self.open_dialog(Dialog::About);
                     ui.close();
@@ -1353,9 +1420,16 @@ impl Shell {
                     .max_rect(right_box)
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 |ui| {
-                    ui.label("mm · deg").tip("Display units");
+                    self.units_switch(ui);
                     if let Some(tolerance) = self.footer_tolerance() {
-                        ui.monospace(format!("Tol {tolerance:.3} mm"));
+                        let display = crate::units::Display::from_setting(&self.settings.units);
+                        let unit = crate::units::shown_unit("mm", display);
+                        let text = crate::units::shown_text(
+                            &crate::field_row::number(tolerance, Some(3)),
+                            "mm",
+                            display,
+                        );
+                        ui.monospace(format!("Tol {text} {unit}"));
                     }
                     let warnings = self.overview.machine_warnings.clone();
                     let text = match warnings.as_slice() {
@@ -1914,6 +1988,40 @@ pub(super) fn recent_label(folder: &std::path::Path) -> String {
         || super::checkpoints::shown(folder),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+/// The width the title bar keeps after the project's name: the save state
+/// with its mark, then Undo, Redo and the history button (#1003).
+fn title_bar_reserve(
+    ui: &egui::Ui,
+    state: Option<&(String, egui::Color32, Option<String>)>,
+) -> f32 {
+    let spacing = ui.spacing().item_spacing.x;
+    let button = |glyph: &str| {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        ui.painter()
+            .layout_no_wrap(glyph.to_owned(), font, egui::Color32::WHITE)
+            .size()
+            .x
+            + 2.0 * ui.spacing().button_padding.x
+            + spacing
+    };
+    let buttons: f32 = ["\u{2630}", "\u{21b7}", "\u{21b6}"]
+        .iter()
+        .map(|g| button(g))
+        .sum();
+    let state = state.map_or(0.0, |(text, _, _)| {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        // The text, the mark or dot before it (at most a line high), and
+        // the spaces between.
+        ui.painter()
+            .layout_no_wrap(text.clone(), font.clone(), egui::Color32::WHITE)
+            .size()
+            .x
+            + font.size
+            + 3.0 * spacing
+    });
+    buttons + state + spacing
 }
 
 #[cfg(test)]
