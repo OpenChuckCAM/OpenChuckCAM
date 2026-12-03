@@ -721,7 +721,7 @@ impl<'a> AlongX<'a> {
         // The passes report nothing of their own: their counts, from many
         // threads at once, would replace each other in the progress shown.
         let diagnostics = QuietPassProgress(context.progress);
-        let quiet = JobContext::new(context.cancel, &diagnostics);
+        let quiet = context.with_progress(&diagnostics);
         let done = Mutex::new(0_u64);
         let indexed: Vec<(usize, f64)> = angles.iter().copied().enumerate().collect();
         let fitted = parallel::map_each_in_order(&indexed, |&(i, a)| {
@@ -973,7 +973,7 @@ fn passes(
     let mut spaced_note = None;
     if let Some((settings, outcome)) = &spaced {
         spaced_note = Some(outcome.note(settings));
-        warnings.extend(outcome.warning(settings, &adaptive::Limits::OWNER, parameter::SCALLOP));
+        warnings.extend(outcome.warning(settings, &settings.limits(), parameter::SCALLOP));
     }
     warnings.extend(faces::held_warning(&held));
     warnings.extend(crate::finishing::across_axis_warning(
@@ -1131,7 +1131,7 @@ fn adaptive_passes(
         intervals,
         input.tool,
         &settings,
-        &adaptive::Limits::OWNER,
+        &settings.limits(),
         points,
         context,
     )?;
