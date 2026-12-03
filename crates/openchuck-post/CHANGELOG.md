@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.87.0
+
+- **Family release (0.87.0; PATH-QUALITY; issue #1099):** `openchuck-path` faces a free end's angle to the layer a ray-measured sample allows, where a nearer sample only the probe found would have held it a Stepdown up; no change to this crate.
+
 ## 0.86.0
 
 - **Family release (0.86.0; SIMUL-EDGE; issues #914, #710, #1017 and #1009):** `openchuck-path` gains the tool gap query and simultaneous finishing's Thorough gouge check (a breaking change to `SurfaceSource` and `UnreachedReason`), and reads a move's cut in at the face the tool rests on; no change to this crate.

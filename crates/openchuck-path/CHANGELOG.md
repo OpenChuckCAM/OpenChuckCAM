@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.87.0 (PATH-QUALITY; issues #1099 and #1106; review Minors of #1084 and #1072; decision 0700 verification note; not breaking, output change in rare cases)
+
+- **Changed output (Finishing, Face free ends):** at each angle, the sample that sets the end's last layer is the one with the lowest layer, not the one nearest the axis: a sample the probe alone found nearer the axis no longer holds an angle a Stepdown up where a ray shows material further out that lets it be faced deeper. The Free ends note still names the nearest sample.
+- **Tests only:** the Stay down seam test asserts a join across the seam; the platform identity test writes the platform-maths tables that differ to the CI step summary.
+- No public API change.
+
 ## 0.86.0 (SIMUL-EDGE: SE-1, SE-2 and plan step 2; issues #914, #710 and #1017; decision 0729, accepted; breaking, output change; with lane SE-PERF's fix of #1009)
 
 - **Breaking, as the record decided (decision 0729, Q2; decision 0048; the workspace's minor bump is this change's own):** the trait's contract grows: every source must answer a tool gap consistent with its drop. The public trait `SurfaceSource` gains `tool_gap(profile, line, query) -> Option<ToolGap>`, the **tool gap**: the smallest signed distance between the whole tool (its cutting part, revolved and capped at the top of its profile; a profile that is not convex taken as the cylinder of its cutting radius) and the surface, over every pose as the tool moves along the query's sweep (zero for one pose); negative by the overcut depth. It also gains `tool_gap_accuracy() -> f64`, how far the surface the gap is measured on may lie from the part's own (0 for a mesh; the tessellation's linear deflection for `BrepSurface`; the chord error of the tessellated held regions and tabs for `CompositeSurface`). Both have default implementations (the gap on `tessellation()`, testing every triangle, and 0), so an implementation outside this crate compiles unchanged; it should override `tool_gap` with a faster search, and `tool_gap_accuracy` where its tessellation is not its surface. The name is *tool gap*, not "clearance", which the program uses for the linking distance above the part.
