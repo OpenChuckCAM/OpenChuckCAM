@@ -956,6 +956,12 @@ struct Gouge {
     hull: bool,
 }
 
+/// What the Thorough gouge check found on a move it could not prove: about
+/// how deep it cuts, the deepest point found on the part if any, the wall
+/// it is beside when that wall is thinner than the layer (its thickness and
+/// exact face), and whether a cut that deep was found.
+type Proof = (f64, Option<Point3>, Option<(f64, Option<u32>)>, bool);
+
 /// The deepest surface point a failed check found on the part, if it found
 /// one: a gap with a real value (a finite upper bound) is at a point of a
 /// face; one without is at the tool's tip ([`crate::gap::ToolGap::at`]),
@@ -3565,8 +3571,9 @@ impl Plan<'_> {
     /// A face's turn that helical finishing fitted at `x` (`passes`), with
     /// each of its moves proven as every other move is: one the check
     /// cannot prove within the tolerance is halved at the turn's own point
-    /// in the middle, up to [`MAX_DEPTH`] times (not beside a thin wall,
-    /// which stays thin however a move is split), and otherwise left out,
+    /// in the middle, up to [`MAX_DEPTH`] times and [`GOUGE_SPLITS`] times a
+    /// pass, as the drive's moves are (not beside a thin wall, which stays
+    /// thin however a move is split), and otherwise left out,
     /// the pass breaking there, and its place marked in `gouges`. For a
     /// turn beyond the target's ends, where the drive finds no surface (the
     /// part's end face beside a tab shorter than the tool's radius, issue
@@ -3588,11 +3595,12 @@ impl Plan<'_> {
             };
             points.push(first);
             let mut from = first;
+            let mut splits = GOUGE_SPLITS;
             for to in iter {
                 self.turn_move(
                     from,
                     to,
-                    0,
+                    (0, &mut splits),
                     (grown, x),
                     &pass,
                     &mut points,
@@ -3620,7 +3628,7 @@ impl Plan<'_> {
         &self,
         p: CutPoint,
         q: CutPoint,
-        depth: u32,
+        (depth, splits): (u32, &mut u32),
         (grown, x): (&RevolvedProfile, f64),
         template: &Pass,
         points: &mut Vec<CutPoint>,
@@ -3637,7 +3645,8 @@ impl Plan<'_> {
             points.push(q);
             return Ok(());
         };
-        if thin.is_none() && depth < MAX_DEPTH {
+        if thin.is_none() && depth < MAX_DEPTH && *splits > 0 {
+            *splits -= 1;
             let middle = p.a.0 + 0.5 * (crate::rotary::nearest_turn(q.a, p.a).0 - p.a.0);
             if let Some(m) = crate::helical::turn_point(
                 self.input,
@@ -3647,8 +3656,26 @@ impl Plan<'_> {
                 x,
                 middle,
             ) {
-                self.turn_move(p, m, depth + 1, (grown, x), template, points, out, gouges)?;
-                return self.turn_move(m, q, depth + 1, (grown, x), template, points, out, gouges);
+                self.turn_move(
+                    p,
+                    m,
+                    (depth + 1, &mut *splits),
+                    (grown, x),
+                    template,
+                    points,
+                    out,
+                    gouges,
+                )?;
+                return self.turn_move(
+                    m,
+                    q,
+                    (depth + 1, &mut *splits),
+                    (grown, x),
+                    template,
+                    points,
+                    out,
+                    gouges,
+                );
             }
         }
         gouges.push(self.gouge_between(
@@ -3680,23 +3707,17 @@ impl Plan<'_> {
     /// That is the motion the query bounds ([`GapQuery::rotating`]), with
     /// the shift as it is seen at the first pose, so the proof is for the
     /// move itself and the whole allowance is the check's.
-    #[allow(clippy::type_complexity)]
-    fn gouges(
-        &self,
-        a: &Node,
-        b: &Node,
-    ) -> Option<(f64, Option<Point3>, Option<(f64, Option<u32>)>, bool)> {
+    fn gouges(&self, a: &Node, b: &Node) -> Option<Proof> {
         self.gouges_between((a.a, a.contact.tip), (b.a, b.contact.tip))
     }
 
     /// [`gouges`](Self::gouges) for the move from the (grown) tool's tip
     /// `t0` at A `a` to its tip `t1` at A `b`, wherever the two came from.
-    #[allow(clippy::type_complexity)]
     fn gouges_between(
         &self,
         (a, t0): (Degrees, Point3),
         (b, t1): (Degrees, Point3),
-    ) -> Option<(f64, Option<Point3>, Option<(f64, Option<u32>)>, bool)> {
+    ) -> Option<Proof> {
         let rotary = &self.input.rotary;
         let (a0, a1) = (a, Degrees(crate::rotary::nearest_turn(b, a).0));
         let pb = rotary.to_axis(t1, b);
@@ -3856,7 +3877,7 @@ impl Plan<'_> {
         &self,
         (a, ca): (Degrees, Point3),
         (b, cb): (Degrees, Point3),
-        (depth, deepest, thin, found): (f64, Option<Point3>, Option<(f64, Option<u32>)>, bool),
+        (depth, deepest, thin, found): Proof,
     ) -> Gouge {
         Gouge {
             points: area_points(ca, cb, deepest),

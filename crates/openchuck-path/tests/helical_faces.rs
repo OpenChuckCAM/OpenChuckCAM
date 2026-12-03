@@ -1014,13 +1014,72 @@ fn req_op_05_req_op_21_the_simultaneous_spiral_faces_the_ends_beside_a_short_tab
     end_faces_beside_short_tabs_cleaned(&SimultaneousFinishing);
 }
 
+#[test]
+fn req_op_12_req_op_21_with_the_check_on_a_turn_move_not_shown_is_left_out_and_listed() {
+    // The same turns, where the check cannot show any of their moves within
+    // the tolerance: each move is halved at the turn's own middle point a
+    // bounded number of times and then left out, and its place listed, at
+    // the end face it would have cut. No move beyond the tabs' ends is cut
+    // (the owner's answer Q-1057-F1B B).
+    let job = short_tabs();
+    let range = (-TAB_LENGTH, 30.0 + TAB_LENGTH);
+    let surface = GapsBeyond {
+        inner: job.surface.as_ref(),
+        range,
+        beyond: std::sync::atomic::AtomicUsize::new(0),
+        unproven: true,
+    };
+    let tag = tags();
+    let input = input_for(&surface, job.stock.as_ref(), &job.profile, &tag);
+    let mut values: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, STEPOVER),
+        (names::FEED, 600.0),
+        (names::PLUNGE_FEED, 150.0),
+        (names::TOLERANCE, TOLERANCE),
+    ]
+    .into_iter()
+    .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
+    .collect();
+    values.insert(
+        openchuck_path::simultaneous::parameter::THOROUGH_CHECK.to_owned(),
+        ParameterValue::Flag(true),
+    );
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &values, ctx)).unwrap();
+    let beyond = |x: f64| x < range.0 - 1e-6 || x > range.1 + 1e-6;
+    let cut_beyond = path
+        .group
+        .segments
+        .iter()
+        .filter(|s| s.kind == MoveKind::Cutting && beyond(s.end.tip.x))
+        .count();
+    assert_eq!(cut_beyond, 0);
+    assert!(
+        path.unreached.iter().any(|u| {
+            matches!(
+                u.reason,
+                openchuck_path::UnreachedReason::WouldGouge { found: false, .. }
+            ) && [0.0, 30.0]
+                .iter()
+                .any(|face| u.x.0 <= face + 1.0 && u.x.1 >= face - 1.0)
+        }),
+        "{:?}",
+        path.unreached
+    );
+    // Halving stops after a bounded number of tries on each pass.
+    let asked = surface.beyond.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(asked < 20_000, "{asked} checks beyond the tabs");
+}
+
 /// A surface that answers as `inner` does and counts the gap queries asked
-/// of it with the tool's tip beyond the X range `range`.
+/// of it with the tool's tip beyond the X range `range`. With `unproven`,
+/// it answers each of those with no real value, as a gap the search could
+/// not show within the tolerance.
 #[derive(Debug)]
 struct GapsBeyond<'a> {
     inner: &'a dyn SurfaceSource,
     range: (f64, f64),
     beyond: std::sync::atomic::AtomicUsize,
+    unproven: bool,
 }
 
 impl SurfaceSource for GapsBeyond<'_> {
@@ -1075,6 +1134,13 @@ impl SurfaceSource for GapsBeyond<'_> {
         if x < self.range.0 || x > self.range.1 {
             self.beyond
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if self.unproven {
+                return Some(openchuck_path::ToolGap {
+                    lower: -query.limit,
+                    upper: f64::INFINITY,
+                    at: line.origin,
+                });
+            }
         }
         self.inner.tool_gap(profile, line, query)
     }
@@ -1105,6 +1171,7 @@ fn req_op_12_req_op_21_with_the_check_on_the_turn_beside_a_short_tab_is_checked(
         inner: job.surface.as_ref(),
         range: (-TAB_LENGTH, 30.0 + TAB_LENGTH),
         beyond: std::sync::atomic::AtomicUsize::new(0),
+        unproven: false,
     };
     let tag = tags();
     let input = input_for(&surface, job.stock.as_ref(), &job.profile, &tag);
