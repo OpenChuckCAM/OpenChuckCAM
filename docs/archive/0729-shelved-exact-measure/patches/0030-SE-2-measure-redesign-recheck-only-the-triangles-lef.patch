@@ -1,0 +1,150 @@
+From 1853b7db7d77f9d59b53c61949959b13f40eb15e Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 13:24:48 +0000
+Subject: [PATCH 30/39] SE-2 measure redesign: recheck only the triangles left
+ short and their clipping neighbours
+
+Lane SE-PERF measured 12,560 rechecks in an hour at 0.71 s each, 62% of
+the job, on the STEP ball-end blisk. Each recheck took every triangle
+near the tool, up to 2,000.
+
+The first search has proven every other triangle at least the
+acceptance by its own bound, and each bound is sound alone. So the
+recheck now takes only the triangles that search left short, and the
+convex neighbours whose planes clip them. A neighbour left out only
+loses its clip, which counts more, never less.
+
+The tool-gap tests (27) and the library tests (159) pass, including
+the recheck test.
+
+Lane SIMUL-EDGE, SE-2 integration step 3.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEio1igy9GEBpYPeg9pPq
+---
+ crates/openchuck-path/src/brep.rs    | 48 ++++++++++++++++++----------
+ crates/openchuck-path/src/surface.rs | 27 ++++++++--------
+ 2 files changed, 44 insertions(+), 31 deletions(-)
+
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index 73eecf83..8f6bb9b3 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -2640,12 +2640,11 @@ impl BrepSurface {
+         })
+     }
+ 
+-    /// The gap of `profile` at `line` on the triangles of `surface` the tool
+-    /// may count (each with its band and face), refined against their exact
+-    /// faces until each band is within [`RECHECK_BAND`]; `None` when there
+-    /// are more than [`RECHECK_TRIANGLES`] of them or the refined patch
+-    /// cannot be indexed. Leaving out the triangles beyond the patch leaves
+-    /// out only their clips on its edge, which counts more, never less.
++    /// The gap of `profile` at `line` on the triangles of `surface` its first
++    /// search left `short` and their convex neighbours (each with its band
++    /// and face), refined against their exact faces until each band is
++    /// within [`RECHECK_BAND`]; `None` when there are more than
++    /// [`RECHECK_TRIANGLES`] of them or the refined patch cannot be indexed.
+     #[allow(clippy::too_many_arguments)]
+     fn recheck(
+         &self,
+@@ -2655,9 +2654,21 @@ impl BrepSurface {
+         surface: &MeshSurface,
+         bands: &[crate::gap::Band],
+         faces: &[FaceId],
+-        largest: f64,
++        short: &[u32],
+     ) -> Option<crate::gap::ToolGap> {
+-        let near = surface.tool_gap_triangles(profile, line, query, largest);
++        // Only the triangles the first search left short, and the convex
++        // neighbours whose planes clip them: every other triangle was proven
++        // at least the acceptance by its own bound, and each triangle's bound
++        // is sound alone (it holds its own exact face's depth over its own
++        // footprint), so the pose passes if these do (lane SE-PERF measured
++        // rechecking every triangle near the tool as too slow). A neighbour
++        // left out only loses its clip, which counts more, never less.
++        let mut near: Vec<u32> = short
++            .iter()
++            .flat_map(|&t| std::iter::once(t).chain(surface.convex_neighbour_indices(t)))
++            .collect();
++        near.sort_unstable();
++        near.dedup();
+         if near.is_empty() || near.len() > RECHECK_TRIANGLES {
+             return None;
+         }
+@@ -3361,14 +3372,17 @@ impl SurfaceSource for BrepSurface {
+                 self.largest_error,
+             ),
+         };
+-        let g = surface.tool_gap_with(
+-            profile,
+-            line,
+-            query,
+-            &|i| bands.get(i as usize).copied().unwrap_or(even),
+-            largest,
+-            &|i| faces.get(i as usize).map(|f| f.0),
+-        )?;
++        let (g, short) = crate::gap::collect_short(|| {
++            surface.tool_gap_with(
++                profile,
++                line,
++                query,
++                &|i| bands.get(i as usize).copied().unwrap_or(even),
++                largest,
++                &|i| faces.get(i as usize).map(|f| f.0),
++            )
++        });
++        let g = g?;
+         // A pose that fails only within the triangles' error is checked
+         // again on triangles refined, near the tool only, until each one's
+         // band is within [`RECHECK_BAND`] (the project owner's answer of 27
+@@ -3393,7 +3407,7 @@ impl SurfaceSource for BrepSurface {
+             && largest > 0.5 * RECHECK_BAND
+         {
+             let since = std::time::Instant::now();
+-            let better = self.recheck(profile, line, query, surface, bands, &faces, largest);
++            let better = self.recheck(profile, line, query, surface, bands, &faces, &short);
+             crate::gap::se2_stat(0, since);
+             if let Some(better) = better {
+                 return Some(better);
+diff --git a/crates/openchuck-path/src/surface.rs b/crates/openchuck-path/src/surface.rs
+index 26342da0..64fbd778 100644
+--- a/crates/openchuck-path/src/surface.rs
++++ b/crates/openchuck-path/src/surface.rs
+@@ -626,20 +626,19 @@ impl MeshSurface {
+         )
+     }
+ 
+-    /// The triangles the gap of `profile` at `line` may count, in index
+-    /// order: those within the query's limit of the tool, and `largest`
+-    /// more (how far a triangle's surface may lie from it), less any wall
+-    /// the query leaves out.
+-    pub(crate) fn tool_gap_triangles(
+-        &self,
+-        profile: &RevolvedProfile,
+-        line: &ToolLine,
+-        query: &GapQuery,
+-        largest: f64,
+-    ) -> Vec<u32> {
+-        let outline = crate::gap::Outline::new(profile);
+-        let body = crate::gap::Body::new(&outline, line, query);
+-        self.near_triangles(&body, query, largest)
++    /// The triangles meeting triangle `i` at a convex edge or corner, whose
++    /// planes clip what `i` counts (see [`crate::gap::convex_neighbours`]).
++    pub(crate) fn convex_neighbour_indices(&self, i: u32) -> Vec<u32> {
++        self.neighbours
++            .get_or_init(|| crate::gap::convex_neighbours(&self.mesh))
++            .get(i as usize)
++            .map(|list| {
++                list.iter()
++                    .filter(|(_, _, convex, _)| *convex)
++                    .map(|(_, _, _, j)| *j)
++                    .collect()
++            })
++            .unwrap_or_default()
+     }
+ 
+     fn near_triangles(
+-- 
+2.43.0
+

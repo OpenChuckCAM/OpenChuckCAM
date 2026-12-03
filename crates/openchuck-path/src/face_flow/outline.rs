@@ -1063,6 +1063,7 @@ pub(super) fn cut_outline(
         one_way: false,
         split: None,
         strip_notes: Vec::new(),
+        beyond: Vec::new(),
         narrow: Vec::new(),
     })
 }
@@ -1213,6 +1214,7 @@ fn cut_paths(
         // width given is that spacing (CodeRabbit on #854: the spacing was
         // counted twice in the area).
         let width = step.max(diameter);
+        let before = stretches.len();
         let (runs, spans) = split_runs(
             samples,
             id,
@@ -1222,6 +1224,10 @@ fn cut_paths(
             diameter,
             &mut stretches,
         );
+        let group = groups.get(k).copied().unwrap_or(0);
+        for st in stretches.iter_mut().skip(before) {
+            st.group = group;
+        }
         passes.push(runs);
         spans_of.push(spans);
         lines.push(line);

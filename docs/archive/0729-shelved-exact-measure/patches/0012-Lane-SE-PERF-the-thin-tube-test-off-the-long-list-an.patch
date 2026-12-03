@@ -1,0 +1,331 @@
+From 270ef3e81834e3488d2d7725da83a642285a920f Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 17:49:42 +0000
+Subject: [PATCH 12/39] Lane SE-PERF: the thin-tube test off the long list, and
+ the STEP gouge replay's evidence
+
+The thin tube of simultaneous_walls takes 2 to 3 s (was 98.2 s). The
+replay of 20 of the STEP ball-end blisk's 596 failed samples, with the
+temporary tracing it was made with, is kept beside the hand-over note.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEinzE8iT5fh56mNwPRQ9
+---
+ .config/nextest.toml                          |  9 +-
+ .../se-perf/dump-tracing.diff                 | 57 ++++++++++++
+ .../se-perf/replay-test.diff                  | 88 +++++++++++++++++++
+ .../se-perf/step-ball-gouge-poses.txt         | 20 +++++
+ .../se-perf/step-ball-gouge-replay.txt        | 20 +++++
+ .../se-perf/timing-tracing.diff               | 52 +++++++++++
+ 6 files changed, 239 insertions(+), 7 deletions(-)
+ create mode 100644 docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/dump-tracing.diff
+ create mode 100644 docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/replay-test.diff
+ create mode 100644 docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-poses.txt
+ create mode 100644 docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-replay.txt
+ create mode 100644 docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/timing-tracing.diff
+
+diff --git a/.config/nextest.toml b/.config/nextest.toml
+index 057af764..8f58d894 100644
+--- a/.config/nextest.toml
++++ b/.config/nextest.toml
+@@ -234,10 +234,8 @@ priority = 79
+ # unchanged full case passed alone at 323.661 s. All remain selected by default
+ # (apart from the pre-existing independent-oracle nightly-only exclusion).
+ [profile.coverage]
+-# SIMUL-EDGE SE-2, 26 Nov 2026 (decision record SIMUL-EDGE-1, Terms: Thin wall):
+-# simultaneous_walls' tube 0.004 mm thick finished on its outside, every move beside the
+-# wall checked and left out, 98.2 s uninstrumented alone on 4 vCPU. Default runs it;
+-# coverage excludes it and the nightly long run selects it.
++# Lane SE-PERF, 27 Nov 2026: simultaneous_walls' thin tube (98.2 s on 26 Nov) takes 2 to
++# 3 s with the move check's stretches bounded, and is no longer listed.
+ # RAMPENTRY 10 Nov 2026 (issue #687): ramp_follows' public blisk roughed in rings at
+ # 3 degrees with 1 mm steps, 182 s uninstrumented alone on one test thread (4 vCPU). It
+ # is the only public case found that reaches both the end-face ring and the short
+@@ -434,11 +432,9 @@ default-filter = '''not (
+   | test(=playback_panel::tests::req_sim_03_req_sim_04_final_cut_part_is_published_after_play_to_end)
+   | (binary_id(=openchuck-app::integration) & test(=stale_setup_edits::req_set_09_req_ui_11_req_nfr_12_holding_the_free_end_regenerates_a_different_path))
+   | (binary_id(=openchuck-path::integration) & test(=ramp_follows::req_op_11_req_op_03_roughing_the_blisk_in_rings_ramps_beside_its_end_face_and_over_short_steps))
+-  | (binary_id(=openchuck-path::integration) & test(=simultaneous_walls::req_op_12_a_wall_thinner_than_the_layer_is_reported_as_a_thin_wall_not_a_gouge))
+ )'''
+ 
+ [profile.long]
+-# SIMUL-EDGE SE-2 26 Nov 2026: simultaneous_walls' thin tube, 98.2 s (see the coverage profile).
+ # RAMPENTRY 10 Nov 2026: ramp_follows' blisk in rings, 182 s (see the coverage profile).
+ # STALETAB 6 Nov 2026: stale_setup_edits' free end held, 67.6 s (see the coverage profile).
+ # LARGEPATH 6 Nov 2026: tab_zone_clearance round a tab 351.9 s and the playback panel's
+@@ -537,5 +533,4 @@ default-filter = '''
+   | test(=playback_panel::tests::req_sim_03_req_sim_04_final_cut_part_is_published_after_play_to_end)
+   | (binary_id(=openchuck-app::integration) & test(=stale_setup_edits::req_set_09_req_ui_11_req_nfr_12_holding_the_free_end_regenerates_a_different_path))
+   | (binary_id(=openchuck-path::integration) & test(=ramp_follows::req_op_11_req_op_03_roughing_the_blisk_in_rings_ramps_beside_its_end_face_and_over_short_steps))
+-  | (binary_id(=openchuck-path::integration) & test(=simultaneous_walls::req_op_12_a_wall_thinner_than_the_layer_is_reported_as_a_thin_wall_not_a_gouge))
+ '''
+diff --git a/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/dump-tracing.diff b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/dump-tracing.diff
+new file mode 100644
+index 00000000..2b8f8c39
+--- /dev/null
++++ b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/dump-tracing.diff
+@@ -0,0 +1,57 @@
++diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
++index a6a5f1c..61ecdef 100644
++--- a/crates/openchuck-path/src/brep.rs
+++++ b/crates/openchuck-path/src/brep.rs
++@@ -2451,6 +2451,33 @@ impl BrepSurface {
++             target,
++             self.deflection,
++         );
+++        if let Ok(path) = std::env::var("OCC_DUMP_MESH") {
+++            use std::io::Write as _;
+++            let mut out = Vec::new();
+++            out.extend_from_slice(&[0u8; 80]);
+++            out.extend_from_slice(&(r.mesh.triangles.len() as u32).to_le_bytes());
+++            for i in 0..r.mesh.triangles.len() {
+++                out.extend_from_slice(&[0u8; 12]);
+++                if let Some(t) = r.mesh.triangle(i) {
+++                    for q in t {
+++                        for v in [q.x, q.y, q.z] {
+++                            out.extend_from_slice(&(v as f32).to_le_bytes());
+++                        }
+++                    }
+++                }
+++                out.extend_from_slice(&[0u8; 2]);
+++            }
+++            let _ = std::fs::write(&path, out);
+++            // exact vertices and errors as text
+++            let mut text = String::new();
+++            for i in 0..r.mesh.triangles.len() {
+++                if let Some(t) = r.mesh.triangle(i) {
+++                    text.push_str(&format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}\n", t[0].x, t[0].y, t[0].z, t[1].x, t[1].y, t[1].z, t[2].x, t[2].y, t[2].z, r.errors.get(i).copied().unwrap_or(0.0)));
+++                }
+++            }
+++            let _ = std::fs::File::create(format!("{path}.txt")).and_then(|mut f| f.write_all(text.as_bytes()));
+++            eprintln!("DUMPED target {target} triangles {} largest {}", r.mesh.triangles.len(), r.largest);
+++        }
++         let surface = MeshSurface::new(&r.mesh).ok()?;
++         let made = std::sync::Arc::new((r, surface));
++         kept.push((key, std::sync::Arc::clone(&made)));
++diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
++index 29c2e11..a84c98a 100644
++--- a/crates/openchuck-path/src/simultaneous.rs
+++++ b/crates/openchuck-path/src/simultaneous.rs
++@@ -3201,6 +3201,14 @@ impl Plan<'_> {
++         )?;
++         let query = move_query(Vec3::ZERO, self.allowed);
++         let thin = self.thin_wall(&grown, &query, &g, profile);
+++        if std::env::var("OCC_GOUGE").is_ok() {
+++            eprintln!(
+++                "GOUGE tip {:?} {:?} {:?} axis {:?} {:?} {:?} top {:?} radius {:?} lower {:?} upper {:?} thin {}",
+++                grown.origin.x, grown.origin.y, grown.origin.z,
+++                grown.axis.get().x, grown.axis.get().y, grown.axis.get().z,
+++                profile.top(), profile.cutting_radius(), g.lower, g.upper, thin.is_some()
+++            );
+++        }
++         Some((-g.upper.min(g.lower.max(-self.allowed)), g.at, thin))
++     }
++ 
+diff --git a/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/replay-test.diff b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/replay-test.diff
+new file mode 100644
+index 00000000..b83555ea
+--- /dev/null
++++ b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/replay-test.diff
+@@ -0,0 +1,88 @@
++diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
++index 4e95ac2..2a6a552 100644
++--- a/crates/openchuck-path/src/simultaneous.rs
+++++ b/crates/openchuck-path/src/simultaneous.rs
++@@ -4047,6 +4047,83 @@ mod tests {
++         );
++     }
++ 
+++    #[test]
+++    fn zz_replay_step_gouges() {
+++        use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+++        use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
+++        let dir = std::env::var("REPLAY").unwrap();
+++        let text = std::fs::read_to_string(format!("{dir}/step_refined.stl.txt")).unwrap();
+++        let mut mesh = TriangleMesh::default();
+++        let mut errors = Vec::new();
+++        for l in text.lines() {
+++            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+++            let base = u32::try_from(mesh.vertices.len()).unwrap();
+++            for k in 0..3 {
+++                mesh.vertices.push(Point3::new(v[3 * k], v[3 * k + 1], v[3 * k + 2]));
+++            }
+++            mesh.triangles.push([base, base + 1, base + 2]);
+++            errors.push(v[9]);
+++        }
+++        let surface = crate::MeshSurface::new(&mesh).unwrap();
+++        let (r, top) = (1.500078125, 16.000078125);
+++        let profile = ToolProfile {
+++            segments: vec![
+++                ProfileSegment::Arc { to: ProfilePoint::new(r, r), centre: ProfilePoint::new(0.0, r) },
+++                ProfileSegment::Line { to: ProfilePoint::new(r, top) },
+++            ],
+++        }
+++        .validate()
+++        .unwrap();
+++        let tool = ConvexTool::new(&profile).unwrap();
+++        let largest = errors.iter().copied().fold(0.0, f64::max);
+++        for l in std::fs::read_to_string(format!("{dir}/gouges.txt")).unwrap().lines() {
+++            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+++            let line = ToolLine {
+++                origin: Point3::new(v[0], v[1], v[2]),
+++                axis: UnitVec3::new(Vec3::new(v[3], v[4], v[5])).unwrap(),
+++            };
+++            // As the product asks it, with the triangles' errors.
+++            let with = surface.tool_gap_with(&profile, &line, &move_query(Vec3::ZERO, 0.01), &|i| errors[i as usize], largest);
+++            // The mesh alone, no errors, narrowed.
+++            let alone = surface.tool_gap(&profile, &line, &move_query(Vec3::ZERO, 0.01));
+++            // The checker on the triangles near the tool only.
+++            let end = line.origin + line.axis.get() * top;
+++            let reach = r + 0.6;
+++            let near = |p: Point3| {
+++                let lo = |a: f64, b: f64| a.min(b) - reach;
+++                let hi = |a: f64, b: f64| a.max(b) + reach;
+++                p.x >= lo(line.origin.x, end.x) && p.x <= hi(line.origin.x, end.x)
+++                    && p.y >= lo(line.origin.y, end.y) && p.y <= hi(line.origin.y, end.y)
+++                    && p.z >= lo(line.origin.z, end.z) && p.z <= hi(line.origin.z, end.z)
+++            };
+++            let mut part = TriangleMesh::default();
+++            for t in 0..mesh.triangles.len() {
+++                let tri = mesh.triangle(t).unwrap();
+++                if tri.iter().any(|p| near(*p)) {
+++                    let base = u32::try_from(part.vertices.len()).unwrap();
+++                    part.vertices.extend(tri);
+++                    part.triangles.push([base, base + 1, base + 2]);
+++                }
+++            }
+++            let geometry = Geometry::of_mesh(&part).unwrap();
+++            let started = std::time::Instant::now();
+++            let settings = Settings { margin: 2.0, tolerance: 1e-4, budget: 50_000 };
+++            let theirs = geometry.face_gap(&tool, line.origin, line.axis.get(), 0.0125, 0.01, &settings);
+++            let theirs = match theirs {
+++                Ok(b) => format!("[{:.5}, {:.5}]", b.lower, b.upper),
+++                Err(openchuck_testkit::contact::ContactError::Budget { lower, upper, .. }) => format!("budget [{lower:.5}, {upper:.5}]"),
+++                Err(e) => format!("{e}"),
+++            };
+++            eprintln!("  checker took {:?} on {} triangles", started.elapsed(), part.triangles.len());
+++            eprintln!(
+++                "REPLAY logged [{:.5}, {:.5}] with-errors {:?} mesh-alone {:?} checker {theirs}",
+++                v[6], v[7],
+++                with.map(|g| (format!("{:.5}", g.lower), format!("{:.5}", g.upper))),
+++                alone.map(|g| (format!("{:.5}", g.lower), format!("{:.5}", g.upper))),
+++            );
+++        }
+++    }
+++
++     #[test]
++     fn req_op_12_a_grown_tool_grazing_the_crankshaft_web_is_settled_at_once() {
++         // One sample of the move check on the public crankshaft (27 Nov
+diff --git a/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-poses.txt b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-poses.txt
+new file mode 100644
+index 00000000..2f668b22
+--- /dev/null
++++ b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-poses.txt
+@@ -0,0 +1,20 @@
++68.45031115475444 -2.3539944502078094 19.414256420898855 0.0 -0.12091877667335159 0.9926624045705671 -0.012944017940251051 -0.006976978449204622
++60.79720549035432 17.379072246126327 -8.848619670981074 0.0 0.9034255765103149 -0.428744944818018 -0.012598822748916182 -0.0068316470545805395
++43.42342414412227 10.87996290717514 -16.041437789924988 0.0 -0.38105563735544795 -0.9245521084501584 -0.012598483467253901 0.0028280525472068867
++67.04717326047353 13.735749301994197 -14.36045032485877 0.0 0.9057014854130166 -0.423916052209226 -0.01236836873657691 -0.0073305528707503865
++62.40885787409879 -7.304590170275806 18.269034090147034 0.0 -0.3725873255157223 0.9279971362375216 -0.012279583888895742 -0.004075273127257221
++66.24737895336492 -8.785594409208786 -17.815417350877873 0.0 -0.11213197760072342 -0.9936933227104584 -0.012169114580117463 0.0024323077382694376
++76.493159191783 2.923665390785667 19.113625870369276 0.0 0.14748096710702702 0.9890648938978555 -0.01211785850987203 0.0026187507443873694
++42.19247288340286 -7.360274652781039 17.888326732057312 0.0 -0.5261737108448731 0.8503771081207065 -0.011904057938098362 0.0025152189852697404
++56.00651950488185 19.21106326095207 -4.978061526568811 0.0 0.9934832554867215 -0.113978160484831 -0.011901918869604613 0.00208902151330284
++44.661860927144026 10.01464409690121 -17.179016223702444 0.0 0.5104389179174647 -0.8599140137683813 -0.01167253270091546 0.002331126152928466
++70.24776396772327 1.3641884309901853 20.429032346747334 0.0 -0.7020730235760132 0.7121049568475386 -0.010000103222949547 -0.004762759695845952
++74.26999697268172 3.6232355484524033 19.77953265514642 0.0 -0.21461576229869567 0.9766985587032213 -0.010000097676941834 0.0026763633923675575
++74.2700542210299 3.538504379700888 19.760854290893718 0.0 -0.15305947110495138 0.9882169793648926 -0.010000096206595442 0.0026763633923675575
++57.40630734602797 -6.283337879519543 17.719934055743607 0.0 -0.14856474667621616 0.9889026827979747 -0.010000081154599922 0.0009672027974652053
++74.86183607700052 -13.326449357580268 -14.251655941070505 0.0 -0.4904752823548023 -0.8714551034901207 -0.01000007708981434 0.002676363393297156
++70.24779102799779 1.335798780405684 20.39830956515912 0.0 -0.6807109639275728 0.7325521029857159 -0.010000075455311633 -0.003925171895924411
++62.438892923697985 17.22533150933444 7.601379267548178 0.0 0.9731051191237827 0.23036151400589597 -0.010000046804350769 -0.005620728185500041
++43.778309268533874 14.927750236053981 -11.508274928724372 0.0 0.9175512026823043 -0.39761764354245815 -0.010000045830093968 -0.0047780485003926475
++53.44138450208568 -0.5632174694145929 -19.39798896510912 0.0 -0.8418046472942073 -0.5397823040762594 -0.01000004028829916 0.0013297026193011745
++74.2461559668635 -15.309921084320015 -13.592114605392334 0.0 -0.9912984560907129 0.1316334720052956 -0.010000014341463293 0.0025817350739134205
+diff --git a/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-replay.txt b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-replay.txt
+new file mode 100644
+index 00000000..154e7692
+--- /dev/null
++++ b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/step-ball-gouge-replay.txt
+@@ -0,0 +1,20 @@
++REPLAY logged [-0.01294, -0.00698] with-errors Some(("-0.01294", "-0.00698")) mesh-alone Some(("-0.01000", "0.00000")) checker [-0.00999, -0.00996]
++REPLAY logged [-0.01260, -0.00683] with-errors Some(("-0.01260", "-0.00683")) mesh-alone Some(("-0.00978", "inf")) checker [-0.00973, -0.00970]
++REPLAY logged [-0.01260, 0.00283] with-errors Some(("-0.01260", "0.00283")) mesh-alone Some(("-0.00977", "inf")) checker [-0.00000, 0.00000]
++REPLAY logged [-0.01237, -0.00733] with-errors Some(("-0.01237", "-0.00733")) mesh-alone Some(("-0.00996", "0.00000")) checker [-0.00987, -0.00983]
++REPLAY logged [-0.01228, -0.00408] with-errors Some(("-0.01228", "-0.00408")) mesh-alone Some(("-0.00735", "inf")) checker [-0.00716, -0.00708]
++REPLAY logged [-0.01217, 0.00243] with-errors Some(("-0.01217", "0.00243")) mesh-alone Some(("-0.00965", "inf")) checker [-0.00950, -0.00946]
++REPLAY logged [-0.01212, 0.00262] with-errors Some(("-0.01212", "0.00262")) mesh-alone Some(("-0.00800", "inf")) checker [-0.00750, -0.00743]
++REPLAY logged [-0.01190, 0.00252] with-errors Some(("-0.01190", "0.00252")) mesh-alone Some(("-0.00943", "inf")) checker [-0.00000, 0.00000]
++REPLAY logged [-0.01190, 0.00209] with-errors Some(("-0.01190", "0.00209")) mesh-alone Some(("-0.00996", "0.00000")) checker [-0.00975, -0.00969]
++REPLAY logged [-0.01167, 0.00233] with-errors Some(("-0.01167", "0.00233")) mesh-alone Some(("-0.00986", "inf")) checker [-0.00946, -0.00941]
++REPLAY logged [-0.01000, -0.00476] with-errors Some(("-0.01000", "-0.00476")) mesh-alone Some(("-0.00858", "inf")) checker [-0.00661, -0.00661]
++REPLAY logged [-0.01000, 0.00268] with-errors Some(("-0.01000", "0.00268")) mesh-alone Some(("-0.00732", "inf")) checker [-0.00000, 0.00000]
++REPLAY logged [-0.01000, 0.00268] with-errors Some(("-0.01000", "0.00268")) mesh-alone Some(("-0.00859", "inf")) checker [-0.00000, 0.00000]
++REPLAY logged [-0.01000, 0.00097] with-errors Some(("-0.01000", "0.00097")) mesh-alone Some(("-0.00915", "inf")) checker [-0.00000, 0.00000]
++REPLAY logged [-0.01000, 0.00268] with-errors Some(("-0.01000", "0.00268")) mesh-alone Some(("-0.00828", "inf")) checker [-0.00000, 0.00000]
++REPLAY logged [-0.01000, -0.00393] with-errors Some(("-0.01000", "-0.00393")) mesh-alone Some(("-0.00858", "inf")) checker [-0.00578, -0.00578]
++REPLAY logged [-0.01000, -0.00562] with-errors Some(("-0.01000", "-0.00562")) mesh-alone Some(("-0.00864", "inf")) checker [-0.00727, -0.00720]
++REPLAY logged [-0.01000, -0.00478] with-errors Some(("-0.01000", "-0.00478")) mesh-alone Some(("-0.00817", "inf")) checker [-0.00670, -0.00661]
++REPLAY logged [-0.01000, 0.00133] with-errors Some(("-0.01000", "0.00133")) mesh-alone Some(("-0.00870", "inf")) checker [-0.00725, -0.00723]
++REPLAY logged [-0.01000, 0.00258] with-errors Some(("-0.01000", "0.00258")) mesh-alone Some(("-0.00821", "inf")) checker [-0.00000, 0.00000]
+diff --git a/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/timing-tracing.diff b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/timing-tracing.diff
+new file mode 100644
+index 00000000..080258c0
+--- /dev/null
++++ b/docs/archive/SIMUL-EDGE-1-se2-handover/se-perf/timing-tracing.diff
+@@ -0,0 +1,52 @@
++diff --git a/crates/openchuck-path/src/gap.rs b/crates/openchuck-path/src/gap.rs
++index 353f5c6..04bae29 100644
++--- a/crates/openchuck-path/src/gap.rs
+++++ b/crates/openchuck-path/src/gap.rs
++@@ -2060,6 +2060,9 @@ pub(crate) fn search(
++             );
++         }
++     };
+++    if !moving && accept.is_finite() && std::env::var("OCC_PIECES").is_ok() {
+++        eprintln!("PIECES {} {} cap {} lower {} found {:?} tip {:?} axis {:?}", pieces, if lower >= accept { "ok" } else { "no" }, cap, lower, state.best.map(|b| b.0), (body.tip.x, body.tip.y, body.tip.z), (body.axis.x, body.axis.y, body.axis.z));
+++    }
++     // The best was kept less its triangle's error, as the bounds are; the
++     // exact face's value is at most the triangle's plus that error.
++     // A search that ran out of pieces with nothing found has not shown the
++diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
++index 9c8fddb..edc943f 100644
++--- a/crates/openchuck-path/src/simultaneous.rs
+++++ b/crates/openchuck-path/src/simultaneous.rs
++@@ -314,9 +314,12 @@ impl<'p> MoveCheck<'_, 'p> {
++         let line = grown(&(self.pose)(f), *grow);
++         let query = move_query(Vec3::ZERO, self.allowed);
++         let query = pieces.map_or(query, |p| query.within_pieces(p));
++-        self.surface
++-            .tool_gap(profile, &line, &query)
++-            .map(|g| (g, line))
+++        let t0 = std::time::Instant::now();
+++        let got = self.surface.tool_gap(profile, &line, &query);
+++        if std::env::var("OCC_HARD").is_ok() {
+++            eprintln!("SAMPLE us {} level {level} pieces {pieces:?} ok {}", t0.elapsed().as_micros(), got.is_none_or(|g| proven(&g, self.allowed)));
+++        }
+++        got.map(|g| (g, line))
++     }
++ 
++     /// Whether the stretch of the move from the fraction `a` to `b` is
++@@ -327,9 +330,15 @@ impl<'p> MoveCheck<'_, 'p> {
++             return false;
++         };
++         let (line, query) = motion(a, b);
++-        self.surface
+++        let t0 = std::time::Instant::now();
+++        let ok = self
+++            .surface
++             .tool_gap(profile, &grown(&line, *grow), &query.within_pieces(0))
++-            .is_none_or(|g| proven(&g, self.allowed))
+++            .is_none_or(|g| proven(&g, self.allowed));
+++        if std::env::var("OCC_HARD").is_ok() {
+++            eprintln!("STRETCH us {} level {level} ok {ok}", t0.elapsed().as_micros());
+++        }
+++        ok
++     }
++ }
++ 
+-- 
+2.43.0
+

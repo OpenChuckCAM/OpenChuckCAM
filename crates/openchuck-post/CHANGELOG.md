@@ -4,6 +4,14 @@
 
 - **Family release (next release; PATH-QUALITY; issue #847):** `openchuck-types` gives a job's context a memory limit, and `openchuck-path` adds the Adaptive work limit and stops a job that would pass the memory limit; no change to this crate.
 
+## 0.86.0
+
+- **Family release (0.86.0; SIMUL-EDGE; issues #914, #710, #1017 and #1009):** `openchuck-path` gains the tool gap query and simultaneous finishing's Thorough gouge check (a breaking change to `SurfaceSource` and `UnreachedReason`), and reads a move's cut in at the face the tool rests on; no change to this crate.
+
+## 0.85.0
+
+- **Family release (0.85.0; PATH-QUALITY; issues #1076 and #1083):** `openchuck-path` keeps an end the probe alone meets a Stepdown off the rotary axis and refines face flow's notes on a face that closes round on itself; no change to this crate.
+
 ## 0.84.0
 
 - **Family release (0.84.0; PATH-QUALITY; issue #1013):** `openchuck-path` clips Round facing's unfaced stretches to the faced span and measures them there; no change to this crate.

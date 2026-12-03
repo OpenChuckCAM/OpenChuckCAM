@@ -60,6 +60,23 @@ pub struct ResolvedValues {
 }
 
 /// Stored values translated without defaults, preserving inactive mode edits.
+/// The target error of the refined tessellation `operation` places its
+/// drops on, on a STEP part: the strategy's, which places them on the
+/// surface it checks moves against (simultaneous finishing with the
+/// Thorough gouge check on; decision record 0729, Q-O2). An operation with
+/// a region, boundary, avoid or check set keeps the import's placement:
+/// its sets are the import's triangles, and a contact on the refined
+/// surface can lie farther from them than they allow, so it would be
+/// refused on a selected face or missed on an avoided one (the review of
+/// 1 Dec 2026, finding M2; the owner's answer Q-1057-M2 A; issue #1116).
+#[must_use]
+pub fn placement_refinement(strategy: &dyn Strategy, operation: &Operation) -> Option<f64> {
+    if operation.selection_refs().next().is_some() {
+        return None;
+    }
+    strategy.refined_placement(&stored_values(operation))
+}
+
 pub(crate) fn stored_values(operation: &Operation) -> BTreeMap<String, ParameterValue> {
     operation
         .parameters
@@ -758,16 +775,63 @@ fn generate_unnamed(
     let exact = placed.brep.is_some()
         && openchuck_path::contact::exact_drops(strategy, &stored_values(operation), &profile)
         && !grown_has_no_exact_drop(strategy, &profile, contact_leave);
+    // A STEP part is bounded from its exact faces (decision 0666, option C;
+    // issue #800): the enclosure's points hold every face, so each bound
+    // Facing's checks take of the part is never inside it. An STL's
+    // triangles are the source itself. It is made before the part's exact
+    // surface, so a face the enclosure bounds but the exact surface does not
+    // evaluate (a cone of |semi-angle| 1.5 rad or more) is refused with
+    // Facing's advice (issue #860 item 4).
+    let checked_facing = crate::facing::needs_verification(operation);
+    let enclosure = match &placed.brep {
+        Some(brep) if checked_facing => Some(openchuck_path::enclose(brep).map_err(|e| {
+            missing(
+                operation,
+                crate::lead_in::topic::STEP_PART,
+                &format!(
+                    "Facing cannot bound this STEP part from its exact faces ({e}); use the part \
+                     as an STL for this setup"
+                ),
+            )
+        })?),
+        _ => None,
+    };
     // Face-flow finishing chooses its own faces and drops onto the whole part
     // (OP-28; decision 0525), so its entries, exits and links are checked
     // against the whole part too, walls its face set leaves out included.
+    let refined = placement_refinement(strategy, operation);
     let model_surface: Arc<dyn SurfaceSource> = match (&placed.brep, &brep_choice) {
         (Some(brep), Some(choice))
             if !choice.faces.is_empty() && operation.strategy != face_flow::NAME =>
         {
-            Arc::new(BrepSurface::with_faces(brep, &choice.faces)?.with_exact_drops(exact))
+            Arc::new(
+                BrepSurface::with_faces(brep, &choice.faces)?
+                    .with_exact_drops(exact)
+                    .with_refined_placement(refined),
+            )
         }
-        (Some(brep), _) => Arc::new(BrepSurface::new(brep)?.with_exact_drops(exact)),
+        (Some(brep), _) => Arc::new(
+            BrepSurface::new(brep)
+                .map_err(|e| {
+                    if checked_facing {
+                        // Facing checks the part from its enclosure, made
+                        // above; a face it cannot evaluate exactly still
+                        // refuses the operation (NFR-07), in Facing's words.
+                        missing(
+                            operation,
+                            crate::lead_in::topic::STEP_PART,
+                            &format!(
+                                "Facing cannot use this STEP part's exact faces ({e}); use the \
+                                 part as an STL for this setup"
+                            ),
+                        )
+                    } else {
+                        e.into()
+                    }
+                })?
+                .with_exact_drops(exact)
+                .with_refined_placement(refined),
+        ),
         (None, _) => Arc::new(MeshSurface::new(mesh)?),
     };
     // The whole placed part, not the selected faces: bounding-box stock and
@@ -813,6 +877,7 @@ fn generate_unnamed(
             &setup.workholding,
             setup.stock.as_ref(),
             &part,
+            work_frame,
             &|_| !limited,
         )
         .map_err(|e| {
@@ -902,6 +967,10 @@ fn generate_unnamed(
         (None, Some(l)) => Some(l.constraint(&watch)),
         (None, None) => None,
     };
+    // Facing's stock box, tabs and held intervals come from the placed
+    // tessellation, as everywhere else; only its checks of the part take a
+    // STEP part's exact faces (issue #859 items 3 and 4, the owner's option
+    // A; decision 0666).
     let facing_geometry = if crate::facing::needs_verification(operation) {
         let part = openchuck_geom::part_extent(mesh).ok_or_else(|| {
             missing(
@@ -910,65 +979,29 @@ fn generate_unnamed(
                 "the whole facing part has no extent",
             )
         })?;
-        let bounds = stock.bounds(Some(&part)).ok_or_else(|| {
-            missing(
-                operation,
-                crate::lead_in::topic::STOCK,
-                "the facing stock has no established bounds",
-            )
-        })?;
-        let (start, end) = setup
-            .workholding
-            .held_intervals((bounds.min.x, bounds.max.x));
-        let protected = crate::workholding::solids(&setup.workholding, Some(stock), &part)?;
-        // Resolve automatic tabs against the real held regions first. Removing
-        // holding to obtain the tab-only union must not reposition those tabs.
-        let resolved = setup.workholding.resolved(Some(stock), Some(&part));
-        let tab_only = openchuck_types::workholding::Workholding {
-            start: None,
-            end: None,
-            tabs: resolved
-                .tabs
-                .into_iter()
-                .map(|mut tab| {
-                    tab.auto = None;
-                    tab
-                })
-                .collect(),
-        };
-        let tabs = crate::workholding::solids(&tab_only, Some(stock), &part)?;
-        Some((tabs, protected, [start, end]))
+        Some(
+            crate::facing::setup_inputs(setup, stock, &part)?.ok_or_else(|| {
+                missing(
+                    operation,
+                    crate::lead_in::topic::STOCK,
+                    "the facing stock has no established bounds",
+                )
+            })?,
+        )
     } else {
         None
     };
-    // A STEP part is bounded from its exact faces (decision 0666, option C;
-    // issue #800): the enclosure's points hold every face, so each bound
-    // Facing's checks take of the part is never inside it. An STL's
-    // triangles are the source itself.
-    let enclosure = match (&placed.brep, &facing_geometry) {
-        (Some(brep), Some(_)) => Some(openchuck_path::enclose(brep).map_err(|e| {
-            missing(
-                operation,
-                crate::lead_in::topic::STEP_PART,
-                &format!(
-                    "Facing cannot bound this STEP part from its exact faces ({e}); use the part \
-                     as an STL for this setup"
-                ),
-            )
-        })?),
-        _ => None,
-    };
     let enclosure_mesh = enclosure.as_ref().map(openchuck_path::Enclosure::mesh);
     let facing_note = enclosure.as_ref().map(facing_bound_note);
-    let facing_setup = facing_geometry.as_ref().map(|(tabs, protected, held)| {
+    let facing_setup = facing_geometry.as_ref().map(|inputs| {
         openchuck_path::facing::plan::FacingSetup {
             part: enclosure_mesh.as_ref().unwrap_or(mesh),
-            stock,
+            stock: inputs.stock.as_ref(),
             tool: &snapshot.tool,
             machine,
-            tabs,
-            protected,
-            held: *held,
+            tabs: &inputs.tabs,
+            protected: &inputs.protected,
+            held: inputs.held,
             // No source point lies outside either: zero.
             projection_error: Some(0.0),
         }
@@ -1080,6 +1113,7 @@ fn generate_unnamed(
                     cutting_radius: profile.cutting_radius(),
                     reach: tool_reach(&profile, &snapshot.tool),
                     leave,
+                    frame: work_frame,
                 },
             )
             .into_iter()
@@ -1209,6 +1243,7 @@ fn generate_unnamed(
             &setup.workholding,
             setup.stock.as_ref(),
             &part,
+            work_frame,
             &touched,
         )
         .map_err(|e| {
@@ -1479,13 +1514,16 @@ fn facing_bound_note(enclosure: &openchuck_path::Enclosure) -> String {
             up(spline)
         ));
     }
-    // Each face is bounded over its whole parameter range, not only its
-    // trimmed part, and a flat face without exact edges by its parameter
-    // range: the figures above do not cover that (CodeRabbit, PR #843).
+    // A curved face is bounded over its whole parameter range, not only its
+    // trimmed part, and so is a flat face without exact edges; a flat face
+    // with exact edges is bounded from those edges (`plane_edges`). The
+    // figures above do not cover the first two (CodeRabbit, PR #843; issue
+    // #860 item 5).
     note.push_str(
-        ". Each face is bounded over the whole of its surface's parameter range, so where the \
-         part's extreme lies on a trimmed face, or on a flat face without exact edges, the bound \
-         can lie further out and Facing may stop further short, leaving more stock",
+        ". Each curved face, and each flat face without exact edges, is bounded over the whole \
+         of its surface's parameter range, so where the part's extreme lies on a trimmed curved \
+         face, or on a flat face without exact edges, the bound can lie further out and Facing \
+         may stop further short, leaving more stock",
     );
     note
 }
@@ -2369,6 +2407,69 @@ mod tests {
     use openchuck_types::tool::{ControllerMapping, Tool, ToolShape};
     use openchuck_types::transform::TransformStep;
     use openchuck_types::units::{Degrees, Millimetres};
+
+    /// With the Thorough gouge check on, a flat end or bull nose on a STEP
+    /// part rests on the refined tessellation, but an operation's region,
+    /// avoid and check sets are its import triangles, which a contact on the
+    /// refined surface can lie farther from than they allow: an operation
+    /// with any set keeps the import's placement (the review of 1 Dec 2026,
+    /// finding M2; the owner's answer Q-1057-M2 A; issue #1116 for the
+    /// fuller fix).
+    #[test]
+    fn req_op_02_req_op_12_an_operation_with_a_selection_set_keeps_the_import_placement() {
+        use openchuck_path::simultaneous::{self, parameter};
+        let strategy = openchuck_path::SimultaneousFinishing;
+        let mut operation = Operation {
+            enabled: true,
+            id: OperationId::new(),
+            order: OrderKey::default(),
+            name: "Finish".into(),
+            setup: SetupId::new(),
+            strategy: simultaneous::NAME.into(),
+            tool: Some(ToolId::new()),
+            selections: Vec::new(),
+            boundary: None,
+            avoid: Vec::new(),
+            check: Vec::new(),
+            restriction_options: RestrictionOptions::default(),
+            spindle_speed: None,
+            material: None,
+            parameters: BTreeMap::from([
+                (parameter::THOROUGH_CHECK.to_owned(), Value::Flag(true)),
+                (
+                    openchuck_path::params::names::TOLERANCE.to_owned(),
+                    Value::Number(0.01),
+                ),
+            ]),
+        };
+        // No set: on the refined tessellation, as the check measures.
+        assert_eq!(
+            super::placement_refinement(&strategy, &operation),
+            Some(0.003125)
+        );
+        let set = SelectionSetId::new();
+        type Role = fn(&mut Operation, SelectionSetId);
+        let roles: [(&str, Role); 4] = [
+            ("region", |o, s| o.selections.push(s)),
+            ("boundary", |o, s| o.boundary = Some(s)),
+            ("avoid", |o, s| o.avoid.push(s)),
+            ("check", |o, s| o.check.push(s)),
+        ];
+        for (name, add) in roles {
+            let mut with = operation.clone();
+            add(&mut with, set);
+            assert_eq!(
+                super::placement_refinement(&strategy, &with),
+                None,
+                "with a {name} set"
+            );
+        }
+        // Off, nothing is refined, with or without a set.
+        operation
+            .parameters
+            .insert(parameter::THOROUGH_CHECK.to_owned(), Value::Flag(false));
+        assert_eq!(super::placement_refinement(&strategy, &operation), None);
+    }
 
     use super::*;
     use crate::model::PlacedPart;
@@ -3573,6 +3674,108 @@ mod tests {
             stick_out: None,
         };
         fixture_on(strategy, parameters, brep, Vec::new(), file, ball, BAR)
+    }
+
+    /// [`bar_fixture_with`] for checked Facing (Box sides, +Z, to the part) with
+    /// a flat end mill, in bounding-box stock 2 mm round the part.
+    fn facing_bar_fixture() -> Fixture {
+        let mut f = bar_fixture_with(openchuck_path::facing::NAME, "bar.step", ToolShape::FlatEnd);
+        for (name, value) in [
+            ("shape", Value::Text("box".into())),
+            ("positive_z", Value::Flag(true)),
+            ("extent", Value::Text("part".into())),
+            ("stock_to_leave", Value::Number(0.2)),
+            ("stepdown", Value::Number(1.3)),
+            ("stepover", Value::Number(1.5)),
+        ] {
+            f.set(name, value);
+        }
+        let mut setup = f.project.setups()[0].clone();
+        setup.stock = Some(Stock::OffsetBoundingBox {
+            offset: Millimetres(2.0),
+        });
+        f.project.replace(Item::Setup(setup)).unwrap();
+        f
+    }
+
+    /// Issue #859 item 4 (the owner's option A): on a STEP part, Facing's
+    /// bounding-box stock is the box round the tessellation, as the held
+    /// intervals, the simulation and the setup checks take it, though Facing
+    /// checks the part against the enclosure of its exact faces. The
+    /// tessellation here lies 0.05 mm inside the exact faces, as a real one
+    /// can.
+    #[test]
+    fn req_op_23_req_op_24_facing_a_step_part_takes_its_stock_box_from_the_tessellation() {
+        let mut f = facing_bar_fixture();
+        for face in &mut f.brep.faces {
+            for v in &mut face.tessellation.vertices {
+                v.y *= 0.995;
+                v.z *= 0.995;
+            }
+        }
+        let path = f.run().unwrap_or_else(|e| panic!("{e}"));
+        let facing = path.facing.expect("checked Facing keeps its inputs");
+        let Stock::Box { bounds } = facing.stock() else {
+            panic!("the stock is resolved as a box: {:?}", facing.stock());
+        };
+        // The part's Y and Z reach 9.95 on the tessellation, 10 on the
+        // exact faces; the stock is 2 mm round the first.
+        assert!((bounds.max.y - 11.95).abs() < 1e-9, "{bounds:?}");
+        assert!((bounds.max.z - 11.95).abs() < 1e-9, "{bounds:?}");
+        assert!((bounds.min.y + 11.95).abs() < 1e-9, "{bounds:?}");
+        // The note says what the enclosure bounds, flat faces with exact
+        // edges excepted (issue #860 item 5).
+        let said: Vec<&str> = path.notes.iter().map(|n| n.text.as_str()).collect();
+        assert!(
+            said.iter().any(|n| n.contains(
+                "Each curved face, and each flat face without exact edges, is bounded over the \
+                 whole of its surface's parameter range"
+            )),
+            "{said:#?}"
+        );
+        assert!(
+            said.iter().all(|n| !n.contains(". Each face is bounded")),
+            "{said:#?}"
+        );
+    }
+
+    /// Issue #860 item 4: a STEP part with a cone too steep for its exact
+    /// surface (|semi-angle| 1.5 rad or more) is still refused for checked
+    /// Facing (NFR-07), now in Facing's words, with its advice to use the part
+    /// as an STL; the enclosure is made first and bounds the cone. Another
+    /// strategy keeps the exact surface's own refusal.
+    #[test]
+    fn req_op_24_req_nfr_07_a_steep_cone_refuses_checked_facing_with_its_advice() {
+        let steep = |f: &mut Fixture| {
+            let face = &mut f.brep.faces[1];
+            let openchuck_types::brep::Surface::Cylinder { frame, radius } = face.geometry.clone()
+            else {
+                panic!("face 1 is a cylinder");
+            };
+            face.geometry = openchuck_types::brep::Surface::Cone {
+                frame,
+                radius,
+                semi_angle: 1.55,
+            };
+            face.surface = openchuck_types::brep::SurfaceKind::Cone;
+        };
+        let mut f = facing_bar_fixture();
+        steep(&mut f);
+        let e = f.run().expect_err("a steep cone is refused").to_string();
+        assert!(
+            e.contains("acing cannot use this STEP part's exact faces")
+                && e.contains("|semi-angle| < 1.5")
+                && e.contains("use the part as an STL for this setup"),
+            "{e}"
+        );
+        let mut other = bar_fixture(openchuck_path::helical::NAME, "bar.step");
+        steep(&mut other);
+        let e = other
+            .run()
+            .expect_err("a steep cone is refused")
+            .to_string();
+        assert!(e.contains("semi-angle"), "{e}");
+        assert!(!e.to_lowercase().contains("facing"), "{e}");
     }
 
     impl Fixture {

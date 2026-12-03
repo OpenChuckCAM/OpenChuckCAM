@@ -165,10 +165,12 @@ impl FormSection {
             | "peck_mode"
             | "peck_depth" => Self::EntryLinksAndRetract,
             // Exact STEP surface contact is in Advanced for every strategy
-            // that has it (decision record 0684 item 4).
+            // that has it (decision record 0684 item 4), and so is the
+            // Thorough gouge check of simultaneous finishing (decision record
+            // 0729; the project owner's answer of 29 Nov 2026).
             "diameter_tolerance" | "crease_angle" | "min_length" | "min_remaining" | "min_cut"
             | "max_material_left" | "through_allowance" | "max_step" | "max_x_step"
-            | "depth_reference" | "exact_contact" => Self::Advanced,
+            | "depth_reference" | "exact_contact" | "thorough_check" => Self::Advanced,
             // The work adaptive spacing may do (issue #847, the owner's
             // answer to Q1).
             "adaptive_work_limit" => Self::Advanced,
@@ -658,6 +660,7 @@ mod section_tests {
         assert_eq!(FormSection::of("entry"), FormSection::EntryLinksAndRetract);
         assert_eq!(FormSection::of("min_length"), FormSection::Advanced);
         assert_eq!(FormSection::of("exact_contact"), FormSection::Advanced);
+        assert_eq!(FormSection::of("thorough_check"), FormSection::Advanced);
         // Issue #847 (the owner's answer to Q1): under Advanced.
         assert_eq!(
             FormSection::of("adaptive_work_limit"),

@@ -72,6 +72,7 @@ impl Strategy for OneRing {
             .collect();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -2843,6 +2844,7 @@ impl Strategy for OnePoint {
         let c = input.surface.drop_tool(input.tool, &line).into_iter();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points: c
@@ -2973,6 +2975,7 @@ impl Strategy for OneLine {
             .collect();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -3565,9 +3568,25 @@ fn req_op_11_a_saved_roughing_operation_keeps_its_entry_and_its_program() {
         &context,
     )
     .unwrap_or_else(|e| panic!("a new roughing operation is refused: {e}"));
+    // The same new operation with Plunge written in: only its entry differs
+    // (the toolpath's tags carry the operation's ID; CodeRabbit on #1069).
+    let mut plunged = app.project().operation(added).unwrap().clone();
+    plunged
+        .parameters
+        .insert(ENTRY.to_owned(), ParameterValue::Text("plunge".into()));
+    app.execute(Command::Replace(Item::Operation(plunged)))
+        .unwrap();
+    let plain = openchuck_app::operation::generate_operation(
+        &dir,
+        app.project(),
+        added,
+        &registry,
+        &context,
+    )
+    .unwrap();
     assert_ne!(
         format!("{:?}", ramped.group),
-        format!("{:?}", saved.group),
+        format!("{:?}", plain.group),
         "the new operation ramps"
     );
     std::fs::remove_dir_all(&dir).unwrap();

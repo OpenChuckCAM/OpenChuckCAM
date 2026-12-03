@@ -1045,11 +1045,36 @@ impl Plan<'_> {
             return false;
         }
         match self.body {
-            Some(body) => surface
-                .drop_tool_above(body, &line, 0.0)
-                .is_some_and(|b| b.offset <= c.offset + SHANK_SLACK * self.tolerance),
+            Some(body) => {
+                let cutting = self.cutting_like_body(Some(&c), &line, Some(0.0));
+                let shank = surface.drop_tool_tessellated(body, &line, Some(0.0));
+                match (cutting, shank) {
+                    (Some(c), Some(b)) => b.offset <= c.offset + SHANK_SLACK * self.tolerance,
+                    _ => false,
+                }
+            }
             None => true,
         }
+    }
+
+    /// The cutting part's drop on `line` onto the surface the body drops
+    /// onto: the triangles. The body has no exact drop, so with exact
+    /// contact on the cutting part's own drop lies on other faces, up to
+    /// the tessellation's error from the body's, and the two are not to be
+    /// read against each other (issue #1017). `cutting`, the drop already
+    /// made with the same `at_least`, is that drop where the source has no
+    /// exact drops (its drop accuracy is zero): it is reused (OI-2286).
+    fn cutting_like_body(
+        &self,
+        cutting: Option<&crate::cutter::Contact>,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> Option<crate::cutter::Contact> {
+        let surface = self.input.surface;
+        if surface.drop_accuracy() == 0.0 {
+            return cutting.copied();
+        }
+        surface.drop_tool_tessellated(self.drop_profile, line, at_least)
     }
 
     /// Whether the shank, where wider than the cutting part, rests above
@@ -1057,15 +1082,34 @@ impl Plan<'_> {
     /// `at_least`, where known, is where the tool rests at least (see
     /// [`SurfaceSource::drop_tool_above`](crate::surface::SurfaceSource::drop_tool_above)).
     pub(super) fn shank_clashes(&self, line: &ToolLine, at_least: Option<f64>) -> bool {
+        if self.body.is_none() {
+            return false;
+        }
+        let surface = self.input.surface;
+        let cutting = match at_least {
+            Some(floor) => surface.drop_tool_above(self.drop_profile, line, floor),
+            None => surface.drop_tool(self.drop_profile, line),
+        };
+        self.shank_clashes_over(cutting.as_ref(), line, at_least)
+    }
+
+    /// [`Self::shank_clashes`] where the cutting part's drop on `line`,
+    /// with the same `at_least`, is already known: `cutting`. A caller
+    /// that has just dropped it passes it in rather than dropping it again
+    /// (OI-2286, the plan's step 1): the drop is a pure function of the
+    /// profile, the line and the floor, so the answer is the same.
+    pub(super) fn shank_clashes_over(
+        &self,
+        cutting: Option<&crate::cutter::Contact>,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> bool {
         let Some(body) = self.body else {
             return false;
         };
         let surface = self.input.surface;
-        let drop = |profile: &RevolvedProfile| match at_least {
-            Some(floor) => surface.drop_tool_above(profile, line, floor),
-            None => surface.drop_tool(profile, line),
-        };
-        match (drop(self.drop_profile), drop(body)) {
+        let shank = surface.drop_tool_tessellated(body, line, at_least);
+        match (self.cutting_like_body(cutting, line, at_least), shank) {
             (Some(c), Some(b)) => b.offset > c.offset + SHANK_SLACK * self.tolerance,
             _ => false,
         }
@@ -1248,6 +1292,9 @@ impl Plan<'_> {
             UnreachedReason::NearHeldRegion => 3,
             // Face flow's only.
             UnreachedReason::TooShort { .. } => 4,
+            // The move test's (decision record 0729, Q4).
+            UnreachedReason::WouldGouge { .. } => 5,
+            UnreachedReason::ThinWall { .. } => 6,
         };
         // Neighbours: the same reason, on the same or a neighbouring
         // section, near enough.

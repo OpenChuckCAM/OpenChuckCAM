@@ -3148,6 +3148,7 @@ fn swarf(
         for run in &path.runs {
             passes.push(Pass {
                 turn_above: None,
+                proven: false,
                 helical_pass_start: false,
                 low_link: false,
                 points: run

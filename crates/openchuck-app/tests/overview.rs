@@ -75,6 +75,7 @@ impl Strategy for OneRing {
             .collect();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -2859,8 +2860,10 @@ fn req_set_05_req_ui_11_a_stock_behind_the_headstock_warns_on_the_stock_row() {
         .find(|m| m.text.contains("past the machine's X travel"))
         .unwrap_or_else(|| panic!("{:?}", o.messages));
     assert!(
-        travel.text.contains("the start of the stock, at X -64.770")
-            && travel.text.contains("at machine X -198.390"),
+        travel
+            .text
+            .contains("the start of the stock, at X -64.770 (machine X -263.160)")
+            && travel.text.contains("reaches machine X -207.000"),
         "{}",
         travel.text
     );

@@ -3322,7 +3322,7 @@ fn req_op_28_req_op_14_stay_down_joins_across_the_seam_with_no_tilt_allowed() {
         q.u = q.u.clamp(1e-12, tau - 1e-12);
     }
     let rig = Rig::new(model, &ball(6.0));
-    let runs = |tilt: f64| {
+    let out = |tilt: f64| {
         rig.output(
             &rig.strategy(&[0], &[]),
             &values(
@@ -3335,10 +3335,20 @@ fn req_op_28_req_op_14_stay_down_joins_across_the_seam_with_no_tilt_allowed() {
             ),
         )
         .unwrap_or_else(|e| panic!("tilt {tilt}: refused: {e}"))
-        .passes
-        .len()
     };
-    assert_eq!(runs(0.0), runs(5.0));
+    let (flat, tilted) = (out(0.0), out(5.0));
+    assert_eq!(flat.passes.len(), tilted.passes.len());
+    // A run goes on across the seam with no tilt allowed: two neighbouring
+    // contacts of one run either side of it, close together (CodeRabbit on
+    // #1044: equal counts alone would hold if both refused every join).
+    let tau = std::f64::consts::TAU;
+    let crosses = flat.passes.iter().any(|pass| {
+        contacts(pass).windows(2).any(|w| {
+            let (a, b) = (angle(w[0]).rem_euclid(tau), angle(w[1]).rem_euclid(tau));
+            (a - b).abs() > PI && w[0].distance(w[1]) < 2.0
+        })
+    });
+    assert!(crosses, "no run goes on across the seam at a tilt of 0");
 }
 
 /// A crown: the side of a cylinder of radius 20 about X, whole round from
@@ -3532,6 +3542,29 @@ fn req_op_28_req_nfr_07_a_flat_end_cuts_a_crowns_narrow_tips_down_their_middle()
                 "the tool's centre {q:?} is off the face"
             );
         }
+    }
+    // Out along each tip, away from its root, the centre runs one track
+    // down the tip's middle, not along an edge or in two tracks (CodeRabbit
+    // on #1044): every centre past X 11 within half a grid spacing (0.125
+    // mm at this stepover; the middle is taken between the grid's points
+    // across the tip) of the middle, and each tip cut there. An edge track
+    // is 1 mm off.
+    for k in 0..4 {
+        let middle = 0.3 + f64::from(k) * tau / 4.0 + 0.5 * dw;
+        let off: Vec<f64> = out
+            .passes
+            .iter()
+            .flat_map(|p| &p.points)
+            .map(|c| c.tip)
+            .filter(|q| q.x > 11.0)
+            .filter_map(|q| {
+                let d = (q.z.atan2(q.y) - middle + PI).rem_euclid(tau) - PI;
+                (d.abs() < dw).then_some(20.0 * d.abs())
+            })
+            .collect();
+        assert!(!off.is_empty(), "tip {k} is not cut away from its root");
+        let most = off.iter().copied().fold(0.0, f64::max);
+        assert!(most < 0.13, "tip {k}: a centre {most:.3} mm off its middle");
     }
 }
 
@@ -3897,10 +3930,9 @@ fn req_op_28_a_tip_that_forks_has_both_its_arms_cut_to_the_stepover() {
         out.notes()
     );
     assert!(
-        out.notes().contains(
-            &"face 0: a piece beyond its band forks in two, so one pass cannot run down its \
-                middle; the face follows its outline instead"
-        ),
+        out.notes().iter().any(|n| n.starts_with("face 0:")
+            && n.contains("forks in two")
+            && n.contains("follows its outline")),
         "{:#?}",
         out.notes()
     );
@@ -3946,13 +3978,121 @@ fn req_op_28_a_short_lug_beyond_the_band_is_cut_all_over() {
         );
         if by_tip {
             assert!(
-                out.notes().contains(
-                    &"face 0: a piece beyond its band is too short out from it for one pass \
-                        down its middle to reach all of it; the face follows its outline instead"
-                ),
+                out.notes().iter().any(|n| n.starts_with("face 0:")
+                    && n.contains("too short out from it")
+                    && n.contains("follows its outline")),
                 "{:#?}",
                 out.notes()
             );
         }
     }
+}
+
+/// Issue #1029 (CodeRabbit on #1044): a tip found narrow on the grid but
+/// measured a little wider than the flat end (3.25 mm, against 3.175 mm)
+/// is cut down its middle all the same, and is not named as narrower than
+/// the flat end.
+#[test]
+fn req_op_28_a_tip_just_wider_than_the_flat_end_is_not_named_narrower() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let rig = Rig::new(crown(3.25), &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let notes = out.notes();
+    assert!(
+        !notes
+            .iter()
+            .any(|n| n.contains("narrower than the tool's flat end")),
+        "{notes:#?}"
+    );
+}
+
+/// Issue #1029 (CodeRabbit on #1044): a strip's note says its tip was cut
+/// down its middle; where Shortest cut leaves that pass out, the note is
+/// not given, as the toolpath no longer cuts it. With Shortest cut off the
+/// same tips are named.
+#[test]
+fn req_op_28_a_strip_note_is_given_only_while_its_pass_still_cuts() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let rig = Rig::new(crown(2.0), &flat);
+    let strips = |shortest: f64| {
+        let out = rig
+            .output(
+                &rig.strategy(&[0], &[]),
+                &values(
+                    1.0,
+                    &[
+                        (p::PATTERN, text(p::AUTOMATIC)),
+                        (p::STAY_DOWN, flag(true)),
+                        (p::SHORTEST_CUT, num(shortest)),
+                    ],
+                ),
+            )
+            .unwrap_or_else(|e| panic!("refused: {e}"));
+        out.notes()
+            .iter()
+            .filter(|n| n.contains("narrower than the tool's flat end"))
+            .count()
+    };
+    assert_eq!(strips(0.0), 4);
+    // The tips' passes are about 10 mm long; the band's rings are longer.
+    assert_eq!(strips(11.0), 0);
+}
+
+/// Issue #1029 (CodeRabbit on #1044): the rising wall is read from its
+/// surface, not only its mesh's vertices. The walled crown's cone meshed
+/// with only its two boundary rows (its outer row 4.24 mm from the shared
+/// edge, beyond the 3.175 mm the edge is read within) still rises there:
+/// the band's rings are spaced from the edge itself, none the flat's
+/// radius in.
+#[test]
+fn req_op_28_a_rising_wall_meshed_coarsely_is_still_a_rising_wall() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let mut model = crown_with(8.0, 10.0, true);
+    {
+        let wall = &mut model.faces[1];
+        let tau = std::f64::consts::TAU;
+        let (r, angle) = (20.0, std::f64::consts::FRAC_PI_4);
+        let slant = 3.0 / angle.cos();
+        let cone = |u: f64, v: f64| {
+            let w = r + v * angle.sin();
+            p3(-v * angle.cos(), w * u.sin(), w * u.cos())
+        };
+        let n = 64usize;
+        let mut tess = TriangleMesh::default();
+        for i in 0..=n {
+            let u = tau * i as f64 / n as f64;
+            tess.vertices.push(cone(u, 0.0));
+            tess.vertices.push(cone(u, slant));
+        }
+        for i in 0..n {
+            let (a, b, c, d) = (2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3);
+            let [a, b, c, d] = [a, b, c, d].map(|k| u32::try_from(k).unwrap());
+            tess.triangles.push([a, c, d]);
+            tess.triangles.push([a, d, b]);
+        }
+        wall.tessellation = tess;
+    }
+    let rig = Rig::new(model, &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let walled = band_rings(&out, 10.0);
+    assert!(
+        !walled.iter().any(|x| (x - 1.5875).abs() < 0.01),
+        "a ring the flat's radius in from a rising wall: {walled:?}"
+    );
 }

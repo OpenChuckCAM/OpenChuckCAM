@@ -8,10 +8,12 @@ Open it with **File > Settings...** (also **Help > Settings...**).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| Auto-save interval (minutes) | 5 | How often the project is saved while it has changes, from 1 to 30 minutes, when **Auto-save** is on. The switch is in the title bar, before the project's name, and in **File > Save automatically**; it is off until you turn it on, and remembered for every project. It saves the project's own files as **File > Save** does, never while a box holds a value you have not confirmed or a dialog is open, and not after a recovery until you have saved once yourself. If a save fails, the title bar and Messages say so once, and it tries again at the next interval. It never commits anything to Git. |
 | Recovery checkpoint interval (minutes) | 3 | How often the program keeps a recovery copy of the open project, from 1 to 15 minutes. It keeps three periodic copies and one more after 15 seconds with no change. Recovery never saves over your project by itself; it does not replace **File > Save**. |
 | Memory for playback checkpoints (MB) | 1536 | How much memory the simulation's playback may use, from 256 to 8192 MB in steps of 256, and at most a quarter of the computer's memory. More memory means shorter waits after a jump in playback; the cut part shown is the same either way. A change applies the next time the cut part is prepared. |
 | Memory a toolpath job may use (%) | 50 | The share of the computer's memory one toolpath job may hold while it is made, from 10 to 90 % in steps of 5, with its size on this computer beside it. A job that would need more (most often an operation whose **Adaptive work limit** is raised) is stopped with an error, nothing is made for that operation, and the project is unchanged. The program keeps this limit itself: it does not stop the system ending the program when the computer runs short of memory, for example because other programs are using it. Above 75 % a line warns that little may be left for anything else. Where the computer's memory cannot be read, no limit applies, and the dialog says so. |
 | Generate playback information with toolpath generation | on with 16 GB of memory or more | Prepares playback while the toolpaths are generated, so it is ready sooner. Generation takes about a tenth longer. **Use this computer's default** returns to the default. |
+| Prepare deviation data in the background | on with 16 GB of memory or more | After each simulation, while nothing else runs, makes the deviation colours of the cut part at the end of the program, and the part's own, on one processor thread, so they show at once when you tick **Deviation colours**. Anything else that starts stops this work, and it starts again afterwards. Off, the colours are made when you tick **Deviation colours**, while you wait. What is shown is the same either way. **Use this computer's default** returns to the default. |
 | Skip the stock simulation in new projects | off | New projects then make only their toolpaths when generating. Each project keeps its own choice, on the Simulate step. |
 | Record my actions in the log | on | Adds the menu commands, buttons, dialogs and edits you use to the [log](#the-log), with item and setting names but not their values. |
 
@@ -23,15 +25,24 @@ The program also remembers, between runs:
 
 - the interface scale, from 80 % to 200 %, set with **View > Scale** or <kbd>Ctrl</kbd>+<kbd>+</kbd> and <kbd>Ctrl</kbd>+<kbd>-</kbd>;
 - the window size, the panel sizes and which panels are collapsed (<kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>2</kbd> and <kbd>3</kbd>);
-- the 10 most recent projects, under **File > Open recent** (**Clear recent list** empties it);
+- the 10 most recent projects and when each was last opened, on the start card and under **File > Open recent** (**Clear recent list** empties it);
 - which Inspector sections are open;
 - the Simulate view choices, such as **Turn part with A** and which of **Model**, **Cut part** and **Toolpath** are shown;
 - the tool library window's folded groups and size filter;
-- the file name patterns for the G-code and the setup sheet.
+- the file name patterns for the G-code and the setup sheet;
+- whether lengths are shown in millimetres or inches (see [Millimetres or inches](#millimetres-or-inches)).
 
 **View > Projection** and **View > Display mode** are not remembered.
 
-Units are millimetres and degrees. There is no setting for inches, and no light theme yet.
+Angles are in degrees. There is no light theme yet.
+
+## Millimetres or inches
+
+The **mm | in** switch at the right of the bar along the bottom of the window chooses how lengths and feeds are shown and typed: in millimetres and millimetres per minute, or in inches and inches per minute. The number boxes follow it, with the tool library, the model's size and placement, the playback position and the tolerance at the bottom. Messages, the Results tab, the program files and the project files stay in millimetres, and the G-code is always written in millimetres (`G21`). The project stores millimetres whatever you choose, so a project opened by someone who works in the other unit is unchanged.
+
+You can type a unit after a value in any length or feed box, whichever unit is chosen: `0.005 in`, `1/8 in`, `1/8"`, `0.2 mm`, `1.5 cm`, `3 + 0.5 mm`, and in a feed box `40 in/min` or `1000 mm/min`. The box then says what it stored, for example "Stored as 0.127 mm". A box takes one unit, at the end of the value or the sum; another word is refused, with a line under the box saying which units it reads, and the last value stays.
+
+A value shown rounded in inches is not changed by confirming it unchanged: pressing <kbd>Enter</kbd> on it stores nothing new. If you have typed in a box when you change the switch, the program first asks whether to keep or discard what you typed, as it does when you leave a form.
 
 ## Where settings are kept
 

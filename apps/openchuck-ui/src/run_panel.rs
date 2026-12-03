@@ -227,26 +227,23 @@ pub fn result_lines(run: &Regeneration, project: &Project) -> Vec<ResultLine> {
                 }
             }
             if let Some(d) = &setup.deviation {
+                // X from the work zero the run had (decision 0699), as its
+                // warnings keep theirs.
+                let frame = setup.work_frame;
                 if let Some(p) = d.worst_remaining {
                     out.push(line(
                         Severity::Info,
-                        format!(
-                            "  Most material left: {:.3} mm at X {:.2}, Y {:.2}, Z {:.2}",
-                            p.value, p.point.x, p.point.y, p.point.z
-                        ),
+                        openchuck_app::simulation::most_left_line(&p, frame),
                     ));
                 }
                 match d.worst_overcut {
                     Some(p) if d.overcut_count > 0 => out.push(line(
                         Severity::Problem,
-                        format!(
-                            "  Overcut: {:.3} mm deepest, at X {:.2}, Y {:.2}, Z {:.2}; {} beyond {:.2} mm",
-                            -p.value,
-                            p.point.x,
-                            p.point.y,
-                            p.point.z,
-                            openchuck_app::path::counted(d.overcut_count, "sample", "samples"),
-                            d.overcut_limit
+                        openchuck_app::simulation::overcut_line(
+                            &p,
+                            d.overcut_count,
+                            d.overcut_limit,
+                            frame,
                         ),
                     )),
                     Some(p) => out.push(line(
@@ -334,6 +331,11 @@ fn preset_row(
                 }
             });
         crate::pending_edits::track(ui, &combo.response, "Material preset", None);
+        // The label is not a Tab stop: the list shows its words on focus
+        // (UI-14; issue #868 item 1).
+        if combo.response.has_focus() {
+            combo.response.show_tooltip_text(PRESET_HELP);
+        }
     });
     if let Some(why) = &preset.differs {
         ui.horizontal_wrapped(|ui| {
@@ -1335,6 +1337,43 @@ mod tests {
         assert_eq!(lines[0].moves, notes);
         // A note is information: the goal was met (decision 0536 step 2).
         assert_eq!(lines[0].severity, Severity::Info);
+    }
+
+    /// Decision 0699 (CodeRabbit on #1058): the deviation lines of a retained
+    /// run keep the work zero the run had, as its warnings do, so changing
+    /// **Zero at X** afterwards does not give one result list two X values.
+    #[test]
+    fn req_ui_12_the_deviation_lines_keep_the_work_zero_the_run_had() {
+        let (dir, mut app, operation, setup_id) = crate::testing::cube_project("results-zero");
+        let mut setup = app.project().setup(setup_id).unwrap().clone();
+        setup.frame.work_offset.x = openchuck_app::setup::Millimetres(2.0);
+        app.execute(openchuck_app::Command::Replace(
+            openchuck_app::project::Item::Setup(setup.clone()),
+        ))
+        .unwrap();
+        let _ = operation;
+        let run = app.simulate().unwrap();
+        let x_lines = |app: &openchuck_app::Application| -> Vec<String> {
+            result_lines(&run, app.project())
+                .into_iter()
+                .map(|l| l.text)
+                .filter(|t| t.contains("Most material left") || t.contains("overcut"))
+                .collect()
+        };
+        let before = x_lines(&app);
+        assert!(!before.is_empty(), "the run has deviation lines");
+        setup.frame.work_offset.x = openchuck_app::setup::Millimetres(7.0);
+        app.execute(openchuck_app::Command::Replace(
+            openchuck_app::project::Item::Setup(setup),
+        ))
+        .unwrap();
+        assert_eq!(
+            x_lines(&app),
+            before,
+            "the run's own work zero, not the new one"
+        );
+        drop(app);
+        drop(dir);
     }
 
     /// Each Results line takes its message's own level (decision 0536

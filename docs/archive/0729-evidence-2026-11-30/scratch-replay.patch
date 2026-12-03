@@ -1,0 +1,61 @@
+diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
+index daebab93..11158895 100644
+--- a/crates/openchuck-path/src/simultaneous.rs
++++ b/crates/openchuck-path/src/simultaneous.rs
+@@ -4027,6 +4027,56 @@ mod tests {
+     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+     use super::*;
+ 
++    #[test]
++    fn scratch_replay_the_deep_moves() {
++        let dir = std::env::var("REPLAY").unwrap();
++        let model: openchuck_types::brep::BrepModel =
++            serde_json::from_slice(&std::fs::read(format!("{dir}/blisk_placed.json")).unwrap()).unwrap();
++        let surface = crate::BrepSurface::new(&model).unwrap().with_refined_placement(Some(0.003125));
++        let flat = openchuck_types::tool::profile::ToolProfile {
++            segments: vec![
++                openchuck_types::tool::profile::ProfileSegment::Line { to: openchuck_types::tool::profile::ProfilePoint::new(1.5, 0.0) },
++                openchuck_types::tool::profile::ProfileSegment::Line { to: openchuck_types::tool::profile::ProfilePoint::new(1.5, 16.0) },
++            ],
++        }.validate().unwrap();
++        let allowed = 0.01;
++        let checks = checks_for(&flat, allowed);
++        for l in std::fs::read_to_string(format!("{dir}/deep_moves_ax.txt")).unwrap().lines() {
++            let v: Vec<&str> = l.split_whitespace().collect();
++            let n = |i: usize| v[i].parse::<f64>().unwrap();
++            let a = Point3::new(n(4), n(5), n(6));
++            let b = Point3::new(n(9), n(10), n(11));
++            let axis = UnitVec3::new(Vec3::new(n(12), n(13), n(14))).unwrap();
++            let sweep = b - a;
++            let pose = |f: f64| ToolLine { origin: a + sweep * f, axis };
++            let motion = |f0: f64, f1: f64| (pose(f0), move_query(sweep * (f1 - f0), allowed));
++            let travel = sweep.length();
++            let with = check_motion(&surface, &checks, allowed, travel, &pose, Some(&motion)).map(|f| f.0);
++            let without = check_motion(&surface, &checks, allowed, travel, &pose, None).map(|f| f.0);
++            let whole = surface.tool_gap(&flat, &pose(0.0), &move_query(sweep, allowed));
++            let mut worst = (f64::INFINITY, f64::INFINITY, 0.0);
++            for k in 0..=64 {
++                let f = f64::from(k) / 64.0;
++                if let Some(g) = surface.tool_gap(&flat, &pose(f), &GapQuery::pose(LAYER * allowed)) {
++                    if g.upper < worst.1 { worst = (g.lower, g.upper, f); }
++                }
++            }
++            let at = pose(worst.2);
++            let q = |name: &str, q: GapQuery| {
++                let g = surface.tool_gap(&flat, &at, &q);
++                println!("    {name}: {:?}", g.map(|g| (g.lower, g.upper)));
++            };
++            q("pose plain", GapQuery::pose(LAYER * allowed));
++            q("pose accept", GapQuery::pose(LAYER * allowed).accept_above(-allowed));
++            q("pose pieces 0", GapQuery::pose(LAYER * allowed).within_pieces(0));
++            q("pose accept pieces 0", GapQuery::pose(LAYER * allowed).accept_above(-allowed).within_pieces(0));
++            q("pose accept pieces 1024", GapQuery::pose(LAYER * allowed).accept_above(-allowed).within_pieces(1024));
++            q("pose limit 1", GapQuery::pose(1.0));
++            println!("move {} len {:.3}: stretch {:?} | samples only {:?} | whole swept {:?} | worst pose f={:.3} [{:.5}, {:.5}]",
++                v[0], travel, with.map(|g| (g.lower, g.upper)), without.map(|g| (g.lower, g.upper)), whole.map(|g| (g.lower, g.upper)), worst.2, worst.0, worst.1);
++        }
++    }
++
+     /// An area left out for a gouge, at X 1 to 2 all round.
+     fn gouged_area(depth: f64, found: bool, hull: bool) -> crate::assemble::Unreached {
+         crate::assemble::Unreached {

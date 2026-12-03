@@ -909,16 +909,33 @@ impl Shell {
     /// is asked on another thread (a folder on a dead network share can
     /// take long to answer, and the window must not wait for it): the last
     /// known list is returned now, and a folder that turns out to be gone is
-    /// forgotten when the answer arrives (issue 381; CodeRabbit on pull
-    /// request 479).
-    pub(super) fn recent_projects(&mut self, ctx: &egui::Context) -> Vec<PathBuf> {
+    /// marked missing when the answer arrives, never forgotten (issue 381
+    /// as amended by decision 0735 item 2; CodeRabbit on
+    /// pull request 479).
+    pub(super) fn recent_projects(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Vec<openchuck_app::recent::RecentProject> {
         let answer = self.recent_check.as_ref().map(Receiver::try_recv);
         match answer {
             Some(Ok((checked, existing))) => {
                 self.recent_check = None;
-                if self.settings.forget_missing_in(&checked, &existing) {
-                    self.settings_touched();
-                }
+                // The answer may be late. It settles only the folders it
+                // looked at that are still in the list: a project relocated
+                // or removed meanwhile is not marked again, and one it did
+                // not look at (put back by Undo meanwhile) keeps its mark.
+                let listed = self.settings.recent_folders();
+                let found = openchuck_app::settings::missing_in(&checked, &existing);
+                let mut missing: Vec<PathBuf> = self
+                    .recent_ui
+                    .missing
+                    .iter()
+                    .filter(|f| !checked.contains(f))
+                    .cloned()
+                    .collect();
+                missing.extend(found);
+                missing.retain(|f| listed.contains(f));
+                self.recent_ui.missing = missing;
             }
             Some(Err(mpsc::TryRecvError::Empty)) => ctx.request_repaint_after(RECENT_POLL),
             Some(Err(mpsc::TryRecvError::Disconnected)) => self.recent_check = None,
@@ -928,7 +945,7 @@ impl Shell {
                     .is_none_or(|at| at.elapsed() >= RECENT_RECHECK);
                 if due && !self.settings.recent.is_empty() {
                     self.recent_checked_at = Some(std::time::Instant::now());
-                    let folders = self.settings.recent.clone();
+                    let folders = self.settings.recent_folders();
                     let (tx, rx) = mpsc::channel();
                     #[cfg(test)]
                     let gate = self.recent_gate.clone();

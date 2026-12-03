@@ -17,6 +17,8 @@ Rules for any change that adds tests, jobs or build settings, or touches `.githu
 | Push to `main` | Light when the merged tree is the tested tree (Ubuntu and macOS tests, macOS Each library alone), full otherwise (0358, 0516) |
 | Nightly | The full `ci.yml` matrix at 04:23 UTC, coverage (0102), fuzz, sanitizer, long tests, beta |
 
+A macOS job that no hosted runner took (cancelled, no steps, annotated "not acquired by Runner of type hosted") does not fail `CI required checks`; the job summary lists each one ([0745](decisions/0745-a-macos-job-no-runner-took-does-not-block-the-merge.md)). Any other cancelled or failed job still does.
+
 A check moves off the pull request run only by an owner's decision recorded in a decision record, with the risk named (0516 did this for the macOS tests). Never weaken or skip a test to save time.
 
 ## Test shares
