@@ -1,8 +1,8 @@
 # Changelog
 
-## Next release (version set at the release push)
+## 0.88.0
 
-- **Family release (next release; PATH-QUALITY; issue #1099):** `openchuck-path` faces a free end's angle to the layer a ray-measured sample allows, where a nearer sample only the probe found would have held it a Stepdown up; no change to this crate.
+- **Family release (0.88.0; PATH-QUALITY; issue #1099):** `openchuck-path` faces a free end's angle to the layer a ray-measured sample allows, where a nearer sample only the probe found would have held it a Stepdown up; no change to this crate.
 
 ## 0.86.0
 
