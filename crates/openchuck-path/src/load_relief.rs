@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use openchuck_types::geometry::{Point3, UnitVec3};
+use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
 use openchuck_types::units::Degrees;
 
 use crate::error::{PathError, Result};
@@ -214,6 +214,11 @@ struct Station {
     depth: f64,
     width: f64,
     fresh: bool,
+    /// The tip's distance from the rotary axis, mm.
+    radius: f64,
+    /// How much of the tip's motion there is a turn about the rotary axis,
+    /// 0 to 1.
+    turning: f64,
 }
 
 /// Limit tool load on `passes`, when on (OP-29; decision record 0698, Q4):
@@ -252,11 +257,11 @@ pub(crate) fn relieve(
         .clamp(0.1, 89.0)
         .to_radians()
         .tan();
-    // The depth one pass may take: the limit over the width it cuts, the
-    // distance to the operation's earlier cut beside it (its stepover) and
-    // the whole diameter where nothing of the operation has cut within a
-    // diameter of it (rule 1), and never more than the flutes.
-    let allowed = |width: f64| (limit / width.clamp(1e-6, diameter)).min(flutes);
+    // The depth one pass may take (rule 1): the limit over the width it
+    // cuts, the distance to the operation's earlier cut beside it (its
+    // stepover) and the whole diameter where nothing of the operation has
+    // cut within a diameter of it; less where the pass turns about the
+    // rotary axis ([`allowed_depth`]); never more than the flutes.
     let mut near = Near::new(diameter);
     let mut out = Vec::with_capacity(passes.len());
     let (mut relieved, mut layers_made, mut spikes) = (0_usize, 0_usize, Vec::new());
@@ -271,7 +276,6 @@ pub(crate) fn relieve(
                 .position(|s| s.fresh != fresh)
                 .map_or(stations.len(), |k| start + k);
             let run = stations.get(start..end).unwrap_or_default();
-            let at: Vec<(f64, f64)> = run.iter().map(|s| (s.s, s.depth)).collect();
             // A fresh run cuts the whole diameter; a run beside an earlier
             // cut, its stepover: the middle of its widths, so the few
             // stations where one turn meets the next do not set it.
@@ -282,15 +286,32 @@ pub(crate) fn relieve(
                 widths.sort_by(f64::total_cmp);
                 widths.get(widths.len() / 2).copied().unwrap_or(diameter)
             };
-            let allowed = allowed(width);
-            let (found, short) = zones(&at, allowed, diameter);
+            let allowed: Vec<f64> = run
+                .iter()
+                .map(|st| allowed_depth(limit / width, st.radius, st.turning).min(flutes))
+                .collect();
+            // The zones are found on the depth as a share of what is
+            // allowed at each station, against one.
+            let at: Vec<(f64, f64)> = run
+                .iter()
+                .zip(&allowed)
+                .map(|(st, a)| (st.s, st.depth / a))
+                .collect();
+            let (found, short) = zones(&at, 1.0, diameter);
             for spike in short {
-                if let Some(st) = run.iter().find(|s| s.s >= spike.at) {
-                    spikes.push((st.point.tip.x, st.point.a.value(), spike.depth, allowed));
+                if let Some((st, a)) = run.iter().zip(&allowed).find(|(st, _)| st.s >= spike.at) {
+                    spikes.push((st.point.tip.x, st.point.a.value(), st.depth, *a));
                 }
             }
             for zone in found {
-                let n = layer_count(zone.deepest, allowed);
+                let inside = || {
+                    run.iter()
+                        .zip(&allowed)
+                        .filter(|(st, _)| st.s >= zone.start && st.s <= zone.end)
+                };
+                let deepest = inside().map(|(st, _)| st.depth).fold(0.0_f64, f64::max);
+                let least = inside().map(|(_, a)| *a).fold(f64::INFINITY, f64::min);
+                let n = layer_count(deepest, least);
                 if n < 2 {
                     continue;
                 }
@@ -298,7 +319,7 @@ pub(crate) fn relieve(
                     .iter()
                     .filter(|s| s.s >= zone.start - diameter && s.s <= zone.end + diameter)
                     .collect();
-                if let Some(layered) = layered(input, &span, zone.deepest, n, slope) {
+                if let Some(layered) = layered(input, &span, deepest, n, slope) {
                     out.push(layered);
                     relieved += 1;
                     layers_made += n - 1;
@@ -400,12 +421,50 @@ fn stations(
             depth,
             width: nearest.unwrap_or(diameter).min(diameter),
             fresh: nearest.is_none_or(|d| d > FRESH_WIDTH * diameter),
+            radius: point.tip.y.hypot(point.tip.z),
+            turning: 0.0,
         });
     }
     for st in out.get(joined..).unwrap_or_default() {
         near.add(st.point.tip);
     }
+    // The share of the motion that turns about the rotary axis (X): the
+    // tip's direction of travel against the direction of a turn there.
+    let tips: Vec<Point3> = out.iter().map(|st| st.point.tip).collect();
+    for (i, st) in out.iter_mut().enumerate() {
+        let before = tips.get(i.saturating_sub(1)).copied();
+        let after = tips.get(i + 1).copied();
+        let (Some(p), Some(q)) = (before, after) else {
+            continue;
+        };
+        let along = q - p;
+        let length = along.length();
+        let tip = st.point.tip;
+        if length > 1e-12 && st.radius > 1e-12 {
+            // The direction a turn about +X moves the tip.
+            let round = Vec3::new(0.0, -tip.z, tip.y) * (1.0 / st.radius);
+            st.turning = (along.dot(round) / length).abs().min(1.0);
+        }
+    }
     out
+}
+
+/// The depth whose cut section, as the simulation measures it, is `ratio`
+/// times the width cut (the limit over the width): where a share
+/// `turning` of the tip's motion is a turn about the rotary axis at
+/// `radius`, material higher up the tool sweeps further than the tip, so a
+/// cut `d` deep removes `width * (d + turning * d² / (2 radius))` per
+/// millimetre of the tip's travel. With no turn it is `ratio` (the record's
+/// rule 1); near the axis it is small, never below a micrometre.
+fn allowed_depth(ratio: f64, radius: f64, turning: f64) -> f64 {
+    let k = turning.clamp(0.0, 1.0) / (2.0 * radius.max(1e-3));
+    let d = if k * ratio < 1e-9 {
+        ratio
+    } else {
+        // k d² + d - ratio = 0.
+        2.0 * ratio / (1.0 + (1.0 + 4.0 * k * ratio).sqrt())
+    };
+    d.max(1e-3)
 }
 
 /// How deep the stock stands over the tool's end at `point`, along the tool

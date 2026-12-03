@@ -644,3 +644,94 @@ fn req_sim_16_a_whole_number_stock_to_leave_is_carried_to_the_added_roughing() {
         .and_then(|o| o.parameters.get("stock_to_leave").cloned());
     assert_eq!(leave, Some(ParameterValue::Number(1.0)));
 }
+
+/// Helical finishing on the crankshaft blank with Limit tool load `on`.
+fn helical_on_the_blank(name: &str, on: bool) -> Application {
+    let mut app = crankshaft(
+        name,
+        25.0,
+        &[(
+            "helical_finishing",
+            vec![("stepover", 1.0), ("tolerance", 0.1)],
+        )],
+    );
+    let id = app.project().operations().first().unwrap().id;
+    app.set_parameter(
+        id,
+        openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD,
+        Some(ParameterValue::Flag(on)),
+    )
+    .unwrap();
+    app
+}
+
+#[test]
+fn req_op_29_the_limit_is_the_operations_tool_load_limit_and_not_a_field() {
+    // The relief holds each layer to the limit the simulation measures
+    // against (decision record 0698, Q3 and Q4), so the form shows no second
+    // field for it, and with Limit tool load on it does not offer Finishing
+    // layers (the owner's answer A).
+    let mut app = helical_on_the_blank("relief-form", true);
+    let id = app.project().operations().first().unwrap().id;
+    let values = openchuck_app::operation::parameter_values(
+        app.project(),
+        app.project().operations().first().unwrap(),
+        app.strategies(),
+    )
+    .unwrap();
+    assert_eq!(
+        values
+            .values
+            .get(openchuck_path::load_relief::parameter::TOOL_LOAD_LIMIT),
+        Some(&openchuck_path::ParameterValue::Number(2.0 * 2.0 * 3.175))
+    );
+    let names: Vec<String> = app
+        .parameter_form(id)
+        .unwrap()
+        .fields
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert!(names.iter().any(|n| n == "limit_tool_load"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "tool_load_limit"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "finishing_layers"), "{names:?}");
+    app.set_parameter(
+        id,
+        openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD,
+        Some(ParameterValue::Flag(false)),
+    )
+    .unwrap();
+    let names: Vec<String> = app
+        .parameter_form(id)
+        .unwrap()
+        .fields
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert!(names.iter().any(|n| n == "finishing_layers"), "{names:?}");
+}
+
+#[test]
+fn req_op_29_req_sim_16_limit_tool_load_relieves_the_finish_on_the_blank() {
+    // The record's acceptance case: the crankshaft blank finished with no
+    // roughing. With Limit tool load on, the heavy stretches are cut first
+    // in layers, so the simulation finds far fewer stretches past the
+    // limit (fewer than two thirds), and the short ones left are warned by
+    // name.
+    let over = |on: bool| {
+        let app = helical_on_the_blank(if on { "relief-on" } else { "relief-off" }, on);
+        let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
+        let simulation = run.simulation.as_ref().unwrap();
+        let load = simulation.setups.first().unwrap().operations.first().unwrap().load.as_ref().unwrap();
+        (load.over, tool_load_warnings(&run))
+    };
+    let (off, _) = over(false);
+    let (on, warnings) = over(true);
+    assert!(3 * on < 2 * off, "off {off}, on {on}");
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("shorter than three tool diameters")),
+        "{warnings:?}"
+    );
+}
