@@ -1151,7 +1151,8 @@ impl Application {
             } else {
                 let document = self.document.clone();
                 let setup = s.clone();
-                self.jobs
+                let found = self
+                    .jobs
                     .submit("check tabs", self.events_tx.clone(), move |context| {
                         workholding::unheld_tabs_of(
                             &document.location,
@@ -1160,8 +1161,12 @@ impl Application {
                             context,
                         )
                     })
-                    .wait()
-                    .unwrap_or_default()
+                    .wait();
+                // A part that could not be read for the tabs is told, unless
+                // the read for its extent failed too and said so above.
+                let (tabs, note) = workholding::unheld_or_note(found, &s.name, part.is_some());
+                notes.extend(note);
+                tabs
             };
             reports.push(SetupReport {
                 setup: s.id,

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased (MOPUP-1, follow-up to B5; issue #1101)
+
+- **Fixed:** a bounding-box stock past the X travel opens the Part position section, as its words say to change Offset along X (`overview::setup_part_of`); before, only the stock inside the headstock did. A cylinder or box stock still opens the work offset.
+- **Fixed:** the Offset along X help for a bounding-box stock (`setup_form::PART_OFFSET_EXPLAINED_BOUNDS`) says that the held regions and the automatic tabs move with the part, and that only tabs placed by hand and the work zero stay where they are; it said that the held regions and tabs stay. It no longer says that X is measured from the rotary reference point, as the help for the other stock shapes no longer does since setup positions are in the work frame.
+
+## Unreleased (TOOL-LOAD, TL-3 follow-up; issue #1051's review)
+
+- **Fixed:** `Application::add_roughing_before` takes the operation's own Stock to leave when it is stored as a whole number (`ParameterValue::Integer`), not only as a decimal.
+
+## Unreleased (TOOL-LOAD, TL-3; issues #844 and #935; decision 0698, accepted)
+
+- **Added:** `Application::add_roughing_before`: rotary roughing just before an operation that is the first to cut in its setup, with the tool `tool_load::roughing_tool` chooses (a flat end with cutting data for its material, the operation's own first) and a stock to leave never below the operation's own, as one undoable step; refused, saying why, otherwise. `overview::MessageAction::AddRoughingBefore`, offered on such an operation's Tool load warning. `OperationSimulation::id`, the simulated operation's id.
+- **Changed:** the Tool load warning and information line give the cut section as an area ("a cut section … above 12.70 mm²", "the heaviest cut section is 5.30 mm²"), not "mm² per millimetre of travel". No toolpath or G-code changes.
+
 ## Unreleased (PROJECT-UX-A; issue #706; decision 0735, accepted)
 
 - **Added:** `recent::RecentProject`, a recent project's folder and when it was last opened (seconds since 1970); a settings file's older bare folder entries still load, with no time. `recent::folder_forms` (the folder that holds a project, shortened home first then from the middle, keeping the drive or share), `recent::parent_shown`, `recent::shown` (no `\\?\` prefix) `recent::opened_label` (the last-opened time in words on the local calendar: "Just now", "5 min ago", "2 h ago", "Yesterday", the weekday, "12 Nov", "12 Nov 2025") and `recent::LocalZone` (the computer's time zone, or a named or fixed one), through the new dependency `jiff` 1.0.3 (`default-features = false`; `std`, `tz-system`, `tzdb-zoneinfo`, `tzdb-bundle-platform`).
