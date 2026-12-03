@@ -609,7 +609,7 @@ fn relieve_with(
             .map(|&(x, a, depth, allowed)| {
                 Notice::warning(format!(
                     "Limit tool load left {} shorter than three tool diameters as {}, the deepest \
-                 at X {x:.3} mm, A {a:.1}°, with {depth:.3} mm of stock over the pass where \
+                 at {}, A {a:.1}°, with {depth:.3} mm of stock over the pass where \
                  the largest cut section allows {allowed:.3} mm. Relieving so short a stretch \
                  would only peck at it; rough it first or lower the stepover there",
                     crate::counted(spikes.len(), "heavy stretch", "heavy stretches"),
@@ -618,6 +618,7 @@ fn relieve_with(
                     } else {
                         "they are"
                     },
+                    crate::words::x(x),
                 ))
                 .about(topic::TOOL_LOAD)
             });
@@ -627,10 +628,11 @@ fn relieve_with(
         .map(|&(x, a, half, allowed)| {
             Notice::warning(format!(
                 "Limit tool load could not keep {} within the largest cut section of {limit} \
-                 mm²: cut in two layers of half the Stepdown, the worst at X {x:.3} mm, A \
+                 mm²: cut in two layers of half the Stepdown, the worst at {}, A \
                  {a:.1}° still takes {half:.3} mm where {allowed:.3} mm is allowed. Take a \
                  smaller Stepdown or Stepover there",
                 crate::counted(beyond.len(), "heavy stretch", "heavy stretches"),
+                crate::words::x(x),
             ))
             .about(topic::TOOL_LOAD)
         });
