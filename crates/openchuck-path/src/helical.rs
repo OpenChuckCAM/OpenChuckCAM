@@ -776,7 +776,8 @@ fn passes(
             .chain(free.notes)
             .collect();
         let mut warnings = free.warnings;
-        warnings.extend(relief.warning.or(past_relief.warning));
+        warnings.extend(relief.warnings);
+        warnings.extend(past_relief.warnings);
         warnings.extend(crate::finishing::point_warnings(input, &pointed, &faced));
         warnings.extend(spaced_warning);
         warnings.extend(faces::held_warning(&found.held));

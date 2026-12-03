@@ -10,7 +10,7 @@ use openchuck_path::finishing::parameter::{FINISH_ALLOWANCE, FINISHING_LAYERS, S
 use openchuck_path::load_relief::parameter::{LIMIT_TOOL_LOAD, TOOL_LOAD_LIMIT};
 use openchuck_path::{
     AnalyticStock, AxialFinishing, GeneratedPath, HelicalFinishing, IndexedFinishing, MeshSurface,
-    ParameterValue, StockModel, Strategy,
+    ParameterValue, RotaryRoughing, StockModel, Strategy,
 };
 use openchuck_testkit::parts::{Cylinder, RadialPart};
 use openchuck_types::geometry::{Point3, UnitVec3};
@@ -410,4 +410,95 @@ fn req_op_29_a_pass_between_relieved_passes_is_relieved_too() {
             );
         }
     }
+}
+
+fn roughed(f: &Fixture, extra: &[(&str, ParameterValue)]) -> GeneratedPath {
+    let mut values: BTreeMap<String, ParameterValue> = [
+        ("stepover", 1.0),
+        ("feed", 600.0),
+        ("plunge_feed", 150.0),
+        ("stock_to_leave", 0.5),
+        ("stepdown", 2.0),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), ParameterValue::Number(v)))
+    .collect();
+    for (k, v) in extra {
+        values.insert((*k).to_owned(), v.clone());
+    }
+    run(|ctx| generate(&RotaryRoughing, &f.input(), &values, ctx)).unwrap()
+}
+
+/// Whether `levels` has one within 20 µm of `level`, mm.
+fn has_level(levels: &[i64], level: f64) -> bool {
+    let at = (level * 1000.0).round() as i64;
+    levels.iter().any(|l| (l - at).abs() <= 20)
+}
+
+/// Roughing's two layers with Limit tool load off, mm from the axis, lower
+/// first, and the depth of each.
+fn rough_layers(f: &Fixture) -> (f64, f64, f64) {
+    let off = levels(&roughed(f, &[]));
+    assert_eq!(off.len(), 2, "{off:?}");
+    let (low, high) = (off[0] as f64 / 1000.0, off[1] as f64 / 1000.0);
+    (low, high, high - low)
+}
+
+#[test]
+fn req_op_29_rotary_roughing_cuts_a_heavy_zone_in_two_half_layers() {
+    // Decision record 0698, Q4 option C: about 3 mm to rough in two equal
+    // layers of about 1.5 mm. With a limit of 1.5 mm² a layer beside the
+    // one before may take about 1.4 mm here, so each is cut in two layers
+    // of half its depth over the zone: first half the stock over it higher
+    // (for the top layer, half way up to the stock's 14 mm), then the layer
+    // itself.
+    let f = cylinder(14.0);
+    let (low, high, step) = rough_layers(&f);
+    let on = roughed(&f, &limited(1.5));
+    let levels = levels(&on);
+    assert!(has_level(&levels, 0.5 * (high + 14.0)), "{levels:?}");
+    assert!(has_level(&levels, low + 0.5 * step), "{levels:?}");
+    assert!(
+        has_level(&levels, low) && has_level(&levels, high),
+        "{levels:?}"
+    );
+    // Only where a layer's first pass slots the whole diameter is half a
+    // layer still too deep.
+    for n in on
+        .notices
+        .iter()
+        .filter(|n| n.text.contains("could not keep"))
+    {
+        assert!(n.text.contains("0.464 mm is allowed"), "{}", n.text);
+    }
+}
+
+#[test]
+fn req_op_29_req_nfr_12_rotary_roughing_says_where_half_a_layer_is_still_too_deep() {
+    // With a limit of 0.5 mm², half a layer is still past what the limit
+    // allows: the operation says so (OP-29: "or the operation says where it
+    // could not keep within it"), and still cuts the halves.
+    let f = cylinder(14.0);
+    let (low, _, step) = rough_layers(&f);
+    let on = roughed(&f, &limited(0.5));
+    assert!(has_level(&levels(&on), low + 0.5 * step));
+    let warning = on
+        .notices
+        .iter()
+        .find(|n| n.text.contains("could not keep"))
+        .unwrap_or_else(|| panic!("no warning: {:?}", on.notices));
+    assert!(warning.text.contains("Stepdown"), "{}", warning.text);
+}
+
+#[test]
+fn req_op_29_rotary_roughing_off_is_as_before() {
+    let f = cylinder(14.0);
+    let off = roughed(
+        &f,
+        &[
+            (LIMIT_TOOL_LOAD, ParameterValue::Flag(false)),
+            (TOOL_LOAD_LIMIT, ParameterValue::Number(1.5)),
+        ],
+    );
+    assert_eq!(off.group, roughed(&f, &[]).group);
 }

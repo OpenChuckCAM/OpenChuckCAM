@@ -384,7 +384,7 @@ fn passes(
         )?);
     }
     let mut pointed = crate::finishing::point_warnings(input, &ends, &[]);
-    pointed.extend(relief.warning);
+    pointed.extend(relief.warnings);
     along.mark_low_links(&mut passes);
     Ok(Made {
         passes,

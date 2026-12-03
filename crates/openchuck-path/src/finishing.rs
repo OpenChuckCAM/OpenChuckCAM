@@ -197,12 +197,8 @@ pub(crate) fn schema_for(
         schema
             .parameters
             .retain(|p| p.name != parameter::FINISHING_LAYERS);
-    } else {
-        schema
-            .parameters
-            .retain(|p| p.name != crate::load_relief::parameter::TOOL_LOAD_LIMIT);
     }
-    schema
+    crate::load_relief::schema_for(schema, values)
 }
 
 /// The angles round the axis the stock is read at for a free end.

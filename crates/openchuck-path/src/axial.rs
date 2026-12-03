@@ -983,7 +983,7 @@ fn passes(
         region,
         "Axial finishing",
     ));
-    warnings.extend(relief.warning);
+    warnings.extend(relief.warnings);
     let notes = faces::note(&turns)
         .into_iter()
         .chain(spaced_note)

@@ -19,8 +19,10 @@ use openchuck_types::units::Degrees;
 use crate::error::{PathError, Result};
 use crate::notice::{Notice, topic};
 use crate::params::{
-    DEFAULT_RAMP_ANGLE, ParameterKind, ParameterSpec, ParameterValue, Parameters, Unit, names,
+    DEFAULT_RAMP_ANGLE, ParameterKind, ParameterSchema, ParameterSpec, ParameterValue, Parameters,
+    Unit, names,
 };
+use crate::stock::StockModel;
 use crate::strategy::{CutPoint, Pass, StrategyInput};
 
 /// The fraction of the allowed depth a zone must fall below to end (rule 2).
@@ -59,7 +61,7 @@ struct Plan {
 /// within that reach, so the layer edges line up from pass to pass. A
 /// station of the same pass counts as a neighbour only when it is more than
 /// two diameters away along it (the turn before, on a spiral).
-fn smooth(plans: &[Plan], diameter: f64) -> Vec<Vec<bool>> {
+fn smooth(plans: &[Plan], diameter: f64, band: f64) -> Vec<Vec<bool>> {
     let mut widths: Vec<f64> = plans
         .iter()
         .flat_map(|p| p.stations.iter())
@@ -69,7 +71,7 @@ fn smooth(plans: &[Plan], diameter: f64) -> Vec<Vec<bool>> {
     widths.sort_by(f64::total_cmp);
     let stepover = widths.get(widths.len() / 2).copied().unwrap_or(diameter);
     let reach = 1.5 * stepover;
-    let mut grid = Near::new(reach);
+    let mut grid = Near::new(reach, band);
     let mut owners: BTreeMap<(i64, i64, i64), Vec<(usize, f64)>> = BTreeMap::new();
     for (i, plan) in plans.iter().enumerate() {
         for (st, own) in plan.stations.iter().zip(&plan.own) {
@@ -95,7 +97,9 @@ fn smooth(plans: &[Plan], diameter: f64) -> Vec<Vec<bool>> {
                     };
                     for (q, (j, s)) in tips.iter().zip(whose) {
                         let same = *j == i && (s - st.s).abs() <= 2.0 * diameter;
-                        if !same && (*q - st.point.tip).length() <= reach {
+                        let p = st.point.tip;
+                        let level = (q.y.hypot(q.z) - p.y.hypot(p.z)).abs();
+                        if !same && level <= band && (*q - p).length() <= reach {
                             found.push(*q);
                         }
                     }
@@ -286,17 +290,46 @@ pub(crate) fn specs() -> Vec<ParameterSpec> {
             name: parameter::TOOL_LOAD_LIMIT.to_owned(),
             label: "Tool load limit".to_owned(),
             description: "The largest cut section each layer is held to, from the \
-                          operation's or the tool's Largest cut section."
+                          operation's or the tool's Largest cut section. Required with Limit \
+                          tool load on."
                 .to_owned(),
             kind: ParameterKind::Number {
+                unit: Unit::SquareMillimetres,
+                min: Some(0.0),
+                min_exclusive: false,
+                max: None,
+                default: Some(0.0),
+            },
+        },
+    ]
+}
+
+/// `schema` as it applies to `values`: with Limit tool load on its limit is
+/// required and more than 0; off, the limit is left out.
+pub(crate) fn schema_for(
+    mut schema: ParameterSchema,
+    values: &BTreeMap<String, ParameterValue>,
+) -> ParameterSchema {
+    if on_in(values) {
+        if let Some(spec) = schema
+            .parameters
+            .iter_mut()
+            .find(|p| p.name == parameter::TOOL_LOAD_LIMIT)
+        {
+            spec.kind = ParameterKind::Number {
                 unit: Unit::SquareMillimetres,
                 min: Some(0.0),
                 min_exclusive: true,
                 max: None,
                 default: None,
-            },
-        },
-    ]
+            };
+        }
+    } else {
+        schema
+            .parameters
+            .retain(|p| p.name != parameter::TOOL_LOAD_LIMIT);
+    }
+    schema
 }
 
 /// Whether `values` turn Limit tool load on.
@@ -313,8 +346,9 @@ pub(crate) struct Relief {
     pub(crate) passes: Vec<Pass>,
     /// What was relieved, when anything was.
     pub(crate) note: Option<Notice>,
-    /// The heavy stretches too short to relieve, when there are any.
-    pub(crate) warning: Option<Notice>,
+    /// The heavy stretches too short to relieve, and those roughing's
+    /// halves could not keep within the limit, when there are any.
+    pub(crate) warnings: Vec<Notice>,
 }
 
 /// One station along a pass: how far along it, the point there, the depth
@@ -342,11 +376,37 @@ pub(crate) fn relieve(
     passes: Vec<Pass>,
     parameters: &Parameters,
 ) -> Result<Relief> {
+    relieve_with(input, passes, parameters, None)
+}
+
+/// Limit tool load on rotary roughing's `passes` (decision record 0698, Q4
+/// option C): a pass with a zone still past the limit is cut in two layers
+/// at half its depth over the zone, under the same rules; where half is
+/// still past it, the operation says so. Each pass's depth is read from the
+/// stock as it is when the pass starts, and its neighbours are the passes
+/// of its own layer.
+pub(crate) fn relieve_roughing(
+    input: &StrategyInput<'_>,
+    passes: Vec<Pass>,
+    parameters: &Parameters,
+    stepdown: f64,
+) -> Result<Relief> {
+    relieve_with(input, passes, parameters, Some(stepdown))
+}
+
+/// [`relieve`], or with `roughing` (its Stepdown, mm) roughing's two half
+/// layers.
+fn relieve_with(
+    input: &StrategyInput<'_>,
+    passes: Vec<Pass>,
+    parameters: &Parameters,
+    roughing: Option<f64>,
+) -> Result<Relief> {
     if !parameters.flag(parameter::LIMIT_TOOL_LOAD).unwrap_or(false) {
         return Ok(Relief {
             passes,
             note: None,
-            warning: None,
+            warnings: Vec::new(),
         });
     }
     let limit = parameters.number(parameter::TOOL_LOAD_LIMIT)?;
@@ -374,7 +434,11 @@ pub(crate) fn relieve(
     // stepover) and the whole diameter where nothing of the operation has
     // cut within a diameter of it; less where the pass turns about the
     // rotary axis ([`allowed_depth`]); never more than the flutes.
-    let mut near = Near::new(diameter);
+    // A cut beside a station is one at about its distance from the rotary
+    // axis: within half a diameter, or for roughing half its Stepdown, so a
+    // layer above or below is not taken for a neighbour.
+    let band = roughing.map_or(0.5 * diameter, |s| 0.5 * s.max(1e-6));
+    let mut near = Near::new(diameter, band);
     // Rules 1 to 3, pass by pass: the stations, what each may take, and the
     // zones and short stretches each pass finds on its own.
     let mut plans: Vec<Plan> = Vec::with_capacity(passes.len());
@@ -441,13 +505,15 @@ pub(crate) fn relieve(
         });
     }
     // Rule 4: across neighbouring passes.
-    let relieve_at = smooth(&plans, diameter);
+    let relieve_at = smooth(&plans, diameter, band);
     // Rules 5 to 8: the layers over each zone, before its pass.
     let mut out = Vec::with_capacity(plans.len());
     let (mut relieved, mut layers_made, mut spikes) = (0_usize, 0_usize, Vec::new());
+    // Roughing's halves still past the limit: (X, A, half, allowed).
+    let mut beyond: Vec<(f64, f64, f64, f64)> = Vec::new();
     for (plan, marks) in plans.into_iter().zip(relieve_at) {
         let Plan {
-            pass,
+            mut pass,
             stations,
             allowed,
             short,
@@ -494,15 +560,31 @@ pub(crate) fn relieve(
             // A zone that rule 4 brought in may be within the limit on its
             // own: it still takes two layers, so its edges line up with its
             // neighbours'.
-            let n = layer_count(deepest, least).max(2);
+            let n = match roughing {
+                Some(_) => 2,
+                None => layer_count(deepest, least).max(2),
+            };
             if deepest <= 0.0 {
                 continue;
+            }
+            if roughing.is_some() && deepest / 2.0 > least {
+                let worst = within()
+                    .max_by(|a, b| (a.0.depth / a.1).total_cmp(&(b.0.depth / b.1)))
+                    .map(|(st, a)| (st.point.tip.x, st.point.a.value(), st.depth / 2.0, *a));
+                beyond.extend(worst);
             }
             let span: Vec<&Station> = stations
                 .iter()
                 .filter(|s| s.s >= zone.start - diameter && s.s <= zone.end + diameter)
                 .collect();
-            if let Some(layered) = layered(input, &span, deepest, n, slope) {
+            if let Some(mut layered) = layered(input, &span, deepest, n, slope) {
+                // It cuts first: it starts what the pass started, from the
+                // same stock, linked the same way.
+                layered.helical_pass_start = pass.helical_pass_start;
+                layered.stock.clone_from(&pass.stock);
+                layered.low_link = pass.low_link;
+                layered.turn_above = pass.turn_above;
+                pass.helical_pass_start = false;
                 out.push(layered);
                 relieved += 1;
                 layers_made += n - 1;
@@ -539,10 +621,23 @@ pub(crate) fn relieve(
                 ))
                 .about(topic::TOOL_LOAD)
             });
+    let past = beyond
+        .iter()
+        .max_by(|a, b| (a.2 / a.3).total_cmp(&(b.2 / b.3)))
+        .map(|&(x, a, half, allowed)| {
+            Notice::warning(format!(
+                "Limit tool load could not keep {} within the largest cut section of {limit} \
+                 mm²: cut in two layers of half the Stepdown, the worst at X {x:.3} mm, A \
+                 {a:.1}° still takes {half:.3} mm where {allowed:.3} mm is allowed. Take a \
+                 smaller Stepdown or Stepover there",
+                crate::counted(beyond.len(), "heavy stretch", "heavy stretches"),
+            ))
+            .about(topic::TOOL_LOAD)
+        });
     Ok(Relief {
         passes: out,
         note,
-        warning,
+        warnings: warning.into_iter().chain(past).collect(),
     })
 }
 
@@ -556,6 +651,8 @@ fn stations(
     near: &mut Near,
 ) -> Vec<Station> {
     let step = STATION_FRACTION * diameter;
+    // The stock as it is when the pass starts, where the strategy tracks it.
+    let stock: &dyn StockModel = pass.stock.as_ref().map_or(input.stock, |s| s.0.as_ref());
     let mut points: Vec<(f64, CutPoint)> = Vec::new();
     let mut s = 0.0;
     for pair in pass.points.windows(2) {
@@ -594,7 +691,7 @@ fn stations(
             near.add(st.point.tip);
             joined += 1;
         }
-        let depth = depth_over(input, &point, radius);
+        let depth = depth_over(input, stock, &point, radius);
         let nearest = near.nearest(point.tip);
         out.push(Station {
             s,
@@ -650,9 +747,14 @@ fn allowed_depth(ratio: f64, radius: f64, turning: f64) -> f64 {
 
 /// How deep the stock stands over the tool's end at `point`, along the tool
 /// axis, over the disc of the tool's `radius`; zero where there is none.
-fn depth_over(input: &StrategyInput<'_>, point: &CutPoint, radius: f64) -> f64 {
+fn depth_over(
+    input: &StrategyInput<'_>,
+    stock: &dyn StockModel,
+    point: &CutPoint,
+    radius: f64,
+) -> f64 {
     let axis = input.rotary.tool_axis(point.a);
-    match input.stock.top_over_disc(point.tip, axis, radius) {
+    match stock.top_over_disc(point.tip, axis, radius) {
         Some(top) if top.is_finite() => top.max(0.0),
         Some(_) => 0.0,
         None => {
@@ -661,10 +763,9 @@ fn depth_over(input: &StrategyInput<'_>, point: &CutPoint, radius: f64) -> f64 {
             let Ok(down) = UnitVec3::new(up * -1.0) else {
                 return 0.0;
             };
-            let reach = 2.0 * (input.stock.max_radius().unwrap_or(0.0) + 1.0);
+            let reach = 2.0 * (stock.max_radius().unwrap_or(0.0) + 1.0);
             let length = reach + (point.tip - Point3::ORIGIN).length();
-            input
-                .stock
+            stock
                 .ray_entry(point.tip + up * length, down, length)
                 .map_or(0.0, |d| (length - d).max(0.0))
         }
@@ -741,12 +842,15 @@ fn layered(
 /// wide, to find how far a station is from the earlier cut beside it.
 struct Near {
     reach: f64,
+    /// How far from the rotary axis a tip may differ and still count.
+    band: f64,
     cells: BTreeMap<(i64, i64, i64), Vec<Point3>>,
 }
 
 impl Near {
-    fn new(reach: f64) -> Self {
+    fn new(reach: f64, band: f64) -> Self {
         Self {
+            band,
             reach: if reach.is_finite() && reach > 0.0 {
                 reach
             } else {
@@ -784,7 +888,8 @@ impl Near {
                         .flatten()
                     {
                         let d = (*q - p).length();
-                        if d <= self.reach && best.is_none_or(|b| d < b) {
+                        let level = (q.y.hypot(q.z) - p.y.hypot(p.z)).abs();
+                        if d <= self.reach && level <= self.band && best.is_none_or(|b| d < b) {
                             best = Some(d);
                         }
                     }
