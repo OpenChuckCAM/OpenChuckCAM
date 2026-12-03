@@ -514,7 +514,7 @@ Built by lane TOOL-LOAD on branch `claude/lane-tool-load-tl2a` (pull request to 
 - **Issue #960, item 1.** The engaged-length maximum of a stretch is kept in a monotonic deque (`openchuck-sim`), with the same results.
 - **No breaking change.** `openchuck-path` gains the `load_relief` module, `params::Unit::SquareMillimetres` (the enum is non-exhaustive) and `topic::TOOL_LOAD`, and there is no version bump. There is no project schema change. G-code changes only for operations that turn Limit tool load on.
 
-### The public crankshaft, finish alone (the Load criterion: pending the owner, not met as written)
+### The public crankshaft, finish alone (the Load criterion: not met as written; the owner ruled B, TL-1c)
 
 This is the setup of `flute_check`: a 35 × 35 mm box blank, a 3.175 mm flat end with 25 mm of flute, and helical finishing at a 1 mm stepover with tolerance 0.1, simulated at 1 mm cells against 12.70 mm².
 
@@ -523,9 +523,9 @@ This is the setup of `flute_check`: a 35 × 35 mm box blank, a 3.175 mm flat end
 - All the others have the tip within 4 mm of the axis. There the section per millimetre of the tip's travel grows without bound, because the tip hardly moves while the flutes sweep. No number of layers can meet the measure there.
 - The heaviest stretch, 242.93 mm² at X 0.64, is in the short helical pieces at the narrow end. Rule 3 leaves them, and they are warned.
 
-The lane's recommendation, pending the owner (Q-TL2A-2): (a) for TL-2a, near-axis stretches are left and warned as rule 3's are, and the criterion is read outside the near-axis region and within a cell. OI-2332 holds (b): measuring SIM-16's section near the axis differently, for example over the engaged flute's mean radius instead of the tip's travel.
+The lane's recommendation was (a) (Q-TL2A-2): for TL-2a, near-axis stretches are left and warned as rule 3's are, and the criterion is read outside the near-axis region and within a cell. OI-2332 held (b): measuring SIM-16's section near the axis differently, over the engaged flute's mean radius instead of the tip's travel. The owner ruled B on 3 Dec 2026 (relayed): TL-1c.
 
-Proposed by lane TOOL-LOAD on 3 Dec 2026, for the owner's review with Q-TL2A-2 (Q-TL2A-1 answered A on 3 Dec 2026).
+Accepted by the project owner on 3 Dec 2026 (relayed by the coordinator, decision 0049), with Q-TL2A-1 answered A. On Q-TL2A-2 the owner ruled B: SIM-16's section is to be measured at the engaged flute's mid-height, built as TL-1c in its own pull request.
 
 ## Verification (TL-2a)
 
