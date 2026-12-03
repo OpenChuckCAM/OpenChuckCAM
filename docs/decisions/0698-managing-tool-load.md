@@ -499,6 +499,32 @@ Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decisi
 - **Results:** see the pull request. Each new test was timed with `cargo nextest`, uninstrumented: the three crankshaft tests take 2.5 to 33 s and the UI tests under 2 s.
 - **Not verified:** nothing was cut or air-cut; only the public crankshaft STL and the synthetic cube were used.
 
+## As built (TL-1c)
+
+Built by lane TOOL-LOAD on branch `claude/lane-tool-load-tl1c` (pull request to come), from `main` `f62e8f2`, after the owner's ruling B on Q-TL2A-2 (3 Dec 2026, relayed by the coordinator, decision 0049): SIM-16's cut section is measured along the travel of the engaged flute's middle, not the tool tip's.
+
+- **Why.** The cut section was the volume removed over a stretch divided by how far the tool's tip travelled through the part. On a pass that turns the part, material higher up the flute sweeps further than the tip. A cut `d` deep and `w` wide, with the tip `r` from the rotary axis, measured `w (d + d² / 2r)` per millimetre of the tip's travel, which grows without bound as `r` goes to 0. On the crankshaft blank at X 0.64 (tip about 2 mm from the axis, 24.94 mm of flute in the material) it read 242.93 mm² for a cut whose cross-section is about 34 mm².
+- **The measure** (`openchuck-sim`). Each move also records `MoveLoad::swept`: summed pose to pose, how far the point on the tool axis halfway up what that pose removed travelled (the tip where it removed nothing). The stretches, at least one tool diameter of that travel, and their cut sections are taken along it. On a pass along X it equals the tip's travel, so the slot cases are unchanged. The removal rate (volume over time), the engaged length and the volume are unchanged.
+- **Wording.** The Tool load warning, the Results tooltip and the guide say "the material removed per millimetre the cutting edge in the material travels". The guide's definition says the travel is measured halfway up the cutting edge in the material.
+- **Not changed.** There is no library-family change (`openchuck-sim` and `openchuck-app` only), no project schema, and no toolpath or G-code. Results stay deterministic: each pose's contribution is added in pose order. Figures past the limit change wherever A turns: fewer and smaller near the axis.
+- **Proposed requirement wording, for the owner (not yet in `docs/requirements.md`).** SIM-16's clause "the material removed per millimetre of travel (the cut section)" would read:
+
+  > the material removed per millimetre travelled by the middle of the cutting edge in the material (the cut section; where the part turns, it is the cut's cross-section however near the rotary axis the tool's tip is)
+
+  The verification-plan row of SIM-16 would add: "a groove turned with the tool's tip near the rotary axis measures its width times its depth within a tenth of it."
+
+  Both are edited in this pull request once the owner approves the text.
+- **Follow-up, planned:** TL-2a's turning correction to rule 1 (the owner's answer A to Q-TL2A-1) matched the tip-travel measure. Under this measure a cut's section is about `w d` on any pass, so the allowed depth goes back to the record's limit over width. A small follow-up pull request after both merge removes `allowed_depth`'s turning term, re-runs the crankshaft relief against this measure, and records the figures in *As built (TL-2a)*.
+
+## Verification (TL-1c)
+
+- **Tests, by name:**
+  - `openchuck-sim`: `req_sim_16_a_groove_turned_near_the_axis_measures_its_width_times_depth`. A 3 mm flat end with its tip 2 mm from the axis turns a groove 10 mm deep in a 24 mm bar: 30.03 mm² per millimetre swept (width × depth = 30), against 105.0 per millimetre of the tip. It failed before the change (128 mm² for the heaviest stretch).
+  - The existing `req_sim_16_*` tests in `openchuck-sim`, the TL-1 and TL-3 tests in `openchuck-app` (`flute_check`) and the UI's removal-rate tests pass unchanged, apart from the warning's new wording.
+- **Results:** `cargo nextest run` of `openchuck-sim`, `-app`, `-ui` and `-cli`: 2,252 passed, 3 skipped (before the wording change; see the pull request for the final run).
+- **The crankshaft blank** (the `flute_check` setup: a 35 × 35 mm box, a 3.175 mm flat end with 25 mm of flute, simultaneous finishing, 12.70 mm²): 892 stretches past the limit, the heaviest 92.81 mm² at X 1.039, where the finish's first turn slots into the blank's end.
+- **Not verified:** nothing was cut. Only the public crankshaft STL and synthetic cases were used.
+
 ## Open items
 
 Added:

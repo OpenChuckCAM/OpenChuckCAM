@@ -112,7 +112,8 @@ pub struct Stretch {
     pub first: usize,
     /// The last move of the stretch.
     pub last: usize,
-    /// Material removed per millimetre of travel over the stretch, mm².
+    /// Material removed per millimetre the middle of the engaged flute
+    /// travels over the stretch, mm² ([`MoveLoad::swept`]).
     pub section: f64,
     /// Material removed per minute over the stretch, mm³/min, from the
     /// programmed time of its moves; `None` when they take no time.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (TOOL-LOAD, TL-1c; issue #844; decision 0698)
+
+- **Changed:** the Tool load warning words the cut section as "the material removed per millimetre the cutting edge in the material travels", following the simulation's measure along the engaged flute.
+
 ## Unreleased (MOPUP-1, follow-up to B5; issue #1101)
 
 - **Fixed:** a bounding-box stock past the X travel opens the Part position section, as its words say to change Offset along X (`overview::setup_part_of`); before, only the stock inside the headstock did. A cylinder or box stock still opens the work offset.
