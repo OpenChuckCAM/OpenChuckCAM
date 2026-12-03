@@ -523,7 +523,7 @@ This is the setup of `flute_check`: a 35 × 35 mm box blank, a 3.175 mm flat end
 - All the others have the tip within 4 mm of the axis. There the section per millimetre of the tip's travel grows without bound, because the tip hardly moves while the flutes sweep. No number of layers can meet the measure there.
 - The heaviest stretch, 242.93 mm² at X 0.64, is in the short helical pieces at the narrow end. Rule 3 leaves them, and they are warned.
 
-The lane's recommendation, pending the owner (Q-TL2A-2): (a) for TL-2a, near-axis stretches are left and warned as rule 3's are, and the criterion is read outside the near-axis region and within a cell. OI-2331 holds (b): measuring SIM-16's section near the axis differently, for example over the engaged flute's mean radius instead of the tip's travel.
+The lane's recommendation, pending the owner (Q-TL2A-2): (a) for TL-2a, near-axis stretches are left and warned as rule 3's are, and the criterion is read outside the near-axis region and within a cell. OI-2332 holds (b): measuring SIM-16's section near the axis differently, for example over the engaged flute's mean radius instead of the tip's travel.
 
 Proposed by lane TOOL-LOAD on 3 Dec 2026, for the owner's review with Q-TL2A-2 (Q-TL2A-1 answered A on 3 Dec 2026).
 
@@ -568,7 +568,7 @@ Added:
 - **OI-2269:** the nominal Largest cut section values of Q3 are conservative defaults from public rules of thumb, not confirmed for the Makera Z1: the owner confirms or replaces them (for example from cuts on the reference machine), and decides whether the floor at the maker's slot stays.
 - **OI-2270 (issue #931, milestone 2027.1):** a machine-level limit on the removal rate (mm³/min) against the spindle's power, per stock material, in the machine profile, with a warning past it; suggested by the owner-supplied Z1 aluminium figures (150 W spindle, about 2 cm³/min claimed in aluminium; secondary, not confirmed). After TL-1's removal-rate statistic and TL-1b; about 4 to 5 days and a machine schema number.
 - **OI-2267:** the flute check reads the exact depth of the simulated stock once TL-2's `StockModel` query exists, narrowing the bound of OI-2025 (issue #540). Closed in TL-2a: see *As built (TL-2a)*.
-- **OI-2331:** SIM-16's cut section near the rotary axis: per millimetre of the tip's travel it grows without bound where the tip passes close to the axis while the flutes sweep, so neither Limit tool load nor any layer count can keep within it there (TL-2a, *The public crankshaft, finish alone*). Whether to measure it there over the engaged flute's mean radius, or otherwise, is the owner's (Q-TL2A-2).
+- **OI-2332:** SIM-16's cut section near the rotary axis: per millimetre of the tip's travel it grows without bound where the tip passes close to the axis while the flutes sweep, so neither Limit tool load nor any layer count can keep within it there (TL-2a, *The public crankshaft, finish alone*). Whether to measure it there over the engaged flute's mean radius, or otherwise, is the owner's (Q-TL2A-2).
 
 Updated in place: OI-1373 (material-engagement limits off the centreline): this record proposes the measure (Q2), the limit (Q3) and the relief (Q4); it stays open until TL-2 is built.
 
