@@ -1,0 +1,163 @@
+From 143db5f7c0998956132e70bc90bb94ccd46abefe Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 22:04:45 +0000
+Subject: [PATCH 39/39] SE-2 experiments E1 and E2 behind temporary switches,
+ and rises in the trace
+
+SE2-SWITCH, for the coordinator's evidence runs of 28 Nov 2026: removed
+before the pull request.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEio1igy9GEBpYPeg9pPq
+---
+ crates/openchuck-path/src/brep.rs | 48 ++++++++++++++++++++++++++++---
+ crates/openchuck-path/src/gap.rs  | 21 ++++++++++++--
+ 2 files changed, 62 insertions(+), 7 deletions(-)
+
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index 2e34d7d2..9d47906a 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -845,7 +845,7 @@ pub(crate) fn exact_convex(
+     pairs: &crate::brep_edges::PartEdges,
+     near: f64,
+ ) {
+-    if pairs.is_empty() {
++    if pairs.is_empty() && !crate::gap::se2_experiment(1) {
+         return;
+     }
+     let on_edge = |p: Point3, lines: &[Vec<Point3>]| {
+@@ -876,7 +876,20 @@ pub(crate) fn exact_convex(
+             let (Some(other), Some((q, _, _))) = (faces.get(j), plane(j)) else {
+                 continue;
+             };
+-            if entry.2 || other == face {
++            // SE2-SWITCH experiment 1: a same-face pair concave by no more
++            // than its error is upgraded too (no edge to meet at).
++            if entry.2 {
++                continue;
++            }
++            if other == face {
++                let error = width(i) + width(j);
++                if crate::gap::se2_experiment(1)
++                    && error.is_finite()
++                    && above(&q, n, d) <= error
++                    && above(&t, entry.0, entry.1) <= error
++                {
++                    entry.2 = true;
++                }
+                 continue;
+             }
+             let key = (face.0.min(other.0), face.0.max(other.0));
+@@ -2949,15 +2962,36 @@ impl BrepSurface {
+             // can leave a triangle with no error of its own short (lane
+             // SE-PERF's trace of 28 Nov 2026: the blisk's planar blade side
+             // clipped by the curved tip's triangles).
++            // SE2-SWITCH experiment 2: the clipping neighbours refined to a
++            // tenth of RECHECK_BAND.
++            let finer = crate::gap::se2_experiment(2);
++            let short_set: std::collections::BTreeSet<u32> = short.iter().copied().collect();
++            let neighbour_wide = |i: usize| {
++                bands
++                    .get(i)
++                    .is_some_and(|b| b.above + b.below > 0.1 * RECHECK_BAND)
++            };
+             let wanted: std::collections::BTreeSet<usize> = short
+                 .iter()
+                 .flat_map(|&t| std::iter::once(t).chain(fine.convex_neighbour_indices(t)))
+                 .map(|t| t as usize)
+-                .filter(|&t| wide(t))
++                .filter(|&t| {
++                    let own = u32::try_from(t).is_ok_and(|t| short_set.contains(&t));
++                    wide(t) || (finer && !own && neighbour_wide(t))
++                })
+                 .collect();
+             if wanted.is_empty() {
+                 break;
+             }
++            let floor = if finer
++                && wanted
++                    .iter()
++                    .any(|&t| !u32::try_from(t).is_ok_and(|t| short_set.contains(&t)) && !wide(t))
++            {
++                0.05 * RECHECK_BAND
++            } else {
++                0.5 * RECHECK_BAND
++            };
+             // A quarter of the widest wanted band each round (about one
+             // halving of each side), down to RECHECK_BAND: a pose a little
+             // short passes after a round or two, without refining all the
+@@ -2967,7 +3001,7 @@ impl BrepSurface {
+                 .filter_map(|&i| bands.get(i))
+                 .map(|b| b.most())
+                 .fold(0.0, f64::max);
+-            let target = (0.25 * widest).max(0.5 * RECHECK_BAND);
++            let target = (0.25 * widest).max(floor);
+             let r = crate::refine::refine_only(
+                 &self.faces,
+                 &mesh,
+@@ -2987,6 +3021,12 @@ impl BrepSurface {
+                 .collect();
+             (mesh, face_of, bands) = (r.mesh, r.faces, r.bands);
+         }
++        if std::env::var_os("OPENCHUCK_SE2_STATS").is_some() {
++            #[allow(clippy::print_stderr)]
++            {
++                eprintln!("SE2PATCH {}", mesh.triangles.len());
++            }
++        }
+         answer
+     }
+ 
+diff --git a/crates/openchuck-path/src/gap.rs b/crates/openchuck-path/src/gap.rs
+index 3793dc85..6f5d3ea0 100644
+--- a/crates/openchuck-path/src/gap.rs
++++ b/crates/openchuck-path/src/gap.rs
+@@ -216,11 +216,12 @@ fn se2_trace(state: &Search<'_, '_>, lower: f64, upper: f64, accept: f64, at: Po
+         band.above,
+         band.below
+     );
+-    for (n, _, convex, j, _) in &neighbours {
++    for (n, _, convex, j, rise) in &neighbours {
+         text.push_str(&format!(
+-            " [{j} face {:?} band {:.6} convex {convex} n ({:.3},{:.3},{:.3})]",
++            " [{j} face {:?} band {:.6}/{:.6} rise {rise:.6} convex {convex} n ({:.3},{:.3},{:.3})]",
+             (state.faces)(*j),
+             (state.error)(*j).above,
++            (state.error)(*j).below,
+             n.x,
+             n.y,
+             n.z
+@@ -235,6 +236,18 @@ fn se2_trace(state: &Search<'_, '_>, lower: f64, upper: f64, accept: f64, at: Po
+     eprintln!("{text}");
+ }
+ 
++/// SE2-SWITCH: experiment `k` (1: the same-face upgrade, 2: the finer band
++/// for clipping neighbours) is on, with `OPENCHUCK_SE2_E<k>` set. Temporary,
++/// for the coordinator's evidence runs of 28 Nov 2026; removed before the
++/// pull request.
++pub(crate) fn se2_experiment(k: usize) -> bool {
++    static ON: std::sync::OnceLock<[bool; 3]> = std::sync::OnceLock::new();
++    ON.get_or_init(|| [0, 1, 2].map(|i| std::env::var_os(format!("OPENCHUCK_SE2_E{i}")).is_some()))
++        .get(k)
++        .copied()
++        .unwrap_or(false)
++}
++
+ /// SE2-SWITCH: whether this thread answers by the old rule.
+ pub(crate) fn old_rule() -> bool {
+     OLD_RULE.with(std::cell::Cell::get)
+@@ -2610,7 +2623,9 @@ fn clip_depth(
+     // tip.
+     let cos = m_normal.dot(n_normal);
+     if same_face && cos >= CREASE_COS {
+-        ((inside - above_m) * cos).max(0.0)
++        // SE2-SWITCH experiment 1: a same-face pair upgraded allows for its
++        // rise as a part edge does (zero for a pair the mesh finds convex).
++        ((inside - above_m - rise) * cos).max(0.0)
+     } else {
+         (inside - above_n - rise).max(GAP_ACCURACY)
+     }
+-- 
+2.43.0
+

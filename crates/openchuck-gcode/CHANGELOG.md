@@ -4,6 +4,10 @@
 
 - **Family release (next release; PATH-QUALITY; issues #917 and #862):** `openchuck-path`'s simultaneous finishing no longer takes a section that surrounds the rotary axis for one that does not because a ray grazes an edge, and face flow cuts a face across the rotary axis with the side of the tool's tip, with a note, and no longer gives an infinite unreached area; no change to this crate.
 
+## 0.86.0
+
+- **Family release (0.86.0; SIMUL-EDGE; issues #914, #710, #1017 and #1009):** `openchuck-path` gains the tool gap query and simultaneous finishing's Thorough gouge check (a breaking change to `SurfaceSource` and `UnreachedReason`), and reads a move's cut in at the face the tool rests on; no change to this crate.
+
 ## 0.85.0
 
 - **Family release (0.85.0; PATH-QUALITY; issues #1076 and #1083):** `openchuck-path` keeps an end the probe alone meets a Stepdown off the rotary axis and refines face flow's notes on a face that closes round on itself; no change to this crate.

@@ -803,6 +803,7 @@ fn arc_pass(input: &StrategyInput<'_>, end: &FreeEnd, h: f64, angles: &[f64], si
         .collect();
     Pass {
         turn_above: None,
+        proven: false,
         helical_pass_start: false,
         low_link: false,
         points,
@@ -1228,6 +1229,7 @@ fn push_run(out: &mut Vec<Pass>, points: Vec<CutPoint>) {
     if points.len() >= 2 {
         out.push(Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -1442,6 +1444,7 @@ pub(crate) fn turns_to_the_axis(
         context.check_cancelled()?;
         out.push(Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points: (0..=points)

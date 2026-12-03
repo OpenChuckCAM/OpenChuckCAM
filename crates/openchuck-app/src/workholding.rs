@@ -498,6 +498,33 @@ pub(crate) fn reach_warnings_of(
     Ok(selection_reach_notes(project, operation, &mesh, &solids))
 }
 
+/// What a setup report holds for the tabs that hold nothing, from the result
+/// of reading the part for them (issue #1085, item 1): the sentences, and a
+/// note when that read failed after the first read of the part (for its
+/// extent) had not, so that a part that could not be read for the tabs does
+/// not look like a part whose tabs all hold. When the first read had failed
+/// too, its note already says so, and this adds none.
+pub(crate) fn unheld_or_note(
+    found: Result<Vec<String>, AppError>,
+    setup_name: &str,
+    part_was_read: bool,
+) -> (Vec<String>, Option<String>) {
+    match found {
+        Ok(tabs) => (tabs, None),
+        Err(_) if !part_was_read => (Vec::new(), None),
+        Err(e) => (
+            Vec::new(),
+            Some(crate::lead_in::in_form(
+                crate::lead_in::topic::MODEL_FILE,
+                &crate::lead_in::Context::setup(setup_name),
+                &format!(
+                    "the part cannot be read for the tabs, so the tabs that hold nothing are not looked for: {e}"
+                ),
+            )),
+        ),
+    }
+}
+
 /// [`unheld_tabs`] for `setup` of `project`, reading and placing its part:
 /// the sentences of the tabs that do not meet it (issue #963; decision 0733).
 /// A setup with no tab, or no part, has none.
@@ -737,10 +764,12 @@ fn tab_boxing(tab: &Tab, radius: f64, reach: &[f64], tool_diameter: f64) -> Boxi
         sector: 0,
         boxed: 0,
     };
-    for bin in 0..bins {
-        let angle = ((bin as f64) + 0.5).to_radians();
+    // The tab's surface radius along the ray at `degrees` from +Y towards +Z:
+    // the far side of the disc the ray meets, or none when it meets none.
+    let surface_along = |degrees: f64| -> f64 {
+        let angle = degrees.to_radians();
         let u = (angle.cos(), angle.sin());
-        let surface = centres
+        centres
             .iter()
             .filter_map(|c| {
                 let across = c.0 * u.1 - c.1 * u.0;
@@ -748,9 +777,29 @@ fn tab_boxing(tab: &Tab, radius: f64, reach: &[f64], tool_diameter: f64) -> Boxi
                     .then(|| c.0 * u.0 + c.1 * u.1 + (radius * radius - across * across).sqrt())
             })
             .filter(|r| *r > 0.0)
-            .fold(f64::NEG_INFINITY, f64::max);
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    for bin in 0..bins {
+        let first = bin as f64;
+        let mut surface = surface_along(first + 0.5);
         if !surface.is_finite() {
-            continue;
+            // A disc small or far enough to lie between two midpoints still
+            // stands in the bins it overlaps: look along the bin's edges and
+            // along the rays through the disc centres that fall in it, and
+            // where in doubt take the nearest surface, as the window does.
+            let mut rays = vec![first, first + 1.0];
+            rays.extend(centres.iter().filter_map(|c| {
+                let at = c.1.atan2(c.0).to_degrees().rem_euclid(360.0);
+                (c.0.hypot(c.1) > 0.0 && at >= first && at < first + 1.0).then_some(at)
+            }));
+            surface = rays
+                .into_iter()
+                .map(surface_along)
+                .filter(|r| r.is_finite())
+                .fold(f64::INFINITY, f64::min);
+            if !surface.is_finite() {
+                continue;
+            }
         }
         boxing.sector += 1;
         let half = (0.5 * tool_diameter / surface.max(1e-9))
@@ -2318,6 +2367,57 @@ mod tests {
             !text.contains("all round") && !text.contains("degrees"),
             "{text}"
         );
+    }
+
+    /// CodeRabbit on #1056 (issue #1085, item 1): a read of the part for the
+    /// tabs that fails is told, not taken for "every tab holds".
+    #[test]
+    fn req_nfr_07_a_failed_read_for_the_tabs_is_a_note_not_an_empty_answer() {
+        let failed = || Err(AppError::UnknownSetup("S".to_owned()));
+        let (tabs, note) = super::unheld_or_note(failed(), "Setup 1", true);
+        assert!(tabs.is_empty());
+        let note = note.expect("a note");
+        assert!(
+            note.contains("Setup 1") && note.contains("not looked for"),
+            "{note}"
+        );
+        // The first read had failed too: its own note says so, once.
+        assert_eq!(
+            super::unheld_or_note(failed(), "Setup 1", false),
+            (Vec::new(), None)
+        );
+        // A read that worked adds nothing, with or without tabs found.
+        let found = vec!["tab 1 holds nothing".to_owned()];
+        assert_eq!(
+            super::unheld_or_note(Ok(found.clone()), "Setup 1", true),
+            (found, None)
+        );
+    }
+
+    /// CodeRabbit on #1056 (issue #1085, item 5): a tiny tab disc far from the
+    /// axis lies between the midpoints of two one-degree bins, so a count that
+    /// tests each bin's midpoint finds it in no sector at all. A 0.1 mm tab
+    /// 10 mm out, at 0 degrees, covers about half a degree either side of
+    /// the ray it lies on, which is the edge between bins 359 and 0; the part
+    /// that reaches 12 mm there boxes the tool in over it.
+    #[test]
+    fn req_op_21_a_tiny_tab_between_two_bin_midpoints_still_counts_its_sector() {
+        let tab = tab_of(
+            3.0,
+            TabShape::Cylinder {
+                diameter: Millimetres(0.1),
+            },
+            TabLayout::AroundAxis {
+                count: 1,
+                start_angle: openchuck_types::units::Degrees(0.0),
+                radial_offset: Millimetres(10.0),
+            },
+        )
+        .tabs[0];
+        let reach = vec![12.0; crate::tab_section::BINS];
+        let boxing = super::tab_boxing(&tab, 0.05, &reach, 3.0);
+        assert!(boxing.sector >= 1, "{boxing:?}");
+        assert_eq!(boxing.boxed, boxing.sector, "{boxing:?}");
     }
 
     /// Decision 0733: where only some angles of the part reach the tab, the

@@ -1,0 +1,51 @@
+From 4c4d499166963de1716273a1a7a9e298744fe76f Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 11:27:38 +0000
+Subject: [PATCH 09/39] Adaptive spacing: the counting surface answers the tool
+ gap as its surface does
+
+Lane SE-PERF (OP-12, OP-04). The wrapper that counts drops did not
+pass the tool gap query on, so every query of the move check under
+adaptive spacing took the default: every triangle of the tessellation
+searched and their neighbours found afresh, and an exact surface's
+triangle errors not taken off. adaptive::req_op_05_req_op_04_
+simultaneous_axial_passes_are_added_until_the_allowed_excess_is_met
+had not finished after an hour (on 906f49c too); it takes 31 s.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEinzE8iT5fh56mNwPRQ9
+---
+ crates/openchuck-path/src/adaptive.rs | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/crates/openchuck-path/src/adaptive.rs b/crates/openchuck-path/src/adaptive.rs
+index 9889d34f..d16adcd7 100644
+--- a/crates/openchuck-path/src/adaptive.rs
++++ b/crates/openchuck-path/src/adaptive.rs
+@@ -403,6 +403,23 @@ impl SurfaceSource for Counting<'_> {
+         self.inner.drop_on_part(profile, line)
+     }
+ 
++    // The surface's own answer, not the default's: that one searches every
++    // triangle of the tessellation and finds their neighbours afresh at
++    // each query, and takes no account of an exact surface's errors. Gap
++    // queries are not counted: the count is of drops and rays.
++    fn tool_gap(
++        &self,
++        profile: &RevolvedProfile,
++        line: &ToolLine,
++        query: &crate::gap::GapQuery,
++    ) -> Option<crate::gap::ToolGap> {
++        self.inner.tool_gap(profile, line, query)
++    }
++
++    fn tool_gap_accuracy(&self) -> f64 {
++        self.inner.tool_gap_accuracy()
++    }
++
+     fn holes(&self) -> &[Hole] {
+         self.inner.holes()
+     }
+-- 
+2.43.0
+

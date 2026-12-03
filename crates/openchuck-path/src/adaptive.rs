@@ -403,6 +403,33 @@ impl SurfaceSource for Counting<'_> {
         self.inner.drop_on_part(profile, line)
     }
 
+    fn drop_tool_tessellated(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> Option<Contact> {
+        self.count.fetch_add(1, Ordering::Relaxed);
+        self.inner.drop_tool_tessellated(profile, line, at_least)
+    }
+
+    // The surface's own answer, not the default's: that one searches every
+    // triangle of the tessellation and finds their neighbours afresh at
+    // each query, and takes no account of an exact surface's errors. Gap
+    // queries are not counted: the count is of drops and rays.
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &crate::gap::GapQuery,
+    ) -> Option<crate::gap::ToolGap> {
+        self.inner.tool_gap(profile, line, query)
+    }
+
+    fn tool_gap_accuracy(&self) -> f64 {
+        self.inner.tool_gap_accuracy()
+    }
+
     fn cast_ray_on_part(
         &self,
         origin: Point3,
@@ -1146,6 +1173,7 @@ mod tests {
             let n = 20;
             Pass {
                 turn_above: None,
+                proven: false,
                 helical_pass_start: false,
                 low_link: false,
                 points: (0..=n)

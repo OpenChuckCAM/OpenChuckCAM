@@ -1,0 +1,124 @@
+From 30befaccf86bfae2b3d53bf88467f8cdaf80cd3b Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 08:11:53 +0000
+Subject: [PATCH 26/39] SE-2 measure redesign: recheck only failures the error
+ could explain, and counters
+
+Lane SE-PERF found the new rule over six times slower than the old on the
+STEP ball-end blisk: it did not finish in an hour. A failed sample was
+rechecked on refined triangles every time, including:
+- capped first looks that a fuller search follows;
+- failures further short than the error could explain.
+
+Now only a full search is rechecked, and only one that fails by no more
+than twice the largest error (plus the search's accuracy).
+
+Temporary SE2-SWITCH counters are added: OPENCHUCK_SE2_STATS prints how
+many rechecks and ascents ran and their time.
+
+Lane SIMUL-EDGE, SE-2 integration step 3.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEio1igy9GEBpYPeg9pPq
+---
+ crates/openchuck-path/src/brep.rs | 21 +++++++++++++++++----
+ crates/openchuck-path/src/gap.rs  | 31 +++++++++++++++++++++++++++++++
+ 2 files changed, 48 insertions(+), 4 deletions(-)
+
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index 074002cf..d5f72efc 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -3327,17 +3327,30 @@ impl SurfaceSource for BrepSurface {
+         // band is within [`RECHECK_BAND`] (the project owner's answer of 27
+         // Nov 2026, Q-B): the answer is as sound as the first, its bands
+         // measured the same way, and tighter.
+-        let fails = query.accept.is_some_and(|a| a.is_finite() && g.lower < a);
++        // Only a failure the triangles' error could explain: the band takes
++        // at most the error off the bound and at most the error off each
++        // clip's threshold, so a pose further short than twice the error is
++        // short for another reason and refining cannot pass it (lane
++        // SE-PERF measured the cost of rechecking every failure). A query
++        // given a piece budget is a first look that a fuller one follows,
++        // and is not rechecked either.
++        let fails = query.accept.is_some_and(|a| {
++            a.is_finite() && g.lower < a && g.lower >= a - 2.0 * largest - crate::gap::GAP_ACCURACY
++        });
+         let single = query.sweep.length() <= 0.0 && query.rotation.is_none();
+         if fails
+             && !crate::gap::old_rule()
++            && query.pieces.is_none()
+             && single
+             && query.skip_walls_thinner_than.is_none()
+             && largest > 0.5 * RECHECK_BAND
+-            && let Some(better) =
+-                self.recheck(profile, line, query, surface, bands, &faces, largest)
+         {
+-            return Some(better);
++            let since = std::time::Instant::now();
++            let better = self.recheck(profile, line, query, surface, bands, &faces, largest);
++            crate::gap::se2_stat(0, since);
++            if let Some(better) = better {
++                return Some(better);
++            }
+         }
+         Some(g)
+     }
+diff --git a/crates/openchuck-path/src/gap.rs b/crates/openchuck-path/src/gap.rs
+index bc9fb88e..1bdbcc40 100644
+--- a/crates/openchuck-path/src/gap.rs
++++ b/crates/openchuck-path/src/gap.rs
+@@ -122,6 +122,35 @@ thread_local! {
+         std::cell::Cell::new(std::env::var_os("OPENCHUCK_SE2_OLD").is_some());
+ }
+ 
++/// SE2-SWITCH: with `OPENCHUCK_SE2_STATS` set, counts and times kind `k`
++/// (0: recheck, 1: ascent) and prints the totals to stderr every 1,000 of
++/// a kind. Temporary, for lane SE-PERF; removed before the pull request.
++#[allow(clippy::print_stderr)]
++pub(crate) fn se2_stat(k: usize, since: std::time::Instant) {
++    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    static COUNT: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
++    static NANOS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
++    if !*ON.get_or_init(|| std::env::var_os("OPENCHUCK_SE2_STATS").is_some()) {
++        return;
++    }
++    let (Some(c), Some(t)) = (COUNT.get(k), NANOS.get(k)) else {
++        return;
++    };
++    let n = c.fetch_add(1, Relaxed) + 1;
++    t.fetch_add(
++        u64::try_from(since.elapsed().as_nanos()).unwrap_or(u64::MAX),
++        Relaxed,
++    );
++    if n % 1000 == 0 {
++        let name = ["recheck", "ascent"].get(k).copied().unwrap_or("?");
++        eprintln!(
++            "SE2STAT {name} {n} total {:.3} s",
++            t.load(Relaxed) as f64 * 1e-9
++        );
++    }
++}
++
+ /// SE2-SWITCH: whether this thread answers by the old rule.
+ pub(crate) fn old_rule() -> bool {
+     OLD_RULE.with(std::cell::Cell::get)
+@@ -2627,12 +2656,14 @@ impl Search<'_, '_> {
+                 && band.most() > 0.0
+                 && bound.max(-self.limit) - e < -self.inside
+             {
++                let since = std::time::Instant::now();
+                 let raised = if self.body.beside(&clipped, 0.0, 0.0) {
+                     f64::INFINITY
+                 } else {
+                     let start = self.body.multipliers(&clipped, 0.0, false);
+                     self.body.ascend(&clipped, start)
+                 };
++                se2_stat(1, since);
+                 bound = clipped_lower.max(raised).min(0.0).max(open_lower);
+             }
+         }
+-- 
+2.43.0
+
