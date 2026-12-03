@@ -6,6 +6,20 @@
 - **Added:** `load_relief::zones`, `layer_count`, `Zone` and `Spike`, the zone rules on their own, with the fixed thresholds `HYSTERESIS`, `MERGE_GAP_DIAMETERS`, `MIN_EXTENT_DIAMETERS`, `STATION_FRACTION` and `FRESH_WIDTH`.
 - **Added:** `params::Unit::SquareMillimetres` (`Unit` is non-exhaustive) and `notice::topic::TOOL_LOAD`.
 
+## 0.88.0 (PATH-QUALITY; issue #847; decision 0741, accepted; not breaking, output change in rare cases)
+
+- **New parameter (every strategy with adaptive spacing):** `adaptive_work_limit`, "Adaptive work limit", an integer from 1,000,000 (the default, decision 0239's limit) to 1,000,000,000 geometry queries, shown only with adaptive spacing on. The points and added passes an operation may make rise by the same factor, up to 100,000,000 points and 1,000,000 passes. An operation that does not set it makes the same program as before.
+- **Changed warning (Partial path):** says what a geometry query is, which limit was met (and when it is the most Adaptive work limit allows), and how to finish the path.
+- **New error:** `PathError::OutOfMemory { reached, limit, work_limit }` (`PathError` is non-exhaustive). With a memory limit in the job's context, adaptive spacing charges 1.7 kB (`BYTES_PER_POINT`) for each point of the operation's passes, in one fixed order, and stops the job before it would pass the limit; nothing is made. The stop is the same at any thread count, and a job that finishes makes the same program whatever the limit.
+- **Added:** `adaptive::most_memory(work)`, the most an operation could be charged at a limit; `adaptive::DEFAULT_WORK_LIMIT`, `MOST_WORK_LIMIT`, `MOST_POINTS`, `MOST_PASSES` and `BYTES_PER_POINT`.
+- **Changed (entries beside a selection, issue #993):** a face without a box of its own (`ParametricFace::bounds` is `None`) is measured against every entry, instead of being bounded from a 65 by 65 grid over its untrimmed surface, which could miss a part of it.
+
+## 0.87.0 (PATH-QUALITY; issues #1099 and #1106; review Minors of #1084 and #1072; decision 0700 verification note; not breaking, output change in rare cases)
+
+- **Changed output (Finishing, Face free ends):** at each angle, the sample that sets the end's last layer is the one with the lowest layer, not the one nearest the axis: a sample the probe alone found nearer the axis no longer holds an angle a Stepdown up where a ray shows material further out that lets it be faced deeper. The Free ends note still names the nearest sample.
+- **Tests only:** the Stay down seam test asserts a join across the seam; the platform identity test writes the platform-maths tables that differ to the CI step summary.
+- No public API change.
+
 ## 0.86.0 (SIMUL-EDGE: SE-1, SE-2 and plan step 2; issues #914, #710 and #1017; decision 0729, accepted; breaking, output change; with lane SE-PERF's fix of #1009)
 
 - **Breaking, as the record decided (decision 0729, Q2; decision 0048; the workspace's minor bump is this change's own):** the trait's contract grows: every source must answer a tool gap consistent with its drop. The public trait `SurfaceSource` gains `tool_gap(profile, line, query) -> Option<ToolGap>`, the **tool gap**: the smallest signed distance between the whole tool (its cutting part, revolved and capped at the top of its profile; a profile that is not convex taken as the cylinder of its cutting radius) and the surface, over every pose as the tool moves along the query's sweep (zero for one pose); negative by the overcut depth. It also gains `tool_gap_accuracy() -> f64`, how far the surface the gap is measured on may lie from the part's own (0 for a mesh; the tessellation's linear deflection for `BrepSurface`; the chord error of the tessellated held regions and tabs for `CompositeSurface`). Both have default implementations (the gap on `tessellation()`, testing every triangle, and 0), so an implementation outside this crate compiles unchanged; it should override `tool_gap` with a faster search, and `tool_gap_accuracy` where its tessellation is not its surface. The name is *tool gap*, not "clearance", which the program uses for the linking distance above the part.

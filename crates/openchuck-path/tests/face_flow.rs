@@ -3322,33 +3322,54 @@ fn req_op_28_req_op_14_stay_down_joins_across_the_seam_with_no_tilt_allowed() {
         q.u = q.u.clamp(1e-12, tau - 1e-12);
     }
     let rig = Rig::new(model, &ball(6.0));
-    let out = |tilt: f64| {
+    let out = |tilt: f64, stay_down: bool| {
         rig.output(
             &rig.strategy(&[0], &[]),
             &values(
                 1.0,
                 &[
                     (p::PATTERN, text(p::OUTLINE)),
-                    (p::STAY_DOWN, flag(true)),
+                    (p::STAY_DOWN, flag(stay_down)),
                     (p::MAX_TILT, num(tilt)),
                 ],
             ),
         )
-        .unwrap_or_else(|e| panic!("tilt {tilt}: refused: {e}"))
+        .unwrap_or_else(|e| panic!("tilt {tilt}, Stay down {stay_down}: refused: {e}"))
     };
-    let (flat, tilted) = (out(0.0), out(5.0));
+    let (flat, tilted, apart) = (out(0.0, true), out(5.0, true), out(0.0, false));
     assert_eq!(flat.passes.len(), tilted.passes.len());
-    // A run goes on across the seam with no tilt allowed: two neighbouring
-    // contacts of one run either side of it, close together (CodeRabbit on
-    // #1044: equal counts alone would hold if both refused every join).
+    // The steps of a run that cross the seam: two neighbouring contacts
+    // either side of it, close together.
     let tau = std::f64::consts::TAU;
-    let crosses = flat.passes.iter().any(|pass| {
-        contacts(pass).windows(2).any(|w| {
-            let (a, b) = (angle(w[0]).rem_euclid(tau), angle(w[1]).rem_euclid(tau));
-            (a - b).abs() > PI && w[0].distance(w[1]) < 2.0
-        })
-    });
-    assert!(crosses, "no run goes on across the seam at a tilt of 0");
+    let crossings = |out: &StrategyOutput| -> usize {
+        out.passes
+            .iter()
+            .map(|pass| {
+                contacts(pass)
+                    .windows(2)
+                    .filter(|w| {
+                        let (a, b) = (angle(w[0]).rem_euclid(tau), angle(w[1]).rem_euclid(tau));
+                        (a - b).abs() > PI && w[0].distance(w[1]) < 2.0
+                    })
+                    .count()
+            })
+            .sum()
+    };
+    // Stay down joins passes across the seam with no tilt allowed: a join
+    // is a step between two passes, so its crossings are those Stay down
+    // adds to the passes' own (CodeRabbit on #1084: a pass that goes round
+    // the seam on its own crosses it without any join).
+    let (joined, own) = (crossings(&flat), crossings(&apart));
+    assert!(
+        flat.passes.len() < apart.passes.len(),
+        "Stay down joined no passes: {} runs, {} passes",
+        flat.passes.len(),
+        apart.passes.len()
+    );
+    assert!(
+        joined > own,
+        "no join crosses the seam at a tilt of 0: {joined} crossings with Stay down, {own} without"
+    );
 }
 
 /// A crown: the side of a cylinder of radius 20 about X, whole round from
