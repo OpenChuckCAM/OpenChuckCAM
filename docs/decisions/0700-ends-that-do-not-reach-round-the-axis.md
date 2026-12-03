@@ -229,6 +229,8 @@ Generated G-code remains the user's to verify before it is run on a machine (NFR
 
 ## Verification (review Minor of #1084, issue #1099)
 
+Accepted by the project owner on 3 Dec 2026, relayed by the coordinator (decision 0049).
+
 CodeRabbit's review of #1084 (comment 4747910282): at one angle, each plane's sample was reduced to the nearest, whatever found it. A probe-only sample nearer the axis then hid a ray-measured sample further out at the same angle, and Addendum 2 held the angle a whole Stepdown up although the ray-measured sample let it be faced deeper. It never cut too deep; it left stock.
 
 - **The change.** At each angle, the sample that sets the last layer is the one whose layer (this record's grid rule, with Addendum 2's Stepdown for a probe-only sample) is lowest; where two give the same layer, the nearer is kept, as before. The Free ends note still names the nearest sample over all the planes and angles, and says whether the probe alone found it. No rule of this record or of Addendum 2 changes; only which of an angle's samples applies them.
