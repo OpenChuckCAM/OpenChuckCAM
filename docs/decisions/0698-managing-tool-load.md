@@ -547,6 +547,12 @@ Accepted by the project owner on 3 Dec 2026 (relayed by the coordinator, decisio
   - `openchuck-sim`: `req_sim_16_the_top_over_a_disc_of_a_box_is_its_top`, `req_sim_16_req_tl_04_the_top_over_a_disc_is_within_a_cell_and_never_below` (against a brute-force reading), `req_sim_16_req_nfr_07_the_top_over_a_disc_of_nonsense_is_none` and `req_sim_16_the_engaged_length_of_a_stretch_is_its_longest_move` (the deque against a scan).
   - `openchuck-app`: `flute_check::req_op_29_the_limit_is_the_operations_tool_load_limit_and_not_a_field`, `flute_check::req_op_29_req_sim_16_limit_tool_load_relieves_the_finish_on_the_blank` (fewer than two thirds of the stretches past the limit, the short ones warned), and `flute_check::req_tl_04_req_nfr_12_a_finish_past_the_flutes_after_roughing_is_made_with_a_warning`, now exact on carried stock.
 - **Results:** see the pull request. Each new test was timed with `cargo nextest`, uninstrumented: the path tests take 0.1 to 6 s and the crankshaft tests about 2 s.
+- **The flute check's time with the exact query (OI-2025), measured on 3 Dec 2026** at `95f67fc` in a Linux cloud container (4 cores), release build, uninstrumented, 5 runs each, medians. A throwaway example, not committed, ran the public crankshaft in the 35 × 35 mm box: rotary roughing (Stock to leave 0.3, Stepdown 4, Stepover 2.5), simulated at 0.1 mm cells, then simultaneous finishing (Stepover 2.5, tolerance 0.1) on the stock the roughing left, with a 3.175 mm flat end. It timed the program's own "flute check" stage with the exact query and with the old bound (the same stock without it).
+  - 25 mm of flute: 21.6 ms against 21.9 ms. The bound already clears the flutes, so the exact query is not asked.
+  - 12 mm of flute: 387 ms against 95 ms, and the finish's whole generation 642 ms against 348 ms. The warning gives 20.123 mm measured against a bound of 21.143 mm.
+  - 8 mm of flute: 412 ms against 94 ms, and the generation 661 ms against 344 ms.
+
+  Where the exact query is needed it is about four times slower than the bound: about 0.3 s more on this finish. OI-2025 stays open with these numbers.
 - **Not verified:**
   - the Load criterion on the crankshaft, which is pending the owner (above);
   - the short-block criterion against the Z1's 7 ms and 32 blocks;
