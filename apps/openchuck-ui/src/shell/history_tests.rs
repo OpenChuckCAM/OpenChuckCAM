@@ -290,3 +290,41 @@ fn req_ui_22_req_ui_07_a_chosen_step_that_keep_discards_is_not_replaced_by_anoth
         other => panic!("the user is told the step is gone: {other:?}"),
     }
 }
+
+#[test]
+fn req_ui_08_req_ui_22_a_long_project_name_keeps_the_title_bar_controls_in_the_window() {
+    // A name of any length is allowed (#1003): it is cut short to the width
+    // left, and the save state, Undo, Redo and the history stay on screen.
+    let mut rig = rig("history-long-name");
+    let long = "W".repeat(200);
+    rig.shell
+        .app
+        .as_mut()
+        .unwrap()
+        .execute(Command::RenameProject(long.clone()))
+        .unwrap();
+    rig.settle();
+    rig.frame(Vec::new());
+    let width = rig.size.x;
+    let state = at(&rig, "Edited, not saved");
+    let undo = at(&rig, "\u{21b6}");
+    let redo = at(&rig, "\u{21b7}");
+    let history = rig
+        .text_rects()
+        .into_iter()
+        .filter(|(t, r)| t == "\u{2630}" && r.top() < 32.0)
+        .map(|(_, r)| r)
+        .next()
+        .expect("the history button is in the title bar");
+    assert!(state.right() < undo.left(), "{state:?} {undo:?}");
+    assert!(undo.right() < redo.left() && redo.right() < history.left());
+    assert!(history.right() <= width, "{history:?} in {width}");
+    // The name is drawn, cut short, before the save state.
+    let name = rig
+        .text_rects()
+        .into_iter()
+        .find(|(t, r)| t.starts_with("WWW") && r.top() < 32.0)
+        .expect("the name is drawn")
+        .1;
+    assert!(name.right() <= state.left());
+}

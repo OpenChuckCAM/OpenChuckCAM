@@ -14,7 +14,7 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use openchuck_testkit::contact::{Bounded, ContactError, ConvexTool, Geometry, Settings};
+use openchuck_testkit::contact::{Bounded, ContactError, ConvexTool, EdgeRule, Geometry, Settings};
 use openchuck_types::brep::{
     BSplinePatch, BrepFace, BrepModel, FaceId, Frame, Surface, SurfaceKind, TrimLoop, UvPoint,
 };
@@ -910,4 +910,243 @@ fn req_op_12_a_trims_top_edge_inside_the_box_bounds_the_face() {
     assert!(b.lower <= exact + 1e-6, "{b:?} against {exact}");
     assert!(b.upper <= exact + TOL + 1e-6, "{b:?} against {exact}");
     assert!(b.error() <= TOL + 1e-9);
+}
+
+// ---------------------------------------------------------------------------
+// The depth along each face's normal (decision record 0729, Q2
+// answered C).
+
+/// The square |x|, |y| <= `half` of the plane z = `z` in `n` by `n` cells,
+/// wound to face up (`up`) or down.
+fn square(half: f64, n: u32, z: f64, up: bool) -> TriangleMesh {
+    let step = 2.0 * half / f64::from(n);
+    let mut vertices = Vec::new();
+    for j in 0..=n {
+        for i in 0..=n {
+            vertices.push(Point3::new(
+                -half + step * f64::from(i),
+                -half + step * f64::from(j),
+                z,
+            ));
+        }
+    }
+    let at = |i: u32, j: u32| j * (n + 1) + i;
+    let mut triangles = Vec::new();
+    for j in 0..n {
+        for i in 0..n {
+            let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+            if up {
+                triangles.extend([[a, b, c], [a, c, d]]);
+            } else {
+                triangles.extend([[a, c, b], [a, d, c]]);
+            }
+        }
+    }
+    TriangleMesh {
+        vertices,
+        triangles,
+    }
+}
+
+fn face_settings() -> Settings {
+    Settings {
+        margin: 5.0,
+        tolerance: TOL,
+        budget: 2_000_000,
+    }
+}
+
+fn holds_face(b: &Bounded, exact: f64) {
+    assert!(
+        b.lower <= exact + 1e-9 && exact <= b.upper + 1e-9 && b.error() <= TOL + 1e-9,
+        "{b:?} does not hold {exact}"
+    );
+}
+
+#[test]
+fn req_op_12_face_gap_of_a_ball_above_and_into_a_plane() {
+    let g = Geometry::of_mesh(&square(10.0, 4, 0.0, true)).unwrap();
+    let t = ConvexTool::new(&ball2()).unwrap();
+    for h in [0.4, 0.0, -0.05, -0.3] {
+        let b = g
+            .face_gap(
+                &t,
+                Point3::new(0.3, -0.2, h),
+                Vec3::new(0.0, 0.0, 1.0),
+                1.0,
+                1e-4,
+                &face_settings(),
+            )
+            .unwrap();
+        holds_face(&b, h);
+    }
+}
+
+#[test]
+fn req_op_12_face_gap_of_a_tilted_flat_end_is_its_corner_below_the_plane() {
+    // A flat end tilted 30 degrees: the corner, radius times sin 30 below the
+    // tip, is how deep it cuts along the plane's normal, below it as well.
+    let g = Geometry::of_mesh(&square(10.0, 4, 0.0, true)).unwrap();
+    let t = ConvexTool::new(&flat2()).unwrap();
+    let a = 30.0_f64.to_radians();
+    for h in [0.8, 0.2] {
+        let b = g
+            .face_gap(
+                &t,
+                Point3::new(0.0, 0.0, h),
+                Vec3::new(a.sin(), 0.0, a.cos()),
+                1.0,
+                1e-4,
+                &face_settings(),
+            )
+            .unwrap();
+        holds_face(&b, h - a.sin());
+    }
+}
+
+#[test]
+fn req_op_12_face_gap_counts_a_face_from_behind_only_within_the_layer() {
+    // A face wound to face down, 2 mm below a ball resting on nothing: the
+    // tool is 2 mm on the face's material side, beyond a layer of 1 mm, so
+    // nothing counts; within a layer of 3 mm it is 2 mm deep.
+    let g = Geometry::of_mesh(&square(10.0, 4, -2.0, false)).unwrap();
+    let t = ConvexTool::new(&ball2()).unwrap();
+    let up = Vec3::new(0.0, 0.0, 1.0);
+    let s = face_settings();
+    let none = g.face_gap(&t, Point3::ORIGIN, up, 1.0, 1e-4, &s).unwrap();
+    assert!(none.lower >= s.margin - TOL - 1e-9, "{none:?}");
+    // The tool's top is 12 mm above its tip, so its highest point over the
+    // face is 14 mm above the face's plane on the material side.
+    let deep = g.face_gap(&t, Point3::ORIGIN, up, 3.0, 1e-4, &s).unwrap();
+    holds_face(&deep, -3.0);
+    assert!(
+        g.face_gap(&t, Point3::ORIGIN, up, f64::NAN, 1e-4, &s)
+            .is_err()
+    );
+}
+
+/// A block's square edge along Y at the origin: its top, z = 0 for x <= 0,
+/// facing +Z, and its end, x = 0 for z <= 0, facing +X.
+fn square_edge() -> TriangleMesh {
+    TriangleMesh {
+        vertices: vec![
+            Point3::new(-5.0, -5.0, 0.0),
+            Point3::new(0.0, -5.0, 0.0),
+            Point3::new(0.0, 5.0, 0.0),
+            Point3::new(-5.0, 5.0, 0.0),
+            Point3::new(0.0, -5.0, -5.0),
+            Point3::new(0.0, 5.0, -5.0),
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 3], [1, 4, 5], [1, 5, 2]],
+    }
+}
+
+#[test]
+fn req_op_12_face_gap_beside_a_square_edge_is_the_depth_into_the_material() {
+    // The owner's answer of 26 Nov 2026 (decision record 0729,
+    // Terms): a face counts a tool point only where it is also at least the
+    // given depth below a convex neighbour's plane. A ball resting on the
+    // top 0.011 mm from the edge touches the surface: along the end's normal
+    // its contact is 0.011 mm below the end, a cut it is not, and it reads
+    // none. Plunged 1 mm at the edge it cuts both faces and reads the layer.
+    let g = Geometry::of_mesh(&square_edge()).unwrap();
+    let t = ConvexTool::new(&ball2()).unwrap();
+    let up = Vec3::new(0.0, 0.0, 1.0);
+    let s = face_settings();
+    let (layer, inside) = (0.0125, 0.01);
+    let resting = g
+        .face_gap(&t, Point3::new(-0.011, 0.0, 0.0), up, layer, inside, &s)
+        .unwrap();
+    holds_face(&resting, 0.0);
+    let plunged = g
+        .face_gap(&t, Point3::new(0.0, 0.0, -1.0), up, layer, inside, &s)
+        .unwrap();
+    holds_face(&plunged, -layer);
+}
+
+/// A real outside edge whose mesh pair is not convex by a hair, as at the
+/// curved edge of a tessellated exact part: a top face in z = 0 and a side
+/// face in y = 0 (facing -Y) meeting at (0.5, 0, 0), with one corner of the
+/// top's triangle `hair` outside the side's plane.
+fn hair_edge(hair: f64) -> TriangleMesh {
+    TriangleMesh {
+        vertices: vec![
+            Point3::new(0.5, 0.0, 0.0),
+            Point3::new(1.5, 1.0, 0.0),
+            Point3::new(-0.5, -hair, 0.0),
+            Point3::new(0.0, 0.0, -1.0),
+            Point3::new(1.0, 0.0, -1.0),
+        ],
+        triangles: vec![[0, 1, 2], [3, 4, 0]],
+    }
+}
+
+#[test]
+fn req_op_12_face_gap_at_edges_clips_across_an_edge_the_mesh_shows_a_hair_concave() {
+    // A ball of radius 1 over the top face, 0.0065 mm into it, 0.05 mm in
+    // from the edge. The top counts it 0.0065 deep. The side would count the
+    // ball's points up to the layer inside it, but they are less than the
+    // acceptance below the top, so the top's clip leaves it nothing: by the
+    // measure the pose is within a tolerance of 0.01 (lane SE-PERF's pose
+    // 288 of 28 Nov 2026). With a corner of the top's triangle 0.0001 mm
+    // outside the side's plane the mesh alone does not show the pair
+    // convex, the clip is lost and the side reads the layer; the edge rule
+    // keeps the clip. With no hair both read the same.
+    let t = ConvexTool::new(&ball2()).unwrap();
+    let tip = Point3::new(0.5, 0.05, -0.0065);
+    let rule = EdgeRule {
+        slack: 2e-4,
+        turn: 20.0_f64.to_radians(),
+    };
+    let s = face_settings();
+    let hair = Geometry::of_mesh(&hair_edge(1e-4)).unwrap();
+    let alone = hair.face_gap(&t, tip, up(), 0.0125, 0.01, &s).unwrap();
+    assert!(alone.upper < -0.012, "{alone:?}");
+    let ruled = hair
+        .face_gap_at_edges(&t, tip, up(), 0.0125, 0.01, rule, &s)
+        .unwrap();
+    holds_face(&ruled, -0.0065);
+    let exact = Geometry::of_mesh(&hair_edge(0.0)).unwrap();
+    holds_face(
+        &exact.face_gap(&t, tip, up(), 0.0125, 0.01, &s).unwrap(),
+        -0.0065,
+    );
+    holds_face(
+        &exact
+            .face_gap_at_edges(&t, tip, up(), 0.0125, 0.01, rule, &s)
+            .unwrap(),
+        -0.0065,
+    );
+}
+
+#[test]
+fn req_op_12_face_gap_at_edges_never_clips_across_an_inside_corner() {
+    // A floor in z = 0 and a wall in x = 0 rising from it: a square inside
+    // corner. The wall's far corner is 1 mm above the floor's plane, far
+    // more than the slack, so the rule adds no clip and the answer is the
+    // mesh's own: the ball 0.006 mm into the floor beside the wall is
+    // counted whole.
+    let mesh = TriangleMesh {
+        vertices: vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(3.0, 0.0, 0.0),
+            Point3::new(0.0, 3.0, 0.0),
+            Point3::new(0.0, 0.0, 1.0),
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+    };
+    let g = Geometry::of_mesh(&mesh).unwrap();
+    let t = ConvexTool::new(&ball2()).unwrap();
+    let tip = Point3::new(1.002, 0.8, -0.006);
+    let rule = EdgeRule {
+        slack: 2e-4,
+        turn: 20.0_f64.to_radians(),
+    };
+    let s = face_settings();
+    let alone = g.face_gap(&t, tip, up(), 0.0125, 0.01, &s).unwrap();
+    let ruled = g
+        .face_gap_at_edges(&t, tip, up(), 0.0125, 0.01, rule, &s)
+        .unwrap();
+    holds_face(&alone, -0.006);
+    holds_face(&ruled, -0.006);
 }

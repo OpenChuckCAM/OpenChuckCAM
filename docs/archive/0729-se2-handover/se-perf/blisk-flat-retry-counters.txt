@@ -1,0 +1,16 @@
+blisk_flat, code head 626503e plus retry-counter-tracing.diff (OCC_RETRY=1), release, 4 threads:
+926 s, program byte-identical to the untraced one. One line was printed per interval of a pass
+(11,223 intervals); this is their sum by kind. Times are thread-seconds inside the move check.
+
+kind of pass | how the interval ended         | intervals | move checks | failed checks | splits | gouges left | check time
+main         | no check failed                |     3,469 |      71,762 |             0 |      0 |           0 |    304 s
+main         | failed, every move kept after  |       131 |      13,377 |           185 |    185 |           0 |    167 s
+hidden       | no check failed                |     6,028 |       7,767 |             0 |      0 |           0 |     39 s
+hidden       | failed, every move kept after  |     1,591 |      27,129 |        12,140 | 12,140 |           0 |  3,023 s
+hidden       | failed, a gouge left           |         4 |         266 |           133 |    128 |           5 |     38 s
+
+Hidden intervals with a failed check, by their check time: under 1 s 1,034; 1 to 3 s 173;
+3 to 10 s 348; 10 to 30 s 37; over 30 s 3 (the longest 38.7 s: 52 checks, 25 failed, 15 deep).
+The 40 intervals over 10 s are 613 s of the 3,061 s.
+Hidden intervals with exactly one failed check: 736, on average 3.7 checks and 0.33 s.
+The four intervals that leave a gouge each used all 32 splits.

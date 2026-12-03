@@ -836,6 +836,7 @@ impl Strategy for PencilFinishing {
             left.extend(short);
             passes.extend(kept.into_iter().map(|points| Pass {
                 turn_above: None,
+                proven: false,
                 helical_pass_start: false,
                 low_link: false,
                 points,

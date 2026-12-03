@@ -1,0 +1,64 @@
+diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
+index 0bbcfb3..dc377d6 100644
+--- a/crates/openchuck-path/src/simultaneous.rs
++++ b/crates/openchuck-path/src/simultaneous.rs
+@@ -380,6 +380,10 @@ const CHECK_LEVELS: usize = 4;
+ /// of queries instead of doubling at every level.
+ const GOUGE_SPLITS: u32 = 32;
+ 
++thread_local! {
++    static RETRY: std::cell::Cell<[f64; 6]> = const { std::cell::Cell::new([0.0; 6]) };
++}
++
+ /// Most drive samples one run may make (NFR-07).
+ const MAX_SAMPLES: f64 = 5.0e6;
+ 
+@@ -2971,6 +2975,17 @@ impl Plan<'_> {
+         if depth == 0 {
+             out.gouge_splits = GOUGE_SPLITS;
+         }
++        if depth == 0 && std::env::var_os("OCC_RETRY").is_some() {
++            RETRY.with(|r| r.set([0.0; 6]));
++            let started = std::time::Instant::now();
++            let result = self.refine_from(track, axis, a, b, depth, None, out);
++            let r = RETRY.with(std::cell::Cell::get);
++            eprintln!(
++                "RETRY hidden {} checks {} fails {} splits {} check_s {:.4} first_fail_at_s {:.4} deepest {} gouges {} total_s {:.4}",
++                track.contour.is_some(), r[0], r[1], r[2], r[3], r[4], r[5], out.gouges.len(), started.elapsed().as_secs_f64()
++            );
++            return result;
++        }
+         self.refine_from(track, axis, a, b, depth, None, out)
+     }
+ 
+@@ -3110,9 +3125,29 @@ impl Plan<'_> {
+         // only when the whole tool over the whole move cuts no deeper than
+         // allowed. One that fails is halved, then raised at its middle;
+         // after that it is left out and the place marked.
+-        if let Some((cut, deepest, thin)) = self.gouges(a, b) {
++        let check_started = std::time::Instant::now();
++        let checked = self.gouges(a, b);
++        RETRY.with(|r| {
++            let mut v = r.get();
++            v[0] += 1.0;
++            v[3] += check_started.elapsed().as_secs_f64();
++            if checked.is_some() {
++                if v[1] == 0.0 {
++                    v[4] = v[3];
++                }
++                v[1] += 1.0;
++                v[5] = v[5].max(f64::from(depth));
++            }
++            r.set(v);
++        });
++        if let Some((cut, deepest, thin)) = checked {
+             // A thin wall stays thin however the move is split.
+             if thin.is_none() && depth < MAX_DEPTH + RAISES && out.gouge_splits > 0 {
++                RETRY.with(|r| {
++                    let mut v = r.get();
++                    v[2] += 1.0;
++                    r.set(v);
++                });
+                 out.gouge_splits -= 1;
+                 let split = match middle {
+                     Some(m) if depth < MAX_DEPTH => Some(m),

@@ -1,0 +1,13 @@
+O2TAIL exact drop None; chosen offset 19.995446
+O2TAIL exact drop None; chosen offset 19.995162
+O2TAIL exact drop None; chosen offset 19.996794
+O2TAIL exact drop None; chosen offset 19.995342
+O2TAIL exact drop None; chosen offset 19.997070
+O2TAIL exact drop None; chosen offset 19.997565
+O2TAIL exact drop None; chosen offset 19.995169
+O2TAIL exact drop None; chosen offset 8.998986
+O2TAIL exact drop None; chosen offset 8.999885
+O2TAIL exact drop None; chosen offset 8.998875
+O2TAIL exact drop None; chosen offset 8.998019
+O2TAIL exact drop None; chosen offset 8.998000
+O2MEAS mode Some(1) moves 3000 failed 26 queries 42767 secs 8.9 drops 42032 drop_us_mean 137.9 err_n 1574 err(chosen-exact) min 0.00000 p10 0.00000 p50 0.00000 p90 0.00000 max 0.00000
