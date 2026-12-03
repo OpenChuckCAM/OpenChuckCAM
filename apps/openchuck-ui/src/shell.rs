@@ -2898,8 +2898,9 @@ impl Shell {
                 let (least, _, most, step) = openchuck_app::memory::JOB_MEMORY_PERCENT;
                 let mut percent = self.settings.job_memory_percent;
                 ui.horizontal(|ui| {
-                    ui.label("Memory a toolpath job may use (%)")
-                        .tip(JOB_MEMORY_TOOLTIP);
+                    // The label is not a Tab stop, so the tooltip is on the
+                    // field, which shows it on hover and on focus (UI-14).
+                    ui.label("Memory a toolpath job may use (%)");
                     if ui
                         .add(
                             egui::DragValue::new(&mut percent)
