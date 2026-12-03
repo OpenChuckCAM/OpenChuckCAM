@@ -1712,6 +1712,15 @@ pub(crate) fn setup_part_of(kind: &SetupWarningKind, words: WarningWords) -> Opt
         {
             Some(SetupPart::PartPosition)
         }
+        // Past the X travel, its words say to move the part (Offset along
+        // X), which carries this stock with it.
+        SetupWarningKind::OutsideTravel {
+            what, axis: "X", ..
+        } if words.stock_follows_part
+            && (*what == "the start of the stock" || *what == "the end of the stock") =>
+        {
+            Some(SetupPart::PartPosition)
+        }
         _ => part_of(kind),
     }
 }
