@@ -222,18 +222,20 @@ The owner chose (c) on 29 Nov 2026 (relayed by the coordinator session, session_
 
 Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
 
+Added 3 Dec 2026, after acceptance: not built on `main`. The rule of this section is not in `main`'s code; the section is kept as the record of what was measured (the owner's ruling in the follow-up of 3 Dec 2026 below).
+
 ## Follow-up, 3 Dec 2026: the rule of 29 Nov 2026 is not on `main`; issue #1010's tests pass there by another change (lane SE-PERF)
 
-Proposed. Not accepted: it records a state for the project owner to rule on, and changes no code.
+Accepted by the project owner on 3 Dec 2026 (relayed by the coordinator, decision 0049), with the ruling below. It changes no code.
 
 **What happened.** The follow-up above was built on lane SE-PERF's `claude/lane-se-perf-1010-hidden-surface-jump` (draft pull request #1068) and is not merged. Pull request #1057 (lane SIMUL-EDGE, library 0.86.0) took the section's two tests and makes them pass by a different change, [decision 0729](0729-continuous-seed-and-whole-tool-clearance.md)'s plan step 2, O3: a move's cut in is also read at the face the dropped tool rests on, on every pass. That record's verification table gives the two tests' results with it (0.0038 mm and 0.0042 mm), and its measurement on the STL blisk with a 3 mm flat end (0.0522 mm deepest overcut at a 0.1 mm cell, the figure the rule gave).
 
 **The state on `main`.** `Plan::refine_from` has no rule that breaks a flat-bottomed tool's long move on a hidden-surface pass. The owner's choice (c) of 29 Nov 2026 named that rule as the default with the Thorough gouge check off; `main` reaches the tests' results with O3 instead.
 
-**For the owner.**
+**The ruling.** The owner ruled on 3 Dec 2026 (relayed by the coordinator session, session_01CFw3bzew7zizFQ91L5tvT7):
 
-- (a) Whether O3 stands in place of the rule, so that #1067 and #1068 are closed unmerged and issue #1010 is closed by #1057. Lane SE-PERF recommends this: adding the rule on top of O3 would be a second fix for results the tests already show, and it changes the STL blisk's flat-end program again.
-- (b) Whether the section of 29 Nov 2026 above then stays as the record of what was measured, with this section saying it was not built on `main`, or is withdrawn.
-- OI-2287 (a ball end's straight side on a hidden-surface pass) is reworded for O3 in the register with this section.
+- Pull request #1057's method ([decision 0729](0729-continuous-seed-and-whole-tool-clearance.md), plan step 2) stands in place of the rule of 29 Nov 2026. Choice (c) of that follow-up named the rule as the default with the Thorough gouge check off; that part of it no longer holds. Pull requests #1067 and #1068 are closed unmerged, and issue #1010 is closed by #1057.
+- The section of 29 Nov 2026 above is kept as the record of what was measured, marked as not built on `main`.
+- OI-2287 (a ball end's straight side on a hidden-surface pass) stays open, reworded for O3 in the register with this section.
 
 **Not verified.** Lane SE-PERF has not re-measured the rule against O3 on `main` at `f62e8f2d`: the comparison above is from decision 0729's own figures. Whether O3 also judges a ball end's straight side on a hidden-surface pass (OI-2287) was not tested. Generated G-code remains the user's to verify (NFR-12).
