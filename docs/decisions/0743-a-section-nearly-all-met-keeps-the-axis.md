@@ -5,7 +5,7 @@
 - **Issue:** #917 (STEP blisk: spurious off-axis zones in 0.05 mm strips).
 - **Requirements:** OP-26 (off-axis sections), OP-05 (simultaneous finishing), NFR-06 and GC-07 (determinism), NFR-12.
 - **Amends:** accepted [decision 0363](0363-simultaneous-finishing-off-axis-sections-walls-and-held-ends.md) item 3 ("A station where some [rays] meet the part and some do not has a section that does not surround the axis").
-- **Open items:** OI-2303 (the simulation check of the shoulder rim, before release). OI-1431 (a section in separate pieces driven round its box middle) is unchanged.
+- **Open items:** OI-2303 (the simulation check of the owner's condition, before release) and OI-2331 (the default move check and sharp tips, which this change waits on). OI-1431 (a section in separate pieces driven round its box middle) is unchanged.
 
 Numbering: decision 0743, provisional (it was provisionally 0713, which main took; the coordinator gives the number at the release push). No project schema number is needed.
 
@@ -45,6 +45,10 @@ Tests were written first, each seen failing on the old code:
   - Before: "the part's section does not surround the rotary axis at X 47.973 to 48.023".
   - Now: no such note.
 
-Still to do before release: the simulation check of the owner's condition above, once SIMUL-EDGE's rebuilt move check is on `main` (OI-2303; on 30 Nov 2026 it was not: pull requests #1057 and #1088 are unmerged drafts).
+Still to do before release (OI-2303): the simulation check of the owner's condition above. Run on 3 Dec 2026 with SIMUL-EDGE's move check on `main` (#1057, #1088), the blisk-start project with one Simultaneous finishing operation (3 mm ball, defaults), `openchuck-cli simulate`, each tree with its own STEP worker:
+- The shoulder-rim overcut does not return, on `main` or on this change, with either move check.
+- With the Thorough gouge check, `main` and this change are identical: deepest overcut 0.051 mm, nothing flagged.
+- With the default move check, the blade tips are cut deeper than on `main`: at a 0.1 mm cell 0.147 mm (106 samples beyond one cell) against 0.094 mm (none); at a 0.05 mm cell 0.152 mm (4,411 samples) against 0.094 mm (351). Both halves add to it (the importer's trims alone: 0.126 mm, 35 samples; the zone finder alone: 0.108 mm, 4 samples, at 0.1 mm). `main` itself already cuts the tips with the default check.
+- The owner held this change until the default move check handles sharp tips (Q-OI2303 A, 3 Dec 2026, relayed by the coordinator): OI-2331, proposed for lane SIMUL-EDGE. OI-2303 stays open until then.
 
 Not verified: no air or wood cut. Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
