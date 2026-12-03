@@ -1,0 +1,43 @@
+LONG depth 0 travel 31.259 reach 1.500 wall false contour false a (77.294,5.982,19.084) A 2537.405 b (76.919,4.024,9.897) A 106.956 dev None
+LONG depth 3 travel 30.186 reach 1.500 wall false contour false a (61.004,-19.968,1.127) A 4233.229 b (60.019,-18.482,0.874) A 4319.707 dev None
+LONG depth 2 travel 30.142 reach 1.500 wall false contour false a (53.340,11.154,16.601) A 1473.897 b (52.283,9.688,14.519) A 1560.249 dev None
+LONG depth 1 travel 28.416 reach 1.500 wall false contour false a (43.830,15.078,-12.823) A 850.379 b (44.813,13.072,-12.947) A 48.123 dev None
+LONG depth 0 travel 22.273 reach 1.500 wall false contour false a (70.454,-1.433,15.754) A 1794.803 b (70.991,0.144,15.268) A -85.868 dev None
+LONG depth 3 travel 20.885 reach 1.500 wall false contour false a (73.879,8.681,-12.949) A 1221.557 b (74.142,7.145,-7.765) A 1144.798 dev None
+LONG depth 4 travel 17.615 reach 1.500 wall false contour false a (67.845,13.683,-13.769) A 854.346 b (68.235,8.405,-6.958) A 802.353 dev None
+LONG depth 4 travel 14.672 reach 1.500 wall false contour false a (51.513,5.554,19.013) A 736.285 b (52.248,2.906,12.855) A 693.845 dev None
+LONG depth 9 travel 10.473 reach 1.500 wall false contour false a (77.095,-13.910,-13.524) A 2385.731 b (77.267,-5.483,-7.308) A 2384.100 dev None
+LONG depth 4 travel 10.472 reach 1.500 wall false contour false a (72.076,-18.748,8.881) A 716.894 b (71.280,-16.767,9.100) A 745.818 dev None
+LONG depth 10 travel 10.341 reach 1.500 wall false contour false a (76.493,2.932,19.140) A 2168.483 b (76.677,-0.002,9.225) A 2167.668 dev None
+LONG depth 4 travel 9.844 reach 1.500 wall false contour false a (47.888,-15.368,-13.946) A 1729.693 b (46.719,-14.786,-12.424) A 1756.869 dev None
+LONG depth 5 travel 9.555 reach 1.500 wall false contour false a (77.100,-16.242,11.825) A 2486.773 b (76.416,-14.528,11.511) A 2514.023 dev None
+LONG depth 5 travel 9.496 reach 1.500 wall false contour false a (41.013,-20.377,1.191) A 4998.238 b (39.780,-19.174,1.576) A 5024.892 dev None
+LONG depth 5 travel 9.451 reach 1.500 wall false contour false a (64.228,-2.501,19.887) A 5407.261 b (63.261,-1.770,18.454) A 5434.276 dev None
+LONG depth 7 travel 9.427 reach 1.500 wall false contour false a (68.650,17.860,8.083) A 1145.650 b (69.011,8.815,5.450) A 1139.777 dev None
+LONG depth 9 travel 9.308 reach 1.500 wall false contour false a (71.668,18.043,6.195) A 429.519 b (71.960,8.927,4.335) A 427.890 dev None
+LONG depth 5 travel 9.300 reach 1.500 wall false contour false a (68.449,-2.340,19.452) A 1073.140 b (68.819,-2.418,10.160) A 1050.523 dev None
+LONG depth 4 travel 9.287 reach 1.500 wall false contour false a (57.367,-8.543,11.020) A 2798.600 b (57.988,-9.596,8.733) A 2760.438 dev None
+LONG depth 8 travel 8.597 reach 1.500 wall false contour false a (62.408,-7.308,18.290) A 4658.133 b (62.908,-5.341,9.936) A 4654.880 dev None
+LONG depth 5 travel 8.505 reach 1.500 wall false contour false a (56.771,-3.228,-19.738) A 2709.288 b (55.692,-3.431,-18.045) A 2733.653 dev None
+LONG depth 5 travel 8.447 reach 1.500 wall false contour false a (60.997,-2.642,-18.438) A 4143.090 b (61.534,-1.022,-11.596) A 4117.105 dev None
+LONG depth 5 travel 8.199 reach 1.500 wall false contour false a (69.864,-13.533,-14.726) A 1662.584 b (69.005,-12.864,-12.988) A 1686.071 dev None
+LONG depth 6 travel 8.126 reach 1.500 wall false contour false a (60.795,17.402,-8.872) A 4075.437 b (61.333,10.696,-4.314) A 4062.434 dev None
+LONG depth 2 travel 7.696 reach 1.500 wall false contour false a (36.940,-6.044,19.522) A 3989.092 b (37.035,1.605,20.368) A 4010.526 dev Some(Some(4.295989493702584e-5))
+LONG depth 7 travel 7.465 reach 1.500 wall false contour false a (56.762,18.845,-4.884) A 2621.443 b (57.383,11.917,-2.175) A 2614.945 dev None
+LONG depth 8 travel 7.433 reach 1.500 wall false contour false a (57.569,10.995,15.888) A 2910.794 b (58.172,6.111,10.317) A 2907.544 dev None
+LONG depth 8 travel 7.319 reach 1.500 wall false contour false a (52.927,5.019,-19.167) A 1245.325 b (53.623,4.320,-11.915) A 1243.082 dev None
+LONG depth 10 travel 7.303 reach 1.500 wall false contour false a (72.674,16.129,5.160) A 788.667 b (72.942,8.928,3.980) A 787.853 dev None
+LONG depth 8 travel 7.093 reach 1.500 wall false contour false a (51.918,6.290,-18.730) A 880.327 b (52.632,5.054,-11.782) A 877.079 dev None
+LONG depth 10 travel 6.923 reach 1.500 wall false contour false a (50.504,4.297,19.317) A 371.645 b (51.243,1.786,12.908) A 370.833 dev None
+LONG depth 10 travel 6.816 reach 1.500 wall false contour false a (55.350,-13.465,13.482) A 2108.770 b (55.998,-9.161,8.237) A 2107.958 dev None
+LONG depth 10 travel 6.796 reach 1.500 wall false contour false a (49.694,19.569,2.912) A 80.389 b (50.448,12.815,2.947) A 79.665 dev None
+LONG depth 7 travel 6.696 reach 1.500 wall false contour false a (48.483,1.880,19.759) A 1805.434 b (49.259,0.194,13.325) A 1799.839 dev None
+LONG depth 7 travel 6.632 reach 1.500 wall false contour false a (50.100,-14.147,-13.591) A 222.471 b (50.848,-8.888,-9.620) A 215.979 dev None
+LONG depth 10 travel 6.609 reach 1.500 wall false contour false a (53.533,6.854,17.847) A 1454.230 b (54.216,3.936,11.956) A 1453.418 dev None
+LONG depth 5 travel 6.572 reach 1.500 wall false contour false a (52.321,-11.774,8.566) A 970.428 b (53.034,-12.396,5.811) A 944.567 dev None
+LONG depth 9 travel 6.559 reach 1.500 wall false contour false a (62.609,13.270,11.734) A 4722.527 b (63.105,7.877,8.035) A 4720.902 dev None
+LONG depth 9 travel 6.374 reach 1.500 wall false contour false a (39.177,-15.030,-13.185) A 4135.069 b (40.091,-13.993,-6.963) A 4133.456 dev None
+LONG depth 7 travel 6.293 reach 1.500 wall false contour false a (54.744,18.533,-2.176) A 1888.698 b (55.406,12.399,-0.935) A 1882.205 dev None
+     69 drive false phi true
+      3 drive true phi false
+    388 drive true phi true
