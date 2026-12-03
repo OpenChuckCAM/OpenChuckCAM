@@ -66,6 +66,7 @@ openchuck-geom.workspace = true
 openchuck-import.workspace = true
 openchuck-sim.workspace = true
 openchuck-project.workspace = true
+jiff.workspace = true
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true

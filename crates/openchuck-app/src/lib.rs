@@ -27,6 +27,8 @@
 
 mod acknowledgement;
 mod action_log;
+pub mod autosave;
+pub mod bug_report;
 mod cache;
 pub mod checkpoint_schedule;
 pub mod checkpoints;
@@ -63,6 +65,7 @@ mod pipeline;
 pub mod playback;
 mod posting;
 pub mod preset;
+pub mod recent;
 pub mod requirements;
 pub mod scene;
 pub mod selection;
@@ -1148,7 +1151,8 @@ impl Application {
             } else {
                 let document = self.document.clone();
                 let setup = s.clone();
-                self.jobs
+                let found = self
+                    .jobs
                     .submit("check tabs", self.events_tx.clone(), move |context| {
                         workholding::unheld_tabs_of(
                             &document.location,
@@ -1157,8 +1161,12 @@ impl Application {
                             context,
                         )
                     })
-                    .wait()
-                    .unwrap_or_default()
+                    .wait();
+                // A part that could not be read for the tabs is told, unless
+                // the read for its extent failed too and said so above.
+                let (tabs, note) = workholding::unheld_or_note(found, &s.name, part.is_some());
+                notes.extend(note);
+                tabs
             };
             reports.push(SetupReport {
                 setup: s.id,
@@ -2160,7 +2168,7 @@ impl Application {
     /// make the run's files out of date (issue #607). The export dialog asks
     /// the same question (`Project::same_output`).
     fn run_has_project_output(&self, run: &Regeneration) -> bool {
-        run.project.same_output(&self.document.project)
+        run.project.same_output(&self.document.project) && run.replaced == self.cache.replaced()
     }
 
     /// Revalidates the reviewed plan and writes in order, stopping at the

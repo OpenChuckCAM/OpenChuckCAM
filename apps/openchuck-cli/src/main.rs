@@ -163,6 +163,15 @@ enum Action {
         /// warning first.
         #[arg(long)]
         acknowledge_collision_warnings: bool,
+        /// Turn on the Thorough gouge check of every simultaneous finishing
+        /// operation for this run (not saved): every move is checked along
+        /// its whole length for the whole cutting part; a wider shank is
+        /// checked at the tested points. Places that could not be shown to
+        /// stay within the tolerance are left out and listed.
+        /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
+        /// ball end and 2.5 to 19 times with a flat end.
+        #[arg(long)]
+        thorough_gouge_check: bool,
         /// Write the files of this run even though a retaining tab does not
         /// meet the part and so holds nothing there (the warning says which
         /// tab): the part may drop or shift when it is cut free. It
@@ -181,6 +190,15 @@ enum Action {
         /// (default 0.1; finer costs time and memory, down to 0.025).
         #[arg(long)]
         cell: Option<f64>,
+        /// Turn on the Thorough gouge check of every simultaneous finishing
+        /// operation for this run (not saved): every move is checked along
+        /// its whole length for the whole cutting part; a wider shank is
+        /// checked at the tested points. Places that could not be shown to
+        /// stay within the tolerance are left out and listed.
+        /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
+        /// ball end and 2.5 to 19 times with a flat end.
+        #[arg(long)]
+        thorough_gouge_check: bool,
     },
     /// Compare a LinuxCNC simulator report with the replay of the G-code file
     /// it ran: every move must reach its position, LinuxCNC must
@@ -221,6 +239,29 @@ enum Action {
     Report {
         /// The project folder.
         project: PathBuf,
+    },
+    /// Write one file for a bug report: the build information and
+    /// the log files always; the project's own files, its model files and
+    /// program files only when asked. Folder names show the home folder as
+    /// "~". Nothing is sent anywhere; attach the file to your report
+    /// yourself.
+    BugReport {
+        /// The zip file to write.
+        #[arg(long)]
+        out: PathBuf,
+        /// The folder of the log files, as Help > About shows it. Without it,
+        /// no log is included.
+        #[arg(long)]
+        log_folder: Option<PathBuf>,
+        /// A project folder whose own files to include (not its models).
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// Also include the project's model files.
+        #[arg(long, requires = "project")]
+        models: bool,
+        /// A program file to include; may be given more than once.
+        #[arg(long)]
+        program: Vec<PathBuf>,
     },
     /// Print the summary and check report of a model file, or of every
     /// model in a project folder.
@@ -511,6 +552,37 @@ fn main() -> ExitCode {
     }
 }
 
+/// Turns the Thorough gouge check on for every simultaneous finishing
+/// operation of the open project, for this run only: the project is not
+/// saved after it (decision record 0729). Says how many it turned on.
+fn thorough_check_on(app: &mut Application) -> Result<()> {
+    use openchuck_app::path::simultaneous;
+    use openchuck_app::project::ParameterValue;
+    let ids: Vec<_> = app
+        .project()
+        .operations()
+        .iter()
+        .filter(|o| o.strategy == simultaneous::NAME)
+        .map(|o| o.id)
+        .collect();
+    for &operation in &ids {
+        app.execute(Command::SetParameter {
+            operation,
+            name: simultaneous::parameter::THOROUGH_CHECK.to_owned(),
+            value: Some(ParameterValue::Flag(true)),
+        })?;
+    }
+    eprintln!(
+        "thorough gouge check on for {} (this run only, not saved)",
+        openchuck_app::path::counted(
+            ids.len(),
+            "simultaneous finishing operation",
+            "simultaneous finishing operations"
+        )
+    );
+    Ok(())
+}
+
 /// Opens the project in `folder`. A folder with no project gives a warning
 /// and an offer to create one: `--create` accepts it, a terminal is asked, and
 /// anything else stops with an error so a script never carries on by accident
@@ -655,6 +727,7 @@ fn run(cli: Cli) -> Result<()> {
             setup_sheet,
             acknowledge_partial_path,
             acknowledge_collision_warnings,
+            thorough_gouge_check,
             acknowledge_unheld_tabs,
         } => {
             let mut app = open_project(&project, threads, create)?;
@@ -667,6 +740,11 @@ fn run(cli: Cli) -> Result<()> {
             app.set_output_grouping(grouping);
             if post.is_some() {
                 confirm_tool_numbers(&mut app, tool_numbers)?;
+            }
+            // After the tool numbers, which may save the project: the check
+            // is for this run only.
+            if thorough_gouge_check {
+                thorough_check_on(&mut app)?;
             }
             app.set_post(post.as_deref().map(PostSelection::parse));
             let result = app.regenerate()?;
@@ -830,13 +908,21 @@ fn run(cli: Cli) -> Result<()> {
             // checks failed was a blocking check above, so none is written.
             println!("{VERIFY_GCODE_NOTICE}");
         }
-        Action::Simulate { project, cell } => {
+        Action::Simulate {
+            project,
+            cell,
+            thorough_gouge_check,
+        } => {
             let mut app = open_project(&project, threads, create)?;
             if let Some(cell) = cell {
                 app.execute(Command::SetSimulation(SimulationSettings {
                     cell: Millimetres(cell),
                 }))?;
                 app.save()?;
+            }
+            // After the save: the check is for this run only.
+            if thorough_gouge_check {
+                thorough_check_on(&mut app)?;
             }
             let settings = app.project().simulation();
             println!(
@@ -940,6 +1026,72 @@ fn run(cli: Cli) -> Result<()> {
                     None => println!("tool numbers unchanged"),
                 }
             }
+        }
+        Action::BugReport {
+            out,
+            log_folder,
+            project,
+            models,
+            program,
+        } => {
+            use openchuck_app::bug_report::{self, Choice, Sources};
+            let logs = log_folder
+                .map(|folder| {
+                    // The current file and the three the program keeps.
+                    (0..=3)
+                        .map(|i| {
+                            if i == 0 {
+                                folder.join("openchuckcam.log")
+                            } else {
+                                folder.join(format!("openchuckcam.{i}.log"))
+                            }
+                        })
+                        .filter(|p| p.is_file())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let model_files = match (&project, models) {
+                (Some(folder), true) => {
+                    // Read only: a report never makes a project, so no
+                    // offer to create one (NFR-20).
+                    let app = match Application::open(folder, threads) {
+                        Err(AppError::NoProject(path)) => anyhow::bail!(
+                            "no project in '{}': --models takes a project folder",
+                            path.display()
+                        ),
+                        other => other?,
+                    };
+                    app.project()
+                        .models()
+                        .iter()
+                        .map(|m| m.path.resolve(folder))
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
+            let sources = Sources {
+                build: openchuck_buildinfo::current_text().to_owned(),
+                logs,
+                project: project.clone(),
+                models: model_files,
+                programs: program.clone(),
+                home: bug_report::home_folder(),
+            };
+            let entries = bug_report::entries(
+                &sources,
+                Choice {
+                    project: project.is_some(),
+                    models,
+                    programs: !program.is_empty(),
+                },
+            );
+            bug_report::write_zip(&out, &entries, bug_report::FIXED_TIME)
+                .map_err(|e| anyhow::anyhow!(e))?;
+            println!("{}: written; it holds:", out.display());
+            for (name, size) in bug_report::preview(&entries) {
+                println!("  {name} ({size} bytes)");
+            }
+            println!("Nothing was sent anywhere; attach the file to your report yourself.");
         }
         Action::Report { project } => {
             let app = open_project(&project, threads, create)?;

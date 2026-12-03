@@ -146,6 +146,10 @@ mod simultaneous_hidden;
 mod simultaneous_off_axis;
 #[path = "simultaneous_rings.rs"]
 mod simultaneous_rings;
+#[path = "simultaneous_thorough.rs"]
+mod simultaneous_thorough;
+#[path = "simultaneous_walls.rs"]
+mod simultaneous_walls;
 #[path = "solids.rs"]
 mod solids;
 #[path = "spiral_rings.rs"]
@@ -154,6 +158,8 @@ mod spiral_rings;
 mod strategy_menu;
 #[path = "swarf.rs"]
 mod swarf;
+#[path = "tool_gap.rs"]
+mod tool_gap;
 #[path = "unroll.rs"]
 mod unroll;
 #[path = "walls.rs"]

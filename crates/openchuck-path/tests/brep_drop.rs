@@ -739,3 +739,99 @@ fn req_op_12_exact_ball_drop_settles_on_a_piece_closed_on_itself() {
     );
     assert!(most < 2000, "a drop looked at {most} cells and edge pieces");
 }
+
+/// A 3 mm flat end mill's profile.
+fn flat_end() -> RevolvedProfile {
+    ToolProfile {
+        segments: vec![
+            ProfileSegment::Line {
+                to: ProfilePoint::new(1.5, 0.0),
+            },
+            ProfileSegment::Line {
+                to: ProfilePoint::new(1.5, 16.0),
+            },
+        ],
+    }
+    .validate()
+    .unwrap()
+}
+
+#[test]
+fn req_op_12_a_flat_end_placed_on_the_refined_tessellation_rests_within_its_target_of_the_exact_faces()
+ {
+    // Decision record 0729, Q-O2 (the project owner's answer A of
+    // 29 Nov 2026): with the Thorough gouge check on, a flat end rests on the
+    // tessellation refined to the target the check measures, not on the
+    // import's. On a cylinder of 96 sides of radius 10 the import's chords
+    // are 0.0054 mm inside the face, more than the target.
+    let target = 0.003125;
+    let model = openchuck_testkit::brep::banded_cylinder(10.0, 30.0, &[10.0, 20.0]);
+    let import = BrepSurface::new(&model).unwrap();
+    let refined = BrepSurface::new(&model)
+        .unwrap()
+        .with_refined_placement(Some(target));
+    assert_eq!(refined.refined_placement(), Some(target));
+    let flat = flat_end();
+    let (mut worst_import, mut worst_refined) = (0.0_f64, 0.0_f64);
+    for i in 0..48 {
+        // Across two sides of the 96, and along the length.
+        let line = radial_line(4.0 + 0.5 * f64::from(i), 7.5 * f64::from(i) / 48.0);
+        let exact = import.drop_exact(&flat, &line).unwrap().contact.offset;
+        let on_import = import.drop_tool(&flat, &line).unwrap().offset;
+        let on_refined = refined.drop_tool(&flat, &line).unwrap();
+        worst_import = worst_import.max((exact - on_import).abs());
+        worst_refined = worst_refined.max((exact - on_refined.offset).abs());
+        // The shank check's drop is on the same triangles.
+        let tessellated = refined.drop_tool_tessellated(&flat, &line, None).unwrap();
+        assert_eq!(tessellated.offset, on_refined.offset, "{line:?}");
+    }
+    assert!(worst_import > target, "{worst_import}");
+    assert!(worst_refined <= target + 1e-9, "{worst_refined}");
+}
+
+#[test]
+fn req_op_12_a_ball_with_exact_drops_still_rests_on_the_exact_faces() {
+    // Q-O2: the refined placement does not replace a ball's exact drop.
+    let model = openchuck_testkit::brep::banded_cylinder(10.0, 30.0, &[10.0, 20.0]);
+    let surface = BrepSurface::new(&model)
+        .unwrap()
+        .with_exact_drops(true)
+        .with_refined_placement(Some(0.003125));
+    let ball = ball(1.5);
+    for i in 0..8 {
+        let line = radial_line(5.0 + 2.0 * f64::from(i), 1.3 * f64::from(i));
+        let exact = surface.drop_exact(&ball, &line).unwrap().contact;
+        assert_eq!(surface.drop_tool(&ball, &line), Some(exact), "{line:?}");
+    }
+}
+
+#[test]
+fn req_op_12_req_nfr_07_a_placement_target_that_is_no_target_keeps_the_import_tessellation() {
+    // A target that is not a positive number is no target; one the import's
+    // triangles already meet keeps them, so drops are unchanged bit for bit.
+    let model = openchuck_testkit::brep::banded_cylinder(10.0, 30.0, &[10.0, 20.0]);
+    let import = BrepSurface::new(&model).unwrap();
+    for bad in [f64::NAN, 0.0, -1.0, f64::INFINITY] {
+        let s = BrepSurface::new(&model)
+            .unwrap()
+            .with_refined_placement(Some(bad));
+        assert_eq!(s.refined_placement(), None, "{bad}");
+    }
+    let loose = BrepSurface::new(&model)
+        .unwrap()
+        .with_refined_placement(Some(1.0));
+    let flat = flat_end();
+    for i in 0..8 {
+        let line = radial_line(5.0 + 2.0 * f64::from(i), 1.3 * f64::from(i));
+        assert_eq!(
+            loose.drop_tool(&flat, &line),
+            import.drop_tool(&flat, &line),
+            "{line:?}"
+        );
+        assert_eq!(
+            loose.drop_tool_tessellated(&flat, &line, Some(0.0)),
+            import.drop_tool_tessellated(&flat, &line, Some(0.0)),
+            "{line:?}"
+        );
+    }
+}

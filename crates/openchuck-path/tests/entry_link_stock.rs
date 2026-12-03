@@ -122,6 +122,7 @@ impl Strategy for Lines {
                     .collect();
                 Pass {
                     turn_above: None,
+                    proven: false,
                     helical_pass_start: false,
                     low_link: k > 0,
                     points,

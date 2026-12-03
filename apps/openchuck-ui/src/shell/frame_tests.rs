@@ -31,9 +31,14 @@ pub(super) struct Rig {
     /// What the last frame told the platform: clicks, focus and value
     /// changes, each with the widget's accessible name and state.
     pub(super) events: Vec<egui::output::OutputEvent>,
+    /// The commands the last frame gave the platform, such as text to copy.
+    pub(super) commands: Vec<egui::OutputCommand>,
     /// The scope id of the root `Ui` the shell draws into: egui 0.37 derives a
     /// panel's id from its parent's scope id and its salt.
     root: egui::Id,
+    /// How long after the last frame the window asked to be drawn again,
+    /// with no input (`Duration::MAX` for not until the next input).
+    pub(super) repaint_after: Duration,
 }
 
 impl Rig {
@@ -46,7 +51,9 @@ impl Rig {
             dirs,
             focused: None,
             events: Vec::new(),
+            commands: Vec::new(),
             root: egui::Id::NULL,
+            repaint_after: Duration::MAX,
         };
         rig.frame(Vec::new());
         rig
@@ -134,7 +141,12 @@ impl Rig {
                 .and_then(|id| ui.ctx().read_response(id));
         });
         output.textures_delta.clear();
+        self.repaint_after = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or(Duration::MAX, |v| v.repaint_delay);
         self.events = output.platform_output.events;
+        self.commands = output.platform_output.commands;
         self.shapes = output.shapes;
     }
 
@@ -523,7 +535,7 @@ fn req_ui_15_the_layout_and_scale_survive_a_restart() {
     assert!((kept.settings.scale - 0.9).abs() < 1e-6);
     let project = rig.shell.app.as_ref().unwrap().location().to_path_buf();
     let project = std::fs::canonicalize(&project).unwrap_or(project);
-    assert_eq!(kept.settings.recent.first(), Some(&project));
+    assert_eq!(kept.settings.recent_folders().first(), Some(&project));
     // A restart starts from them.
     let shell = Shell::with_settings(false, None, Some(file));
     assert!(shell.settings.inspector.collapsed);

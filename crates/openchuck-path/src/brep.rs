@@ -770,6 +770,86 @@ pub struct ExactFace {
 
 const TOL: f64 = 1e-12;
 
+/// The factor a sampled tessellation error is multiplied by (OI-2307: a
+/// cone's, a torus's or a B-spline face's triangles are measured, not
+/// bounded): the largest error lies between the samples, and on a smooth
+/// face it is less than twice the largest sampled one when the samples are
+/// as close as [`SAMPLE_STEPS`] puts them.
+pub(crate) const SAMPLED_SAFETY: f64 = 2.0;
+
+/// Steps along each side of a triangle between the points its error is
+/// sampled at.
+const SAMPLE_STEPS: u32 = 6;
+
+/// The most of `|f|` at points spread over the triangle `t`
+/// ([`SAMPLE_STEPS`] along each side).
+fn sampled(t: &[Point3; 3], f: impl Fn(Point3) -> f64) -> f64 {
+    let n = SAMPLE_STEPS;
+    let mut most = 0.0_f64;
+    for i in 0..=n {
+        for j in 0..=(n - i) {
+            let (a, b) = (f64::from(i) / f64::from(n), f64::from(j) / f64::from(n));
+            let p = t[0] + (t[1] - t[0]) * a + (t[2] - t[0]) * b;
+            most = most.max(f(p).abs());
+        }
+    }
+    most
+}
+
+/// The least of the convex function `f` over `[a, b]`, by golden-section
+/// search to the last bit that matters.
+fn golden_least(f: impl Fn(f64) -> f64, mut a: f64, mut b: f64) -> f64 {
+    let g = 0.5 * (5.0_f64.sqrt() - 1.0);
+    let mut c = b - g * (b - a);
+    let mut d = a + g * (b - a);
+    let (mut fc, mut fd) = (f(c), f(d));
+    for _ in 0..60 {
+        if fc <= fd {
+            b = d;
+            d = c;
+            fd = fc;
+            c = b - g * (b - a);
+            fc = f(c);
+        } else {
+            a = c;
+            c = d;
+            fc = fd;
+            d = a + g * (b - a);
+            fd = f(d);
+        }
+    }
+    fc.min(fd).min(f(a)).min(f(b))
+}
+
+/// The distance from `p` to the triangle `t`, which may be degenerate (a
+/// cylinder's triangle seen along its axis): the nearest of its sides, or
+/// zero inside it.
+fn distance_to_triangle(p: Point3, t: &[Point3; 3]) -> f64 {
+    let side = |a: Point3, b: Point3| {
+        let d = b - a;
+        let len = d.dot(d);
+        let s = if len > 0.0 {
+            ((p - a).dot(d) / len).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        p.distance(a + d * s)
+    };
+    let edges = side(t[0], t[1]).min(side(t[1], t[2])).min(side(t[2], t[0]));
+    let n = (t[1] - t[0]).cross(t[2] - t[0]);
+    let area = n.length();
+    if area <= 1e-15 {
+        return edges;
+    }
+    let n = n * (1.0 / area);
+    let h = (p - t[0]).dot(n);
+    let q = p + n * (-h);
+    let inside = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
+        .into_iter()
+        .all(|(a, b)| (b - a).cross(q - a).dot(n) >= 0.0);
+    if inside { h.abs() } else { edges }
+}
+
 /// The closest-point search on a B-spline face answers within this distance,
 /// mm, of the nearest point of the face's cells (lane STEPALL-X1).
 pub const SEARCH_TOLERANCE: f64 = 1e-6;
@@ -1238,6 +1318,121 @@ impl ExactFace {
             min: Point3::new(h.min.x - m.x, h.min.y - m.y, h.min.z - m.z),
             max: Point3::new(h.max.x + m.x, h.max.y + m.y, h.max.z + m.z),
         })
+    }
+
+    /// The largest distance of a point of the triangle `t`, whose corners
+    /// lie on this face, from the face's surface (OI-2307, as the owner
+    /// answered it on 26 Nov 2026). Exact for a plane (the corners'
+    /// distances), a sphere and a cylinder (the radius against the
+    /// triangle's nearest and farthest points from the centre or the axis:
+    /// the distance from them is convex, so the farthest is at a corner),
+    /// and a cone (see below). For a torus (its own closed-form distance)
+    /// and a B-spline face it is measured at points across the triangle and
+    /// multiplied by [`SAMPLED_SAFETY`]: a measurement, not a proof.
+    pub(crate) fn triangle_error(&self, t: &[Point3; 3]) -> f64 {
+        if let Geometry::Quad(a) = &self.geometry {
+            let ax = &a.ax;
+            let spread = |centre: Point3, tri: &[Point3; 3], r: f64| {
+                let near = distance_to_triangle(centre, tri);
+                let far = tri.iter().map(|p| p.distance(centre)).fold(0.0, f64::max);
+                (r - near).abs().max((far - r).abs())
+            };
+            match a.quad {
+                Quad::Plane => {
+                    return t
+                        .iter()
+                        .map(|p| (*p - ax.o).dot(ax.z).abs())
+                        .fold(0.0, f64::max);
+                }
+                Quad::Sphere { r } => return spread(ax.o, t, r),
+                Quad::Cylinder { r } => {
+                    let flat = t.map(|p| {
+                        let d = p - ax.o;
+                        p + ax.z * (-d.dot(ax.z))
+                    });
+                    return spread(ax.o, &flat, r);
+                }
+                Quad::Cone { r, a: half } => {
+                    // The radial distance less the cone's radius at the
+                    // height, g = ρ - (r + h tan a), is convex (ρ is), so its
+                    // most over the triangle is at a corner and its least is
+                    // found by golden-section searches nested along the two
+                    // barycentric directions (a convex function's least
+                    // along a line is convex in the line's position). A
+                    // point's distance from the cone is |g| cos a.
+                    let tan = half.tan();
+                    let g = |p: Point3| {
+                        let d = p - ax.o;
+                        let h = d.dot(ax.z);
+                        (d - ax.z * h).length() - (r + h * tan)
+                    };
+                    let most = t.iter().map(|p| g(*p)).fold(f64::NEG_INFINITY, f64::max);
+                    let at = |s: f64, u: f64| {
+                        let (a, b) = (s * (1.0 - u), s * u);
+                        g(t[0] + (t[1] - t[0]) * a + (t[2] - t[0]) * b)
+                    };
+                    let inner = |s: f64| golden_least(|u| at(s, u), 0.0, 1.0);
+                    let least = golden_least(inner, 0.0, 1.0).min(most);
+                    return most.abs().max(least.abs()) * half.cos();
+                }
+                Quad::Torus { major, minor } => {
+                    return sampled(t, |p| {
+                        let d = p - ax.o;
+                        let h = d.dot(ax.z);
+                        ((d - ax.z * h).length() - major).hypot(h) - minor
+                    })
+                    .abs()
+                        * SAMPLED_SAFETY;
+                }
+            }
+        }
+        // A B-spline face: the closest point to the triangle's centre found
+        // over the face, then each sample's from there (the samples are a
+        // fraction of a millimetre apart, so the search starts beside its
+        // answer).
+        let centre = Point3::new(
+            (t[0].x + t[1].x + t[2].x) / 3.0,
+            (t[0].y + t[1].y + t[2].y) / 3.0,
+            (t[0].z + t[1].z + t[2].z) / 3.0,
+        );
+        let Some(seed) = self.closest_within(centre, f64::MAX).map(|c| c.uv) else {
+            return sampled(t, |p| self.surface_distance(p).unwrap_or(0.0)) * SAMPLED_SAFETY;
+        };
+        sampled(t, |p| {
+            self.closest_from(p, seed, f64::MAX)
+                .map_or(0.0, |c| c.distance)
+        }) * SAMPLED_SAFETY
+    }
+
+    /// The distance from `p` to the face's surface, its trims left out: a
+    /// tessellation triangle may reach a hair past a trim, where the
+    /// distance to the trimmed face would be to its boundary, not its
+    /// surface.
+    fn surface_distance(&self, p: Point3) -> Option<f64> {
+        let cands = match &self.geometry {
+            Geometry::Quad(a) => self.quad_candidates(a, p),
+            Geometry::Nurbs(n, g) => self.nurbs_candidates(n, g, p),
+        };
+        cands
+            .iter()
+            .map(|c| c.0)
+            .filter(|d| d.is_finite())
+            .min_by(f64::total_cmp)
+    }
+
+    /// The closest point to `p` on the face's surface, ignoring its trim
+    /// (refinement places new points on a boundary edge on both faces'
+    /// surfaces; a polygonal trim would hold such a point off the curve).
+    pub(crate) fn on_surface(&self, p: Point3) -> Option<Point3> {
+        let cands = match &self.geometry {
+            Geometry::Quad(a) => self.quad_candidates(a, p),
+            Geometry::Nurbs(n, g) => self.nurbs_candidates(n, g, p),
+        };
+        cands
+            .iter()
+            .filter(|c| c.0.is_finite())
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .and_then(|c| self.eval(c.1, c.2))
     }
 
     /// The face number given by the importer (`BrepFace::id`).
@@ -2227,6 +2422,53 @@ impl ExactFace {
 // ---------------------------------------------------------------------------
 // The source.
 
+/// What a [`BrepSurface`]'s gap queries use: the tessellation wound
+/// outwards ([`oriented`]), the mesh surface over it, each triangle's
+/// measured error against its face ([`ExactFace::triangle_error`]) and the
+/// largest of them.
+#[derive(Debug)]
+struct GapData {
+    mesh: TriangleMesh,
+    surface: Option<MeshSurface>,
+    errors: Vec<f64>,
+    largest: f64,
+}
+
+/// The tessellation with each triangle wound counter-clockwise seen from
+/// outside its exact face (its outward normal at the face point nearest the
+/// triangle's centre): the gap counts the tool below each triangle's own
+/// outward side, so a tessellation wound the other way, as an importer or a
+/// hand-built model may give it, would turn the part inside out (found by
+/// lane SE-PERF). A triangle whose face or nearest point is not found keeps
+/// its winding. Each triangle alone, in order (NFR-06).
+fn oriented(faces: &[ExactFace], mut mesh: TriangleMesh, face_of: &[FaceId]) -> TriangleMesh {
+    let by_number: std::collections::BTreeMap<u32, &ExactFace> =
+        faces.iter().map(|f| (f.number(), f)).collect();
+    let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
+    let turn = crate::parallel::map_in_order(&indices, |&i| {
+        let (Some(t), Some(face)) = (
+            mesh.triangle(i),
+            face_of.get(i).and_then(|f| by_number.get(&f.0)),
+        ) else {
+            return false;
+        };
+        let n = (t[1] - t[0]).cross(t[2] - t[0]);
+        let centre = Point3::new(
+            (t[0].x + t[1].x + t[2].x) / 3.0,
+            (t[0].y + t[1].y + t[2].y) / 3.0,
+            (t[0].z + t[1].z + t[2].z) / 3.0,
+        );
+        face.closest_within(centre, f64::MAX)
+            .is_some_and(|c| n.dot(c.point.normal.get()) < 0.0)
+    });
+    for (t, turn) in mesh.triangles.iter_mut().zip(turn) {
+        if turn {
+            t.swap(1, 2);
+        }
+    }
+    mesh
+}
+
 /// The faces of a B-rep model as a [`SurfaceSource`] (IMP-02).
 ///
 /// [`SurfaceSource::project`] is the nearest point over the faces and
@@ -2245,7 +2487,25 @@ pub struct BrepSurface {
     holes: Vec<Hole>,
     /// Whether ball drops use the exact faces (decision 0277).
     exact_drops: bool,
+    /// The tessellation's stated largest deviation from the faces, mm (the
+    /// import's linear deflection).
+    deflection: f64,
+    /// What only the gap queries use (the Thorough gouge check of
+    /// simultaneous finishing), built on the first one, so a run that asks
+    /// none loads and drops as before the check (decision record
+    /// 0729; the project owner's answer of 29 Nov 2026).
+    gap: std::sync::OnceLock<GapData>,
+    /// The tessellation refined for a target error, kept per target (the
+    /// bits of the target): built on the first gap query that needs it.
+    refined: std::sync::Mutex<Vec<(u64, RefinedSurface)>>,
+    /// The target error of the refined tessellation that drops are placed
+    /// on, when the host asked for it ([`Self::with_refined_placement`]).
+    placement: Option<f64>,
 }
+
+/// A refined tessellation and the mesh surface built on it, shared by the
+/// gap queries that need it.
+type RefinedSurface = std::sync::Arc<(crate::refine::Refined, MeshSurface)>;
 
 impl BrepSurface {
     /// All faces of `model`. Fails when there are none or one is invalid.
@@ -2257,6 +2517,7 @@ impl BrepSurface {
             .collect::<Result<Vec<_>>>()?;
         let (mesh, face_of_triangle) = model.joined_tessellation();
         Self::assemble(faces, mesh, face_of_triangle, find_holes(model))
+            .map(|s| s.with_deflection(model.tessellation.linear))
     }
 
     /// Only the faces named in `ids` (the user's face selection). Fails when
@@ -2292,6 +2553,18 @@ impl BrepSurface {
             .filter(|h| h.faces.iter().any(|f| ids.contains(f)))
             .collect();
         Self::assemble(faces, mesh, face_of_triangle, holes)
+            .map(|s| s.with_deflection(model.tessellation.linear))
+    }
+
+    /// This source with the tessellation's stated deviation; a value that
+    /// is not a positive finite number counts as none.
+    fn with_deflection(mut self, linear: f64) -> Self {
+        self.deflection = if linear.is_finite() && linear > 0.0 {
+            linear
+        } else {
+            0.0
+        };
+        self
     }
 
     fn assemble(
@@ -2329,6 +2602,75 @@ impl BrepSurface {
             bounds,
             holes,
             exact_drops: false,
+            deflection: 0.0,
+            gap: std::sync::OnceLock::new(),
+            refined: std::sync::Mutex::new(Vec::new()),
+            placement: None,
+        })
+    }
+
+    /// The tessellation refined until each triangle is within `target` of
+    /// its face ([`crate::refine`]), built once per target and kept; `None`
+    /// when the refined mesh cannot be indexed.
+    fn refined_for(
+        &self,
+        target: f64,
+    ) -> Option<std::sync::Arc<(crate::refine::Refined, MeshSurface)>> {
+        let key = target.to_bits();
+        let mut kept = self.refined.lock().ok()?;
+        if let Some((_, r)) = kept.iter().find(|(k, _)| *k == key) {
+            return Some(std::sync::Arc::clone(r));
+        }
+        let gap = self.gap_data();
+        let r = crate::refine::refine(
+            &self.faces,
+            &gap.mesh,
+            &self.face_of_triangle,
+            &gap.errors,
+            target,
+            self.deflection,
+        );
+        let surface = MeshSurface::new(&r.mesh).ok()?;
+        let made = std::sync::Arc::new((r, surface));
+        kept.push((key, std::sync::Arc::clone(&made)));
+        Some(made)
+    }
+
+    /// What the gap queries use ([`GapData`]), built on the first: the
+    /// tessellation wound outwards, the mesh surface over it, and each of
+    /// its triangles' error against its face.
+    fn gap_data(&self) -> &GapData {
+        self.gap.get_or_init(|| {
+            let mesh = oriented(&self.faces, self.mesh.clone(), &self.face_of_triangle);
+            let by_number: std::collections::BTreeMap<u32, usize> = self
+                .faces
+                .iter()
+                .enumerate()
+                .map(|(i, f)| (f.number(), i))
+                .collect();
+            // Each triangle alone, in input order (NFR-06).
+            let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
+            let errors = crate::parallel::map_in_order(&indices, |&i| {
+                let face = self
+                    .face_of_triangle
+                    .get(i)
+                    .and_then(|id| by_number.get(&id.0))
+                    .and_then(|&k| self.faces.get(k));
+                match (face, mesh.triangle(i)) {
+                    (Some(f), Some(t)) => f.triangle_error(&t),
+                    _ => self.deflection,
+                }
+            });
+            let largest = errors.iter().copied().fold(0.0, f64::max);
+            let surface = (!mesh.triangles.is_empty())
+                .then(|| MeshSurface::new(&mesh).ok())
+                .flatten();
+            GapData {
+                mesh,
+                surface,
+                errors,
+                largest,
+            }
         })
     }
 
@@ -2349,6 +2691,42 @@ impl BrepSurface {
     /// Whether drops use the exact faces.
     pub fn exact_drops(&self) -> bool {
         self.exact_drops
+    }
+
+    /// This source with its drops placed on the tessellation refined until
+    /// each triangle is within `target` of its face (`Some`), the surface the
+    /// tool gap measures for a limit of four times `target`; or on the
+    /// import's tessellation (`None`, the default). A ball with exact drops
+    /// ([`Self::with_exact_drops`]) still drops onto the exact faces. A host
+    /// sets it where the strategy asks for it
+    /// ([`Strategy::refined_placement`](crate::strategy::Strategy::refined_placement)):
+    /// simultaneous finishing with the Thorough gouge check on, so that a
+    /// flat end or bull nose rests on the surface its moves are checked
+    /// against (decision record 0729, Q-O2; the project owner's
+    /// answer of 29 Nov 2026). A placement is then within the target of the
+    /// exact faces, not on them.
+    #[must_use]
+    pub fn with_refined_placement(mut self, target: Option<f64>) -> Self {
+        self.placement = target.filter(|t| t.is_finite() && *t > 0.0);
+        self
+    }
+
+    /// The target error of the tessellation drops are placed on, if not the
+    /// import's ([`Self::with_refined_placement`]).
+    pub fn refined_placement(&self) -> Option<f64> {
+        self.placement
+    }
+
+    /// The mesh drops are placed on when it is not the import's: the
+    /// refined tessellation of [`Self::with_refined_placement`], when the
+    /// import's is not already within its target (then the tool gap
+    /// measures the import's triangles too).
+    fn placement_mesh(&self) -> Option<RefinedSurface> {
+        let target = self.placement?;
+        if self.gap_data().largest <= target {
+            return None;
+        }
+        self.refined_for(target)
     }
 
     /// The faces, in model order.
@@ -2847,12 +3225,79 @@ impl SurfaceSource for BrepSurface {
         // where the operation's Exact STEP surface contact is on and applies
         // to the tool (`contact::exact_drops`). Any other tool, or a face
         // without an exact drop, drops onto the tessellation (OI-81, OI-1350).
+        // Where the host placed drops on the refined tessellation, any tool
+        // but a ball drops there instead (decision record 0729,
+        // Q-O2).
+        // The refined tessellation is not built for a ball that drops onto
+        // the exact faces.
         if self.exact_drops
+            && (self.placement.is_none() || ball_radius(profile).is_some())
             && let Some(d) = self.drop_exact(profile, line)
         {
             return Some(d.contact);
         }
-        self.fallback.as_ref()?.drop_tool(profile, line)
+        match &self.placement_mesh() {
+            Some(r) => r.1.drop_tool(profile, line),
+            None => self.fallback.as_ref()?.drop_tool(profile, line),
+        }
+    }
+
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &crate::gap::GapQuery,
+    ) -> Option<crate::gap::ToolGap> {
+        // A quarter of the limit (the caller's tolerance) is what each
+        // triangle may be from its face (OI-2307, the owner's answer of 26
+        // Nov 2026): a tessellation further than that is refined first.
+        let target = 0.25 * query.limit;
+        let gap = self.gap_data();
+        if target.is_finite()
+            && target > 0.0
+            && gap.largest > target
+            && let Some(refined) = self.refined_for(target)
+        {
+            let (r, surface) = &*refined;
+            return surface.tool_gap_with(
+                profile,
+                line,
+                query,
+                &|i| r.errors.get(i as usize).copied().unwrap_or(self.deflection),
+                r.largest,
+            );
+        }
+        let errors = &gap.errors;
+        gap.surface.as_ref()?.tool_gap_with(
+            profile,
+            line,
+            query,
+            &|i| errors.get(i as usize).copied().unwrap_or(self.deflection),
+            gap.largest,
+        )
+    }
+
+    fn tool_gap_accuracy(&self) -> f64 {
+        self.gap_data().largest
+    }
+
+    fn drop_tool_tessellated(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> Option<Contact> {
+        // The triangles drops are placed on: the refined ones where the host
+        // asked for them.
+        let refined = self.placement_mesh();
+        let mesh = match &refined {
+            Some(r) => &r.1,
+            None => self.fallback.as_ref()?,
+        };
+        match at_least {
+            Some(floor) => mesh.drop_tool_above(profile, line, floor),
+            None => mesh.drop_tool(profile, line),
+        }
     }
 
     fn drop_accuracy(&self) -> f64 {

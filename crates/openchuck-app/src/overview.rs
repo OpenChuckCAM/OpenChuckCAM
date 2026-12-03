@@ -441,6 +441,10 @@ pub enum MessageAction {
     /// Undo the last command, for a change the message warns of (changed
     /// tool numbers; decision record 0536 section 8).
     Undo,
+    /// Add a rotary roughing operation just before this one, which is the
+    /// first to cut in its setup and is warned of its tool load (SIM-16;
+    /// decision record 0698, TL-3). One undoable step.
+    AddRoughingBefore(OperationId),
 }
 
 /// The words of "Show in view N" for the areas a warning offers it for.
@@ -472,6 +476,7 @@ impl MessageAction {
                 .unwrap_or("Show in view"),
             Self::Save => "Save",
             Self::Undo => "Undo",
+            Self::AddRoughingBefore(_) => "Add roughing before this operation",
         }
     }
 }
@@ -1707,6 +1712,15 @@ pub(crate) fn setup_part_of(kind: &SetupWarningKind, words: WarningWords) -> Opt
         {
             Some(SetupPart::PartPosition)
         }
+        // Past the X travel, its words say to move the part (Offset along
+        // X), which carries this stock with it.
+        SetupWarningKind::OutsideTravel {
+            what, axis: "X", ..
+        } if words.stock_follows_part
+            && (*what == "the start of the stock" || *what == "the end of the stock") =>
+        {
+            Some(SetupPart::PartPosition)
+        }
         _ => part_of(kind),
     }
 }
@@ -2329,6 +2343,12 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
                             area,
                         })
                         .collect()
+                } else if warning.topic.as_deref() == Some(crate::lead_in::topic::TOOL_LOAD)
+                    && crate::tool_load::roughing_tool(project, o).is_ok()
+                {
+                    // A warned operation that is the first to cut in its
+                    // setup is offered roughing first (decision 0698, TL-3).
+                    vec![MessageAction::AddRoughingBefore(o.id)]
                 } else {
                     Vec::new()
                 };

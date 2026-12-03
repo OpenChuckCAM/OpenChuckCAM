@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased (SE-PERF; issue #1070; the follow-up of 30 Nov 2026 to decision 0506; not breaking; the version is the coordinator's to assign at release)
+## 0.87.0 (SE-PERF; issue #1070; the follow-up of 30 Nov 2026 to decision 0506, accepted; not breaking)
 
+- **Family release (0.87.0; SE-PERF; issues #1014 and #1043):** `openchuck-path` splits a B-spline piece that closes on itself across, bounds a trim segment from the hull cells it crosses, and keeps a ray's crossing on a face's edge.
 - **Fixed:** `compare` and `compare_with_moves` accept the same run of poses a single written unit of A apart when the replay holds the words as binary32 floats (A0.005 held as 0.00499999989): the block's end and the next pose are compared at the written decimals of A. Such a replay was still refused with "the G-code ends before the IR does".
+
+## 0.86.0
+
+- **Family release (0.86.0; SIMUL-EDGE; issues #914, #710, #1017 and #1009):** `openchuck-path` gains the tool gap query and simultaneous finishing's Thorough gouge check (a breaking change to `SurfaceSource` and `UnreachedReason`), and reads a move's cut in at the face the tool rests on; no change to this crate.
 
 ## 0.85.0
 

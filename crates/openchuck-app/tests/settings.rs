@@ -4,9 +4,18 @@
 
 #![allow(clippy::unwrap_used, clippy::float_cmp)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use openchuck_app::settings::{SettingsFile, ThemeChoice, UserSettings, WindowStart, WindowState};
+use openchuck_app::recent::RecentProject;
+use openchuck_app::settings::{
+    SettingsFile, ThemeChoice, UserSettings, WindowStart, WindowState, existing_folders, missing_in,
+};
+
+/// A fixed time, in seconds since 1970.
+fn at(seconds: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(seconds)
+}
 use openchuck_app::{Acknowledgements, Application, Threads};
 
 #[test]
@@ -152,7 +161,7 @@ fn req_ui_15_settings_round_trip_in_the_configuration_folder() {
     settings.window = Some([1366.0, 768.0]);
     settings.inspector.collapsed = true;
     settings.dock.size = 240.0;
-    settings.opened(&config);
+    settings.opened(&config, at(1_800_000_000));
     settings.set_section_open("setup", "workholding", false, &["machine", "workholding"]);
     file.save(&settings).unwrap();
     let loaded = file.load();
@@ -232,7 +241,7 @@ fn req_ui_15_nothing_is_written_to_the_project_folder() {
         scale: 1.5,
         ..UserSettings::default()
     };
-    settings.opened(app.location());
+    settings.opened(app.location(), at(1_800_000_000));
     SettingsFile::in_folder(&config).save(&settings).unwrap();
     assert_eq!(listing(&project), before);
     assert!(!app.is_modified());
@@ -437,62 +446,121 @@ fn req_ui_15_req_gc_05_file_name_templates_are_personal_and_kept_across_projects
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// Issue 381: the recent projects are bounded, newest first, and forget a
-/// folder that is gone; the list can be cleared (UI-15).
+/// Issue 381, amended by decision 0735: the recent
+/// projects are bounded, newest first, each with when it was last opened; a
+/// folder that is gone is kept and reported missing, never forgotten; the
+/// list is saved with its times (UI-15, UI-23).
 #[test]
-fn req_ui_15_recent_projects_forget_vanished_folders_and_can_be_cleared() {
+fn req_ui_15_req_ui_23_recent_projects_keep_their_times_and_their_missing_folders() {
     let config = folder("recent-projects");
     let mut settings = UserSettings::default();
     let names: Vec<PathBuf> = (0..openchuck_app::settings::RECENT_KEPT + 3)
         .map(|i| config.join(format!("project-{i}")))
         .collect();
-    for name in &names {
+    for (i, name) in names.iter().enumerate() {
         std::fs::create_dir_all(name).unwrap();
-        settings.opened(name);
+        settings.opened(name, at(1_000 + i as u64));
     }
     assert_eq!(settings.recent.len(), openchuck_app::settings::RECENT_KEPT);
     let newest = std::fs::canonicalize(names.last().unwrap()).unwrap();
-    assert_eq!(settings.recent[0], newest);
-    // Opening an older one again moves it to the front, once.
+    assert_eq!(settings.recent[0].folder, newest);
+    assert_eq!(
+        settings.recent[0].opened,
+        Some(1_000 + names.len() as u64 - 1)
+    );
+    // Opening an older one again moves it to the front, once, with the new time.
     let again = std::fs::canonicalize(&names[names.len() - 3]).unwrap();
-    settings.opened(&names[names.len() - 3]);
-    assert_eq!(settings.recent[0], again);
-    assert_eq!(settings.recent.iter().filter(|p| **p == again).count(), 1);
-    // A folder that is gone is forgotten; the order of the rest is kept.
-    let before = settings.recent.clone();
-    assert!(!settings.forget_missing(), "everything still exists");
-    assert_eq!(settings.recent, before);
+    settings.opened(&names[names.len() - 3], at(5_000));
+    assert_eq!(settings.recent[0].folder, again);
+    assert_eq!(settings.recent[0].opened, Some(5_000));
+    assert_eq!(
+        settings.recent.iter().filter(|p| p.folder == again).count(),
+        1
+    );
+    // A folder that is gone is reported missing and kept, in its place.
+    let folders = settings.recent_folders();
+    assert!(missing_in(&folders, &existing_folders(&folders)).is_empty());
     std::fs::remove_dir_all(&newest).unwrap();
-    assert!(settings.forget_missing());
-    let expected: Vec<PathBuf> = before.into_iter().filter(|p| *p != newest).collect();
-    assert_eq!(settings.recent, expected);
-    // The pruned list is what is saved.
+    assert_eq!(
+        missing_in(&folders, &existing_folders(&folders)),
+        std::slice::from_ref(&newest)
+    );
+    assert_eq!(settings.recent_folders(), folders, "nothing is forgotten");
+    // The list is saved with its times.
     let file = SettingsFile::in_folder(&config);
     file.save(&settings).unwrap();
-    assert_eq!(file.load().settings.recent, expected);
-    settings.clear_recent();
-    assert!(settings.recent.is_empty());
+    assert_eq!(file.load().settings.recent, settings.recent);
     std::fs::remove_dir_all(config).unwrap();
 }
 
-/// An answer about folders applies only to the list it was asked about: a
-/// project added since is never looked at, so it is never forgotten by it
+/// A missing-folder answer is about the list it was asked about: a project
+/// added since was never looked at, so it is never reported missing by it
 /// (UI-15; owner's review of pull request 479).
 #[test]
-fn req_ui_15_a_folder_answer_forgets_only_what_it_was_asked_about() {
+fn req_ui_15_a_folder_answer_reports_only_what_it_was_asked_about() {
     let a = PathBuf::from("/projects/a");
-    let b = PathBuf::from("/projects/b");
     let gone = PathBuf::from("/projects/gone");
+    assert_eq!(
+        missing_in(&[a.clone(), gone.clone()], std::slice::from_ref(&a)),
+        [gone]
+    );
+    assert!(missing_in(std::slice::from_ref(&a), std::slice::from_ref(&a)).is_empty());
+}
+
+/// Removing one entry, or clearing the list, can be undone; Locate…
+/// replaces a missing entry by the project found (UI-23; decision
+/// 0735 items 2 and 5).
+#[test]
+fn req_ui_23_removing_and_clearing_can_be_undone_and_locate_replaces_the_entry() {
+    let entry = |name: &str, t: u64| RecentProject {
+        folder: PathBuf::from(format!("/cam/{name}")),
+        opened: Some(t),
+    };
     let mut settings = UserSettings {
-        recent: vec![b.clone(), a.clone(), gone.clone()],
+        recent: vec![entry("a", 3), entry("b", 2), entry("c", 1)],
         ..UserSettings::default()
     };
-    // Asked about [a, gone] before b was added; only a exists.
-    let changed = settings.forget_missing_in(&[a.clone(), gone], std::slice::from_ref(&a));
-    assert!(changed);
-    assert_eq!(settings.recent, [b.clone(), a.clone()]);
-    // Nothing missing: nothing changes.
-    assert!(!settings.forget_missing_in(&[a.clone(), b.clone()], &[a, b]));
+    let removed = settings.remove_recent(Path::new("/cam/b")).unwrap();
+    assert_eq!(removed.0, 1);
+    assert_eq!(
+        settings.recent_folders(),
+        [PathBuf::from("/cam/a"), "/cam/c".into()]
+    );
+    assert!(settings.remove_recent(Path::new("/cam/none")).is_none());
+    settings.restore_recent(vec![removed]);
+    assert_eq!(
+        settings.recent,
+        [entry("a", 3), entry("b", 2), entry("c", 1)]
+    );
+    // Clear, then Undo, gives the same list in the same order.
+    let all = settings.clear_recent();
+    assert!(settings.recent.is_empty());
+    settings.restore_recent(all);
+    assert_eq!(
+        settings.recent,
+        [entry("a", 3), entry("b", 2), entry("c", 1)]
+    );
+    // An entry listed again since it was removed is not doubled by Undo.
+    let removed = settings.remove_recent(Path::new("/cam/c")).unwrap();
+    settings.opened(Path::new("/cam/c"), at(9));
+    settings.restore_recent(vec![removed]);
+    assert_eq!(
+        settings
+            .recent
+            .iter()
+            .filter(|p| p.folder == Path::new("/cam/c"))
+            .count(),
+        1
+    );
+    // Locate…: the missing entry is replaced by the project found.
+    settings.relocated(Path::new("/cam/a"), Path::new("/cam/moved/a"), at(10));
+    assert_eq!(settings.recent[0], entry("moved/a", 10));
+    assert!(
+        !settings
+            .recent
+            .iter()
+            .any(|p| p.folder == Path::new("/cam/a"))
+    );
 }
 
 #[test]
@@ -621,4 +689,24 @@ fn req_ui_15_an_older_file_without_the_maximised_state_opens_centred() {
         maximised.settings.window_start(),
         WindowStart::Maximised { restore: None }
     );
+}
+
+#[test]
+fn req_ui_18_req_ui_15_the_display_unit_is_personal_and_survives_restart() {
+    let file = SettingsFile::in_folder(&folder("units"));
+    let mut settings = UserSettings::default();
+    assert_eq!(settings.units, "mm");
+    settings.units = "in".to_owned();
+    file.save(&settings).unwrap();
+    let loaded = file.load();
+    assert!(loaded.problem.is_none());
+    assert_eq!(loaded.settings.units, "in");
+    // Anything but "mm" or "in" reads as millimetres.
+    settings.units = "furlongs".to_owned();
+    assert_eq!(settings.clamped().units, "mm");
+    let upper = UserSettings {
+        units: " IN ".to_owned(),
+        ..UserSettings::default()
+    };
+    assert_eq!(upper.clamped().units, "in");
 }

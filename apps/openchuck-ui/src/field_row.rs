@@ -20,7 +20,6 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{self, Key, RichText, Stroke};
 
-use crate::arith;
 use crate::theme::{DARK, RADIUS, width};
 
 /// Text being typed into fields, and refused values with their reasons, by
@@ -44,6 +43,13 @@ pub struct FieldState {
     /// Fields whose conflict is gone, with the typed text kept for Enter to
     /// apply (issue #870).
     forgiven: std::collections::BTreeSet<String>,
+    /// What the last entry typed with a unit stored, said under its field
+    /// until the field is typed in again (UI-18): "Stored as 0.127 mm".
+    stored: BTreeMap<String, String>,
+    /// The last text a number box gave its caller, in the stored unit, with
+    /// the text the box showed for it: a caller that refuses the value keeps
+    /// the stored text, and the box shows what was typed (UI-18).
+    committed: BTreeMap<String, (String, String)>,
 }
 
 impl FieldState {
@@ -54,6 +60,8 @@ impl FieldState {
         self.conflicts.clear();
         self.forgiven.clear();
         self.unreadable.clear();
+        self.stored.clear();
+        self.committed.clear();
         self.shown = None;
     }
 
@@ -96,6 +104,8 @@ impl FieldState {
         self.text.retain(|key, _| !key.starts_with(prefix));
         self.errors.retain(|key, _| !key.starts_with(prefix));
         self.unreadable.retain(|key, _| !key.starts_with(prefix));
+        self.stored.retain(|key, _| !key.starts_with(prefix));
+        self.committed.retain(|key, _| !key.starts_with(prefix));
     }
 
     /// Records the outcome of applying a committed value of `key`: accepted
@@ -108,8 +118,14 @@ impl FieldState {
                 self.unreadable.remove(key);
                 self.conflicts.remove(key);
                 self.forgiven.remove(key);
+                self.committed.remove(key);
             }
             Err(e) => {
+                // The box shows the entry as it was typed, as `refuse` does,
+                // not the number it was read as (UI-18, UI-26).
+                if let Some((_, typed)) = self.committed.get(key) {
+                    self.text.insert(key.to_owned(), typed.clone());
+                }
                 self.errors.insert(key.to_owned(), e);
             }
         }
@@ -117,7 +133,11 @@ impl FieldState {
 
     /// Marks `key` refused with `reason`, keeping `typed` in the field.
     pub fn refuse(&mut self, key: &str, typed: &str, reason: String) {
-        self.text.insert(key.to_owned(), typed.to_owned());
+        let typed = match self.committed.get(key) {
+            Some((stored, shown)) if stored == typed => shown.clone(),
+            _ => typed.to_owned(),
+        };
+        self.text.insert(key.to_owned(), typed);
         self.errors.insert(key.to_owned(), reason);
         self.conflicts.remove(key);
         self.forgiven.remove(key);
@@ -504,6 +524,39 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
             .filter(|text| !text.is_empty())
     });
     let warned = warned_text.is_some() && !marked;
+    // Lengths and feeds are shown and read in the user's unit; the row's
+    // `applied` and what it gives back stay in its stored unit (UI-18).
+    let display = crate::units::display(ui.ctx());
+    let shown_unit = if row.number {
+        crate::units::shown_unit(row.unit, display)
+    } else {
+        row.unit
+    };
+    let shown_applied = if row.number {
+        crate::units::shown_text(&row.applied, row.unit, display)
+    } else {
+        row.applied.clone()
+    };
+    let hint = row.hint.as_deref().map(|h| {
+        if row.number {
+            crate::units::shown_hint(h, row.unit, display)
+        } else {
+            h.to_owned()
+        }
+    });
+    // What an entry stores, in the row's stored unit. The text the box shows
+    // for the applied value gives the applied value back exactly, so a value
+    // shown rounded in inches is never stored again (UI-18).
+    let read = |text: &str| -> Result<crate::units::Read, String> {
+        if text.trim() == shown_applied.trim() {
+            Ok(crate::units::Read {
+                stored: row.applied.clone(),
+                typed_unit: None,
+            })
+        } else {
+            crate::units::read(text, row.unit, display)
+        }
+    };
     if row.scroll_to || shown.as_ref().is_some_and(|(_, scroll)| *scroll) {
         ui.scroll_to_cursor(Some(egui::Align::Center));
     }
@@ -513,7 +566,7 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
         }
         let mut typed = state
             .typed(row.key)
-            .map_or_else(|| row.applied.clone(), str::to_owned);
+            .map_or_else(|| shown_applied.clone(), str::to_owned);
         // The box takes the rest of the row as one fixed rectangle, so what is
         // typed in it cannot change its size or the size of the pane around
         // it (a row that grew with its content made the inspector widen).
@@ -521,7 +574,7 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
         let box_height = ui.text_style_height(&egui::TextStyle::Monospace) + 2.0 * margin.y;
         let (frame_rect, _) = ui.allocate_exact_size(
             egui::vec2(
-                if row.number || row.compact || !row.unit.is_empty() {
+                if row.number || row.compact || !shown_unit.is_empty() {
                     number_width(ui.available_width())
                 } else {
                     ui.available_width().max(60.0)
@@ -544,9 +597,9 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
             // The row draws the box; the edit inside it is only its text. egui
             // 0.37 raises an edit to the height of a button.
             ui.spacing_mut().interact_size.y = 0.0;
-            let unit = (!row.unit.is_empty()).then(|| {
+            let unit = (!shown_unit.is_empty()).then(|| {
                 ui.painter().layout_no_wrap(
-                    row.unit.to_owned(),
+                    shown_unit.to_owned(),
                     egui::TextStyle::Body.resolve(ui.style()),
                     DARK.muted,
                 )
@@ -560,7 +613,7 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
                 .font(egui::TextStyle::Monospace)
                 .desired_width((ui.available_width() - unit_width).max(0.0))
                 .interactive(row.enabled);
-            if let Some(hint) = &row.hint {
+            if let Some(hint) = &hint {
                 edit = edit.hint_text(RichText::new(hint).color(DARK.muted));
             }
             let response = ui.add(edit);
@@ -606,7 +659,7 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
             tooltip.push(row.description.to_owned());
         }
         if row.applied.trim().is_empty()
-            && let Some(hint) = &row.hint
+            && let Some(hint) = &hint
         {
             tooltip.push(hint.clone());
         }
@@ -627,16 +680,21 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
             state.unreadable.remove(row.key);
             state.conflicts.remove(row.key);
             state.forgiven.remove(row.key);
+            state.stored.remove(row.key);
+            // What was committed before is not what is typed now.
+            state.committed.remove(row.key);
         }
         if crate::pending_edits::take_discard(ui.ctx(), response.id) {
             state.text.remove(row.key);
             state.errors.remove(row.key);
             state.unreadable.remove(row.key);
-            typed = row.applied.clone();
+            // Nothing was stored, so no note says it was.
+            state.stored.remove(row.key);
+            typed = shown_applied.clone();
         }
         if let Some(reason) = crate::pending_edits::take_refusal(ui.ctx(), response.id) {
             state.refuse(row.key, &typed, reason);
-            if row.number && arith::entry_text(&typed, places(row.unit)).is_err() {
+            if row.number && read(&typed).is_err() {
                 state
                     .unreadable
                     .insert(row.key.to_owned(), row.label.to_owned());
@@ -653,16 +711,26 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
                     || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape))))
         {
             if ui.input(|i| i.key_pressed(Key::Escape)) {
-                // Esc puts back the last applied text (section 8).
+                // Esc puts back the last applied text (section 8), and a
+                // refused entry's "Stored as" note goes with it.
                 state.text.remove(row.key);
                 state.errors.remove(row.key);
                 state.unreadable.remove(row.key);
+                state.stored.remove(row.key);
             } else if state.text.contains_key(row.key) {
                 // A sum is worked out here, so what is applied and kept is
                 // only the number (UI-26); an entry that cannot be read is
                 // refused and the last good value stays (NFR-07).
                 let entry = if row.number && !typed.trim().is_empty() {
-                    arith::entry_text(&typed, places(row.unit))
+                    read(&typed).map(|r| {
+                        if r.typed_unit.is_some() {
+                            state.stored.insert(
+                                row.key.to_owned(),
+                                crate::units::stored_note(&r.stored, row.unit, display),
+                            );
+                        }
+                        r.stored
+                    })
                 } else {
                     Ok(typed.clone())
                 };
@@ -678,7 +746,18 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
                         if text.trim() == row.applied.trim() && error.is_none() {
                             state.text.remove(row.key);
                         } else {
-                            state.text.insert(row.key.to_owned(), text.clone());
+                            // Kept as the box shows it until the new value
+                            // comes back as `applied`.
+                            let shown = if row.number {
+                                crate::units::shown_text(&text, row.unit, display)
+                            } else {
+                                text.clone()
+                            };
+                            state.text.insert(row.key.to_owned(), shown);
+                            // A refusal shows the entry as it was typed.
+                            state
+                                .committed
+                                .insert(row.key.to_owned(), (text.clone(), typed.clone()));
                             outcome = Outcome::Commit(text);
                         }
                     }
@@ -687,13 +766,13 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
         }
         let pending = state
             .typed(row.key)
-            .filter(|text| text.trim() != row.applied.trim())
+            .filter(|text| text.trim() != shown_applied.trim())
             .map(|text| {
                 if let Some(reason) = state.error(row.key) {
                     return Err(reason.to_owned());
                 }
                 let checked = if row.number && !text.trim().is_empty() {
-                    arith::entry_text(text, places(row.unit))
+                    read(text).map(|r| r.stored)
                 } else {
                     Ok(text.to_owned())
                 };
@@ -720,6 +799,8 @@ pub fn text_row(ui: &mut egui::Ui, state: &mut FieldState, row: &TextRow<'_>) ->
         warning_line(ui, text);
     } else if let Some(text) = warned_text.as_deref() {
         warning_line(ui, text);
+    } else if let Some(note) = state.stored.get(row.key) {
+        note_line(ui, note, DARK.muted);
     }
     // A value committed to the field "Show setting" opened answers it.
     if shown.is_some() && matches!(outcome, Outcome::Commit(_)) {
@@ -967,6 +1048,18 @@ pub fn segmented(
     current: Option<usize>,
     enabled: bool,
 ) -> Option<usize> {
+    segmented_described(ui, options, current, enabled, "")
+}
+
+/// [`segmented`], showing a row's `description` while a segment has the
+/// keyboard, as the row's drop-down list does (UI-14; issue #868 item 5).
+fn segmented_described(
+    ui: &mut egui::Ui,
+    options: &[&str],
+    current: Option<usize>,
+    enabled: bool,
+    description: &str,
+) -> Option<usize> {
     let mut chosen = None;
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -981,7 +1074,7 @@ pub fn segmented(
             .stroke(Stroke::new(1.0, DARK.line))
             .corner_radius(0.0)
             .selected(on);
-            let response = ui.add_enabled(enabled, button);
+            let response = describe_on_focus(ui.add_enabled(enabled, button), description);
             crate::pending_edits::track(ui, &response, option, None);
             if response.clicked() && !on {
                 chosen = Some(i);
@@ -1028,7 +1121,7 @@ pub fn choice_row(
         if (2..=4).contains(&options.len())
             && segmented_width(ui, options) + 2.0 <= ui.available_width()
         {
-            segmented(ui, options, current, enabled)
+            segmented_described(ui, options, current, enabled, description)
         } else {
             let mut chosen = None;
             let shown = current
@@ -1244,6 +1337,58 @@ mod tests {
     /// A field's description, which its label shows on hover, opens on the
     /// box while the box has the keyboard: the label is not a Tab stop
     /// (UI-14; CodeRabbit on #858).
+    /// Issue #868 item 5: a choice row drawn as segments shows its
+    /// description while a segment has the keyboard, as its drop-down list
+    /// does (UI-14).
+    #[test]
+    fn req_ui_14_a_segmented_choices_description_opens_on_focus() {
+        let ctx = egui::Context::default();
+        let description = "How the part is held in the chuck";
+        let tab = egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut texts = Vec::new();
+        for events in [vec![], vec![tab], vec![], vec![]] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 300.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut segmented_drawn = false;
+            let mut output = ctx.run_ui(input, |ui| {
+                let options = ["Round", "Square"];
+                segmented_drawn = segmented_width(ui, &options) + 2.0 <= ui.available_width();
+                choice_row(ui, "shape", "Shape", description, &options, Some(0), true);
+            });
+            assert!(segmented_drawn, "the row is wide enough for segments");
+            output.textures_delta.clear();
+            texts.clear();
+            fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+                match shape {
+                    egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+                    egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                    _ => {}
+                }
+            }
+            output
+                .shapes
+                .iter()
+                .for_each(|s| walk(&s.shape, &mut texts));
+        }
+        assert!(
+            ctx.memory(|m| m.focused()).is_some(),
+            "Tab gave a segment the keyboard"
+        );
+        assert!(texts.iter().any(|t| t.contains(description)), "{texts:?}");
+    }
+
     #[test]
     fn req_ui_14_a_fields_description_opens_on_its_box_on_focus() {
         let ctx = egui::Context::default();
@@ -1323,6 +1468,99 @@ mod tests {
         assert_eq!(outcome, Outcome::Commit("0.25".to_owned()));
         state.result("stepover", Ok(()));
         assert_eq!(state.typed("stepover"), None);
+    }
+
+    #[test]
+    fn req_ui_26_req_ui_07_a_refusal_after_an_undo_shows_what_was_typed_then() {
+        let ctx = egui::Context::default();
+        let mut state = FieldState::default();
+        let row = |focus| TextRow {
+            number: true,
+            ..stepover(focus)
+        };
+        let type_sum = |state: &mut FieldState, text: &str| {
+            frame(&ctx, state, &row(true), Vec::new());
+            frame(
+                &ctx,
+                state,
+                &row(false),
+                vec![
+                    key(Key::End),
+                    egui::Event::Key {
+                        key: Key::Home,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::SHIFT,
+                    },
+                ],
+            );
+            frame(
+                &ctx,
+                state,
+                &row(false),
+                vec![egui::Event::Text(text.to_owned())],
+            );
+            frame(&ctx, state, &row(false), vec![key(Key::Enter)])
+        };
+        // A sum committed and applied: 1.2 is stored.
+        assert_eq!(
+            type_sum(&mut state, "1+0.2"),
+            Outcome::Commit("1.200".to_owned())
+        );
+        state.result("stepover", Ok(()));
+        // An undo clears the form; 1.200 is then typed and refused. The box
+        // keeps the 1.200 the user typed, not the earlier sum.
+        state.clear();
+        state.refuse("stepover", "1.200", "Refused.".to_owned());
+        assert_eq!(state.typed("stepover"), Some("1.200"));
+        // A refusal of the commit itself still shows the entry as typed.
+        state.clear();
+        assert_eq!(
+            type_sum(&mut state, "2+0.5"),
+            Outcome::Commit("2.500".to_owned())
+        );
+        state.refuse("stepover", "2.500", "Refused.".to_owned());
+        assert_eq!(state.typed("stepover"), Some("2+0.5"));
+    }
+
+    #[test]
+    fn req_ui_26_req_ui_07_a_value_its_caller_refuses_keeps_the_entry_as_typed() {
+        let ctx = egui::Context::default();
+        let mut state = FieldState::default();
+        let row = |focus| TextRow {
+            number: true,
+            ..stepover(focus)
+        };
+        frame(&ctx, &mut state, &row(true), Vec::new());
+        frame(
+            &ctx,
+            &mut state,
+            &row(false),
+            vec![
+                key(Key::End),
+                egui::Event::Key {
+                    key: Key::Home,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::SHIFT,
+                },
+            ],
+        );
+        frame(
+            &ctx,
+            &mut state,
+            &row(false),
+            vec![egui::Event::Text("2+0.5".to_owned())],
+        );
+        let outcome = frame(&ctx, &mut state, &row(false), vec![key(Key::Enter)]);
+        assert_eq!(outcome, Outcome::Commit("2.500".to_owned()));
+        // The caller refuses the value through `result`, as the machine
+        // library and the facing rows do: the box keeps what was typed.
+        state.result("stepover", Err("Refused.".to_owned()));
+        assert_eq!(state.typed("stepover"), Some("2+0.5"));
+        assert_eq!(state.error("stepover"), Some("Refused."));
     }
 
     #[test]

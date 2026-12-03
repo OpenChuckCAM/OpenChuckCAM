@@ -1,0 +1,285 @@
+From 2cba3f00886feeeddaf0250561b2dffb137b844e Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 18:03:59 +0000
+Subject: [PATCH 34/39] SE-2: a temporary trace of the triangle and clips
+ behind a failing answer, and a part-edge test
+
+OPENCHUCK_SE2_TRACE is a temporary SE2-SWITCH, removed before the pull
+request. For each answer short of its acceptance it prints to stderr:
+- the interval and the point;
+- whether the answer came from the recheck;
+- the best value's triangle, with its face and band;
+- each neighbour of that triangle (index, face, band, convex, normal);
+- the clip depths the search used.
+
+It is for lane SE-PERF's replay of the blisk's blade-tip poses.
+
+Also a test of a tool within the tolerance of a coarse cylinder just
+inside its end cap's rim (a real convex edge between exact faces): it
+passes, and a cut 0.0105 mm deep still fails. It did not reproduce the
+blisk's false reading.
+
+Lane SIMUL-EDGE, SE-2 integration step 3.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEio1igy9GEBpYPeg9pPq
+---
+ crates/openchuck-path/src/brep.rs       |   2 +
+ crates/openchuck-path/src/gap.rs        |  67 ++++++++++++++
+ crates/openchuck-path/tests/tool_gap.rs | 113 ++++++++++++++++++++++++
+ 3 files changed, 182 insertions(+)
+
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index cd123cb6..fefe86d8 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -3418,7 +3418,9 @@ impl SurfaceSource for BrepSurface {
+             && largest > 0.5 * RECHECK_BAND
+         {
+             let since = std::time::Instant::now();
++            crate::gap::IN_RECHECK.with(|c| c.set(true));
+             let better = self.recheck(profile, line, query, surface, bands, &faces, &short);
++            crate::gap::IN_RECHECK.with(|c| c.set(false));
+             crate::gap::se2_stat(0, since);
+             if let Some(better) = better {
+                 return Some(better);
+diff --git a/crates/openchuck-path/src/gap.rs b/crates/openchuck-path/src/gap.rs
+index 0a235ea1..1e43e2b0 100644
+--- a/crates/openchuck-path/src/gap.rs
++++ b/crates/openchuck-path/src/gap.rs
+@@ -180,6 +180,61 @@ fn note_short(t: u32) {
+     });
+ }
+ 
++thread_local! {
++    /// SE2-SWITCH: whether this thread is inside the STEP surface's recheck.
++    pub(crate) static IN_RECHECK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
++/// SE2-SWITCH: with `OPENCHUCK_SE2_TRACE` set, prints to stderr, for an
++/// answer short of its acceptance: its interval, the point, whether it came
++/// from the recheck, the best value's triangle (its face and band) and every
++/// neighbour of that triangle (its index, face, normal angle, whether it
++/// clips and the depth it asks). Temporary, for lane SE-PERF's replay;
++/// removed before the pull request.
++#[allow(clippy::print_stderr)]
++fn se2_trace(state: &Search<'_, '_>, lower: f64, upper: f64, accept: f64, at: Point3) {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    if !*ON.get_or_init(|| std::env::var_os("OPENCHUCK_SE2_TRACE").is_some()) || lower >= accept {
++        return;
++    }
++    let Some(t) = state.best_triangle else {
++        return;
++    };
++    let band = (state.error)(t);
++    let face = (state.faces)(t);
++    let neighbours = (state.neighbours)(t);
++    // The triangle's own normal, from the first neighbour's view is not
++    // known here: the clips' depths are printed as the search took them.
++    let clips = state.clips.get(&t);
++    let mut text = format!(
++        "SE2TRACE lower {lower:.6} upper {upper:.6} at ({:.4},{:.4},{:.4}) recheck {} tri {t} face {:?} band ({:.6},{:.6}) neighbours",
++        at.x,
++        at.y,
++        at.z,
++        IN_RECHECK.with(std::cell::Cell::get),
++        face,
++        band.above,
++        band.below
++    );
++    for (n, _, convex, j) in &neighbours {
++        text.push_str(&format!(
++            " [{j} face {:?} band {:.6} convex {convex} n ({:.3},{:.3},{:.3})]",
++            (state.faces)(*j),
++            (state.error)(*j).above,
++            n.x,
++            n.y,
++            n.z
++        ));
++    }
++    if let Some((list, _)) = clips {
++        text.push_str(" clip depths");
++        for (_, _, depth) in list {
++            text.push_str(&format!(" {depth:.6}"));
++        }
++    }
++    eprintln!("{text}");
++}
++
+ /// SE2-SWITCH: whether this thread answers by the old rule.
+ pub(crate) fn old_rule() -> bool {
+     OLD_RULE.with(std::cell::Cell::get)
+@@ -2285,6 +2340,7 @@ pub(crate) fn search(
+         queue: BinaryHeap::new(),
+         order: 0,
+         best: None,
++        best_triangle: None,
+         limit,
+         error,
+         neighbours,
+@@ -2421,6 +2477,13 @@ pub(crate) fn search(
+         });
+     }
+     let (found, at, band) = state.best?;
++    se2_trace(
++        &state,
++        lower.min(found),
++        found + band.above + band.below,
++        accept,
++        at,
++    );
+     (lower <= limit).then_some(ToolGap {
+         lower: lower.min(found),
+         upper: found + band.above + band.below,
+@@ -2459,6 +2522,8 @@ struct Search<'a, 'b> {
+     /// The best value found less how far its triangle's surface may lie
+     /// outside it, its point, and the triangle's band.
+     best: Option<(f64, Point3, Band)>,
++    /// SE2-SWITCH: the triangle the best value is on, for the trace.
++    best_triangle: Option<u32>,
+     limit: f64,
+     /// How far the exact surface each triangle stands for lies outside and
+     /// inside it (zero for a mesh, which is its own surface): the outside
+@@ -2968,6 +3033,7 @@ impl Search<'_, '_> {
+             && self.best.is_none_or(|(b, _, _)| h - e < b)
+         {
+             self.best = Some((h - e, at, band));
++            self.best_triangle = Some(piece.triangle);
+         }
+         Piece {
+             lower: piece.lower.max(bound.max(-self.limit) - e),
+@@ -3124,6 +3190,7 @@ impl Search<'_, '_> {
+             hint = f;
+             if self.best.is_none_or(|(b, _, _)| h - e < b) {
+                 self.best = Some((h - e, at, band));
++                self.best_triangle = Some(piece.triangle);
+             }
+         }
+         Piece {
+diff --git a/crates/openchuck-path/tests/tool_gap.rs b/crates/openchuck-path/tests/tool_gap.rs
+index 4733e815..30f223a0 100644
+--- a/crates/openchuck-path/tests/tool_gap.rs
++++ b/crates/openchuck-path/tests/tool_gap.rs
+@@ -811,6 +811,119 @@ fn req_op_12_tool_gap_of_an_exact_part_does_not_depend_on_its_triangles_winding(
+     assert_eq!(answers[0].lower.to_bits(), answers[1].lower.to_bits());
+ }
+ 
++/// An exact cylinder of radius 10 along X from 0 to 10, coarsely
++/// tessellated (`round` facets), closed at X 10 by a flat end cap: the cap's
++/// rim is a real convex edge between two exact faces, and the cylinder's
++/// triangles lie well inside it (its sagitta).
++fn capped_cylinder(round: usize) -> openchuck_types::brep::BrepModel {
++    use openchuck_types::brep::{BrepFace, BrepModel, FaceId, Frame, Surface};
++    let (r, length, along) = (10.0, 10.0, 10usize);
++    let ring = |x: f64| -> Vec<Point3> {
++        (0..round)
++            .map(|i| {
++                let a = std::f64::consts::TAU * i as f64 / round as f64;
++                Point3::new(x, r * a.cos(), r * a.sin())
++            })
++            .collect()
++    };
++    let mut side = TriangleMesh::default();
++    for j in 0..=along {
++        side.vertices.extend(ring(length * j as f64 / along as f64));
++    }
++    let at = |i: usize, j: usize| u32::try_from(j * round + i % round).unwrap();
++    for j in 0..along {
++        for i in 0..round {
++            side.triangles
++                .push([at(i, j), at(i + 1, j), at(i + 1, j + 1)]);
++            side.triangles
++                .push([at(i, j), at(i + 1, j + 1), at(i, j + 1)]);
++        }
++    }
++    let mut cap = TriangleMesh::default();
++    cap.vertices.push(Point3::new(length, 0.0, 0.0));
++    cap.vertices.extend(ring(length));
++    for i in 0..round {
++        let (a, b) = (
++            u32::try_from(1 + i).unwrap(),
++            u32::try_from(1 + (i + 1) % round).unwrap(),
++        );
++        cap.triangles.push([0, a, b]);
++    }
++    let x = Vec3::new(1.0, 0.0, 0.0);
++    let y = Vec3::new(0.0, 1.0, 0.0);
++    let face = |id: u32, geometry: Surface, uv: [f64; 4], tessellation: TriangleMesh| BrepFace {
++        id: FaceId(id),
++        surface: geometry.kind(),
++        body: 0,
++        edges: vec![],
++        geometry,
++        reversed: false,
++        uv_bounds: uv,
++        trims: vec![],
++        tessellation,
++    };
++    BrepModel {
++        faces: vec![
++            face(
++                0,
++                Surface::Cylinder {
++                    frame: Frame {
++                        origin: Point3::ORIGIN,
++                        x: y,
++                        y: x.cross(y),
++                        z: x,
++                    },
++                    radius: r,
++                },
++                [0.0, std::f64::consts::TAU, 0.0, length],
++                side,
++            ),
++            face(
++                1,
++                Surface::Plane {
++                    frame: Frame {
++                        origin: Point3::new(length, 0.0, 0.0),
++                        x: y,
++                        y: x.cross(y),
++                        z: x,
++                    },
++                },
++                [-r, r, -r, r],
++                cap,
++            ),
++        ],
++        ..BrepModel::default()
++    }
++}
++
++#[test]
++fn req_op_12_a_tool_within_the_tolerance_of_a_curved_face_beside_a_part_edge_passes() {
++    // The blisk's blade tips (lane SE-PERF's replays of 28 Nov 2026): a tool
++    // cutting a curved face within the tolerance, beside a real convex edge,
++    // read as cut to the layer below the face across the edge. That face
++    // counts a point once it is the tolerance less the curved face's error
++    // below the curved triangle's plane, and the coarse curved triangles
++    // have a large error. The recheck must refine those neighbours too, not
++    // only the triangles left short: a ball 0.008 mm into the cylinder just
++    // inside the cap's rim then passes; 0.0105 mm into it still fails.
++    let model = capped_cylinder(48);
++    let surface = BrepSurface::new(&model).unwrap();
++    let tolerance = 0.01;
++    let query = GapQuery::pose(1.25 * tolerance).accept_above(-tolerance);
++    let ask = |depth: f64| {
++        // On the top line, 0.3 mm in from the cap, the ball's axis straight
++        // up: its deepest point `depth` inside the cylinder.
++        let centre = Point3::new(9.7, 0.0, 10.0 + 1.0 - depth);
++        surface
++            .tool_gap(&ball(1.0), &line(centre + UP * (-1.0), UP), &query)
++            .unwrap()
++    };
++    let g = ask(0.008);
++    assert!(g.lower >= -tolerance, "{g:?} fails a cut 0.008 deep");
++    let g = ask(0.0105);
++    assert!(g.lower < -tolerance, "{g:?} passes a cut 0.0105 deep");
++}
++
+ #[test]
+ fn req_gc_07_req_nfr_06_tool_gap_is_the_same_on_every_thread() {
+     let surface = Arc::new(mesh(&ridge(5.0)));
+-- 
+2.43.0
+

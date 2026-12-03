@@ -72,6 +72,7 @@ impl Strategy for OneRing {
             .collect();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -2738,6 +2739,7 @@ impl Strategy for OnePoint {
         let c = input.surface.drop_tool(input.tool, &line).into_iter();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points: c
@@ -2868,6 +2870,7 @@ impl Strategy for OneLine {
             .collect();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,

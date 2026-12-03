@@ -742,6 +742,31 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("Start X"), "{text}");
+        // It opens the section it names, Part position, at either end of the
+        // stock; with a cylinder it stays with the work offset.
+        assert_eq!(
+            crate::overview::setup_part_of(&past.kind, words),
+            Some(crate::overview::SetupPart::PartPosition)
+        );
+        let end = SetupWarning {
+            kind: SetupWarningKind::OutsideTravel {
+                what: "the end of the stock",
+                axis: "X",
+                value: 4.0,
+                min: -207.0,
+                max: -1.0,
+                setup_x: Some(202.39),
+            },
+            unconfirmed: Vec::new(),
+        };
+        assert_eq!(
+            crate::overview::setup_part_of(&end.kind, words),
+            Some(crate::overview::SetupPart::PartPosition)
+        );
+        assert_eq!(
+            crate::overview::setup_part_of(&past.kind, plain),
+            Some(crate::overview::SetupPart::WorkOffset)
+        );
         // The Offset along X help.
         let help = |stock: Option<Stock>| {
             let mut setup =
@@ -755,6 +780,20 @@ mod tests {
             "{bounds}"
         );
         assert!(!bounds.contains("Start X"), "{bounds}");
+        // The held regions are measured from the stock's ends and the
+        // automatic tabs from the part, so they move with this stock; only
+        // tabs placed by hand and the work zero stay.
+        assert!(
+            bounds.contains(
+                "the held regions and the automatic tabs move with it; tabs you placed by hand \
+                 and the work zero stay where they are"
+            ),
+            "{bounds}"
+        );
+        // Positions in the setup are the work frame's (decision record 0699),
+        // as in the help for the other stock shapes.
+        assert!(!bounds.contains("rotary reference point"), "{bounds}");
+        assert!(!bounds.contains("the held regions and tabs"), "{bounds}");
         assert_eq!(
             help(Some(cylinder)),
             crate::setup_form::PART_OFFSET_EXPLAINED
