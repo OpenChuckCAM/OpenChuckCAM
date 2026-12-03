@@ -1,0 +1,408 @@
+// Scratch prototype (lane B brainstorm): a move check by separation of an
+// eroded, swept convex tool from the triangles (tool-side measure), with a
+// second-order (sagitta) bound for the turn. Not product code.
+use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+use openchuck_types::geometry::{Point3, Vec3};
+use openchuck_types::mesh::TriangleMesh;
+use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
+use std::time::Instant;
+
+type V = [f64; 3];
+fn sub(a: V, b: V) -> V { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+fn add(a: V, b: V) -> V { [a[0] + b[0], a[1] + b[1], a[2] + b[2]] }
+fn mul(a: V, s: f64) -> V { [a[0] * s, a[1] * s, a[2] * s] }
+fn dot(a: V, b: V) -> f64 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+fn cross(a: V, b: V) -> V { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+fn len(a: V) -> f64 { dot(a, a).sqrt() }
+fn neg(a: V) -> V { [-a[0], -a[1], -a[2]] }
+
+/// A cylinder (flat end tool, eroded): from tip + axis*z0 to tip + axis*z1, radius r.
+#[derive(Clone, Copy)]
+struct Cyl { tip: V, axis: V, z0: f64, z1: f64, r: f64 }
+impl Cyl {
+    fn support(&self, d: V) -> V {
+        let da = dot(d, self.axis);
+        let base = add(self.tip, mul(self.axis, if da > 0.0 { self.z1 } else { self.z0 }));
+        let perp = sub(d, mul(self.axis, da));
+        let l = len(perp);
+        if l > 1e-9 * len(d) { add(base, mul(perp, self.r / l)) } else { base }
+    }
+}
+/// hull(a, b) inflated by eps.
+struct Body { a: Cyl, b: Cyl, eps: f64 }
+impl Body {
+    fn support(&self, d: V) -> V {
+        let (p, q) = (self.a.support(d), self.b.support(d));
+        let s = if dot(p, d) >= dot(q, d) { p } else { q };
+        let l = len(d);
+        if self.eps > 0.0 && l > 1e-300 { add(s, mul(d, self.eps / l)) } else { s }
+    }
+    fn aabb(&self) -> (V, V) {
+        let mut lo = [0.0; 3]; let mut hi = [0.0; 3];
+        for k in 0..3 {
+            let mut d = [0.0; 3]; d[k] = 1.0; hi[k] = self.support(d)[k];
+            d[k] = -1.0; lo[k] = self.support(d)[k];
+        }
+        (lo, hi)
+    }
+}
+
+/// GJK on the Minkowski difference given by `s`, by the closest point of
+/// the simplex to the origin. Some(false): the plane square to `v` separates
+/// (a proof: every point y of the set has y.v >= w.v > 0). Some(true): the
+/// simplex holds the origin. None: undecided within the cap.
+static VERBOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn gjk(s: &dyn Fn(V) -> V, start: V, iters: &mut u64) -> Option<bool> {
+    let mut d = start;
+    if dot(d, d) < 1e-300 { d = [1.0, 0.0, 0.0]; }
+    let mut sx: Vec<V> = vec![s(neg(d))];
+    let mut v = sx[0];
+    for _ in 0..200 {
+        *iters += 1;
+        let vv = dot(v, v);
+        if !vv.is_finite() { return None; }
+        if vv < 1e-24 { return Some(true); }
+        let w = s(neg(v));
+        if dot(v, w) > 0.0 { return Some(false); }
+        if sx.iter().any(|p| *p == w) { return None; }
+        sx.push(w);
+        let (p, kept) = closest(&sx);
+        if VERBOSE.load(std::sync::atomic::Ordering::Relaxed) { eprintln!("v {v:?} w {w:?} -> p {p:?} kept {}", kept.len()); }
+        sx = kept;
+        if sx.len() == 4 { return Some(true); }
+        v = p;
+    }
+    None
+}
+/// The closest point of the simplex to the origin and the corners that hold it.
+fn closest(sx: &[V]) -> (V, Vec<V>) {
+    match sx.len() {
+        1 => (sx[0], vec![sx[0]]),
+        2 => seg(sx[0], sx[1]),
+        3 => tri3(sx[0], sx[1], sx[2]),
+        _ => {
+            let (a, b, c, d) = (sx[0], sx[1], sx[2], sx[3]);
+            // inside when on the inner side of every face
+            let side = |p: V, q: V, r: V, o: V| { let n = cross(sub(q, p), sub(r, p)); (dot(neg(p), n), dot(sub(o, p), n)) };
+            let faces = [(a, b, c, d), (a, c, d, b), (a, d, b, c), (b, d, c, a)];
+            let mut inside = true;
+            let mut best: Option<(f64, V, Vec<V>)> = None;
+            let scale = [a, b, c, d].iter().map(|p| len(*p)).fold(0.0, f64::max).max(1e-300);
+            for (p, q, r, o) in faces {
+                let n = cross(sub(q, p), sub(r, p));
+                let nl = len(n);
+                let (so, sp) = side(p, q, r, o);
+                // a flat tetrahedron holds nothing
+                let el = len(sub(q, p)) * len(sub(r, p));
+                if !(nl > 1e-6 * el && sp.abs() > 1e-7 * el * len(sub(o, p)) && so.abs() > 1e-9 * el * scale && so * sp > 0.0) { inside = false; }
+                let (x, kept) = tri3(p, q, r);
+                let dd = dot(x, x);
+                if best.as_ref().is_none_or(|b| dd < b.0) { best = Some((dd, x, kept)); }
+            }
+            if inside { return ([0.0; 3], sx.to_vec()); }
+            match best { Some((_, x, kept)) => (x, kept), None => ([0.0; 3], sx.to_vec()) }
+        }
+    }
+}
+fn seg(a: V, b: V) -> (V, Vec<V>) {
+    let ab = sub(b, a);
+    let t = -dot(a, ab);
+    let den = dot(ab, ab);
+    if t <= 0.0 || den <= 0.0 { (a, vec![a]) } else if t >= den { (b, vec![b]) } else { (add(a, mul(ab, t / den)), vec![a, b]) }
+}
+fn tri3(a: V, b: V, c: V) -> (V, Vec<V>) {
+    // Ericson 5.1.5 with p = origin
+    let (ab, ac, ap) = (sub(b, a), sub(c, a), neg(a));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    if d1 <= 0.0 && d2 <= 0.0 { return (a, vec![a]); }
+    let bp = neg(b);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    if d3 >= 0.0 && d4 <= d3 { return (b, vec![b]); }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 { let t = d1 / (d1 - d3); return (add(a, mul(ab, t)), vec![a, b]); }
+    let cp = neg(c);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    if d6 >= 0.0 && d5 <= d6 { return (c, vec![c]); }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 { let t = d2 / (d2 - d6); return (add(a, mul(ac, t)), vec![a, c]); }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 { let t = (d4 - d3) / ((d4 - d3) + (d5 - d6)); return (add(b, mul(sub(c, b), t)), vec![b, c]); }
+    let sum = va + vb + vc;
+    if !(sum > 0.0) || !(1.0 / sum).is_finite() {
+        // a flat triangle: the nearest of its sides
+        let mut best = seg(a, b);
+        for cand in [seg(a, c), seg(b, c)] { if dot(cand.0, cand.0) < dot(best.0, best.0) { best = cand; } }
+        return best;
+    }
+    let den = 1.0 / sum;
+    (add(a, add(mul(ab, vb * den), mul(ac, vc * den))), vec![a, b, c])
+}
+
+struct Node { lo: V, hi: V, left: u32, right: u32, first: u32, count: u32 }
+struct Bvh { nodes: Vec<Node>, tris: Vec<[V; 3]> }
+impl Bvh {
+    fn build(mut tris: Vec<[V; 3]>) -> Self {
+        let mut nodes = Vec::new();
+        let n = tris.len();
+        Self::rec(&mut nodes, &mut tris, 0, n);
+        Bvh { nodes, tris }
+    }
+    fn rec(nodes: &mut Vec<Node>, tris: &mut [[V; 3]], first: usize, count: usize) -> u32 {
+        let mut lo = [f64::INFINITY; 3]; let mut hi = [f64::NEG_INFINITY; 3];
+        for t in &tris[first..first + count] { for p in t { for k in 0..3 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); } } }
+        let id = nodes.len() as u32;
+        nodes.push(Node { lo, hi, left: 0, right: 0, first: first as u32, count: count as u32 });
+        if count > 4 {
+            let k = (0..3).max_by(|&i, &j| (hi[i] - lo[i]).total_cmp(&(hi[j] - lo[j]))).unwrap();
+            tris[first..first + count].sort_by(|a, b| (a[0][k] + a[1][k] + a[2][k]).total_cmp(&(b[0][k] + b[1][k] + b[2][k])));
+            let h = count / 2;
+            let l = Self::rec(nodes, tris, first, h);
+            let r = Self::rec(nodes, tris, first + h, count - h);
+            nodes[id as usize].left = l; nodes[id as usize].right = r; nodes[id as usize].count = 0;
+        }
+        id
+    }
+    /// Whether the body is proven clear of every triangle. Counts work.
+    fn clear(&self, body: &Body, st: &mut Stats) -> bool {
+        let (blo, bhi) = body.aabb();
+        let centre = mul(add(blo, bhi), 0.5);
+        let mut stack = vec![0u32];
+        while let Some(i) = stack.pop() {
+            let n = &self.nodes[i as usize];
+            if (0..3).any(|k| n.lo[k] > bhi[k] || n.hi[k] < blo[k]) { continue; }
+            if n.count == 0 {
+                st.boxes += 1;
+                let (lo, hi) = (n.lo, n.hi);
+                let s = |d: V| sub(body.support(d), [if d[0] < 0.0 { hi[0] } else { lo[0] }, if d[1] < 0.0 { hi[1] } else { lo[1] }, if d[2] < 0.0 { hi[2] } else { lo[2] }]);
+                // support of box along -d: corner minimizing d
+                let c = mul(add(lo, hi), 0.5);
+                if gjk(&s, sub(centre, c), &mut st.iters) == Some(false) { continue; }
+                stack.push(n.right); stack.push(n.left);
+            } else {
+                for t in &self.tris[n.first as usize..(n.first + n.count) as usize] {
+                    if (0..3).any(|k| t.iter().all(|p| p[k] > bhi[k]) || t.iter().all(|p| p[k] < blo[k])) { continue; }
+                    st.tris += 1;
+                    let s = |d: V| {
+                        let m = [dot(t[0], d), dot(t[1], d), dot(t[2], d)];
+                        let j = if m[0] <= m[1] && m[0] <= m[2] { 0 } else if m[1] <= m[2] { 1 } else { 2 };
+                        sub(body.support(d), t[j])
+                    };
+                    let c = mul(add(add(t[0], t[1]), t[2]), 1.0 / 3.0);
+                    match gjk(&s, sub(centre, c), &mut st.iters) {
+                        Some(false) => {}
+                        Some(true) => {
+                            if std::env::var_os("DBG2").is_some() && body.eps == 0.0 && len(sub(body.a.tip, body.b.tip)) < 3e-3 && !VERBOSE.load(std::sync::atomic::Ordering::Relaxed) {
+                                VERBOSE.store(true, std::sync::atomic::Ordering::Relaxed);
+                                eprintln!("RERUN tri {t:?} a.tip {:?} b.tip {:?} axis {:?} start {:?}", body.a.tip, body.b.tip, body.a.axis, sub(centre, c));
+                                let mut it = 0; let r = gjk(&s, sub(centre, c), &mut it); eprintln!("-> {r:?}");
+                                std::process::exit(0);
+                            }
+                            if std::env::var_os("DBG").is_some() && body.eps == 0.0 && len(sub(body.a.tip, body.b.tip)) < 3e-3 {
+                                // brute force: deepest triangle point inside cylinder a
+                                let mut best = f64::NEG_INFINITY;
+                                for i in 0..=60 { for j in 0..=(60 - i) { let (u, v) = (i as f64 / 60.0, j as f64 / 60.0);
+                                    let p = add(add(mul(t[0], 1.0 - u - v), mul(t[1], u)), mul(t[2], v));
+                                    let dd = sub(p, body.a.tip); let z = dot(dd, body.a.axis); let r = len(sub(dd, mul(body.a.axis, z)));
+                                    best = best.max((body.a.r - r).min(z - body.a.z0).min(body.a.z1 - z)); } }
+                                eprintln!("GJK true: tri {t:?} brute depth in eroded cyl a {best:.6} tip {:?} ax {:?}", body.a.tip, body.a.axis);
+                            }
+                            return false
+                        }
+                        None => { st.undecided += 1; return false; }
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
+#[derive(Default)]
+struct Stats { boxes: u64, tris: u64, iters: u64, undecided: u64, stretches: u64 }
+
+struct Move { t0: V, ax: V, sweep: V, rp: V, ra: V, angle: f64, travel: f64, nb: u64, ns: u64, failed: bool, us: f64 }
+fn turn(v: V, n: V, a: f64) -> V {
+    let along = mul(n, dot(v, n));
+    let (s, c) = a.sin_cos();
+    add(add(along, mul(sub(v, along), c)), mul(cross(n, v), s))
+}
+impl Move {
+    fn pose(&self, f: f64) -> (V, V) {
+        let start = add(self.t0, mul(self.sweep, f));
+        if self.angle == 0.0 { return (start, self.ax); }
+        (add(self.rp, turn(sub(start, self.rp), self.ra, f * self.angle)), turn(self.ax, self.ra, f * self.angle))
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args[1] == "case" {
+        let t: [V; 3] = [[0.0, 5.805689811706543, -19.1387996673584], [0.0, 6.737800121307373, 18.830900192260742], [0.0, 6.737800121307373, -18.830900192260742]];
+        let c = Cyl { tip: [0.048638237847222224, 6.016099035569453, 19.06929620954251], axis: [0.0, 0.3136558599602646, 0.9495367299439168], z0: 0.01, z1: 15.99, r: 1.49 };
+        let body = Body { a: c, b: c, eps: 0.0 };
+        let s = |d: V| { let m = [dot(t[0], d), dot(t[1], d), dot(t[2], d)]; let j = if m[0] <= m[1] && m[0] <= m[2] { 0 } else if m[1] <= m[2] { 1 } else { 2 }; sub(body.support(d), t[j]) };
+        let mut it = 0;
+        VERBOSE.store(true, std::sync::atomic::Ordering::Relaxed);
+        println!("{:?} iters {it}", gjk(&s, [1.0, 0.0, 0.0], &mut it));
+        return;
+    }
+    let (stl, log) = (&args[1], &args[2]);
+    let tol: f64 = args.get(3).map_or(0.01, |s| s.parse().unwrap());
+    let verify: usize = args.get(4).map_or(0, |s| s.parse().unwrap());
+    let (radius, flute) = (1.5, 16.0);
+    let bytes = std::fs::read(stl).unwrap();
+    let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+    let mut tris = Vec::new();
+    let mut mesh = TriangleMesh::default();
+    for t in 0..count {
+        let base = 84 + 50 * t + 12;
+        let mut tr = [[0.0; 3]; 3];
+        let mut ids = [0u32; 3];
+        for k in 0..3 {
+            let at = |o: usize| { let i = base + 12 * k + o; f64::from(f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap())) };
+            tr[k] = [at(0), at(4), at(8)];
+            mesh.vertices.push(Point3::new(tr[k][0], tr[k][1], tr[k][2]));
+            ids[k] = (mesh.vertices.len() - 1) as u32;
+        }
+        mesh.triangles.push(ids);
+        tris.push(tr);
+    }
+    // The project's transform: centre on rotary axis then translate; the log is in model frame as the path sees it.
+    let shift: V = [args.get(5).map_or(0.0, |s| s.parse().unwrap()), args.get(6).map_or(0.0, |s| s.parse().unwrap()), args.get(7).map_or(0.0, |s| s.parse().unwrap())];
+    for t in &mut tris { for p in t.iter_mut() { *p = add(*p, shift); } }
+    for v in &mut mesh.vertices { *v = Point3::new(v.x + shift[0], v.y + shift[1], v.z + shift[2]); }
+    let mut lo = [f64::INFINITY; 3]; let mut hi = [f64::NEG_INFINITY; 3];
+    for t in &tris { for p in t { for k in 0..3 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); } } }
+    eprintln!("triangles {count} bounds {lo:?} {hi:?}");
+    let bvh = Bvh::build(tris);
+    let moves: Vec<Move> = std::fs::read_to_string(log).unwrap().lines().filter_map(|l| {
+        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+        (v.len() == 21).then(|| Move { t0: [v[0], v[1], v[2]], ax: [v[3], v[4], v[5]], sweep: [v[6], v[7], v[8]], rp: [v[9], v[10], v[11]], ra: [v[12], v[13], v[14]], angle: v[15], travel: v[16], nb: v[17] as u64, ns: v[18] as u64, failed: v[19] != 0.0, us: v[20] })
+    }).collect();
+    // The part's reach from the rotary line (for the turn's bound).
+    let m0 = &moves[0];
+    let (rp, ra) = moves.iter().find(|m| m.angle != 0.0).map_or((m0.rp, [1.0, 0.0, 0.0]), |m| (m.rp, m.ra));
+    let mut part_reach = 0.0f64;
+    for t in &bvh.tris { for p in t { let d = sub(*p, rp); part_reach = part_reach.max(len(sub(d, mul(ra, dot(d, ra))))); } }
+    eprintln!("moves {} part reach {part_reach:.3}", moves.len());
+    let eps_share = 0.25;
+    let err: f64 = std::env::var("ERR").ok().map_or(0.0, |s| s.parse().unwrap());
+    let ero = tol - err;
+    let mut st = Stats::default();
+    let t_all = Instant::now();
+    let mut verdicts = Vec::with_capacity(moves.len());
+    let mut per_move_stretch = Vec::new();
+    for m in &moves {
+        let s_len = len(m.sweep);
+        // |p''| <= angle^2 * rho + 2 |angle| |sweep| over f in [0,1]; rho: tool points that can hold a surface point.
+        let rho = part_reach + tol;
+        let k2 = m.angle * m.angle * rho + 2.0 * m.angle.abs() * s_len;
+        let before = st.stretches;
+        let mut stack = vec![(0.0f64, 1.0f64)];
+        let mut fail: Option<f64> = None;
+        while let Some((fa, fb)) = stack.pop() {
+            let df = fb - fa;
+            let eps = df * df / 8.0 * k2;
+            if eps > eps_share * tol { let fm = 0.5 * (fa + fb); stack.push((fm, fb)); stack.push((fa, fm)); continue; }
+            st.stretches += 1;
+            let cyl = |f: f64| { let (tip, axis) = m.pose(f); Cyl { tip, axis, z0: ero, z1: flute - ero, r: radius - ero } };
+            let body = Body { a: cyl(fa), b: cyl(fb), eps };
+            if bvh.clear(&body, &mut st) { continue; }
+            if df * m.travel < 2e-3 || st.stretches - before > 4096 { fail = Some(0.5 * (fa + fb)); break; }
+            let fm = 0.5 * (fa + fb); stack.push((fm, fb)); stack.push((fa, fm));
+        }
+        per_move_stretch.push(st.stretches - before);
+        verdicts.push(fail);
+    }
+    let secs = t_all.elapsed().as_secs_f64();
+    let n = moves.len() as f64;
+    let failed = verdicts.iter().filter(|v| v.is_some()).count();
+    let prod_failed = moves.iter().filter(|m| m.failed).count();
+    let both = moves.iter().zip(&verdicts).filter(|(m, v)| m.failed && v.is_some()).count();
+    per_move_stretch.sort_unstable();
+    let q = |p: f64| per_move_stretch[((per_move_stretch.len() - 1) as f64 * p) as usize];
+    println!("prototype: {} moves in {secs:.2} s single thread ({:.1} us/move); stretches {} (median {} p90 {} max {}); boxes {} tris {} gjk iters {} undecided {}", moves.len(), secs * 1e6 / n, st.stretches, q(0.5), q(0.9), q(1.0), st.boxes, st.tris, st.iters, st.undecided);
+    println!("prototype failed {failed}; product failed {prod_failed}; both {both}");
+    let prod_us: f64 = moves.iter().map(|m| m.us).sum();
+    let prod_q: u64 = moves.iter().map(|m| m.nb + m.ns).sum();
+    println!("product (logged, thread time, contended): {:.1} s over these moves, {} queries ({:.1} per move)", prod_us / 1e6, prod_q, prod_q as f64 / n);
+    if let Ok(nn) = std::env::var("NODES") {
+        let nn: usize = nn.parse().unwrap();
+        let profile = ToolProfile { segments: vec![ProfileSegment::Line { to: ProfilePoint::new(radius, 0.0) }, ProfileSegment::Line { to: ProfilePoint::new(radius, flute) }] }.validate().unwrap();
+        let tool = ConvexTool::new(&profile).unwrap();
+        let geom = Geometry::of_mesh(&mesh).unwrap();
+        let settings = Settings { margin: 1.0, tolerance: 0.0002, budget: 4_000_000 };
+        let step = (moves.len() / nn).max(1);
+        let mut d = Vec::new();
+        for m in moves.iter().step_by(step) {
+            let (tip, ax) = m.pose(0.0);
+            if let Ok(b) = geom.clearance(&tool, Point3::new(tip[0], tip[1], tip[2]), Vec3::new(ax[0], ax[1], ax[2]), &settings) { d.push(b.upper); }
+        }
+        d.sort_by(f64::total_cmp);
+        let q = |p: f64| d[((d.len() - 1) as f64 * p) as usize];
+        println!("clearance at the first pose of {} moves: min {:.5} p10 {:.5} p25 {:.5} median {:.5} p75 {:.5} p90 {:.5} max {:.5}; share deeper than 0.002: {:.3}; deeper than 0.0069: {:.3}; deeper than 0.01: {:.3}", d.len(), q(0.0), q(0.1), q(0.25), q(0.5), q(0.75), q(0.9), q(1.0), d.iter().filter(|x| **x < -0.002).count() as f64 / d.len() as f64, d.iter().filter(|x| **x < -0.0069).count() as f64 / d.len() as f64, d.iter().filter(|x| **x < -0.01).count() as f64 / d.len() as f64);
+        return;
+    }
+    if verify > 0 {
+        // Against the independent checker (decision 0255): its clearance is the tool-side measure.
+        let profile = ToolProfile { segments: vec![ProfileSegment::Line { to: ProfilePoint::new(radius, 0.0) }, ProfileSegment::Line { to: ProfilePoint::new(radius, flute) }] }.validate().unwrap();
+        let tool = ConvexTool::new(&profile).unwrap();
+        let geom = Geometry::of_mesh(&mesh).unwrap();
+        let settings = Settings { margin: 1.0, tolerance: 0.0005, budget: 4_000_000 };
+        let step = (moves.len() / verify).max(1);
+        let (mut checked, mut unsound, mut worst_pass, mut errs) = (0, 0, f64::INFINITY, 0);
+        let t = Instant::now();
+        for (m, v) in moves.iter().zip(&verdicts).step_by(step) {
+            if v.is_some() { continue; }
+            for k in 0..=4 {
+                let (tip, ax) = m.pose(k as f64 / 4.0);
+                match geom.clearance(&tool, Point3::new(tip[0], tip[1], tip[2]), Vec3::new(ax[0], ax[1], ax[2]), &settings) {
+                    Ok(b) => { checked += 1; worst_pass = worst_pass.min(b.upper); if b.upper < -ero - 1e-6 { unsound += 1; println!("UNSOUND upper {} lower {} at f {}", b.upper, b.lower, k as f64 / 4.0); } }
+                    Err(_) => errs += 1,
+                }
+            }
+        }
+        println!("checker on passed moves: {checked} poses in {:.1} s, deepest clearance found {worst_pass:.5}, below -tol: {unsound}, checker errors {errs}", t.elapsed().as_secs_f64());
+        // Moves the product failed and the prototype passed: the checker's two measures at 9 poses.
+        let (mut n_po, mut c_real, mut c_unproven, mut c_clear, mut cl_min) = (0, 0, 0, 0, f64::INFINITY);
+        let fg_settings = Settings { margin: 1.0, tolerance: 0.0005, budget: 60_000 };
+        for (m, v) in moves.iter().zip(&verdicts) {
+            if !(m.failed && v.is_none()) || n_po >= 24 || std::env::var_os("SKIP_FG").is_some() { continue; }
+            n_po += 1;
+            let (mut up, mut lo) = (f64::INFINITY, f64::INFINITY);
+            for k in 0..=8 {
+                let (tip, ax) = m.pose(k as f64 / 8.0);
+                let (tip, ax) = (Point3::new(tip[0], tip[1], tip[2]), Vec3::new(ax[0], ax[1], ax[2]));
+                match geom.face_gap(&tool, tip, ax, 1.25 * tol, tol, &fg_settings) { Ok(b) => { up = up.min(b.upper); lo = lo.min(b.lower); } Err(_) => { lo = f64::NEG_INFINITY; } }
+                if let Ok(b) = geom.clearance(&tool, tip, ax, &settings) { cl_min = cl_min.min(b.upper); }
+            }
+            if up < -tol { c_real += 1 } else if lo < -tol { c_unproven += 1 } else { c_clear += 1 }
+        }
+        println!("product-only failures checked {n_po}: checker face_gap (measure C) finds a cut deeper than tol at a sampled pose {c_real}; cannot prove within tol {c_unproven}; proves within tol at all 9 poses {c_clear}; deepest tool-side clearance over them {cl_min:.5}");
+        let (mut fchecked, mut real, mut band, mut clear) = (0, 0, 0, 0);
+        let mut depths = Vec::new();
+        for (m, v) in moves.iter().zip(&verdicts) {
+            let Some(f) = v else { continue };
+            if fchecked >= verify { break; }
+            // the deepest over a few poses round the failing stretch
+            let mut deepest = f64::INFINITY; let mut lower = f64::INFINITY;
+            for f in [0.0, 0.25, 0.5, 0.75, 1.0, *f] {
+                let (tip, ax) = m.pose(f);
+                if let Ok(b) = geom.clearance(&tool, Point3::new(tip[0], tip[1], tip[2]), Vec3::new(ax[0], ax[1], ax[2]), &settings) { if b.upper < deepest { deepest = b.upper; lower = b.lower; } }
+            }
+            fchecked += 1; depths.push(deepest);
+            if lower < -ero && deepest < -ero { real += 1 } else if deepest < -0.5 * ero { band += 1 } else {
+                clear += 1;
+                if clear <= 6 {
+                    // dense scan
+                    let mut scan = f64::INFINITY; let mut at = 0.0;
+                    for k in 0..=400 { let g = k as f64 / 400.0; let (tip, ax) = m.pose(g);
+                        if let Ok(b) = geom.clearance(&tool, Point3::new(tip[0], tip[1], tip[2]), Vec3::new(ax[0], ax[1], ax[2]), &settings) { if b.upper < scan { scan = b.upper; at = g; } } }
+                    println!("shallow fail: f {f:.6} sweep {:.4} angle {:.5} travel {:.3} product_failed {} t0 {:?} ax {:?}; dense scan deepest {scan:.5} at {at:.4}", len(m.sweep), m.angle, m.travel, m.failed, m.t0, m.ax);
+                }
+            }
+        }
+        depths.sort_by(f64::total_cmp);
+        println!("checker on {fchecked} failed moves: cut deeper than tol at a sampled pose {real}; between tol/2 and tol {band}; shallower {clear}; depths min {:?} median {:?} max {:?}", depths.first(), depths.get(depths.len() / 2), depths.last());
+    }
+}

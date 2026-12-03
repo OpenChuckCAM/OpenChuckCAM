@@ -94,6 +94,9 @@ pub struct WorkholdingPanel {
     /// What the last check found (amber), or why the last apply refused
     /// (red), with the tab each concerns.
     findings: Vec<WorkholdingFinding>,
+    /// The work frame the findings' text was written from, so that a change
+    /// to Zero at X forgets them rather than show two zeros side by side.
+    findings_frame: WorkFrame,
     refused: bool,
     message: Option<String>,
     /// The workholding the section's own Apply just stored: when the stored
@@ -143,8 +146,9 @@ struct Checking {
 }
 
 /// What a check of `setup`'s workholding depends on besides the draft: its
-/// part, the part offset (decision record 0201) and stock, and the tools of
-/// its operations. A check made on other inputs is stale.
+/// part, the part offset (decision record 0201), the work zero its findings
+/// are written from (decision record 0699) and stock, and the tools of its
+/// operations. A check made on other inputs is stale.
 fn check_inputs(app: &Application, setup: &Setup) -> String {
     let project = app.project();
     let tools: Vec<_> = project
@@ -158,9 +162,10 @@ fn check_inputs(app: &Application, setup: &Setup) -> String {
             (o.id, tool.map(|t| &t.tool))
         })
         .collect();
+    // The work zero too: a finding's text writes X from it (decision 0699).
     format!(
-        "{:?} {:?} {:?} {:?}",
-        setup.part, setup.frame.part_offset, setup.stock, tools
+        "{:?} {:?} {:?} {:?} {:?}",
+        setup.part, setup.frame.part_offset, setup.stock, tools, setup.frame.work_offset
     )
 }
 
@@ -279,6 +284,7 @@ impl WorkholdingPanel {
             facts: Facts::None,
             checking: None,
             findings: Vec::new(),
+            findings_frame: WorkFrame::of_setup(&setup.frame),
             refused: false,
             message: None,
             applied: None,
@@ -324,6 +330,14 @@ impl WorkholdingPanel {
     pub fn follow_project(&mut self, setup: &Setup) {
         if *self.draft.stored() != setup.workholding {
             self.follow_stored(&setup.workholding);
+        }
+        // What a check found is written from the work zero it was made with:
+        // another zero forgets it, and the user checks again (issue #1104).
+        let frame = WorkFrame::of_setup(&setup.frame);
+        if frame != self.findings_frame {
+            self.findings_frame = frame;
+            self.findings.clear();
+            self.refused = false;
         }
     }
 
@@ -373,9 +387,16 @@ impl WorkholdingPanel {
         if view.draft.is_none() && view.offered.is_empty() && view.failing.is_empty() {
             return None;
         }
+        // The descriptions it caches are written from the setup's work zero.
         let key = format!(
-            "{:?} {:?} {:?} {:?} {:?} {:?}",
-            view.draft, view.failing, view.offered, part, setup.stock, setup.workholding
+            "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+            view.draft,
+            view.failing,
+            view.offered,
+            part,
+            setup.stock,
+            setup.workholding,
+            WorkFrame::of_setup(&setup.frame)
         );
         if let Some((cached, draft)) = &self.view_cache
             && *cached == key
@@ -1628,6 +1649,7 @@ impl WorkholdingPanel {
         // tab shorter than a tool is stored with its warning (decision 0523,
         // the owner's answer B).
         let refuses = |found: &[WorkholdingFinding]| found.iter().any(|f| f.refuses);
+        self.findings_frame = WorkFrame::of_setup(&setup.frame);
         self.refused = apply && result.as_ref().map_or(true, |found| refuses(found));
         match result {
             Ok(found) if !refuses(&found) && apply => {
@@ -1848,6 +1870,11 @@ mod tests {
         let mut offset = setup.clone();
         offset.frame.part_offset = Millimetres(2.0);
         assert_ne!(before, check_inputs(&app, &offset));
+        // And a change to Zero at X, which the overlap findings' text is
+        // written from (issue #1104).
+        let mut zero = setup.clone();
+        zero.frame.work_offset.x = Millimetres(3.0);
+        assert_ne!(before, check_inputs(&app, &zero));
         // A draft edited or reverted while a clean check ran is not stored.
         let checked = Workholding::default();
         assert!(
@@ -2102,6 +2129,48 @@ mod tests {
             assert!(panel.has_unapplied_changes());
             assert!(text.contains(line), "grip {grip}: {text}");
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// CodeRabbit on #1059 (issue #1104): what the section draws and says is
+    /// written from the setup's work zero, so a change to Zero at X alone
+    /// rebuilds the viewport's descriptions and forgets the findings of a
+    /// check made from the old zero; an unchanged zero keeps both.
+    #[test]
+    fn req_ui_12_the_viewport_draft_and_the_findings_follow_a_change_of_zero_at_x() {
+        let (dir, app, _, setup_id) = cube_project("workholding-zero");
+        let setup = app.project().setup(setup_id).unwrap().clone();
+        let mut panel = WorkholdingPanel::new(&setup);
+        let ctx = egui::Context::default();
+        settle(&mut panel, &ctx, &app, &setup);
+        let first = panel.viewport_draft(&setup).unwrap();
+        assert!(!first.offered_solids.is_empty());
+        // The same setup again is the cached draft.
+        let again = panel.viewport_draft(&setup).unwrap();
+        assert_eq!(
+            format!("{:?}", first.offered),
+            format!("{:?}", again.offered)
+        );
+        let mut moved = setup.clone();
+        moved.frame.work_offset.x = Millimetres(5.0);
+        let second = panel.viewport_draft(&moved).unwrap();
+        assert_ne!(
+            format!("{:?}", first.offered_solids),
+            format!("{:?}", second.offered_solids),
+            "the descriptions are written from the new zero"
+        );
+        // A check's findings are of the zero they were made from.
+        let found = WorkholdingFinding {
+            tab: Some(0),
+            text: "Tab 1 overlaps another tab (X 12.000 to 14.000)".to_owned(),
+            refuses: false,
+        };
+        panel.finish_check(Ok(vec![found]), false, Workholding::default(), &setup);
+        assert_eq!(panel.findings.len(), 1);
+        panel.follow_project(&setup);
+        assert_eq!(panel.findings.len(), 1, "the same zero keeps them");
+        panel.follow_project(&moved);
+        assert!(panel.findings.is_empty(), "another zero forgets them");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

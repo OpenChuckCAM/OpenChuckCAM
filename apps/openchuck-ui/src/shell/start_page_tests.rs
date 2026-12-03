@@ -7,8 +7,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use eframe::egui;
+use openchuck_app::recent::{RecentProject, folder_forms};
 
 use super::checkpoint_tests::click;
 use super::frame_tests::{Rig, temp};
@@ -16,7 +18,7 @@ use super::{Dialog, Shell};
 
 /// A shell with no project open and `folders` recent project folders,
 /// `job-0` the newest.
-fn rig_with_recent(name: &str, folders: usize) -> (Rig, PathBuf, Vec<PathBuf>) {
+pub(super) fn rig_with_recent(name: &str, folders: usize) -> (Rig, PathBuf, Vec<PathBuf>) {
     let root = temp(name);
     let made: Vec<PathBuf> = (0..folders)
         .map(|i| {
@@ -26,14 +28,28 @@ fn rig_with_recent(name: &str, folders: usize) -> (Rig, PathBuf, Vec<PathBuf>) {
         })
         .collect();
     let mut rig = Rig::new(Shell::with_settings(false, None, None), Vec::new());
-    rig.shell.settings.recent = made.clone();
+    rig.shell.settings.recent = recent_entries(&made);
     rig.frame(Vec::new());
     rig.frame(Vec::new());
     (rig, root, made)
 }
 
+/// The entries for `made`, `job-0` opened five minutes ago and each next
+/// one five minutes before the last (all within the hour, so the labels
+/// never depend on the time of day: "5 min ago" to "50 min ago").
+pub(super) fn recent_entries(made: &[PathBuf]) -> Vec<RecentProject> {
+    let now = SystemTime::now();
+    made.iter()
+        .enumerate()
+        .map(|(i, folder)| {
+            let ago = Duration::from_secs(5 * 60 + 300 * i as u64);
+            RecentProject::new(folder.clone(), now - ago)
+        })
+        .collect()
+}
+
 /// The centre of the text `label`'s rectangle, if it is drawn.
-fn text_at(rig: &Rig, label: &str) -> Option<egui::Rect> {
+pub(super) fn text_at(rig: &Rig, label: &str) -> Option<egui::Rect> {
     rig.visible_text_rects()
         .into_iter()
         .find(|(t, _)| t == label)
@@ -110,9 +126,30 @@ fn req_ui_23_req_ui_15_the_start_card_lists_the_recent_projects_newest_first() {
         rows.windows(2).all(|w| w[0] < w[1]),
         "newest first: {rows:?}"
     );
-    // Each row shows its full path, muted, beside the name.
-    assert!(rig.shows(&super::checkpoints::shown(&made[1])));
-    assert!(rig.shows("Clear recent list"));
+    // Under each name, the folder that holds it (shortened only if it does
+    // not fit), and at the right when it was last opened.
+    let forms = folder_forms(&made[1], std::env::home_dir().as_deref());
+    assert!(
+        forms.iter().any(|f| rig.shows(f)),
+        "{forms:?} {:?}",
+        rig.texts()
+    );
+    let name = text_at(&rig, "job-1").unwrap();
+    let folder = rig
+        .visible_text_rects()
+        .into_iter()
+        .find(|(t, r)| forms.contains(t) && r.center().y > name.center().y)
+        .unwrap()
+        .1;
+    assert!(
+        folder.center().y > name.center().y + 8.0 && (folder.left() - name.left()).abs() < 1.0,
+        "the folder is under the name: {name:?} {folder:?}"
+    );
+    let when = text_at(&rig, "10 min ago").unwrap();
+    assert!(when.left() > name.right() && (when.center().y - name.bottom()).abs() < 20.0);
+    assert!(rig.shows("5 min ago") && rig.shows("15 min ago"));
+    assert!(rig.shows("Clear list"));
+    assert!(!rig.shows("Show all"), "three rows need no Show all");
     // The four steps stay below.
     assert!(rig.shows("Simulate"));
     std::fs::remove_dir_all(root).ok();
@@ -123,7 +160,7 @@ fn req_ui_23_with_nothing_recent_the_list_is_left_out() {
     let (rig, root, _) = rig_with_recent("start-none", 0);
     assert!(rig.shows("Start a project"));
     assert!(!rig.shows("RECENT PROJECTS"), "no empty heading");
-    assert!(!rig.shows("Clear recent list"));
+    assert!(!rig.shows("Clear list"));
     std::fs::remove_dir_all(root).ok();
 }
 
@@ -161,110 +198,6 @@ fn req_nfr_18_a_recent_row_on_the_card_is_logged_without_its_name() {
         rig.shell.logged_clicks
     );
     std::fs::remove_dir_all(root).ok();
-}
-
-#[test]
-fn req_ui_23_req_ui_14_each_recent_row_is_a_tab_stop_in_reading_order() {
-    let (mut rig, root, _) = rig_with_recent("start-tab", 3);
-    let rows: Vec<egui::Rect> = (0..3)
-        .map(|i| text_at(&rig, &format!("job-{i}")).unwrap())
-        .collect();
-    let mut reached = Vec::new();
-    let mut seen = Vec::new();
-    for _ in 0..60 {
-        rig.tab(false);
-        let Some(focused) = rig.focused() else {
-            continue;
-        };
-        seen.push(focused.rect);
-        if let Some(i) = rows.iter().position(|r| focused.rect.contains_rect(*r))
-            && !reached.contains(&i)
-        {
-            reached.push(i);
-        }
-    }
-    assert_eq!(
-        reached,
-        [0, 1, 2],
-        "Tab reaches the rows top to bottom: {rows:?} {seen:?}"
-    );
-    // Enter on a row opens it, as a click does.
-    for _ in 0..60 {
-        if rig.focused().is_some_and(|f| f.rect.contains_rect(rows[1])) {
-            break;
-        }
-        rig.tab(false);
-    }
-    rig.press(egui::Key::Enter, egui::Modifiers::NONE);
-    rig.frame(Vec::new());
-    assert!(
-        matches!(rig.shell.dialog, Some(Dialog::Folder { create: false, .. })),
-        "{:?}",
-        rig.shell.dialog
-    );
-    std::fs::remove_dir_all(root).ok();
-}
-
-#[test]
-fn req_ui_23_req_ui_15_clear_recent_list_on_the_card_empties_it() {
-    let (mut rig, root, _) = rig_with_recent("start-clear", 2);
-    click(&mut rig, "Clear recent list");
-    rig.frame(Vec::new());
-    assert!(rig.shell.settings.recent.is_empty());
-    assert!(!rig.shows("RECENT PROJECTS"));
-    std::fs::remove_dir_all(root).ok();
-}
-
-#[test]
-fn req_ui_23_a_gone_recent_folder_is_forgotten_from_the_card() {
-    let (mut rig, root, made) = rig_with_recent("start-gone", 2);
-    std::fs::remove_dir_all(&made[0]).unwrap();
-    // The check runs off the UI thread; it may have run before the folder
-    // went, so let it be due again.
-    rig.shell.recent_checked_at = None;
-    let deadline = std::time::Instant::now() + crate::testing::wait_limit(10);
-    while rig.shell.settings.recent.len() != 1 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the check never ended"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        rig.frame(Vec::new());
-    }
-    rig.frame(Vec::new());
-    assert!(!rig.shows("job-0"));
-    assert!(rig.shows("job-1"));
-    std::fs::remove_dir_all(root).ok();
-}
-
-#[test]
-fn req_ui_23_req_ui_16_the_start_card_fits_the_view_with_ten_recent_projects() {
-    // The verified sizes of UI-16, and 1366 × 768 as best effort (decision 0706).
-    for (w, h) in [(1920.0, 1080.0), (1920.0, 1000.0), (1366.0, 768.0)] {
-        let (mut rig, root, _) = rig_with_recent(&format!("start-fit-{w}-{h}"), 10);
-        rig.size = egui::vec2(w, h);
-        for _ in 0..4 {
-            rig.frame(Vec::new());
-        }
-        // The buttons and the drop zone stay in view, inside the window.
-        for text in ["Open project…", "New project…", "Clear recent list"] {
-            let rect = text_at(&rig, text).unwrap_or_else(|| panic!("{text} at {w}×{h}"));
-            assert!(rect.bottom() <= h && rect.top() >= 0.0, "{text} at {w}×{h}");
-        }
-        assert!(rig.shows("Drop an STL or STEP file here"));
-        // At most 560 points wide, inside the window, holding its buttons.
-        let card = rig
-            .ctx
-            .data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("start card")))
-            .unwrap();
-        assert!(card.width() <= 560.5, "{card:?}");
-        assert!(
-            card.right() <= w && card.bottom() <= h,
-            "{card:?} at {w}×{h}"
-        );
-        assert!(card.contains_rect(text_at(&rig, "Open project…").unwrap()));
-        std::fs::remove_dir_all(root).ok();
-    }
 }
 
 #[test]
