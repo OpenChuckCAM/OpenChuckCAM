@@ -1,8 +1,8 @@
 # Changelog
 
-## Next release (version set at the release push)
+## 0.90.0
 
-- **Family release (next release; PATH-QUALITY; issues #917 and #862):** `openchuck-path`'s simultaneous finishing no longer takes a section that surrounds the rotary axis for one that does not because a ray grazes an edge, and face flow cuts a face across the rotary axis with the side of the tool's tip, with a note, and no longer gives an infinite unreached area; no change to this crate.
+- **Family release (0.90.0; PATH-QUALITY; issues #917 and #862):** `openchuck-path`'s simultaneous finishing no longer takes a section that surrounds the rotary axis for one that does not because a ray grazes an edge, and face flow cuts a face across the rotary axis with the side of the tool's tip, with a note, and no longer gives an infinite unreached area; no change to this crate.
 
 ## 0.86.0
 
