@@ -722,7 +722,16 @@ fn req_op_29_req_sim_16_limit_tool_load_relieves_the_finish_on_the_blank() {
         let app = helical_on_the_blank(if on { "relief-on" } else { "relief-off" }, on);
         let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
         let simulation = run.simulation.as_ref().unwrap();
-        let load = simulation.setups.first().unwrap().operations.first().unwrap().load.as_ref().unwrap();
+        let load = simulation
+            .setups
+            .first()
+            .unwrap()
+            .operations
+            .first()
+            .unwrap()
+            .load
+            .as_ref()
+            .unwrap();
         (load.over, tool_load_warnings(&run))
     };
     let (off, _) = over(false);

@@ -357,3 +357,57 @@ fn req_op_29_a_rib_along_a_spiral_is_relieved() {
     assert!(levels.iter().any(|l| *l > 10_500), "{levels:?}");
     assert!(levels.iter().all(|l| *l < 13_000), "{levels:?}");
 }
+
+/// The angles of the axial passes over X 12 to 18, each with whether it is
+/// relieved there: whether any cut at that angle stands off the part.
+fn relieved_by_angle(path: &GeneratedPath) -> Vec<(i64, bool)> {
+    let mut by: BTreeMap<i64, bool> = BTreeMap::new();
+    for s in &path.group.segments {
+        if s.kind != MoveKind::Cutting || !(12.0..=18.0).contains(&s.end.tip.x) {
+            continue;
+        }
+        let a = (s.end.a.value().rem_euclid(360.0) * 10.0).round() as i64;
+        let up = s.end.tip.y.hypot(s.end.tip.z) > 10.05;
+        *by.entry(a).or_insert(false) |= up;
+    }
+    by.into_iter().collect()
+}
+
+#[test]
+fn req_op_29_a_pass_between_relieved_passes_is_relieved_too() {
+    // Q4 rule 4: square stock over X 10 to 20 stands 2.5 mm over the
+    // part at the middle of each flat and more towards its corners. With a
+    // limit a little over 2.5 mm deep, the passes near the middle of a flat
+    // are under it and those either side over it; the relief covers the
+    // whole run, so no pass inside it is left out and the layer edges line
+    // up from pass to pass.
+    let f = cylinder(13.5);
+    let AnalyticStock::Cylinder { x_start, x_end, .. } = f.stock else {
+        panic!("the fixture's stock is a cylinder");
+    };
+    let stock = Stepped(vec![
+        AnalyticStock::Cylinder {
+            radius: 10.3,
+            x_start,
+            x_end,
+        },
+        AnalyticStock::Box(openchuck_types::geometry::Aabb {
+            min: Point3::new(10.0, -12.5, -12.5),
+            max: Point3::new(20.0, 12.5, 12.5),
+        }),
+    ]);
+    let path = made_in(&f, &stock, &AxialFinishing, &limited(2.6));
+    let by = relieved_by_angle(&path);
+    assert!(by.iter().any(|(_, up)| !*up) || by.iter().all(|(_, up)| *up));
+    for k in 0..by.len() {
+        let before = by[(k + by.len() - 1) % by.len()].1;
+        let after = by[(k + 1) % by.len()].1;
+        if before && after {
+            assert!(
+                by[k].1,
+                "the pass at {}° is left out: {by:?}",
+                by[k].0 as f64 / 10.0
+            );
+        }
+    }
+}

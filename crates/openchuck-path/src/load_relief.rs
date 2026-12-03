@@ -38,6 +38,118 @@ pub const MIN_EXTENT_DIAMETERS: f64 = 3.0;
 /// away cuts as a first pass does, with the whole diameter (rule 1).
 pub const FRESH_WIDTH: f64 = 0.75;
 
+/// One pass as rules 1 to 3 find it on its own.
+struct Plan {
+    pass: Pass,
+    stations: Vec<Station>,
+    /// The depth allowed at each station, mm.
+    allowed: Vec<f64>,
+    /// Whether each station is in one of the pass's own zones.
+    own: Vec<bool>,
+    /// The stations at the middle of its short heavy stretches.
+    short: Vec<usize>,
+}
+
+/// Rule 4 of the record: which stations of each pass are relieved once the
+/// zones are made consistent across neighbouring passes. A station in a
+/// zone of its own stays; a station with relieved stations of other passes
+/// on both sides of it within a stepover and a half (a pass inside a run of
+/// relieved passes) joins; and a zone is widened along its pass over the
+/// stations next to it that have a relieved station of a neighbouring pass
+/// within that reach, so the layer edges line up from pass to pass. A
+/// station of the same pass counts as a neighbour only when it is more than
+/// two diameters away along it (the turn before, on a spiral).
+fn smooth(plans: &[Plan], diameter: f64) -> Vec<Vec<bool>> {
+    let mut widths: Vec<f64> = plans
+        .iter()
+        .flat_map(|p| p.stations.iter())
+        .filter(|st| !st.fresh)
+        .map(|st| st.width)
+        .collect();
+    widths.sort_by(f64::total_cmp);
+    let stepover = widths.get(widths.len() / 2).copied().unwrap_or(diameter);
+    let reach = 1.5 * stepover;
+    let mut grid = Near::new(reach);
+    let mut owners: BTreeMap<(i64, i64, i64), Vec<(usize, f64)>> = BTreeMap::new();
+    for (i, plan) in plans.iter().enumerate() {
+        for (st, own) in plan.stations.iter().zip(&plan.own) {
+            if *own {
+                grid.add(st.point.tip);
+                if let Some(c) = grid.cell(st.point.tip) {
+                    owners.entry(c).or_default().push((i, st.s));
+                }
+            }
+        }
+    }
+    let neighbours = |i: usize, st: &Station| -> Vec<Point3> {
+        let Some((cx, cy, cz)) = grid.cell(st.point.tip) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    let c = (cx + dx, cy + dy, cz + dz);
+                    let (Some(tips), Some(whose)) = (grid.cells.get(&c), owners.get(&c)) else {
+                        continue;
+                    };
+                    for (q, (j, s)) in tips.iter().zip(whose) {
+                        let same = *j == i && (s - st.s).abs() <= 2.0 * diameter;
+                        if !same && (*q - st.point.tip).length() <= reach {
+                            found.push(*q);
+                        }
+                    }
+                }
+            }
+        }
+        found
+    };
+    plans
+        .iter()
+        .enumerate()
+        .map(|(i, plan)| {
+            let mut marks = plan.own.clone();
+            let mut beside = vec![false; plan.stations.len()];
+            for (k, st) in plan.stations.iter().enumerate() {
+                if plan.own.get(k).copied().unwrap_or(false) {
+                    continue;
+                }
+                let near = neighbours(i, st);
+                let p = st.point.tip;
+                let between = near
+                    .iter()
+                    .any(|q1| near.iter().any(|q2| (*q1 - p).dot(*q2 - p) < 0.0));
+                if between && let Some(m) = marks.get_mut(k) {
+                    *m = true;
+                }
+                if let Some(b) = beside.get_mut(k) {
+                    *b = !near.is_empty();
+                }
+            }
+            // Widen each zone along the pass over the stations beside a
+            // neighbour's zone, both ways.
+            let n = marks.len();
+            for k in 1..n {
+                if marks.get(k - 1).copied().unwrap_or(false)
+                    && beside.get(k).copied().unwrap_or(false)
+                    && let Some(m) = marks.get_mut(k)
+                {
+                    *m = true;
+                }
+            }
+            for k in (0..n.saturating_sub(1)).rev() {
+                if marks.get(k + 1).copied().unwrap_or(false)
+                    && beside.get(k).copied().unwrap_or(false)
+                    && let Some(m) = marks.get_mut(k)
+                {
+                    *m = true;
+                }
+            }
+            marks
+        })
+        .collect()
+}
+
 /// The stations along a pass are no further apart than this fraction of the
 /// tool diameter (rule 1).
 pub const STATION_FRACTION: f64 = 0.1;
@@ -263,10 +375,14 @@ pub(crate) fn relieve(
     // cut within a diameter of it; less where the pass turns about the
     // rotary axis ([`allowed_depth`]); never more than the flutes.
     let mut near = Near::new(diameter);
-    let mut out = Vec::with_capacity(passes.len());
-    let (mut relieved, mut layers_made, mut spikes) = (0_usize, 0_usize, Vec::new());
+    // Rules 1 to 3, pass by pass: the stations, what each may take, and the
+    // zones and short stretches each pass finds on its own.
+    let mut plans: Vec<Plan> = Vec::with_capacity(passes.len());
     for pass in passes {
         let stations = stations(input, &pass, diameter, &mut near);
+        let mut allowed = Vec::with_capacity(stations.len());
+        let mut own = vec![false; stations.len()];
+        let mut short = Vec::new();
         let mut start = 0;
         while start < stations.len() {
             let fresh = stations.get(start).is_some_and(|s| s.fresh);
@@ -286,7 +402,7 @@ pub(crate) fn relieve(
                 widths.sort_by(f64::total_cmp);
                 widths.get(widths.len() / 2).copied().unwrap_or(diameter)
             };
-            let allowed: Vec<f64> = run
+            let here: Vec<f64> = run
                 .iter()
                 .map(|st| allowed_depth(limit / width, st.radius, st.turning).min(flutes))
                 .collect();
@@ -294,38 +410,103 @@ pub(crate) fn relieve(
             // allowed at each station, against one.
             let at: Vec<(f64, f64)> = run
                 .iter()
-                .zip(&allowed)
+                .zip(&here)
                 .map(|(st, a)| (st.s, st.depth / a))
                 .collect();
-            let (found, short) = zones(&at, 1.0, diameter);
-            for spike in short {
-                if let Some((st, a)) = run.iter().zip(&allowed).find(|(st, _)| st.s >= spike.at) {
-                    spikes.push((st.point.tip.x, st.point.a.value(), st.depth, *a));
-                }
-            }
+            let (found, spikes) = zones(&at, 1.0, diameter);
             for zone in found {
-                let inside = || {
-                    run.iter()
-                        .zip(&allowed)
-                        .filter(|(st, _)| st.s >= zone.start && st.s <= zone.end)
-                };
-                let deepest = inside().map(|(st, _)| st.depth).fold(0.0_f64, f64::max);
-                let least = inside().map(|(_, a)| *a).fold(f64::INFINITY, f64::min);
-                let n = layer_count(deepest, least);
-                if n < 2 {
-                    continue;
-                }
-                let span: Vec<&Station> = stations
-                    .iter()
-                    .filter(|s| s.s >= zone.start - diameter && s.s <= zone.end + diameter)
-                    .collect();
-                if let Some(layered) = layered(input, &span, deepest, n, slope) {
-                    out.push(layered);
-                    relieved += 1;
-                    layers_made += n - 1;
+                for (k, st) in run.iter().enumerate() {
+                    if st.s >= zone.start
+                        && st.s <= zone.end
+                        && let Some(flag) = own.get_mut(start + k)
+                    {
+                        *flag = true;
+                    }
                 }
             }
+            for spike in spikes {
+                if let Some(k) = run.iter().position(|st| st.s >= spike.at) {
+                    short.push(start + k);
+                }
+            }
+            allowed.extend(here);
             start = end;
+        }
+        plans.push(Plan {
+            pass,
+            stations,
+            allowed,
+            own,
+            short,
+        });
+    }
+    // Rule 4: across neighbouring passes.
+    let relieve_at = smooth(&plans, diameter);
+    // Rules 5 to 8: the layers over each zone, before its pass.
+    let mut out = Vec::with_capacity(plans.len());
+    let (mut relieved, mut layers_made, mut spikes) = (0_usize, 0_usize, Vec::new());
+    for (plan, marks) in plans.into_iter().zip(relieve_at) {
+        let Plan {
+            pass,
+            stations,
+            allowed,
+            short,
+            ..
+        } = plan;
+        // The zones once more, on the stations marked, run by run of a
+        // first pass's and a later pass's stations as rule 1 read them.
+        let mut found: Vec<Zone> = Vec::new();
+        let mut start = 0;
+        while start < stations.len() {
+            let fresh = stations.get(start).is_some_and(|s| s.fresh);
+            let end = stations
+                .iter()
+                .skip(start)
+                .position(|s| s.fresh != fresh)
+                .map_or(stations.len(), |k| start + k);
+            let at: Vec<(f64, f64)> = stations
+                .get(start..end)
+                .unwrap_or_default()
+                .iter()
+                .zip(marks.get(start..end).unwrap_or_default())
+                .map(|(st, m)| (st.s, if *m { 2.0 } else { 0.0 }))
+                .collect();
+            found.extend(zones(&at, 1.0, diameter).0);
+            start = end;
+        }
+        let inside = |s: f64| found.iter().any(|z| s >= z.start && s <= z.end);
+        for k in short {
+            if let (Some(st), Some(a)) = (stations.get(k), allowed.get(k))
+                && !inside(st.s)
+            {
+                spikes.push((st.point.tip.x, st.point.a.value(), st.depth, *a));
+            }
+        }
+        for zone in found {
+            let within = || {
+                stations
+                    .iter()
+                    .zip(&allowed)
+                    .filter(|(st, _)| st.s >= zone.start && st.s <= zone.end)
+            };
+            let deepest = within().map(|(st, _)| st.depth).fold(0.0_f64, f64::max);
+            let least = within().map(|(_, a)| *a).fold(f64::INFINITY, f64::min);
+            // A zone that rule 4 brought in may be within the limit on its
+            // own: it still takes two layers, so its edges line up with its
+            // neighbours'.
+            let n = layer_count(deepest, least).max(2);
+            if deepest <= 0.0 {
+                continue;
+            }
+            let span: Vec<&Station> = stations
+                .iter()
+                .filter(|s| s.s >= zone.start - diameter && s.s <= zone.end + diameter)
+                .collect();
+            if let Some(layered) = layered(input, &span, deepest, n, slope) {
+                out.push(layered);
+                relieved += 1;
+                layers_made += n - 1;
+            }
         }
         out.push(pass);
     }
