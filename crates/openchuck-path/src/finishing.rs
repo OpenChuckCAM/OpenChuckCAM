@@ -134,7 +134,6 @@ pub(crate) fn specs(free_ends: bool, layers: bool) -> Vec<ParameterSpec> {
                 default: Some(DEFAULT_FINISH_ALLOWANCE),
             },
         });
-        out.extend(crate::load_relief::specs());
         out.push(ParameterSpec {
             name: parameter::FINISHING_LAYERS.to_owned(),
             label: "Finishing layers".to_owned(),
@@ -160,6 +159,11 @@ pub(crate) fn specs(free_ends: bool, layers: bool) -> Vec<ParameterSpec> {
                 default: Some(0.0),
             },
         });
+    }
+    // Limit tool load after them, so the rows before it keep their places
+    // (OP-29).
+    if layers {
+        out.extend(crate::load_relief::specs());
     }
     out
 }
