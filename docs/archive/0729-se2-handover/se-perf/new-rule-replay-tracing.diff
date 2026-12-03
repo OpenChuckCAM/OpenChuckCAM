@@ -1,0 +1,139 @@
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index cd123cb..2292388 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -3364,7 +3364,12 @@ impl SurfaceSource for BrepSurface {
+         // A quarter of the limit (the caller's tolerance) is what each
+         // triangle may be from its face (OI-9974, the owner's answer of 26
+         // Nov 2026): a tessellation further than that is refined first.
+-        let target = 0.25 * query.limit;
++        // MEASUREMENT ONLY (lane SE-PERF): the refinement target's share of the limit.
++        let share = std::env::var("OCC_REFINE_SHARE")
++            .ok()
++            .and_then(|v| v.parse::<f64>().ok())
++            .unwrap_or(0.25);
++        let target = share * query.limit;
+         let even = crate::gap::Band::even(self.deflection);
+         let refined = (target.is_finite() && target > 0.0 && self.largest_error > target)
+             .then(|| self.refined_for(target))
+diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
+index 231d5f2..91b58ad 100644
+--- a/crates/openchuck-path/src/simultaneous.rs
++++ b/crates/openchuck-path/src/simultaneous.rs
+@@ -3326,6 +3326,14 @@ impl Plan<'_> {
+         )?;
+         let query = move_query(Vec3::ZERO, self.allowed);
+         let thin = self.thin_wall(&grown, &query, &g, profile);
++        if std::env::var("OCC_GOUGE").is_ok() {
++            eprintln!(
++                "GOUGE tip {:?} {:?} {:?} axis {:?} {:?} {:?} top {:?} radius {:?} lower {:?} upper {:?} thin {}",
++                grown.origin.x, grown.origin.y, grown.origin.z,
++                grown.axis.get().x, grown.axis.get().y, grown.axis.get().z,
++                profile.top(), profile.cutting_radius(), g.lower, g.upper, thin.is_some()
++            );
++        }
+         // A real point deeper than allowed was found, or only the bound
+         // fell short of proving the move.
+         let found = g.upper < -self.allowed;
+@@ -4911,3 +4919,101 @@ mod tests {
+         assert_eq!(crate::rotary::reversals(&ys, 0.0), 6);
+     }
+ }
++
++#[cfg(test)]
++mod zz_replay {
++    use super::*;
++    use openchuck_testkit::contact::{ContactError, ConvexTool, Geometry, Settings};
++    use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
++    use openchuck_types::mesh::TriangleMesh;
++
++    #[test]
++    fn zz_replay_step_gouges() {
++        let dir = std::env::var("REPLAY").unwrap();
++        let text = std::fs::read_to_string(format!("{dir}/step_refined.stl.txt")).unwrap();
++        let mut tris: Vec<([Point3; 3], f64)> = Vec::new();
++        for l in text.lines() {
++            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
++            let p = |k: usize| Point3::new(v[3 * k], v[3 * k + 1], v[3 * k + 2]);
++            tris.push(([p(0), p(1), p(2)], v[9]));
++        }
++        let (r, top) = (1.500078125, 16.000078125);
++        let profile = ToolProfile {
++            segments: vec![
++                ProfileSegment::Arc { to: ProfilePoint::new(r, r), centre: ProfilePoint::new(0.0, r) },
++                ProfileSegment::Line { to: ProfilePoint::new(r, top) },
++            ],
++        }
++        .validate()
++        .unwrap();
++        let tool = ConvexTool::new(&profile).unwrap();
++        for l in std::fs::read_to_string(format!("{dir}/gouges.txt")).unwrap().lines() {
++            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
++            let origin = Point3::new(v[0], v[1], v[2]);
++            let axis = UnitVec3::new(Vec3::new(v[3], v[4], v[5])).unwrap();
++            let end = origin + axis.get() * top;
++            let reach = r + 0.6;
++            let near = |p: Point3| {
++                let lo = |a: f64, b: f64| a.min(b) - reach;
++                let hi = |a: f64, b: f64| a.max(b) + reach;
++                p.x >= lo(origin.x, end.x) && p.x <= hi(origin.x, end.x)
++                    && p.y >= lo(origin.y, end.y) && p.y <= hi(origin.y, end.y)
++                    && p.z >= lo(origin.z, end.z) && p.z <= hi(origin.z, end.z)
++            };
++            let mut part = TriangleMesh::default();
++            let mut errs = Vec::new();
++            for (tri, e) in &tris {
++                if tri.iter().any(|p| near(*p)) {
++                    let base = u32::try_from(part.vertices.len()).unwrap();
++                    part.vertices.extend(tri);
++                    part.triangles.push([base, base + 1, base + 2]);
++                    errs.push(*e);
++                }
++            }
++            let geometry = Geometry::of_mesh(&part).unwrap();
++            let settings = Settings { margin: 2.0, tolerance: 1e-4, budget: 50_000 };
++            let (text, at) = match geometry.face_gap(&tool, origin, axis.get(), 0.0125, 0.01, &settings) {
++                Ok(b) => (format!("[{:.5}, {:.5}]", b.lower, b.upper), b.at),
++                Err(ContactError::Budget { lower, upper, .. }) => (format!("budget [{lower:.5}, {upper:.5}]"), None),
++                Err(e) => (format!("{e}"), None),
++            };
++            // The faces under the deepest point: each triangle whose prism
++            // holds it within the layer, with its height and its normal's
++            // angle from the deepest one's.
++            let mut under = String::new();
++            if let Some(p) = at {
++                let mut hits: Vec<(f64, Vec3, f64)> = Vec::new();
++                for (k, t) in part.triangles.iter().enumerate() {
++                    let c = [part.vertices[t[0] as usize], part.vertices[t[1] as usize], part.vertices[t[2] as usize]];
++                    let Ok(m) = UnitVec3::new((c[1] - c[0]).cross(c[2] - c[0])) else { continue };
++                    let m = m.get();
++                    let h = m.dot(p - c[0]);
++                    if !(-0.02..=0.02).contains(&h) { continue; }
++                    let foot = p + m * (-h);
++                    let inside = (0..3).all(|i| {
++                        let (a, b) = (c[i], c[(i + 1) % 3]);
++                        m.dot((b - a).cross(foot - a)) >= -1e-6
++                    });
++                    // Or within 0.05 mm of the triangle, to show neighbours.
++                    let close = (0..3).all(|i| {
++                        let (a, b) = (c[i], c[(i + 1) % 3]);
++                        let edge = (b - a).length();
++                        m.dot((b - a).cross(foot - a)) / edge >= -0.05
++                    });
++                    if inside || close {
++                        hits.push((h, m, if inside { errs[k] } else { -errs[k] - 1e-12 }));
++                    }
++                }
++                hits.sort_by(|a, b| a.0.total_cmp(&b.0));
++                if let Some(first) = hits.iter().find(|h| h.2 >= 0.0).copied() {
++                    for (h, m, e) in hits.iter().take(8) {
++                        let angle = first.1.dot(*m).clamp(-1.0, 1.0).acos().to_degrees();
++                        under.push_str(&format!(" {}h={:.5},ang={:.2},err={:.5}", if *e >= 0.0 { "IN:" } else { "near:" }, h, angle, e.abs()));
++                    }
++                }
++                under.push_str(&format!(" at=({:.3},{:.3},{:.3}) R={:.3}", p.x, p.y, p.z, (p.y * p.y + p.z * p.z).sqrt()));
++            }
++            eprintln!("REPLAY logged [{:.5}, {:.5}] checker {text} tris {}{under}", v[6], v[7], part.triangles.len());
++        }
++    }
++}

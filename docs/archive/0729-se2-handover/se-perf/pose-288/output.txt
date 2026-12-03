@@ -1,0 +1,40 @@
+side triangles near: 17
+ball points inside the material near the edge: max depth below tip 0.01115, max depth inside side 0.06849
+threshold 0.0100: tip face counts up to 0.00974 ; side face counts up to 0.00821
+threshold 0.0095: tip face counts up to 0.00981 ; side face counts up to 0.01166
+threshold 0.0090: tip face counts up to 0.00989 ; side face counts up to 0.01506
+threshold 0.0105: tip face counts up to 0.00967 ; side face counts up to 0.00470
+deepest in both senses: below tip 0.00977 inside side 0.00978
+edge point depth along the ball's radius: 0.01073
+point: dist from ball centre 1.307466792410672e-05 radius about X 19.99346535696101
+tri 28 inside-by 0.0006 h -0.00643 ang 0.0 err 0.00020 size 0.475 radii [19.9999 19.9999 19.9999] x [70.468 70.711 70.241]
+tri 38 inside-by 0.0004 h -0.01238 ang 87.6 err 0.00045 size 0.427 radii [19.7945 19.5892 19.9999] x [70.306 70.387 70.468]
+tri 27 inside-by -0.0005 h -0.01238 ang 87.8 err 0.00036 size 0.302 radii [19.9999 19.7945 19.9999] x [70.225 70.306 70.468]
+tri 4 inside-by -0.0006 h -0.00643 ang 0.3 err 0.00055 size 0.302 radii [19.9999 19.9999 19.9999] x [70.225 70.468 70.241]
+tri 9 inside-by -0.0037 h -0.01237 ang 87.5 err 0.00045 size 0.427 radii [19.5892 19.7942 19.9999] x [70.387 70.55  70.468]
+tri 39 inside-by -0.0073 h -0.01240 ang 87.4 err 0.00035 size 0.302 radii [19.7942 19.9999 19.9999] x [70.55  70.711 70.468]
+tri 16 inside-by -0.1374 h -0.00705 ang 0.3 err 0.00005 size 0.475 radii [19.9999 19.9999 19.9999] x [70.711 70.359 70.241]
+tri 3 inside-by -0.1374 h -0.00708 ang 0.2 err 0.00021 size 0.475 radii [19.9999 19.9999 19.9999] x [69.77  70.241 70.006]
+tri 10 inside-by -0.1931 h -0.00851 ang 0.7 err 0.00027 size 0.354 radii [19.9999 19.9999 19.9999] x [70.006 70.359 70.253]
+tri 40 inside-by -0.1931 h -0.00784 ang 0.5 err 0.00009 size 0.354 radii [19.9999 19.9999 19.9999] x [70.711 70.482 70.359]
+tri 23 inside-by -0.2128 h -0.01129 ang 87.2 err 0.00044 size 0.429 radii [19.9999 19.7942 19.5859] x [70.711 70.55  70.632]
+tri 26 inside-by -0.2134 h -0.01120 ang 88.2 err 0.00036 size 0.302 radii [19.7948 19.9999 19.9999] x [70.063 70.225 69.983]
+tri 15 inside-by -0.2165 h -0.00608 ang 0.2 err 0.00020 size 0.475 radii [19.9999 19.9999 19.9999] x [69.77  69.998 70.241]
+tri 41 inside-by -0.2191 h -0.00708 ang 0.3 err 0.00009 size 0.354 radii [19.9999 19.9999 19.9999] x [70.359 70.006 70.241]
+ nb 3 ang 0.24 j-above-k0 -0.000000 k0-above-j -0.000000 point-below-j -0.00708
+ nb 4 ang 0.34 j-above-k0 0.000000 k0-above-j -0.000000 point-below-j -0.00643
+ nb 6 ang 86.99 j-above-k0 -0.000000 k0-above-j 0.001180 point-below-j -0.01124
+ nb 9 ang 87.53 j-above-k0 0.000000 k0-above-j -0.000000 point-below-j -0.01237
+ nb 15 ang 0.18 j-above-k0 -0.000000 k0-above-j 0.000369 point-below-j -0.00608
+ nb 16 ang 0.26 j-above-k0 -0.000000 k0-above-j 0.000000 point-below-j -0.00705
+ nb 19 ang 0.74 j-above-k0 -0.000000 k0-above-j 0.000471 point-below-j -0.00793
+ nb 23 ang 87.19 j-above-k0 -0.000000 k0-above-j 0.001116 point-below-j -0.01129
+ nb 27 ang 87.82 j-above-k0 0.000000 k0-above-j 0.001176 point-below-j -0.01238
+ nb 29 ang 87.12 j-above-k0 -0.000000 k0-above-j 0.002600 point-below-j -0.00979
+ nb 31 ang 0.33 j-above-k0 -0.000000 k0-above-j 0.001050 point-below-j -0.00544
+ nb 38 ang 87.61 j-above-k0 0.000000 k0-above-j 0.000065 point-below-j -0.01238
+ nb 39 ang 87.41 j-above-k0 0.000000 k0-above-j -0.000000 point-below-j -0.01240
+ nb 40 ang 0.49 j-above-k0 -0.000000 k0-above-j 0.000000 point-below-j -0.00784
+ nb 41 ang 0.26 j-above-k0 -0.000000 k0-above-j 0.000000 point-below-j -0.00708
+ nb 42 ang 0.64 j-above-k0 -0.000000 k0-above-j 0.000000 point-below-j -0.00863
+ nb 44 ang 0.73 j-above-k0 -0.000000 k0-above-j 0.000000 point-below-j -0.00943

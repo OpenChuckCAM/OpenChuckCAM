@@ -163,6 +163,15 @@ enum Action {
         /// warning first.
         #[arg(long)]
         acknowledge_collision_warnings: bool,
+        /// Turn on the Thorough gouge check of every simultaneous finishing
+        /// operation for this run (not saved): every move is checked along
+        /// its whole length for the whole cutting part; a wider shank is
+        /// checked at the tested points. Places that could not be shown to
+        /// stay within the tolerance are left out and listed.
+        /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
+        /// ball end and 2.5 to 19 times with a flat end.
+        #[arg(long)]
+        thorough_gouge_check: bool,
         /// Write the files of this run even though a retaining tab does not
         /// meet the part and so holds nothing there (the warning says which
         /// tab): the part may drop or shift when it is cut free. It
@@ -181,6 +190,15 @@ enum Action {
         /// (default 0.1; finer costs time and memory, down to 0.025).
         #[arg(long)]
         cell: Option<f64>,
+        /// Turn on the Thorough gouge check of every simultaneous finishing
+        /// operation for this run (not saved): every move is checked along
+        /// its whole length for the whole cutting part; a wider shank is
+        /// checked at the tested points. Places that could not be shown to
+        /// stay within the tolerance are left out and listed.
+        /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
+        /// ball end and 2.5 to 19 times with a flat end.
+        #[arg(long)]
+        thorough_gouge_check: bool,
     },
     /// Compare a LinuxCNC simulator report with the replay of the G-code file
     /// it ran: every move must reach its position, LinuxCNC must
@@ -534,6 +552,37 @@ fn main() -> ExitCode {
     }
 }
 
+/// Turns the Thorough gouge check on for every simultaneous finishing
+/// operation of the open project, for this run only: the project is not
+/// saved after it (decision record 0729). Says how many it turned on.
+fn thorough_check_on(app: &mut Application) -> Result<()> {
+    use openchuck_app::path::simultaneous;
+    use openchuck_app::project::ParameterValue;
+    let ids: Vec<_> = app
+        .project()
+        .operations()
+        .iter()
+        .filter(|o| o.strategy == simultaneous::NAME)
+        .map(|o| o.id)
+        .collect();
+    for &operation in &ids {
+        app.execute(Command::SetParameter {
+            operation,
+            name: simultaneous::parameter::THOROUGH_CHECK.to_owned(),
+            value: Some(ParameterValue::Flag(true)),
+        })?;
+    }
+    eprintln!(
+        "thorough gouge check on for {} (this run only, not saved)",
+        openchuck_app::path::counted(
+            ids.len(),
+            "simultaneous finishing operation",
+            "simultaneous finishing operations"
+        )
+    );
+    Ok(())
+}
+
 /// Opens the project in `folder`. A folder with no project gives a warning
 /// and an offer to create one: `--create` accepts it, a terminal is asked, and
 /// anything else stops with an error so a script never carries on by accident
@@ -678,6 +727,7 @@ fn run(cli: Cli) -> Result<()> {
             setup_sheet,
             acknowledge_partial_path,
             acknowledge_collision_warnings,
+            thorough_gouge_check,
             acknowledge_unheld_tabs,
         } => {
             let mut app = open_project(&project, threads, create)?;
@@ -690,6 +740,11 @@ fn run(cli: Cli) -> Result<()> {
             app.set_output_grouping(grouping);
             if post.is_some() {
                 confirm_tool_numbers(&mut app, tool_numbers)?;
+            }
+            // After the tool numbers, which may save the project: the check
+            // is for this run only.
+            if thorough_gouge_check {
+                thorough_check_on(&mut app)?;
             }
             app.set_post(post.as_deref().map(PostSelection::parse));
             let result = app.regenerate()?;
@@ -853,13 +908,21 @@ fn run(cli: Cli) -> Result<()> {
             // checks failed was a blocking check above, so none is written.
             println!("{VERIFY_GCODE_NOTICE}");
         }
-        Action::Simulate { project, cell } => {
+        Action::Simulate {
+            project,
+            cell,
+            thorough_gouge_check,
+        } => {
             let mut app = open_project(&project, threads, create)?;
             if let Some(cell) = cell {
                 app.execute(Command::SetSimulation(SimulationSettings {
                     cell: Millimetres(cell),
                 }))?;
                 app.save()?;
+            }
+            // After the save: the check is for this run only.
+            if thorough_gouge_check {
+                thorough_check_on(&mut app)?;
             }
             let settings = app.project().simulation();
             println!(

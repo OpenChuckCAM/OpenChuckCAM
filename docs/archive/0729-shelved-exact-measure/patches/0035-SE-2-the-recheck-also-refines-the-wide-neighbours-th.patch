@@ -1,0 +1,163 @@
+From 4feea5591b00252ff2f17adcbd10fabe5b0dfd8e Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 18:36:49 +0000
+Subject: [PATCH 35/39] SE-2: the recheck also refines the wide neighbours that
+ set a short triangle's threshold, and a pose replay
+
+The traced blisk run of 28 Nov 2026 showed the false reading at the
+blade tips. A planar blade-side triangle with no error is clipped by
+curved tip triangles whose band (up to 0.002 mm) lowers the clip depth
+to tol - e+ = 0.0079 to 0.0099 mm. A tool within the tolerance of the
+tip was counted under the side, to the layer. The recheck refined only
+the short triangles, and the short one, the side, has no error, so the
+wide tip triangles were never refined.
+
+The recheck now also refines the short triangles' convex neighbours
+whose band is wide. It is to be checked by replaying the 363 gouge poses
+before any further change.
+
+OPENCHUCK_SE2_REPLAY is a temporary SE2-SWITCH, removed before the pull
+request. It names a poses file; the job then asks the move check's
+finest question at each pose, prints the verdicts and exits. It is for
+targeted runs (the owner's request of 28 Nov 2026).
+
+The capped-cylinder test now sits over the rim. It still passes, and
+did not reproduce the blisk case.
+
+Lane SIMUL-EDGE, SE-2 integration step 3. Local only, not pushed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEio1igy9GEBpYPeg9pPq
+---
+ crates/openchuck-path/src/brep.rs         |  9 +++-
+ crates/openchuck-path/src/simultaneous.rs | 62 +++++++++++++++++++++++
+ crates/openchuck-path/tests/tool_gap.rs   | 11 ++--
+ 3 files changed, 78 insertions(+), 4 deletions(-)
+
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index fefe86d8..d9748b24 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -2742,9 +2742,16 @@ impl BrepSurface {
+                     .get(i)
+                     .is_some_and(|b| b.above + b.below > RECHECK_BAND)
+             };
++            // The short triangles and their convex neighbours: a neighbour's
++            // band sets how deep below its plane a point must be for the
++            // short triangle to count it (gap::clip_depth), so a wide one
++            // can leave a triangle with no error of its own short (lane
++            // SE-PERF's trace of 28 Nov 2026: the blisk's planar blade side
++            // clipped by the curved tip's triangles).
+             let wanted: std::collections::BTreeSet<usize> = short
+                 .iter()
+-                .map(|&t| t as usize)
++                .flat_map(|&t| std::iter::once(t).chain(fine.convex_neighbour_indices(t)))
++                .map(|t| t as usize)
+                 .filter(|&t| wide(t))
+                 .collect();
+             if wanted.is_empty() {
+diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
+index 231d5f2f..4fa9a1ff 100644
+--- a/crates/openchuck-path/src/simultaneous.rs
++++ b/crates/openchuck-path/src/simultaneous.rs
+@@ -336,6 +336,65 @@ impl<'p> MoveCheck<'_, 'p> {
+     }
+ }
+ 
++/// SE2-SWITCH: with `OPENCHUCK_SE2_REPLAY` naming a file of poses (one per
++/// line: the grown tool's tip x y z and axis x y z, as lane SE-PERF's
++/// `new-rule-gouge-poses.txt` gives them; more numbers after are ignored),
++/// asks the move check's finest question at each pose on this operation's
++/// own surface, prints `SE2REPLAY <line> <lower> <upper> <pass|fail>` to
++/// stdout for each, and ends the program. Temporary, for targeted runs
++/// (the owner's request of 28 Nov 2026); removed before the pull request.
++#[allow(clippy::print_stdout, clippy::exit)]
++fn se2_replay(
++    surface: &dyn crate::surface::SurfaceSource,
++    checks: &[(f64, RevolvedProfile)],
++    allowed: f64,
++) {
++    let Some(path) = std::env::var_os("OPENCHUCK_SE2_REPLAY") else {
++        return;
++    };
++    let Some((_, profile)) = checks.last() else {
++        return;
++    };
++    let text = std::fs::read_to_string(path).unwrap_or_default();
++    let query = move_query(Vec3::ZERO, allowed);
++    let started = std::time::Instant::now();
++    let (mut pass, mut fail) = (0_usize, 0_usize);
++    for (k, row) in text.lines().enumerate() {
++        let v: Vec<f64> = row
++            .split_whitespace()
++            .filter_map(|x| x.parse().ok())
++            .collect();
++        let (Some(&[x, y, z, a, b, c]), true) =
++            (v.get(..6).and_then(|s| <&[f64; 6]>::try_from(s).ok()), true)
++        else {
++            continue;
++        };
++        let Ok(axis) = UnitVec3::new(Vec3::new(a, b, c)) else {
++            continue;
++        };
++        let line = ToolLine {
++            origin: Point3::new(x, y, z),
++            axis,
++        };
++        let (verdict, lower, upper) = match surface.tool_gap(profile, &line, &query) {
++            Some(g) if proven(&g, allowed) => ("pass", g.lower, g.upper),
++            Some(g) => ("fail", g.lower, g.upper),
++            None => ("pass", f64::INFINITY, f64::INFINITY),
++        };
++        if verdict == "pass" {
++            pass += 1;
++        } else {
++            fail += 1;
++        }
++        println!("SE2REPLAY {} {lower:.9} {upper:.9} {verdict}", k + 1);
++    }
++    println!(
++        "SE2REPLAY done pass {pass} fail {fail} in {:.1} s",
++        started.elapsed().as_secs_f64()
++    );
++    std::process::exit(0);
++}
++
+ /// SE2-SWITCH: with `OPENCHUCK_SE2_DUMP` naming a file, appends one line
+ /// per finest-level sample: the tool's line, the new rule's lower and
+ /// upper and verdict, then the old rule's. Temporary, for lane SE-PERF's
+@@ -1077,6 +1136,9 @@ fn run(
+             cutter::grow_profile(&cover, d).map(|p| (d, p))
+         })
+         .collect::<Result<Vec<_>>>()?;
++    // SE2-SWITCH: the pose replay (temporary, removed before the pull
++    // request; the owner's request of 28 Nov 2026 for targeted runs).
++    se2_replay(input.surface, &checks, tolerance);
+     let mut plan = Plan {
+         input,
+         region,
+diff --git a/crates/openchuck-path/tests/tool_gap.rs b/crates/openchuck-path/tests/tool_gap.rs
+index 30f223a0..24178ee4 100644
+--- a/crates/openchuck-path/tests/tool_gap.rs
++++ b/crates/openchuck-path/tests/tool_gap.rs
+@@ -911,9 +911,14 @@ fn req_op_12_a_tool_within_the_tolerance_of_a_curved_face_beside_a_part_edge_pas
+     let tolerance = 0.01;
+     let query = GapQuery::pose(1.25 * tolerance).accept_above(-tolerance);
+     let ask = |depth: f64| {
+-        // On the top line, 0.3 mm in from the cap, the ball's axis straight
+-        // up: its deepest point `depth` inside the cylinder.
+-        let centre = Point3::new(9.7, 0.0, 10.0 + 1.0 - depth);
++        // On the top line, over the cap's rim (its centre 0.005 mm in from
++        // the cap), the ball's axis straight up: its deepest point `depth`
++        // inside the cylinder, and the part of it pressed in reaching under
++        // the cap within the layer, as at the blisk's blade tips (lane
++        // SE-PERF's trace of 28 Nov 2026: the planar side's triangle counted
++        // the tool, clipped by the curved tip's triangles at the tolerance
++        // less their error).
++        let centre = Point3::new(9.995, 0.0, 10.0 + 1.0 - depth);
+         surface
+             .tool_gap(&ball(1.0), &line(centre + UP * (-1.0), UP), &query)
+             .unwrap()
+-- 
+2.43.0
+

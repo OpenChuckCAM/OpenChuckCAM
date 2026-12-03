@@ -126,6 +126,7 @@ pub(crate) fn fit_curve(
                     if !points.is_empty() {
                         passes.push(Pass {
                             turn_above: None,
+                            proven: false,
                             helical_pass_start: false,
                             low_link: false,
                             points: std::mem::take(&mut points),
@@ -140,6 +141,7 @@ pub(crate) fn fit_curve(
         if !points.is_empty() {
             passes.push(Pass {
                 turn_above: None,
+                proven: false,
                 helical_pass_start: false,
                 low_link: false,
                 points,

@@ -136,6 +136,7 @@ The command line does not install the ready-made tools: the program window insta
 | `--setup-sheet` | off | Also writes the setup sheet as HTML and PDF. It needs `--out`. |
 | `--acknowledge-partial-path` | off | Writes the files even though an operation's path is partial (see [Operations and strategies](operations.md#a-partial-path-must-be-acknowledged)), for this run only. Without it, nothing is written while a path is partial. |
 | `--acknowledge-collision-warnings` | off | Writes the files even though they hold possible collisions of the tool, its shank or its holder (see [Operations and strategies](operations.md#possible-collisions-must-be-acknowledged)), for this run only. Without it, nothing is written while there is one. Read each warning first. |
+| `--thorough-gouge-check` | off | Turns on the **Thorough gouge check** of every simultaneous finishing operation for this run only, without saving it (see [Simultaneous 4-axis finishing](operations.md#simultaneous-4-axis-finishing)). Generation takes longer: on test parts, 1.6 to 1.8 times with a ball end and 2.5 to 19 times with a flat end. |
 | `--acknowledge-unheld-tabs` | off | Writes the files even though a retaining tab does not meet the part and so holds nothing there (the warning says which tab), for this run only: the part may drop or shift when it is cut free. Without it, nothing is written while there is one. Read each warning first. |
 
 With `--out`, `regenerate` checks before it writes anything, as the export in the program window does. It makes each program in memory, reads it back and replays it, and runs the export's checks, then prints them under `checks before writing the G-code:`:
@@ -159,8 +160,8 @@ warning: Operation 'Finish' has not been simulated. Run the simulation to see wh
 error: 1 check(s) above stop the G-code from being written; nothing was written
 ```
 
-`simulate PROJECT [--cell MM]`
-: Regenerates and simulates the material removal of every operation, then compares the stock left with each setup's part: the most material left and the deepest overcut, and every rapid move that removes material, with how deep it goes into the stock and the volume. It exits with 1 if it finds an overcut deeper than one cell or a rapid move that goes deeper than one cell into the stock; a rapid no deeper is listed only. `--cell` sets the simulation's cell size, from 0.025 mm to 1 mm (default 0.1 mm), and saves it in the project: finer costs time and memory.
+`simulate PROJECT [--cell MM] [--thorough-gouge-check]`
+: Regenerates and simulates the material removal of every operation, then compares the stock left with each setup's part: the most material left and the deepest overcut, and every rapid move that removes material, with how deep it goes into the stock and the volume. It exits with 1 if it finds an overcut deeper than one cell or a rapid move that goes deeper than one cell into the stock; a rapid no deeper is listed only. `--cell` sets the simulation's cell size, from 0.025 mm to 1 mm (default 0.1 mm), and saves it in the project: finer costs time and memory. `--thorough-gouge-check` is as for `regenerate`.
 
 `gcode-sim PROGRAM REPORT [--tolerance T] [--source-lines FIRST:LAST]`
 : A check the project uses: compares the report of a run in the LinuxCNC simulator with the program it ran.

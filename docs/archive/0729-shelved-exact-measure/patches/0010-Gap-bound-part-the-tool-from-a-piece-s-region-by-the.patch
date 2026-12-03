@@ -1,0 +1,314 @@
+From 044da5127b7b7752b71f7aa2845fe5099fc7aa2b Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 13:46:45 +0000
+Subject: [PATCH 10/39] Gap bound: part the tool from a piece's region by the
+ plane of their nearest points
+
+Lane SE-PERF (OP-12). The separating plane of the last two changes,
+made general (Body::parted): the direction from points of the piece's
+column to the tool's nearest point, that direction laid square to the
+face, and the direction at the column's own nearest point to the tool
+(the plane square to the shortest way between two convex shapes parts
+them). It is asked of the face's whole prism above the layer's floor,
+and of the clipped region between the floor and the face, where the
+furthest the region reaches along a direction is at one of its corners.
+
+On the STL flat-end blisk the corner of the flat end, a fraction of a
+micrometre clear of a small place of a face, still ran the search to
+its cap of pieces at the finest growth (10 samples in 5 minutes, 17 to
+30 s each), two of the four reproduced being in the thin region a
+nearly level neighbour leaves a face to count.
+
+Test first (seen failing: 38 s and unproven): four such samples, each
+settled within a second, and none proven that the independent checker
+reads deeper than the tolerance.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEinzE8iT5fh56mNwPRQ9
+---
+ crates/openchuck-path/src/gap.rs          | 167 ++++++++++++++++------
+ crates/openchuck-path/src/simultaneous.rs |  65 +++++++++
+ 2 files changed, 189 insertions(+), 43 deletions(-)
+
+diff --git a/crates/openchuck-path/src/gap.rs b/crates/openchuck-path/src/gap.rs
+index 353f5c63..a0635c8c 100644
+--- a/crates/openchuck-path/src/gap.rs
++++ b/crates/openchuck-path/src/gap.rs
+@@ -118,6 +118,10 @@ fn polytope_lowest(planes: &[(Vec3, f64)], m: Vec3) -> Option<(f64, Point3)> {
+ /// [`Body::lower_surface`].
+ const LEAN_STEPS: u32 = 40;
+ 
++/// The golden-section steps of the search along a piece's column for its
++/// point nearest the tool ([`Body::parted`]).
++const NEAREST_STEPS: u32 = 24;
++
+ /// The same over a part of a move ([`Body::cheap_planes`]).
+ const MOVING_LEAN_STEPS: u32 = 14;
+ 
+@@ -1203,46 +1207,111 @@ impl<'a> Body<'a> {
+         })
+     }
+ 
+-    /// Whether no tool point with its foot on the face lies above the
+-    /// layer, `limit` below it, at any pose from `s0` to `s1`, shown by the
+-    /// plane square to the direction from the layer's floor under the piece
+-    /// (or from a point of the column through its centre above the floor)
+-    /// to the tool's nearest point (at the middle pose): the whole tool
+-    /// beyond it at every pose, and, the direction not rising along the
+-    /// face's normal, the prism above the floor behind it at its floor
+-    /// corners (lane SE-PERF). A tool that passes under a small piece below
+-    /// the layer, clear of its prism above the floor, is parted from it
+-    /// only by a plane leaning by the angle its own surface has there,
+-    /// which the fixed angles of [`below_layer`](Self::below_layer) may
+-    /// miss: without it such a piece is halved without end.
+-    fn under(&self, face: &Face, limit: f64, s0: f64, s1: f64) -> bool {
++    /// Whether the tool is parted from what a face counts at every pose from
++    /// `s0` to `s1` by a plane found from the tool's own surface (lane
++    /// SE-PERF): from points of the column through the piece's centre, at
++    /// the layer's floor, at the face, between and above, and from the
++    /// floor under its corners, the direction to the tool's nearest point
++    /// (at the middle pose), and that direction laid square to the face's
++    /// normal. A direction parts them when the whole tool lies beyond the
++    /// furthest the region reaches along it, to within the side margin, as
++    /// in [`beside`](Self::beside).
++    ///
++    /// With no `region` the face's whole prism above the floor is meant:
++    /// a direction that does not rise along the face's normal reaches
++    /// furthest at the floor's corners. With a `region` (its sides as
++    /// `n . y <= b`, closed: the face's prism with its clips, between the
++    /// floor and the face), any direction serves, and the furthest is at
++    /// one of the region's corners; a region with no corner is empty.
++    ///
++    /// A tool that passes a small piece a few micrometres clear, under it
++    /// below the layer or with a flat end's corner at the floor, counts
++    /// nothing there, but is parted from it only by a plane leaning as its
++    /// own surface does there, which the directions of `beside` and the
++    /// fixed angles of [`below_layer`](Self::below_layer) miss: without
++    /// this such a piece is halved until the pieces run out.
++    fn parted(
++        &self,
++        face: &Face,
++        region: Option<&[(Vec3, f64)]>,
++        limit: f64,
++        s0: f64,
++        s1: f64,
++    ) -> bool {
+         let fm = 0.5 * (s0 + s1);
+-        let floor = face.corners.map(|p| p + face.m * (-limit));
+-        // From the floor under the piece's centre and corners, and from
+-        // the column through its centre at the face and half way down and
+-        // as far above: a flat end's corner passing the piece at the floor
+-        // has its side beside the piece above and its bottom over it
+-        // below, and the plane that parts them is the one along its side.
++        let m = face.m;
++        let floor = face.corners.map(|p| p + m * (-limit));
+         let centre = centroid(&face.corners);
+-        let column = [-0.5 * limit, 0.0, limit].map(|h| centre + face.m * h);
+-        std::iter::once(centroid(&floor))
+-            .chain(floor)
+-            .chain(column)
+-            .any(|q| {
+-                let (distance, normal) = self.at_first(self.frame(q, fm));
+-                if distance <= 0.0 {
+-                    return false;
+-                }
+-                let w = self.undirection(-normal, fm);
+-                if w.dot(face.m) > 0.0 {
+-                    return false;
+-                }
+-                let c = floor
+-                    .iter()
+-                    .map(|p| w.dot(*p - Point3::ORIGIN))
+-                    .fold(f64::NEG_INFINITY, f64::max);
+-                self.dual_over(w, c, s0, s1) > -SIDE_MARGIN
++        let column = [
++            -limit,
++            -0.8 * limit,
++            -0.5 * limit,
++            -0.25 * limit,
++            0.0,
++            limit,
++        ]
++        .map(|h| centre + m * h);
++        // And from the point of the centre's column nearest the tool,
++        // between the floor and where the column leaves the region (the
++        // face, or a clip; as far above the face as the floor is below it
++        // for the whole prism): the plane square to the shortest way
++        // between two convex shapes parts them. The distance along the
++        // column is convex, so a golden-section search finds it.
++        let top = match region {
++            Some(_) => face
++                .clips
++                .iter()
++                .filter_map(|(n, b)| {
++                    let k = n.dot(m);
++                    (k > 1e-12).then(|| (b - n.dot(centre - Point3::ORIGIN)) / k)
++                })
++                .fold(0.0, f64::min),
++            None => limit,
++        };
++        let away = |h: f64| self.at_first(self.frame(centre + m * h, fm)).0;
++        let golden = 0.5 * (5.0_f64.sqrt() - 1.0);
++        let (mut lo, mut hi) = (-limit, top.max(-limit));
++        let (mut c, mut d) = (hi - golden * (hi - lo), lo + golden * (hi - lo));
++        let (mut at_c, mut at_d) = (away(c), away(d));
++        for _ in 0..NEAREST_STEPS {
++            if at_c <= at_d {
++                hi = d;
++                d = c;
++                at_d = at_c;
++                c = hi - golden * (hi - lo);
++                at_c = away(c);
++            } else {
++                lo = c;
++                c = d;
++                at_c = at_d;
++                d = lo + golden * (hi - lo);
++                at_d = away(d);
++            }
++        }
++        let nearest = centre + m * (0.5 * (lo + hi));
++        column.into_iter().chain(floor).chain([nearest]).any(|q| {
++            let (distance, normal) = self.at_first(self.frame(q, fm));
++            if distance <= 0.0 {
++                return false;
++            }
++            let toward = self.undirection(-normal, fm);
++            let level = UnitVec3::new(toward - m * toward.dot(m)).map(UnitVec3::get);
++            std::iter::once(toward).chain(level).any(|w| {
++                let furthest = match region {
++                    Some(planes) => match polytope_least(planes, -w) {
++                        Some(least) => -least,
++                        // No corner: nothing is in the region.
++                        None => return true,
++                    },
++                    None if w.dot(m) > 0.0 => return false,
++                    None => floor
++                        .iter()
++                        .map(|p| w.dot(*p - Point3::ORIGIN))
++                        .fold(f64::NEG_INFINITY, f64::max),
++                };
++                self.dual_over(w, furthest, s0, s1) > -SIDE_MARGIN
+             })
++        })
+     }
+ 
+     /// The lowest tool point at the fraction `f` with its foot on the face
+@@ -2262,7 +2331,7 @@ impl Search<'_, '_> {
+         let foot =
+             |face: &Face, y: Point3| y + face.m * (-(face.m.dot(y - Point3::ORIGIN) - face.d));
+         let mut probes: Vec<(bool, Point3)> = Vec::new();
+-        if open_lower < -self.inside && self.body.under(&open, self.limit, s0, s1) {
++        if open_lower < -self.inside && self.body.parted(&open, None, self.limit, s0, s1) {
+             return Bound::Empty;
+         }
+         if open_lower < -self.inside {
+@@ -2286,12 +2355,24 @@ impl Search<'_, '_> {
+                 f64::INFINITY
+             } else {
+                 let region: Vec<(Vec3, f64)> = clipped.constraints().copied().collect();
+-                let cplanes = self.body.cheap_planes(&clipped, s0, s1, &mut |_| false);
+-                let (v, at) = self
++                // The clipped region between the layer's floor and the
++                // face, closed.
++                let mut closed = region.clone();
++                closed.push((-clipped.m, self.limit - clipped.d));
++                closed.push((clipped.m, clipped.d));
++                if self
+                     .body
+-                    .polytope_bound(&clipped, &region, &cplanes, self.limit, 0.0);
+-                probes.extend(at.map(|y| (true, foot(&clipped, y))));
+-                v.max(open_lower)
++                    .parted(&clipped, Some(&closed), self.limit, s0, s1)
++                {
++                    f64::INFINITY
++                } else {
++                    let cplanes = self.body.cheap_planes(&clipped, s0, s1, &mut |_| false);
++                    let (v, at) = self
++                        .body
++                        .polytope_bound(&clipped, &region, &cplanes, self.limit, 0.0);
++                    probes.extend(at.map(|y| (true, foot(&clipped, y))));
++                    v.max(open_lower)
++                }
+             };
+             bound = clipped_lower.min(0.0).max(open_lower);
+         }
+diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
+index 9c8fddb8..29c2e112 100644
+--- a/crates/openchuck-path/src/simultaneous.rs
++++ b/crates/openchuck-path/src/simultaneous.rs
+@@ -4254,6 +4254,71 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn req_op_12_a_flat_end_whose_corner_grazes_a_piece_is_settled_at_once() {
++        // Four more samples of the move check on the public blisk at the
++        // finest growth (lane SE-PERF, 27 Nov 2026), each of which ran to
++        // the search's cap of pieces: the corner of the 3 mm flat end a
++        // fraction of a micrometre clear of a small place of a face, in two
++        // of them inside the thin region a nearly level neighbour leaves a
++        // face to count. Each must be settled at once, and where it is
++        // proven the independent checker must not read deeper than the
++        // tolerance.
++        use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
++        let mesh = blisk();
++        let surface = crate::MeshSurface::new(&mesh).unwrap();
++        let geometry = Geometry::of_mesh(&mesh).unwrap();
++        let profile = cutter::grow_profile(&flat_3mm(), 0.005 / 64.0).unwrap();
++        let tool = ConvexTool::new(&profile).unwrap();
++        for (tip, axis) in [
++            (
++                Point3::new(39.74304147790153, -19.688781456717635, 2.66530518881695),
++                Vec3::new(0.0, -0.9988906834292923, 0.047089304073871886),
++            ),
++            (
++                Point3::new(38.634574865149006, -19.612141004217953, 4.933094161277826),
++                Vec3::new(0.0, -0.998736097204247, 0.05026139812250504),
++            ),
++            (
++                Point3::new(29.60809652062892, -5.990183095756758, -18.94396242886031),
++                Vec3::new(0.0, -0.4665616263280874, -0.8844886934484185),
++            ),
++            (
++                Point3::new(41.463678983598314, 11.487210660686216, -17.41229587436939),
++                Vec3::new(0.0, -0.06844945768971303, -0.9976545853861367),
++            ),
++        ] {
++            let line = ToolLine {
++                origin: tip,
++                axis: UnitVec3::new(axis).unwrap(),
++            };
++            let started = std::time::Instant::now();
++            let g = surface.tool_gap(&profile, &line, &move_query(Vec3::ZERO, 0.01));
++            let took = started.elapsed().as_secs_f64();
++            assert!(took < 1.0, "{took} s: {g:?}");
++            if g.is_none_or(|g| proven(&g, 0.01)) {
++                let settings = Settings {
++                    margin: 5.0,
++                    tolerance: 1e-4,
++                    budget: 20_000,
++                };
++                let upper = match geometry.face_gap(
++                    &tool,
++                    line.origin,
++                    line.axis.get(),
++                    LAYER * 0.01,
++                    0.01,
++                    &settings,
++                ) {
++                    Ok(b) => b.upper,
++                    Err(openchuck_testkit::contact::ContactError::Budget { upper, .. }) => upper,
++                    Err(e) => panic!("{e}"),
++                };
++                assert!(upper >= -0.01 - 1e-6, "{g:?} against {upper}");
++            }
++        }
++    }
++
+     #[test]
+     fn req_op_12_a_flat_end_overhanging_the_blisk_rim_is_settled_at_once() {
+         // One sample of the move check on the public blisk (27 Nov 2026): a
+-- 
+2.43.0
+

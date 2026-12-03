@@ -70,6 +70,10 @@ const LEAF: f64 = 0.5;
 /// Angle tolerance of the convexity check, radians.
 const TURN: f64 = 1e-9;
 
+/// Directions round a face's normal that the face measure's leaning planes
+/// are tried in ([`Shard::tilted`]).
+const TILT_DIRECTIONS: u32 = 8;
+
 /// Why no bound was given.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ContactError {
@@ -1278,6 +1282,8 @@ pub struct Geometry {
     faces: Vec<Face>,
     leaves: Vec<Leaf>,
     nodes: Vec<Node>,
+    /// A mesh's triangles as given, for the face measure.
+    triangles: Vec<[Point3; 3]>,
 }
 
 #[derive(Debug)]
@@ -1356,7 +1362,16 @@ impl Geometry {
             }
             pieces.push(Patch::Tri(p));
         }
-        Self::build(Vec::new(), pieces)
+        let mut g = Self::build(Vec::new(), pieces)?;
+        g.triangles = mesh
+            .triangles
+            .iter()
+            .filter_map(|t| {
+                let p = t.map(|i| mesh.vertices.get(i as usize).copied());
+                Some([p[0]?, p[1]?, p[2]?])
+            })
+            .collect();
+        Ok(g)
     }
 
     fn build(faces: Vec<Face>, roots: Vec<Patch>) -> Result<Self, ContactError> {
@@ -1364,6 +1379,7 @@ impl Geometry {
             faces,
             leaves: Vec::new(),
             nodes: Vec::new(),
+            triangles: Vec::new(),
         };
         let mut stack: Vec<Patch> = roots;
         stack.reverse();
@@ -1720,4 +1736,658 @@ fn centroid(p: &[Point3]) -> Point3 {
     let n = p.len().max(1) as f64;
     let s = p.iter().fold(Vec3::ZERO, |s, q| s + q.to_vec());
     Point3::new(s.x / n, s.y / n, s.z / n)
+}
+
+// ---------------------------------------------------------------------------
+// The depth along a face's normal (decision record 0729, Q2 as
+// answered C).
+
+impl ConvexTool {
+    /// The most of `a r + b z` over the tool's half-plane outline, `a >= 0`:
+    /// its support in that direction.
+    fn support(&self, a: f64, b: f64) -> f64 {
+        let mut best = 0.0_f64;
+        for piece in &self.pieces {
+            match *piece {
+                Piece::Line { a: p, b: q } => {
+                    best = best.max(a * p.r + b * p.z).max(a * q.r + b * q.z);
+                }
+                Piece::Arc { c, rho, t0, t1 } => {
+                    let t = b.atan2(a);
+                    let at = |t: f64| a * (c.r + rho * t.cos()) + b * (c.z + rho * t.sin());
+                    best = best.max(at(t0)).max(at(t1));
+                    if t > t0 && t < t1 {
+                        best = best.max(at(t));
+                    }
+                }
+            }
+        }
+        best
+    }
+}
+
+impl Posed<'_> {
+    /// The most of `v . y` over the tool.
+    fn most(&self, v: Vec3) -> f64 {
+        let b = v.dot(self.axis);
+        let a = (v - self.axis * b).length();
+        v.dot(self.tip.to_vec()) + self.tool.support(a, b)
+    }
+
+    /// Where the line `x + t m` (with `m` a unit vector) meets the tool:
+    /// the lowest and highest `t` found inside it, or `None` when the line
+    /// misses it. The signed distance along the line is convex, so its
+    /// least is found by a golden-section search, and the line's ends in
+    /// the tool by bisection; both ends are tool points.
+    fn column(&self, x: Point3, m: Vec3) -> Option<(f64, f64)> {
+        let s = |t: f64| self.at(x + m * t).value;
+        let reach = x.distance(self.tip) + self.tool.top + self.tool.support(1.0, 0.0) + 1.0;
+        let g = 0.5 * (5.0_f64.sqrt() - 1.0);
+        let (mut a, mut b) = (-reach, reach);
+        for _ in 0..80 {
+            let (c, d) = (b - g * (b - a), a + g * (b - a));
+            if s(c) <= s(d) {
+                b = d;
+            } else {
+                a = c;
+            }
+        }
+        let inner = 0.5 * (a + b);
+        if s(inner) > 0.0 {
+            return None;
+        }
+        let edge = |mut out: f64, mut inn: f64| {
+            for _ in 0..80 {
+                let mid = 0.5 * (out + inn);
+                if s(mid) <= 0.0 {
+                    inn = mid;
+                } else {
+                    out = mid;
+                }
+            }
+            inn
+        };
+        Some((edge(-reach, inner), edge(reach, inner)))
+    }
+}
+
+/// A triangle (or a piece of one) with the outward normal `m` of the
+/// triangle it came from: the corners keep the triangle's winding. `clips`
+/// are the half-spaces `n . y <= b` a tool point must also lie in to count:
+/// at least the given depth below the plane of each face meeting the
+/// triangle at a convex edge or corner (the depth into the material).
+#[derive(Debug, Clone)]
+struct Shard {
+    p: [Point3; 3],
+    m: Vec3,
+    clips: std::rc::Rc<Vec<(Vec3, f64)>>,
+}
+
+impl Shard {
+    /// The shard's sides, each from a corner to the next.
+    fn sides(&self) -> [(Point3, Point3); 3] {
+        let [a, b, c] = self.p;
+        [(a, b), (b, c), (c, a)]
+    }
+
+    fn centre(&self) -> Point3 {
+        centroid(&self.p)
+    }
+
+    /// The two halves across the longest side, wound as the shard.
+    fn halves(&self) -> [Self; 2] {
+        let [a, b, c] = self.p;
+        let sides = [(a.distance(b), 0), (b.distance(c), 1), (c.distance(a), 2)];
+        let (_, i) = sides
+            .iter()
+            .copied()
+            .fold((f64::NEG_INFINITY, 0), |x, y| if y.0 > x.0 { y } else { x });
+        let (p, q, r) = match i {
+            0 => (a, b, c),
+            1 => (b, c, a),
+            _ => (c, a, b),
+        };
+        let mid = Point3::new(0.5 * (p.x + q.x), 0.5 * (p.y + q.y), 0.5 * (p.z + q.z));
+        [
+            Self {
+                p: [p, mid, r],
+                m: self.m,
+                clips: self.clips.clone(),
+            },
+            Self {
+                p: [mid, q, r],
+                clips: self.clips.clone(),
+                m: self.m,
+            },
+        ]
+    }
+
+    /// The bound on the least depth-signed height over the shard, and the
+    /// height at its centre's column when the tool is over it there. A
+    /// shard counts the tool points over it (their feet on the shard) no
+    /// deeper than `layer` below its plane:
+    ///
+    /// - nothing counts when the whole tool lies beyond one side of the
+    ///   shard's prism, or is deeper than the layer everywhere;
+    /// - otherwise a tool point over the shard is above every plane that
+    ///   touches the tool and faces down, so its height is at least that
+    ///   plane's over the shard (least at a corner), taken at the tool
+    ///   point nearest the centre's column.
+    ///
+    /// With clips, the tool above the face is counted without them (its
+    /// clearance) and below it only with them: the shard's gap is the
+    /// unclipped one where that is not below the face, else the clipped
+    /// one, or zero.
+    fn bound(&self, posed: &Posed<'_>, layer: f64, cap: f64) -> (f64, Option<(f64, Point3)>) {
+        if self.clips.is_empty() {
+            return self.bound_of(posed, layer, cap);
+        }
+        let open = Self {
+            clips: std::rc::Rc::new(Vec::new()),
+            ..self.clone()
+        };
+        let (lower, found) = open.bound_of(posed, layer, cap);
+        if lower >= 0.0 {
+            return (lower, found);
+        }
+        let (inner, inner_found) = self.bound_of(posed, layer, cap);
+        let value = match (found, inner_found) {
+            (Some((h, x)), _) if h >= 0.0 => Some((h, x)),
+            (_, Some((h, x))) if h < 0.0 => Some((h, x)),
+            (Some((_, x)), _) => Some((0.0, x)),
+            (None, f) => f.map(|(h, x)| (h.min(0.0), x)),
+        };
+        (inner.min(0.0).max(lower), value)
+    }
+
+    fn bound_of(&self, posed: &Posed<'_>, layer: f64, cap: f64) -> (f64, Option<(f64, Point3)>) {
+        let m = self.m;
+        let d = m.dot(self.p[0].to_vec());
+        let empty = (f64::INFINITY, None);
+        // Nothing counts when the whole tool lies beyond a clip.
+        for (n, b) in self.clips.iter() {
+            if -posed.most(-*n) > b + SLACK {
+                return empty;
+            }
+        }
+        for (a, b) in self.sides() {
+            let n = (b - a).cross(m);
+            let len = n.length();
+            if len > 0.0 {
+                let n = n * (1.0 / len);
+                // The least of n . y over the tool beyond the side.
+                if -posed.most(-n) > n.dot(a.to_vec()) + SLACK {
+                    return empty;
+                }
+            }
+        }
+        if posed.most(m) - d < -layer - SLACK || self.tilted_top(posed) - d < -layer - SLACK {
+            return empty;
+        }
+        let centre = self.centre();
+        // The heights counted on the column through x: within the tool,
+        // no deeper than the layer, and inside every clip.
+        let clips = self.clips.clone();
+        let counted = |x: Point3| {
+            let (mut from, mut to) = (-layer, f64::INFINITY);
+            for (n, b) in clips.iter() {
+                let along = n.dot(m);
+                let room = b - n.dot(x.to_vec());
+                if along > 1e-12 {
+                    to = to.min(room / along);
+                } else if along < -1e-12 {
+                    from = from.max(room / along);
+                } else if room < 0.0 {
+                    return None;
+                }
+            }
+            posed.column(x, m).and_then(|(lo, hi)| {
+                let h = lo.max(from);
+                (h <= hi.min(to)).then_some((h, lo))
+            })
+        };
+        let found_centre = counted(centre);
+        // Tangent planes where the columns through the centre and the
+        // corners enter the tool (or at the tool's nearest point to them).
+        let mut found = found_centre.map(|v| (v.0, centre));
+        let mut probes = vec![match found_centre {
+            Some((h, _)) => centre + m * h,
+            None => centre,
+        }];
+        // The corners are points of the face too: their columns are real
+        // values as well as places for tangent planes.
+        for x in self.p {
+            match counted(x) {
+                Some((h, lo)) => {
+                    if found.is_none_or(|(f, _)| h < f) {
+                        found = Some((h, x));
+                    }
+                    probes.push(x + m * lo);
+                }
+                None => probes.push(x),
+            }
+        }
+        let mut by_plane = f64::NEG_INFINITY;
+        if !self.clips.is_empty() {
+            // The counted points of the tool lie in the polytope of the
+            // shard's prism, the layer's floor, the clips and a cap at the
+            // best height found so far (anything higher cannot lower it),
+            // and inside each probe's tangent plane: the least height over
+            // its corners bounds them.
+            let mut region: Vec<(Vec3, f64)> = self
+                .sides()
+                .into_iter()
+                .filter_map(|(a, b)| {
+                    let n = (b - a).cross(m);
+                    let len = n.length();
+                    (len > 0.0).then(|| {
+                        let n = n * (1.0 / len);
+                        (n, n.dot(a.to_vec()))
+                    })
+                })
+                .collect();
+            region.push((-m, layer - d));
+            region.push((m, d + cap.min(posed.most(m) - d)));
+            region.extend(self.clips.iter().copied());
+            for probe in probes {
+                let plane = posed.at(probe);
+                let mut with = region.clone();
+                with.push((plane.n, plane.k));
+                let least = corners_least(&with, m).map_or(f64::INFINITY, |v| v - d);
+                by_plane = by_plane.max(least);
+            }
+            return (by_plane.max(-layer).min(cap.max(-layer)) - SLACK, found);
+        }
+        for probe in probes {
+            let plane = posed.at(probe);
+            let facing = plane.n.dot(m);
+            if facing < -1e-12 {
+                // n . (x + t m) <= k for tool points: t >= (k - n . x) / (n . m).
+                by_plane = by_plane.max(
+                    self.p
+                        .iter()
+                        .map(|x| (plane.k - plane.n.dot(x.to_vec())) / facing)
+                        .fold(f64::INFINITY, f64::min),
+                );
+            }
+        }
+        (
+            by_plane.max(self.tilted(posed, centre)).max(-layer) - SLACK,
+            found,
+        )
+    }
+
+    /// The most of `m . y` over tool points over the shard, by a plane that
+    /// touches the tool from above and leans from the face's normal away
+    /// from the tool by an angle `φ`: with `v = m cos φ - e sin φ` (`e` in
+    /// the face's plane from under the tool's middle towards the shard),
+    /// the tool lies on the side `v . y <= most` of it, so a point over a
+    /// corner `x` is at most `(most - v . x) / cos φ` above `x`; with
+    /// `x . m = d` that bounds `m . y`. Searched as [`Shard::tilted`].
+    fn tilted_top(&self, posed: &Posed<'_>) -> f64 {
+        let m = self.m;
+        let centre = self.centre();
+        let middle = posed.tip + posed.axis * (0.5 * posed.tool.top);
+        let away = centre - middle;
+        let e = away - m * away.dot(m);
+        let len = e.length();
+        let d = m.dot(self.p[0].to_vec());
+        let top = posed.most(m);
+        if len <= 1e-12 {
+            return top;
+        }
+        let e = e * (1.0 / len);
+        let at = |phi: f64| {
+            let (s, c) = phi.sin_cos();
+            let v = m * c - e * s;
+            let most = posed.most(v);
+            d + self
+                .p
+                .iter()
+                .map(|x| (most - v.dot(x.to_vec())) / c)
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        let g = 0.5 * (5.0_f64.sqrt() - 1.0);
+        let (mut a, mut b) = (0.0_f64, FRAC_PI_2 - 1e-9);
+        for _ in 0..60 {
+            let (c, dd) = (b - g * (b - a), a + g * (b - a));
+            if at(c) <= at(dd) {
+                b = dd;
+            } else {
+                a = c;
+            }
+        }
+        top.min(at(0.5 * (a + b)))
+    }
+
+    /// The bound by a plane that touches the tool and leans from the face's
+    /// normal towards the shard by an angle `φ`: the tool lies on the side
+    /// `w . y >= least` of it, `w = m cos φ + e sin φ` with `e` in the face's
+    /// plane from under the tool's middle towards the shard's centre, so a
+    /// tool point over a corner `x` of the shard is at least
+    /// `(least - w . x) / cos φ` above it (least at a corner). The angle is
+    /// found by a golden-section search; every angle gives a proven bound.
+    fn tilted(&self, posed: &Posed<'_>, centre: Point3) -> f64 {
+        let m = self.m;
+        let middle = posed.tip + posed.axis * (0.5 * posed.tool.top);
+        let away = centre - middle;
+        let e0 = away - m * away.dot(m);
+        let e0 = if e0.length() > 1e-12 {
+            e0 * (1.0 / e0.length())
+        } else {
+            let any = if m.x.abs() < 0.9 {
+                Vec3::new(1.0, 0.0, 0.0)
+            } else {
+                Vec3::new(0.0, 1.0, 0.0)
+            };
+            let e = any - m * any.dot(m);
+            e * (1.0 / e.length())
+        };
+        let e1 = m.cross(e0);
+        let mut best = f64::NEG_INFINITY;
+        // Round the normal, and out across each side of the shard (where a
+        // lowest point against that side is bounded exactly).
+        let mut leans: Vec<Vec3> = (0..TILT_DIRECTIONS)
+            .map(|k| {
+                let turn = TAU * f64::from(k) / f64::from(TILT_DIRECTIONS);
+                e0 * turn.cos() + e1 * turn.sin()
+            })
+            .collect();
+        for (a, b) in self.sides() {
+            let side = (b - a).cross(m);
+            if side.length() > 0.0 {
+                leans.push(side * (1.0 / side.length()));
+            }
+        }
+        for e in leans {
+            let at = |phi: f64| {
+                let (s, c) = phi.sin_cos();
+                let w = m * c + e * s;
+                let least = -posed.most(-w);
+                self.p
+                    .iter()
+                    .map(|x| (least - w.dot(x.to_vec())) / c)
+                    .fold(f64::INFINITY, f64::min)
+            };
+            let g = 0.5 * (5.0_f64.sqrt() - 1.0);
+            let (mut a, mut b) = (0.0_f64, FRAC_PI_2 - 1e-9);
+            for _ in 0..60 {
+                let (c, d) = (b - g * (b - a), a + g * (b - a));
+                if at(c) >= at(d) {
+                    b = d;
+                } else {
+                    a = c;
+                }
+            }
+            best = best.max(at(0.0)).max(at(0.5 * (a + b)));
+        }
+        best
+    }
+}
+
+#[derive(Debug)]
+struct ShardEntry {
+    lower: f64,
+    seq: u64,
+    shard: Shard,
+}
+
+impl PartialEq for ShardEntry {
+    fn eq(&self, o: &Self) -> bool {
+        self.cmp(o) == Ordering::Equal
+    }
+}
+impl Eq for ShardEntry {}
+impl PartialOrd for ShardEntry {
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for ShardEntry {
+    fn cmp(&self, o: &Self) -> Ordering {
+        o.lower.total_cmp(&self.lower).then(o.seq.cmp(&self.seq))
+    }
+}
+
+/// The least of `m . y` over the corners of the polytope `n . y <= b` for
+/// every `(n, b)` of `planes`, found by intersecting each three of the
+/// planes; `None` when no corner lies inside them all (the polytope is
+/// empty, as it is bounded).
+fn corners_least(planes: &[(Vec3, f64)], m: Vec3) -> Option<f64> {
+    let scale = planes.iter().map(|p| p.1.abs()).fold(1.0, f64::max);
+    let mut least: Option<f64> = None;
+    for (i, &a) in planes.iter().enumerate() {
+        for (j, &b) in planes.iter().enumerate().skip(i + 1) {
+            for &c in planes.iter().skip(j + 1) {
+                let det = a.0.dot(b.0.cross(c.0));
+                if det.abs() < 1e-12 {
+                    continue;
+                }
+                let y = (b.0.cross(c.0) * a.1 + c.0.cross(a.0) * b.1 + a.0.cross(b.0) * c.1)
+                    * (1.0 / det);
+                if planes.iter().all(|(n, e)| n.dot(y) <= e + 1e-9 * scale) {
+                    let v = m.dot(y);
+                    least = Some(least.map_or(v, |l| l.min(v)));
+                }
+            }
+        }
+    }
+    least
+}
+
+/// Which triangles of a tessellation of a curved exact part meet at a real
+/// outside edge, for [`Geometry::face_gap_at_edges`] (lane SE-PERF, 28 Nov
+/// 2026). The facets' corners lie on the curved edge, a hair outside a
+/// curved neighbour's chord, so the mesh alone does not show such a pair
+/// convex. The rule uses nothing of the exact part or of the product's own
+/// classification of its edges, only the two triangles: where their normals
+/// turn by more than `turn`, a corner of one may be up to `slack` above the
+/// other's plane and the pair still meets at a convex edge. `slack` is the
+/// tessellation's error, mm; it must be far smaller than the triangles, or
+/// a sharp inside corner between two triangles that small would pass too.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeRule {
+    /// How far a corner may be above the other triangle's plane, mm.
+    pub slack: f64,
+    /// The least turn between the two normals for the slack to apply,
+    /// radians.
+    pub turn: f64,
+}
+
+impl EdgeRule {
+    /// The mesh alone: no slack at any turn ([`Geometry::face_gap`]).
+    pub const MESH: Self = Self {
+        slack: 0.0,
+        turn: std::f64::consts::PI,
+    };
+}
+
+/// The planes `(n, d)` of the triangles meeting triangle `i` of `triangles`
+/// at a convex edge or corner: those with a corner at one of its corners,
+/// not in its plane, each with every corner on or below the other's plane
+/// (or within the slack of `edges` above it, where they turn sharply).
+/// Found pair by pair, by distance.
+fn convex_planes(triangles: &[[Point3; 3]], i: usize, edges: EdgeRule) -> Vec<(Vec3, f64)> {
+    let plane = |t: &[Point3; 3]| {
+        let n = (t[1] - t[0]).cross(t[2] - t[0]);
+        let len = n.length();
+        (len > 0.0).then(|| {
+            let n = n * (1.0 / len);
+            (n, n.dot(t[0].to_vec()))
+        })
+    };
+    let Some(t) = triangles.get(i) else {
+        return Vec::new();
+    };
+    let Some((n, d)) = plane(t) else {
+        return Vec::new();
+    };
+    let size = triangles
+        .iter()
+        .flatten()
+        .map(|p| p.x.abs().max(p.y.abs()).max(p.z.abs()))
+        .fold(1.0, f64::max);
+    let near = 1e-9 * size;
+    let mut out = Vec::new();
+    for (j, q) in triangles.iter().enumerate() {
+        if j == i || !t.iter().any(|a| q.iter().any(|b| a.distance(*b) <= 0.0)) {
+            continue;
+        }
+        let Some((nq, dq)) = plane(q) else {
+            continue;
+        };
+        if nq.dot(n) > 1.0 - 1e-12 {
+            continue;
+        }
+        // Across an edge the faces turn sharply at, a corner may rise the
+        // rule's slack above the other's plane ([`EdgeRule`]).
+        let near = if nq.dot(n) < edges.turn.cos() {
+            near.max(edges.slack)
+        } else {
+            near
+        };
+        let under =
+            |pts: &[Point3; 3], n: Vec3, d: f64| pts.iter().all(|p| n.dot(p.to_vec()) - d <= near);
+        if under(q, n, d) && under(t, nq, dq) {
+            out.push((nq, dq));
+        }
+    }
+    out
+}
+
+impl Geometry {
+    /// The bounded least height of `tool` (tip at `tip`, axis along `axis`)
+    /// above the faces of a mesh geometry, each face measured along its own
+    /// outward normal (from the triangle's winding) and over itself only,
+    /// counting no tool point deeper than `layer` below a face: negative by
+    /// the depth the tool cuts below a face. Faces of a B-rep are refused.
+    ///
+    /// A face counts a tool point only where it also lies at least `inside`
+    /// below the plane of each face meeting it at a convex edge or corner
+    /// (the depth into the material: a point that near a neighbour's plane
+    /// is that near the surface).
+    ///
+    /// **Not an oracle for a cut at a real edge of a curved part's
+    /// tessellation** (lane SE-PERF, 28 Nov 2026). Which neighbours clip is
+    /// decided from the mesh alone ([`convex_planes`]: every corner of each
+    /// triangle on or below the other's plane). On a tessellation of an
+    /// exact part the facets' corners lie on the curved edge, a hair
+    /// outside a curved neighbour's chord (0.000065 mm at a blade tip of
+    /// the blisk), so a pair across a real outside edge can fail that test,
+    /// lose its clip, and the face then counts the tool beyond the edge
+    /// down to the layer. A missing clip only counts more, so an answer
+    /// within the tolerance is proven; an answer deeper than it at such an
+    /// edge is not a proven cut: ask [`Self::face_gap_at_edges`].
+    pub fn face_gap(
+        &self,
+        tool: &ConvexTool,
+        tip: Point3,
+        axis: Vec3,
+        layer: f64,
+        inside: f64,
+        settings: &Settings,
+    ) -> Result<Bounded, ContactError> {
+        self.face_gap_at_edges(tool, tip, axis, layer, inside, EdgeRule::MESH, settings)
+    }
+
+    /// [`Self::face_gap`] for a tessellation of a curved exact part: the
+    /// faces that clip are those the mesh shows convex and those `edges`
+    /// takes as meeting at a real outside edge ([`EdgeRule`]). With it an
+    /// answer deeper than the tolerance at such an edge is a cut by the
+    /// measure, to within the tessellation's error.
+    #[allow(clippy::too_many_arguments)]
+    pub fn face_gap_at_edges(
+        &self,
+        tool: &ConvexTool,
+        tip: Point3,
+        axis: Vec3,
+        layer: f64,
+        inside: f64,
+        edges: EdgeRule,
+        settings: &Settings,
+    ) -> Result<Bounded, ContactError> {
+        let Settings {
+            margin,
+            tolerance,
+            budget,
+        } = *settings;
+        if !self.faces.is_empty() {
+            return Err(ContactError::Invalid(
+                "the face measure takes a mesh".to_owned(),
+            ));
+        }
+        if !(tolerance.is_finite() && tolerance > 0.0)
+            || !(margin.is_finite() && margin > 0.0)
+            || !(layer.is_finite() && layer >= 0.0)
+        {
+            return Err(ContactError::Invalid(format!(
+                "tolerance {tolerance}, margin {margin} and layer {layer} must be finite"
+            )));
+        }
+        let posed = Posed::new(tool, tip, axis)?;
+        let mut upper = margin;
+        let mut at = None;
+        let mut floor = f64::INFINITY;
+        let mut heap = BinaryHeap::new();
+        let mut seq = 0_u64;
+        let mut cells = 0_usize;
+        let mut consider = |shard: Shard,
+                            heap: &mut BinaryHeap<ShardEntry>,
+                            upper: &mut f64,
+                            at: &mut Option<Point3>,
+                            floor: &mut f64| {
+            let (lower, found) = shard.bound(&posed, layer, *upper);
+            if let Some((h, x)) = found
+                && h < *upper
+            {
+                *upper = h;
+                *at = Some(x);
+            }
+            if lower >= *upper - tolerance {
+                *floor = floor.min(lower);
+            } else {
+                seq += 1;
+                heap.push(ShardEntry { lower, seq, shard });
+            }
+        };
+        for (i, p) in self.triangles.iter().enumerate() {
+            let n = (p[1] - p[0]).cross(p[2] - p[0]);
+            let len = n.length();
+            if len > 0.0 {
+                let clips = convex_planes(&self.triangles, i, edges)
+                    .into_iter()
+                    .map(|(n, d)| (n, d - inside))
+                    .collect();
+                let shard = Shard {
+                    p: *p,
+                    m: n * (1.0 / len),
+                    clips: std::rc::Rc::new(clips),
+                };
+                consider(shard, &mut heap, &mut upper, &mut at, &mut floor);
+            }
+        }
+        while let Some(entry) = heap.pop() {
+            if entry.lower >= upper - tolerance {
+                floor = floor.min(entry.lower);
+                break;
+            }
+            cells += 1;
+            if cells > budget {
+                return Err(ContactError::Budget {
+                    cells,
+                    lower: floor.min(entry.lower),
+                    upper,
+                });
+            }
+            for half in entry.shard.halves() {
+                consider(half, &mut heap, &mut upper, &mut at, &mut floor);
+            }
+        }
+        Ok(Bounded {
+            upper,
+            lower: floor.min(upper),
+            at,
+            cells,
+        })
+    }
 }

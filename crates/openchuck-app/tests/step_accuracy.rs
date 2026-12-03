@@ -323,3 +323,222 @@ fn req_imp_06_m1_cannot_skip_a_bad_triangle_on_a_large_face() {
     );
     assert_eq!(plane.measured, plane.triangles);
 }
+
+/// The public blisk (`testdata/step/valid/blisk.step`) as lane SIMUL-EDGE's
+/// `step_flat` case places it: centred on the rotary axis and moved 10 mm
+/// along it.
+fn blisk() -> BrepModel {
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/step/valid/blisk.step"),
+    )
+    .unwrap();
+    let cancel = CancelToken::new();
+    let imported = StepImporter::new()
+        .import(
+            &bytes,
+            &ImportOptions::default(),
+            &JobContext::new(&cancel, &NoProgress),
+        )
+        .unwrap();
+    let ModelGeometry::Brep(model) = imported.geometry else {
+        panic!("not a B-rep");
+    };
+    let transform = [
+        TransformStep::CentreOnRotaryAxis,
+        TransformStep::Translate {
+            x: 10.0,
+            y: 0.0,
+            z: 0.0,
+        },
+    ];
+    let map = brep_placement(&model, &transform).unwrap();
+    let placed = transform_brep(&model, &map).unwrap();
+    // The setup's part offset moves it along the rotary axis.
+    let offset = openchuck_geom::transform::Affine3::translation(Vec3::new(17.990234375, 0.0, 0.0));
+    transform_brep(&placed, &offset).unwrap()
+}
+
+fn flat_end(diameter: f64) -> Tool {
+    Tool {
+        shape: ToolShape::FlatEnd,
+        diameter: Millimetres(diameter),
+        flute_length: Millimetres(16.0),
+        overall_length: Millimetres(45.0),
+        shank_diameter: Millimetres(diameter),
+        flute_count: 2,
+        material: None,
+        centre_cutting: Some(true),
+        stick_out: None,
+    }
+}
+
+#[test]
+fn req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces() {
+    // Decision record 0729, Q-O2 (the project owner's answer A of 29
+    // Nov 2026): with the Thorough gouge check on, a flat end on a STEP part
+    // rests on the tessellation refined to a quarter of the check's limit,
+    // the surface its moves are checked against. The poses are the O2
+    // trace's, on the public blisk: two where the rim lies exactly on a
+    // shoulder's edge (the exact drop and the mesh's tie) and one where the
+    // drop line grazes the face. At each, the exact faces lie no deeper
+    // inside the tool than the refinement bound, by the independent checker.
+    // On the import's tessellation the grazing pose is 0.005 mm in.
+    use openchuck_path::params::{ParameterValue, names};
+    use openchuck_path::simultaneous::parameter;
+    use openchuck_path::strategy::Strategy;
+    use openchuck_path::surface::SurfaceSource;
+    use openchuck_path::{BrepSurface, SimultaneousFinishing, ToolLine};
+    use openchuck_types::geometry::UnitVec3;
+    let values = |on: bool| {
+        std::collections::BTreeMap::from([
+            (
+                parameter::THOROUGH_CHECK.to_owned(),
+                ParameterValue::Flag(on),
+            ),
+            (names::TOLERANCE.to_owned(), ParameterValue::Number(0.01)),
+        ])
+    };
+    let strategy = SimultaneousFinishing;
+    // Off, the drops stay where they were.
+    assert_eq!(strategy.refined_placement(&values(false)), None);
+    let target = strategy.refined_placement(&values(true)).unwrap();
+    assert!((target - 0.003125).abs() < 1e-12, "{target}");
+    let model = blisk();
+    let profile = flat_end(3.0).profile().unwrap();
+    let tool = ConvexTool::new(&profile).unwrap();
+    let exact = Geometry::of_faces(&model).unwrap();
+    let surface = BrepSurface::new(&model)
+        .unwrap()
+        .with_refined_placement(Some(target));
+    let poses = [
+        ((79.490233, 0.0, 0.0), (0.0, 0.866025, -0.5)),
+        ((79.490186, 0.0, 0.0), (0.0, -0.866025, -0.5)),
+        (
+            (41.266417, -2.008165, -15.885710),
+            (0.0, 0.970823, -0.239796),
+        ),
+    ];
+    for (o, a) in poses {
+        let line = ToolLine {
+            origin: Point3::new(o.0, o.1, o.2),
+            axis: UnitVec3::new(Vec3::new(a.0, a.1, a.2)).unwrap(),
+        };
+        let rest = surface.drop_tool(&profile, &line).unwrap();
+        let c = exact
+            .clearance(&tool, rest.tip, line.axis.get(), &settings())
+            .unwrap();
+        println!(
+            "line {o:?} {a:?}: rests at {:.6}, exact faces' clearance [{:.6}, {:.6}]",
+            rest.offset, c.lower, c.upper
+        );
+        assert!(c.lower >= -(target + settings().tolerance), "{o:?}: {c:?}");
+        // It rests on the part, not above it.
+        assert!(c.upper <= target + settings().tolerance, "{o:?}: {c:?}");
+    }
+}
+
+#[test]
+fn req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_contact() {
+    // An operation's region and avoid sets are its import triangles; a
+    // contact on the refined tessellation can lie farther from them than
+    // the 1e-4 mm the sets allow, so a selected face would refuse it and an
+    // avoided face miss it. With the Thorough gouge check on, an operation
+    // with a set keeps the import's placement (the review of 1 Dec 2026,
+    // finding M2; the owner's answer Q-1057-M2 A; issue #1116). On the
+    // public blisk at the pose where the drop line grazes a face (the
+    // import's triangles there are 0.005 mm off the exact face), the
+    // contact of the operation's placement lies on the selected face's
+    // triangles, both as a region and as an avoid set.
+    use openchuck_app::operation::placement_refinement;
+    use openchuck_app::project::id::{OperationId, SelectionSetId, SetupId, ToolId};
+    use openchuck_app::project::{Operation, OrderKey, ParameterValue as Value};
+    use openchuck_path::region::{ON_SURFACE, RegionConstraint};
+    use openchuck_path::simultaneous::{self, parameter};
+    use openchuck_path::surface::{MeshSurface, SurfaceSource};
+    use openchuck_path::{BrepSurface, SimultaneousFinishing, ToolLine};
+    use openchuck_types::geometry::UnitVec3;
+    let model = blisk();
+    let profile = flat_end(3.0).profile().unwrap();
+    let line = ToolLine {
+        origin: Point3::new(41.266417, -2.008165, -15.885710),
+        axis: UnitVec3::new(Vec3::new(0.0, 0.970823, -0.239796)).unwrap(),
+    };
+    let operation = |avoid: Vec<SelectionSetId>, selections: Vec<SelectionSetId>| Operation {
+        enabled: true,
+        id: OperationId::new(),
+        order: OrderKey::default(),
+        name: "Finish".into(),
+        setup: SetupId::new(),
+        strategy: simultaneous::NAME.into(),
+        tool: Some(ToolId::new()),
+        selections,
+        boundary: None,
+        avoid,
+        check: Vec::new(),
+        restriction_options: Default::default(),
+        spindle_speed: None,
+        material: None,
+        parameters: std::collections::BTreeMap::from([
+            (parameter::THOROUGH_CHECK.to_owned(), Value::Flag(true)),
+            (
+                openchuck_path::params::names::TOLERANCE.to_owned(),
+                Value::Number(0.01),
+            ),
+        ]),
+    };
+    let place = |op: &Operation| {
+        BrepSurface::new(&model)
+            .unwrap()
+            .with_refined_placement(placement_refinement(&SimultaneousFinishing, op))
+            .drop_tool(&profile, &line)
+            .unwrap()
+    };
+    // The set: the import triangles of the face the import's drop rests on,
+    // as the application makes a face set for a tool with no exact drop.
+    let (mesh, face_of) = model.joined_tessellation();
+    let refined = place(&operation(Vec::new(), Vec::new()));
+    let unrefined = BrepSurface::new(&model)
+        .unwrap()
+        .drop_tool(&profile, &line)
+        .unwrap();
+    let faces: std::collections::BTreeSet<_> = face_of.iter().copied().collect();
+    let set = faces
+        .into_iter()
+        .map(|face| {
+            let chosen: openchuck_geom::select::TriangleSet = (0..mesh.triangles.len())
+                .filter(|&i| face_of[i] == face)
+                .map(|i| u32::try_from(i).unwrap())
+                .collect();
+            MeshSurface::new(&openchuck_geom::select::submesh(&mesh, &chosen).unwrap()).unwrap()
+        })
+        .find(|set| set.within(unrefined.contact, ON_SURFACE))
+        .unwrap();
+    // The premise: on the refined surface the contact is off the set's
+    // triangles by more than a set allows.
+    assert!(
+        !set.within(refined.contact, ON_SURFACE),
+        "the refined contact {:?} is on the import triangles",
+        refined.contact
+    );
+    let id = SelectionSetId::new();
+    // A region set: the contact is in it, so the tool cuts there.
+    let contact = place(&operation(Vec::new(), vec![id]));
+    let region = RegionConstraint {
+        region: Some(&set),
+        ..RegionConstraint::default()
+    };
+    assert!(
+        region.allows(contact.contact, contact.tip, &profile, &line),
+        "a region set refuses its own face's contact {contact:?}"
+    );
+    // An avoid set: the contact is on it, so the tool does not cut there.
+    let contact = place(&operation(vec![id], Vec::new()));
+    let avoid = RegionConstraint {
+        avoid: Some(&set),
+        ..RegionConstraint::default()
+    };
+    assert!(
+        !avoid.allows(contact.contact, contact.tip, &profile, &line),
+        "an avoid set misses its own face's contact {contact:?}"
+    );
+}

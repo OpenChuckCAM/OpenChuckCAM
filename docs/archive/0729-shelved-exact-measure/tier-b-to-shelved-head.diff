@@ -1,0 +1,4041 @@
+diff --git a/crates/openchuck-path/src/assemble.rs b/crates/openchuck-path/src/assemble.rs
+index 2dfc831f..e5c21260 100644
+--- a/crates/openchuck-path/src/assemble.rs
++++ b/crates/openchuck-path/src/assemble.rs
+@@ -122,6 +122,16 @@ pub enum UnreachedReason {
+         depth: f64,
+         /// The operation's tolerance, in millimetres.
+         tolerance: f64,
++        /// Whether a point of the surface was found that deep. When not,
++        /// the check could not show the move stays within the tolerance,
++        /// but found no cut deeper than it either, and `depth` is the
++        /// tolerance (the project owner's wording of 27 Nov 2026).
++        found: bool,
++        /// Whether the tool's profile is not convex and was checked as its
++        /// convex hull, its hollow counted as solid (the project owner's
++        /// answer of 27 Nov 2026, "Concave Q1 B"): the real tool may clear
++        /// the area.
++        hull: bool,
+     },
+     /// The tool reaches it, but the part there is a wall thinner than the
+     /// move check's layer: the tool beside it lies within the layer of its
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index a6a5f1c4..803f2b04 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -777,12 +777,231 @@ const TOL: f64 = 1e-12;
+ /// as close as [`SAMPLE_STEPS`] puts them.
+ pub(crate) const SAMPLED_SAFETY: f64 = 2.0;
+ 
++/// The mesh surface over a recheck's patch `mesh`, each triangle on face
++/// `faces[i]` and from triangle `origin[i]` of `source`. Two triangles on
++/// different exact faces whose triangles in `source` meet at a convex edge
++/// or corner are convex neighbours here too, as the part edge between them
++/// is: refining a curved edge leaves children that share only a midpoint,
++/// and a corner on the edge's curve can lie a hair outside a curved
++/// neighbour's chord, so the mesh alone would lose the edge and its clip,
++/// and count the tool beyond the edge (the blisk's blade tips, 28 Nov 2026).
++/// The clips keep the children's own planes.
++fn inherited(
++    source: &MeshSurface,
++    mesh: &TriangleMesh,
++    faces: &[FaceId],
++    origin: &[u32],
++    mut neighbours: Vec<Vec<crate::gap::Neighbour>>,
++) -> Option<MeshSurface> {
++    let mut convex_in_source: std::collections::BTreeMap<u32, Vec<u32>> =
++        std::collections::BTreeMap::new();
++    for (t, list) in neighbours.iter_mut().enumerate() {
++        let (Some(&from), Some(face)) = (origin.get(t), faces.get(t)) else {
++            continue;
++        };
++        let convex = convex_in_source
++            .entry(from)
++            .or_insert_with(|| source.convex_neighbour_indices(from));
++        for entry in list.iter_mut() {
++            let j = entry.3 as usize;
++            if entry.2 {
++                continue;
++            }
++            if let (Some(&other), Some(other_face)) = (origin.get(j), faces.get(j))
++                && other != from
++                && other_face != face
++                && convex.contains(&other)
++            {
++                entry.2 = true;
++            }
++        }
++    }
++    Some(MeshSurface::new(mesh).ok()?.with_neighbours(neighbours))
++}
++
++/// Marks convex each pair of `mesh`'s triangles that the mesh alone does
++/// not, but that lie on two different exact faces meeting only at outside
++/// corners (`pairs`, from [`crate::brep_edges::outside_pairs`]), share a
++/// corner within `near` of an edge those faces share (so they meet at that
++/// edge, not at a point reached through a third face or welded across a
++/// sliver; lane SE-PERF's review of 28 Nov 2026), and whose own concavity
++/// is within their tessellation error: no corner of either is above the
++/// other's plane by more than the two triangles' bands together
++/// (`faces[i]` and `bands[i]` are triangle `i`'s). The clip then allows for
++/// that rise ([`crate::gap::clip_depth`]). At a curved
++/// part edge the facets' corners lie on the edge's curve, a hair outside a
++/// curved neighbour's chord, so the mesh alone loses the edge and its clip,
++/// and counts the tool beyond the edge (the blisk's blade tips, lane
++/// SE-PERF's trace of 28 Nov 2026). A pair on one face, on faces that meet
++/// at any edge not outward throughout or at no edge, or concave by more
++/// than its error, reads as the mesh does: no clip, which counts more,
++/// never less. The clips keep the triangles' own planes and bands
++/// ([`crate::gap::clip_depth`]).
++pub(crate) fn exact_convex(
++    mesh: &TriangleMesh,
++    neighbours: &mut [Vec<crate::gap::Neighbour>],
++    faces: &[FaceId],
++    bands: &[crate::gap::Band],
++    pairs: &crate::brep_edges::PartEdges,
++    near: f64,
++) {
++    if pairs.is_empty() {
++        return;
++    }
++    let on_edge = |p: Point3, lines: &[Vec<Point3>]| {
++        lines.iter().any(|line| {
++            line.windows(2).any(|w| match w {
++                [a, b] => distance_to_segment(p, *a, *b) <= near,
++                _ => false,
++            })
++        })
++    };
++    let plane = |i: usize| {
++        let t = mesh.triangle(i)?;
++        let n = UnitVec3::new((t[1] - t[0]).cross(t[2] - t[0])).ok()?.get();
++        Some((t, n, n.dot(t[0] - Point3::ORIGIN)))
++    };
++    let above = |t: &[Point3; 3], n: Vec3, d: f64| {
++        t.iter()
++            .map(|p| n.dot(*p - Point3::ORIGIN) - d)
++            .fold(f64::NEG_INFINITY, f64::max)
++    };
++    let width = |i: usize| bands.get(i).map_or(f64::INFINITY, |b| b.above + b.below);
++    for (i, list) in neighbours.iter_mut().enumerate() {
++        let (Some(face), Some((t, n, d))) = (faces.get(i), plane(i)) else {
++            continue;
++        };
++        for entry in list.iter_mut() {
++            let j = entry.3 as usize;
++            let (Some(other), Some((q, _, _))) = (faces.get(j), plane(j)) else {
++                continue;
++            };
++            if entry.2 || other == face {
++                continue;
++            }
++            let key = (face.0.min(other.0), face.0.max(other.0));
++            let error = width(i) + width(j);
++            let Some(lines) = pairs.get(&key) else {
++                continue;
++            };
++            let shared_on_edge = t
++                .iter()
++                .filter(|p| q.iter().any(|r| same_point(*r, **p)))
++                .any(|p| on_edge(*p, lines));
++            if shared_on_edge
++                && error.is_finite()
++                && above(&q, n, d) <= error
++                && above(&t, entry.0, entry.1) <= error
++            {
++                entry.2 = true;
++            }
++        }
++    }
++}
++
++/// Whether `a` and `b` are the same corner, as
++/// [`crate::gap::convex_neighbours`] matches them (bit for bit, with -0 as
++/// 0).
++fn same_point(a: Point3, b: Point3) -> bool {
++    let bits = |p: Point3| {
++        [
++            (p.x + 0.0).to_bits(),
++            (p.y + 0.0).to_bits(),
++            (p.z + 0.0).to_bits(),
++        ]
++    };
++    bits(a) == bits(b)
++}
++
++/// The distance from `p` to the segment from `a` to `b`.
++fn distance_to_segment(p: Point3, a: Point3, b: Point3) -> f64 {
++    let ab = b - a;
++    let length = ab.dot(ab);
++    let s = if length > 0.0 {
++        ((p - a).dot(ab) / length).clamp(0.0, 1.0)
++    } else {
++        0.0
++    };
++    p.distance(a + ab * s)
++}
++
++/// The tessellation with each triangle wound counter-clockwise seen from
++/// outside its exact face (its outward normal at the face point nearest the
++/// triangle's centre): the gap counts the tool below each triangle's own
++/// outward side, so a tessellation wound the other way, as an importer or a
++/// hand-built model may give it, would turn the part inside out (found by
++/// lane SE-PERF). A triangle whose face or nearest point is not found keeps
++/// its winding. Each triangle alone, in order (NFR-06).
++fn oriented(faces: &[ExactFace], mut mesh: TriangleMesh, face_of: &[FaceId]) -> TriangleMesh {
++    let by_number: std::collections::BTreeMap<u32, &ExactFace> =
++        faces.iter().map(|f| (f.number(), f)).collect();
++    let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
++    let turn = crate::parallel::map_in_order(&indices, |&i| {
++        let (Some(t), Some(face)) = (
++            mesh.triangle(i),
++            face_of.get(i).and_then(|f| by_number.get(&f.0)),
++        ) else {
++            return false;
++        };
++        let n = (t[1] - t[0]).cross(t[2] - t[0]);
++        let centre = Point3::new(
++            (t[0].x + t[1].x + t[2].x) / 3.0,
++            (t[0].y + t[1].y + t[2].y) / 3.0,
++            (t[0].z + t[1].z + t[2].z) / 3.0,
++        );
++        face.closest_within(centre, f64::MAX)
++            .is_some_and(|c| n.dot(c.point.normal.get()) < 0.0)
++    });
++    for (t, turn) in mesh.triangles.iter_mut().zip(turn) {
++        if turn {
++            t.swap(1, 2);
++        }
++    }
++    mesh
++}
++
++/// How wide, mm, a failed pose's triangles are refined to be off their
++/// faces (both ways together) before it is checked again: the band within
++/// which a cut is left out because of the tessellation, not of the cut (the
++/// project owner's answer of 27 Nov 2026, Q-B; the figure proposed to him,
++/// 0.0001 mm, the search's own accuracy).
++pub(crate) const RECHECK_BAND: f64 = 1e-4;
++
++/// The most triangles a failed pose's recheck refines (NFR-07: a guard on
++/// time and memory); a pose with more keeps its first answer.
++pub(crate) const RECHECK_TRIANGLES: usize = 2_000;
++
++/// The most rounds of a failed pose's recheck, each refining the triangles
++/// the last left short to a quarter of their widest band: eight rounds
++/// take a band of a quarter of the layer down past [`RECHECK_BAND`].
++pub(crate) const RECHECK_ROUNDS: usize = 8;
++
++/// The most triangles a recheck's patch may grow to; past it the pose keeps
++/// the last round's answer (NFR-07: a guard on time and memory).
++pub(crate) const RECHECK_PATCH: usize = 20_000;
++
+ /// Steps along each side of a triangle between the points its error is
+ /// sampled at.
+ const SAMPLE_STEPS: u32 = 6;
+ 
+ /// The most of `|f|` at points spread over the triangle `t`
+ /// ([`SAMPLE_STEPS`] along each side).
++/// The least and most of `f` at the sample points of [`sampled`].
++fn sampled_range(t: &[Point3; 3], f: impl Fn(Point3) -> f64) -> (f64, f64) {
++    let n = SAMPLE_STEPS;
++    let (mut lo, mut hi) = (0.0_f64, 0.0_f64);
++    for i in 0..=n {
++        for j in 0..=(n - i) {
++            let (a, b) = (f64::from(i) / f64::from(n), f64::from(j) / f64::from(n));
++            let p = t[0] + (t[1] - t[0]) * a + (t[2] - t[0]) * b;
++            let v = f(p);
++            lo = lo.min(v);
++            hi = hi.max(v);
++        }
++    }
++    (lo, hi)
++}
++
+ fn sampled(t: &[Point3; 3], f: impl Fn(Point3) -> f64) -> f64 {
+     let n = SAMPLE_STEPS;
+     let mut most = 0.0_f64;
+@@ -844,10 +1063,10 @@ fn distance_to_triangle(p: Point3, t: &[Point3; 3]) -> f64 {
+     let n = n * (1.0 / area);
+     let h = (p - t[0]).dot(n);
+     let q = p + n * (-h);
+-    let inside = (0..3).all(|i| {
+-        let (a, b) = (t[i], t[(i + 1) % 3]);
+-        (b - a).cross(q - a).dot(n) >= 0.0
+-    });
++    let [t0, t1, t2] = *t;
++    let inside = [(t0, t1), (t1, t2), (t2, t0)]
++        .iter()
++        .all(|&(a, b)| (b - a).cross(q - a).dot(n) >= 0.0);
+     if inside { h.abs() } else { edges }
+ }
+ 
+@@ -1239,7 +1458,142 @@ impl ExactFace {
+     /// and a cone (see below). For a torus (its own closed-form distance)
+     /// and a B-spline face it is measured at points across the triangle and
+     /// multiplied by [`SAMPLED_SAFETY`]: a measurement, not a proof.
++    #[cfg(test)]
+     pub(crate) fn triangle_error(&self, t: &[Point3; 3]) -> f64 {
++        self.triangle_band(t).most()
++    }
++
++    /// How far this face lies outside and inside the triangle `t`, whose
++    /// corners lie on it, along its outward normal (the project owner's
++    /// answer of 27 Nov 2026: the error taken one way): a convex face bulges
++    /// past its chords and lies outside them only, a concave one inside.
++    /// The wider side is [`Self::triangle_error`]. From the signed distance
++    /// of the triangle's points from the face, positive outside the
++    /// material: exact for a plane, a sphere, a cylinder and a cone, whose
++    /// signed distance is a sign times the same convex function the error
++    /// bounds; measured for a torus and a B-spline face (times
++    /// [`SAMPLED_SAFETY`]). With no outward side to be found, both ways are
++    /// the error.
++    pub(crate) fn triangle_band(&self, t: &[Point3; 3]) -> crate::gap::Band {
++        match self.signed_extent(t) {
++            Some((lo, hi)) if lo.is_finite() && hi.is_finite() => crate::gap::Band {
++                above: (-lo).max(0.0),
++                below: hi.max(0.0),
++            },
++            _ => crate::gap::Band::even(self.unsigned_error(t)),
++        }
++    }
++
++    /// The least and most signed distance from this face of a point of the
++    /// triangle `t`, positive outside the material (see
++    /// [`Self::triangle_band`]); `None` where the outward side is not found.
++    fn signed_extent(&self, t: &[Point3; 3]) -> Option<(f64, f64)> {
++        let centre = Point3::new(
++            (t[0].x + t[1].x + t[2].x) / 3.0,
++            (t[0].y + t[1].y + t[2].y) / 3.0,
++            (t[0].z + t[1].z + t[2].z) / 3.0,
++        );
++        let near = self.closest_within(centre, f64::MAX)?;
++        let out = near.point.normal.get();
++        let foot = near.point.point;
++        // The sign that makes an implicit value `g` (zero on the surface)
++        // positive outside: the way `g` grows along the outward normal.
++        let side = |g: &dyn Fn(Point3) -> f64| {
++            let step = 1e-6 * (1.0 + foot.distance(Point3::ORIGIN));
++            let grows = g(foot + out * step) - g(foot + out * (-step));
++            if grows > 0.0 {
++                Some(1.0)
++            } else if grows < 0.0 {
++                Some(-1.0)
++            } else {
++                None
++            }
++        };
++        let signed = |sign: f64, lo: f64, hi: f64| {
++            if sign > 0.0 { (lo, hi) } else { (-hi, -lo) }
++        };
++        if let Geometry::Quad(a) = &self.geometry {
++            let ax = &a.ax;
++            // The least and most distance from `centre` of a point of `tri`:
++            // the distance from a point is convex, so its most is at a
++            // corner.
++            let reach = |centre: Point3, tri: &[Point3; 3]| {
++                let near = distance_to_triangle(centre, tri);
++                let far = tri.iter().map(|p| p.distance(centre)).fold(0.0, f64::max);
++                (near, far)
++            };
++            match a.quad {
++                Quad::Plane => {
++                    let g = |p: Point3| (p - ax.o).dot(ax.z);
++                    let sign = side(&g)?;
++                    let values = t.map(g);
++                    let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
++                    let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
++                    return Some(signed(sign, lo, hi));
++                }
++                Quad::Sphere { r } => {
++                    let sign = side(&|p: Point3| p.distance(ax.o) - r)?;
++                    let (near, far) = reach(ax.o, t);
++                    return Some(signed(sign, near - r, far - r));
++                }
++                Quad::Cylinder { r } => {
++                    let flat = |p: Point3| {
++                        let d = p - ax.o;
++                        p + ax.z * (-d.dot(ax.z))
++                    };
++                    let sign = side(&|p: Point3| flat(p).distance(ax.o) - r)?;
++                    let (near, far) = reach(ax.o, &t.map(flat));
++                    return Some(signed(sign, near - r, far - r));
++                }
++                Quad::Cone { r, a: half } => {
++                    // As in `unsigned_error`: g is convex, its most at a
++                    // corner and its least by nested golden-section searches;
++                    // a point's distance from the cone is |g| cos a.
++                    let tan = half.tan();
++                    let g = |p: Point3| {
++                        let d = p - ax.o;
++                        let h = d.dot(ax.z);
++                        (d - ax.z * h).length() - (r + h * tan)
++                    };
++                    let sign = side(&g)?;
++                    let most = t.iter().map(|p| g(*p)).fold(f64::NEG_INFINITY, f64::max);
++                    let at = |s: f64, u: f64| {
++                        let (a, b) = (s * (1.0 - u), s * u);
++                        g(t[0] + (t[1] - t[0]) * a + (t[2] - t[0]) * b)
++                    };
++                    let inner = |s: f64| golden_least(|u| at(s, u), 0.0, 1.0);
++                    let least = golden_least(inner, 0.0, 1.0).min(most);
++                    let c = half.cos();
++                    return Some(signed(sign, least * c, most * c));
++                }
++                Quad::Torus { major, minor } => {
++                    let g = |p: Point3| {
++                        let d = p - ax.o;
++                        let h = d.dot(ax.z);
++                        ((d - ax.z * h).length() - major).hypot(h) - minor
++                    };
++                    let sign = side(&g)?;
++                    let (lo, hi) = sampled_range(t, g);
++                    return Some(signed(sign, lo * SAMPLED_SAFETY, hi * SAMPLED_SAFETY));
++                }
++            }
++        }
++        // A B-spline face: each sample's distance from its closest point,
++        // signed by the side of the face it is on.
++        let seed = near.uv;
++        let (lo, hi) = sampled_range(t, |p| {
++            self.closest_from(p, seed, f64::MAX).map_or(0.0, |c| {
++                let s = (p - c.point.point).dot(c.point.normal.get());
++                if s < 0.0 { -c.distance } else { c.distance }
++            })
++        });
++        Some((lo * SAMPLED_SAFETY, hi * SAMPLED_SAFETY))
++    }
++
++    /// The largest distance of a point of the triangle from the face, with
++    /// no side: what a triangle whose outward side is not found is taken to
++    /// be off its face both ways.
++    fn unsigned_error(&self, t: &[Point3; 3]) -> f64 {
+         if let Geometry::Quad(a) = &self.geometry {
+             let ax = &a.ax;
+             let spread = |centre: Point3, tri: &[Point3; 3], r: f64| {
+@@ -2320,15 +2674,38 @@ pub struct BrepSurface {
+     /// The tessellation's stated largest deviation from the faces, mm (the
+     /// import's linear deflection).
+     deflection: f64,
+-    /// Each tessellation triangle's measured error against its face
+-    /// ([`ExactFace::triangle_error`]), and the largest of them.
+-    triangle_errors: Vec<f64>,
+-    largest_error: f64,
++    /// The model's edges, for the face pairs that meet only at outside
++    /// corners, found on the first gap query ([`BrepSurface::gap_data`]).
++    edges: Vec<openchuck_types::brep::BrepEdge>,
++    /// What only the gap queries use (the Thorough gouge check of
++    /// simultaneous finishing), built on the first one, so a run that asks
++    /// none loads and drops as before the check (decision record
++    /// SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
++    gap: std::sync::OnceLock<GapData>,
+     /// The tessellation refined for a target error, kept per target (the
+     /// bits of the target): built on the first gap query that needs it.
+-    refined: std::sync::Mutex<Vec<(u64, std::sync::Arc<(crate::refine::Refined, MeshSurface)>)>>,
++    refined: std::sync::Mutex<Vec<(u64, RefinedSurface)>>,
+ }
+ 
++/// What a [`BrepSurface`]'s gap queries use: the tessellation wound
++/// outwards ([`oriented`]), each triangle's measured error against its face
++/// ([`ExactFace::triangle_error`]) and the largest of them, the face pairs
++/// that meet only at outside corners ([`crate::brep_edges::outside_pairs`],
++/// whose triangles clip each other where the mesh alone would not, see
++/// [`exact_convex`]), and the mesh surface over the tessellation with that
++/// rule.
++#[derive(Debug)]
++struct GapData {
++    mesh: TriangleMesh,
++    surface: Option<MeshSurface>,
++    bands: Vec<crate::gap::Band>,
++    largest: f64,
++    outside_pairs: std::sync::Arc<crate::brep_edges::PartEdges>,
++}
++
++/// A refined tessellation and the mesh surface over it, shared by queries.
++type RefinedSurface = std::sync::Arc<(crate::refine::Refined, MeshSurface)>;
++
+ impl BrepSurface {
+     /// All faces of `model`. Fails when there are none or one is invalid.
+     pub fn new(model: &BrepModel) -> Result<Self> {
+@@ -2338,8 +2715,10 @@ impl BrepSurface {
+             .map(ExactFace::new)
+             .collect::<Result<Vec<_>>>()?;
+         let (mesh, face_of_triangle) = model.joined_tessellation();
+-        Self::assemble(faces, mesh, face_of_triangle, find_holes(model))
+-            .map(|s| s.with_deflection(model.tessellation.linear))
++        Self::assemble(faces, mesh, face_of_triangle, find_holes(model)).map(|s| {
++            s.with_edges(model)
++                .with_deflection(model.tessellation.linear)
++        })
+     }
+ 
+     /// Only the faces named in `ids` (the user's face selection). Fails when
+@@ -2374,8 +2753,40 @@ impl BrepSurface {
+             .into_iter()
+             .filter(|h| h.faces.iter().any(|f| ids.contains(f)))
+             .collect();
+-        Self::assemble(faces, mesh, face_of_triangle, holes)
+-            .map(|s| s.with_deflection(model.tessellation.linear))
++        Self::assemble(faces, mesh, face_of_triangle, holes).map(|s| {
++            s.with_edges(model)
++                .with_deflection(model.tessellation.linear)
++        })
++    }
++
++    /// This source with `model`'s edges, for the pairs of its faces that
++    /// meet only at outside corners.
++    fn with_edges(mut self, model: &BrepModel) -> Self {
++        self.edges.clone_from(&model.edges);
++        self
++    }
++
++    /// The rule that marks convex the triangles on faces meeting at an
++    /// outside corner ([`exact_convex`]), for a mesh whose triangle `i` is on
++    /// `faces[i]` with band `bands[i]`.
++    fn convex_rule(
++        &self,
++        pairs: &std::sync::Arc<crate::brep_edges::PartEdges>,
++        faces: Vec<FaceId>,
++        bands: Vec<crate::gap::Band>,
++    ) -> crate::surface::NeighbourRule {
++        let (pairs, near) = (std::sync::Arc::clone(pairs), self.edge_reach());
++        std::sync::Arc::new(move |mesh, neighbours| {
++            exact_convex(mesh, neighbours, &faces, &bands, &pairs, near);
++        })
++    }
++
++    /// How far a tessellation corner on a part edge may be from the edge's
++    /// points: the edge is sampled at the model's tolerance, and its faces'
++    /// tessellations are within it, so twice the stated deviation, and a
++    /// micrometre more.
++    fn edge_reach(&self) -> f64 {
++        2.0 * self.deflection + 1e-3
+     }
+ 
+     /// This source with the tessellation's stated deviation; a value that
+@@ -2386,7 +2797,7 @@ impl BrepSurface {
+         } else {
+             0.0
+         };
+-        self.with_errors()
++        self
+     }
+ 
+     fn assemble(
+@@ -2425,12 +2836,171 @@ impl BrepSurface {
+             holes,
+             exact_drops: false,
+             deflection: 0.0,
+-            triangle_errors: Vec::new(),
+-            largest_error: 0.0,
++            edges: Vec::new(),
++            gap: std::sync::OnceLock::new(),
+             refined: std::sync::Mutex::new(Vec::new()),
+         })
+     }
+ 
++    /// The gap of `profile` at `line` on the triangles of `surface` its first
++    /// search left `short` and their convex neighbours (each with its band
++    /// and face), refined against their exact faces until each band is
++    /// within [`RECHECK_BAND`]; `None` when there are more than
++    /// [`RECHECK_TRIANGLES`] of them or the refined patch cannot be indexed.
++    #[allow(clippy::too_many_arguments)]
++    fn recheck(
++        &self,
++        profile: &RevolvedProfile,
++        line: &ToolLine,
++        query: &crate::gap::GapQuery,
++        surface: &MeshSurface,
++        bands: &[crate::gap::Band],
++        faces: &[FaceId],
++        short: &[u32],
++    ) -> Option<crate::gap::ToolGap> {
++        // Only the triangles the first search left short, and the convex
++        // neighbours whose planes clip them: every other triangle was proven
++        // at least the acceptance by its own bound, and each triangle's bound
++        // is sound alone (it holds its own exact face's depth over its own
++        // footprint), so the pose passes if these do (lane SE-PERF measured
++        // rechecking every triangle near the tool as too slow). A neighbour
++        // left out only loses its clip, which counts more, never less.
++        let mut near: Vec<u32> = short
++            .iter()
++            .flat_map(|&t| std::iter::once(t).chain(surface.convex_neighbour_indices(t)))
++            .collect();
++        near.sort_unstable();
++        near.dedup();
++        if near.is_empty() || near.len() > RECHECK_TRIANGLES {
++            return None;
++        }
++        let mesh = surface.tessellation();
++        let mut index: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
++        let mut patch = TriangleMesh {
++            vertices: Vec::new(),
++            triangles: Vec::new(),
++        };
++        let (mut face_of, mut patch_bands) = (Vec::new(), Vec::new());
++        for &i in &near {
++            let Some(t) = mesh.triangles.get(i as usize) else {
++                continue;
++            };
++            let mut corners = [0_u32; 3];
++            for (slot, v) in corners.iter_mut().zip(t) {
++                let next = u32::try_from(patch.vertices.len()).ok()?;
++                *slot = *index.entry(*v).or_insert_with(|| {
++                    patch.vertices.push(
++                        mesh.vertices
++                            .get(*v as usize)
++                            .copied()
++                            .unwrap_or(Point3::ORIGIN),
++                    );
++                    next
++                });
++            }
++            patch.triangles.push(corners);
++            face_of.push(faces.get(i as usize).copied().unwrap_or(FaceId(u32::MAX)));
++            patch_bands.push(
++                bands
++                    .get(i as usize)
++                    .copied()
++                    .unwrap_or(crate::gap::Band::even(self.deflection)),
++            );
++        }
++        // Rounds: ask the patch, then refine only the triangles it left short
++        // whose band is wider than RECHECK_BAND (the wider side to at most
++        // half of it, so both sides together are within it), until the pose
++        // passes, no such triangle is left, or the patch grows past
++        // RECHECK_PATCH triangles. Refining only the triangles that decide
++        // the answer keeps the patch small (lane SE-PERF measured refining
++        // all of them as far too slow).
++        let even = crate::gap::Band::even(self.deflection);
++        let accept = query.accept.unwrap_or(f64::NEG_INFINITY);
++        let (mut mesh, mut face_of, mut bands) = (patch, face_of, patch_bands);
++        // Each patch triangle's triangle in `surface`, through every round.
++        let mut origin: Vec<u32> = near.clone();
++        let mut answer = None;
++        for _ in 0..RECHECK_ROUNDS {
++            let mut found = crate::gap::convex_neighbours(&mesh);
++            exact_convex(
++                &mesh,
++                &mut found,
++                &face_of,
++                &bands,
++                &self.gap_data().outside_pairs,
++                self.edge_reach(),
++            );
++            let fine = inherited(surface, &mesh, &face_of, &origin, found)?;
++            let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
++            let (g, short) = crate::gap::collect_short(|| {
++                fine.tool_gap_with(
++                    profile,
++                    line,
++                    query,
++                    &|i| bands.get(i as usize).copied().unwrap_or(even),
++                    largest,
++                    &|i| face_of.get(i as usize).map(|f| f.0),
++                )
++            });
++            let Some(g) = g else {
++                break;
++            };
++            answer = Some(g);
++            if g.lower >= accept {
++                break;
++            }
++            let wide = |i: usize| {
++                bands
++                    .get(i)
++                    .is_some_and(|b| b.above + b.below > RECHECK_BAND)
++            };
++            // The short triangles and their convex neighbours: a neighbour's
++            // band sets how deep below its plane a point must be for the
++            // short triangle to count it (gap::clip_depth), so a wide one
++            // can leave a triangle with no error of its own short (lane
++            // SE-PERF's trace of 28 Nov 2026: the blisk's planar blade side
++            // clipped by the curved tip's triangles).
++            let wanted: std::collections::BTreeSet<usize> = short
++                .iter()
++                .flat_map(|&t| std::iter::once(t).chain(fine.convex_neighbour_indices(t)))
++                .map(|t| t as usize)
++                .filter(|&t| wide(t))
++                .collect();
++            if wanted.is_empty() {
++                break;
++            }
++            // A quarter of the widest wanted band each round (about one
++            // halving of each side), down to RECHECK_BAND: a pose a little
++            // short passes after a round or two, without refining all the
++            // way down (lane SE-PERF measured that as the recheck's cost).
++            let widest = wanted
++                .iter()
++                .filter_map(|&i| bands.get(i))
++                .map(|b| b.most())
++                .fold(0.0, f64::max);
++            let target = (0.25 * widest).max(0.5 * RECHECK_BAND);
++            let r = crate::refine::refine_only(
++                &self.faces,
++                &mesh,
++                &face_of,
++                &bands,
++                target,
++                self.deflection,
++                &|i| wanted.contains(&i),
++            );
++            if r.mesh.triangles.len() > RECHECK_PATCH {
++                break;
++            }
++            origin = r
++                .parents
++                .iter()
++                .map(|&p| origin.get(p).copied().unwrap_or(u32::MAX))
++                .collect();
++            (mesh, face_of, bands) = (r.mesh, r.faces, r.bands);
++        }
++        answer
++    }
++
+     /// The tessellation refined until each triangle is within `target` of
+     /// its face ([`crate::refine`]), built once per target and kept; `None`
+     /// when the refined mesh cannot be indexed.
+@@ -2443,43 +3013,74 @@ impl BrepSurface {
+         if let Some((_, r)) = kept.iter().find(|(k, _)| *k == key) {
+             return Some(std::sync::Arc::clone(r));
+         }
++        let gap = self.gap_data();
+         let r = crate::refine::refine(
+             &self.faces,
+-            &self.mesh,
++            &gap.mesh,
+             &self.face_of_triangle,
+-            &self.triangle_errors,
++            &gap.bands,
+             target,
+             self.deflection,
+         );
+-        let surface = MeshSurface::new(&r.mesh).ok()?;
++        let surface = MeshSurface::new(&r.mesh)
++            .ok()?
++            .with_neighbour_rule(self.convex_rule(
++                &gap.outside_pairs,
++                r.faces.clone(),
++                r.bands.clone(),
++            ));
+         let made = std::sync::Arc::new((r, surface));
+         kept.push((key, std::sync::Arc::clone(&made)));
+         Some(made)
+     }
+ 
+-    /// This source with each triangle's error against its face measured.
+-    fn with_errors(mut self) -> Self {
+-        let by_number: std::collections::BTreeMap<u32, usize> = self
+-            .faces
+-            .iter()
+-            .enumerate()
+-            .map(|(i, f)| (f.number(), i))
+-            .collect();
+-        // Each triangle alone, in input order (NFR-06).
+-        let indices: Vec<usize> = (0..self.mesh.triangles.len()).collect();
+-        self.triangle_errors = crate::parallel::map_in_order(&indices, |&i| {
+-            let face = self
+-                .face_of_triangle
+-                .get(i)
+-                .and_then(|id| by_number.get(&id.0))
+-                .and_then(|&k| self.faces.get(k));
+-            match (face, self.mesh.triangle(i)) {
+-                (Some(f), Some(t)) => f.triangle_error(&t),
+-                _ => self.deflection,
++    /// What the gap queries use ([`GapData`]), built on the first: the
++    /// tessellation wound outwards, each of its triangles' error against
++    /// its face, the face pairs meeting only at outside corners, and the
++    /// mesh surface with that rule.
++    fn gap_data(&self) -> &GapData {
++        self.gap.get_or_init(|| {
++            let mesh = oriented(&self.faces, self.mesh.clone(), &self.face_of_triangle);
++            let by_number: std::collections::BTreeMap<u32, usize> = self
++                .faces
++                .iter()
++                .enumerate()
++                .map(|(i, f)| (f.number(), i))
++                .collect();
++            // Each triangle alone, in input order (NFR-06).
++            let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
++            let bands = crate::parallel::map_in_order(&indices, |&i| {
++                let face = self
++                    .face_of_triangle
++                    .get(i)
++                    .and_then(|id| by_number.get(&id.0))
++                    .and_then(|&k| self.faces.get(k));
++                match (face, mesh.triangle(i)) {
++                    (Some(f), Some(t)) => f.triangle_band(&t),
++                    _ => crate::gap::Band::even(self.deflection),
++                }
++            });
++            let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
++            let outside_pairs =
++                std::sync::Arc::new(crate::brep_edges::outside_pairs(&self.edges, &self.faces));
++            let surface = (!mesh.triangles.is_empty())
++                .then(|| MeshSurface::new(&mesh).ok())
++                .flatten()
++                .map(|m| {
++                    m.with_neighbour_rule(self.convex_rule(
++                        &outside_pairs,
++                        self.face_of_triangle.clone(),
++                        bands.clone(),
++                    ))
++                });
++            GapData {
++                mesh,
++                surface,
++                bands,
++                largest,
++                outside_pairs,
+             }
+-        });
+-        self.largest_error = self.triangle_errors.iter().copied().fold(0.0, f64::max);
+-        self
++        })
+     }
+ 
+     /// This source with drops onto the exact faces (`true`) or onto the
+@@ -3015,30 +3616,68 @@ impl SurfaceSource for BrepSurface {
+         // triangle may be from its face (OI-9974, the owner's answer of 26
+         // Nov 2026): a tessellation further than that is refined first.
+         let target = 0.25 * query.limit;
+-        if target.is_finite() && target > 0.0 && self.largest_error > target {
+-            if let Some(refined) = self.refined_for(target) {
+-                let (r, surface) = &*refined;
+-                return surface.tool_gap_with(
+-                    profile,
+-                    line,
+-                    query,
+-                    &|i| r.errors.get(i as usize).copied().unwrap_or(self.deflection),
+-                    r.largest,
+-                );
++        let even = crate::gap::Band::even(self.deflection);
++        let gap = self.gap_data();
++        let refined = (target.is_finite() && target > 0.0 && gap.largest > target)
++            .then(|| self.refined_for(target))
++            .flatten();
++        let (surface, bands, faces, largest): (
++            &MeshSurface,
++            &[crate::gap::Band],
++            Vec<FaceId>,
++            f64,
++        ) = match &refined {
++            Some(r) => (&r.1, &r.0.bands, r.0.faces.clone(), r.0.largest),
++            None => (
++                gap.surface.as_ref()?,
++                &gap.bands,
++                self.face_of_triangle.clone(),
++                gap.largest,
++            ),
++        };
++        let (g, short) = crate::gap::collect_short(|| {
++            surface.tool_gap_with(
++                profile,
++                line,
++                query,
++                &|i| bands.get(i as usize).copied().unwrap_or(even),
++                largest,
++                &|i| faces.get(i as usize).map(|f| f.0),
++            )
++        });
++        let g = g?;
++        // A pose that fails only within the triangles' error is checked
++        // again on triangles refined, near the tool only, until each one's
++        // band is within [`RECHECK_BAND`] (the project owner's answer of 27
++        // Nov 2026, Q-B): the answer is as sound as the first, its bands
++        // measured the same way, and tighter.
++        // Only a failure the triangles' error could explain: the band takes
++        // at most the error off the bound and at most the error off each
++        // clip's threshold, so a pose further short than twice the error is
++        // short for another reason and refining cannot pass it (lane
++        // SE-PERF measured the cost of rechecking every failure). A query
++        // given a piece budget is a first look that a fuller one follows,
++        // and is not rechecked either.
++        let fails = query.accept.is_some_and(|a| {
++            a.is_finite() && g.lower < a && g.lower >= a - 2.0 * largest - crate::gap::GAP_ACCURACY
++        });
++        let single = query.sweep.length() <= 0.0 && query.rotation.is_none();
++        if fails
++            && query.pieces.is_none()
++            && single
++            && query.skip_walls_thinner_than.is_none()
++            && largest > 0.5 * RECHECK_BAND
++        {
++            let better = self.recheck(profile, line, query, surface, bands, &faces, &short);
++            if let Some(better) = better {
++                return Some(better);
+             }
+         }
+-        let errors = &self.triangle_errors;
+-        self.fallback.as_ref()?.tool_gap_with(
+-            profile,
+-            line,
+-            query,
+-            &|i| errors.get(i as usize).copied().unwrap_or(self.deflection),
+-            self.largest_error,
+-        )
++        Some(g)
+     }
+ 
+     fn tool_gap_accuracy(&self) -> f64 {
+-        self.largest_error
++        self.gap_data().largest
+     }
+ 
+     fn drop_accuracy(&self) -> f64 {
+diff --git a/crates/openchuck-path/src/brep/tests.rs b/crates/openchuck-path/src/brep/tests.rs
+index b7bbd8ba..ed76c032 100644
+--- a/crates/openchuck-path/src/brep/tests.rs
++++ b/crates/openchuck-path/src/brep/tests.rs
+@@ -463,3 +463,291 @@ fn req_op_12_the_outline_bound_is_never_below_a_lift_in_its_box() {
+         assert!(close > 40, "{close}");
+     }
+ }
++
++/// The signed distances from the exact face of points across triangle `t`,
++/// positive outside the material, on a dense grid of its own (not the
++/// sample grid of the error): their least and most.
++fn signed_range(face: &super::ExactFace, t: &[Point3; 3]) -> (f64, f64) {
++    let n = 40;
++    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
++    for i in 0..=n {
++        for j in 0..=(n - i) {
++            let (a, b) = (f64::from(i) / f64::from(n), f64::from(j) / f64::from(n));
++            let p = t[0] + (t[1] - t[0]) * a + (t[2] - t[0]) * b;
++            let c = face.closest_within(p, f64::MAX).unwrap();
++            let s = (p - c.point.point).dot(c.point.normal.get());
++            lo = lo.min(s);
++            hi = hi.max(s);
++        }
++    }
++    (lo, hi)
++}
++
++#[test]
++fn req_op_12_a_triangle_s_band_holds_its_face_on_the_side_it_bends() {
++    // A blank with a hole through it: the blank's round face is convex,
++    // so it bulges out past its chords and lies above its triangles only;
++    // the hole's wall is concave and lies below its triangles only (the
++    // owner's answer of 27 Nov 2026: the error taken one way). Every
++    // triangle's band holds the face's signed distances measured densely
++    // across it, and its wider side is the triangle's error.
++    use openchuck_testkit::brep::{HoleSpec, drilled_blank};
++    // And a shaft with a fillet (a torus, measured, not bounded).
++    let (blank, _) = drilled_blank(10.0, 30.0, &[HoleSpec::through(15.0, [0.0, 1.0, 0.0], 6.0)]);
++    let shaft = openchuck_testkit::brep::shouldered_shaft(4);
++    let (mut convex, mut concave) = (0, 0);
++    for model in [blank, shaft] {
++        let faces: Vec<super::ExactFace> = model
++            .faces
++            .iter()
++            .map(|f| super::ExactFace::new(f).unwrap())
++            .collect();
++        let (mesh, face_of) = model.joined_tessellation();
++        for (i, f) in face_of.iter().enumerate() {
++            let t = mesh.triangle(i).unwrap();
++            let face = faces.iter().find(|x| x.number() == f.0).unwrap();
++            let band = face.triangle_band(&t);
++            let error = face.triangle_error(&t);
++            assert!(
++                (band.above.max(band.below) - error).abs() <= 1e-12 * (1.0 + error),
++                "triangle {i}: {band:?} against {error}"
++            );
++            let (lo, hi) = signed_range(face, &t);
++            // A point inside the material (negative) has the face above it.
++            assert!(
++                -lo <= band.above + 1e-9,
++                "triangle {i}: {lo} beyond {band:?}"
++            );
++            assert!(
++                hi <= band.below + 1e-9,
++                "triangle {i}: {hi} beyond {band:?}"
++            );
++            if band.above > 1e-6 && band.below <= 1e-12 {
++                convex += 1;
++            }
++            if band.below > 1e-6 && band.above <= 1e-12 {
++                concave += 1;
++            }
++        }
++    }
++    assert!(
++        convex > 0 && concave > 0,
++        "{convex} convex, {concave} concave"
++    );
++}
++
++/// A roof edge between two exact faces: `A` on face 0 (the top, z 0) and `B`
++/// on face 1 (the side, y 0), meeting along X at a convex edge.
++fn roof_edge() -> openchuck_types::mesh::TriangleMesh {
++    openchuck_types::mesh::TriangleMesh {
++        vertices: vec![
++            Point3::new(0.0, 0.0, 0.0),
++            Point3::new(2.0, 0.0, 0.0),
++            Point3::new(1.0, -1.0, 0.0),
++            Point3::new(1.0, 0.0, -1.0),
++        ],
++        triangles: vec![[0, 2, 1], [0, 1, 3]],
++    }
++}
++
++#[test]
++fn req_op_12_a_recheck_patch_keeps_the_convex_part_edges_it_came_from() {
++    use openchuck_types::brep::FaceId;
++    use openchuck_types::mesh::TriangleMesh;
++
++    use crate::surface::MeshSurface;
++
++    let source = MeshSurface::new(&roof_edge()).unwrap();
++    assert_eq!(source.convex_neighbour_indices(0), vec![1]);
++    // The side refined at the edge's midpoint, the new corner on the edge's
++    // curve a hair outside the top's plane (as refining a curved part edge
++    // leaves it): the two children share only a corner with the top, and the
++    // one with the raised corner is not convex to it by the mesh alone.
++    let refined = TriangleMesh {
++        vertices: vec![
++            Point3::new(0.0, 0.0, 0.0),
++            Point3::new(2.0, 0.0, 0.0),
++            Point3::new(1.0, -1.0, 0.0),
++            Point3::new(1.0, 0.0, -1.0),
++            Point3::new(1.0, 0.0, 0.001),
++        ],
++        triangles: vec![[0, 2, 1], [0, 4, 3], [4, 1, 3]],
++    };
++    let alone = MeshSurface::new(&refined).unwrap();
++    assert!(
++        !alone.convex_neighbour_indices(1).contains(&0),
++        "the fixture does not lose the edge: {:?}",
++        alone.convex_neighbour_indices(1)
++    );
++    let faces = [FaceId(0), FaceId(1), FaceId(1)];
++    let patch = super::inherited(
++        &source,
++        &refined,
++        &faces,
++        &[0, 1, 1],
++        crate::gap::convex_neighbours(&refined),
++    )
++    .unwrap();
++    assert_eq!(patch.convex_neighbour_indices(0), vec![1, 2]);
++    assert!(patch.convex_neighbour_indices(1).contains(&0));
++    assert!(patch.convex_neighbour_indices(2).contains(&0));
++    // Only a part edge is kept: the same pair on one exact face, or from
++    // triangles that were not convex neighbours, reads as the mesh does.
++    let one_face = [FaceId(0), FaceId(0), FaceId(0)];
++    let patch = super::inherited(
++        &source,
++        &refined,
++        &one_face,
++        &[0, 1, 1],
++        crate::gap::convex_neighbours(&refined),
++    )
++    .unwrap();
++    assert_eq!(
++        patch.convex_neighbour_indices(1),
++        alone.convex_neighbour_indices(1)
++    );
++    let flat = MeshSurface::new(&TriangleMesh {
++        vertices: roof_edge().vertices,
++        triangles: vec![[0, 2, 1]],
++    })
++    .unwrap();
++    let patch = super::inherited(
++        &flat,
++        &refined,
++        &faces,
++        &[0, 0, 0],
++        crate::gap::convex_neighbours(&refined),
++    )
++    .unwrap();
++    assert_eq!(
++        patch.convex_neighbour_indices(1),
++        alone.convex_neighbour_indices(1)
++    );
++}
++
++/// [`roof_edge`] with its side refined at the edge's midpoint, the new corner
++/// `lift` above the top's plane, as refining or tessellating a curved part
++/// edge leaves it: triangles 1 and 2 are the side's, sharing a corner with
++/// the top (0).
++fn lifted_roof(lift: f64) -> openchuck_types::mesh::TriangleMesh {
++    let mut m = roof_edge();
++    m.vertices.push(Point3::new(1.0, 0.0, lift));
++    m.triangles = vec![[0, 2, 1], [0, 4, 3], [4, 1, 3]];
++    m
++}
++
++/// The roof's edge, along X at Y 0 and Z 0.
++fn roof_line() -> Vec<Point3> {
++    vec![Point3::new(0.0, 0.0, 0.0), Point3::new(2.0, 0.0, 0.0)]
++}
++
++fn upgraded(
++    mesh: &openchuck_types::mesh::TriangleMesh,
++    faces: &[u32],
++    band: f64,
++    pairs: &[(u32, u32)],
++) -> Vec<Vec<u32>> {
++    upgraded_at(mesh, faces, band, pairs, &roof_line())
++}
++
++/// As [`upgraded`], with the face pairs' shared edge along `line`.
++fn upgraded_at(
++    mesh: &openchuck_types::mesh::TriangleMesh,
++    faces: &[u32],
++    band: f64,
++    pairs: &[(u32, u32)],
++    line: &[Point3],
++) -> Vec<Vec<u32>> {
++    let mut found = crate::gap::convex_neighbours(mesh);
++    let faces: Vec<_> = faces
++        .iter()
++        .map(|f| openchuck_types::brep::FaceId(*f))
++        .collect();
++    let bands = vec![
++        crate::gap::Band {
++            above: band,
++            below: band
++        };
++        faces.len()
++    ];
++    let pairs = pairs.iter().map(|p| (*p, vec![line.to_vec()])).collect();
++    super::exact_convex(mesh, &mut found, &faces, &bands, &pairs, 1e-6);
++    found
++        .iter()
++        .map(|l| l.iter().filter(|n| n.2).map(|n| n.3).collect())
++        .collect()
++}
++
++#[test]
++fn req_op_12_triangles_across_an_outside_part_edge_clip_within_their_error() {
++    let mesh = lifted_roof(0.001);
++    // The mesh alone loses the edge: the side's raised corner is 0.001 mm
++    // above the top's plane.
++    assert_eq!(
++        upgraded(&mesh, &[0, 1, 1], 0.0005, &[]),
++        vec![Vec::<u32>::new(); 3]
++    );
++    // Faces 0 and 1 meet only at outside corners, and 0.001 mm is within the
++    // two triangles' bands together (4 x 0.0005 mm): the edge is kept.
++    assert_eq!(
++        upgraded(&mesh, &[0, 1, 1], 0.0005, &[(0, 1)]),
++        vec![vec![1_u32, 2], vec![0], vec![0]]
++    );
++}
++
++#[test]
++fn req_op_12_a_concave_part_edge_never_clips() {
++    let mesh = lifted_roof(0.001);
++    // Faces that do not meet only at outside corners (an inside corner, an
++    // edge that turns both ways or cannot be told, or a pair with no edge)
++    // are not in the pairs: concave by no more than the bands, still no
++    // clip.
++    assert_eq!(
++        upgraded(&mesh, &[0, 1, 1], 0.0005, &[(1, 2)]),
++        vec![Vec::<u32>::new(); 3]
++    );
++    // An outside part edge whose facets are concave by more than their
++    // error (0.001 mm against 4 x 0.0002 mm) is not trusted either.
++    assert_eq!(
++        upgraded(&mesh, &[0, 1, 1], 0.0002, &[(0, 1)]),
++        vec![Vec::<u32>::new(); 3]
++    );
++    // Nor a pair on one face.
++    assert_eq!(
++        upgraded(&mesh, &[1, 1, 1], 0.0005, &[(0, 1), (1, 1)]),
++        vec![Vec::<u32>::new(); 3]
++    );
++    // Nor triangles of two such faces that meet only away from the edge
++    // the faces share (a corner reached through a third face, or two
++    // triangles welded across a sliver face; lane SE-PERF's review of
++    // 28 Nov 2026): here the faces' shared edge lies 5 mm off.
++    let elsewhere = [Point3::new(0.0, 5.0, 0.0), Point3::new(2.0, 5.0, 0.0)];
++    assert_eq!(
++        upgraded_at(&mesh, &[0, 1, 1], 0.0005, &[(0, 1)], &elsewhere),
++        vec![Vec::<u32>::new(); 3]
++    );
++}
++
++#[test]
++fn req_op_12_an_inside_corner_of_a_part_never_clips_and_its_outside_corners_do() {
++    // The shouldered shaft (testkit): faces 1 and 2 meet at its sharp
++    // inside corner, faces 0 and 1 at an outside one.
++    let model = openchuck_testkit::brep::shouldered_shaft(4);
++    let surface = super::BrepSurface::new(&model).unwrap();
++    let mesh = surface.fallback.as_ref().unwrap();
++    let face = |i: u32| surface.face_of_triangle[i as usize].0;
++    let (mut inside, mut outside) = (0, 0);
++    for i in 0..u32::try_from(surface.face_of_triangle.len()).unwrap() {
++        for j in mesh.convex_neighbour_indices(i) {
++            let pair = (face(i).min(face(j)), face(i).max(face(j)));
++            if pair == (1, 2) {
++                inside += 1;
++            }
++            if pair == (0, 1) {
++                outside += 1;
++            }
++        }
++    }
++    assert_eq!(inside, 0);
++    assert!(outside > 0);
++}
+diff --git a/crates/openchuck-path/src/brep_edges.rs b/crates/openchuck-path/src/brep_edges.rs
+index 21797bad..fd3c9a3c 100644
+--- a/crates/openchuck-path/src/brep_edges.rs
++++ b/crates/openchuck-path/src/brep_edges.rs
+@@ -654,3 +654,168 @@ mod tests {
+         assert_eq!(combine(std::iter::empty()), Unknown);
+     }
+ }
++
++/// The pairs of faces of `model` (their numbers, the smaller first) that meet
++/// only at outside corners: every edge the two share turns outward at every
++/// place along it where it is asked, each place told, and none of them is
++/// within [`SIDE_DEGREES`] of tangent (SE-2's convex part edges, OP-12). A
++/// pair with any edge that turns inward, both ways, too little, or whose
++/// side cannot be told at a place, and the faces of an edge of three or more
++/// faces, are not in it, nor is a pair that shares no edge. The places are
++/// samples: an edge is not proven outward between them (the lane's
++/// judgement, recorded in decision record SIMUL-EDGE-1: an edge turning
++/// inward between two places told outward must pass through tangency
++/// there). Each edge is examined alone, in parallel, in model order
++/// (NFR-06).
++pub(crate) fn outside_pairs(edges: &[BrepEdge], faces: &[ExactFace]) -> PartEdges {
++    let lines = parallel::map_each_in_order(edges, |edge| {
++        let line = exact_points(edge).unwrap_or_else(|| edge.polyline.clone());
++        edge_pairs(edge, faces)
++            .into_iter()
++            .map(|(pair, outward)| (pair, outward, line.clone()))
++            .collect::<Vec<_>>()
++    });
++    fold_pairs(lines.into_iter().flatten())
++}
++
++/// The pairs of faces that meet only at outside corners
++/// ([`outside_pairs`]), each with the points of the edges they share.
++pub(crate) type PartEdges = BTreeMap<(u32, u32), Vec<Vec<Point3>>>;
++
++/// The face pairs whose every edge is outward of `edges` (each an edge's
++/// pair, whether that edge is outward throughout, and what to keep of it),
++/// each with what was kept of its edges, in pair order.
++fn fold_pairs<T>(
++    edges: impl IntoIterator<Item = ((u32, u32), bool, T)>,
++) -> BTreeMap<(u32, u32), Vec<T>> {
++    let mut all: BTreeMap<(u32, u32), (bool, Vec<T>)> = BTreeMap::new();
++    for (pair, outward, kept) in edges {
++        let entry = all.entry(pair).or_insert((true, Vec::new()));
++        entry.0 &= outward;
++        entry.1.push(kept);
++    }
++    all.into_iter()
++        .filter_map(|(pair, (outward, kept))| outward.then_some((pair, kept)))
++        .collect()
++}
++
++/// The face pairs of `edge`, each with whether the edge is outward between
++/// them throughout: none for an edge of one face (a boundary or a seam), and
++/// every pair not outward for an edge of three or more faces, a degenerate
++/// edge or a face not in `faces`.
++fn edge_pairs(edge: &BrepEdge, faces: &[ExactFace]) -> Vec<((u32, u32), bool)> {
++    let mut ids: Vec<u32> = edge.faces.iter().map(|f| f.0).collect();
++    ids.sort_unstable();
++    ids.dedup();
++    let pairs: Vec<(u32, u32)> = ids
++        .iter()
++        .enumerate()
++        .flat_map(|(k, a)| ids.iter().skip(k + 1).map(move |b| (*a, *b)))
++        .collect();
++    let outward = match ids.as_slice() {
++        [a, b] if edge.polyline.len() >= 2 && polyline_length(&edge.polyline) > WELD => {
++            let find = |id: u32| faces.iter().find(|f| f.number() == id);
++            find(*a)
++                .zip(find(*b))
++                .is_some_and(|(fa, fb)| outward_throughout(fa, fb, &edge.polyline))
++        }
++        _ => false,
++    };
++    pairs.into_iter().map(|p| (p, outward)).collect()
++}
++
++/// Whether the edge along `polyline` between faces `a` and `b` is an outside
++/// corner at every place [`between`] asks: each place told, outward, and
++/// turning by more than [`SIDE_DEGREES`].
++fn outward_throughout(a: &ExactFace, b: &ExactFace, polyline: &[Point3]) -> bool {
++    let cos_side = SIDE_DEGREES.to_radians().cos();
++    let places = samples_along(polyline);
++    !places.is_empty()
++        && places.into_iter().all(|(p, along)| {
++            let (Some(ca), Some(cb)) = (a.closest(p), b.closest(p)) else {
++                return false;
++            };
++            let (na, nb) = (ca.point.normal.get(), cb.point.normal.get());
++            if na.dot(nb) > cos_side {
++                return false;
++            }
++            into_face(a, &ca, along)
++                .zip(into_face(b, &cb, along))
++                .is_some_and(|(into_a, into_b)| nb.dot(into_a) < 0.0 && na.dot(into_b) < 0.0)
++        })
++}
++
++#[cfg(test)]
++mod pair_tests {
++    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
++    use super::*;
++    use openchuck_testkit::brep::shouldered_shaft;
++
++    fn exact(model: &BrepModel) -> Vec<ExactFace> {
++        model
++            .faces
++            .iter()
++            .map(|f| ExactFace::new(f).unwrap())
++            .collect()
++    }
++
++    #[test]
++    fn req_op_12_only_faces_meeting_at_outside_corners_are_convex_pairs() {
++        // The shaft's outside corners (edges 0, 2, 3 and 6) make convex
++        // pairs; its inside corner (edge 1, faces 1 and 2) and the fillet's
++        // tangent boundaries (edges 4 and 5) do not, and the seams (one face
++        // each) make no pair.
++        let model = shouldered_shaft(4);
++        let pairs = outside_pairs(&model.edges, &exact(&model));
++        assert_eq!(
++            pairs.keys().copied().collect::<Vec<_>>(),
++            vec![(0, 1), (2, 3), (3, 4), (6, 7)]
++        );
++        // Each with its one edge's points.
++        assert!(
++            pairs
++                .values()
++                .all(|lines| lines.len() == 1 && lines[0].len() > 2)
++        );
++    }
++
++    #[test]
++    fn req_op_12_a_face_pair_with_one_inside_edge_is_not_convex() {
++        // The same two faces sharing a clean outside edge and an inside
++        // one: the pair is not convex, whichever edge comes first.
++        let model = shouldered_shaft(4);
++        let faces = exact(&model);
++        let outside = edge_pairs(&model.edges[0], &faces);
++        let inside = edge_pairs(&model.edges[1], &faces);
++        assert_eq!(outside, vec![((0, 1), true)]);
++        assert_eq!(inside, vec![((1, 2), false)]);
++        let same = |e: &[((u32, u32), bool)], k: u32| {
++            e.iter().map(|(_, o)| ((5, 9), *o, k)).collect::<Vec<_>>()
++        };
++        let both = [same(&outside, 0), same(&inside, 1)].concat();
++        assert!(fold_pairs(both.clone()).is_empty());
++        assert!(fold_pairs(both.into_iter().rev()).is_empty());
++        let alone = fold_pairs(same(&outside, 0));
++        assert_eq!(
++            alone.into_iter().collect::<Vec<_>>(),
++            vec![((5, 9), vec![0])]
++        );
++    }
++
++    #[test]
++    fn req_op_12_an_edge_of_three_faces_or_a_damaged_edge_makes_no_convex_pair() {
++        let mut model = shouldered_shaft(4);
++        // Edge 0 (outside) listed with a third face.
++        model.edges[0].faces.push(openchuck_types::brep::FaceId(7));
++        // Edge 2 (outside) moved off its faces, 6 mm along the bar: its
++        // side cannot be told there.
++        for p in &mut model.edges[2].polyline {
++            p.x += 6.0;
++        }
++        let pairs = outside_pairs(&model.edges, &exact(&model));
++        assert_eq!(
++            pairs.keys().copied().collect::<Vec<_>>(),
++            vec![(3, 4), (6, 7)]
++        );
++    }
++}
+diff --git a/crates/openchuck-path/src/composite.rs b/crates/openchuck-path/src/composite.rs
+index 3d20cfe0..ca926fe1 100644
+--- a/crates/openchuck-path/src/composite.rs
++++ b/crates/openchuck-path/src/composite.rs
+@@ -166,7 +166,14 @@ impl SurfaceSource for CompositeSurface {
+     ) -> Option<ToolGap> {
+         let model = self.model.tool_gap(profile, line, query);
+         let chord = self.solid_accuracy;
+-        let solids = crate::gap::on_mesh(&self.solid_mesh, profile, line, query, &|_| chord, chord);
++        let solids = crate::gap::on_mesh(
++            &self.solid_mesh,
++            profile,
++            line,
++            query,
++            &|_| crate::gap::Band::even(chord),
++            chord,
++        );
+         match (model, solids) {
+             (Some(m), Some(s)) => Some(m.min(s)),
+             (m, s) => m.or(s),
+diff --git a/crates/openchuck-path/src/cutter.rs b/crates/openchuck-path/src/cutter.rs
+index 1cc56a4f..74f873f3 100644
+--- a/crates/openchuck-path/src/cutter.rs
++++ b/crates/openchuck-path/src/cutter.rs
+@@ -776,6 +776,57 @@ fn piece_normal(piece: &ProfilePiece, p: ProfilePoint) -> (f64, f64) {
+     }
+ }
+ 
++/// The convex hull of `profile`: the profile itself when it is convex;
++/// otherwise each arc that bulges into the tool (a corner-rounding arc)
++/// replaced by its chord (the project owner's answer of 27 Nov 2026,
++/// "Concave Q1 B", relayed). The hull holds the tool, so a gap proven for
++/// it holds for the tool, and a cut it reads is at most the tool's own plus
++/// the hollow it fills. `None` when the chords do not make the profile
++/// convex (a hollow between convex parts); the caller then takes the
++/// cylinder of the cutting radius, which holds any profile.
++pub(crate) fn convex_hull_profile(profile: &RevolvedProfile) -> Option<RevolvedProfile> {
++    if profile.is_convex() {
++        return Some(profile.clone());
++    }
++    let segments = profile
++        .pieces()
++        .iter()
++        .map(|p| match *p {
++            ProfilePiece::Arc {
++                end,
++                centre,
++                convex: true,
++                ..
++            } => ProfileSegment::Arc { to: end, centre },
++            _ => ProfileSegment::Line { to: p.end() },
++        })
++        .collect();
++    let hull = ToolProfile { segments }.validate().ok()?;
++    hull.is_convex().then_some(hull)
++}
++
++/// A convex profile holding `profile`: its convex hull
++/// ([`convex_hull_profile`]), or the cylinder of its cutting radius when the
++/// hull is not found. `None` only for a profile whose cylinder cannot be
++/// made (no radius or no height).
++pub(crate) fn convex_cover(profile: &RevolvedProfile) -> Option<RevolvedProfile> {
++    convex_hull_profile(profile).or_else(|| {
++        let (r, top) = (profile.cutting_radius(), profile.top());
++        ToolProfile {
++            segments: vec![
++                ProfileSegment::Line {
++                    to: ProfilePoint::new(r, 0.0),
++                },
++                ProfileSegment::Line {
++                    to: ProfilePoint::new(r, top),
++                },
++            ],
++        }
++        .validate()
++        .ok()
++    })
++}
++
+ /// The tool grown by `offset` in every direction (the Minkowski sum of the
+ /// revolved tool and a ball of that radius), for stock to leave: a drop with
+ /// the grown tool leaves `offset` of material on the surface (OP-11).
+diff --git a/crates/openchuck-path/src/gap.rs b/crates/openchuck-path/src/gap.rs
+index b11793e3..afbbe220 100644
+--- a/crates/openchuck-path/src/gap.rs
++++ b/crates/openchuck-path/src/gap.rs
+@@ -91,11 +91,9 @@ fn polytope_least(planes: &[(Vec3, f64)], m: Vec3) -> Option<f64> {
+ fn polytope_lowest(planes: &[(Vec3, f64)], m: Vec3) -> Option<(f64, Point3)> {
+     let scale = planes.iter().map(|p| p.1.abs()).fold(1.0, f64::max);
+     let mut least: Option<(f64, Point3)> = None;
+-    let count = planes.len();
+-    for i in 0..count {
+-        for j in i + 1..count {
+-            for k in j + 1..count {
+-                let (p, q, r) = (planes[i], planes[j], planes[k]);
++    for (i, &p) in planes.iter().enumerate() {
++        for (j, &q) in planes.iter().enumerate().skip(i + 1) {
++            for &r in planes.iter().skip(j + 1) {
+                 let det = p.0.dot(q.0.cross(r.0));
+                 if det.abs() < 1e-14 {
+                     continue;
+@@ -114,6 +112,75 @@ fn polytope_lowest(planes: &[(Vec3, f64)], m: Vec3) -> Option<(f64, Point3)> {
+     least
+ }
+ 
++thread_local! {
++    /// The triangles a search on this thread left short of its acceptance,
++    /// collected while [`collect_short`] runs.
++    static SHORT: std::cell::RefCell<Option<Vec<u32>>> = const { std::cell::RefCell::new(None) };
++}
++
++/// Runs `f`, returning its answer and the triangles each search in it left
++/// with a piece short of the search's acceptance (in index order, each
++/// once): the triangles whose bounds decide a failed answer, which the
++/// STEP surface's recheck refines (lane SE-PERF measured refining every
++/// triangle near the tool as too slow).
++pub(crate) fn collect_short<T>(f: impl FnOnce() -> T) -> (T, Vec<u32>) {
++    let before = SHORT.with(|s| s.replace(Some(Vec::new())));
++    let out = f();
++    let mut short = SHORT.with(|s| s.replace(before)).unwrap_or_default();
++    short.sort_unstable();
++    short.dedup();
++    (out, short)
++}
++
++/// Records triangle `t` as short, when a [`collect_short`] is running.
++fn note_short(t: u32) {
++    SHORT.with(|s| {
++        if let Some(list) = s.borrow_mut().as_mut() {
++            list.push(t);
++        }
++    });
++}
++
++/// How far the exact surface lies from one of the triangles standing for
++/// it, each way along the triangle's outward normal (OI-9974; the project
++/// owner's answer of 27 Nov 2026, the error taken one way): `above` outside
++/// the triangle, where it reads the tool deeper than the triangle does,
++/// `below` inside it. A mesh is its own surface: both are zero.
++#[derive(Debug, Clone, Copy, PartialEq, Default)]
++pub(crate) struct Band {
++    /// How far the surface may lie outside the triangle.
++    pub(crate) above: f64,
++    /// How far the surface may lie inside the triangle.
++    pub(crate) below: f64,
++}
++
++impl Band {
++    /// The same distance both ways: what an error with no side is.
++    pub(crate) fn even(error: f64) -> Self {
++        Self {
++            above: error,
++            below: error,
++        }
++    }
++
++    /// The larger of the two ways: the triangle's error.
++    pub(crate) fn most(self) -> f64 {
++        self.above.max(self.below)
++    }
++}
++
++/// Multipliers for `count` constraints, zero but for the `(index, value)`
++/// pairs given.
++fn multipliers_at(count: usize, set: &[(usize, f64)]) -> Vec<f64> {
++    let mut lam = vec![0.0; count];
++    for &(i, l) in set {
++        if let Some(slot) = lam.get_mut(i) {
++            *slot = l;
++        }
++    }
++    lam
++}
++
+ /// The most clips of a face counted in a bound over a polytope's corners
+ /// ([`Face::bounding`]).
+ const MOST_CLIPS: usize = 24;
+@@ -146,6 +213,13 @@ const MULTIPLIER_STEPS: u32 = 60;
+ /// all but beyond it.
+ const MAX_MULTIPLIER: f64 = 1e9;
+ 
++/// The most rounds of the coordinate ascent of [`Body::ascend`].
++const ASCENT_ROUNDS: u32 = 40;
++
++/// A round of [`Body::ascend`] gaining no more than this ends it, mm: far
++/// below the search's accuracy ([`GAP_ACCURACY`]).
++const ASCENT_GAIN: f64 = 1e-9;
++
+ /// Golden-section and bisection steps of the search along a face's normal
+ /// for the lowest tool point there ([`Body::column`]): it only finds a real
+ /// value.
+@@ -320,14 +394,19 @@ pub(crate) struct Outline {
+     pieces: Vec<ProfilePiece>,
+     radius: f64,
+     top: f64,
+-    /// Whether the outline is the profile's own (convex) or its bounding
+-    /// cylinder.
++    /// Whether the outline is the profile's own (convex, or the convex hull
++    /// of a profile that is not) or its bounding cylinder.
+     own: bool,
+     lower: Vec<ProfilePiece>,
+ }
+ 
+ impl Outline {
+     pub(crate) fn new(profile: &RevolvedProfile) -> Self {
++        // A profile that is not convex is taken as its convex hull, which
++        // holds it ([`crate::cutter::convex_hull_profile`]), or else as the
++        // cylinder of its cutting radius.
++        let hull = crate::cutter::convex_hull_profile(profile);
++        let profile = hull.as_ref().unwrap_or(profile);
+         let radius = profile.cutting_radius();
+         let top = profile.top();
+         let tip = ProfilePoint::TIP;
+@@ -886,6 +965,80 @@ impl<'a> Body<'a> {
+         Face::new(corners, self.direction(face.m, f)).with_clips(clips)
+     }
+ 
++    /// The dual bound of the tool's lowest point over the face's region at
++    /// a single pose (its sides and its clips), raised from the multipliers
++    /// `start` by coordinate ascent: each multiplier in turn is moved to
++    /// where the dual's slope along it (how far the dual's lowest point lies
++    /// beyond that side) is zero, for at most [`ASCENT_ROUNDS`] rounds or
++    /// until a round gains no more than [`ASCENT_GAIN`]. The dual is concave
++    /// and uses the tool's exact support, so every multiplier choice gives a
++    /// proven bound (weak duality); the ascent only makes it tighter, and its
++    /// limit is the exact least where the region holds the tool's lowest
++    /// point (strong duality). An empty region shows as a bound that grows
++    /// without end, held at [`MAX_MULTIPLIER`].
++    fn ascend(&self, face: &Face, start: Vec<f64>) -> f64 {
++        let count = face.count();
++        let mut lam = start;
++        lam.resize(count, 0.0);
++        let value = |lam: &[f64]| {
++            let (w, c) = face.dual(lam);
++            self.dual_over(w, c, 0.0, 0.0)
++        };
++        let slope = |lam: &[f64], i: usize| {
++            let (w, _) = face.dual(lam);
++            let (n, b) = face.constraint(i);
++            n.dot(self.support_point(-w) - Point3::ORIGIN) - b
++        };
++        let mut best = value(&lam);
++        for _ in 0..ASCENT_ROUNDS {
++            let before = best;
++            for i in 0..count {
++                if face.constraint(i).0.length() <= 0.0 {
++                    continue;
++                }
++                let base = lam.clone();
++                let at = |l: f64| {
++                    let mut trial = base.clone();
++                    if let Some(slot) = trial.get_mut(i) {
++                        *slot = l;
++                    }
++                    trial
++                };
++                let (mut lo, mut hi) = (0.0_f64, 1e-3_f64);
++                if slope(&at(lo), i) <= 0.0 {
++                    hi = 0.0;
++                } else {
++                    while slope(&at(hi), i) > 0.0 && hi < MAX_MULTIPLIER {
++                        lo = hi;
++                        hi *= 4.0;
++                    }
++                    for _ in 0..MULTIPLIER_STEPS {
++                        let mid = 0.5 * (lo + hi);
++                        if slope(&at(mid), i) > 0.0 {
++                            lo = mid;
++                        } else {
++                            hi = mid;
++                        }
++                    }
++                }
++                // The dual is flat across a kink where the lowest point
++                // jumps: either end of the last bracket may be the better.
++                for l in [lo, hi] {
++                    let trial = at(l);
++                    let v = value(&trial);
++                    if v > best {
++                        best = v;
++                        lam = trial;
++                    }
++                }
++            }
++            if best - before <= ASCENT_GAIN {
++                break;
++            }
++        }
++        best
++    }
++
+     /// The best multipliers for the dual bound of the lowest point of the
+     /// tool at the fraction `f` over the face's prism (see [`Face`]); with
+     /// `highest`, of the highest point (the same problem on the face turned
+@@ -953,9 +1106,7 @@ impl<'a> Body<'a> {
+             // The dual is flat across the kink where the lowest point
+             // jumps; either end of the last bracket may be the better.
+             for l in [lo, hi] {
+-                let mut lam = vec![0.0; count];
+-                lam[i] = l;
+-                consider(lam, &mut best);
++                consider(multipliers_at(count, &[(i, l)]), &mut best);
+             }
+         }
+         // The best so far is exact when its dual's lowest point has its
+@@ -969,19 +1120,23 @@ impl<'a> Body<'a> {
+         if !crossed.iter().any(|c| *c) {
+             return best.0;
+         }
+-        for k in 0..3 {
+-            let (i, j) = ((k + 2) % 3, k);
+-            if !(crossed[i] || crossed[j]) {
++        // Each corner with the side before it and the side from it.
++        let [c0, c1, c2] = at.corners;
++        let [s0, s1, s2] = at.sides.map(|s| s.0);
++        let [x0, x1, x2] = crossed;
++        let corners = [
++            (c0, (2, s2, x2), (0, s0, x0)),
++            (c1, (0, s0, x0), (1, s1, x1)),
++            (c2, (1, s1, x1), (2, s2, x2)),
++        ];
++        for (x, (i, si, xi), (j, sj, xj)) in corners {
++            if !(xi || xj) {
+                 continue;
+             }
+-            let x = at.corners[k];
+             if let Some((_, y)) = self.column_first(at.m, x) {
+                 let normal = self.at_first(y).1;
+-                if let Some(l) = corner_multipliers(-normal, at.m, at.sides[i].0, at.sides[j].0) {
+-                    let mut lam = vec![0.0; count];
+-                    lam[i] = l.0;
+-                    lam[j] = l.1;
+-                    consider(lam, &mut best);
++                if let Some(l) = corner_multipliers(-normal, at.m, si, sj) {
++                    consider(multipliers_at(count, &[(i, l.0), (j, l.1)]), &mut best);
+                 }
+             }
+         }
+@@ -1707,22 +1862,26 @@ struct Face {
+     /// from the prism (a tool against a wall that meets the face only at a
+     /// corner is parted from it by the wall's plane, not by a side).
+     around: Vec<Vec3>,
++    /// The least depth below a clip's plane its clips ask of a point it
++    /// counts below itself (see [`clip_depth`]).
++    inside: f64,
+ }
+ 
+ impl Face {
+     fn new(corners: [Point3; 3], m: Vec3) -> Self {
+-        let side = |i: usize| {
+-            let (a, b) = (corners[i], corners[(i + 1) % 3]);
++        let side = |a: Point3, b: Point3| {
+             let n = UnitVec3::new((b - a).cross(m)).map_or(Vec3::ZERO, UnitVec3::get);
+             (n, n.dot(a - Point3::ORIGIN))
+         };
++        let [c0, c1, c2] = corners;
+         Self {
+             corners,
+             m,
+-            d: m.dot(corners[0] - Point3::ORIGIN),
+-            sides: [side(0), side(1), side(2)],
++            d: m.dot(c0 - Point3::ORIGIN),
++            sides: [side(c0, c1), side(c1, c2), side(c2, c0)],
+             clips: Vec::new(),
+             around: Vec::new(),
++            inside: GAP_ACCURACY,
+         }
+     }
+ 
+@@ -1732,6 +1891,14 @@ impl Face {
+     }
+ 
+     /// This face with directions to part the tool from it (see `around`).
++    /// This face counting nothing less than `depth` below a clip's plane.
++    fn with_inside(self, depth: f64) -> Self {
++        Self {
++            inside: depth,
++            ..self
++        }
++    }
++
+     fn with_around(self, normals: &[Vec3]) -> Self {
+         let m = self.m;
+         let around = normals
+@@ -1785,11 +1952,11 @@ impl Face {
+ 
+     /// The side `i` of the region.
+     fn constraint(&self, i: usize) -> (Vec3, f64) {
+-        if i < 3 {
+-            self.sides[i]
+-        } else {
+-            self.clips.get(i - 3).copied().unwrap_or((Vec3::ZERO, 0.0))
+-        }
++        self.sides
++            .get(i)
++            .or_else(|| self.clips.get(i - 3))
++            .copied()
++            .unwrap_or((Vec3::ZERO, 0.0))
+     }
+ 
+     /// The dual direction and constant for the multipliers `lam`.
+@@ -1919,7 +2086,11 @@ fn segment_to_triangle(a: Point3, b: Point3, t: &[Point3; 3]) -> f64 {
+     let normal = (t[1] - t[0]).cross(t[2] - t[0]);
+     let (da, db) = (normal.dot(a - t[0]), normal.dot(b - t[0]));
+     if (da <= 0.0) != (db <= 0.0) || (da == 0.0 && db == 0.0) {
+-        let f = if da == db { 0.0 } else { da / (da - db) };
++        let f = if (da - db).abs() > 0.0 {
++            da / (da - db)
++        } else {
++            0.0
++        };
+         let x = a + (b - a) * f;
+         // Inside the triangle when the closest point of it is the point (a
+         // hair outside counts as inside, the safe side).
+@@ -2034,14 +2205,18 @@ impl Ord for Piece {
+ /// `None` when no face has the tool within `limit` above it. A face counts
+ /// no tool point deeper than `limit` below it, so the gap is never below
+ /// `-limit`.
++// The triangles, the query's three numbers and the surface's three lookups
++// (error, neighbours and faces) are all needed, each by its own caller.
++#[allow(clippy::too_many_arguments)]
+ pub(crate) fn search(
+     body: &Body<'_>,
+     triangles: impl IntoIterator<Item = (u32, [Point3; 3])>,
+     limit: f64,
+     accept: Option<f64>,
+     budget: Option<usize>,
+-    error: &dyn Fn(u32) -> f64,
+-    neighbours: &dyn Fn(u32) -> Vec<(Vec3, f64, bool)>,
++    error: &dyn Fn(u32) -> Band,
++    neighbours: &dyn Fn(u32) -> Vec<Neighbour>,
++    faces: &dyn Fn(u32) -> Option<u32>,
+ ) -> Option<ToolGap> {
+     let accept = accept.filter(|a| a.is_finite()).unwrap_or(f64::INFINITY);
+     let inside = if accept.is_finite() {
+@@ -2057,8 +2232,9 @@ pub(crate) fn search(
+         limit,
+         error,
+         neighbours,
++        faces,
+         inside,
+-        clips: std::collections::HashMap::new(),
++        clips: std::collections::BTreeMap::new(),
+     };
+     let triangles: Vec<(u32, [Point3; 3], Vec3)> = triangles
+         .into_iter()
+@@ -2103,11 +2279,14 @@ pub(crate) fn search(
+         if budget.is_some()
+             && state
+                 .best
+-                .is_some_and(|(value, _, e)| value + 2.0 * e < accept)
++                .is_some_and(|(value, _, e)| value + 2.0 * e.most() < accept)
+         {
+             break piece.lower.min(found);
+         }
+         if piece.lower >= found - GAP_ACCURACY || piece.lower >= accept || piece.lower > limit {
++            if piece.lower < accept {
++                note_short(piece.triangle);
++            }
+             if state.best.is_none() && piece.lower <= limit {
+                 state.measure(piece);
+             }
+@@ -2140,6 +2319,9 @@ pub(crate) fn search(
+                 travel >= len
+             };
+         if (len < MIN_PIECE && !split_move) || pieces >= cap {
++            if piece.lower < accept {
++                note_short(piece.triangle);
++            }
+             break piece.lower.min(found);
+         }
+         pieces += 2;
+@@ -2177,8 +2359,14 @@ pub(crate) fn search(
+             );
+         }
+     };
+-    // The best was kept less its triangle's error, as the bounds are; the
+-    // exact face's value is at most the triangle's plus that error.
++    // The pieces left short of the acceptance, for the STEP surface's
++    // recheck (see [`collect_short`]).
++    for piece in state.queue.iter().filter(|p| p.lower < accept) {
++        note_short(piece.triangle);
++    }
++    // The best was kept less how far its triangle's surface may lie outside
++    // it, as the bounds are; the exact surface's value there is at most the
++    // triangle's plus how far it may lie inside.
+     // A search that ran out of pieces with nothing found has not shown the
+     // tool clear: it answers its bound, with no real value above it.
+     if state.best.is_none() && pieces >= cap && lower <= limit {
+@@ -2188,10 +2376,10 @@ pub(crate) fn search(
+             at: body.tip,
+         });
+     }
+-    let (found, at, e) = state.best?;
++    let (found, at, band) = state.best?;
+     (lower <= limit).then_some(ToolGap {
+         lower: lower.min(found),
+-        upper: found + 2.0 * e,
++        upper: found + band.above + band.below,
+         at,
+     })
+ }
+@@ -2224,26 +2412,101 @@ struct Search<'a, 'b> {
+     body: &'a Body<'b>,
+     queue: BinaryHeap<Piece>,
+     order: u64,
+-    /// The best value found less its triangle's error, its point and that
+-    /// error.
+-    best: Option<(f64, Point3, f64)>,
++    /// The best value found less how far its triangle's surface may lie
++    /// outside it, its point, and the triangle's band.
++    best: Option<(f64, Point3, Band)>,
+     limit: f64,
+-    /// Each triangle's largest distance from the exact surface it stands
+-    /// for (zero for a mesh, which is its own surface): taken off every
+-    /// bound and value over the triangle, so the answer holds the exact
+-    /// surface's gap.
+-    error: &'a dyn Fn(u32) -> f64,
++    /// How far the exact surface each triangle stands for lies outside and
++    /// inside it (zero for a mesh, which is its own surface): the outside
++    /// is taken off every bound and value over the triangle, so the answer
++    /// holds the exact surface's gap.
++    error: &'a dyn Fn(u32) -> Band,
+     /// The planes of the faces meeting each triangle at a corner, and
+     /// whether each meets it at a convex edge or corner (see [`Face`]).
+-    neighbours: &'a dyn Fn(u32) -> Vec<(Vec3, f64, bool)>,
++    neighbours: &'a dyn Fn(u32) -> Vec<Neighbour>,
++    /// The exact face each triangle stands for, if any: a neighbour on the
++    /// same face meets it at an edge of the tessellation, not of the part.
++    faces: &'a dyn Fn(u32) -> Option<u32>,
+     /// How far below a convex neighbour's plane a point must be for a face
+-    /// to count it: the query's acceptance, at least [`GAP_ACCURACY`].
++    /// to count it, before the triangles' errors: the query's acceptance,
++    /// at least [`GAP_ACCURACY`] (see [`clip_depth`]).
+     inside: f64,
+     /// Each triangle's clips, its convex neighbours' planes moved in by
+-    /// `inside`, and every neighbour's normal.
+-    clips: std::collections::HashMap<u32, (Vec<(Vec3, f64)>, Vec<Vec3>)>,
++    /// how far below them a point must be (see [`clip_depth`]), each with
++    /// that depth, and every neighbour's normal.
++    clips: std::collections::BTreeMap<u32, FaceClips>,
++}
++
++/// A triangle's clips (the planes of its convex neighbours, each moved in
++/// by how far below it a point must be, with that depth) and every
++/// neighbour's normal.
++type FaceClips = (Vec<(Vec3, f64, f64)>, Vec<Vec3>);
++
++/// A triangle's neighbour as [`convex_neighbours`] gives it: its plane's
++/// unit normal and offset, whether it meets the triangle at a convex edge
++/// or corner, its index, and how far the triangle's highest corner is above
++/// the neighbour's plane (at least zero; see [`clip_depth`]).
++pub(crate) type Neighbour = (Vec3, f64, bool, u32, f64);
++
++/// The cosine of the sharpest angle between two triangles of one exact face
++/// that is still taken as an edge of its tessellation, not a crease of the
++/// part (30 degrees): a tessellation of a smooth face turns far less from
++/// one triangle to the next.
++const CREASE_COS: f64 = 0.866_025_403_784_438_6;
++
++/// How far below the plane of the convex neighbour `n` (normal `n_normal`)
++/// a point below triangle `m` (normal `m_normal`) must be for `m` to count
++/// it, `inside` before the errors (the project owner's answer of 27 Nov
++/// 2026, Q-A, relayed: the error goes into the threshold, before the rule):
++///
++/// - on the same exact face, turning less than 30 degrees (an edge of the
++///   tessellation only, [`CREASE_COS`]),
++///   `(inside - above_m) cos θ`, at least zero, with `θ` the angle between
++///   the normals: a point not counted is then less than `inside - above_m`
++///   below `m`'s plane (it is at least `h cos θ` below `n`'s, `n` lying
++///   above `m` over `m`'s footprint at a convex edge), so its depth below
++///   the exact face, at most that plus `above_m`, is less than `inside`;
++/// - at an edge of the part (a crease within one face included), or on a
++///   mesh, `inside - above_n - rise`, at least
++///   [`GAP_ACCURACY`]: the neighbour's face may lie `above_n` outside its
++///   triangle, and `rise` is how far `m`'s highest corner is above `n`'s
++///   plane (zero for a pair the mesh finds convex). A pair the mesh does not
++///   find convex is clipped only at a part edge whose faces meet at outside
++///   corners (`brep::exact_convex`). There `m`'s corners on the edge lie on
++///   `n`'s face, and beyond `n`'s footprint its plane may pass below that
++///   face (a side curving the concave way along the edge): by as much as
++///   `rise` over `m`'s footprint, the face's distance above the plane being
++///   at most its value at `m`'s corners there (lane SE-PERF's caution of
++///   28 Nov 2026; the lane's judgement for a face that curves one way along
++///   the edge, recorded in SIMUL-EDGE-1). On a mesh both errors and every
++///   rise are zero and this is `inside`, as before.
++fn clip_depth(
++    inside: f64,
++    same_face: bool,
++    m_normal: Vec3,
++    n_normal: Vec3,
++    above_m: f64,
++    above_n: f64,
++    rise: f64,
++) -> f64 {
++    // A crease sharper than CREASE within one exact face is an edge of the
++    // part, as a boundary between faces is, and option A applies there: the
++    // blisk's blade tip and side can be one face (lane SE-PERF's replay of
++    // 28 Nov 2026), and the tolerance times cos θ near a right angle counted
++    // a tool within the tolerance of the side as cut to the layer below the
++    // tip.
++    let cos = m_normal.dot(n_normal);
++    if same_face && cos >= CREASE_COS {
++        ((inside - above_m) * cos).max(0.0)
++    } else {
++        (inside - above_n - rise).max(GAP_ACCURACY)
++    }
+ }
+ 
++/// A triangle as [`convex_neighbours`] keeps it: its vertex numbers, its
++/// corners, its unit normal and its plane's offset.
++type Indexed = ([usize; 3], [Point3; 3], Vec3, f64);
++
+ impl Search<'_, '_> {
+     /// The face of `corners` on triangle `triangle`, with the clips that
+     /// matter there: a clip every point of the piece's prism from its face
+@@ -2252,21 +2515,28 @@ impl Search<'_, '_> {
+     /// [`Search::measure`]), so it is left out.
+     fn face(&mut self, corners: [Point3; 3], m: Vec3, triangle: u32) -> Face {
+         let (neighbours, inside, limit) = (self.neighbours, self.inside, self.limit);
++        let (faces, error) = (self.faces, self.error);
+         let (clips, around) = self.clips.entry(triangle).or_insert_with(|| {
+             let all = neighbours(triangle);
++            let face = faces(triangle);
++            let above = error(triangle).above;
+             (
+                 all.iter()
+-                    .filter(|(_, _, convex)| *convex)
+-                    .map(|(n, d, _)| (*n, d - inside))
++                    .filter(|(_, _, convex, _, _)| *convex)
++                    .map(|(n, d, _, j, rise)| {
++                        let same = face.is_some() && faces(*j) == face;
++                        let depth = clip_depth(inside, same, m, *n, above, error(*j).above, *rise);
++                        (*n, d - depth, depth)
++                    })
+                     .collect(),
+-                all.iter().map(|(n, _, _)| *n).collect(),
++                all.iter().map(|(n, _, _, _, _)| *n).collect(),
+             )
+         });
+         let floor = corners.map(|p| p + m * (-limit));
+         let slack = 1e-9 * (1.0 + (corners[0] - Point3::ORIGIN).length());
+-        let relevant = clips
++        let relevant: Vec<(Vec3, f64, f64)> = clips
+             .iter()
+-            .filter(|(n, b)| {
++            .filter(|(n, b, _)| {
+                 corners
+                     .iter()
+                     .chain(floor.iter())
+@@ -2274,9 +2544,15 @@ impl Search<'_, '_> {
+             })
+             .copied()
+             .collect();
++        // The face counts nothing less deep than its shallowest clip asks.
++        let least = relevant
++            .iter()
++            .map(|(_, _, depth)| *depth)
++            .fold(inside, f64::min);
+         Face::new(corners, m)
+-            .with_clips(relevant)
++            .with_clips(relevant.iter().map(|(n, b, _)| (*n, *b)).collect())
+             .with_around(around)
++            .with_inside(least)
+     }
+ 
+     /// Bounds a piece and queues it, unless it cannot count. A tool point
+@@ -2288,7 +2564,7 @@ impl Search<'_, '_> {
+     /// anywhere.
+     fn push(&mut self, corners: [Point3; 3], m: Vec3, triangle: u32, span: (f64, f64), hint: f64) {
+         let (s0, s1) = span;
+-        let e = (self.error)(triangle);
++        let e = (self.error)(triangle).most();
+         let centre = centroid(&corners);
+         let far = self
+             .body
+@@ -2336,7 +2612,8 @@ impl Search<'_, '_> {
+             clips: Vec::new(),
+             ..clipped.clone()
+         };
+-        let e = (self.error)(piece.triangle);
++        let band = (self.error)(piece.triangle);
++        let e = band.above;
+         let (s0, s1) = if self.body.moves() {
+             piece.span
+         } else {
+@@ -2365,7 +2642,7 @@ impl Search<'_, '_> {
+         let flat = self.body.dual_over(open.m, open.d, s0, s1);
+         // An open bound that reaches the target is the piece's bound: the
+         // target is never below what the clipped region is asked for.
+-        let reaches = |lower: f64| lower - e >= target && lower >= -self.inside;
++        let reaches = |lower: f64| lower - e >= target && lower >= -clipped.inside;
+         let mut so_far = flat;
+         let planes = self.body.cheap_planes(&open, s0, s1, &mut |plane| {
+             so_far = so_far.max(at_corners(plane));
+@@ -2379,10 +2656,10 @@ impl Search<'_, '_> {
+         let foot =
+             |face: &Face, y: Point3| y + face.m * (-(face.m.dot(y - Point3::ORIGIN) - face.d));
+         let mut probes: Vec<(bool, Point3)> = Vec::new();
+-        if open_lower < -self.inside && self.body.parted(&open, None, self.limit, s0, s1) {
++        if open_lower < -clipped.inside && self.body.parted(&open, None, self.limit, s0, s1) {
+             return Bound::Empty;
+         }
+-        if open_lower < -self.inside {
++        if open_lower < -clipped.inside {
+             let region: Vec<(Vec3, f64)> = open.sides.to_vec();
+             let (v, at) =
+                 self.body
+@@ -2397,8 +2674,8 @@ impl Search<'_, '_> {
+         if !clipped.clips.is_empty() && open_lower < 0.0 {
+             // Below the face only the clipped region counts; its value is
+             // at most zero where the open region's is below the face.
+-            let clipped_lower = if open_lower >= -self.inside {
+-                0.0_f64.min(open_lower.max(-self.inside))
++            let clipped_lower = if open_lower >= -clipped.inside {
++                0.0_f64.min(open_lower.max(-clipped.inside))
+             } else if self.body.beside(&clipped, s0, s1) {
+                 f64::INFINITY
+             } else {
+@@ -2423,6 +2700,32 @@ impl Search<'_, '_> {
+                 }
+             };
+             bound = clipped_lower.min(0.0).max(open_lower);
++            // Short of what the caller accepts on an exact part (a triangle
++            // with an error), at a single pose: the clipped region's own
++            // dual, raised by ascent, may show it holds no point that deep
++            // (the shortcut above takes the open region's depth for it). A
++            // mesh keeps its answers as they were.
++            if !self.body.moves() && band.most() > 0.0 && bound.max(-self.limit) - e < -self.inside
++            {
++                // At most MOST_CLIPS of the clips, as the other bounds over
++                // the clipped region take (lane SE-PERF): fewer clips only
++                // widen the region, so the bound stays proven.
++                let capped = Face {
++                    clips: clipped
++                        .bounding()
++                        .get(3..)
++                        .map(<[_]>::to_vec)
++                        .unwrap_or_default(),
++                    ..clipped.clone()
++                };
++                let raised = if self.body.beside(&capped, 0.0, 0.0) {
++                    f64::INFINITY
++                } else {
++                    let start = self.body.multipliers(&capped, 0.0, false);
++                    self.body.ascend(&capped, start)
++                };
++                bound = clipped_lower.max(raised).min(0.0).max(open_lower);
++            }
+         }
+         Bound::Full(Box::new(Bounds {
+             open,
+@@ -2468,7 +2771,7 @@ impl Search<'_, '_> {
+         let mut least = f64::INFINITY;
+         let mut open: Vec<Piece> = Vec::new();
+         for &(i, t, m) in triangles {
+-            let e = (self.error)(i);
++            let e = (self.error)(i).above;
+             let reaches = |lower: f64| lower - e >= target && lower >= -self.inside;
+             let by = kept
+                 .iter()
+@@ -2519,7 +2822,7 @@ impl Search<'_, '_> {
+                 .then(a.triangle.cmp(&b.triangle))
+         });
+         for (taken, piece) in open.iter().enumerate() {
+-            let e = (self.error)(piece.triangle);
++            let e = (self.error)(piece.triangle).above;
+             // The planes kept by now, some found after this triangle was
+             // first looked at.
+             let by = kept
+@@ -2556,7 +2859,8 @@ impl Search<'_, '_> {
+     /// centre and corners. The open and clipped regions are counted as in
+     /// [`Self::measure`].
+     fn measure_single(&mut self, piece: Piece) -> Piece {
+-        let e = (self.error)(piece.triangle);
++        let band = (self.error)(piece.triangle);
++        let e = band.above;
+         let empty = Piece {
+             lower: f64::INFINITY,
+             measured: true,
+@@ -2621,7 +2925,7 @@ impl Search<'_, '_> {
+         if let Some((h, at)) = value
+             && self.best.is_none_or(|(b, _, _)| h - e < b)
+         {
+-            self.best = Some((h - e, at, e));
++            self.best = Some((h - e, at, band));
+         }
+         Piece {
+             lower: piece.lower.max(bound.max(-self.limit) - e),
+@@ -2650,7 +2954,8 @@ impl Search<'_, '_> {
+         };
+         let (s0, s1) = piece.span;
+         let fm = 0.5 * (s0 + s1);
+-        let e = (self.error)(piece.triangle);
++        let band = (self.error)(piece.triangle);
++        let e = band.above;
+         let mut hint = piece.hint;
+         let mut poses = vec![s0, fm, s1];
+         if !self.body.turns() && self.body.sweep.length() <= 0.0 {
+@@ -2708,7 +3013,7 @@ impl Search<'_, '_> {
+         // At a single pose, where the dual leaves the piece short, the
+         // tool's lower surface may bound it better.
+         let single = !self.body.turns() && self.body.sweep.length() <= 0.0;
+-        if single && open_lower < -self.inside {
++        if single && open_lower < -clipped.inside {
+             let top = self.body.top_over(&open, s0, s1);
+             let region: Vec<(Vec3, f64)> = open.sides.to_vec();
+             let v = self
+@@ -2726,7 +3031,7 @@ impl Search<'_, '_> {
+         // bound is short only because it is loose (the piece is large, or
+         // its part of the move long), halving settles it, and the clipped
+         // bound is no better.
+-        let short = open_lower < -self.inside;
++        let short = open_lower < -clipped.inside;
+         let wanted = short && near.is_some_and(|(h, _, _)| h < 0.0);
+         // Whether the clipped region is empty is cheap to ask: ask it
+         // wherever the open bound is short.
+@@ -2776,7 +3081,7 @@ impl Search<'_, '_> {
+         if let Some((h, at, f)) = value {
+             hint = f;
+             if self.best.is_none_or(|(b, _, _)| h - e < b) {
+-                self.best = Some((h - e, at, e));
++                self.best = Some((h - e, at, band));
+             }
+         }
+         Piece {
+@@ -2851,7 +3156,7 @@ pub(crate) fn on_mesh(
+     profile: &RevolvedProfile,
+     line: &ToolLine,
+     query: &GapQuery,
+-    error: &dyn Fn(u32) -> f64,
++    error: &dyn Fn(u32) -> Band,
+     largest: f64,
+ ) -> Option<ToolGap> {
+     if !line.origin.is_finite() || !query.limit.is_finite() {
+@@ -2877,6 +3182,7 @@ pub(crate) fn on_mesh(
+         query.pieces,
+         error,
+         &|i| neighbours.get(i as usize).cloned().unwrap_or_default(),
++        &|_| None,
+     )
+ }
+ 
+@@ -2887,7 +3193,7 @@ pub(crate) fn on_mesh(
+ /// coordinates are the same. In each triangle's list the neighbours are in
+ /// index order (NFR-06). A mesh with cracks there finds fewer convex ones,
+ /// and so counts more: never less.
+-pub(crate) fn convex_neighbours(mesh: &TriangleMesh) -> Vec<Vec<(Vec3, f64, bool)>> {
++pub(crate) fn convex_neighbours(mesh: &TriangleMesh) -> Vec<Vec<Neighbour>> {
+     let key = |p: Point3| {
+         [
+             (p.x + 0.0).to_bits(),
+@@ -2895,8 +3201,8 @@ pub(crate) fn convex_neighbours(mesh: &TriangleMesh) -> Vec<Vec<(Vec3, f64, bool
+             (p.z + 0.0).to_bits(),
+         ]
+     };
+-    let mut ids: std::collections::HashMap<[u64; 3], usize> = std::collections::HashMap::new();
+-    let tris: Vec<Option<([usize; 3], [Point3; 3], Vec3, f64)>> = (0..mesh.triangles.len())
++    let mut ids: std::collections::BTreeMap<[u64; 3], usize> = std::collections::BTreeMap::new();
++    let tris: Vec<Option<Indexed>> = (0..mesh.triangles.len())
+         .map(|i| {
+             let t = mesh.triangle(i)?;
+             let n = UnitVec3::new((t[1] - t[0]).cross(t[2] - t[0])).ok()?.get();
+@@ -2907,7 +3213,7 @@ pub(crate) fn convex_neighbours(mesh: &TriangleMesh) -> Vec<Vec<(Vec3, f64, bool
+             Some((v, t, n, n.dot(t[0] - Point3::ORIGIN)))
+         })
+         .collect();
+-    let mut at: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
++    let mut at: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+     for (i, t) in tris.iter().enumerate() {
+         if let Some((v, ..)) = t {
+             for k in v {
+@@ -2943,10 +3249,21 @@ pub(crate) fn convex_neighbours(mesh: &TriangleMesh) -> Vec<Vec<(Vec3, f64, bool
+                     if m.dot(*n) > 1.0 - 1e-12 {
+                         return None;
+                     }
+-                    let below = |pts: &[Point3; 3], n: Vec3, d: f64| {
+-                        pts.iter().all(|p| n.dot(*p - Point3::ORIGIN) - d <= eps)
++                    let rise = |pts: &[Point3; 3], n: Vec3, d: f64| {
++                        pts.iter()
++                            .map(|p| n.dot(*p - Point3::ORIGIN) - d)
++                            .fold(0.0, f64::max)
+                     };
+-                    Some((*m, *e, below(q, *n, *d) && below(pts, *m, *e)))
++                    // A pair convex by the mesh rises at most `eps`, and
++                    // counts none (a mesh keeps its answers as they were).
++                    let convex = rise(q, *n, *d) <= eps && rise(pts, *m, *e) <= eps;
++                    Some((
++                        *m,
++                        *e,
++                        convex,
++                        u32::try_from(j).ok()?,
++                        if convex { 0.0 } else { rise(pts, *m, *e) },
++                    ))
+                 })
+                 .collect()
+         })
+@@ -2978,3 +3295,6 @@ fn pr(p: ProfilePoint) -> f64 {
+ fn pz(p: ProfilePoint) -> f64 {
+     p.height.0
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/openchuck-path/src/gap/tests.rs b/crates/openchuck-path/src/gap/tests.rs
+new file mode 100644
+index 00000000..e4f7b441
+--- /dev/null
++++ b/crates/openchuck-path/src/gap/tests.rs
+@@ -0,0 +1,441 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++//! The gap over a tessellation standing for an exact curved face, judged
++//! against the face itself (decision record SIMUL-EDGE-1, Q2 and the
++//! project owner's answers of 27 Nov 2026, relayed): a sphere, tessellated
++//! with its corners on it, whose exact depth below it is in closed form.
++#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
++
++use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
++use openchuck_types::mesh::TriangleMesh;
++use openchuck_types::tool::profile::{ProfilePoint, ProfileSegment, RevolvedProfile, ToolProfile};
++
++use super::{Band, GapQuery};
++use crate::cutter::ToolLine;
++use crate::surface::MeshSurface;
++
++const RADIUS: f64 = 3.5;
++const TOLERANCE: f64 = 0.01;
++
++/// A sphere of `RADIUS` about the origin: an icosahedron split `levels`
++/// times, its corners pushed onto the sphere, wound outwards.
++fn sphere(levels: u32) -> TriangleMesh {
++    let g = 0.5 * (1.0 + 5.0_f64.sqrt());
++    let mut vertices: Vec<Point3> = [
++        (-1.0, g, 0.0),
++        (1.0, g, 0.0),
++        (-1.0, -g, 0.0),
++        (1.0, -g, 0.0),
++        (0.0, -1.0, g),
++        (0.0, 1.0, g),
++        (0.0, -1.0, -g),
++        (0.0, 1.0, -g),
++        (g, 0.0, -1.0),
++        (g, 0.0, 1.0),
++        (-g, 0.0, -1.0),
++        (-g, 0.0, 1.0),
++    ]
++    .iter()
++    .map(|&(x, y, z)| on_sphere(Vec3::new(x, y, z)))
++    .collect();
++    let mut triangles: Vec<[u32; 3]> = vec![
++        [0, 11, 5],
++        [0, 5, 1],
++        [0, 1, 7],
++        [0, 7, 10],
++        [0, 10, 11],
++        [1, 5, 9],
++        [5, 11, 4],
++        [11, 10, 2],
++        [10, 7, 6],
++        [7, 1, 8],
++        [3, 9, 4],
++        [3, 4, 2],
++        [3, 2, 6],
++        [3, 6, 8],
++        [3, 8, 9],
++        [4, 9, 5],
++        [2, 4, 11],
++        [6, 2, 10],
++        [8, 6, 7],
++        [9, 8, 1],
++    ];
++    for _ in 0..levels {
++        let mut middles = std::collections::BTreeMap::new();
++        let mut middle = |a: u32, b: u32, vertices: &mut Vec<Point3>| {
++            *middles.entry((a.min(b), a.max(b))).or_insert_with(|| {
++                let (p, q) = (vertices[a as usize], vertices[b as usize]);
++                vertices.push(on_sphere((p - Point3::ORIGIN) + (q - Point3::ORIGIN)));
++                u32::try_from(vertices.len() - 1).unwrap()
++            })
++        };
++        let mut next = Vec::new();
++        for [a, b, c] in triangles {
++            let (ab, bc, ca) = (
++                middle(a, b, &mut vertices),
++                middle(b, c, &mut vertices),
++                middle(c, a, &mut vertices),
++            );
++            next.extend([[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]);
++        }
++        triangles = next;
++    }
++    TriangleMesh {
++        vertices,
++        triangles,
++    }
++}
++
++fn on_sphere(v: Vec3) -> Point3 {
++    Point3::ORIGIN + v * (RADIUS / v.length())
++}
++
++/// How far the sphere lies outside and inside each triangle: a triangle with
++/// its corners on a sphere lies inside it, by at most the radius less the
++/// distance of its nearest point from the centre.
++fn bands(mesh: &TriangleMesh) -> Vec<Band> {
++    (0..mesh.triangles.len())
++        .map(|i| {
++            let t = mesh.triangle(i).unwrap();
++            let near =
++                crate::surface::closest_on_triangle(Point3::ORIGIN, &t).distance(Point3::ORIGIN);
++            Band {
++                above: RADIUS - near,
++                below: 0.0,
++            }
++        })
++        .collect()
++}
++
++fn ball(radius: f64) -> RevolvedProfile {
++    ToolProfile {
++        segments: vec![
++            ProfileSegment::Arc {
++                to: ProfilePoint::new(radius, radius),
++                centre: ProfilePoint::new(0.0, radius),
++            },
++            ProfileSegment::Line {
++                to: ProfilePoint::new(radius, 4.0 * radius),
++            },
++        ],
++    }
++    .validate()
++    .unwrap()
++}
++
++/// A ball of radius `r` pressed straight in towards the centre along `u`,
++/// its deepest point `depth` inside the sphere (the exact depth below the
++/// face along its normal, from its foot: the sphere's radius less the
++/// point's distance from the centre).
++fn pressed(u: Vec3, r: f64, depth: f64) -> ToolLine {
++    let u = u * (1.0 / u.length());
++    let centre = Point3::ORIGIN + u * (RADIUS + r - depth);
++    ToolLine {
++        origin: centre + u * (-r),
++        axis: UnitVec3::new(u).unwrap(),
++    }
++}
++
++/// The move check's question at one pose: counted to 1.25 times the
++/// tolerance, answered once proven no deeper than the tolerance.
++fn check(surface: &MeshSurface, mesh: &TriangleMesh, line: &ToolLine) -> super::ToolGap {
++    let bands = bands(mesh);
++    let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
++    surface
++        .tool_gap_with(
++            &ball(1.0),
++            line,
++            &GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE),
++            &|i| bands[i as usize],
++            largest,
++            &|_| Some(0),
++        )
++        .unwrap()
++}
++
++#[test]
++fn req_op_12_a_cut_past_the_tolerance_beside_a_near_level_edge_is_not_passed() {
++    // A ball pressed into the sphere at the middle of an edge between two
++    // triangles, its deepest point 0.0115 mm inside the exact face: more
++    // than the tolerance of 0.01 mm. Measured from the triangles the point
++    // is only about 0.009 mm deep (the edge is a chord, below the face), so
++    // it is less than the tolerance below both triangles' planes. With the
++    // threshold the tolerance itself, neither triangle counts it and the
++    // answer read no cut, less the error: a pass of a real overcut. With
++    // the error in the threshold it counts, and the pose fails.
++    let mesh = sphere(4);
++    let surface = MeshSurface::new(&mesh).unwrap();
++    let bands = bands(&mesh);
++    let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
++    assert!(
++        largest > 0.25 * TOLERANCE && largest < 0.5 * TOLERANCE,
++        "the fixture's error {largest}"
++    );
++    let [a, b, _] = mesh.triangles[0];
++    let (p, q) = (mesh.vertices[a as usize], mesh.vertices[b as usize]);
++    let edge = (p - Point3::ORIGIN) + (q - Point3::ORIGIN);
++    let sag = RADIUS - (Point3::ORIGIN + edge * 0.5).distance(Point3::ORIGIN);
++    let depth = 0.0115;
++    assert!(depth - sag < TOLERANCE, "the edge's sag {sag}");
++    let g = check(&surface, &mesh, &pressed(edge, 1.0, depth));
++    assert!(g.lower < -TOLERANCE, "{g:?} passes a cut {depth} deep");
++}
++
++#[test]
++fn req_op_12_a_cut_well_within_the_tolerance_on_a_curved_face_passes() {
++    // The same places, cut less than the tolerance by more than the error:
++    // the answer must pass them (no false gouge from the tessellation).
++    let mesh = sphere(4);
++    let surface = MeshSurface::new(&mesh).unwrap();
++    let largest = bands(&mesh).iter().map(|b| b.most()).fold(0.0, f64::max);
++    let [a, b, c] = mesh.triangles[0];
++    let (p, q, r) = (
++        mesh.vertices[a as usize] - Point3::ORIGIN,
++        mesh.vertices[b as usize] - Point3::ORIGIN,
++        mesh.vertices[c as usize] - Point3::ORIGIN,
++    );
++    for (u, name) in [
++        (p + q, "an edge"),
++        (p + q + r, "a triangle's middle"),
++        (p, "a corner"),
++    ] {
++        let depth = TOLERANCE - largest - 0.001;
++        let g = check(&surface, &mesh, &pressed(u, 1.0, depth));
++        assert!(
++            g.lower >= -TOLERANCE,
++            "at {name}, {g:?} fails a cut {depth} deep"
++        );
++    }
++}
++
++proptest::proptest! {
++    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
++
++    #[test]
++    fn req_op_12_the_gap_over_a_curved_face_never_passes_a_cut_past_the_tolerance(
++        x in -1.0_f64..1.0,
++        y in -1.0_f64..1.0,
++        z in -1.0_f64..1.0,
++        depth in 0.0_f64..0.02,
++        radius in 0.3_f64..1.5,
++    ) {
++        // A ball pressed into the sphere anywhere, to any depth up to twice
++        // the tolerance, judged against the exact sphere (its depth along the
++        // radius, in closed form), not the triangles.
++        let u = Vec3::new(x, y, z);
++        proptest::prop_assume!(u.length() > 0.1);
++        let mesh = sphere(4);
++        let surface = MeshSurface::new(&mesh).unwrap();
++        let bands = bands(&mesh);
++        let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
++        let line = pressed(u, radius, depth);
++        let g = surface
++            .tool_gap_with(
++                &ball(radius),
++                &line,
++                &GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE),
++                &|i| bands[i as usize],
++                largest,
++                &|_| Some(0),
++            )
++            .unwrap();
++        let passed = g.lower >= -TOLERANCE;
++        if depth > TOLERANCE + 1e-9 {
++            proptest::prop_assert!(!passed, "{g:?} passes a cut {depth} deep");
++        }
++        // Clear of the error band (the error lies outside the triangles
++        // only, so the band is one error wide), it passes.
++        if depth < TOLERANCE - largest - 1e-4 {
++            proptest::prop_assert!(passed, "{g:?} fails a cut {depth} deep");
++        }
++    }
++}
++
++/// Two flat faces on ONE exact face meeting at a sharp convex crease along
++/// Y: the top `z <= 0` for `x <= 0`, and a side going down from the crease
++/// at `angle` degrees from the top, each a strip of triangles wound
++/// outwards, all with face 0 and no error.
++fn creased(angle: f64) -> TriangleMesh {
++    let (s, c) = angle.to_radians().sin_cos();
++    // Down the side: from (0, y, 0) along (sin, 0, -cos) rotated so the
++    // side's outward normal is (cos(90-a)...): the side leaves the crease
++    // at `angle` from the top's plane, turning down.
++    let side = Vec3::new(c, 0.0, -s);
++    let mut vertices = Vec::new();
++    for y in [-3.0, 3.0] {
++        vertices.push(Point3::new(-3.0, y, 0.0));
++        vertices.push(Point3::new(0.0, y, 0.0));
++        vertices.push(Point3::new(0.0, y, 0.0) + side * 3.0);
++    }
++    // 0,1,2 at y -3; 3,4,5 at y 3.
++    let triangles = vec![[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]];
++    let mut mesh = TriangleMesh {
++        vertices,
++        triangles,
++    };
++    // Wind each triangle outwards: the top's normal is +Z, the side's
++    // points away from the material (towards +X and up).
++    for t in &mut mesh.triangles {
++        let [p, q, w] = t.map(|v| mesh.vertices[v as usize]);
++        let n = (q - p).cross(w - p);
++        let centre = Point3::new((p.x + q.x + w.x) / 3.0, 0.0, (p.z + q.z + w.z) / 3.0);
++        let out = if centre.x < -1e-9 {
++            Vec3::new(0.0, 0.0, 1.0)
++        } else {
++            Vec3::new(s, 0.0, c)
++        };
++        if n.dot(out) < 0.0 {
++            t.swap(1, 2);
++        }
++    }
++    mesh
++}
++
++#[test]
++fn req_op_12_a_tool_beside_a_sharp_crease_within_one_face_reads_no_false_cut() {
++    // The blisk's blade tips (lane SE-PERF's replay of 28 Nov 2026): the tip
++    // and the blade's side meet at a sharp crease. Where they are one exact
++    // face, the same-face threshold (the tolerance times cos θ) counted a
++    // tool pressed into the side within the tolerance as cut below the
++    // top's plane to the layer. A crease that sharp is an edge of the part,
++    // not of the tessellation: a ball pressed 0.001 mm into the side, just
++    // below the crease, passes.
++    let angle = 87.0;
++    let mesh = creased(angle);
++    let surface = MeshSurface::new(&mesh).unwrap();
++    let (s, c) = angle.to_radians().sin_cos();
++    let out = Vec3::new(s, 0.0, c);
++    // On the side, 0.01 mm down from the crease, pressed 0.001 mm in: the
++    // part pressed in reaches under the top, inside its own triangles.
++    let foot = Point3::ORIGIN + Vec3::new(c, 0.0, -s) * 0.01;
++    let r = 1.0;
++    let centre = foot + out * (r - 0.001);
++    let line = ToolLine {
++        origin: centre + out * (-r),
++        axis: UnitVec3::new(out).unwrap(),
++    };
++    let g = surface
++        .tool_gap_with(
++            &ball(r),
++            &line,
++            &GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE),
++            &|_| Band::default(),
++            0.0,
++            &|_| Some(0),
++        )
++        .unwrap();
++    assert!(g.lower >= -TOLERANCE, "{g:?} reads a cut beside the crease");
++    // The same pressed 0.012 mm in is a cut past the tolerance.
++    let centre = foot + out * (r - 0.012);
++    let line = ToolLine {
++        origin: centre + out * (-r),
++        axis: UnitVec3::new(out).unwrap(),
++    };
++    let g = surface
++        .tool_gap_with(
++            &ball(r),
++            &line,
++            &GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE),
++            &|_| Band::default(),
++            0.0,
++            &|_| Some(0),
++        )
++        .unwrap();
++    assert!(g.lower < -TOLERANCE, "{g:?} passes a cut 0.012 deep");
++}
++
++/// A convex part edge along X between a top (face 0, `z = k x²` for
++/// `y <= k x²`) and a side (face 1, `y = k x²` for `z <= k x²`), both
++/// curving the concave way along the edge, as the blisk's blade side does
++/// at a tip (lane SE-PERF's adjudication of 28 Nov 2026): each face's
++/// facets are chords along the edge, from X -2 to 3 in steps of 1, so a
++/// facet's plane extended past its own footprint passes below its face.
++fn curved_edge(k: f64) -> TriangleMesh {
++    let s = |x: f64| k * x * x;
++    let mut vertices = Vec::new();
++    for i in -2..=3 {
++        let x = f64::from(i);
++        vertices.push(Point3::new(x, s(x), s(x))); // the edge, 3i + 6
++        vertices.push(Point3::new(x, -3.0, s(x))); // the top's far side
++        vertices.push(Point3::new(x, s(x), -3.0)); // the side's foot
++    }
++    let at = |i: u32, k: u32| 3 * i + k;
++    let mut triangles = Vec::new();
++    for i in 0..5 {
++        let (e0, e1) = (at(i, 0), at(i + 1, 0));
++        triangles.push([at(i, 1), e0, e1]);
++        triangles.push([at(i, 1), e1, at(i + 1, 1)]);
++        triangles.push([e0, at(i, 2), at(i + 1, 2)]);
++        triangles.push([e0, at(i + 1, 2), e1]);
++    }
++    let mut mesh = TriangleMesh {
++        vertices,
++        triangles,
++    };
++    for (n, t) in mesh.triangles.iter_mut().enumerate() {
++        let [p, q, w] = t.map(|v| mesh.vertices[v as usize]);
++        let out = if n % 4 < 2 {
++            Vec3::new(0.0, 0.0, 1.0)
++        } else {
++            Vec3::new(0.0, 1.0, 0.0)
++        };
++        if (q - p).cross(w - p).dot(out) < 0.0 {
++            t.swap(1, 2);
++        }
++    }
++    mesh
++}
++
++#[test]
++fn req_op_12_a_far_neighbour_at_a_concavely_curved_part_edge_hides_no_cut() {
++    // The two faces' facets meeting at a corner are convex neighbours, as
++    // the exact faces' outside edge makes them (brep::exact_convex) where
++    // the mesh alone would not: a far facet's plane passes below its face
++    // over the near facets' footprints. A ball pressed 0.011 mm into both
++    // faces at X 0.5 is a cut past the tolerance by the exact faces (each
++    // facet here is its face: no error), and a far facet's clip must not
++    // hide it.
++    let k = 0.004;
++    let mesh = curved_edge(k);
++    let face = |i: u32| Some(u32::from(i % 4 >= 2));
++    let mut neighbours = super::convex_neighbours(&mesh);
++    for (i, list) in neighbours.iter_mut().enumerate() {
++        for n in list.iter_mut() {
++            if face(u32::try_from(i).unwrap()) != face(n.3) {
++                n.2 = true;
++            }
++        }
++    }
++    let surface = MeshSurface::new(&mesh).unwrap().with_neighbours(neighbours);
++    let x = 0.5_f64;
++    let edge = Point3::new(x, k * x * x, k * x * x);
++    // Outward between the side's normal (-2kx, 1, 0) and the top's (-2kx,
++    // 0, 1) there, so the ball's deepest point is as deep into each.
++    let out = UnitVec3::new(Vec3::new(-4.0 * k * x, 1.0, 1.0))
++        .unwrap()
++        .get();
++    let r = 0.2;
++    let press = |depth: f64| {
++        let centre = edge + out * (r - depth * std::f64::consts::SQRT_2);
++        let line = ToolLine {
++            origin: centre + out * (-r),
++            axis: UnitVec3::new(out).unwrap(),
++        };
++        surface
++            .tool_gap_with(
++                &ball(r),
++                &line,
++                &GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE),
++                &|_| Band::default(),
++                0.0,
++                &face,
++            )
++            .unwrap()
++    };
++    let g = press(0.011);
++    assert!(
++        g.lower < -TOLERANCE,
++        "{g:?} hides a cut 0.011 mm into both faces"
++    );
++    let g = press(0.008);
++    assert!(g.lower >= -TOLERANCE, "{g:?} fails a tool 0.008 mm in");
++}
+diff --git a/crates/openchuck-path/src/refine.rs b/crates/openchuck-path/src/refine.rs
+index 9b203a86..a8998eab 100644
+--- a/crates/openchuck-path/src/refine.rs
++++ b/crates/openchuck-path/src/refine.rs
+@@ -25,13 +25,14 @@
+ //! order; only the measuring of new triangles runs in parallel, each alone
+ //! and in order ([`crate::parallel::map_in_order`]).
+ 
+-use std::collections::{BTreeMap, HashMap};
++use std::collections::BTreeMap;
+ 
+ use openchuck_types::brep::FaceId;
+ use openchuck_types::geometry::Point3;
+ use openchuck_types::mesh::TriangleMesh;
+ 
+ use crate::brep::ExactFace;
++use crate::gap::Band;
+ 
+ /// The most rounds of splitting: each round at least halves the longest
+ /// side of every triangle it splits, and an error shrinks with its side's
+@@ -52,38 +53,55 @@ const MAX_TRIANGLES: usize = 4_000_000;
+ /// in turn.
+ const BOUNDARY_STEPS: u32 = 50;
+ 
+-/// The refined tessellation: its triangles, the face of each, each one's
+-/// measured error against its face, and the largest of them.
++/// The refined tessellation: its triangles, the face of each, how far each
++/// one's face lies outside and inside it, and the largest of those.
+ #[derive(Debug, Clone)]
+ pub(crate) struct Refined {
+     pub(crate) mesh: TriangleMesh,
+     pub(crate) faces: Vec<FaceId>,
+-    pub(crate) errors: Vec<f64>,
++    pub(crate) bands: Vec<Band>,
+     pub(crate) largest: f64,
++    /// The triangle of the input mesh each refined triangle came from.
++    pub(crate) parents: Vec<usize>,
+ }
+ 
+-/// The tessellation `mesh` (each triangle on the face `face_of[i]`, with its
+-/// measured error `errors[i]`) refined until every triangle's error is at
+-/// most `target`, as far as [`MAX_ROUNDS`], [`MAX_TRIANGLES`] and
+-/// [`MIN_SIDE`] allow.
+-/// `fallback` is the error of a triangle with no face.
++/// The tessellation `mesh` (each triangle on the face `face_of[i]`, its face
++/// lying within `bands[i]` of it) refined until every triangle's error (the
++/// wider side of its band) is at most `target`, as far as [`MAX_ROUNDS`],
++/// [`MAX_TRIANGLES`] and [`MIN_SIDE`] allow.
++/// `fallback` is the error, both ways, of a triangle with no face.
+ pub(crate) fn refine(
+     faces: &[ExactFace],
+     mesh: &TriangleMesh,
+     face_of: &[FaceId],
+-    errors: &[f64],
++    bands: &[Band],
+     target: f64,
+     fallback: f64,
++) -> Refined {
++    refine_only(faces, mesh, face_of, bands, target, fallback, &|_| true)
++}
++
++/// As [`refine`], refining only the triangles `wanted` picks (by index in
++/// `mesh`) and the triangles split from them; others are split only where
++/// a wanted one's split reaches them, to keep the mesh conforming.
++pub(crate) fn refine_only(
++    faces: &[ExactFace],
++    mesh: &TriangleMesh,
++    face_of: &[FaceId],
++    bands: &[Band],
++    target: f64,
++    fallback: f64,
++    wanted: &dyn Fn(usize) -> bool,
+ ) -> Refined {
+     let index: BTreeMap<u32, usize> = faces
+         .iter()
+         .enumerate()
+         .map(|(i, f)| (f.number(), i))
+         .collect();
+-    let mut work = Work::new(mesh, face_of, errors, &index);
++    let mut work = Work::new(mesh, face_of, bands, &index, wanted);
+     for _ in 0..MAX_ROUNDS {
+         let todo: Vec<usize> = (0..work.tri.len())
+-            .filter(|&t| work.err[t] > target)
++            .filter(|&t| work.wanted(t) && work.error(t) > target)
+             .collect();
+         if todo.is_empty() {
+             break;
+@@ -94,7 +112,7 @@ pub(crate) fn refine(
+             }
+             // An earlier split this round may have made it a new triangle,
+             // measured next round.
+-            if work.err[t] > target {
++            if work.error(t) > target {
+                 work.refine(t, faces);
+             }
+         }
+@@ -109,22 +127,36 @@ struct Work<'a> {
+     tri: Vec<[u32; 3]>,
+     /// The index into the faces of each triangle's face, if it has one.
+     face: Vec<Option<usize>>,
+-    /// Each triangle's error; NaN until a new triangle is measured.
++    /// Each triangle's error, the wider side of its band; NaN until a new
++    /// triangle is measured.
+     err: Vec<f64>,
++    /// How far each triangle's face lies outside and inside it.
++    band: Vec<Band>,
++    /// Whether each triangle is to be refined.
++    want: Vec<bool>,
++    /// The input triangle each triangle came from.
++    parent: Vec<usize>,
+     /// The triangles on each side, by its two vertices in order.
+-    sides: HashMap<(u32, u32), Vec<usize>>,
++    sides: BTreeMap<(u32, u32), Vec<usize>>,
+     index: &'a BTreeMap<u32, usize>,
+ }
+ 
++/// The sides of a triangle, each from a corner to the next.
++fn sides_of(t: [u32; 3]) -> [(u32, u32); 3] {
++    let [a, b, c] = t;
++    [(a, b), (b, c), (c, a)]
++}
++
+ impl<'a> Work<'a> {
+     fn new(
+         mesh: &TriangleMesh,
+         face_of: &[FaceId],
+-        errors: &[f64],
++        bands: &[Band],
+         index: &'a BTreeMap<u32, usize>,
++        wanted: &dyn Fn(usize) -> bool,
+     ) -> Self {
+         // Merge the vertices the faces repeat at their boundaries.
+-        let mut seen: HashMap<[u64; 3], u32> = HashMap::new();
++        let mut seen: BTreeMap<[u64; 3], u32> = BTreeMap::new();
+         let mut pos = Vec::new();
+         let mut remap = Vec::with_capacity(mesh.vertices.len());
+         for p in &mesh.vertices {
+@@ -144,24 +176,29 @@ impl<'a> Work<'a> {
+             tri: Vec::new(),
+             face: Vec::new(),
+             err: Vec::new(),
+-            sides: HashMap::new(),
++            band: Vec::new(),
++            want: Vec::new(),
++            parent: Vec::new(),
++            sides: BTreeMap::new(),
+             index,
+         };
+         for (i, t) in mesh.triangles.iter().enumerate() {
+-            let Some(t) = t
+-                .iter()
+-                .map(|v| remap.get(*v as usize).copied())
+-                .collect::<Option<Vec<u32>>>()
+-            else {
++            let at = |k: usize| t.get(k).and_then(|v| remap.get(*v as usize).copied());
++            let (Some(a), Some(b), Some(c)) = (at(0), at(1), at(2)) else {
+                 continue;
+             };
+-            let t = [t[0], t[1], t[2]];
+-            if t[0] == t[1] || t[1] == t[2] || t[2] == t[0] {
++            if a == b || b == c || c == a {
+                 continue;
+             }
+             let face = face_of.get(i).and_then(|f| index.get(&f.0)).copied();
+-            let err = errors.get(i).copied().unwrap_or(f64::NAN);
+-            work.add(t, face, err);
++            let band = bands.get(i).copied();
++            let id = work.add([a, b, c], face, band);
++            if let Some(slot) = work.want.get_mut(id) {
++                *slot = wanted(i);
++            }
++            if let Some(slot) = work.parent.get_mut(id) {
++                *slot = i;
++            }
+         }
+         work
+     }
+@@ -170,49 +207,63 @@ impl<'a> Work<'a> {
+         (a.min(b), a.max(b))
+     }
+ 
++    fn point(&self, v: u32) -> Option<Point3> {
++        self.pos.get(v as usize).copied()
++    }
++
++    fn wanted(&self, t: usize) -> bool {
++        self.want.get(t).copied().unwrap_or(false)
++    }
++
++    fn error(&self, t: usize) -> f64 {
++        self.err.get(t).copied().unwrap_or(f64::NAN)
++    }
++
+     /// Adds a triangle and its sides.
+-    fn add(&mut self, t: [u32; 3], face: Option<usize>, err: f64) -> usize {
++    fn add(&mut self, t: [u32; 3], face: Option<usize>, band: Option<Band>) -> usize {
+         let id = self.tri.len();
+         self.tri.push(t);
+         self.face.push(face);
+-        self.err.push(err);
+-        for i in 0..3 {
+-            self.sides
+-                .entry(Self::key(t[i], t[(i + 1) % 3]))
+-                .or_default()
+-                .push(id);
++        self.err.push(band.map_or(f64::NAN, Band::most));
++        self.band.push(band.unwrap_or_default());
++        self.want.push(true);
++        self.parent.push(usize::MAX);
++        for (a, b) in sides_of(t) {
++            self.sides.entry(Self::key(a, b)).or_default().push(id);
+         }
+         id
+     }
+ 
+     /// Replaces triangle `id` with `t` (same face, unmeasured).
+     fn replace(&mut self, id: usize, t: [u32; 3]) {
+-        let old = self.tri[id];
+-        for i in 0..3 {
+-            if let Some(list) = self.sides.get_mut(&Self::key(old[i], old[(i + 1) % 3])) {
++        let Some(old) = self.tri.get(id).copied() else {
++            return;
++        };
++        for (a, b) in sides_of(old) {
++            if let Some(list) = self.sides.get_mut(&Self::key(a, b)) {
+                 list.retain(|&x| x != id);
+             }
+         }
+-        self.tri[id] = t;
+-        self.err[id] = f64::NAN;
+-        for i in 0..3 {
+-            self.sides
+-                .entry(Self::key(t[i], t[(i + 1) % 3]))
+-                .or_default()
+-                .push(id);
++        if let Some(slot) = self.tri.get_mut(id) {
++            *slot = t;
++        }
++        if let Some(slot) = self.err.get_mut(id) {
++            *slot = f64::NAN;
++        }
++        for (a, b) in sides_of(t) {
++            self.sides.entry(Self::key(a, b)).or_default().push(id);
+         }
+     }
+ 
+     /// The longest side of triangle `t`, as its two vertices in order, and
+-    /// its length (ties to the earlier side).
+-    fn longest(&self, t: usize) -> ((u32, u32), f64) {
+-        let v = self.tri[t];
+-        let mut best = ((v[0], v[1]), -1.0);
+-        for i in 0..3 {
+-            let (a, b) = (v[i], v[(i + 1) % 3]);
+-            let len = self.pos[a as usize].distance(self.pos[b as usize]);
+-            if len > best.1 {
+-                best = ((a, b), len);
++    /// its length (ties to the earlier side); `None` for no such triangle.
++    fn longest(&self, t: usize) -> Option<((u32, u32), f64)> {
++        let v = self.tri.get(t).copied()?;
++        let mut best: Option<((u32, u32), f64)> = None;
++        for (a, b) in sides_of(v) {
++            let len = self.point(a)?.distance(self.point(b)?);
++            if best.is_none_or(|(_, l)| len > l) {
++                best = Some(((a, b), len));
+             }
+         }
+         best
+@@ -228,7 +279,10 @@ impl<'a> Work<'a> {
+             if steps > 10_000 {
+                 return;
+             }
+-            let ((a, b), len) = self.longest(t);
++            let Some(((a, b), len)) = self.longest(t) else {
++                stack.pop();
++                continue;
++            };
+             if len < MIN_SIDE {
+                 stack.pop();
+                 continue;
+@@ -239,8 +293,8 @@ impl<'a> Work<'a> {
+                 .map(|l| l.iter().copied().filter(|&x| x != t).collect())
+                 .unwrap_or_default();
+             if let Some(&n) = others.iter().find(|&&n| {
+-                let ((p, q), _) = self.longest(n);
+-                Self::key(p, q) != Self::key(a, b)
++                self.longest(n)
++                    .is_some_and(|((p, q), _)| Self::key(p, q) != Self::key(a, b))
+             }) {
+                 stack.push(n);
+                 continue;
+@@ -258,7 +312,9 @@ impl<'a> Work<'a> {
+             .get(&Self::key(a, b))
+             .cloned()
+             .unwrap_or_default();
+-        let (pa, pb) = (self.pos[a as usize], self.pos[b as usize]);
++        let (Some(pa), Some(pb)) = (self.point(a), self.point(b)) else {
++            return;
++        };
+         let mid = Point3::new(
+             0.5 * (pa.x + pb.x),
+             0.5 * (pa.y + pb.y),
+@@ -269,21 +325,27 @@ impl<'a> Work<'a> {
+         // projecting onto each in turn (alternating projections converge to
+         // the faces' meeting curve where they cross; a midpoint on one face
+         // only would stay on the chord, off the other).
+-        let mut on_faces: Vec<usize> = users.iter().filter_map(|&t| self.face[t]).collect();
+-        on_faces.sort_by_key(|&k| faces[k].number());
+-        on_faces.dedup();
++        let mut on_faces: Vec<&ExactFace> = users
++            .iter()
++            .filter_map(|&t| self.face.get(t).copied().flatten())
++            .filter_map(|k| faces.get(k))
++            .collect();
++        on_faces.sort_by_key(|f| f.number());
++        on_faces.dedup_by_key(|f| f.number());
+         let mut on = mid;
+-        for _ in 0..if on_faces.len() > 1 {
++        let rounds = if on_faces.len() > 1 {
+             BOUNDARY_STEPS
+         } else {
+             1
+-        } {
++        };
++        for _ in 0..rounds {
+             let before = on;
+-            for &k in &on_faces {
+-                if let Some(p) = faces[k].on_surface(on) {
+-                    if p.is_finite() && p.distance(mid) <= pa.distance(pb) {
+-                        on = p;
+-                    }
++            for f in &on_faces {
++                if let Some(p) = f.on_surface(on)
++                    && p.is_finite()
++                    && p.distance(mid) <= pa.distance(pb)
++                {
++                    on = p;
+                 }
+             }
+             if on.distance(before) < 1e-12 {
+@@ -293,16 +355,28 @@ impl<'a> Work<'a> {
+         self.pos.push(on);
+         let m = u32::try_from(self.pos.len() - 1).unwrap_or(u32::MAX);
+         for t in users {
+-            let v = self.tri[t];
++            let Some([v0, v1, v2]) = self.tri.get(t).copied() else {
++                continue;
++            };
+             // The triangle as [p, q, r] with p q the side, in its winding.
+-            let Some(i) = (0..3).find(|&i| Self::key(v[i], v[(i + 1) % 3]) == Self::key(a, b))
++            let turns = [(v0, v1, v2), (v1, v2, v0), (v2, v0, v1)];
++            let Some(&(p, q, r)) = turns
++                .iter()
++                .find(|(p, q, _)| Self::key(*p, *q) == Self::key(a, b))
+             else {
+                 continue;
+             };
+-            let (p, q, r) = (v[i], v[(i + 1) % 3], v[(i + 2) % 3]);
+-            let face = self.face[t];
++            let face = self.face.get(t).copied().flatten();
++            let want = self.wanted(t);
++            let parent = self.parent.get(t).copied().unwrap_or(usize::MAX);
+             self.replace(t, [p, m, r]);
+-            self.add([m, q, r], face, f64::NAN);
++            let id = self.add([m, q, r], face, None);
++            if let Some(slot) = self.want.get_mut(id) {
++                *slot = want;
++            }
++            if let Some(slot) = self.parent.get_mut(id) {
++                *slot = parent;
++            }
+         }
+     }
+ 
+@@ -310,15 +384,26 @@ impl<'a> Work<'a> {
+     /// each alone and in index order.
+     fn measure(&mut self, faces: &[ExactFace], fallback: f64) {
+         let new: Vec<usize> = (0..self.tri.len())
+-            .filter(|&t| self.err[t].is_nan())
++            .filter(|&t| self.error(t).is_nan())
+             .collect();
+         let errs = crate::parallel::map_in_order(&new, |&t| {
+-            let v = self.tri[t];
+-            let corners = v.map(|i| self.pos[i as usize]);
+-            self.face[t].map_or(fallback, |k| faces[k].triangle_error(&corners))
++            let corners = self.tri.get(t).and_then(|v| {
++                let [a, b, c] = *v;
++                Some([self.point(a)?, self.point(b)?, self.point(c)?])
++            });
++            let even = Band::even(fallback);
++            match (corners, self.face.get(t).copied().flatten()) {
++                (Some(c), Some(k)) => faces.get(k).map_or(even, |f| f.triangle_band(&c)),
++                _ => even,
++            }
+         });
+-        for (t, e) in new.into_iter().zip(errs) {
+-            self.err[t] = e;
++        for (t, b) in new.into_iter().zip(errs) {
++            if let Some(slot) = self.err.get_mut(t) {
++                *slot = b.most();
++            }
++            if let Some(slot) = self.band.get_mut(t) {
++                *slot = b;
++            }
+         }
+     }
+ 
+@@ -341,8 +426,9 @@ impl<'a> Work<'a> {
+                 triangles: self.tri,
+             },
+             faces,
+-            errors: self.err,
++            bands: self.band,
+             largest,
++            parents: self.parent,
+         }
+     }
+ }
+@@ -353,25 +439,25 @@ mod tests {
+ 
+     fn setup(
+         model: &openchuck_types::brep::BrepModel,
+-    ) -> (Vec<ExactFace>, TriangleMesh, Vec<FaceId>, Vec<f64>) {
++    ) -> (Vec<ExactFace>, TriangleMesh, Vec<FaceId>, Vec<Band>) {
+         let faces: Vec<ExactFace> = model
+             .faces
+             .iter()
+             .map(|f| ExactFace::new(f).unwrap())
+             .collect();
+         let (mesh, face_of) = model.joined_tessellation();
+-        let errors = (0..mesh.triangles.len())
++        let bands = (0..mesh.triangles.len())
+             .map(|i| {
+                 let f = faces.iter().find(|f| f.number() == face_of[i].0).unwrap();
+-                f.triangle_error(&mesh.triangle(i).unwrap())
++                f.triangle_band(&mesh.triangle(i).unwrap())
+             })
+             .collect();
+-        (faces, mesh, face_of, errors)
++        (faces, mesh, face_of, bands)
+     }
+ 
+     /// The sides used by one triangle only, with their total length.
+     fn open_sides(mesh: &TriangleMesh) -> (usize, f64) {
+-        let mut count: HashMap<[u64; 6], usize> = HashMap::new();
++        let mut count: BTreeMap<[u64; 6], usize> = BTreeMap::new();
+         let key = |a: Point3, b: Point3| {
+             let (p, q) = if (a.x, a.y, a.z) <= (b.x, b.y, b.z) {
+                 (a, b)
+@@ -380,7 +466,7 @@ mod tests {
+             };
+             [p.x, p.y, p.z, q.x, q.y, q.z].map(|v| (v + 0.0).to_bits())
+         };
+-        let mut length = HashMap::new();
++        let mut length = BTreeMap::new();
+         for t in &mesh.triangles {
+             for i in 0..3 {
+                 let (a, b) = (
+@@ -410,7 +496,7 @@ mod tests {
+         let (faces, mesh, face_of, errors) = setup(&model);
+         let target = 0.0025;
+         assert!(
+-            errors.iter().any(|e| *e > target),
++            errors.iter().any(|e| e.most() > target),
+             "the fixture needs refining"
+         );
+         let r = refine(&faces, &mesh, &face_of, &errors, target, 0.0);
+@@ -445,6 +531,53 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn req_op_12_refining_chosen_triangles_leaves_the_rest_as_they_were() {
++        // The recheck of a failed pose refines only the triangles that
++        // decide it: the chosen one comes within the target, and only
++        // triangles its splits reach to keep the mesh conforming are split.
++        let model = openchuck_testkit::brep::shouldered_shaft(4);
++        let (faces, mesh, face_of, bands) = setup(&model);
++        let target = 0.0005;
++        let chosen = (0..mesh.triangles.len())
++            .find(|&i| bands[i].most() > 4.0 * target)
++            .expect("a triangle to refine");
++        let all = refine(&faces, &mesh, &face_of, &bands, target, 0.0);
++        let some = refine_only(&faces, &mesh, &face_of, &bands, target, 0.0, &|i| {
++            i == chosen
++        });
++        assert!(some.mesh.triangles.len() > mesh.triangles.len());
++        assert!(
++            some.mesh.triangles.len() * 4 < all.mesh.triangles.len(),
++            "{} of {}",
++            some.mesh.triangles.len(),
++            all.mesh.triangles.len()
++        );
++        // Every triangle lying inside the chosen one is within the target.
++        let t = mesh.triangle(chosen).unwrap();
++        let n = (t[1] - t[0]).cross(t[2] - t[0]);
++        let inside = |p: Point3| {
++            [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
++                .iter()
++                .all(|&(a, b)| (b - a).cross(p - a).dot(n) >= -1e-9)
++        };
++        let mut seen = 0;
++        for (i, tri) in some.mesh.triangles.iter().enumerate() {
++            let c = tri.map(|v| some.mesh.vertices[v as usize]);
++            let centre = Point3::new(
++                (c[0].x + c[1].x + c[2].x) / 3.0,
++                (c[0].y + c[1].y + c[2].y) / 3.0,
++                (c[0].z + c[1].z + c[2].z) / 3.0,
++            );
++            let off = (centre - t[0]).dot(n) / n.length();
++            if off.abs() < 4.0 * bands[chosen].most() && inside(centre + n * (-off / n.length())) {
++                seen += 1;
++                assert!(some.bands[i].most() <= target, "{:?}", some.bands[i]);
++            }
++        }
++        assert!(seen > 1, "the chosen triangle was split");
++    }
++
+     #[test]
+     fn req_gc_07_req_nfr_06_refinement_is_the_same_every_time() {
+         let model = openchuck_testkit::brep::shouldered_shaft(4);
+@@ -457,8 +590,14 @@ mod tests {
+             .install(|| refine(&faces, &mesh, &face_of, &errors, 0.0025, 0.0));
+         assert_eq!(a.mesh, b.mesh);
+         assert_eq!(
+-            a.errors.iter().map(|e| e.to_bits()).collect::<Vec<_>>(),
+-            b.errors.iter().map(|e| e.to_bits()).collect::<Vec<_>>()
++            a.bands
++                .iter()
++                .map(|e| (e.above.to_bits(), e.below.to_bits()))
++                .collect::<Vec<_>>(),
++            b.bands
++                .iter()
++                .map(|e| (e.above.to_bits(), e.below.to_bits()))
++                .collect::<Vec<_>>()
+         );
+     }
+ }
+diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
+index 0bbcfb3e..b7dd28e1 100644
+--- a/crates/openchuck-path/src/simultaneous.rs
++++ b/crates/openchuck-path/src/simultaneous.rs
+@@ -115,6 +115,11 @@ pub mod parameter {
+     /// The spiral pattern's passes: a spiral or rings, as helical
+     /// finishing's (decision records 0390 and 0497).
+     pub const PASS_SHAPE: &str = crate::helical::parameter::PASS_SHAPE;
++    /// The Thorough gouge check: whether every move is proven within the
++    /// tolerance for the whole tool (decision record SIMUL-EDGE-1; the
++    /// project owner's answer of 29 Nov 2026). Off by default and for an
++    /// operation saved before it (project schema 30).
++    pub const THOROUGH_CHECK: &str = "thorough_check";
+ }
+ 
+ /// How far apart the drive samples are round the axis, in degrees, where
+@@ -357,6 +362,22 @@ fn move_query(sweep: Vec3, allowed: f64) -> GapQuery {
+     GapQuery::swept(sweep, LAYER * allowed).accept_above(-allowed)
+ }
+ 
++/// How deep inside the part the tool point of `g`'s found value is: the
++/// point `g.upper` along the normal of the face point `g.at`, measured by
++/// its own distance to the nearest surface point, which must face it from
++/// outside. `None` when the point is not inside, or `surface` does not say
++/// (decision record SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
++fn depth_inside(
++    surface: &dyn crate::surface::SurfaceSource,
++    g: &crate::gap::ToolGap,
++) -> Option<f64> {
++    let under = surface.project(g.at)?;
++    let point = g.at + under.normal.get() * g.upper;
++    let near = surface.project(point)?;
++    let off = point - near.point;
++    (off.dot(near.normal.get()) < 0.0).then(|| off.length())
++}
++
+ /// Whether the answer proves the move cuts no deeper than `allowed`.
+ fn proven(g: &crate::gap::ToolGap, allowed: f64) -> bool {
+     g.lower >= -allowed
+@@ -418,6 +439,24 @@ fn degrees_spec(
+     }
+ }
+ 
++/// The Thorough gouge check, an Advanced setting off by default (decision
++/// record SIMUL-EDGE-1; the project owner's answer of 29 Nov 2026).
++fn thorough_check_spec() -> ParameterSpec {
++    ParameterSpec {
++        name: parameter::THOROUGH_CHECK.to_owned(),
++        label: "Thorough gouge check".to_owned(),
++        description: "Checks every move against the part along its whole length, for the whole \
++                      tool, to within the tolerance, and leaves out and lists the places that \
++                      could not be shown to stay within it. Generation takes much longer, most of \
++                      all on surfaces hidden from a straight approach and on STEP parts whose \
++                      curved faces meet at sharp edges. Off, each move is checked at points \
++                      along it. Either way, check the toolpath and the simulation before running \
++                      the program."
++            .to_owned(),
++        kind: ParameterKind::Flag { default: false },
++    }
++}
++
+ fn choice(name: &str, label: &str, description: &str, options: &[&str]) -> ParameterSpec {
+     ParameterSpec {
+         name: name.to_owned(),
+@@ -549,6 +588,7 @@ impl Strategy for SimultaneousFinishing {
+         .chain(adaptive::specs())
+         .chain(std::iter::once(crate::order::spec()))
+         .chain(std::iter::once(crate::axial::link_height_spec()))
++        .chain(std::iter::once(thorough_check_spec()))
+         .collect())
+         })
+     }
+@@ -735,8 +775,13 @@ struct Plan<'a> {
+     /// on: the tolerance less the source's stated accuracy (decision record
+     /// SIMUL-EDGE-1, Q2 and Q3).
+     allowed: f64,
++    /// Whether the Thorough gouge check is on ([`parameter::THOROUGH_CHECK`]):
++    /// every kept move proven within the tolerance for the whole tool.
++    /// Off, each move is tested at its middle and quarter points, and along
++    /// a long move, as before it (decision record SIMUL-EDGE-1).
++    thorough: bool,
+     /// The tool grown for the move check's samples, each with how much,
+-    /// coarsest first ([`CHECK_LEVELS`]).
++    /// coarsest first ([`CHECK_LEVELS`]); none with the check off.
+     checks: &'a [(f64, RevolvedProfile)],
+     /// Radius from which drive rays start.
+     outside: f64,
+@@ -784,6 +829,11 @@ struct Gouge {
+     /// When the move failed only beside a wall thinner than the layer: the
+     /// wall's thickness there and its exact face, if it has one.
+     thin: Option<(f64, Option<u32>)>,
++    /// Whether a surface point that deep was found (see
++    /// [`UnreachedReason::WouldGouge`]).
++    found: bool,
++    /// Whether the tool was checked as its convex hull.
++    hull: bool,
+ }
+ 
+ /// The points a move is refined into, and the most material it leaves.
+@@ -820,6 +870,7 @@ fn run(
+     let lead = parameters.number(parameter::LEAD_ANGLE)?;
+     let max_tilt = parameters.number(parameter::MAX_TILT)?;
+     let max_lean = parameters.number(parameter::MAX_HIDDEN_LEAN)?;
++    let thorough = parameters.flag(parameter::THOROUGH_CHECK)?;
+     // Adaptive spacing of the axial pattern (decision record 0239).
+     let adaptive = if pattern == "axial" {
+         adaptive::Settings::read(parameters, parameter::SCALLOP)?
+@@ -984,12 +1035,26 @@ fn run(
+     let body = hidden::body(&grown, input.shank, leave);
+     // The move check's grown tools: a tenth of the allowance, then each a
+     // quarter of the last (decision record SIMUL-EDGE-1, Q3).
+-    let checks = (0..CHECK_LEVELS)
+-        .map(|l| {
+-            let d = CHECK_GROWTH * tolerance / 4_f64.powi(l as i32);
+-            cutter::grow_profile(&grown, d).map(|p| (d, p))
+-        })
+-        .collect::<Result<Vec<_>>>()?;
++    // A tool whose profile is not convex is checked as its convex hull,
++    // which holds it (the project owner's answer of 27 Nov 2026, "Concave
++    // Q1 B", relayed): the grown tools are grown from that.
++    // Only with the Thorough gouge check on (decision record SIMUL-EDGE-1;
++    // the project owner's answer of 29 Nov 2026).
++    let checks = if thorough {
++        let cover = cutter::convex_cover(&grown).ok_or_else(|| {
++            PathError::Surface(
++                "the tool's profile has no convex cover to check its moves with".to_owned(),
++            )
++        })?;
++        (0..CHECK_LEVELS)
++            .map(|l| {
++                let d = CHECK_GROWTH * tolerance / 4_f64.powi(l as i32);
++                cutter::grow_profile(&cover, d).map(|p| (d, p))
++            })
++            .collect::<Result<Vec<_>>>()?
++    } else {
++        Vec::new()
++    };
+     let mut plan = Plan {
+         input,
+         region,
+@@ -1009,6 +1074,7 @@ fn run(
+         // surface off its answer (OI-9974), so the whole tolerance is the
+         // check's.
+         allowed: tolerance,
++        thorough,
+         checks: &checks,
+         outside: radius + 1.0,
+         sense,
+@@ -1464,6 +1530,8 @@ fn gouge_areas(mut gouges: Vec<Gouge>, tolerance: f64) -> Vec<crate::assemble::U
+             None => UnreachedReason::WouldGouge {
+                 depth: g.depth,
+                 tolerance,
++                found: g.found,
++                hull: g.hull,
+             },
+         };
+         let joined = areas.iter_mut().rev().find(|u| {
+@@ -1483,7 +1551,10 @@ fn gouge_areas(mut gouges: Vec<Gouge>, tolerance: f64) -> Vec<crate::assemble::U
+                 u.a = (u.a.0.min(lo + shift), u.a.1.max(hi + shift));
+                 u.area += area;
+                 match (&mut u.reason, reason) {
+-                    (UnreachedReason::WouldGouge { depth, .. }, _) => *depth = depth.max(g.depth),
++                    (UnreachedReason::WouldGouge { depth, found, .. }, _) => {
++                        *depth = depth.max(g.depth);
++                        *found = *found || g.found;
++                    }
+                     (
+                         UnreachedReason::ThinWall {
+                             thickness, face, ..
+@@ -1539,22 +1610,42 @@ fn gouge_warning(
+     if areas.is_empty() {
+         return None;
+     }
+-    let count = if areas.len() == 1 {
+-        "1 area".to_owned()
++    let count = crate::words::counted(areas.len(), "area", "areas");
++    let flags = |u: &crate::assemble::Unreached| match u.reason {
++        crate::assemble::UnreachedReason::WouldGouge { found, hull, .. } => (found, hull),
++        _ => (true, false),
++    };
++    let list = unreached_list(areas, diameter, max_lean);
++    // The project owner's wording (27 Nov 2026, relayed): text 1 for a tool
++    // checked as its convex hull; else the first sentence says a move could
++    // also be left out unproven (Q-D B).
++    let text = if areas.iter().any(|u| flags(u).1) {
++        format!(
++            "simultaneous finishing leaves {count} of the part uncut, because the tool could \
++             not be proven to stay within the tolerance there: {list}. This tool's profile is \
++             concave, and the check counts the hollow of the profile as solid, so the real tool \
++             may clear some of these areas, but that could not be proven; finish them with \
++             another strategy or a convex tool, then check them in the simulation before \
++             running the program"
++        )
+     } else {
+-        format!("{} areas", areas.len())
++        let or_not = if areas.iter().all(|u| flags(u).0) {
++            ""
++        } else {
++            ", or could not be shown to stay within it"
++        };
++        format!(
++            "simultaneous finishing leaves {count} of the part uncut, because following \
++             the surface there would gouge (overcut) the finished surface by more than the \
++             tolerance{or_not}: {list}; finish them with another strategy or a smaller tool, \
++             then check them in the simulation before running the program"
++        )
+     };
+     Some(Notice {
+         level: Level::Warning,
+         topic: Some(topic::UNREACHED_AREAS.to_owned()),
+         segment: None,
+-        text: format!(
+-            "simultaneous finishing leaves {count} of the part uncut, because following \
+-             the surface there would gouge (overcut) the finished surface by more than the \
+-             tolerance: {}; finish them with another strategy or a smaller tool, then check them \
+-             in the simulation before running the program",
+-            unreached_list(areas, diameter, max_lean)
+-        ),
++        text,
+         setting: None,
+         acknowledgement: None,
+     })
+@@ -1578,11 +1669,7 @@ fn thin_wall_warning(areas: &[crate::assemble::Unreached], tolerance: f64) -> Op
+     if walls.is_empty() {
+         return None;
+     }
+-    let count = if walls.len() == 1 {
+-        "1 area".to_owned()
+-    } else {
+-        format!("{} areas", walls.len())
+-    };
++    let count = crate::words::counted(walls.len(), "area", "areas");
+     let mut list: Vec<String> = walls
+         .iter()
+         .take(LISTED)
+@@ -1733,7 +1820,29 @@ pub(crate) fn unreached_list(
+                      {layer} mm, so the tool cannot be proven clear of its far side; a wall this \
+                      thin is unlikely to survive milling"
+                 ),
+-                UnreachedReason::WouldGouge { depth, tolerance } => format!(
++                UnreachedReason::WouldGouge {
++                    depth,
++                    tolerance,
++                    hull: true,
++                    ..
++                } => format!(
++                    "left uncut: with the hollow of the tool's concave profile counted as \
++                     solid, the tool would reach about {depth:.3} mm into the finished surface \
++                     here, more than the tolerance of {tolerance} mm; the real tool may clear \
++                     it, but this could not be proven"
++                ),
++                UnreachedReason::WouldGouge {
++                    tolerance,
++                    found: false,
++                    ..
++                } => format!(
++                    "left uncut: following the surface here could not be shown to stay within \
++                     the tolerance of {tolerance} mm of the finished surface; no cut deeper than \
++                     that was found, but the check could not rule one out"
++                ),
++                UnreachedReason::WouldGouge {
++                    depth, tolerance, ..
++                } => format!(
+                     "left uncut: following the surface here would gouge the finished surface, \
+                      cutting about {depth:.3} mm into it, more than the tolerance of \
+                      {tolerance} mm"
+@@ -2049,6 +2158,7 @@ fn adaptive_passes(
+             tolerance: plan.tolerance,
+             chord: plan.chord,
+             allowed: plan.allowed,
++            thorough: plan.thorough,
+             checks: plan.checks,
+             outside: plan.outside,
+             zones: plan.zones,
+@@ -3067,13 +3177,34 @@ impl Plan<'_> {
+                         self.refine_from(track, axis, a, &raised, depth + 1, None, out)?;
+                         return self.refine_from(track, axis, &raised, b, depth + 1, None, out);
+                     }
+-                    if error > self.tolerance {
++                    if error > self.tolerance && !self.thorough {
++                        // Without the Thorough gouge check, as before it: a
++                        // pass on a hidden surface breaks where it cannot be
++                        // kept within the tolerance (OP-20), and any other is
++                        // refused.
++                        if track.contour.is_none() {
++                            return Err(PathError::refused(
++                                crate::topic::SIMULTANEOUS_FINISHING,
++                                format!(
++                                    "simultaneous finishing cannot keep the move to X {:.3}, A \
++                                     {:.3} within the tolerance: it would cut {error:.4} mm into \
++                                     the surface; the tool jumps between two surfaces there (a \
++                                     sharp edge, or a wall the drive meets), so a smaller largest \
++                                     tilt or angle step does not help: limit the operation to a \
++                                     region away from it, or finish that part with helical \
++                                     finishing",
++                                    b.contact.tip.x, b.a.0
++                                ),
++                            ));
++                        }
++                        out.points.push(None);
++                    } else if error > self.tolerance {
+                         // The pass breaks where it cannot be kept within the
+                         // tolerance, on every pass (OP-20; decision record
+                         // SIMUL-EDGE-1, Q4): the move is left out and the
+                         // place marked, never refused.
+                         out.gouges
+-                            .push(self.gouge(a, b, error, mid.contact.contact, None));
++                            .push(self.gouge(a, b, error, mid.contact.contact, None, true));
+                         out.points.push(None);
+                         out.points.push(Some(*b));
+                         return Ok(());
+@@ -3106,11 +3237,14 @@ impl Plan<'_> {
+             }
+             None => {}
+         }
+-        // The proof (decision record SIMUL-EDGE-1, Q3): the move is kept
+-        // only when the whole tool over the whole move cuts no deeper than
+-        // allowed. One that fails is halved, then raised at its middle;
+-        // after that it is left out and the place marked.
+-        if let Some((cut, deepest, thin)) = self.gouges(a, b) {
++        // The proof (decision record SIMUL-EDGE-1, Q3), with the Thorough
++        // gouge check on: the move is kept only when the whole tool over the
++        // whole move cuts no deeper than allowed. One that fails is halved,
++        // then raised at its middle; after that it is left out and the place
++        // marked.
++        if let Some((cut, deepest, thin, found)) =
++            self.thorough.then(|| self.gouges(a, b)).flatten()
++        {
+             // A thin wall stays thin however the move is split.
+             if thin.is_none() && depth < MAX_DEPTH + RAISES && out.gouge_splits > 0 {
+                 out.gouge_splits -= 1;
+@@ -3124,7 +3258,7 @@ impl Plan<'_> {
+                     return self.refine_from(track, axis, &m, b, depth + 1, None, out);
+                 }
+             }
+-            out.gouges.push(self.gouge(a, b, cut, deepest, thin));
++            out.gouges.push(self.gouge(a, b, cut, deepest, thin, found));
+             out.points.push(None);
+         }
+         out.points.push(Some(*b));
+@@ -3143,7 +3277,11 @@ impl Plan<'_> {
+     /// the shift as it is seen at the first pose, so the proof is for the
+     /// move itself and the whole allowance is the check's.
+     #[allow(clippy::type_complexity)]
+-    fn gouges(&self, a: &Node, b: &Node) -> Option<(f64, Point3, Option<(f64, Option<u32>)>)> {
++    fn gouges(
++        &self,
++        a: &Node,
++        b: &Node,
++    ) -> Option<(f64, Point3, Option<(f64, Option<u32>)>, bool)> {
+         let rotary = &self.input.rotary;
+         let (a0, a1) = (a.a, Degrees(crate::rotary::nearest_turn(b.a, a.a).0));
+         let pb = rotary.to_axis(b.contact.tip, b.a);
+@@ -3220,7 +3358,29 @@ impl Plan<'_> {
+         )?;
+         let query = move_query(Vec3::ZERO, self.allowed);
+         let thin = self.thin_wall(&grown, &query, &g, profile);
+-        Some((-g.upper.min(g.lower.max(-self.allowed)), g.at, thin))
++        // A cut is called found only when a real tool point is confirmed
++        // inside the part, deeper than allowed, by its own distance to the
++        // surface: the measure's depth below one face is not that distance
++        // at a part's edge (lane SE-PERF's replay of the 363 reports, 28
++        // Nov 2026), so a measured point alone is a move not proven, not a
++        // gouge (the project owner's answer of 29 Nov 2026). The real tool
++        // is the checked one less its growth.
++        let growth = self
++            .checks
++            .iter()
++            .find(|(_, p)| std::ptr::eq(p, profile))
++            .map_or(0.0, |c| c.0);
++        let confirmed = (g.upper < -self.allowed)
++            .then(|| depth_inside(self.input.surface, &g))
++            .flatten()
++            .map(|d| d - growth)
++            .filter(|d| *d > self.allowed);
++        Some((
++            confirmed.unwrap_or(self.allowed),
++            g.at,
++            thin,
++            confirmed.is_some(),
++        ))
+     }
+ 
+     /// Whether a move part the check failed (`g`, from `query` on `line`)
+@@ -3266,6 +3426,7 @@ impl Plan<'_> {
+         depth: f64,
+         deepest: Point3,
+         thin: Option<(f64, Option<u32>)>,
++        found: bool,
+     ) -> Gouge {
+         Gouge {
+             points: [a.contact.contact, b.contact.contact, deepest],
+@@ -3273,6 +3434,8 @@ impl Plan<'_> {
+             depth,
+             width: 2.0 * self.input.tool.cutting_radius(),
+             thin,
++            found,
++            hull: !self.convex,
+         }
+     }
+ 
+@@ -3643,6 +3806,149 @@ fn taut_vertices(x: &[f64], lo: &[f64], hi: &[f64], start: f64, end: f64) -> Vec
+ mod tests {
+     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+     use super::*;
++
++    /// An area left out for a gouge, at X 1 to 2 all round.
++    fn gouged_area(depth: f64, found: bool, hull: bool) -> crate::assemble::Unreached {
++        crate::assemble::Unreached {
++            x: (1.0, 2.0),
++            a: (0.0, 360.0),
++            area: 3.0,
++            reason: crate::assemble::UnreachedReason::WouldGouge {
++                depth,
++                tolerance: 0.01,
++                found,
++                hull,
++            },
++            points: Vec::new(),
++        }
++    }
++
++    #[test]
++    fn req_op_12_req_nfr_12_a_cut_not_ruled_out_is_said_so_not_called_a_gouge() {
++        // The project owner's wording of 27 Nov 2026 (Q-D B, relayed): where
++        // no deeper point was found, the area says the check could not rule
++        // a cut out, not that the tool would cut; the warning's first
++        // sentence says either.
++        let areas = [gouged_area(0.01, false, false)];
++        let text = gouge_warning(&areas, 6.0, 30.0).unwrap().text;
++        assert!(
++            text.contains(
++                "would gouge (overcut) the finished surface by more than the tolerance, or \
++                 could not be shown to stay within it:"
++            ),
++            "{text}"
++        );
++        assert!(
++            text.contains(
++                "left uncut: following the surface here could not be shown to stay within \
++                 the tolerance of 0.01 mm of the finished surface; no cut deeper than that was \
++                 found, but the check could not rule one out"
++            ),
++            "{text}"
++        );
++        assert!(!text.contains("cutting about"), "{text}");
++        // A cut found deeper keeps the wording the owner gave first.
++        let found = [gouged_area(0.03, true, false)];
++        let text = gouge_warning(&found, 6.0, 30.0).unwrap().text;
++        assert!(
++            text.contains(
++                "would gouge (overcut) the finished surface by more than the tolerance: "
++            ),
++            "{text}"
++        );
++        assert!(text.contains("cutting about 0.030 mm into it"), "{text}");
++    }
++
++    /// A box 10 mm a side, from the origin, wound outwards.
++    fn cube() -> TriangleMesh {
++        let v = |x: f64, y: f64, z: f64| Point3::new(10.0 * x, 10.0 * y, 10.0 * z);
++        TriangleMesh {
++            vertices: vec![
++                v(0.0, 0.0, 0.0),
++                v(1.0, 0.0, 0.0),
++                v(1.0, 1.0, 0.0),
++                v(0.0, 1.0, 0.0),
++                v(0.0, 0.0, 1.0),
++                v(1.0, 0.0, 1.0),
++                v(1.0, 1.0, 1.0),
++                v(0.0, 1.0, 1.0),
++            ],
++            triangles: vec![
++                [0, 2, 1],
++                [0, 3, 2],
++                [4, 5, 6],
++                [4, 6, 7],
++                [0, 1, 5],
++                [0, 5, 4],
++                [1, 2, 6],
++                [1, 6, 5],
++                [2, 3, 7],
++                [2, 7, 6],
++                [3, 0, 4],
++                [3, 4, 7],
++            ],
++        }
++    }
++
++    #[test]
++    fn req_op_12_req_nfr_12_a_cut_is_found_only_where_the_tool_point_is_that_deep_inside() {
++        // The project owner's answer of 29 Nov 2026: a move is called a
++        // gouge only for a real tool point confirmed deeper than allowed, by
++        // its own distance to the surface. 0.02 mm below the middle of the
++        // top it is 0.02 mm inside; 0.02 mm below the top 0.005 mm from its
++        // edge it is only 0.005 mm inside, the side being nearer (the
++        // measure's depth below one face is not the depth at a part's
++        // edge); above the top it is not inside at all.
++        let surface = crate::surface::MeshSurface::new(&cube()).unwrap();
++        let gap = |at: Point3, upper: f64| crate::gap::ToolGap {
++            lower: upper,
++            upper,
++            at,
++        };
++        let middle = depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0), -0.02)).unwrap();
++        assert!((middle - 0.02).abs() < 1e-9, "{middle}");
++        let edge = depth_inside(&surface, &gap(Point3::new(9.995, 5.0, 10.0), -0.02)).unwrap();
++        assert!((edge - 0.005).abs() < 1e-9, "{edge}");
++        assert_eq!(
++            depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0), 0.02)),
++            None
++        );
++    }
++
++    #[test]
++    fn req_op_12_req_nfr_12_a_concave_tool_s_areas_say_its_hollow_was_counted_as_solid() {
++        // The project owner's texts 1 and 2 of 27 Nov 2026 (relayed), for a
++        // tool checked as its convex hull; kept for both cases (Q-D B).
++        for found in [true, false] {
++            let areas = [gouged_area(0.02, found, true)];
++            let text = gouge_warning(&areas, 6.0, 30.0).unwrap().text;
++            assert!(
++                text.starts_with(
++                    "simultaneous finishing leaves 1 area of the part uncut, because the tool \
++                     could not be proven to stay within the tolerance there: "
++                ),
++                "{text}"
++            );
++            assert!(
++                text.ends_with(
++                    ". This tool's profile is concave, and the check counts the hollow of the \
++                     profile as solid, so the real tool may clear some of these areas, but that \
++                     could not be proven; finish them with another strategy or a convex tool, \
++                     then check them in the simulation before running the program"
++                ),
++                "{text}"
++            );
++            assert!(
++                text.contains(
++                    "left uncut: with the hollow of the tool's concave profile counted as \
++                     solid, the tool would reach about 0.020 mm into the finished surface here, \
++                     more than the tolerance of 0.01 mm; the real tool may clear it, but this \
++                     could not be proven"
++                ),
++                "{text}"
++            );
++        }
++    }
+     use crate::surface::SurfaceSource;
+     use openchuck_types::mesh::TriangleMesh;
+ 
+diff --git a/crates/openchuck-path/src/surface.rs b/crates/openchuck-path/src/surface.rs
+index 90743a2d..5974ebfa 100644
+--- a/crates/openchuck-path/src/surface.rs
++++ b/crates/openchuck-path/src/surface.rs
+@@ -230,7 +230,14 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
+         line: &ToolLine,
+         query: &GapQuery,
+     ) -> Option<ToolGap> {
+-        crate::gap::on_mesh(self.tessellation(), profile, line, query, &|_| 0.0, 0.0)
++        crate::gap::on_mesh(
++            self.tessellation(),
++            profile,
++            line,
++            query,
++            &|_| crate::gap::Band::default(),
++            0.0,
++        )
+     }
+ 
+     /// The largest distance, in millimetres, of a triangle
+@@ -291,9 +298,16 @@ pub struct MeshSurface {
+     walls: std::sync::OnceLock<Vec<f64>>,
+     /// The planes of the faces meeting each triangle at a corner, found
+     /// when first asked ([`crate::gap::convex_neighbours`]).
+-    neighbours: std::sync::OnceLock<Vec<Vec<(Vec3, f64, bool)>>>,
++    neighbours: std::sync::OnceLock<Vec<Vec<crate::gap::Neighbour>>>,
++    /// What changes the neighbours the mesh alone gives, applied when they
++    /// are first found ([`MeshSurface::with_neighbour_rule`]).
++    neighbour_rule: Option<NeighbourRule>,
+ }
+ 
++/// A change to a mesh's convex neighbours ([`MeshSurface::with_neighbour_rule`]).
++pub(crate) type NeighbourRule =
++    std::sync::Arc<dyn Fn(&TriangleMesh, &mut [Vec<crate::gap::Neighbour>]) + Send + Sync>;
++
+ /// The fraction of the mesh's size within which two distances from a point
+ /// to two triangles count as equal (decision record 0113). A point on a mesh
+ /// edge or at a vertex is as close to every facet that meets there, up to
+@@ -354,6 +368,7 @@ impl MeshSurface {
+             tie,
+             walls: std::sync::OnceLock::new(),
+             neighbours: std::sync::OnceLock::new(),
++            neighbour_rule: None,
+         })
+     }
+ 
+@@ -517,7 +532,14 @@ impl SurfaceSource for MeshSurface {
+         line: &ToolLine,
+         query: &GapQuery,
+     ) -> Option<ToolGap> {
+-        self.tool_gap_with(profile, line, query, &|_| 0.0, 0.0)
++        self.tool_gap_with(
++            profile,
++            line,
++            query,
++            &|_| crate::gap::Band::default(),
++            0.0,
++            &|_| None,
++        )
+     }
+ }
+ 
+@@ -574,23 +596,90 @@ impl MeshSurface {
+         })
+     }
+ 
+-    /// The tool gap over this mesh standing for a surface each triangle
+-    /// lies within `error` of (by its index), `largest` the most of them:
+-    /// each triangle's bounds and values are taken that much lower, so the
+-    /// answer holds the surface's gap ([`SurfaceSource::tool_gap`]).
++    /// The tool gap over this mesh standing for a surface that lies within
++    /// `error` (by triangle index) outside and inside each triangle,
++    /// `largest` the most of them: each triangle's bounds and values are
++    /// taken lower by how far its surface may lie outside it, so the answer
++    /// holds the surface's gap ([`SurfaceSource::tool_gap`]).
+     pub(crate) fn tool_gap_with(
+         &self,
+         profile: &RevolvedProfile,
+         line: &ToolLine,
+         query: &GapQuery,
+-        error: &dyn Fn(u32) -> f64,
++        error: &dyn Fn(u32) -> crate::gap::Band,
+         largest: f64,
++        faces: &dyn Fn(u32) -> Option<u32>,
+     ) -> Option<ToolGap> {
+         if !line.origin.is_finite() || !query.limit.is_finite() {
+             return None;
+         }
+         let outline = crate::gap::Outline::new(profile);
+         let body = crate::gap::Body::new(&outline, line, query);
++        let found = self.near_triangles(&body, query, largest);
++        let triangles = found
++            .into_iter()
++            .filter_map(|i| self.triangle(i).map(|t| (i, t)));
++        let neighbours = self.neighbours();
++        crate::gap::search(
++            &body,
++            triangles,
++            query.limit,
++            query.accept,
++            query.pieces,
++            error,
++            &|i| neighbours.get(i as usize).cloned().unwrap_or_default(),
++            faces,
++        )
++    }
++
++    /// This surface with its triangles' neighbours given, in place of the
++    /// ones [`crate::gap::convex_neighbours`] finds from the mesh alone (a
++    /// recheck's refined patch keeps the convex part edges of the triangles
++    /// it came from; see `BrepSurface::recheck`).
++    pub(crate) fn with_neighbours(self, neighbours: Vec<Vec<crate::gap::Neighbour>>) -> Self {
++        let _ = self.neighbours.set(neighbours);
++        self
++    }
++
++    /// This surface with `rule` applied to the neighbours the mesh alone
++    /// gives, when they are first asked for (a B-rep surface's convex part
++    /// edges; see `BrepSurface`).
++    pub(crate) fn with_neighbour_rule(mut self, rule: NeighbourRule) -> Self {
++        self.neighbour_rule = Some(rule);
++        self
++    }
++
++    /// Each triangle's neighbours, found when first asked.
++    fn neighbours(&self) -> &Vec<Vec<crate::gap::Neighbour>> {
++        self.neighbours.get_or_init(|| {
++            let mut found = crate::gap::convex_neighbours(&self.mesh);
++            if let Some(rule) = &self.neighbour_rule {
++                rule(&self.mesh, &mut found);
++            }
++            found
++        })
++    }
++
++    /// The triangles meeting triangle `i` at a convex edge or corner, whose
++    /// planes clip what `i` counts (see [`crate::gap::convex_neighbours`]).
++    pub(crate) fn convex_neighbour_indices(&self, i: u32) -> Vec<u32> {
++        self.neighbours()
++            .get(i as usize)
++            .map(|list| {
++                list.iter()
++                    .filter(|(_, _, convex, _, _)| *convex)
++                    .map(|(_, _, _, j, _)| *j)
++                    .collect()
++            })
++            .unwrap_or_default()
++    }
++
++    fn near_triangles(
++        &self,
++        body: &crate::gap::Body<'_>,
++        query: &GapQuery,
++        largest: f64,
++    ) -> Vec<u32> {
+         let reach = query.limit + largest;
+         let near = body.bounds(reach);
+         let mut found: Vec<u32> = self
+@@ -614,21 +703,7 @@ impl MeshSurface {
+             let walls = self.walls();
+             found.retain(|&i| walls.get(i as usize).is_none_or(|w| *w >= wall));
+         }
+-        let triangles = found
+-            .into_iter()
+-            .filter_map(|i| self.triangle(i).map(|t| (i, t)));
+-        let neighbours = self
+-            .neighbours
+-            .get_or_init(|| crate::gap::convex_neighbours(&self.mesh));
+-        crate::gap::search(
+-            &body,
+-            triangles,
+-            query.limit,
+-            query.accept,
+-            query.pieces,
+-            error,
+-            &|i| neighbours.get(i as usize).cloned().unwrap_or_default(),
+-        )
++        found
+     }
+ }
+ 
+diff --git a/crates/openchuck-testkit/src/contact.rs b/crates/openchuck-testkit/src/contact.rs
+index fca58774..eb42b544 100644
+--- a/crates/openchuck-testkit/src/contact.rs
++++ b/crates/openchuck-testkit/src/contact.rs
+@@ -1824,6 +1824,12 @@ struct Shard {
+ }
+ 
+ impl Shard {
++    /// The shard's sides, each from a corner to the next.
++    fn sides(&self) -> [(Point3, Point3); 3] {
++        let [a, b, c] = self.p;
++        [(a, b), (b, c), (c, a)]
++    }
++
+     fn centre(&self) -> Point3 {
+         centroid(&self.p)
+     }
+@@ -1904,8 +1910,7 @@ impl Shard {
+                 return empty;
+             }
+         }
+-        for i in 0..3 {
+-            let (a, b) = (self.p[i], self.p[(i + 1) % 3]);
++        for (a, b) in self.sides() {
+             let n = (b - a).cross(m);
+             let len = n.length();
+             if len > 0.0 {
+@@ -1969,9 +1974,10 @@ impl Shard {
+             // best height found so far (anything higher cannot lower it),
+             // and inside each probe's tangent plane: the least height over
+             // its corners bounds them.
+-            let mut region: Vec<(Vec3, f64)> = (0..3)
+-                .filter_map(|i| {
+-                    let (a, b) = (self.p[i], self.p[(i + 1) % 3]);
++            let mut region: Vec<(Vec3, f64)> = self
++                .sides()
++                .into_iter()
++                .filter_map(|(a, b)| {
+                     let n = (b - a).cross(m);
+                     let len = n.length();
+                     (len > 0.0).then(|| {
+@@ -2087,8 +2093,8 @@ impl Shard {
+                 e0 * turn.cos() + e1 * turn.sin()
+             })
+             .collect();
+-        for i in 0..3 {
+-            let side = (self.p[(i + 1) % 3] - self.p[i]).cross(m);
++        for (a, b) in self.sides() {
++            let side = (b - a).cross(m);
+             if side.length() > 0.0 {
+                 leans.push(side * (1.0 / side.length()));
+             }
+@@ -2150,10 +2156,9 @@ impl Ord for ShardEntry {
+ fn corners_least(planes: &[(Vec3, f64)], m: Vec3) -> Option<f64> {
+     let scale = planes.iter().map(|p| p.1.abs()).fold(1.0, f64::max);
+     let mut least: Option<f64> = None;
+-    for i in 0..planes.len() {
+-        for j in i + 1..planes.len() {
+-            for k in j + 1..planes.len() {
+-                let (a, b, c) = (planes[i], planes[j], planes[k]);
++    for (i, &a) in planes.iter().enumerate() {
++        for (j, &b) in planes.iter().enumerate().skip(i + 1) {
++            for &c in planes.iter().skip(j + 1) {
+                 let det = a.0.dot(b.0.cross(c.0));
+                 if det.abs() < 1e-12 {
+                     continue;

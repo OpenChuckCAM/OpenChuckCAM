@@ -1,0 +1,268 @@
+From a2bcb638c62e0d99e87dbea190b6ec8ce31917e2 Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 19:19:42 +0000
+Subject: [PATCH 36/39] SE-2: a recheck's refined patch keeps its source's
+ convex part edges
+
+A refined triangle inherits its parent's convex neighbours on other exact
+faces, so a curved part edge (the blisk's blade tips) keeps its clip after
+refinement; the clips use the children's own planes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEio1igy9GEBpYPeg9pPq
+---
+ crates/openchuck-path/src/brep.rs       | 51 ++++++++++++++++++-
+ crates/openchuck-path/src/brep/tests.rs | 68 +++++++++++++++++++++++++
+ crates/openchuck-path/src/refine.rs     | 14 +++++
+ crates/openchuck-path/src/surface.rs    |  9 ++++
+ 4 files changed, 141 insertions(+), 1 deletion(-)
+
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index d9748b24..7986b6e8 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -777,6 +777,48 @@ const TOL: f64 = 1e-12;
+ /// as close as [`SAMPLE_STEPS`] puts them.
+ pub(crate) const SAMPLED_SAFETY: f64 = 2.0;
+ 
++/// The mesh surface over a recheck's patch `mesh`, each triangle on face
++/// `faces[i]` and from triangle `origin[i]` of `source`. Two triangles on
++/// different exact faces whose triangles in `source` meet at a convex edge
++/// or corner are convex neighbours here too, as the part edge between them
++/// is: refining a curved edge leaves children that share only a midpoint,
++/// and a corner on the edge's curve can lie a hair outside a curved
++/// neighbour's chord, so the mesh alone would lose the edge and its clip,
++/// and count the tool beyond the edge (the blisk's blade tips, 28 Nov 2026).
++/// The clips keep the children's own planes.
++fn inherited(
++    source: &MeshSurface,
++    mesh: &TriangleMesh,
++    faces: &[FaceId],
++    origin: &[u32],
++) -> Option<MeshSurface> {
++    let mut neighbours = crate::gap::convex_neighbours(mesh);
++    let mut convex_in_source: std::collections::BTreeMap<u32, Vec<u32>> =
++        std::collections::BTreeMap::new();
++    for (t, list) in neighbours.iter_mut().enumerate() {
++        let (Some(&from), Some(face)) = (origin.get(t), faces.get(t)) else {
++            continue;
++        };
++        let convex = convex_in_source
++            .entry(from)
++            .or_insert_with(|| source.convex_neighbour_indices(from));
++        for entry in list.iter_mut() {
++            let j = entry.3 as usize;
++            if entry.2 {
++                continue;
++            }
++            if let (Some(&other), Some(other_face)) = (origin.get(j), faces.get(j))
++                && other != from
++                && other_face != face
++                && convex.contains(&other)
++            {
++                entry.2 = true;
++            }
++        }
++    }
++    Some(MeshSurface::new(mesh).ok()?.with_neighbours(neighbours))
++}
++
+ /// The tessellation with each triangle wound counter-clockwise seen from
+ /// outside its exact face (its outward normal at the face point nearest the
+ /// triangle's centre): the gap counts the tool below each triangle's own
+@@ -2716,9 +2758,11 @@ impl BrepSurface {
+         let even = crate::gap::Band::even(self.deflection);
+         let accept = query.accept.unwrap_or(f64::NEG_INFINITY);
+         let (mut mesh, mut face_of, mut bands) = (patch, face_of, patch_bands);
++        // Each patch triangle's triangle in `surface`, through every round.
++        let mut origin: Vec<u32> = near.clone();
+         let mut answer = None;
+         for _ in 0..RECHECK_ROUNDS {
+-            let fine = MeshSurface::new(&mesh).ok()?;
++            let fine = inherited(surface, &mesh, &face_of, &origin)?;
+             let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
+             let (g, short) = crate::gap::collect_short(|| {
+                 fine.tool_gap_with(
+@@ -2779,6 +2823,11 @@ impl BrepSurface {
+             if r.mesh.triangles.len() > RECHECK_PATCH {
+                 break;
+             }
++            origin = r
++                .parents
++                .iter()
++                .map(|&p| origin.get(p).copied().unwrap_or(u32::MAX))
++                .collect();
+             (mesh, face_of, bands) = (r.mesh, r.faces, r.bands);
+         }
+         answer
+diff --git a/crates/openchuck-path/src/brep/tests.rs b/crates/openchuck-path/src/brep/tests.rs
+index afa817d3..f9136615 100644
+--- a/crates/openchuck-path/src/brep/tests.rs
++++ b/crates/openchuck-path/src/brep/tests.rs
+@@ -535,3 +535,71 @@ fn req_op_12_a_triangle_s_band_holds_its_face_on_the_side_it_bends() {
+         "{convex} convex, {concave} concave"
+     );
+ }
++
++/// A roof edge between two exact faces: `A` on face 0 (the top, z 0) and `B`
++/// on face 1 (the side, y 0), meeting along X at a convex edge.
++fn roof_edge() -> openchuck_types::mesh::TriangleMesh {
++    openchuck_types::mesh::TriangleMesh {
++        vertices: vec![
++            Point3::new(0.0, 0.0, 0.0),
++            Point3::new(2.0, 0.0, 0.0),
++            Point3::new(1.0, -1.0, 0.0),
++            Point3::new(1.0, 0.0, -1.0),
++        ],
++        triangles: vec![[0, 2, 1], [0, 1, 3]],
++    }
++}
++
++#[test]
++fn req_op_12_a_recheck_patch_keeps_the_convex_part_edges_it_came_from() {
++    use openchuck_types::brep::FaceId;
++    use openchuck_types::mesh::TriangleMesh;
++
++    use crate::surface::MeshSurface;
++
++    let source = MeshSurface::new(&roof_edge()).unwrap();
++    assert_eq!(source.convex_neighbour_indices(0), vec![1]);
++    // The side refined at the edge's midpoint, the new corner on the edge's
++    // curve a hair outside the top's plane (as refining a curved part edge
++    // leaves it): the two children share only a corner with the top, and the
++    // one with the raised corner is not convex to it by the mesh alone.
++    let refined = TriangleMesh {
++        vertices: vec![
++            Point3::new(0.0, 0.0, 0.0),
++            Point3::new(2.0, 0.0, 0.0),
++            Point3::new(1.0, -1.0, 0.0),
++            Point3::new(1.0, 0.0, -1.0),
++            Point3::new(1.0, 0.0, 0.001),
++        ],
++        triangles: vec![[0, 2, 1], [0, 4, 3], [4, 1, 3]],
++    };
++    let alone = MeshSurface::new(&refined).unwrap();
++    assert!(
++        !alone.convex_neighbour_indices(1).contains(&0),
++        "the fixture does not lose the edge: {:?}",
++        alone.convex_neighbour_indices(1)
++    );
++    let faces = [FaceId(0), FaceId(1), FaceId(1)];
++    let patch = super::inherited(&source, &refined, &faces, &[0, 1, 1]).unwrap();
++    assert_eq!(patch.convex_neighbour_indices(0), vec![1, 2]);
++    assert!(patch.convex_neighbour_indices(1).contains(&0));
++    assert!(patch.convex_neighbour_indices(2).contains(&0));
++    // Only a part edge is kept: the same pair on one exact face, or from
++    // triangles that were not convex neighbours, reads as the mesh does.
++    let one_face = [FaceId(0), FaceId(0), FaceId(0)];
++    let patch = super::inherited(&source, &refined, &one_face, &[0, 1, 1]).unwrap();
++    assert_eq!(
++        patch.convex_neighbour_indices(1),
++        alone.convex_neighbour_indices(1)
++    );
++    let flat = MeshSurface::new(&TriangleMesh {
++        vertices: roof_edge().vertices,
++        triangles: vec![[0, 2, 1]],
++    })
++    .unwrap();
++    let patch = super::inherited(&flat, &refined, &faces, &[0, 0, 0]).unwrap();
++    assert_eq!(
++        patch.convex_neighbour_indices(1),
++        alone.convex_neighbour_indices(1)
++    );
++}
+diff --git a/crates/openchuck-path/src/refine.rs b/crates/openchuck-path/src/refine.rs
+index 3151caf7..a8998eab 100644
+--- a/crates/openchuck-path/src/refine.rs
++++ b/crates/openchuck-path/src/refine.rs
+@@ -61,6 +61,8 @@ pub(crate) struct Refined {
+     pub(crate) faces: Vec<FaceId>,
+     pub(crate) bands: Vec<Band>,
+     pub(crate) largest: f64,
++    /// The triangle of the input mesh each refined triangle came from.
++    pub(crate) parents: Vec<usize>,
+ }
+ 
+ /// The tessellation `mesh` (each triangle on the face `face_of[i]`, its face
+@@ -132,6 +134,8 @@ struct Work<'a> {
+     band: Vec<Band>,
+     /// Whether each triangle is to be refined.
+     want: Vec<bool>,
++    /// The input triangle each triangle came from.
++    parent: Vec<usize>,
+     /// The triangles on each side, by its two vertices in order.
+     sides: BTreeMap<(u32, u32), Vec<usize>>,
+     index: &'a BTreeMap<u32, usize>,
+@@ -174,6 +178,7 @@ impl<'a> Work<'a> {
+             err: Vec::new(),
+             band: Vec::new(),
+             want: Vec::new(),
++            parent: Vec::new(),
+             sides: BTreeMap::new(),
+             index,
+         };
+@@ -191,6 +196,9 @@ impl<'a> Work<'a> {
+             if let Some(slot) = work.want.get_mut(id) {
+                 *slot = wanted(i);
+             }
++            if let Some(slot) = work.parent.get_mut(id) {
++                *slot = i;
++            }
+         }
+         work
+     }
+@@ -219,6 +227,7 @@ impl<'a> Work<'a> {
+         self.err.push(band.map_or(f64::NAN, Band::most));
+         self.band.push(band.unwrap_or_default());
+         self.want.push(true);
++        self.parent.push(usize::MAX);
+         for (a, b) in sides_of(t) {
+             self.sides.entry(Self::key(a, b)).or_default().push(id);
+         }
+@@ -359,11 +368,15 @@ impl<'a> Work<'a> {
+             };
+             let face = self.face.get(t).copied().flatten();
+             let want = self.wanted(t);
++            let parent = self.parent.get(t).copied().unwrap_or(usize::MAX);
+             self.replace(t, [p, m, r]);
+             let id = self.add([m, q, r], face, None);
+             if let Some(slot) = self.want.get_mut(id) {
+                 *slot = want;
+             }
++            if let Some(slot) = self.parent.get_mut(id) {
++                *slot = parent;
++            }
+         }
+     }
+ 
+@@ -415,6 +428,7 @@ impl<'a> Work<'a> {
+             faces,
+             bands: self.band,
+             largest,
++            parents: self.parent,
+         }
+     }
+ }
+diff --git a/crates/openchuck-path/src/surface.rs b/crates/openchuck-path/src/surface.rs
+index 64fbd778..076ae77d 100644
+--- a/crates/openchuck-path/src/surface.rs
++++ b/crates/openchuck-path/src/surface.rs
+@@ -626,6 +626,15 @@ impl MeshSurface {
+         )
+     }
+ 
++    /// This surface with its triangles' neighbours given, in place of the
++    /// ones [`crate::gap::convex_neighbours`] finds from the mesh alone (a
++    /// recheck's refined patch keeps the convex part edges of the triangles
++    /// it came from; see `BrepSurface::recheck`).
++    pub(crate) fn with_neighbours(self, neighbours: Vec<Vec<crate::gap::Neighbour>>) -> Self {
++        let _ = self.neighbours.set(neighbours);
++        self
++    }
++
+     /// The triangles meeting triangle `i` at a convex edge or corner, whose
+     /// planes clip what `i` counts (see [`crate::gap::convex_neighbours`]).
+     pub(crate) fn convex_neighbour_indices(&self, i: u32) -> Vec<u32> {
+-- 
+2.43.0
+
