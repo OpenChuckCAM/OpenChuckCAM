@@ -336,6 +336,41 @@ pub(crate) fn turn_passes(
     fit_region(&fit, n, "a turn at a face", context)
 }
 
+/// The point a face's turn at `x` cuts at A `a`, as [`turn_passes`] places
+/// it (the same drop, stock to leave and region), or `None` where it cuts
+/// nothing there: for a move of the turn halved to be checked again
+/// (decision record 0729, the review of 2 Dec 2026 on `c7fa6a09`).
+pub(crate) fn turn_point(
+    input: &StrategyInput<'_>,
+    region: Option<&RegionConstraint<'_>>,
+    (grown, leave): (&RevolvedProfile, f64),
+    tolerance: f64,
+    x: f64,
+    a: f64,
+) -> Option<crate::strategy::CutPoint> {
+    let fit = Fit {
+        input,
+        drop_profile: grown,
+        leave,
+        zones: &[],
+        x0: x,
+        length: 0.0,
+        start: a,
+        sign: 1.0,
+        total_angle: 360.0,
+        chord: CHORD_FACTOR * tolerance,
+        region,
+        constrained: region.is_some_and(|r| !r.is_empty()),
+        candidates: None,
+        spacing: region_spacing(tolerance, CONSTRAINED_SPACING),
+        thin: false,
+        max_dt: 1.0,
+        wanted: None,
+        across: 0.0,
+    };
+    fit.node(0.0).map(|n| fit.cut_point(&n))
+}
+
 /// The passes of helical finishing, limited to `region` when given, with
 /// its notes and warnings: the faces across the axis it turned at, those a
 /// held region kept it from, and its free ends.

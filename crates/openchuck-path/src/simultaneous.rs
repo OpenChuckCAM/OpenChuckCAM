@@ -956,6 +956,20 @@ struct Gouge {
     hull: bool,
 }
 
+/// The deepest surface point a failed check found on the part, if it found
+/// one: a gap with a real value (a finite upper bound) is at a point of a
+/// face; one without is at the tool's tip ([`crate::gap::ToolGap::at`]),
+/// which is not on the part.
+fn surface_witness(g: &crate::gap::ToolGap) -> Option<Point3> {
+    g.upper.is_finite().then_some(g.at)
+}
+
+/// The points an area left uncut marks: the two ends' contacts and the
+/// deepest surface point found, or the first end again when none was found.
+fn area_points(a: Point3, b: Point3, deepest: Option<Point3>) -> [Point3; 3] {
+    [a, b, deepest.unwrap_or(a)]
+}
+
 /// The points a move is refined into, and the most material it leaves.
 #[derive(Default)]
 struct Refined {
@@ -1293,7 +1307,7 @@ fn run(
             }
             continue;
         }
-        groups.push(crate::helical::turn_passes(
+        let passes = crate::helical::turn_passes(
             input,
             region,
             (&grown, leave, &[]),
@@ -1302,7 +1316,15 @@ fn run(
             step,
             None,
             context,
-        )?);
+        )?;
+        // With the check on, a turn in no zone (beyond the target's ends)
+        // is still helical finishing's, and each of its moves is proven
+        // (the owner's answer Q-1057-F1B B).
+        groups.push(if plan.thorough {
+            plan.proven_turn(passes, &grown, turn.0, &mut findings.gouges)?
+        } else {
+            passes
+        });
     }
     let mut ring_note = None;
     if rings {
@@ -3456,8 +3478,14 @@ impl Plan<'_> {
                         // tolerance, on every pass (OP-20; decision record
                         // 0729, Q4): the move is left out and the
                         // place marked, never refused.
-                        out.gouges
-                            .push(self.gouge(a, b, error, mid.contact.contact, None, true));
+                        out.gouges.push(self.gouge(
+                            a,
+                            b,
+                            error,
+                            Some(mid.contact.contact),
+                            None,
+                            true,
+                        ));
                         out.points.push(None);
                         out.points.push(Some(*b));
                         return Ok(());
@@ -3534,10 +3562,117 @@ impl Plan<'_> {
         Ok(())
     }
 
+    /// A face's turn that helical finishing fitted at `x` (`passes`), with
+    /// each of its moves proven as every other move is: one the check
+    /// cannot prove within the tolerance is halved at the turn's own point
+    /// in the middle, up to [`MAX_DEPTH`] times (not beside a thin wall,
+    /// which stays thin however a move is split), and otherwise left out,
+    /// the pass breaking there, and its place marked in `gouges`. For a
+    /// turn beyond the target's ends, where the drive finds no surface (the
+    /// part's end face beside a tab shorter than the tool's radius, issue
+    /// 404; the review of 2 Dec 2026 on `c7fa6a09`, the owner's answer
+    /// Q-1057-F1B B). The passes come back marked proven.
+    fn proven_turn(
+        &self,
+        passes: Vec<Pass>,
+        grown: &RevolvedProfile,
+        x: f64,
+        gouges: &mut Vec<Gouge>,
+    ) -> Result<Vec<Pass>> {
+        let mut out = Vec::new();
+        for pass in passes {
+            let mut points: Vec<CutPoint> = Vec::new();
+            let mut iter = pass.points.iter().copied();
+            let Some(first) = iter.next() else {
+                continue;
+            };
+            points.push(first);
+            let mut from = first;
+            for to in iter {
+                self.turn_move(
+                    from,
+                    to,
+                    0,
+                    (grown, x),
+                    &pass,
+                    &mut points,
+                    &mut out,
+                    gouges,
+                )?;
+                from = to;
+            }
+            if points.len() > 1 {
+                out.push(Pass {
+                    points,
+                    proven: true,
+                    ..pass.clone()
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// One move of a face's turn, from `p` to `q`, proven or halved or left
+    /// out (see [`proven_turn`](Self::proven_turn)): the points kept go on
+    /// `points`, and a pass broken by a move left out goes on `out`.
+    #[allow(clippy::too_many_arguments)]
+    fn turn_move(
+        &self,
+        p: CutPoint,
+        q: CutPoint,
+        depth: u32,
+        (grown, x): (&RevolvedProfile, f64),
+        template: &Pass,
+        points: &mut Vec<CutPoint>,
+        out: &mut Vec<Pass>,
+        gouges: &mut Vec<Gouge>,
+    ) -> Result<()> {
+        // The check measures the grown tool, whose tip lies the stock to
+        // leave below the cut point's along the tool's axis.
+        let grown_tip =
+            |c: &CutPoint| c.tip + self.input.rotary.tool_axis(c.a).get() * (-self.leave);
+        let proof = self.gouges_between((p.a, grown_tip(&p)), (q.a, grown_tip(&q)));
+        self.cancel.check()?;
+        let Some((cut, deepest, thin, found)) = proof else {
+            points.push(q);
+            return Ok(());
+        };
+        if thin.is_none() && depth < MAX_DEPTH {
+            let middle = p.a.0 + 0.5 * (crate::rotary::nearest_turn(q.a, p.a).0 - p.a.0);
+            if let Some(m) = crate::helical::turn_point(
+                self.input,
+                self.region,
+                (grown, self.leave),
+                self.tolerance,
+                x,
+                middle,
+            ) {
+                self.turn_move(p, m, depth + 1, (grown, x), template, points, out, gouges)?;
+                return self.turn_move(m, q, depth + 1, (grown, x), template, points, out, gouges);
+            }
+        }
+        gouges.push(self.gouge_between(
+            (p.a, p.contact),
+            (q.a, q.contact),
+            (cut, deepest, thin, found),
+        ));
+        if points.len() > 1 {
+            out.push(Pass {
+                points: std::mem::take(points),
+                proven: true,
+                ..template.clone()
+            });
+        } else {
+            points.clear();
+        }
+        points.push(q);
+        Ok(())
+    }
+
     /// Where the move from `a` to `b` cuts deeper into the surface than
     /// allowed, at any pose of the whole tool along it: about how deep, and
-    /// the deepest surface point found. `None` when proven within it
-    /// (decision record 0729, Q3).
+    /// the deepest surface point found, if the check found one on the part.
+    /// `None` when proven within it (decision record 0729, Q3).
     ///
     /// The machine moves X, Y, Z and A together in straight proportion, so
     /// seen from the part the tool shifts straight in the machine's frame
@@ -3550,11 +3685,21 @@ impl Plan<'_> {
         &self,
         a: &Node,
         b: &Node,
-    ) -> Option<(f64, Point3, Option<(f64, Option<u32>)>, bool)> {
+    ) -> Option<(f64, Option<Point3>, Option<(f64, Option<u32>)>, bool)> {
+        self.gouges_between((a.a, a.contact.tip), (b.a, b.contact.tip))
+    }
+
+    /// [`gouges`](Self::gouges) for the move from the (grown) tool's tip
+    /// `t0` at A `a` to its tip `t1` at A `b`, wherever the two came from.
+    #[allow(clippy::type_complexity)]
+    fn gouges_between(
+        &self,
+        (a, t0): (Degrees, Point3),
+        (b, t1): (Degrees, Point3),
+    ) -> Option<(f64, Option<Point3>, Option<(f64, Option<u32>)>, bool)> {
         let rotary = &self.input.rotary;
-        let (a0, a1) = (a.a, Degrees(crate::rotary::nearest_turn(b.a, a.a).0));
-        let pb = rotary.to_axis(b.contact.tip, b.a);
-        let t0 = a.contact.tip;
+        let (a0, a1) = (a, Degrees(crate::rotary::nearest_turn(b, a).0));
+        let pb = rotary.to_axis(t1, b);
         let sweep = rotary.to_model(pb, a0) - t0;
         let axis = rotary.tool_axis(a0);
         let rotation = axis_turn(rotary, a0, a1, pb);
@@ -3647,7 +3792,7 @@ impl Plan<'_> {
             .filter(|d| *d > self.allowed);
         Some((
             confirmed.unwrap_or(self.allowed),
-            g.at,
+            surface_witness(&g),
             thin,
             confirmed.is_some(),
         ))
@@ -3694,13 +3839,28 @@ impl Plan<'_> {
         a: &Node,
         b: &Node,
         depth: f64,
-        deepest: Point3,
+        deepest: Option<Point3>,
         thin: Option<(f64, Option<u32>)>,
         found: bool,
     ) -> Gouge {
+        self.gouge_between(
+            (a.a, a.contact.contact),
+            (b.a, b.contact.contact),
+            (depth, deepest, thin, found),
+        )
+    }
+
+    /// [`gouge`](Self::gouge) for the move from the contact `ca` at A `a` to
+    /// the contact `cb` at A `b`.
+    fn gouge_between(
+        &self,
+        (a, ca): (Degrees, Point3),
+        (b, cb): (Degrees, Point3),
+        (depth, deepest, thin, found): (f64, Option<Point3>, Option<(f64, Option<u32>)>, bool),
+    ) -> Gouge {
         Gouge {
-            points: [a.contact.contact, b.contact.contact, deepest],
-            a: (a.a.0, crate::rotary::nearest_turn(b.a, a.a).0),
+            points: area_points(ca, cb, deepest),
+            a: (a.0, crate::rotary::nearest_turn(b, a).0),
             depth,
             width: 2.0 * self.input.tool.cutting_radius(),
             thin,
@@ -3810,6 +3970,7 @@ impl Plan<'_> {
                             if !points.is_empty() {
                                 passes.push(Pass {
                                     turn_above: None,
+                                    proven: self.thorough,
                                     helical_pass_start: false,
                                     low_link: false,
                                     points: std::mem::take(&mut points),
@@ -3828,6 +3989,7 @@ impl Plan<'_> {
             if !points.is_empty() {
                 passes.push(Pass {
                     turn_above: None,
+                    proven: self.thorough,
                     helical_pass_start: false,
                     low_link: false,
                     points,
@@ -4070,6 +4232,32 @@ fn taut_vertices(x: &[f64], lo: &[f64], hi: &[f64], start: f64, end: f64) -> Vec
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
+
+    /// An area left uncut marks points on the part: its ends' contacts and
+    /// the deepest surface point the check found. A search that found none
+    /// (no real value, its upper bound infinite) answers at the tool's own
+    /// tip, which is not on the part, so the area marks its ends only (the
+    /// review of 2 Dec 2026 on `c7fa6a09`, the witness-point finding).
+    #[test]
+    fn req_op_12_an_area_left_uncut_marks_only_points_on_the_part() {
+        let (a, b) = (Point3::new(1.0, 0.0, 5.0), Point3::new(2.0, 0.0, 5.0));
+        let tip = Point3::new(1.5, 0.0, 6.0);
+        let none = crate::gap::ToolGap {
+            lower: -0.02,
+            upper: f64::INFINITY,
+            at: tip,
+        };
+        assert_eq!(surface_witness(&none), None);
+        assert!(!area_points(a, b, surface_witness(&none)).contains(&tip));
+        let on = Point3::new(1.5, 0.0, 5.0);
+        let found = crate::gap::ToolGap {
+            lower: -0.02,
+            upper: -0.015,
+            at: on,
+        };
+        assert_eq!(surface_witness(&found), Some(on));
+        assert_eq!(area_points(a, b, surface_witness(&found)), [a, b, on]);
+    }
 
     /// The turn a move's gap query sweeps the tool through is the machine's,
     /// under either sense of A, even with the tip on the rotary axis, where

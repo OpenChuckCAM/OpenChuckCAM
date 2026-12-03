@@ -900,8 +900,8 @@ struct NoToolBetween<'a> {
     x: (f64, f64),
     /// How many drops found nothing for being there.
     refused: std::sync::atomic::AtomicUsize,
-    /// How many tool gap queries had a move across that X range longer than
-    /// any move fed there: the move across, which is not fed.
+    /// How many tool gap queries had a pose or a move over that X range,
+    /// where no move is fed.
     checked_inside: std::sync::atomic::AtomicUsize,
 }
 
@@ -941,11 +941,12 @@ impl openchuck_path::SurfaceSource for NoToolBetween<'_> {
         line: &openchuck_path::ToolLine,
         query: &openchuck_path::GapQuery,
     ) -> Option<openchuck_path::ToolGap> {
-        // A move near that X range longer than any move fed beside it
-        // (1.5 mm, as the tests below allow).
+        // Any query of a move, or a pose, over that X range: no tool is
+        // found there, so no move kept has an end there, and a query over it
+        // checks the move left out across it, at a pose or in pieces of any
+        // length.
         let (x0, x1) = (line.origin.x, line.origin.x + query.sweep.x);
-        if x0.min(x1) < self.x.1 + 0.5 && x0.max(x1) > self.x.0 - 0.5 && query.sweep.length() > 1.5
-        {
+        if x0.min(x1) <= self.x.1 && x0.max(x1) >= self.x.0 {
             self.checked_inside
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }

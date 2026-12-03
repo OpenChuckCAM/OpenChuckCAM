@@ -293,7 +293,9 @@ pub struct ToolGap {
     /// found: an answer a caller accepted from the bounds alone
     /// ([`GapQuery::accept`]), or a search cut short ([`GapQuery::pieces`]).
     pub upper: f64,
-    /// The face point under the tool point where `upper` was found.
+    /// The face point under the tool point where `upper` was found. With no
+    /// real value found (`upper` infinite), the tool's tip, which need not be
+    /// on the part.
     pub at: Point3,
 }
 

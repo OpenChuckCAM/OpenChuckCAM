@@ -103,6 +103,11 @@ pub struct Pass {
     /// distance, above which Facing's rapid check proves a turning rapid
     /// clear (issue #880). `None` turns A where the link is.
     pub turn_above: Option<f64>,
+    /// Whether every move between the pass's points was proven by the
+    /// Thorough gouge check (decision record 0729): assembly then keeps its
+    /// points as they are, as merging a wall's micro-moves would emit moves
+    /// the check did not prove (the review of 2 Dec 2026 on `c7fa6a09`).
+    pub proven: bool,
 }
 
 /// A strategy's passes with what it found worth telling the user, as
@@ -838,6 +843,7 @@ fn keep_clear(
                 .collect();
             kept.push(Pass {
                 turn_above: pass.turn_above,
+                proven: pass.proven,
                 helical_pass_start: helical_start_pending,
                 low_link: pass.low_link,
                 points: piece.into_iter().map(|(_, point)| point).collect(),
@@ -1132,6 +1138,7 @@ mod tests {
     fn pass(xs: &[f64]) -> Pass {
         Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points: xs.iter().map(|&x| point(x)).collect(),

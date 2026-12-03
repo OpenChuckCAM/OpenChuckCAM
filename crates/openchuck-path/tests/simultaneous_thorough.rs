@@ -288,6 +288,35 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
 }
 
 #[test]
+fn req_op_12_req_gc_07_with_the_check_on_every_pass_is_marked_proven() {
+    // Assembly merges the micro-moves at a wall into one move, which the
+    // check did not prove, unless a pass is marked proven (decision record
+    // 0729, the review of 2 Dec 2026 on `c7fa6a09`, the wall-thinning
+    // finding; the owner's answer Q-1057-F2 A). With the check on every pass
+    // is marked; with it off none is, and assembly is as before.
+    let f = Fixture::new(MeshSurface::new(&tube(1.0)).unwrap(), 9.0, &ball(3.0));
+    for on in [false, true] {
+        let mut v: BTreeMap<String, ParameterValue> = [
+            (names::STEPOVER, 2.0),
+            (names::TOLERANCE, TOLERANCE),
+            (names::FEED, 300.0),
+            (names::PLUNGE_FEED, 100.0),
+        ]
+        .into_iter()
+        .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
+        .collect();
+        v.insert(
+            parameter::THOROUGH_CHECK.to_owned(),
+            ParameterValue::Flag(on),
+        );
+        let parameters = SimultaneousFinishing.resolve_parameters(&v).unwrap();
+        let passes = run(|ctx| SimultaneousFinishing.passes(&f.input(), &parameters, ctx)).unwrap();
+        assert!(!passes.is_empty());
+        assert!(passes.iter().all(|p| p.proven == on), "check {on}");
+    }
+}
+
+#[test]
 fn req_op_12_req_gc_07_with_the_check_off_no_move_is_proven_and_nothing_is_reported() {
     // Off, as before the check: no gap is asked, and the outside of a tube
     // too thin to prove is cut with no gouge or thin-wall area. Not set and

@@ -1173,6 +1173,7 @@ mod tests {
             let n = 20;
             Pass {
                 turn_above: None,
+                proven: false,
                 helical_pass_start: false,
                 low_link: false,
                 points: (0..=n)

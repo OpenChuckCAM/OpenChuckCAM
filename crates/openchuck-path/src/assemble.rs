@@ -543,6 +543,29 @@ fn check_point(p: &CutPoint, pass: usize, point: usize) -> Result<()> {
     }
 }
 
+/// The points of `pass`, placed as `points`, that assembly keeps. The
+/// micro-moves path fitting leaves at a wall become one move (decision
+/// record 0050). A pass with rapid points (a drilled hole) is left as it
+/// is: its rapids index its points, and its pecks run along the tool axis on
+/// purpose. A pass with plunge-fed points (an End facing side entry,
+/// decision record 0547) is left as it is too: those indices name its
+/// points. So is a pass the Thorough gouge check proved move by move: a
+/// merged move would be one it did not prove (decision record 0729, the
+/// review of 2 Dec 2026 on `c7fa6a09`).
+fn points_kept(
+    rotary: &RotaryMapping,
+    pass: &Pass,
+    points: Vec<CutPoint>,
+    tolerance: f64,
+    chord: f64,
+) -> Vec<CutPoint> {
+    if pass.rapids.is_empty() && pass.plunge_fed.is_empty() && !pass.proven {
+        walls::merge_at_walls(rotary, &points, tolerance, chord)
+    } else {
+        points
+    }
+}
+
 /// Places A, links the passes and times every move (see the module
 /// documentation).
 pub fn assemble(
@@ -639,17 +662,7 @@ pub(crate) fn assemble_limited(
                 ..*p
             })
             .collect();
-        // The micro-moves path fitting leaves at a wall become one move
-        // (decision record 0050). A pass with rapid points (a drilled hole)
-        // is left as it is: its rapids index its points, and its pecks run
-        // along the tool axis on purpose.
-        // A pass with plunge-fed points (an End facing side entry, decision
-        // record 0547) is left as it is too: those indices name its points.
-        let points = if pass.rapids.is_empty() && pass.plunge_fed.is_empty() {
-            walls::merge_at_walls(&rotary, &points, tolerance, chord)
-        } else {
-            points
-        };
+        let points = points_kept(&rotary, pass, points, tolerance, chord);
         if let Some(last) = points.last() {
             previous = last.a;
         }
@@ -1779,6 +1792,53 @@ mod tests {
             a: Degrees(a),
             contact,
         }
+    }
+
+    /// A pass the Thorough gouge check proved move by move keeps every
+    /// point at a wall: merging the micro-moves there into one move would
+    /// emit a move the check did not prove. Another pass's are merged, as
+    /// before (decision record 0050; decision record 0729, the review of 2
+    /// Dec 2026 on `c7fa6a09`, the wall-thinning finding).
+    #[test]
+    fn req_op_12_a_proven_pass_keeps_its_moves_at_a_wall() {
+        let rotary = RotaryMapping::of_profile(&MachineProfile::example_x_rotary());
+        // The bisection cascade into a climb, as path fitting leaves it:
+        // steps halving towards A 10, then the climb from 5 to 8.5 mm.
+        let on = |height: f64, a: f64| {
+            let tip = rotary.to_model(
+                AxisPosition {
+                    along: 0.0,
+                    across: 0.0,
+                    height,
+                },
+                Degrees(a),
+            );
+            CutPoint {
+                tip,
+                a: Degrees(a),
+                contact: tip,
+            }
+        };
+        let mut points = vec![on(5.0, 0.0), on(5.0, 5.0)];
+        let (mut a, mut step) = (5.0, 2.5);
+        while step > 0.004 {
+            a += step;
+            points.push(on(5.0, a));
+            step /= 2.0;
+        }
+        points.push(on(8.5, 10.0));
+        points.push(on(8.5, 15.0));
+        let pass = |proven: bool| Pass {
+            points: points.clone(),
+            proven,
+            ..Pass::default()
+        };
+        let merged = points_kept(&rotary, &pass(false), points.clone(), 0.01, 0.004);
+        assert!(merged.len() < points.len(), "{}", merged.len());
+        assert_eq!(
+            points_kept(&rotary, &pass(true), points.clone(), 0.01, 0.004),
+            points
+        );
     }
 
     #[test]
