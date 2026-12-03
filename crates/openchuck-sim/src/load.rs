@@ -173,6 +173,11 @@ impl ToolLoad {
         let mut volume = 0.0;
         let mut travel = 0.0;
         let mut time = 0.0;
+        // The run's moves by engaged length, longest first, each later in
+        // the run than the one before it: the front is the run's longest
+        // (a monotonic deque; issue #960, item 1).
+        let mut longest: std::collections::VecDeque<(usize, f64)> =
+            std::collections::VecDeque::new();
         for (i, segment) in group.segments.iter().enumerate() {
             let duration = segment.duration.0.max(0.0);
             out.total_time += duration;
@@ -182,6 +187,7 @@ impl ToolLoad {
                 volume = 0.0;
                 travel = 0.0;
                 time = 0.0;
+                longest.clear();
                 continue;
             }
             if load.cuts() {
@@ -195,6 +201,11 @@ impl ToolLoad {
             volume += load.volume;
             travel += load.travel;
             time += duration;
+            let engaged = load.engaged();
+            while longest.back().is_some_and(|&(_, e)| e <= engaged) {
+                longest.pop_back();
+            }
+            longest.push_back((i, engaged));
             // Drop moves from the front while the run stays at least one
             // diameter long without them.
             while start < i {
@@ -217,10 +228,10 @@ impl ToolLoad {
             out.stretches += 1;
             let section = volume.max(0.0) / travel;
             let rate = (time > 0.0).then(|| volume.max(0.0) / time * 60.0);
-            let engaged = (start..=i)
-                .filter_map(|k| self.moves.get(k))
-                .map(MoveLoad::engaged)
-                .fold(0.0, f64::max);
+            while longest.front().is_some_and(|&(k, _)| k < start) {
+                longest.pop_front();
+            }
+            let engaged = longest.front().map_or(0.0, |&(_, e)| e.max(0.0));
             let stretch = Stretch {
                 first: start,
                 last: i,
@@ -373,5 +384,46 @@ mod tests {
         let (length, at) = s.longest_engaged.unwrap();
         assert!((length - 11.5).abs() < 1e-12);
         assert_eq!(at, 1);
+    }
+
+    #[test]
+    fn req_sim_16_the_engaged_length_of_a_stretch_is_its_longest_move() {
+        // Issue #960, item 1: the longest engaged length over each stretch,
+        // kept as the run goes, is the one a scan of the stretch finds,
+        // through rapids, air moves and a window that slides.
+        let kinds: Vec<(MoveKind, f64)> = (0..60)
+            .map(|k| {
+                if k % 17 == 16 {
+                    (MoveKind::Rapid, 0.1)
+                } else {
+                    (MoveKind::Cutting, 0.1)
+                }
+            })
+            .collect();
+        let g = group(&kinds);
+        let moves: Vec<MoveLoad> = (0..60_u32)
+            .map(|k| {
+                let depth = f64::from((k * 7 + 3) % 11) * 0.5;
+                if k % 13 == 5 || k % 17 == 16 {
+                    MoveLoad::default()
+                } else {
+                    cut(f64::from(k % 5 + 1), 0.0, depth, 0.7)
+                }
+            })
+            .collect();
+        let load = ToolLoad {
+            moves: moves.clone(),
+            diameter: 3.0,
+        };
+        for limit in [0.0, 2.0, 4.0, 100.0] {
+            let s = load.summarise(&g, limit);
+            for stretch in [s.heaviest, s.fastest].into_iter().flatten() {
+                let scanned = moves[stretch.first..=stretch.last]
+                    .iter()
+                    .map(MoveLoad::engaged)
+                    .fold(0.0, f64::max);
+                assert_eq!(stretch.engaged.to_bits(), scanned.to_bits(), "{stretch:?}");
+            }
+        }
     }
 }
