@@ -264,10 +264,11 @@ fn held_and_roughed_with(name: &str, flute: f64) -> Application {
 #[test]
 fn req_tl_04_req_nfr_12_a_finish_past_the_flutes_after_roughing_is_made_with_a_warning() {
     // The owner's case (#547) on the public CrankShaft model: the stock
-    // roughing left is held to a bound (OI-2025) past the 8 mm of flute.
-    // Before, generation stopped there, with no operation named; now the
-    // finish is made and the warning names it and its tool, says the depth
-    // is a bound, and offers Finishing layers.
+    // roughing left stands past the 8 mm of flute. Before, generation
+    // stopped there, with no operation named; now the finish is made and
+    // the warning names it and its tool and offers Finishing layers. The
+    // simulated stock is read exactly over the tool's disc (OI-2267,
+    // decision record 0698), so the depth is no longer a bound.
     let app = held_and_roughed("held-roughed");
     let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(flute_warnings(&run).len(), 1, "{:?}", flute_warnings(&run));
@@ -276,11 +277,11 @@ fn req_tl_04_req_nfr_12_a_finish_past_the_flutes_after_roughing_is_made_with_a_w
     let text = &messages[0].text;
     assert!(
         text.starts_with(
-            "Flute length (operation 'Op 2', tool '3.175 mm flat'): the stock may stand up to "
+            "Flute length (operation 'Op 2', tool '3.175 mm flat'): the stock stands up to "
         ),
         "{text}"
     );
-    assert!(text.contains("(a bound, "), "{text}");
+    assert!(!text.contains("(a bound, "), "{text}");
     assert!(
         text.contains("what the earlier operations in this setup left"),
         "{text}"

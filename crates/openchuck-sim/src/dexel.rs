@@ -1045,6 +1045,98 @@ impl StockModel for DexelStock {
         Some(profile)
     }
 
+    /// The highest material over the disc of `radius` about the line
+    /// through `centre` along `axis`, as `dot(p - centre, axis)`; negative
+    /// infinity where there is none. Read from the columns, each as its
+    /// cell: within one cell of the material and never below it, so the
+    /// flute check stays conservative on the stock earlier operations left
+    /// (decision record 0509, OI-2025) and Limit tool load reads the depth
+    /// of the stock over a pass (decision record 0698, Q4 rule 1; OI-2267).
+    /// `None` for a centre, axis or radius that is not a finite number, or a
+    /// negative radius (NFR-07).
+    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
+        let a = axis.get();
+        if !centre.is_finite() || !a.is_finite() || !radius.is_finite() || radius < 0.0 {
+            return None;
+        }
+        // A column's material is its whole cell, so a cell reaches the disc
+        // when its centre is within half the cell's diagonal more, and its
+        // highest point is at most half the cell across the axis higher.
+        let r = radius + 0.5 * self.cx.hypot(self.cy);
+        let lift = 0.5 * (a.x.abs() * self.cx + a.y.abs() * self.cy);
+        let b = self.bounds();
+        // The columns the cylinder can reach: along the line over the
+        // material's height, widened by `r`.
+        let span_of = |c: f64, d: f64, lo: f64, hi: f64| -> (f64, f64) {
+            if a.z.abs() > 1e-9 {
+                let t0 = (b.min.z - r - centre.z) / a.z;
+                let t1 = (b.max.z + r - centre.z) / a.z;
+                let (u, v) = (c + d * t0, c + d * t1);
+                (u.min(v) - r, u.max(v) + r)
+            } else if d.abs() < 1e-12 {
+                (c - r, c + r)
+            } else {
+                (lo, hi)
+            }
+        };
+        let (xlo, xhi) = span_of(centre.x, a.x, b.min.x, b.max.x);
+        let (ylo, yhi) = span_of(centre.y, a.y, b.min.y, b.max.y);
+        let index = |v: f64, o: f64, c: f64, n: usize| -> usize {
+            let k = ((v - o) / c).floor();
+            if k <= 0.0 { 0 } else { (k as usize).min(n) }
+        };
+        let (i0, i1) = (
+            index(xlo, self.x0, self.cx, self.nx),
+            index(xhi, self.x0, self.cx, self.nx.saturating_sub(1)) + 1,
+        );
+        let (j0, j1) = (
+            index(ylo, self.y0, self.cy, self.ny),
+            index(yhi, self.y0, self.cy, self.ny.saturating_sub(1)) + 1,
+        );
+        let mut best = f64::NEG_INFINITY;
+        // Along a column, at `u` above the centre's Z, the squared distance
+        // from the line is `A u² + B u + C`, and the height `q·a + u a_z`.
+        let az = a.z;
+        let quad_a = 1.0 - az * az;
+        for i in i0..i1.min(self.nx) {
+            for j in j0..j1.min(self.ny) {
+                let spans = self.column(i, j);
+                if spans.is_empty() {
+                    continue;
+                }
+                let (x, y) = self.column_centre(i, j);
+                let (qx, qy) = (x - centre.x, y - centre.y);
+                let qa = qx * a.x + qy * a.y;
+                let quad_b = -2.0 * qa * az;
+                let quad_c = qx * qx + qy * qy - qa * qa - r * r;
+                // The `u` range inside the cylinder.
+                let inside = if quad_a < 1e-12 {
+                    (quad_c <= 0.0).then_some((f64::NEG_INFINITY, f64::INFINITY))
+                } else {
+                    let disc = quad_b * quad_b - 4.0 * quad_a * quad_c;
+                    (disc >= 0.0).then(|| {
+                        let s = disc.sqrt();
+                        (
+                            (-quad_b - s) / (2.0 * quad_a),
+                            (-quad_b + s) / (2.0 * quad_a),
+                        )
+                    })
+                };
+                let Some((ulo, uhi)) = inside else { continue };
+                for span in spans {
+                    let lo = (span[0] - centre.z).max(ulo);
+                    let hi = (span[1] - centre.z).min(uhi);
+                    if lo > hi {
+                        continue;
+                    }
+                    let u = if az >= 0.0 { hi } else { lo };
+                    best = best.max(qa + u * az + lift);
+                }
+            }
+        }
+        Some(best)
+    }
+
     /// The X range of the columns that hold material, to their cell edges
     /// (OP-24; decision record 0212 part B).
     fn x_extent(&self) -> Option<(f64, f64)> {
@@ -1263,5 +1355,110 @@ mod tests {
             .unwrap();
         // Enters the top at z = 10, 5 mm down: t = 5 sqrt 2.
         assert!((t - 5.0 * 2f64.sqrt()).abs() < 0.05, "{t}");
+    }
+
+    /// The highest material over a disc read by brute force: every column
+    /// whose cell comes within `radius` of the axis line, every span's two
+    /// ends and points between, as the cell's nearest corner to the line.
+    fn top_by_samples(d: &DexelStock, centre: Point3, a: Vec3, radius: f64) -> f64 {
+        let mut best = f64::NEG_INFINITY;
+        for i in 0..d.nx {
+            for j in 0..d.ny {
+                let (x, y) = d.column_centre(i, j);
+                for span in d.column(i, j) {
+                    for k in 0..=200 {
+                        let z = span[0] + (span[1] - span[0]) * f64::from(k) / 200.0;
+                        let p = Vec3::new(x - centre.x, y - centre.y, z - centre.z);
+                        let h = p.dot(a);
+                        if (p.dot(p) - h * h).max(0.0).sqrt() <= radius {
+                            best = best.max(h);
+                        }
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    fn block(cell: f64) -> DexelStock {
+        let stock = Stock::Box {
+            bounds: Aabb {
+                min: Point3::new(0.0, -10.0, -10.0),
+                max: Point3::new(30.0, 10.0, 10.0),
+            },
+        };
+        DexelStock::from_stock(&stock, None, cell).unwrap()
+    }
+
+    /// TL-2's stock query (decision record 0698, Q4 rule 1; OI-2267): over a
+    /// box, straight down its axis, the top is the box's top, exactly.
+    #[test]
+    fn req_sim_16_the_top_over_a_disc_of_a_box_is_its_top() {
+        let d = block(0.5);
+        let top = d
+            .top_over_disc(Point3::new(15.0, 0.0, 0.0), UnitVec3::Z, 1.5)
+            .unwrap();
+        assert!((top - 10.0).abs() < 1e-9, "{top}");
+        // Off the stock, nothing.
+        let none = d
+            .top_over_disc(Point3::new(60.0, 0.0, 0.0), UnitVec3::Z, 1.5)
+            .unwrap();
+        assert_eq!(none, f64::NEG_INFINITY);
+    }
+
+    /// Never below the material it reads, and within one cell of it, at any
+    /// tool axis across the rotary axis, after a cut; the reading the flute
+    /// check needs to be conservative (decision record 0509).
+    #[test]
+    fn req_sim_16_req_tl_04_the_top_over_a_disc_is_within_a_cell_and_never_below() {
+        let cell = 0.5;
+        let mut d = block(cell);
+        let tool = openchuck_types::tool::Tool {
+            shape: openchuck_types::tool::ToolShape::FlatEnd,
+            diameter: Millimetres(6.0),
+            flute_length: Millimetres(20.0),
+            overall_length: Millimetres(40.0),
+            shank_diameter: Millimetres(6.0),
+            flute_count: 2,
+            material: None,
+            centre_cutting: None,
+            stick_out: None,
+        };
+        let solid = ToolSolid::new(&tool.profile().unwrap());
+        let poses: Vec<Pose> = (0..=40)
+            .map(|k| Pose {
+                tip: Point3::new(5.0 + 0.5 * f64::from(k), 0.0, 6.0),
+                axis: Vec3::new(0.0, 0.0, 1.0),
+            })
+            .collect();
+        d.cut(&solid, &poses);
+        for (angle, x) in [(0.0, 15.0), (30.0, 15.0), (75.0, 12.0), (120.0, 26.0)] {
+            let r = f64::to_radians(angle);
+            let a = Vec3::new(0.0, r.sin(), r.cos());
+            let axis = UnitVec3::new(a).unwrap();
+            let centre = Point3::new(x, -2.0 * r.sin(), -2.0 * r.cos());
+            let got = d.top_over_disc(centre, axis, 1.6).unwrap();
+            let want = top_by_samples(&d, centre, a, 1.6);
+            assert!(got >= want - 1e-9, "{angle}: {got} below {want}");
+            assert!(got <= want + 1.5 * cell, "{angle}: {got} far above {want}");
+        }
+    }
+
+    /// A disc or axis that is not a finite number has no answer (NFR-07).
+    #[test]
+    fn req_sim_16_req_nfr_07_the_top_over_a_disc_of_nonsense_is_none() {
+        let d = block(0.5);
+        assert_eq!(
+            d.top_over_disc(Point3::new(f64::NAN, 0.0, 0.0), UnitVec3::Z, 1.0),
+            None
+        );
+        assert_eq!(
+            d.top_over_disc(Point3::new(1.0, 0.0, 0.0), UnitVec3::Z, f64::INFINITY),
+            None
+        );
+        assert_eq!(
+            d.top_over_disc(Point3::new(1.0, 0.0, 0.0), UnitVec3::Z, -1.0),
+            None
+        );
     }
 }
