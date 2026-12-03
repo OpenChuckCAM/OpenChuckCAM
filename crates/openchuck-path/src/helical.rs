@@ -720,7 +720,11 @@ fn passes(
         }
         // Finishing layers above the passes made so far, when on (decision
         // record 0345).
-        let (mut passes, layered) = crate::finishing::layers(input, passes, parameters)?;
+        let (passes, layered) = crate::finishing::layers(input, passes, parameters)?;
+        // Limit tool load's layers over the heavy stretches, when on
+        // (OP-29).
+        let relief = crate::load_relief::relieve(input, passes, parameters)?;
+        let mut passes = relief.passes;
         // The free ends, in layers down beside them (decision record 0344).
         let free = crate::finishing::free_ends(
             input,
@@ -747,7 +751,8 @@ fn passes(
             .chain(past)
             .collect();
         let (run_past, _) = crate::finishing::layers(input, run_past, parameters)?;
-        passes.extend(run_past);
+        let past_relief = crate::load_relief::relieve(input, run_past, parameters)?;
+        passes.extend(past_relief.passes);
         for end in &pointed {
             let top = crate::finishing::top_at_edge(input, &grown, leave, end);
             let at = start + sign * 360.0 * (end.edge - x0) / pitch;
@@ -767,9 +772,11 @@ fn passes(
             .chain(order_note)
             .chain(spaced_note)
             .chain(layered)
+            .chain(relief.note.or(past_relief.note))
             .chain(free.notes)
             .collect();
         let mut warnings = free.warnings;
+        warnings.extend(relief.warning.or(past_relief.warning));
         warnings.extend(crate::finishing::point_warnings(input, &pointed, &faced));
         warnings.extend(spaced_warning);
         warnings.extend(faces::held_warning(&found.held));

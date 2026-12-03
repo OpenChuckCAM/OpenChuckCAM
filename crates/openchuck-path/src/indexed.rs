@@ -129,6 +129,8 @@ impl Strategy for IndexedFinishing {
                 crate::extend::parameter::EXTEND_DISTANCE,
                 crate::finishing::parameter::FINISH_ALLOWANCE,
                 crate::finishing::parameter::FINISHING_LAYERS,
+                crate::load_relief::parameter::LIMIT_TOOL_LOAD,
+                crate::load_relief::parameter::TOOL_LOAD_LIMIT,
                 crate::finishing::parameter::STEPDOWN,
                 crate::finishing::parameter::FINISH_TO_A_POINT,
                 axial_parameter::SCALLOP,
@@ -367,7 +369,10 @@ fn passes(
     };
     // Finishing layers above them, when on; each layer keeps the pass's A
     // (decision record 0345).
-    let (mut passes, layered) = crate::finishing::layers(input, passes, parameters)?;
+    let (passes, layered) = crate::finishing::layers(input, passes, parameters)?;
+    // Limit tool load's layers over the heavy stretches, when on (OP-29).
+    let relief = crate::load_relief::relieve(input, passes, parameters)?;
+    let mut passes = relief.passes;
     // Then whole turns take the tool to the rotary axis past each point.
     let first = angles.first().copied().unwrap_or(0.0);
     for end in &ends {
@@ -378,12 +383,13 @@ fn passes(
             context,
         )?);
     }
-    let pointed = crate::finishing::point_warnings(input, &ends, &[]);
+    let mut pointed = crate::finishing::point_warnings(input, &ends, &[]);
+    pointed.extend(relief.warning);
     along.mark_low_links(&mut passes);
     Ok(Made {
         passes,
         range: along.range(),
-        layered,
+        layered: layered.or(relief.note),
         spaced,
         pointed,
     })

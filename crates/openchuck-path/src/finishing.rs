@@ -134,6 +134,7 @@ pub(crate) fn specs(free_ends: bool, layers: bool) -> Vec<ParameterSpec> {
                 default: Some(DEFAULT_FINISH_ALLOWANCE),
             },
         });
+        out.extend(crate::load_relief::specs());
         out.push(ParameterSpec {
             name: parameter::FINISHING_LAYERS.to_owned(),
             label: "Finishing layers".to_owned(),
@@ -164,15 +165,20 @@ pub(crate) fn specs(free_ends: bool, layers: bool) -> Vec<ParameterSpec> {
 }
 
 /// `schema` as it applies to `values`: with Finishing layers on, the
-/// Stepdown is required (decision record 0344, C1).
+/// Stepdown is required (decision record 0344, C1). With Limit tool load
+/// on, it decides the layers, so Finishing layers and its Finish allowance
+/// are left out and the limit is required; off, the limit is left out
+/// (OP-29; the owner's answer A to decision record 0698, Q4).
 pub(crate) fn schema_for(
     mut schema: ParameterSchema,
     values: &BTreeMap<String, ParameterValue>,
 ) -> ParameterSchema {
-    let layers = matches!(
-        values.get(parameter::FINISHING_LAYERS),
-        Some(ParameterValue::Flag(true))
-    );
+    let limited = crate::load_relief::on_in(values);
+    let layers = !limited
+        && matches!(
+            values.get(parameter::FINISHING_LAYERS),
+            Some(ParameterValue::Flag(true))
+        );
     if layers {
         if let Some(spec) = schema
             .parameters
@@ -186,6 +192,15 @@ pub(crate) fn schema_for(
         schema
             .parameters
             .retain(|p| p.name != parameter::FINISH_ALLOWANCE);
+    }
+    if limited {
+        schema
+            .parameters
+            .retain(|p| p.name != parameter::FINISHING_LAYERS);
+    } else {
+        schema
+            .parameters
+            .retain(|p| p.name != crate::load_relief::parameter::TOOL_LOAD_LIMIT);
     }
     schema
 }

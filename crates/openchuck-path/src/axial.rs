@@ -942,7 +942,10 @@ fn passes(
     }
     // Finishing layers above the passes made so far, when on (decision
     // record 0345).
-    let (mut passes, layered) = crate::finishing::layers(input, passes, parameters)?;
+    let (passes, layered) = crate::finishing::layers(input, passes, parameters)?;
+    // Limit tool load's layers over the heavy stretches, when on (OP-29).
+    let relief = crate::load_relief::relieve(input, passes, parameters)?;
+    let mut passes = relief.passes;
     // The free ends, in layers down beside them (decision record 0344).
     let free = crate::finishing::free_ends(
         input,
@@ -980,10 +983,12 @@ fn passes(
         region,
         "Axial finishing",
     ));
+    warnings.extend(relief.warning);
     let notes = faces::note(&turns)
         .into_iter()
         .chain(spaced_note)
         .chain(layered)
+        .chain(relief.note)
         .chain(free.notes)
         .collect();
     Ok((passes, notes, warnings))

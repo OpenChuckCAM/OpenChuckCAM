@@ -110,6 +110,8 @@ mod helical_rings;
 mod indexed;
 #[path = "lead_follows.rs"]
 mod lead_follows;
+#[path = "load_relief.rs"]
+mod load_relief;
 #[path = "pass_order.rs"]
 mod pass_order;
 #[path = "pathing.rs"]
