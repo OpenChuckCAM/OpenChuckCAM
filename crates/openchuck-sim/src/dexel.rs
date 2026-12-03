@@ -1403,7 +1403,7 @@ mod tests {
         let none = d
             .top_over_disc(Point3::new(60.0, 0.0, 0.0), UnitVec3::Z, 1.5)
             .unwrap();
-        assert_eq!(none, f64::NEG_INFINITY);
+        assert!(none.is_infinite() && none < 0.0, "{none}");
     }
 
     /// Never below the material it reads, and within one cell of it, at any
