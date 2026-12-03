@@ -503,7 +503,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openchuck-app"
-version = "0.87.0"
+version = "0.88.0"
 dependencies = [
  "jiff",
  "openchuck-gcode",
@@ -520,6 +520,7 @@ dependencies = [
  "sha2",
  "thiserror",
  "toml",
+ "windows-sys",
 ]
 
 [[package]]
@@ -542,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-gcode"
-version = "0.87.0"
+version = "0.88.0"
 dependencies = [
  "openchuck-types",
  "serde",
@@ -552,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-geom"
-version = "0.87.0"
+version = "0.88.0"
 dependencies = [
  "openchuck-types",
  "parry3d-f64",
@@ -560,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-import"
-version = "0.87.0"
+version = "0.88.0"
 dependencies = [
  "openchuck-geom",
  "openchuck-types",
@@ -572,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-path"
-version = "0.87.0"
+version = "0.88.0"
 dependencies = [
  "cavalier_contours",
  "openchuck-types",
@@ -585,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-post"
-version = "0.87.0"
+version = "0.88.0"
 dependencies = [
  "minijinja",
  "openchuck-types",
@@ -596,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-project"
-version = "0.87.0"
+version = "0.88.0"
 dependencies = [
  "blake3",
  "openchuck-types",
@@ -608,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-sim"
-version = "0.87.0"
+version = "0.88.0"
 dependencies = [
  "openchuck-path",
  "openchuck-types",
@@ -617,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-types"
-version = "0.87.0"
+version = "0.88.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -1052,6 +1053,15 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link",
+]
 
 [[package]]
 name = "winnow"
