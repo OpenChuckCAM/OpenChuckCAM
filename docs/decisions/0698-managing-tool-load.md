@@ -552,7 +552,7 @@ Accepted by the project owner on 3 Dec 2026 (relayed by the coordinator, decisio
   - 12 mm of flute: 387 ms against 95 ms, and the finish's whole generation 642 ms against 348 ms. The warning gives 20.123 mm measured against a bound of 21.143 mm.
   - 8 mm of flute: 412 ms against 94 ms, and the generation 661 ms against 344 ms.
 
-  Where the exact query is needed it is about four times slower than the bound: about 0.3 s more on this finish. OI-2025 stays open with these numbers.
+  Where the exact query is needed it is about four times slower than the bound: about 0.3 s more on this finish, about 1 to 2 % of the whole job with its simulation. The exact query runs only where the quick bound is past the flute length. The project owner accepted the cost on 3 Dec 2026 (Q-OI2025-PERF, A), relayed by the coordinator (decision 0049), and OI-2025 is closed; revisit only if a real case is slow. Ways to make it faster if needed: measure exactly only where the quick bound fails; stop once the depth found is past the flutes; keep the highest point per column strip.
 - **Not verified:**
   - the Load criterion on the crankshaft, which is pending the owner (above);
   - the short-block criterion against the Z1's 7 ms and 32 blocks;
