@@ -9,15 +9,19 @@ use std::collections::BTreeMap;
 use openchuck_path::finishing::parameter::{FINISH_ALLOWANCE, FINISHING_LAYERS, STEPDOWN};
 use openchuck_path::load_relief::parameter::{LIMIT_TOOL_LOAD, TOOL_LOAD_LIMIT};
 use openchuck_path::{
-    AxialFinishing, GeneratedPath, HelicalFinishing, IndexedFinishing, MeshSurface, ParameterValue,
-    Strategy,
+    AnalyticStock, AxialFinishing, GeneratedPath, HelicalFinishing, IndexedFinishing, MeshSurface,
+    ParameterValue, StockModel, Strategy,
 };
 use openchuck_testkit::parts::{Cylinder, RadialPart};
+use openchuck_types::geometry::{Point3, UnitVec3};
 use openchuck_types::ir::MoveKind;
 use openchuck_types::tool::ToolShape;
 
 mod support;
 use support::{Fixture, generate, run, tool};
+
+/// The tolerance the paths are made to, mm.
+const TOLERANCE: f64 = 0.01;
 
 const STRATEGIES: [&dyn Strategy; 3] = [&HelicalFinishing, &AxialFinishing, &IndexedFinishing];
 
@@ -182,4 +186,174 @@ fn req_op_29_req_nfr_06_relief_is_identical_at_1_2_and_n_threads() {
             first.group
         );
     }
+}
+
+/// The steepest climb or fall of the tip against the part between two
+/// cutting moves in a row: the change of radius, less what the tolerance
+/// allows, over the distance moved in the part's frame.
+fn steepest(path: &GeneratedPath) -> f64 {
+    let mut worst = 0.0_f64;
+    for pair in path.group.segments.windows(2) {
+        let [p, q] = pair else { continue };
+        if p.kind != MoveKind::Cutting || q.kind != MoveKind::Cutting {
+            continue;
+        }
+        let run = (q.end.tip - p.end.tip).length();
+        if run < 1e-9 {
+            continue;
+        }
+        let rise = (q.end.tip.y.hypot(q.end.tip.z) - p.end.tip.y.hypot(p.end.tip.z)).abs();
+        // The path is fitted to its points within the tolerance, which may
+        // move each end of a move by that much.
+        worst = worst.max((rise - 2.0 * TOLERANCE).max(0.0) / run);
+    }
+    worst
+}
+
+#[test]
+fn req_op_29_layers_step_down_by_a_ramp_no_steeper_than_the_ramp_angle() {
+    // Q4 rule 6: each layer goes down to the next at no more than the
+    // Ramp angle, and does not retract between layers (rule 7: one cut).
+    let f = cylinder(12.0);
+    for s in STRATEGIES {
+        for angle in [3.0, 10.0] {
+            let mut values = limited(1.5);
+            values.push(("ramp_angle", ParameterValue::Number(angle)));
+            let path = made(&f, s, &values).unwrap();
+            let slope = steepest(&path);
+            assert!(
+                slope <= angle.to_radians().tan() + 1e-6,
+                "{} at {angle}°: {slope}",
+                s.name()
+            );
+        }
+    }
+}
+
+/// Round stock made of round pieces: the material of any of them.
+#[derive(Debug)]
+struct Stepped(Vec<AnalyticStock>);
+
+impl StockModel for Stepped {
+    fn contains(&self, p: Point3) -> bool {
+        self.0.iter().any(|s| s.contains(p))
+    }
+
+    fn ray_entry(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<f64> {
+        self.0
+            .iter()
+            .filter_map(|s| s.ray_entry(origin, direction, max_distance))
+            .min_by(f64::total_cmp)
+    }
+
+    fn max_radius(&self) -> Option<f64> {
+        self.0
+            .iter()
+            .filter_map(StockModel::max_radius)
+            .max_by(f64::total_cmp)
+    }
+
+    fn x_extent(&self) -> Option<(f64, f64)> {
+        let ends: Vec<(f64, f64)> = self.0.iter().filter_map(StockModel::x_extent).collect();
+        Some((
+            ends.iter().map(|e| e.0).min_by(f64::total_cmp)?,
+            ends.iter().map(|e| e.1).max_by(f64::total_cmp)?,
+        ))
+    }
+
+    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
+        let mut top = f64::NEG_INFINITY;
+        for s in &self.0 {
+            top = top.max(s.top_over_disc(centre, axis, radius)?);
+        }
+        Some(top)
+    }
+
+    fn turns_unchanged(&self) -> bool {
+        true
+    }
+}
+
+/// The cylinder part in stock 0.5 mm over it, with a rib 1 mm wide round it
+/// at X 15 standing 3 mm over the part.
+fn ribbed(f: &Fixture) -> Stepped {
+    let AnalyticStock::Cylinder { x_start, x_end, .. } = f.stock else {
+        panic!("the fixture's stock is a cylinder");
+    };
+    Stepped(vec![
+        AnalyticStock::Cylinder {
+            radius: 10.5,
+            x_start,
+            x_end,
+        },
+        AnalyticStock::Cylinder {
+            radius: 13.0,
+            x_start: 14.5,
+            x_end: 15.5,
+        },
+    ])
+}
+
+fn made_in(
+    f: &Fixture,
+    stock: &dyn StockModel,
+    strategy: &dyn Strategy,
+    extra: &[(&str, ParameterValue)],
+) -> GeneratedPath {
+    let mut input = f.input();
+    input.stock = stock;
+    let mut values: BTreeMap<String, ParameterValue> = [
+        ("stepover", 1.0),
+        ("feed", 600.0),
+        ("plunge_feed", 150.0),
+        ("tolerance", TOLERANCE),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), ParameterValue::Number(v)))
+    .collect();
+    if strategy.schema().get("face_free_ends").is_some() {
+        values.insert("face_free_ends".to_owned(), ParameterValue::Flag(false));
+    }
+    for (k, v) in extra {
+        values.insert((*k).to_owned(), v.clone());
+    }
+    run(|ctx| generate(strategy, &input, &values, ctx)).unwrap()
+}
+
+#[test]
+fn req_op_29_a_narrow_rib_across_the_passes_is_warned_and_not_pecked() {
+    // Q4 rule 3: axial and indexed passes run along X, so the rib is a
+    // heavy stretch shorter than three tool diameters along each pass: it
+    // is left as it is and named, and no layer pecks at it.
+    let f = cylinder(13.5);
+    let stock = ribbed(&f);
+    for s in [&AxialFinishing as &dyn Strategy, &IndexedFinishing] {
+        let off = made_in(&f, &stock, s, &[]);
+        let on = made_in(&f, &stock, s, &limited(2.0));
+        assert_eq!(levels(&off), levels(&on), "{}", s.name());
+        let warning = on
+            .notices
+            .iter()
+            .find(|n| n.text.contains("shorter than three tool diameters"))
+            .unwrap_or_else(|| panic!("{}: no warning", s.name()));
+        assert!(
+            warning.text.contains("X 15"),
+            "{}: {}",
+            s.name(),
+            warning.text
+        );
+    }
+}
+
+#[test]
+fn req_op_29_a_rib_along_a_spiral_is_relieved() {
+    // The spiral runs round the rib, so along helical finishing's pass the
+    // rib is a long heavy stretch: it is cut in layers, and never above the
+    // rib.
+    let f = cylinder(13.5);
+    let stock = ribbed(&f);
+    let path = made_in(&f, &stock, &HelicalFinishing, &limited(2.0));
+    let levels = levels(&path);
+    assert!(levels.iter().any(|l| *l > 10_500), "{levels:?}");
+    assert!(levels.iter().all(|l| *l < 13_000), "{levels:?}");
 }

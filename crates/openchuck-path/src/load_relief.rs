@@ -58,7 +58,7 @@ pub struct Zone {
 /// the warning (rule 3).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spike {
-    /// Where its deepest station is along the pass, mm.
+    /// Where its middle is along the pass, mm.
     pub at: f64,
     /// That depth, mm.
     pub depth: f64,
@@ -119,13 +119,8 @@ pub fn zones(stations: &[(f64, f64)], allowed: f64, diameter: f64) -> (Vec<Zone>
     let mut spikes = Vec::new();
     for z in merged {
         if z.end - z.start < MIN_EXTENT_DIAMETERS * diameter {
-            let at = stations
-                .iter()
-                .filter(|(s, d)| s.is_finite() && d.is_finite() && *s >= z.start && *s <= z.end)
-                .max_by(|a, b| a.1.total_cmp(&b.1))
-                .map_or(z.start, |(s, _)| *s);
             spikes.push(Spike {
-                at,
+                at: 0.5 * (z.start + z.end),
                 depth: z.deepest,
             });
         } else {
