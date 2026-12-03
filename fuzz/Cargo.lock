@@ -350,6 +350,58 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
+name = "jiff"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107f2e89536b6818514025f6787b0d94d819e54fe3b40365275fc753de485b3f"
+dependencies = [
+ "jiff-core",
+ "jiff-static",
+ "jiff-tzdb-platform",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+ "windows-link",
+]
+
+[[package]]
+name = "jiff-core"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d44c923edf2bf456a982253f1a9ee1f6e89e421dffd0065d9b9a581da0def58f"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4996f71e569e3a3e32b925c28ef8f0027dc30bb1d594b33eeda409eea185f5c8"
+dependencies = [
+ "jiff-core",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.7",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb",
+]
+
+[[package]]
 name = "jobserver"
 version = "0.1.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -451,8 +503,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openchuck-app"
-version = "0.86.0"
+version = "0.89.0"
 dependencies = [
+ "jiff",
  "openchuck-gcode",
  "openchuck-geom",
  "openchuck-import",
@@ -467,6 +520,7 @@ dependencies = [
  "sha2",
  "thiserror",
  "toml",
+ "windows-sys",
 ]
 
 [[package]]
@@ -489,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-gcode"
-version = "0.86.0"
+version = "0.89.0"
 dependencies = [
  "openchuck-types",
  "serde",
@@ -499,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-geom"
-version = "0.86.0"
+version = "0.89.0"
 dependencies = [
  "openchuck-types",
  "parry3d-f64",
@@ -507,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-import"
-version = "0.86.0"
+version = "0.89.0"
 dependencies = [
  "openchuck-geom",
  "openchuck-types",
@@ -519,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-path"
-version = "0.86.0"
+version = "0.89.0"
 dependencies = [
  "cavalier_contours",
  "openchuck-types",
@@ -532,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-post"
-version = "0.86.0"
+version = "0.89.0"
 dependencies = [
  "minijinja",
  "openchuck-types",
@@ -543,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-project"
-version = "0.86.0"
+version = "0.89.0"
 dependencies = [
  "blake3",
  "openchuck-types",
@@ -555,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-sim"
-version = "0.86.0"
+version = "0.89.0"
 dependencies = [
  "openchuck-path",
  "openchuck-types",
@@ -564,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "openchuck-types"
-version = "0.86.0"
+version = "0.89.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -611,6 +665,21 @@ name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+
+[[package]]
+name = "portable-atomic"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
+name = "portable-atomic-util"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
+dependencies = [
+ "portable-atomic",
+]
 
 [[package]]
 name = "proc-macro2"
@@ -977,6 +1046,21 @@ checksum = "d920ac99c3c8edce110cb8d07dbb324d6d026011dce85b1e9355b70f0adacc4f"
 dependencies = [
  "bytemuck",
  "safe_arch",
+]
+
+[[package]]
+name = "windows-link"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link",
 ]
 
 [[package]]

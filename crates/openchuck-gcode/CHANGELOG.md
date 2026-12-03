@@ -1,8 +1,8 @@
 # Changelog
 
-## Next release (version set at the release push)
+## 0.89.0
 
-- **Family release (next release; PATH-QUALITY; issue #847):** `openchuck-types` gives a job's context a memory limit, and `openchuck-path` adds the Adaptive work limit and stops a job that would pass the memory limit; no change to this crate.
+- **Family release (0.89.0; PATH-QUALITY; issue #847):** `openchuck-types` gives a job's context a memory limit, and `openchuck-path` adds the Adaptive work limit and stops a job that would pass the memory limit; no change to this crate.
 
 ## 0.86.0
 
