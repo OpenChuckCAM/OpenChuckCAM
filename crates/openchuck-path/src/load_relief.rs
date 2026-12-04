@@ -697,11 +697,12 @@ fn relieve_with(
                 return Err(PathError::parameter(
                     parameter::TOOL_LOAD_LIMIT,
                     format!(
-                        "Limit tool load would cut the stock over these passes in {n} layers \
-                         or more where it is deepest, more points than the {MOST_POINTS} it \
+                        "Limit tool load would cut the stock over these passes in {} or \
+                         more where it is deepest, more points than the {MOST_POINTS} it \
                          makes for one operation. Set a larger Largest cut section for this \
                          operation, rough the part first in this setup, or take a smaller \
-                         stepover"
+                         stepover",
+                        crate::counted(n, "layer", "layers"),
                     ),
                 ));
             }
