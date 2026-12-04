@@ -63,7 +63,7 @@ A hairline slit or fold the model closes (a gap under about two simulation cells
 As it cuts the stock, the simulation measures how much material each move of the tool removes, so you can see how hard the tool works before you run the program:
 
 Cut section
-: The material removed per millimetre the tool travels, in mm², over a stretch of one tool diameter of travel: about the depth of the cut times its width. This is what loads the tool.
+: The material removed per millimetre the cutting edge travels through the material, in mm², over a stretch of one tool diameter of that travel: about the depth of the cut times its width. The travel is measured halfway up the part of the cutting edge in the material, so where the part turns, the figure stays the cut's cross-section even with the tool's tip close to the rotary axis. This is what loads the tool.
 
 Engaged length
 : How much of the cutting edge is in the material, measured along the tool. A long engaged length on a thin sliver is a light cut; the cut section tells them apart.

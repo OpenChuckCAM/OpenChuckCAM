@@ -372,7 +372,9 @@ fn req_sim_16_req_nfr_12_finishing_the_crankshaft_blank_is_warned_of_its_tool_lo
     let warnings = tool_load_warnings(&run);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(
-        warnings[0].contains("the material removed per millimetre of travel"),
+        warnings[0].contains(
+            "the material removed per millimetre the cutting edge in the material travels"
+        ),
         "{warnings:?}"
     );
     // Twice a full-width slot at the tool's 2 mm stepdown in oak.

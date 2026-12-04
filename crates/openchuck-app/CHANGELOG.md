@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (TOOL-LOAD, TL-1c; issue #844; decision 0698)
+
+- **Changed:** the Tool load warning words the cut section as "the material removed per millimetre the cutting edge in the material travels", following the simulation's measure along the engaged flute.
+
 ## Unreleased (TOOL-LOAD, TL-2a; issue #844; decision 0698, accepted)
 
 - **Added:** with Limit tool load on, `operation::parameter_values` fills the strategy's `tool_load_limit` from the operation's tool-load limit (`tool_load::limit`), and the parameter form does not show it as a field. The Tool load warning suggests turning on Limit tool load instead of Finishing layers.

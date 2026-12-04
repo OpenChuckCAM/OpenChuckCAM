@@ -425,7 +425,7 @@ pub fn parameter_form(
 }
 
 /// The operation's Largest cut section (SIM-16; decision record 0698,
-/// Q3): the most material the tool should remove per millimetre of travel,
+/// Q3): the most material the tool should remove per millimetre it travels,
 /// above which the simulation warns. Empty, it shows the limit that applies
 /// and where it comes from, as the cutting-data fields do. `None` with no
 /// tool, as there is nothing to measure against.

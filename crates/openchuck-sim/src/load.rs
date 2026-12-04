@@ -4,14 +4,18 @@
 //!
 //! For each move the simulator adds up what its poses removed
 //! ([`MoveLoad`]): the volume, how far along the tool axis the material
-//! removed reached, and how far the tool's tip travelled through the part.
+//! removed reached, how far the tool's tip travelled through the part, and
+//! how far the middle of the flute in the material travelled.
 //! [`ToolLoad::summarise`] turns that into the figures the program shows:
 //!
 //! - the **engaged length**: how much of the cutting edge was in the
 //!   material, along the tool axis (the highest point removed less the
 //!   lowest), per move;
-//! - the **cut section**: the material removed per millimetre of travel, in
-//!   mm², over a stretch of at least one tool diameter of travel (a single
+//! - the **cut section**: the material removed per millimetre that the
+//!   middle of the engaged flute travels, in mm², over a stretch of at least
+//!   one tool diameter of that travel (decision record 0698, TL-1c: measured
+//!   at the tip, a turn of A near the axis gave a section without bound; a
+//!   single
 //!   short move's volume includes the tool's own footprint where it starts,
 //!   so a move alone would overstate it);
 //! - the **removal rate**: the volume removed over a stretch divided by its
@@ -43,6 +47,15 @@ pub struct MoveLoad {
     /// How far the tool's tip travelled through the part during the move
     /// (in the part's frame, so a turn of A counts), mm.
     pub travel: f64,
+    /// How far the middle of the flute in the material travelled through
+    /// the part during the move, mm: at each pose, the point on the tool
+    /// axis halfway up what that pose removed, or the tip where it removed
+    /// nothing. The cut section is the volume over this (decision record
+    /// 0698, TL-1c): where the part turns, material higher up the flute
+    /// sweeps further than the tip, so per millimetre of the tip's travel
+    /// the section would grow without bound as the tip nears the rotary
+    /// axis; along this travel it is the cut's cross-section.
+    pub swept: f64,
 }
 
 impl Default for MoveLoad {
@@ -52,6 +65,7 @@ impl Default for MoveLoad {
             low: f64::INFINITY,
             high: f64::NEG_INFINITY,
             travel: 0.0,
+            swept: 0.0,
         }
     }
 }
@@ -98,7 +112,8 @@ pub struct Stretch {
     pub first: usize,
     /// The last move of the stretch.
     pub last: usize,
-    /// Material removed per millimetre of travel over the stretch, mm².
+    /// Material removed per millimetre the middle of the engaged flute
+    /// travels over the stretch, mm² ([`MoveLoad::swept`]).
     pub section: f64,
     /// Material removed per minute over the stretch, mm³/min, from the
     /// programmed time of its moves; `None` when they take no time.
@@ -153,7 +168,8 @@ impl ToolLoad {
     /// mm². Stretches run over consecutive fed moves and start again after a
     /// rapid; each is the shortest run of moves ending at a move whose
     /// travel is at least one tool diameter, so every stretch is measured
-    /// once, at its end.
+    /// once, at its end. The travel is the middle of the engaged flute's
+    /// ([`MoveLoad::swept`]; decision record 0698, TL-1c).
     #[must_use]
     pub fn summarise(&self, group: &ToolpathGroup, limit: f64) -> LoadSummary {
         let diameter = self.diameter.max(1e-6);
@@ -199,7 +215,7 @@ impl ToolLoad {
                 }
             }
             volume += load.volume;
-            travel += load.travel;
+            travel += load.swept;
             time += duration;
             let engaged = load.engaged();
             while longest.back().is_some_and(|&(_, e)| e <= engaged) {
@@ -214,11 +230,11 @@ impl ToolLoad {
                     .segments
                     .get(start)
                     .map_or(0.0, |s| s.duration.0.max(0.0));
-                if travel - front.travel < diameter {
+                if travel - front.swept < diameter {
                     break;
                 }
                 volume -= front.volume;
-                travel -= front.travel;
+                travel -= front.swept;
                 time -= front_time;
                 start += 1;
             }
@@ -293,6 +309,7 @@ mod tests {
 
     fn cut(volume: f64, low: f64, high: f64, travel: f64) -> MoveLoad {
         MoveLoad {
+            swept: travel,
             volume,
             low,
             high,
