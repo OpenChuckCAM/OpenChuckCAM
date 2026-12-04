@@ -839,6 +839,45 @@ fn changelog_flow_start_release_into_existing_does_not_take_a_heading_inside_a_c
     }
 }
 
+/// A reminder line inside an HTML comment is not the section's closing reminder: a section merged
+/// in goes before the real one, never into the comment (CodeRabbit on #1093).
+#[test]
+fn changelog_flow_start_release_into_existing_does_not_take_a_commented_reminder_for_the_closing_one()
+ {
+    let note = "<!-- old reminder:\nGenerated G-code was an old wording.\n-->";
+    let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");
+    let written = first.replacen(
+        "Generated G-code",
+        &format!("{note}\n\nGenerated G-code"),
+        1,
+    );
+    assert!(written.contains(note), "the comment was not placed");
+    let later = add_dev(&written, SECTIONS[6], "- **C.** Command.");
+    let merged = start_release_into(&later, "0.60.0").expect("merged");
+    let section = version_section(&merged, "0.60.0");
+    assert!(
+        section.contains(note),
+        "the comment was broken up: {section}"
+    );
+    let end = section.find(note).unwrap() + note.len();
+    let entry = section.find("- **C.** Command.").expect("entry merged");
+    assert!(entry >= end, "the entry went into the comment: {section}");
+}
+
+/// A version heading inside an HTML comment is no section of the page (CodeRabbit on #1093,
+/// outside the diff).
+#[test]
+fn changelog_flow_a_version_heading_inside_a_comment_is_no_section() {
+    let text = page(&["<!-- an old draft:", "## 0.99.0", "-->"], &["0.55.0"]);
+    assert_eq!(latest_release(&text).as_deref(), Some("0.55.0"), "{text}");
+    assert!(
+        sections(&text.lines().collect::<Vec<_>>())
+            .iter()
+            .all(|s| s.heading != "0.99.0"),
+        "the commented heading is a section"
+    );
+}
+
 #[test]
 fn changelog_flow_start_release_into_existing_refuses_what_it_cannot_merge() {
     let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");

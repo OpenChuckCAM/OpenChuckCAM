@@ -398,14 +398,31 @@ fn req_nfr_02_the_update_test_work_folder_is_an_ordinary_path_without_a_space() 
         without_verbatim_prefix(Path::new(r"C:\plain")),
         PathBuf::from(r"C:\plain")
     );
+    // Whether a path is taken depends on the machine's own temp and working folders having no
+    // space (a checkout under a user name with a space has one): assert by whether they do.
+    let has_space = |p: &Path| p.to_string_lossy().contains(' ');
     let scratch = Scratch::new("work");
-    let ok = resolve_work(&scratch.0.join("installer-test")).unwrap();
-    assert!(ok.is_absolute() && !ok.to_string_lossy().contains(' '));
+    let ok = resolve_work(&scratch.0.join("installer-test"));
+    if has_space(&scratch.0) {
+        assert!(ok.is_err(), "a temp folder with a space was taken");
+    } else {
+        let ok = ok.unwrap();
+        assert!(ok.is_absolute() && !has_space(&ok));
+    }
     // A space in the path as resolved is refused, in an absolute and in a relative path.
     let err = resolve_work(&scratch.0.join("with space")).unwrap_err();
     assert!(err.to_string().contains("space"), "{err}");
     assert!(resolve_work(Path::new("relative with space")).is_err());
-    // A relative path is resolved before it is judged.
-    let rel = resolve_work(Path::new("relative-ok")).unwrap();
-    assert!(rel.is_absolute(), "{}", rel.display());
+    // A relative path is resolved before it is judged: against a working folder with a space it is
+    // refused, though its own name has none.
+    let rel = resolve_work(Path::new("relative-ok"));
+    if has_space(&std::env::current_dir().unwrap()) {
+        assert!(
+            rel.is_err(),
+            "a relative path under a folder with a space was taken"
+        );
+    } else {
+        let rel = rel.unwrap();
+        assert!(rel.is_absolute(), "{}", rel.display());
+    }
 }

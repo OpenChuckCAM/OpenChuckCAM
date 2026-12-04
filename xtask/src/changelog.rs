@@ -76,10 +76,12 @@ struct Section {
 }
 
 fn sections(lines: &[&str]) -> Vec<Section> {
+    // A `## ` line inside an HTML comment is no heading.
+    let commented = comment_mask(lines);
     let starts: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.starts_with("## "))
+        .filter(|(i, l)| !commented.get(*i).copied().unwrap_or(false) && l.starts_with("## "))
         .map(|(i, _)| i)
         .collect();
     starts
@@ -1457,9 +1459,10 @@ pub fn start_release_into(text: &str, version: &str) -> Result<String> {
     let mut inserts: Vec<(usize, Vec<String>)> = Vec::new();
     // The reminder line closing the section, which new sections go before.
     let closing = (target.start..target.end).find(|&i| {
-        lines
-            .get(i)
-            .is_some_and(|l| l.starts_with("Generated G-code"))
+        !commented.get(i).copied().unwrap_or(false)
+            && lines
+                .get(i)
+                .is_some_and(|l| l.starts_with("Generated G-code"))
     });
     for g in with_entries {
         let name = g
