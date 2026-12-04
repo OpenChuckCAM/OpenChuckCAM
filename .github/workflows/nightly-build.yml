@@ -88,10 +88,23 @@ jobs:
           SHA: ${{ github.sha }}
           DATE: ${{ steps.check.outputs.date }}
           REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           mkdir -p nightly-notes
-          cargo xtask changelog nightly-notes --sha "$SHA" --date "$DATE" --repo "$REPO" --out nightly-notes/notes.md
+          # While a release is being prepared (a release candidate is out, the release is not), the
+          # notes say so instead of calling that version "the last release" (decision 0717 item 8).
+          # The release is out when GitHub has a published release for app-v<version> (a draft is
+          # not returned) that is not a pre-release; only a 404 counts as not out, any other answer
+          # (a network error) leaves the notes as they were.
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          preparing=""
+          if answer=$(gh api "repos/$REPO/releases/tags/app-v$version" --jq '.prerelease' 2>&1); then
+            [ "$answer" = "false" ] || preparing="--preparing"
+          elif printf '%s' "$answer" | grep -q "HTTP 404"; then
+            preparing="--preparing"
+          fi
+          cargo xtask changelog nightly-notes --sha "$SHA" --date "$DATE" --repo "$REPO" $preparing --out nightly-notes/notes.md
           {
             echo
             echo "### Notes of the pre-release"
@@ -159,7 +172,7 @@ jobs:
         run: |
           ls -l dist
           count=$(find dist -maxdepth 1 -type f -name 'openchuckcam-nightly-*' | wc -l)
-          [ "$count" -eq 4 ] || { echo "expected 4 files (3 archives and the examples zip), found $count"; exit 1; }
+          [ "$count" -eq 5 ] || { echo "expected 5 files (3 archives, the examples zip and the Windows installer), found $count"; exit 1; }
           # The notes, made by the `changes` job from this commit (decision record 0678).
           notes=nightly-notes/notes.md
           [ -s "$notes" ] || { echo "the notes made by the changes job are missing"; exit 1; }
@@ -175,7 +188,7 @@ jobs:
             --draft --target "$SHA" --prerelease \
             --title "Nightly build $DATE ($SHORT)" --notes-file "$notes"
           assets=$(gh release view "$staging" -R "$REPO" --json assets --jq '.assets | length')
-          [ "$assets" -eq 4 ] || { echo "the draft holds $assets files, expected 4"; exit 1; }
+          [ "$assets" -eq 5 ] || { echo "the draft holds $assets files, expected 5"; exit 1; }
           # Swap: remove the old release, then the tag on its own (it can
           # outlive its release, and publishing onto an existing tag would keep
           # the old commit), then publish the draft as `nightly`, which creates
