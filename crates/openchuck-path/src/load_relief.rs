@@ -549,7 +549,7 @@ fn relieve_with(
     let mut plans: Vec<Plan> = Vec::with_capacity(passes.len());
     for pass in passes {
         context.check_cancelled()?;
-        let stations = stations(input, &pass, diameter, &mut near);
+        let stations = stations(input, &pass, diameter, &mut near, context)?;
         let mut allowed = Vec::with_capacity(stations.len());
         let mut runs = Vec::new();
         let mut start = 0;
@@ -694,13 +694,7 @@ fn relieve_with(
                 .first()
                 .zip(span.last())
                 .map_or(0.0, |(a, b)| (b.s - a.s).abs());
-            let ramps = if length > 0.0 {
-                (deepest / (slope * length)).ceil()
-            } else {
-                0.0
-            };
-            let traverses = (n as f64 - 1.0) + ramps;
-            let estimate = span.len() as f64 * traverses;
+            let estimate = span.len() as f64 * traverses(n, deepest, slope, length);
             if !estimate.is_finite() || points_made as f64 + estimate > MOST_POINTS as f64 {
                 return Err(PathError::parameter(
                     parameter::TOOL_LOAD_LIMIT,
@@ -715,7 +709,8 @@ fn relieve_with(
                 ));
             }
             context.check_cancelled()?;
-            if let Some(mut layered) = layered(input, &span, deepest, n, slope) {
+            let axis = |a: Degrees| input.rotary.tool_axis(a).get();
+            if let Some(mut layered) = layered(&axis, &span, deepest, n, slope, context)? {
                 points_made += layered.points.len();
                 // It cuts first: it starts what the pass started, from the
                 // same stock, linked the same way.
@@ -806,7 +801,8 @@ fn stations(
     pass: &Pass,
     diameter: f64,
     near: &mut Near,
-) -> Vec<Station> {
+    context: &JobContext,
+) -> Result<Vec<Station>> {
     let step = STATION_FRACTION * diameter;
     // The stock as it is when the pass starts, where the strategy tracks it.
     let stock: &dyn StockModel = pass.stock.as_ref().map_or(input.stock, |s| s.0.as_ref());
@@ -840,7 +836,11 @@ fn stations(
     // A station joins `near` once the pass has gone two diameters on, so a
     // pass is not fresh only beside itself.
     let mut joined = 0;
-    for (s, point) in points {
+    for (i, (s, point)) in points.into_iter().enumerate() {
+        // A long pass still stops soon when the job is cancelled.
+        if i % CANCEL_EVERY == 0 {
+            context.check_cancelled()?;
+        }
         while let Some(st) = out.get(joined) {
             if s - st.s <= 2.0 * diameter {
                 break;
@@ -881,7 +881,7 @@ fn stations(
             st.turning = (along.dot(round) / length).abs().min(1.0);
         }
     }
-    out
+    Ok(out)
 }
 
 /// The depth whose cut section, as the simulation measures it, is `ratio`
@@ -956,19 +956,38 @@ pub const MOST_POINTS: usize = 4_000_000;
 /// disc query.
 const DISC_RAYS: usize = 8;
 
+/// How many stations go by between checks that the job is not cancelled.
+const CANCEL_EVERY: usize = 1024;
+
+/// How many traverses of a span `length` long [`layered`] makes for `n`
+/// layers over `deepest` at the ramp's `slope`, at most: the first layer,
+/// then for each later one the traverses its ramp down takes and one at
+/// its height (CodeRabbit's follow-up on #1136).
+pub(crate) fn traverses(n: usize, deepest: f64, slope: f64, length: f64) -> f64 {
+    if n < 2 {
+        return 0.0;
+    }
+    let share = deepest / n as f64;
+    // A hair over, so a ramp that ends just past a traverse is counted.
+    let ramp = (share / (slope * length) + 1e-9).ceil();
+    1.0 + (n - 2) as f64 * (ramp + 1.0)
+}
+
 /// The layers over one heavy stretch `span` as one pass: `n - 1` layers in
 /// equal shares of `deepest` above the pass (the pass itself is the last),
 /// cut back and forth, each going down to the next by a ramp no steeper
 /// than `slope` (rise over run) and never retracting (rules 5 to 7).
+/// `axis` gives the tool axis at a rotary angle.
 fn layered(
-    input: &StrategyInput<'_>,
+    axis: &dyn Fn(Degrees) -> Vec3,
     span: &[&Station],
     deepest: f64,
     n: usize,
     slope: f64,
-) -> Option<Pass> {
+    context: &JobContext,
+) -> Result<Option<Pass>> {
     if span.len() < 2 {
-        return None;
+        return Ok(None);
     }
     let share = deepest / n as f64;
     let target = |k: usize| share * (n - k) as f64;
@@ -980,6 +999,7 @@ fn layered(
     // layer's height; a traverse that started at that height cuts the
     // layer, and the next goes down to the next layer.
     for _ in 0..100_000 {
+        context.check_cancelled()?;
         let at_height = (height - target(k)).abs() <= 1e-9;
         let order: Vec<&Station> = if forward {
             span.to_vec()
@@ -992,7 +1012,7 @@ fn layered(
                 height = (height - (st.s - prev).abs() * slope).max(target(k));
             }
             last = Some(st.s);
-            let axis = input.rotary.tool_axis(st.point.a).get();
+            let axis = axis(st.point.a);
             let raised = CutPoint {
                 tip: st.point.tip + axis * height,
                 a: st.point.a,
@@ -1010,7 +1030,7 @@ fn layered(
             k += 1;
         }
     }
-    (points.len() >= 2).then(|| Pass {
+    Ok((points.len() >= 2).then(|| Pass {
         turn_above: None,
         proven: false,
         helical_pass_start: false,
@@ -1019,7 +1039,7 @@ fn layered(
         stock: None,
         rapids: Vec::new(),
         plunge_fed: Vec::new(),
-    })
+    }))
 }
 
 /// The tool tips the operation has cut so far, on a grid of cells `reach`
@@ -1119,6 +1139,60 @@ mod tests {
         assert_eq!(parts(&long, &runs, 4.0), vec![(0.0, 40.0)]);
         // With no width read over it, the zone is kept whole.
         assert_eq!(parts(&long, &[], 4.0), vec![(0.0, 40.0)]);
+    }
+
+    #[test]
+    fn req_op_29_req_nfr_07_the_point_estimate_counts_every_ramp() {
+        // CodeRabbit's follow-up on #1136: after the first layer, every
+        // layer takes a traverse ramping down to it and one at its height,
+        // so the estimate the point budget is checked against must count
+        // both, or the budget lets through about twice its points.
+        use openchuck_types::job::{CancelToken, NoProgress};
+        let cancel = CancelToken::new();
+        let context = JobContext::new(&cancel, &NoProgress);
+        let stations: Vec<Station> = (0..=100)
+            .map(|k| {
+                let x = f64::from(k) * 0.1;
+                let tip = Point3::new(x, 0.0, 10.0);
+                Station {
+                    s: x,
+                    point: CutPoint {
+                        tip,
+                        a: Degrees(0.0),
+                        contact: tip,
+                    },
+                    depth: 10.0,
+                    width: 4.0,
+                    fresh: true,
+                    radius: 10.0,
+                    turning: 0.0,
+                }
+            })
+            .collect();
+        let span: Vec<&Station> = stations.iter().collect();
+        let axis = |_: Degrees| Vec3::new(0.0, 0.0, 1.0);
+        let slope = 5.0_f64.to_radians().tan();
+        for n in [2, 3, 20, 60] {
+            let pass = layered(&axis, &span, 10.0, n, slope, &context)
+                .unwrap()
+                .unwrap();
+            let estimate = span.len() as f64 * traverses(n, 10.0, slope, 10.0);
+            assert!(
+                pass.points.len() as f64 <= estimate,
+                "{n}: {} points, estimated {estimate}",
+                pass.points.len()
+            );
+            // And not far over: the estimate is the count, give or take
+            // the points shared where a traverse turns back.
+            assert!(
+                pass.points.len() as f64 >= 0.95 * estimate,
+                "{n}: {} points, estimated {estimate}",
+                pass.points.len()
+            );
+        }
+        // Cancelled, it stops.
+        cancel.cancel();
+        assert!(layered(&axis, &span, 10.0, 20, slope, &context).is_err());
     }
 
     /// Stations every tenth of a 4 mm tool along 200 mm, with the depth

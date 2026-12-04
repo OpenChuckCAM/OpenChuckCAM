@@ -1364,21 +1364,33 @@ mod tests {
         assert!((t - 5.0 * 2f64.sqrt()).abs() < 0.05, "{t}");
     }
 
-    /// The highest material over a disc read by brute force: every column
-    /// whose cell comes within `radius` of the axis line, every span's two
-    /// ends and points between, as the cell's nearest corner to the line.
+    /// The highest material over a disc read by brute force, each column's
+    /// material being its whole cell (the prism over the cell): points
+    /// across the cell's footprint, its corners and edges included, at every
+    /// span's two ends and points between, wherever they are within
+    /// `radius` of the axis line (CodeRabbit on #1136).
     fn top_by_samples(d: &DexelStock, centre: Point3, a: Vec3, radius: f64) -> f64 {
+        const ACROSS: u32 = 4;
+        const ALONG: u32 = 100;
+        let (cx, cy) = d.cell();
         let mut best = f64::NEG_INFINITY;
         for i in 0..d.nx {
             for j in 0..d.ny {
                 let (x, y) = d.column_centre(i, j);
                 for span in d.column(i, j) {
-                    for k in 0..=200 {
-                        let z = span[0] + (span[1] - span[0]) * f64::from(k) / 200.0;
-                        let p = Vec3::new(x - centre.x, y - centre.y, z - centre.z);
-                        let h = p.dot(a);
-                        if (p.dot(p) - h * h).max(0.0).sqrt() <= radius {
-                            best = best.max(h);
+                    for u in 0..=ACROSS {
+                        for v in 0..=ACROSS {
+                            let px = x + cx * (f64::from(u) / f64::from(ACROSS) - 0.5);
+                            let py = y + cy * (f64::from(v) / f64::from(ACROSS) - 0.5);
+                            for k in 0..=ALONG {
+                                let z =
+                                    span[0] + (span[1] - span[0]) * f64::from(k) / f64::from(ALONG);
+                                let p = Vec3::new(px - centre.x, py - centre.y, z - centre.z);
+                                let h = p.dot(a);
+                                if (p.dot(p) - h * h).max(0.0).sqrt() <= radius {
+                                    best = best.max(h);
+                                }
+                            }
                         }
                     }
                 }
@@ -1474,6 +1486,33 @@ mod tests {
             .top_over_disc(Point3::new(3.0, 0.0, 0.0), UnitVec3::Z, 0.15)
             .unwrap();
         assert!(clear.is_infinite() && clear < 0.0, "{clear}");
+    }
+
+    /// A taller cell beside the disc that the disc does not reach, more
+    /// than a cell clear of it, is not read: the answer is the material
+    /// under the disc, exactly (CodeRabbit on #1136).
+    #[test]
+    fn req_sim_16_req_tl_04_a_taller_cell_the_disc_misses_is_not_read() {
+        let stock = Stock::Box {
+            bounds: Aabb {
+                min: Point3::new(0.0, 0.0, -10.0),
+                max: Point3::new(4.0, 1.0, 0.0),
+            },
+        };
+        let mut d = DexelStock::from_stock(&stock, None, 1.0).unwrap();
+        assert_eq!((d.nx, d.ny), (4, 1));
+        // The column at X 3 to 4 stands 5 mm taller.
+        d.cols[3] = vec![[-10.0, 5.0]];
+        d.z_range = ZRange::default();
+        // The disc spans X 0.2 to 0.8, more than two cells from the tall one.
+        let centre = Point3::new(0.5, 0.5, -20.0);
+        let top = d.top_over_disc(centre, UnitVec3::Z, 0.3).unwrap();
+        assert!((top - 20.0).abs() < 1e-9, "{top}");
+        assert!((top - top_by_samples(&d, centre, Vec3::new(0.0, 0.0, 1.0), 0.3)).abs() < 1e-9);
+        // Over the tall cell's footprint, off its centre, its top is read.
+        let edge = Point3::new(3.1, 0.5, -20.0);
+        let top = d.top_over_disc(edge, UnitVec3::Z, 0.05).unwrap();
+        assert!((top - 25.0).abs() < 1e-9, "{top}");
     }
 
     /// An axis all but along the columns drifts sideways over the stock's
