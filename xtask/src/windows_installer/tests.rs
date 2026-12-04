@@ -316,13 +316,27 @@ fn req_nfr_02_the_update_test_does_not_run_off_windows() {
     assert!(err.contains("only on Windows"), "{err}");
 }
 
-/// The text of `Function <name>` in the script, up to its `FunctionEnd`.
+/// The text of `Function <name>` in the script, up to its `FunctionEnd`, with LF line ends: a
+/// Windows checkout may give the script CRLF ones (no `.gitattributes` rule fixes them).
 fn function_body(script: &str, name: &str) -> String {
+    let script = script.replace("\r\n", "\n");
     let start = script
         .find(&format!("Function {name}\n"))
         .unwrap_or_else(|| panic!("no Function {name} in the script"));
     let rest = &script[start..];
     rest[..rest.find("FunctionEnd").unwrap()].to_owned()
+}
+
+/// The helper reads the script the same with CRLF line ends, as a Windows checkout may give it.
+#[test]
+fn req_nfr_02_the_script_tests_read_a_crlf_script_the_same() {
+    let lf = script().replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    assert_ne!(lf, crlf);
+    assert_eq!(
+        function_body(&lf, "RestoreOld"),
+        function_body(&crlf, "RestoreOld")
+    );
 }
 
 /// Decision 0718 items 9 and 13 (CodeRabbit on #1093): a failed update that already wrote the new
