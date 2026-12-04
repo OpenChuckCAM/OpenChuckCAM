@@ -368,7 +368,7 @@ fn passes(
     // (decision record 0345).
     let (passes, layered) = crate::finishing::layers(input, passes, parameters)?;
     // Limit tool load's layers over the heavy stretches, when on (OP-29).
-    let relief = crate::load_relief::relieve(input, passes, parameters)?;
+    let relief = crate::load_relief::relieve(input, passes, parameters, context)?;
     let mut passes = relief.passes;
     // Then whole turns take the tool to the rotary axis past each point.
     let first = angles.first().copied().unwrap_or(0.0);

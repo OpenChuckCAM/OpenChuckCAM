@@ -613,3 +613,16 @@ fn req_op_29_a_stock_read_by_rays_is_read_across_the_tool() {
     let rays = made_in(&f, stock(true).as_ref(), &HelicalFinishing, &limited(2.0));
     assert!(raised_before_the_rib(&rays));
 }
+
+#[test]
+fn req_op_29_req_nfr_07_a_limit_that_would_need_too_many_layers_is_refused() {
+    // CodeRabbit on #1136: a tiny limit over deep stock would ask for
+    // thousands of layers on every pass. It is refused with the setting to
+    // change, before the points are made (NFR-07).
+    let f = cylinder(12.0);
+    for s in [&AxialFinishing as &dyn Strategy, &HelicalFinishing] {
+        let err = made(&f, s, &limited(0.0001)).unwrap_err();
+        assert!(err.contains("tool_load_limit"), "{}: {err}", s.name());
+        assert!(err.contains("Largest cut section"), "{}: {err}", s.name());
+    }
+}

@@ -503,8 +503,13 @@ fn rough(
             let (notes, mut warnings) = report(job.spacing, tally);
             // Limit tool load's halves over the heavy zones, when on
             // (OP-29; decision record 0698, Q4 option C).
-            let relief =
-                crate::load_relief::relieve_roughing(input, passes, parameters, job.stepdown)?;
+            let relief = crate::load_relief::relieve_roughing(
+                input,
+                passes,
+                parameters,
+                job.stepdown,
+                context,
+            )?;
             warnings.extend(relief.warnings);
             Ok((
                 relief.passes,

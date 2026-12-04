@@ -944,7 +944,7 @@ fn passes(
     // record 0345).
     let (passes, layered) = crate::finishing::layers(input, passes, parameters)?;
     // Limit tool load's layers over the heavy stretches, when on (OP-29).
-    let relief = crate::load_relief::relieve(input, passes, parameters)?;
+    let relief = crate::load_relief::relieve(input, passes, parameters, context)?;
     let mut passes = relief.passes;
     // The free ends, in layers down beside them (decision record 0344).
     let free = crate::finishing::free_ends(

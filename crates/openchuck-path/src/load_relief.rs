@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 
 use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
+use openchuck_types::job::JobContext;
 use openchuck_types::units::Degrees;
 
 use crate::error::{PathError, Result};
@@ -375,8 +376,9 @@ pub(crate) fn relieve(
     input: &StrategyInput<'_>,
     passes: Vec<Pass>,
     parameters: &Parameters,
+    context: &JobContext<'_>,
 ) -> Result<Relief> {
-    relieve_with(input, passes, parameters, None)
+    relieve_with(input, passes, parameters, None, context)
 }
 
 /// Limit tool load on rotary roughing's `passes` (decision record 0698, Q4
@@ -390,8 +392,9 @@ pub(crate) fn relieve_roughing(
     passes: Vec<Pass>,
     parameters: &Parameters,
     stepdown: f64,
+    context: &JobContext<'_>,
 ) -> Result<Relief> {
-    relieve_with(input, passes, parameters, Some(stepdown))
+    relieve_with(input, passes, parameters, Some(stepdown), context)
 }
 
 /// [`relieve`], or with `roughing` (its Stepdown, mm) roughing's two half
@@ -401,6 +404,7 @@ fn relieve_with(
     passes: Vec<Pass>,
     parameters: &Parameters,
     roughing: Option<f64>,
+    context: &JobContext<'_>,
 ) -> Result<Relief> {
     if !parameters.flag(parameter::LIMIT_TOOL_LOAD).unwrap_or(false) {
         return Ok(Relief {
@@ -443,6 +447,7 @@ fn relieve_with(
     // zones and short stretches each pass finds on its own.
     let mut plans: Vec<Plan> = Vec::with_capacity(passes.len());
     for pass in passes {
+        context.check_cancelled()?;
         let stations = stations(input, &pass, diameter, &mut near);
         let mut allowed = Vec::with_capacity(stations.len());
         let mut own = vec![false; stations.len()];
@@ -509,6 +514,8 @@ fn relieve_with(
     // Rules 5 to 8: the layers over each zone, before its pass.
     let mut out = Vec::with_capacity(plans.len());
     let (mut relieved, mut layers_made, mut spikes) = (0_usize, 0_usize, Vec::new());
+    // The points the layers add, against MOST_POINTS (NFR-07).
+    let mut points_made = 0_usize;
     // Roughing's halves still past the limit: (X, A, half, allowed).
     let mut beyond: Vec<(f64, f64, f64, f64)> = Vec::new();
     for (plan, marks) in plans.into_iter().zip(relieve_at) {
@@ -580,7 +587,34 @@ fn relieve_with(
                 .iter()
                 .filter(|s| s.s >= zone.start - diameter && s.s <= zone.end + diameter)
                 .collect();
+            // Before making them: the traverses the layers and the ramps
+            // between them take, at the span's stations each.
+            let length = span
+                .first()
+                .zip(span.last())
+                .map_or(0.0, |(a, b)| (b.s - a.s).abs());
+            let ramps = if length > 0.0 {
+                (deepest / (slope * length)).ceil()
+            } else {
+                0.0
+            };
+            let traverses = (n as f64 - 1.0) + ramps;
+            let estimate = span.len() as f64 * traverses;
+            if !estimate.is_finite() || points_made as f64 + estimate > MOST_POINTS as f64 {
+                return Err(PathError::parameter(
+                    parameter::TOOL_LOAD_LIMIT,
+                    format!(
+                        "Limit tool load would cut the stock over these passes in {n} layers \
+                         or more where it is deepest, more points than the {MOST_POINTS} it \
+                         makes for one operation. Set a larger Largest cut section for this \
+                         operation, rough the part first in this setup, or take a smaller \
+                         stepover"
+                    ),
+                ));
+            }
+            context.check_cancelled()?;
             if let Some(mut layered) = layered(input, &span, deepest, n, slope) {
+                points_made += layered.points.len();
                 // It cuts first: it starts what the pass started, from the
                 // same stock, linked the same way.
                 layered.helical_pass_start = pass.helical_pass_start;
@@ -802,6 +836,10 @@ fn depth_over(
         }
     }
 }
+
+/// The most points Limit tool load adds to one operation (NFR-07; CodeRabbit
+/// on #1136): past it, the operation is refused with the setting to change.
+pub const MOST_POINTS: usize = 4_000_000;
 
 /// The rays read round each ring of the disc where the stock answers no
 /// disc query.
