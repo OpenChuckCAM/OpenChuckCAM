@@ -37,6 +37,7 @@ mod conflicts;
 mod coverage;
 mod deps;
 mod examples_zip;
+mod fuzz_lock;
 mod glibc_floor;
 mod golden;
 mod icon;
@@ -78,6 +79,10 @@ enum Check {
     Licences,
     /// Dependency pins, single declaration and NFR-14 records.
     Records,
+    /// Make `fuzz/Cargo.lock` agree with the product's versions, then check it (issue #876):
+    /// the fuzz workspace's own crates updated, then each drifted crate moved to the product's
+    /// version with `cargo update --precise`, one at a time.
+    FuzzLock,
     /// Traceability report from requirement-ID test names.
     Trace {
         /// Read test names from this file (one per line) instead of running `cargo test -- --list`.
@@ -336,6 +341,7 @@ fn run() -> Result<bool> {
         Check::Messages => vec![("messages", messages::check(&root)?)],
         Check::Licences => vec![("licences", licences::check(&root)?)],
         Check::Records => vec![("records", records::check(&root)?)],
+        Check::FuzzLock => vec![("fuzz-lock", fuzz_lock::refresh(&root)?)],
         Check::Trace { tests_from, report } => {
             vec![(
                 "trace",

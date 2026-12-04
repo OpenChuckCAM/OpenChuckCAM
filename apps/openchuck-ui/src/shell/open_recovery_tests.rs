@@ -34,6 +34,8 @@ fn crashed(folder: &Path, config: &Path, name: &str) {
         std::thread::sleep(Duration::from_millis(1));
     }
     drop(session);
+    // Its own deadline, so a slow readiness above cannot spend this one's budget (issue #1033).
+    let deadline = Instant::now() + crate::testing::wait_limit(300);
     while Catalog::read(folder).unwrap().live {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));

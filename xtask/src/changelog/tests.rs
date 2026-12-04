@@ -1438,6 +1438,49 @@ fn changelog_flow_start_release_takes_an_entry_with_an_indented_comment_whole() 
     assert!(new.contains("  and its continuation."), "{new}");
 }
 
+/// Issue #912: an indented comment that holds a blank line followed by unindented text.
+const MULTI_LINE_COMMENT: [&str; 7] = [
+    "- **A.** One,",
+    "  <!-- a note for reviewers",
+    "",
+    "unindented text inside the comment",
+    "  -->",
+    "  and its continuation.",
+    "- **B.** Two.",
+];
+
+#[test]
+fn changelog_flow_an_indented_multi_line_comment_stays_inside_its_entry() {
+    let text = notes(&MULTI_LINE_COMMENT);
+    assert_eq!(
+        development_entries(&text),
+        vec![
+            "- **A.** One,\n  <!-- a note for reviewers\n\nunindented text inside the comment\n  -->\n  and its continuation.",
+            "- **B.** Two."
+        ]
+    );
+}
+
+#[test]
+fn changelog_flow_start_release_takes_an_entry_with_an_indented_multi_line_comment_whole() {
+    let text = notes(&MULTI_LINE_COMMENT);
+    let after = start_release(&text, "0.60.0").expect("drafted");
+    let dev = after
+        .get(after.find("## Development version").expect("dev")..)
+        .expect("dev");
+    assert!(
+        !dev.contains("-->") && !dev.contains("continuation") && !dev.contains("unindented text"),
+        "{dev}"
+    );
+    let new = after
+        .get(after.find("## 0.60.0").expect("new")..after.find("## 0.55.0").expect("old"))
+        .expect("new");
+    assert!(
+        new.contains("unindented text inside the comment\n  -->\n  and its continuation."),
+        "{new}"
+    );
+}
+
 #[test]
 fn changelog_flow_only_a_published_crates_deleted_changelog_is_ignored() {
     let repo = Repo::new("moved-changelog");

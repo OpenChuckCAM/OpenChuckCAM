@@ -1454,7 +1454,9 @@ fn req_op_21_cli_default_tabs_add_the_ends_that_have_one() {
         out.stderr
     );
     assert!(!out.stdout.contains("tab 2:"), "{}", out.stdout);
-    // With neither end possible, the command refuses, naming both, and stores nothing.
+    // With neither end possible, the command refuses, naming both, and stores nothing:
+    // not the cleared tabs, not the held start (issue #924: the setup file is unchanged).
+    let before = setup_files(&project);
     let out = run(&args(&[
         "setup",
         p,
@@ -1471,6 +1473,22 @@ fn req_op_21_cli_default_tabs_add_the_ends_that_have_one() {
         out.stderr
     );
     assert!(!out.stderr.contains("panicked"), "{}", out.stderr);
+    assert!(!before.is_empty());
+    assert_eq!(setup_files(&project), before);
+}
+
+/// Every file of the project's `setups` folder, by name, with its bytes.
+fn setup_files(project: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(project.join("setups"))
+        .unwrap()
+        .map(|e| {
+            let path = e.unwrap().path();
+            (
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+                std::fs::read(&path).unwrap(),
+            )
+        })
+        .collect()
 }
 
 #[test]

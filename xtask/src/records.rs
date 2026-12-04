@@ -9,7 +9,8 @@
 //!
 //! The fuzz workspace (`fuzz/Cargo.toml`) needs a nightly toolchain and cannot
 //! join the main workspace, so its third-party dependencies are pinned and
-//! recorded in the same way in its own manifest.
+//! recorded in the same way in its own manifest; its lock file and exact pins follow the main
+//! workspace's ([`crate::fuzz_lock`], issue #876).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -165,6 +166,7 @@ pub fn check(root: &Path) -> Result<Findings> {
                 findings.extend(check_pins("fuzz/Cargo.toml", deps, &register));
             }
         }
+        findings.extend(crate::fuzz_lock::check(root)?);
     }
     findings.extend(crate::registers::check(root)?);
     Ok(findings)
