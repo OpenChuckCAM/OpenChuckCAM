@@ -514,6 +514,16 @@ Built by lane TOOL-LOAD on branch `claude/lane-tool-load-tl2a` (pull request to 
 - **Issue #960, item 1.** The engaged-length maximum of a stretch is kept in a monotonic deque (`openchuck-sim`), with the same results.
 - **No breaking change.** `openchuck-path` gains the `load_relief` module, `params::Unit::SquareMillimetres` (the enum is non-exhaustive) and `topic::TOOL_LOAD`, and there is no version bump. There is no project schema change. G-code changes only for operations that turn Limit tool load on.
 
+- **Review of #1136 (CodeRabbit, 4 Dec 2026).** All ten findings were confirmed and fixed with tests:
+  - Zones are found over the whole pass and then split by the width the pass cuts, only where each part is at least three diameters long. Before, a heavy stretch was cut short where it changed from a first cut to a cut beside an earlier one.
+  - A stock with no disc query (rotary roughing's carried stock) is read by rays across the tool's disc, not down its centre alone.
+  - On a closed pass (a ring), the layers end where the pass starts, and the pass is linked low there, so no retract is added inside the zone (rule 7).
+  - The relief is held to `MOST_POINTS` (4,000,000 points an operation) and refused past it, naming the setting (NFR-07). It also stops when the job is cancelled.
+  - Face free ends' and Finish to a point's turns, which step down by the Stepdown, are warned of where they pass the limit with the whole tool cutting (OP-29: the operation says where it cannot keep within the limit).
+  - Roughing compares each station's half with its own allowance, and its note does not claim the limit was kept where it was not.
+  - The flute warning does not suggest Finishing layers while Limit tool load hides it.
+  - The disc query has analytic tests of a cell grazed off its centre and a cell more than one away.
+
 ### The public crankshaft, finish alone (the Load criterion: not met as written; the owner ruled B, TL-1c)
 
 This is the setup of `flute_check`: a 35 × 35 mm box blank, a 3.175 mm flat end with 25 mm of flute, and helical finishing at a 1 mm stepover with tolerance 0.1, simulated at 1 mm cells against 12.70 mm².

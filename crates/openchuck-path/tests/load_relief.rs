@@ -658,7 +658,7 @@ fn req_op_29_no_retract_where_the_layers_end_where_their_pass_starts() {
     let clearance = 12.0 + 5.0;
     let rings = ("pass_shape", ParameterValue::Text("rings".to_owned()));
     let off = retracts(
-        &made(&f, &HelicalFinishing, &[rings.clone()]).unwrap(),
+        &made(&f, &HelicalFinishing, std::slice::from_ref(&rings)).unwrap(),
         clearance,
     );
     let mut on = limited(1.5);
