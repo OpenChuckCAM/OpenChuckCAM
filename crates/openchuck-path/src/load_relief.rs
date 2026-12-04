@@ -967,16 +967,17 @@ fn stations(
 /// `radius`, material higher up the tool sweeps further than the tip, so a
 /// cut `d` deep removes `width * (d + turning * d² / (2 radius))` per
 /// millimetre of the tip's travel. With no turn it is `ratio` (the record's
-/// rule 1); near the axis it is small, never below a micrometre.
+/// rule 1); near the axis it is small. Never more than `ratio`, however
+/// small: a limit too small for the layers relief cuts is refused, not
+/// raised (CodeRabbit on #1136).
 fn allowed_depth(ratio: f64, radius: f64, turning: f64) -> f64 {
     let k = turning.clamp(0.0, 1.0) / (2.0 * radius.max(1e-3));
-    let d = if k * ratio < 1e-9 {
+    if k * ratio < 1e-9 {
         ratio
     } else {
         // k d² + d - ratio = 0.
         2.0 * ratio / (1.0 + (1.0 + 4.0 * k * ratio).sqrt())
-    };
-    d.max(1e-3)
+    }
 }
 
 /// How deep the stock stands over the tool's end at `point`, along the tool
@@ -1231,6 +1232,26 @@ mod tests {
         assert_eq!(parts(&long, &runs, 4.0), vec![(0.0, 40.0)]);
         // With no width read over it, the zone is kept whole.
         assert_eq!(parts(&long, &[], 4.0), vec![(0.0, 40.0)]);
+    }
+
+    #[test]
+    fn req_op_29_the_allowed_depth_is_never_more_than_the_limit_allows() {
+        // CodeRabbit's review of be998d8b on #1136: the allowed depth is the
+        // limit over the width, less on a turning pass, and never more,
+        // however small the limit; a limit too small to cut in the layers
+        // relief makes is refused, not raised.
+        for ratio in [4.0, 0.1, 1e-3, 3.15e-4, 1e-6] {
+            for (radius, turning) in [(10.0, 0.0), (10.0, 1.0), (0.5, 1.0), (1e-6, 1.0)] {
+                let d = allowed_depth(ratio, radius, turning);
+                assert!(d > 0.0 && d.is_finite(), "{ratio} {radius} {turning}: {d}");
+                assert!(
+                    d <= ratio * (1.0 + 1e-12),
+                    "{ratio} {radius} {turning}: {d}"
+                );
+            }
+            // A pass that does not turn is allowed the limit over the width.
+            assert!((allowed_depth(ratio, 10.0, 0.0) - ratio).abs() <= 1e-12 * ratio);
+        }
     }
 
     #[test]
