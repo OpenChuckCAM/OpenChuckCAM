@@ -507,13 +507,13 @@ Built by lane TOOL-LOAD on branch `claude/lane-tool-load-tl1c` (pull request to 
 - **The measure** (`openchuck-sim`). Each move also records `MoveLoad::swept`: summed pose to pose, how far the point on the tool axis halfway up what that pose removed travelled (the tip where it removed nothing). The stretches, at least one tool diameter of that travel, and their cut sections are taken along it. On a pass along X it equals the tip's travel, so the slot cases are unchanged. The removal rate (volume over time), the engaged length and the volume are unchanged.
 - **Wording.** The Tool load warning, the Results tooltip and the guide say "the material removed per millimetre the cutting edge in the material travels". The guide's definition says the travel is measured halfway up the cutting edge in the material.
 - **Not changed.** There is no library-family change (`openchuck-sim` and `openchuck-app` only), no project schema, and no toolpath or G-code. Results stay deterministic: each pose's contribution is added in pose order. Figures past the limit change wherever A turns: fewer and smaller near the axis.
-- **Proposed requirement wording, for the owner (not yet in `docs/requirements.md`).** SIM-16's clause "the material removed per millimetre of travel (the cut section)" would read:
+- **Requirement wording, accepted by the project owner on 4 Dec 2026 (Q-SIM16-WORDING, A), relayed by the coordinator (decision 0049).** SIM-16's clause "the material removed per millimetre of travel (the cut section)" now reads, in `docs/requirements.md`:
 
   > the material removed per millimetre travelled by the middle of the cutting edge in the material (the cut section; where the part turns, it is the cut's cross-section however near the rotary axis the tool's tip is)
 
-  The verification-plan row of SIM-16 would add: "a groove turned with the tool's tip near the rotary axis measures its width times its depth within a tenth of it."
+  The verification-plan row of SIM-16 adds: "a groove turned with the tool's tip near the rotary axis measures its width times its depth within a tenth of it."
 
-  Both are edited in this pull request once the owner approves the text.
+  The owner approved the six wording changes as sent: the Tool load warning, the Results tooltip, the guide's Cut section definition and its Messages example, the SIM-16 clause and the verification-plan row.
 - **Follow-up, planned:** TL-2a's turning correction to rule 1 (the owner's answer A to Q-TL2A-1) matched the tip-travel measure. Under this measure a cut's section is about `w d` on any pass, so the allowed depth goes back to the record's limit over width. A small follow-up pull request after both merge removes `allowed_depth`'s turning term, re-runs the crankshaft relief against this measure, and records the figures in *As built (TL-2a)*.
 
 ## Verification (TL-1c)
