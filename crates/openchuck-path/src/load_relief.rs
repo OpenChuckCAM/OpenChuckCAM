@@ -41,6 +41,40 @@ pub const MIN_EXTENT_DIAMETERS: f64 = 3.0;
 /// away cuts as a first pass does, with the whole diameter (rule 1).
 pub const FRESH_WIDTH: f64 = 0.75;
 
+/// `zone` in the parts that lie in each of `runs` (stretches of one width
+/// along the pass, in order), with any part shorter than three tool
+/// diameters joined to the part before it, or to the one after it where it
+/// is the first: so a zone keeps its extent where the width the pass cuts
+/// changes inside it (CodeRabbit on #1136), and parts long enough keep their
+/// own layer counts.
+pub(crate) fn parts(zone: &Zone, runs: &[(f64, f64)], diameter: f64) -> Vec<(f64, f64)> {
+    let least = MIN_EXTENT_DIAMETERS * diameter;
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for &(from, to) in runs {
+        let (a, b) = (from.max(zone.start), to.min(zone.end));
+        if b <= a {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if b - a < least => last.1 = b,
+            _ => out.push((a, b)),
+        }
+    }
+    if out.len() >= 2
+        && let Some(&(a, b)) = out.first()
+        && b - a < least
+    {
+        out.remove(0);
+        if let Some(next) = out.first_mut() {
+            next.0 = a;
+        }
+    }
+    if out.is_empty() {
+        out.push((zone.start, zone.end));
+    }
+    out
+}
+
 /// One pass as rules 1 to 3 find it on its own.
 struct Plan {
     pass: Pass,
@@ -51,6 +85,9 @@ struct Plan {
     own: Vec<bool>,
     /// The stations at the middle of its short heavy stretches.
     short: Vec<usize>,
+    /// Its runs of a first cut's and a later cut's stations, as stretches
+    /// along it, mm: each has its own width (rule 1).
+    runs: Vec<(f64, f64)>,
 }
 
 /// Rule 4 of the record: which stations of each pass are relieved once the
@@ -450,8 +487,7 @@ fn relieve_with(
         context.check_cancelled()?;
         let stations = stations(input, &pass, diameter, &mut near);
         let mut allowed = Vec::with_capacity(stations.len());
-        let mut own = vec![false; stations.len()];
-        let mut short = Vec::new();
+        let mut runs = Vec::new();
         let mut start = 0;
         while start < stations.len() {
             let fresh = stations.get(start).is_some_and(|s| s.fresh);
@@ -471,42 +507,44 @@ fn relieve_with(
                 widths.sort_by(f64::total_cmp);
                 widths.get(widths.len() / 2).copied().unwrap_or(diameter)
             };
-            let here: Vec<f64> = run
-                .iter()
-                .map(|st| allowed_depth(limit / width, st.radius, st.turning).min(flutes))
-                .collect();
-            // The zones are found on the depth as a share of what is
-            // allowed at each station, against one.
-            let at: Vec<(f64, f64)> = run
-                .iter()
-                .zip(&here)
-                .map(|(st, a)| (st.s, st.depth / a))
-                .collect();
-            let (found, spikes) = zones(&at, 1.0, diameter);
-            for zone in found {
-                for (k, st) in run.iter().enumerate() {
-                    if st.s >= zone.start
-                        && st.s <= zone.end
-                        && let Some(flag) = own.get_mut(start + k)
-                    {
-                        *flag = true;
-                    }
-                }
-            }
-            for spike in spikes {
-                if let Some(k) = run.iter().position(|st| st.s >= spike.at) {
-                    short.push(start + k);
-                }
-            }
-            allowed.extend(here);
+            allowed.extend(
+                run.iter()
+                    .map(|st| allowed_depth(limit / width, st.radius, st.turning).min(flutes)),
+            );
+            // The run reaches to where the next one starts.
+            let from = run.first().map_or(0.0, |st| st.s);
+            let to = stations
+                .get(end)
+                .or_else(|| run.last())
+                .map_or(from, |st| st.s);
+            runs.push((from, to));
             start = end;
         }
+        // The zones over the whole pass, on the depth as a share of what is
+        // allowed at each station, against one, so a heavy stretch is not
+        // cut short where the width the pass cuts changes (CodeRabbit on
+        // #1136).
+        let at: Vec<(f64, f64)> = stations
+            .iter()
+            .zip(&allowed)
+            .map(|(st, a)| (st.s, st.depth / a))
+            .collect();
+        let (found, spiked) = zones(&at, 1.0, diameter);
+        let own: Vec<bool> = stations
+            .iter()
+            .map(|st| found.iter().any(|z| st.s >= z.start && st.s <= z.end))
+            .collect();
+        let short: Vec<usize> = spiked
+            .iter()
+            .filter_map(|spike| stations.iter().position(|st| st.s >= spike.at))
+            .collect();
         plans.push(Plan {
             pass,
             stations,
             allowed,
             own,
             short,
+            runs,
         });
     }
     // Rule 4: across neighbouring passes.
@@ -524,29 +562,16 @@ fn relieve_with(
             stations,
             allowed,
             short,
+            runs,
             ..
         } = plan;
-        // The zones once more, on the stations marked, run by run of a
-        // first pass's and a later pass's stations as rule 1 read them.
-        let mut found: Vec<Zone> = Vec::new();
-        let mut start = 0;
-        while start < stations.len() {
-            let fresh = stations.get(start).is_some_and(|s| s.fresh);
-            let end = stations
-                .iter()
-                .skip(start)
-                .position(|s| s.fresh != fresh)
-                .map_or(stations.len(), |k| start + k);
-            let at: Vec<(f64, f64)> = stations
-                .get(start..end)
-                .unwrap_or_default()
-                .iter()
-                .zip(marks.get(start..end).unwrap_or_default())
-                .map(|(st, m)| (st.s, if *m { 2.0 } else { 0.0 }))
-                .collect();
-            found.extend(zones(&at, 1.0, diameter).0);
-            start = end;
-        }
+        // The zones once more, over the whole pass, on the stations marked.
+        let at: Vec<(f64, f64)> = stations
+            .iter()
+            .zip(&marks)
+            .map(|(st, m)| (st.s, if *m { 2.0 } else { 0.0 }))
+            .collect();
+        let found = zones(&at, 1.0, diameter).0;
         let inside = |s: f64| found.iter().any(|z| s >= z.start && s <= z.end);
         for k in short {
             if let (Some(st), Some(a)) = (stations.get(k), allowed.get(k))
@@ -555,7 +580,19 @@ fn relieve_with(
                 spikes.push((st.point.tip.x, st.point.a.value(), st.depth, *a));
             }
         }
-        for zone in found {
+        // Each zone in parts of one width, each with its own layer count;
+        // a part shorter than three diameters joins its neighbour.
+        let pieces: Vec<Zone> = found
+            .iter()
+            .flat_map(|z| {
+                parts(z, &runs, diameter).into_iter().map(|(a, b)| Zone {
+                    start: a,
+                    end: b,
+                    deepest: z.deepest,
+                })
+            })
+            .collect();
+        for zone in pieces {
             let within = || {
                 stations
                     .iter()
@@ -978,6 +1015,32 @@ mod tests {
     #![allow(clippy::float_cmp)]
 
     use super::*;
+
+    #[test]
+    fn req_op_29_a_zone_is_not_cut_short_where_the_width_it_cuts_changes() {
+        // CodeRabbit on #1136: a heavy stretch 20 mm long with a 4 mm tool,
+        // where the pass changes from a first cut to a cut beside an earlier
+        // one at 11 mm: neither part reaches three diameters, so the zone is
+        // kept whole, not left as two spikes.
+        let zone = Zone {
+            start: 0.0,
+            end: 20.0,
+            deepest: 3.0,
+        };
+        let runs = [(0.0, 11.0), (11.0, 20.0)];
+        assert_eq!(parts(&zone, &runs, 4.0), vec![(0.0, 20.0)]);
+        // Long enough parts keep their own layer counts.
+        let long = Zone {
+            start: 0.0,
+            end: 40.0,
+            deepest: 3.0,
+        };
+        let runs = [(-5.0, 25.0), (25.0, 45.0)];
+        assert_eq!(parts(&long, &runs, 4.0), vec![(0.0, 25.0), (25.0, 40.0)]);
+        // A short part between two long ones joins the one before it.
+        let runs = [(-5.0, 18.0), (18.0, 22.0), (22.0, 45.0)];
+        assert_eq!(parts(&long, &runs, 4.0), vec![(0.0, 22.0), (22.0, 40.0)]);
+    }
 
     /// Stations every tenth of a 4 mm tool along 200 mm, with the depth
     /// `depth(s)`.
