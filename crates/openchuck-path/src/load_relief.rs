@@ -1106,6 +1106,11 @@ mod tests {
         // A short part between two long ones joins the one before it.
         let runs = [(-5.0, 18.0), (18.0, 22.0), (22.0, 45.0)];
         assert_eq!(parts(&long, &runs, 4.0), vec![(0.0, 22.0), (22.0, 40.0)]);
+        // A short first part joins the one after it.
+        let runs = [(-5.0, 5.0), (5.0, 45.0)];
+        assert_eq!(parts(&long, &runs, 4.0), vec![(0.0, 40.0)]);
+        // With no width read over it, the zone is kept whole.
+        assert_eq!(parts(&long, &[], 4.0), vec![(0.0, 40.0)]);
     }
 
     /// Stations every tenth of a 4 mm tool along 200 mm, with the depth
