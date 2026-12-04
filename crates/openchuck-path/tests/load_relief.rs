@@ -666,3 +666,50 @@ fn req_op_29_no_retract_where_the_layers_end_where_their_pass_starts() {
     let on = retracts(&made(&f, &HelicalFinishing, &on).unwrap(), clearance);
     assert!(on <= off, "{off} retracts off, {on} on");
 }
+
+#[test]
+fn req_op_29_free_end_turns_past_the_limit_are_warned_by_place() {
+    // CodeRabbit on #1136 (OP-29: where a strategy cannot keep within the
+    // limit, it says so and where): Face free ends steps down beside the
+    // part's end faces by the Stepdown, which Limit tool load does not
+    // change. With a Stepdown of 1 mm and a limit of 1 mm², a turn with the
+    // whole tool in the material is past it, and the warning names the end.
+    let f = cylinder(12.0);
+    for s in [&AxialFinishing as &dyn Strategy, &HelicalFinishing] {
+        let mut on = limited(1.0);
+        on.push(("face_free_ends", ParameterValue::Flag(true)));
+        on.push(("stepdown", ParameterValue::Number(1.0)));
+        let path = made(&f, s, &on).unwrap();
+        let warning = path
+            .notices
+            .iter()
+            .find(|n| n.text.contains("Face free ends"))
+            .unwrap_or_else(|| panic!("{}: no warning: {:?}", s.name(), path.notices));
+        assert!(
+            warning.text.contains("Stepdown"),
+            "{}: {}",
+            s.name(),
+            warning.text
+        );
+        assert!(
+            warning.text.contains("X "),
+            "{}: {}",
+            s.name(),
+            warning.text
+        );
+        // Within the limit, nothing is said.
+        let mut within = limited(100.0);
+        within.push(("face_free_ends", ParameterValue::Flag(true)));
+        within.push(("stepdown", ParameterValue::Number(1.0)));
+        let path = made(&f, s, &within).unwrap();
+        assert!(
+            !path
+                .notices
+                .iter()
+                .any(|n| n.text.contains("does not relieve")),
+            "{}: {:?}",
+            s.name(),
+            path.notices
+        );
+    }
+}

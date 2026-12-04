@@ -732,6 +732,14 @@ fn passes(
             parameters,
             (start, sign, step),
         )?;
+        // Limit tool load leaves the free ends' turns as they are: it says
+        // where they pass its limit (OP-29).
+        let free_load = crate::load_relief::unrelieved(
+            input,
+            &free.passes,
+            parameters,
+            "Face free ends' turns beside the end faces",
+        );
         passes.extend(free.passes);
         let faced = free.faced;
         // Finish to a point (decision record 0695, Q2): past each end that
@@ -752,10 +760,11 @@ fn passes(
         let (run_past, _) = crate::finishing::layers(input, run_past, parameters)?;
         let past_relief = crate::load_relief::relieve(input, run_past, parameters, context)?;
         passes.extend(past_relief.passes);
+        let mut turns_down = Vec::new();
         for end in &pointed {
             let top = crate::finishing::top_at_edge(input, &grown, leave, end);
             let at = start + sign * 360.0 * (end.edge - x0) / pitch;
-            passes.extend(crate::finishing::turns_to_the_axis(
+            turns_down.extend(crate::finishing::turns_to_the_axis(
                 input,
                 end,
                 top,
@@ -764,6 +773,13 @@ fn passes(
                 context,
             )?);
         }
+        let point_load = crate::load_relief::unrelieved(
+            input,
+            &turns_down,
+            parameters,
+            "Finish to a point's turns down to the rotary axis",
+        );
+        passes.extend(turns_down);
         let notes = ring_note
             .into_iter()
             .chain(extend_note)
@@ -777,6 +793,8 @@ fn passes(
         let mut warnings = free.warnings;
         warnings.extend(relief.warnings);
         warnings.extend(past_relief.warnings);
+        warnings.extend(free_load);
+        warnings.extend(point_load);
         warnings.extend(crate::finishing::point_warnings(input, &pointed, &faced));
         warnings.extend(spaced_warning);
         warnings.extend(faces::held_warning(&found.held));

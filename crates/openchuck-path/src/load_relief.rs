@@ -41,6 +41,62 @@ pub const MIN_EXTENT_DIAMETERS: f64 = 3.0;
 /// away cuts as a first pass does, with the whole diameter (rule 1).
 pub const FRESH_WIDTH: f64 = 0.75;
 
+/// The warning for cuts that Limit tool load leaves as the strategy makes
+/// them, `what` (Face free ends' turns, Finish to a point's turns): they
+/// step down by the Stepdown with up to the whole tool in the material, so
+/// where that is past the depth the limit allows, the operation says so and
+/// where they start (OP-29; CodeRabbit on #1136). `None` with Limit tool load off,
+/// with no such cuts, or within the limit.
+pub(crate) fn unrelieved(
+    input: &StrategyInput<'_>,
+    passes: &[Pass],
+    parameters: &Parameters,
+    what: &str,
+) -> Option<Notice> {
+    if !parameters.flag(parameter::LIMIT_TOOL_LOAD).unwrap_or(false) {
+        return None;
+    }
+    let limit = parameters
+        .number(parameter::TOOL_LOAD_LIMIT)
+        .ok()
+        .filter(|l| l.is_finite() && *l > 0.0)?;
+    let stepdown = parameters
+        .number(crate::finishing::parameter::STEPDOWN)
+        .ok()
+        .filter(|s| s.is_finite() && *s > 0.0)?;
+    let diameter = 2.0 * input.tool.cutting_radius();
+    if !(diameter.is_finite() && diameter > 0.0) {
+        return None;
+    }
+    let flutes = input.tool.top();
+    let flutes = if flutes.is_finite() && flutes > 0.0 {
+        flutes
+    } else {
+        f64::INFINITY
+    };
+    // The depth the limit allows with the whole diameter cutting: the
+    // limit over the diameter (rule 1, without the turning term, which
+    // measures the tip's travel and grows without bound where these turns
+    // reach the rotary axis).
+    let allowed = (limit / diameter).min(flutes);
+    if stepdown <= allowed {
+        return None;
+    }
+    // Where: the first point of these cuts.
+    let first = passes.iter().flat_map(|p| p.points.first()).next()?;
+    let (x, a) = (first.tip.x, first.a.value());
+    Some(
+        Notice::warning(format!(
+            "Limit tool load does not relieve {what}: they step down by the Stepdown, \
+             {stepdown} mm, with up to the whole tool in the material, past the {allowed:.3} mm \
+             the largest cut section of {limit} mm² allows, from {}, A {a:.1}°. Take \
+             a smaller Stepdown for this operation, or rough the ends first",
+            crate::words::x(x),
+        ))
+        .about(topic::TOOL_LOAD),
+    )
+}
+
 /// `zone` in the parts that lie in each of `runs` (stretches of one width
 /// along the pass, in order), with any part shorter than three tool
 /// diameters joined to the part before it, or to the one after it where it
