@@ -1322,13 +1322,72 @@ pub fn start_release(text: &str, version: &str) -> Result<String> {
 
 /// The `### ` headings of the `## <version>` section `[start, end)` that name one of the
 /// [`SECTIONS`], with their line and their place in the order.
-fn known_headings(lines: &[&str], start: usize, end: usize) -> Vec<(usize, usize)> {
+fn known_headings(
+    lines: &[&str],
+    commented: &[bool],
+    start: usize,
+    end: usize,
+) -> Vec<(usize, usize)> {
     (start..end)
+        .filter(|&i| !commented.get(i).copied().unwrap_or(false))
         .filter_map(|i| {
             let name = lines.get(i)?.strip_prefix("### ")?.trim();
             SECTIONS.iter().position(|s| *s == name).map(|k| (i, k))
         })
         .collect()
+}
+
+/// For each line, whether it is part of an HTML comment (the opening line, the lines between and the
+/// closing line): a line there that starts with `#` is no heading.
+fn comment_mask(lines: &[&str]) -> Vec<bool> {
+    let mut mask = vec![false; lines.len()];
+    let mut i = 0;
+    while i < lines.len() {
+        if opens_comment(lines.get(i).copied().unwrap_or("")) {
+            let end = comment_end(lines, i, lines.len());
+            for flag in mask.iter_mut().take(end + 1).skip(i) {
+                *flag = true;
+            }
+            i = end + 1;
+        } else {
+            i += 1;
+        }
+    }
+    mask
+}
+
+/// The generated line of a version section that has no entries (see [`start_release`]).
+const NOTHING_LINE: &str = "- Nothing user-visible has changed since the last release.";
+
+/// The lines of the section `from..to` to drop once entries are merged into it: the generated
+/// "Nothing user-visible" line, which is untrue then, and the `### What has changed` heading it
+/// stood alone under.
+fn placeholder_lines(lines: &[&str], commented: &[bool], from: usize, to: usize) -> Vec<usize> {
+    let Some(at) = (from..to).find(|&i| {
+        !commented.get(i).copied().unwrap_or(false)
+            && lines.get(i).is_some_and(|l| l.trim() == NOTHING_LINE)
+    }) else {
+        return Vec::new();
+    };
+    let mut drop = vec![at];
+    let heading = (from..at)
+        .rev()
+        .find(|&i| lines.get(i).is_some_and(|l| l.starts_with('#')));
+    let next = (at + 1..to).find(|&i| lines.get(i).is_some_and(|l| l.starts_with('#')));
+    if let Some(h) = heading
+        && lines
+            .get(h)
+            .is_some_and(|l| l.trim() == "### What has changed")
+        && (h + 1..at).all(|i| lines.get(i).is_some_and(|l| is_blank(l)))
+        && (at + 1..next.unwrap_or(to)).all(|i| {
+            lines
+                .get(i)
+                .is_some_and(|l| is_blank(l) || l.starts_with("Generated G-code"))
+        })
+    {
+        drop.push(h);
+    }
+    drop
 }
 
 /// The line after the last written line of the part that starts at `from` and ends before `to`.
@@ -1382,8 +1441,17 @@ pub fn start_release_into(text: &str, version: &str) -> Result<String> {
         .iter()
         .filter_map(|g| g.heading.as_ref().map(|(_, at)| *at))
         .collect();
-    let dropped =
-        |i: usize| headings.contains(&i) || spans.iter().any(|&(a, b)| (a..b).contains(&i));
+    let commented = comment_mask(&lines);
+    let placeholder = placeholder_lines(&lines, &commented, target.start + 1, target.end);
+    let dropped = |i: usize| {
+        headings.contains(&i)
+            || placeholder.contains(&i)
+            || spans.iter().any(|&(a, b)| (a..b).contains(&i))
+    };
+    let heading_at = |i: usize| {
+        !commented.get(i).copied().unwrap_or(false)
+            && lines.get(i).is_some_and(|l| l.starts_with('#'))
+    };
 
     // What to insert before which line of the page.
     let mut inserts: Vec<(usize, Vec<String>)> = Vec::new();
@@ -1402,17 +1470,19 @@ pub fn start_release_into(text: &str, version: &str) -> Result<String> {
         let entries: Vec<String> = g.spans.iter().map(|&(a, b)| join(&lines, a, b)).collect();
         let heading_line = section_heading(&name);
         // The version's own section of this name, if it has one.
-        let own = (target.start + 1..target.end)
-            .find(|&i| lines.get(i).is_some_and(|l| l.trim() == heading_line));
+        let own = (target.start + 1..target.end).find(|&i| {
+            !commented.get(i).copied().unwrap_or(false)
+                && lines.get(i).is_some_and(|l| l.trim() == heading_line)
+        });
         if let Some(h) = own {
             let next = (h + 1..target.end)
-                .find(|&i| lines.get(i).is_some_and(|l| l.starts_with("#")))
+                .find(|&i| heading_at(i))
                 .unwrap_or_else(|| closing.unwrap_or(target.end));
             inserts.push((after_last_written(&lines, h + 1, next), entries));
             continue;
         }
         let place = SECTIONS.iter().position(|s| *s == name);
-        let known = known_headings(&lines, target.start + 1, target.end);
+        let known = known_headings(&lines, &commented, target.start + 1, target.end);
         let mut block = vec![heading_line, String::new()];
         block.extend(entries);
         block.push(String::new());
@@ -1423,7 +1493,7 @@ pub fn start_release_into(text: &str, version: &str) -> Result<String> {
         } else if let Some(&(last, _)) = known.last() {
             // After the last known section: before the next heading of any kind, or the reminder.
             let next = (last + 1..target.end)
-                .find(|&i| lines.get(i).is_some_and(|l| l.starts_with("#")))
+                .find(|&i| heading_at(i))
                 .unwrap_or_else(|| closing.unwrap_or(target.end));
             let at = after_last_written(&lines, last + 1, next);
             let mut lead = vec![String::new()];

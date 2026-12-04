@@ -60,6 +60,44 @@ impl Channel {
             Self::Prerelease => "prerelease",
         }
     }
+
+    /// The name of the log the installer of this channel writes in `%TEMP%` (the script's
+    /// `${REG_NAME}-setup.log`): the two channels have a log each.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn setup_log_name(self) -> &'static str {
+        match self {
+            Self::Release => "OpenChuckCAM-setup.log",
+            Self::Prerelease => "OpenChuckCAM-Prerelease-setup.log",
+        }
+    }
+}
+
+/// `path` without the `\\?\` (verbatim) prefix Windows gives a canonical path: `makensis` and the
+/// installer's `/D=` option do not read it. A UNC path keeps its `\\server\share` form.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn without_verbatim_prefix(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(plain) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(plain)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// The work folder of the update test, as an ordinary absolute path with no space: the installer's
+/// `/D=` option must come last and takes no quotes, so a space cannot be passed. The space is looked
+/// for in the path as resolved, not as it was given.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn resolve_work(work: &Path) -> Result<PathBuf> {
+    let resolved = without_verbatim_prefix(&std::path::absolute(work)?);
+    ensure!(
+        !resolved.to_string_lossy().contains(' '),
+        "the work folder {} holds a space; the installer's /D option cannot take one",
+        resolved.display()
+    );
+    Ok(resolved)
 }
 
 /// What `build` needs.

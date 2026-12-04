@@ -210,7 +210,8 @@ Function MoveOldAway
   Call MoveOldAway
 FunctionEnd
 
-; Puts every file in the backup folder back where it was, and removes the backup folder.
+; Puts every file in the backup folder back where it was, the old list of installed files included,
+; and removes the backup folder.
 Function RestoreOld
   ${IfNot} ${FileExists} "$INSTDIR\${BACKUP_DIR}"
     Return
@@ -229,6 +230,9 @@ Function RestoreOld
     Goto loop
   closed:
   FileClose $8
+  ; The old list too: a failed update may already have written the new version's list over it, and
+  ; the next update or the removal reads that list to know what is installed.
+  CopyFiles /SILENT "$INSTDIR\${BACKUP_DIR}\${MANIFEST_NAME}" "$INSTDIR\${MANIFEST_NAME}"
   gone:
   RMDir /r "$INSTDIR\${BACKUP_DIR}"
   StrCpy $Failed ""

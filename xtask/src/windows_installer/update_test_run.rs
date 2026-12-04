@@ -18,7 +18,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 
 use super::{
-    BuildOptions, Channel, PRERELEASE_GUID, RELEASE_GUID, REQUIRED, build, entries_named, reg_value,
+    BuildOptions, Channel, PRERELEASE_GUID, RELEASE_GUID, REQUIRED, build, entries_named,
+    reg_value, resolve_work,
 };
 
 /// The exit codes the installer script uses (packaging/windows/openchuckcam.nsi).
@@ -226,19 +227,19 @@ pub fn run(root: &Path, work: &Path) -> Result<()> {
         std::env::var_os("CI").is_some(),
         "the update test installs for real: run it only on a CI runner (CI is not set)"
     );
-    ensure!(
-        !work.to_string_lossy().contains(' '),
-        "the work folder {} holds a space; the installer's /D option cannot take one",
-        work.display()
-    );
-    let _ = fs::remove_dir_all(work);
-    fs::create_dir_all(work)?;
-    let work = fs::canonicalize(work)?;
-    let log = appdata("TEMP", "OpenChuckCAM-setup.log")
-        .or_else(|_| appdata("TMP", "OpenChuckCAM-setup.log"))?;
+    // An ordinary absolute path (no `\\?\` form, no space), judged as resolved.
+    let work = resolve_work(work)?;
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work)?;
+    // The installer of each channel writes the log of its own registry name.
+    let log_of = |channel: Channel| {
+        appdata("TEMP", channel.setup_log_name())
+            .or_else(|_| appdata("TMP", channel.setup_log_name()))
+    };
+    let (log, pre_log) = (log_of(Channel::Release)?, log_of(Channel::Prerelease)?);
     let installers = Installers { root, work: &work };
     let sentinels = Sentinels::new()?;
-    let result = story(&installers, &sentinels, &work, &log);
+    let result = story(&installers, &sentinels, &work, &log, &pre_log);
     // Best-effort clean-up, whatever happened: remove both installs and their keys.
     for dir in ["release", "prerelease"] {
         let dir = work.join(dir);
@@ -250,7 +251,13 @@ pub fn run(root: &Path, work: &Path) -> Result<()> {
     result
 }
 
-fn story(inst: &Installers, sentinels: &Sentinels, work: &Path, log: &Path) -> Result<()> {
+fn story(
+    inst: &Installers,
+    sentinels: &Sentinels,
+    work: &Path,
+    log: &Path,
+    pre_log: &Path,
+) -> Result<()> {
     let release_dir = work.join("release");
     let pre_dir = work.join("prerelease");
     let release_key = r"HKCU\Software\OpenChuckCAM";
@@ -478,7 +485,7 @@ fn story(inst: &Installers, sentinels: &Sentinels, work: &Path, log: &Path) -> R
         read(&pre_dir.join("openchuck-ui.exe"))?.contains(" P2"),
         "the Pre-release was not updated"
     );
-    let _ = fs::remove_file(log);
+    let _ = fs::remove_file(pre_log);
     ensure!(
         install(&p0, &pre_dir)? == 0,
         "an older Pre-release build was refused (it must never be)"
@@ -488,7 +495,7 @@ fn story(inst: &Installers, sentinels: &Sentinels, work: &Path, log: &Path) -> R
         "the older Pre-release build did not replace the newer"
     );
     ensure!(
-        read(log)?.contains("newer"),
+        read(pre_log)?.contains("newer"),
         "the log does not say the installed build was newer"
     );
     ensure!(

@@ -50,9 +50,15 @@ _RELEASE_ONLY = re.compile(r"<!--release-only-->.*?<!--/release-only-->", re.S)
 RELEASES = check.RELEASES
 
 
-def download_url(version):
-    """Where a copy of the guide sends the reader for the program: its own release, or the nightly build."""
-    return f"{RELEASES}/tag/app-v{version}" if version else f"{RELEASES}/tag/nightly"
+def download_tag(version, tag=None):
+    """The tag a copy of the guide sends the reader to: the tag it was built for (a release's own, or
+    a candidate's, whose pre-release exists before the release does), or the nightly build."""
+    return (tag or f"app-v{version}") if version else "nightly"
+
+
+def download_url(version, tag=None):
+    """Where a copy of the guide sends the reader for the program: its own release or candidate, or the nightly build."""
+    return f"{RELEASES}/tag/{download_tag(version, tag)}"
 # mdBook 0.5.4 writes a part title as an li inside another li, which is not valid HTML.
 _PART = re.compile(r'<li class="chapter-item[^"]*"><li class="part-title">(.*?)</li></li>', re.S)
 _OL_START = re.compile(r'<ol start="(\d+)">')
@@ -183,8 +189,8 @@ def fill(text, version, tag, commit, date, notice, nightly=None):
         text = text.replace("download-release", "download-a-development-build")
         meta, label = version, version
     return (text.replace("@@DOCS_VERSION@@", meta)
-                .replace("@@DOWNLOAD_URL@@", download_url(version))
-                .replace("@@DOWNLOAD_TAG@@", f"app-v{version}" if version else "nightly")
+                .replace("@@DOWNLOAD_URL@@", download_url(version, tag))
+                .replace("@@DOWNLOAD_TAG@@", download_tag(version, tag))
                 .replace("@@RELEASE_VERSION@@", version or "")
                 .replace("@@VERSION_LABEL@@", f"Version: {label}")
                 .replace("@@STAMP@@", stamp)

@@ -315,3 +315,83 @@ fn req_nfr_02_the_update_test_does_not_run_off_windows() {
         .to_string();
     assert!(err.contains("only on Windows"), "{err}");
 }
+
+/// The text of `Function <name>` in the script, up to its `FunctionEnd`.
+fn function_body(script: &str, name: &str) -> String {
+    let start = script
+        .find(&format!("Function {name}\n"))
+        .unwrap_or_else(|| panic!("no Function {name} in the script"));
+    let rest = &script[start..];
+    rest[..rest.find("FunctionEnd").unwrap()].to_owned()
+}
+
+/// Decision 0718 items 9 and 13 (CodeRabbit on #1093): a failed update that already wrote the new
+/// version's list of installed files over the old one puts the old list back with the old files,
+/// or the next update and the removal would read the wrong list.
+#[test]
+fn req_nfr_02_a_failed_update_puts_the_old_list_of_files_back() {
+    let restore = function_body(&script(), "RestoreOld");
+    assert!(
+        restore.contains(
+            r#"CopyFiles /SILENT "$INSTDIR\${BACKUP_DIR}\${MANIFEST_NAME}" "$INSTDIR\${MANIFEST_NAME}""#
+        ),
+        "RestoreOld does not copy the backed-up list of files back:\n{restore}"
+    );
+    // And the copy comes before the backup folder is removed.
+    let copy = restore.find("CopyFiles").unwrap();
+    let remove = restore.find("RMDir /r").unwrap();
+    assert!(
+        copy < remove,
+        "the list is put back after the backup is gone"
+    );
+}
+
+/// The installer writes its log to `%TEMP%\<registry name>-setup.log`; the update test reads the
+/// log of the channel it installed (CodeRabbit on #1093: the Pre-release step read the Release's).
+#[test]
+fn req_nfr_02_the_update_test_reads_the_log_of_the_channel_it_installed() {
+    let script = script();
+    for (channel, define) in [
+        (Channel::Release, "OpenChuckCAM"),
+        (Channel::Prerelease, "OpenChuckCAM-Prerelease"),
+    ] {
+        assert!(
+            script.contains(&format!("!define REG_NAME \"{define}\"")),
+            "the script's registry name of {channel:?} is not {define}"
+        );
+        assert_eq!(channel.setup_log_name(), format!("{define}-setup.log"));
+    }
+    assert!(script.contains(r#"FileOpen $9 "$TEMP\${REG_NAME}-setup.log" a"#));
+    assert_ne!(
+        Channel::Release.setup_log_name(),
+        Channel::Prerelease.setup_log_name()
+    );
+}
+
+/// `makensis` and the installer's `/D=` take ordinary paths, not the `\\?\` form `canonicalize`
+/// gives on Windows; and the space check looks at the path as it is resolved (CodeRabbit on #1093).
+#[test]
+fn req_nfr_02_the_update_test_work_folder_is_an_ordinary_path_without_a_space() {
+    assert_eq!(
+        without_verbatim_prefix(Path::new(r"\\?\C:\work\x")),
+        PathBuf::from(r"C:\work\x")
+    );
+    assert_eq!(
+        without_verbatim_prefix(Path::new(r"\\?\UNC\srv\share\x")),
+        PathBuf::from(r"\\srv\share\x")
+    );
+    assert_eq!(
+        without_verbatim_prefix(Path::new(r"C:\plain")),
+        PathBuf::from(r"C:\plain")
+    );
+    let scratch = Scratch::new("work");
+    let ok = resolve_work(&scratch.0.join("installer-test")).unwrap();
+    assert!(ok.is_absolute() && !ok.to_string_lossy().contains(' '));
+    // A space in the path as resolved is refused, in an absolute and in a relative path.
+    let err = resolve_work(&scratch.0.join("with space")).unwrap_err();
+    assert!(err.to_string().contains("space"), "{err}");
+    assert!(resolve_work(Path::new("relative with space")).is_err());
+    // A relative path is resolved before it is judged.
+    let rel = resolve_work(Path::new("relative-ok")).unwrap();
+    assert!(rel.is_absolute(), "{}", rel.display());
+}

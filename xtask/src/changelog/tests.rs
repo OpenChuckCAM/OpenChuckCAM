@@ -783,6 +783,62 @@ fn changelog_flow_start_release_into_existing_keeps_the_sections_order_and_the_w
     assert!(development_entries(&merged).is_empty());
 }
 
+/// Decision 0717 item 8 (CodeRabbit on #1093): the generated "Nothing user-visible" line is untrue
+/// once entries are merged into the version's section, so it goes, with its heading when nothing
+/// else stands under it.
+#[test]
+fn changelog_flow_start_release_into_existing_drops_the_generated_nothing_user_visible_line() {
+    let first = start_release(&notes(&[]), "0.60.0").expect("drafted");
+    assert!(
+        first.contains("Nothing user-visible has changed"),
+        "{first}"
+    );
+    let later = add_dev(&first, SECTIONS[0], "- **B.** Two.");
+    let merged = start_release_into(&later, "0.60.0").expect("merged");
+    let section = version_section(&merged, "0.60.0");
+    assert!(section.contains("- **B.** Two."), "{section}");
+    assert!(!section.contains("Nothing user-visible"), "{section}");
+    assert!(
+        !section.contains("### What has changed"),
+        "an empty heading is left: {section}"
+    );
+    // With nothing merged (an empty Development version) the draft is left as it is.
+    let untouched = start_release_into(&first, "0.60.0").expect("nothing to merge");
+    assert!(untouched.contains("Nothing user-visible has changed"));
+}
+
+/// A line that starts with `#` inside an HTML comment is no heading: a section merged in goes
+/// after the comment, never inside it (CodeRabbit on #1093).
+#[test]
+fn changelog_flow_start_release_into_existing_does_not_take_a_heading_inside_a_comment() {
+    for (note, new_entry) in [
+        // A line starting with `#` ends the search for the next heading too early.
+        ("<!-- writer note\n# not a heading\n-->", SECTIONS[6]),
+        // A commented-out heading of the section the entry belongs to is not that section.
+        ("<!-- was:\n### Command line\n-->", SECTIONS[6]),
+    ] {
+        let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");
+        let written = first.replacen(&format!("{TAIL}\n"), &format!("{note}\n\n{TAIL}\n"), 1);
+        assert!(written.contains(note), "the comment was not placed");
+        let later = add_dev(&written, new_entry, "- **C.** Command.");
+        let merged = start_release_into(&later, "0.60.0").expect("merged");
+        let section = version_section(&merged, "0.60.0");
+        assert!(
+            section.contains(note),
+            "the comment was broken up: {section}"
+        );
+        let end = section.find(note).unwrap() + note.len();
+        let entry = section.find("- **C.** Command.").expect("entry merged");
+        assert!(
+            entry >= end,
+            "the entry went into or before the comment: {section}"
+        );
+        // Its real heading stands once, outside the comment.
+        let real = section.rfind("### Command line").expect("real heading");
+        assert!(real >= end && real < entry, "{section}");
+    }
+}
+
 #[test]
 fn changelog_flow_start_release_into_existing_refuses_what_it_cannot_merge() {
     let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");

@@ -422,8 +422,13 @@ jobs:
           RELEASE_NAME: ${{ inputs.name }}
         run: |
           choco install nsis --version="$NSIS_VERSION" --no-progress -y
-          export MAKENSIS="/c/Program Files (x86)/NSIS/makensis.exe"
-          [ -f "$MAKENSIS" ] || { echo "makensis is not at $MAKENSIS"; exit 1; }
+          nsis="/c/Program Files (x86)/NSIS/makensis.exe"
+          [ -f "$nsis" ] || { echo "makensis is not at $nsis"; exit 1; }
+          # In its Windows form, for the native `cargo xtask`; and kept for the later steps of the job
+          # (the update test builds its fixture installers with it): an `export` does not outlive
+          # this step, GITHUB_ENV does.
+          export MAKENSIS="$(cygpath -w "$nsis")"
+          echo "MAKENSIS=$MAKENSIS" >> "$GITHUB_ENV"
           version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
           # What the Settings entry and the installer's messages call this build.
           label="$version"

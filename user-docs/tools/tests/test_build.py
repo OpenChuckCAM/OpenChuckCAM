@@ -173,6 +173,17 @@ class DownloadLinks(unittest.TestCase):
         self.assertIn("releases/tag/nightly", latest)
         self.assertNotIn("@@", release + latest)
 
+    def test_release_candidate_guide_links_its_own_prerelease(self):
+        """Decision 0717 (CodeRabbit on #1093): the release page of the plain version does not exist
+        until the release, so a candidate's guide links the candidate's own tag."""
+        page = build.fill(self.PAGE, version="0.31.0", tag="app-v0.31.0-rc2", commit="c", date="d", notice=NOTICE)
+        self.assertIn("releases/tag/app-v0.31.0-rc2", page)
+        self.assertNotIn("releases/tag/app-v0.31.0\"", page)
+        self.assertEqual(build.download_url("0.31.0", "app-v0.31.0-rc2"),
+                         "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v0.31.0-rc2")
+        self.assertEqual(build.download_url("0.31.0", "app-v0.31.0"),
+                         "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v0.31.0")
+
     def test_req_nfr_19_the_download_heading_keeps_one_id_in_both_copies(self):
         # The release notes and the published address link install.html#download-a-development-build.
         release = build.fill(self.PAGE, version="0.31.0", tag="app-v0.31.0", commit="c", date="d", notice=NOTICE)
