@@ -770,19 +770,42 @@ fn depth_over(
         Some(top) if top.is_finite() => top.max(0.0),
         Some(_) => 0.0,
         None => {
-            // A stock that cannot read a disc is read along the axis.
+            // A stock that cannot read a disc (rotary roughing's carried
+            // stock) is read by rays down the tool axis across the disc: at
+            // its centre and at points round it, half way out and at its
+            // edge, taking the highest (CodeRabbit on #1136: the centre alone
+            // misses a shoulder under the tool's edge).
             let up = axis.get();
             let Ok(down) = UnitVec3::new(up * -1.0) else {
                 return 0.0;
             };
+            // Across the disc: X, and the direction round the axis.
+            let along = Vec3::new(1.0, 0.0, 0.0);
+            let round = up.cross(along);
             let reach = 2.0 * (stock.max_radius().unwrap_or(0.0) + 1.0);
-            let length = reach + (point.tip - Point3::ORIGIN).length();
-            stock
-                .ray_entry(point.tip + up * length, down, length)
-                .map_or(0.0, |d| (length - d).max(0.0))
+            let mut deepest = 0.0_f64;
+            let mut read = |offset: Vec3| {
+                let at = point.tip + offset;
+                let length = reach + (at - Point3::ORIGIN).length();
+                if let Some(d) = stock.ray_entry(at + up * length, down, length) {
+                    deepest = deepest.max(length - d);
+                }
+            };
+            read(Vec3::new(0.0, 0.0, 0.0));
+            for ring in [0.5, 1.0] {
+                for k in 0..DISC_RAYS {
+                    let t = std::f64::consts::TAU * k as f64 / DISC_RAYS as f64;
+                    read((along * t.cos() + round * t.sin()) * (ring * radius));
+                }
+            }
+            deepest
         }
     }
 }
+
+/// The rays read round each ring of the disc where the stock answers no
+/// disc query.
+const DISC_RAYS: usize = 8;
 
 /// The layers over one heavy stretch `span` as one pass: `n - 1` layers in
 /// equal shares of `deepest` above the pass (the pass itself is the last),

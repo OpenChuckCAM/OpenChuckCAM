@@ -435,6 +435,16 @@ fn has_level(levels: &[i64], level: f64) -> bool {
     levels.iter().any(|l| (l - at).abs() <= 20)
 }
 
+/// Whether `levels` has one strictly between `low` and `high`, mm, more
+/// than 50 µm from each.
+fn has_level_between(levels: &[i64], low: f64, high: f64) -> bool {
+    let (lo, hi) = (
+        (low * 1000.0).round() as i64,
+        (high * 1000.0).round() as i64,
+    );
+    levels.iter().any(|l| *l > lo + 50 && *l < hi - 50)
+}
+
 /// Roughing's two layers with Limit tool load off, mm from the axis, lower
 /// first, and the depth of each.
 fn rough_layers(f: &Fixture) -> (f64, f64, f64) {
@@ -449,15 +459,17 @@ fn req_op_29_rotary_roughing_cuts_a_heavy_zone_in_two_half_layers() {
     // Decision record 0698, Q4 option C: about 3 mm to rough in two equal
     // layers of about 1.5 mm. With a limit of 1.5 mm² a layer beside the
     // one before may take about 1.4 mm here, so each is cut in two layers
-    // of half its depth over the zone: first half the stock over it higher
-    // (for the top layer, half way up to the stock's 14 mm), then the layer
-    // itself.
+    // of half its depth over the zone: first half the stock over it higher,
+    // then the layer itself. The depth is the stock's under the whole tool,
+    // so near the ends of the roughed length, where the tool's edge meets
+    // the stock left beyond them, the half is a little higher than half a
+    // layer.
     let f = cylinder(14.0);
-    let (low, high, step) = rough_layers(&f);
+    let (low, high, _) = rough_layers(&f);
     let on = roughed(&f, &limited(1.5));
     let levels = levels(&on);
-    assert!(has_level(&levels, 0.5 * (high + 14.0)), "{levels:?}");
-    assert!(has_level(&levels, low + 0.5 * step), "{levels:?}");
+    assert!(has_level_between(&levels, high, 14.0), "{levels:?}");
+    assert!(has_level_between(&levels, low, high), "{levels:?}");
     assert!(
         has_level(&levels, low) && has_level(&levels, high),
         "{levels:?}"
@@ -479,9 +491,9 @@ fn req_op_29_req_nfr_12_rotary_roughing_says_where_half_a_layer_is_still_too_dee
     // allows: the operation says so (OP-29: "or the operation says where it
     // could not keep within it"), and still cuts the halves.
     let f = cylinder(14.0);
-    let (low, _, step) = rough_layers(&f);
+    let (low, high, _) = rough_layers(&f);
     let on = roughed(&f, &limited(0.5));
-    assert!(has_level(&levels(&on), low + 0.5 * step));
+    assert!(has_level_between(&levels(&on), low, high));
     let warning = on
         .notices
         .iter()
@@ -529,4 +541,75 @@ fn req_op_29_req_tl_04_with_limit_tool_load_on_the_flute_warning_does_not_offer_
     assert!(off.contains("Finishing layers"), "{off}");
     let on = flute(&made(&f, &AxialFinishing, &limited(1.0e6)).unwrap());
     assert!(!on.contains("Finishing layers"), "{on}");
+}
+
+/// `Stepped` read only by rays, as rotary roughing's carried stock is: no
+/// disc query.
+#[derive(Debug)]
+struct RaysOnly(Stepped);
+
+impl StockModel for RaysOnly {
+    fn contains(&self, p: Point3) -> bool {
+        self.0.contains(p)
+    }
+
+    fn ray_entry(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<f64> {
+        self.0.ray_entry(origin, direction, max_distance)
+    }
+
+    fn max_radius(&self) -> Option<f64> {
+        self.0.max_radius()
+    }
+
+    fn x_extent(&self) -> Option<(f64, f64)> {
+        self.0.x_extent()
+    }
+
+    fn turns_unchanged(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn req_op_29_a_stock_read_by_rays_is_read_across_the_tool() {
+    // CodeRabbit on #1136: where the stock answers no disc query, its depth
+    // is read across the tool's disc, not only down its centre. A rib 1 mm
+    // wide stands 2.7 mm over the stock beside it. The turns of the spiral
+    // up to 2 mm before the rib are relieved with the disc query, as the
+    // rib is under the tool's edge there and the zones of the turns line up
+    // (rule 4); read down the centre alone, they were not.
+    let f = cylinder(13.5);
+    let AnalyticStock::Cylinder { x_start, x_end, .. } = f.stock else {
+        panic!("the fixture's stock is a cylinder");
+    };
+    let stock = |rays: bool| -> Box<dyn StockModel> {
+        let stepped = Stepped(vec![
+            AnalyticStock::Cylinder {
+                radius: 10.3,
+                x_start,
+                x_end,
+            },
+            AnalyticStock::Cylinder {
+                radius: 13.0,
+                x_start: 15.0,
+                x_end: 16.0,
+            },
+        ]);
+        if rays {
+            Box::new(RaysOnly(stepped))
+        } else {
+            Box::new(stepped)
+        }
+    };
+    let raised_before_the_rib = |path: &GeneratedPath| {
+        path.group.segments.iter().any(|s| {
+            s.kind == MoveKind::Cutting
+                && (12.6..=13.4).contains(&s.end.tip.x)
+                && s.end.tip.y.hypot(s.end.tip.z) > 10.6
+        })
+    };
+    let disc = made_in(&f, stock(false).as_ref(), &HelicalFinishing, &limited(2.0));
+    assert!(raised_before_the_rib(&disc));
+    let rays = made_in(&f, stock(true).as_ref(), &HelicalFinishing, &limited(2.0));
+    assert!(raised_before_the_rib(&rays));
 }
