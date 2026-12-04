@@ -1322,6 +1322,90 @@ fn req_sim_16_a_groove_turned_near_the_axis_measures_its_width_times_depth() {
 }
 
 #[test]
+fn req_sim_16_the_travel_swept_does_not_depend_on_where_the_poses_are_cut_in_batches() {
+    // CodeRabbit on #1143: the middle of the flute's travel is carried from
+    // one batch of poses to the next, so the same groove cut with a flush
+    // every few moves sweeps the same travel, move by move.
+    let m = machine();
+    let profile = tool(ToolShape::FlatEnd, 3.0).profile().unwrap();
+    let poses: Vec<_> = (0..=90)
+        .map(|k| turned_pose(&m, 15.0, 2.0, 2.0 * f64::from(k)))
+        .collect();
+    let g = group("groove", &poses, MoveKind::Cutting);
+    let swept = |every: Option<usize>| {
+        let cancel = CancelToken::new();
+        let ctx = JobContext::new(&cancel, &NoProgress);
+        let stock = DexelStock::from_stock(&cylinder_stock(24.0, 0.0, 30.0), None, 0.1).unwrap();
+        let mut sim = Simulator::new(stock, &m, None);
+        sim.set_checkpoint_every(every);
+        let result = sim.run_group(&g, &profile, &ctx).unwrap();
+        result
+            .load
+            .moves
+            .iter()
+            .map(|m| m.swept)
+            .collect::<Vec<f64>>()
+    };
+    let whole = swept(None);
+    let flushed = swept(Some(7));
+    assert_eq!(whole.len(), flushed.len());
+    for (k, (a, b)) in whole.iter().zip(&flushed).enumerate() {
+        assert!(
+            (a - b).abs() <= 1e-9 * a.max(1.0),
+            "move {k}: {a} against {b}"
+        );
+    }
+}
+
+#[test]
+fn req_sim_16_a_rapid_between_cuts_adds_nothing_to_the_travel_swept() {
+    // CodeRabbit on #1143: after a move that must not cut, the next cut
+    // starts its travel afresh, so the rapids' distance is not counted as
+    // the flute's travel in the material.
+    let m = machine();
+    let profile = tool(ToolShape::FlatEnd, 3.0).profile().unwrap();
+    let stock = DexelStock::from_stock(&cylinder_stock(24.0, 0.0, 30.0), None, 0.1).unwrap();
+    // A turn at X 10, then up out of the stock, across to X 20 and down
+    // into it again, and a turn there.
+    let start = turned_pose(&m, 10.0, 2.0, 0.0);
+    let mut segments: Vec<_> = (1..=45)
+        .map(|k| {
+            segment(
+                MoveKind::Cutting,
+                turned_pose(&m, 10.0, 2.0, 2.0 * f64::from(k)),
+            )
+        })
+        .collect();
+    segments.push(segment(MoveKind::Rapid, turned_pose(&m, 10.0, 15.0, 90.0)));
+    segments.push(segment(MoveKind::Rapid, turned_pose(&m, 20.0, 15.0, 90.0)));
+    let down = segments.len();
+    segments.push(segment(MoveKind::Cutting, turned_pose(&m, 20.0, 2.0, 90.0)));
+    segments.extend((46..=90).map(|k| {
+        segment(
+            MoveKind::Cutting,
+            turned_pose(&m, 20.0, 2.0, 2.0 * f64::from(k)),
+        )
+    }));
+    let g = ToolpathGroup {
+        segments,
+        ..group("groove", &[start, start], MoveKind::Cutting)
+    };
+    let (_, results) = run(stock, &[(&g, &profile)]);
+    let moves = &results[0].load.moves;
+    assert_eq!(moves.len(), g.segments.len());
+    let plunge = moves[down];
+    assert!(plunge.volume > 0.0, "the plunge cuts");
+    // The plunge goes straight down the tool axis: the middle of what it
+    // cuts travels no further than the tip, never the 10 mm across.
+    assert!(
+        plunge.swept <= plunge.travel + 1e-6,
+        "{} swept against {} of the tip",
+        plunge.swept,
+        plunge.travel
+    );
+}
+
+#[test]
 fn req_sim_16_req_nfr_06_the_tool_load_does_not_depend_on_the_thread_count() {
     let measure = |threads: usize| {
         let (stock, g, profile) = slot(1.5, 4.0);
