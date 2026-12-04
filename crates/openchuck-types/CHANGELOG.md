@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.89.0
+
+- **Family release (0.89.0; SE-PERF; issues #1014, #1043 and #1070):** `openchuck-path` splits a B-spline piece that closes on itself across, bounds a trim segment from the hull cells it crosses, and keeps a ray's crossing on a face's edge; `openchuck-gcode`'s replay check accepts poses one written unit of A apart when the words are held as binary32 floats; no change to this crate.
+
 ## 0.88.0
 
 - **Added:** `MemoryLimit { bytes }` and the field `JobContext::memory`, the most memory a job may account for, as its host sets it; `JobContext::new` gives none. Not breaking: `JobContext` already has a private field, so it is built only through its constructors. `JobContext::with_memory` sets it, and `JobContext::with_progress` gives the same context reporting elsewhere, keeping its cancel token and memory limit (PATH-QUALITY; issue #847).
