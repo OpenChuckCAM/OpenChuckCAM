@@ -659,6 +659,15 @@ fn relieve_with(
                 layered.low_link = pass.low_link;
                 layered.turn_above = pass.turn_above;
                 pass.helical_pass_start = false;
+                // Where the layers end above where the pass itself starts,
+                // the tool goes down there without a retract (Q4 rule 7;
+                // CodeRabbit on #1136); elsewhere the pass is linked as the
+                // strategy links its passes.
+                if let (Some(end), Some(first)) = (layered.points.last(), pass.points.first())
+                    && (end.tip - first.tip).length() <= diameter + deepest
+                {
+                    pass.low_link = true;
+                }
                 out.push(layered);
                 relieved += 1;
                 layers_made += n - 1;

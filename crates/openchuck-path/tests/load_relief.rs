@@ -626,3 +626,43 @@ fn req_op_29_req_nfr_07_a_limit_that_would_need_too_many_layers_is_refused() {
         assert!(err.contains("Largest cut section"), "{}: {err}", s.name());
     }
 }
+
+/// How many times the tool goes up to the clearance radius or beyond, from
+/// below it.
+fn retracts(path: &GeneratedPath, clearance: f64) -> usize {
+    let mut up = 0;
+    let mut below = true;
+    for s in &path.group.segments {
+        let r = s.end.tip.y.hypot(s.end.tip.z);
+        if r >= clearance - 1e-6 {
+            if below {
+                up += 1;
+            }
+            below = false;
+        } else {
+            below = true;
+        }
+    }
+    up
+}
+
+#[test]
+fn req_op_29_no_retract_where_the_layers_end_where_their_pass_starts() {
+    // Q4 rule 7 (CodeRabbit on #1136): on helical finishing in rings, the
+    // layers over a whole ring end where the ring itself starts, so the
+    // tool goes down there without a retract: no more retracts than with
+    // Limit tool load off. (Over a pass that is not closed, the layers end
+    // at its far end and the pass resumes elsewhere, where rule 7 allows
+    // one.)
+    let f = cylinder(12.0);
+    let clearance = 12.0 + 5.0;
+    let rings = ("pass_shape", ParameterValue::Text("rings".to_owned()));
+    let off = retracts(
+        &made(&f, &HelicalFinishing, &[rings.clone()]).unwrap(),
+        clearance,
+    );
+    let mut on = limited(1.5);
+    on.push(rings);
+    let on = retracts(&made(&f, &HelicalFinishing, &on).unwrap(), clearance);
+    assert!(on <= off, "{off} retracts off, {on} on");
+}
