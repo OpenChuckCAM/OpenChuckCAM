@@ -1,0 +1,14 @@
+SH sample bin 4: body-ball=0.00193 ball tip=(46.1812,6.6222,7.4694) contact=(46.5336,6.6430,7.5062) body contact=(46.5406,6.6506,7.5050) axis=(0.0000,0.6034,0.7974) at_least=None
+SH calls=1 one_missing=0 slack=0.001 body_exact=false ball_exact=true body-ball offset bins(<-0.02,<-0.001,<0,<=0.001,<=0.005,<=0.02,<=0.05,<=0.5,<=5,more)=[0, 0, 0, 0, 1, 0, 0, 0, 0, 0]
+SH sample bin 4: body-ball=0.00204 ball tip=(46.1817,6.6541,7.4452) contact=(46.5339,6.6794,7.4786) body contact=(46.5410,6.6826,7.4810) axis=(0.0000,0.6034,0.7974) at_least=None
+SH sample bin 4: body-ball=0.00199 ball tip=(46.1821,6.6861,7.4212) contact=(46.5342,6.7160,7.4512) body contact=(46.5414,6.7146,7.4569) axis=(0.0000,0.6034,0.7974) at_least=None
+SH sample bin 5: body-ball=0.00500 ball tip=(64.9261,6.0806,8.8172) contact=(64.9261,6.0994,8.7998) body contact=(64.9261,6.1123,8.7949) axis=(0.0000,0.6849,0.7286) at_least=None
+SH sample bin 5: body-ball=0.00534 ball tip=(64.9264,6.1144,8.7866) contact=(64.9264,6.1358,8.7668) body contact=(64.9264,6.1464,8.7645) axis=(0.0000,0.6849,0.7286) at_least=None
+SH sample bin 5: body-ball=0.00557 ball tip=(64.9267,6.1481,8.7562) contact=(64.9267,6.1722,8.7340) body contact=(64.9267,6.1802,8.7343) axis=(0.0000,0.6849,0.7286) at_least=None
+SH calls=20001 one_missing=0 slack=0.001 body_exact=false ball_exact=true body-ball offset bins(<-0.02,<-0.001,<0,<=0.001,<=0.005,<=0.02,<=0.05,<=0.5,<=5,more)=[0, 8412, 3899, 4316, 2755, 619, 0, 0, 0, 0]
+SH calls=40001 one_missing=0 slack=0.001 body_exact=false ball_exact=true body-ball offset bins(<-0.02,<-0.001,<0,<=0.001,<=0.005,<=0.02,<=0.05,<=0.5,<=5,more)=[0, 17618, 7277, 8950, 4885, 1271, 0, 0, 0, 0]
+SH calls=60001 one_missing=0 slack=0.001 body_exact=false ball_exact=true body-ball offset bins(<-0.02,<-0.001,<0,<=0.001,<=0.005,<=0.02,<=0.05,<=0.5,<=5,more)=[0, 25672, 10764, 14227, 7508, 1830, 0, 0, 0, 0]
+SH calls=80001 one_missing=0 slack=0.001 body_exact=false ball_exact=true body-ball offset bins(<-0.02,<-0.001,<0,<=0.001,<=0.005,<=0.02,<=0.05,<=0.5,<=5,more)=[0, 33558, 14374, 19850, 9789, 2430, 0, 0, 0, 0]
+SH calls=100001 one_missing=0 slack=0.001 body_exact=false ball_exact=true body-ball offset bins(<-0.02,<-0.001,<0,<=0.001,<=0.005,<=0.02,<=0.05,<=0.5,<=5,more)=[0, 40921, 18801, 25437, 11901, 2941, 0, 0, 0, 0]
+SH calls=120001 one_missing=0 slack=0.001 body_exact=false ball_exact=true body-ball offset bins(<-0.02,<-0.001,<0,<=0.001,<=0.005,<=0.02,<=0.05,<=0.5,<=5,more)=[0, 52284, 21638, 29777, 13148, 3154, 0, 0, 0, 0]
+SH calls=140001 one_missing=0 slack=0.001 body_exact=false ball_exact=true body-ball offset bins(<-0.02,<-0.001,<0,<=0.001,<=0.005,<=0.02,<=0.05,<=0.5,<=5,more)=[0, 61666, 25237, 35869, 14053, 3176, 0, 0, 0, 0]

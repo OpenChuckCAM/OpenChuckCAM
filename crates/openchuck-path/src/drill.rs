@@ -555,6 +555,7 @@ fn hole_pass(
     }
     Ok(Pass {
         turn_above: None,
+        proven: false,
         helical_pass_start: false,
         low_link: false,
         points,

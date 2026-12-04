@@ -200,3 +200,41 @@ A sev3 finding from CodeRabbit's review of #986 (lane PATH-QUALITY), fixed in it
 **Open items:** none raised or closed.
 
 Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
+
+## Addendum 2: an end the probe alone meets is never faced to the axis (issue #1083)
+
+**Status of this addendum:** Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PATH-QUALITY.
+
+**The owner's answer** (issue #1083, item 1; option B): "Keep the grid rule for no-ray ends but never reach 0 without a ray: a no-ray end cuts no lower than one Stepdown below the probe's drop, the same as drops of a Stepdown or more already do; for a drop under one Stepdown the last layer is one Stepdown above the axis. A ray-supported end keeps the grid rule unchanged."
+
+**The case.** The addendum above makes the probe's drop the inner edge of a plane where no ray finds material under it. The last layer then follows this record's grid rule: the first whole Stepdown at or below the lowest radius. Where that drop is less than one Stepdown above the axis, the rule's whole Stepdown is 0, so the end was faced to the axis without a ray to show material there: the case the addendum above set out to stop. CodeRabbit found it on #1063.
+
+**The rule.**
+- At each angle, a sample says whether the probe alone found it (no ray under the drop).
+- A sample a ray supports keeps the grid rule.
+- A sample the probe alone found takes the grid rule's layer, but at least one Stepdown above the axis.
+- The end's last layer is the lowest of its samples' layers.
+- The Free ends note says "the probe meets it ... mm from it" where the probe alone found the end's nearest sample, and "its nearest point is ... mm from it" where a ray measured it (issue #1083, item 2).
+
+**Test** (written first, seen failing on the old code):
+- `helical_faces::req_op_04_req_nfr_07_a_free_end_met_only_by_the_probe_stays_a_stepdown_off_the_axis`.
+- Setup: the pin at 90° on the `RayBlind` surface, at a Stepdown of 8 mm, above the probe's drop.
+- Before: the last layer was the axis (0.000), and the note said "its nearest point is".
+- Now: the last layer is 8.000 mm, one Stepdown above the axis, and the note says "the probe meets it".
+- The addendum above's test, at a Stepdown of 0.5 mm, is unchanged.
+
+**Library.** The `openchuck-path` output changes in this rare case: the last layer and the note's wording. There is no public API change.
+
+Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
+
+## Verification (review Minor of #1084, issue #1099)
+
+Accepted by the project owner on 3 Dec 2026, relayed by the coordinator (decision 0049).
+
+CodeRabbit's review of #1084 (comment 4747910282): at one angle, each plane's sample was reduced to the nearest, whatever found it. A probe-only sample nearer the axis then hid a ray-measured sample further out at the same angle, and Addendum 2 held the angle a whole Stepdown up although the ray-measured sample let it be faced deeper. It never cut too deep; it left stock.
+
+- **The change.** At each angle, the sample that sets the last layer is the one whose layer (this record's grid rule, with Addendum 2's Stepdown for a probe-only sample) is lowest; where two give the same layer, the nearer is kept, as before. The Free ends note still names the nearest sample over all the planes and angles, and says whether the probe alone found it. No rule of this record or of Addendum 2 changes; only which of an angle's samples applies them.
+- **Tests, written first and seen failing on the old choice.** `finishing::tests::req_op_04_req_nfr_07_a_nearer_probe_only_sample_does_not_hold_up_a_ray_measured_angle`: a probe-only 2 mm and a ray-measured 3 mm at one angle, at a Stepdown of 8 mm, give layer 0 (before: the probe-only sample, held at 8 mm), and the note's nearest stays the probe's 2 mm. `finishing::tests::req_op_04_the_sample_of_an_angle_is_the_nearer_one_where_the_layers_agree`: equal layers keep the nearer sample; probe-only samples alone keep Addendum 2's Stepdown; an angle no plane finds has none.
+- **Library.** The `openchuck-path` output can change in this rare case: an angle is faced a Stepdown deeper, to where a ray shows material. There is no public API change.
+
+Generated G-code remains the user's to verify before it is run on a machine (NFR-12).

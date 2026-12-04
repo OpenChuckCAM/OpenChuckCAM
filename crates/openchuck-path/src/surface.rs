@@ -33,6 +33,8 @@
 //! for exact evaluation.
 
 use openchuck_types::geometry::{Aabb, Point3, UnitVec3, Vec3};
+
+use crate::gap::{GapQuery, ToolGap};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::profile::RevolvedProfile;
 use parry3d_f64::math::Vector;
@@ -195,6 +197,25 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
         self.drop_tool(profile, line)
     }
 
+    /// [`drop_tool`](Self::drop_tool) (or, with `at_least`,
+    /// [`drop_tool_above`](Self::drop_tool_above)) onto the surface's
+    /// triangles alone, whatever exact faces the source would drop onto:
+    /// the same as those for a source with no exact drops. Two tools of
+    /// which only one has an exact drop are compared like with like on it,
+    /// as the shank check of simultaneous finishing does (issue #1017).
+    /// A source with exact drops overrides it; a wrapper forwards it.
+    fn drop_tool_tessellated(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: Option<f64>,
+    ) -> Option<Contact> {
+        match at_least {
+            Some(floor) => self.drop_tool_above(profile, line, floor),
+            None => self.drop_tool(profile, line),
+        }
+    }
+
     /// How far, in millimetres, a [`drop_tool`](Self::drop_tool) answer may
     /// lie below the highest contact on this surface: 0 for a drop solved
     /// to rounding (a mesh, which is its own surface), the exact drop's
@@ -202,6 +223,54 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
     /// 0277). Tests that compare two drops, or a contact with a surface,
     /// accept differences within it (OI-833).
     fn drop_accuracy(&self) -> f64 {
+        0.0
+    }
+
+    /// The tool gap (decision record 0729, Q2; OP-12): how far the
+    /// tool described by `profile`, its tip at `line.origin` and its axis
+    /// along `line.axis`, is above this surface, each face measured along
+    /// its own outward normal over itself, over every pose as the tool
+    /// moves along `query.sweep` and turns with `query.rotation` (one pose
+    /// when both are none). Negative by the depth the tool cuts below a
+    /// face. A face counts no tool point deeper than `query.limit` below
+    /// it, so the gap is never below `-query.limit`, and a tool beyond the
+    /// far side of a wall thicker than that counts nothing there. The tool
+    /// is its cutting part, revolved and capped at the top of its profile;
+    /// a profile that is not convex is taken as the cylinder of its cutting
+    /// radius, which holds it. Faces are triangles, wound counter-clockwise
+    /// seen from outside the material.
+    ///
+    /// The answer is an interval ([`ToolGap`]) whose `lower` is proven
+    /// against the surface this source answers on, its tessellation for an
+    /// exact source (see [`tool_gap_accuracy`](Self::tool_gap_accuracy)).
+    /// `None` when the gap is more than `query.limit`. With
+    /// [`GapQuery::accept_above`] the search stops once the gap is proven
+    /// above what the caller accepts; otherwise `upper - lower` is at most
+    /// [`GAP_ACCURACY`](crate::GAP_ACCURACY) unless the search's budget
+    /// runs out. The default answers on [`tessellation`](Self::tessellation),
+    /// testing every triangle; a source with a search structure answers
+    /// faster.
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &GapQuery,
+    ) -> Option<ToolGap> {
+        crate::gap::on_mesh(self.tessellation(), profile, line, query, &|_| 0.0, 0.0)
+    }
+
+    /// The largest distance, in millimetres, of a triangle
+    /// [`tool_gap`](Self::tool_gap) answers on from the part's own surface:
+    /// 0 for a mesh, which is its own surface; for an exact (B-rep) source,
+    /// the largest of its triangles' errors against their faces, measured
+    /// when the source is built (exact on planes, spheres and cylinders,
+    /// sampled with a safety factor on other faces; OI-2307); the largest
+    /// chord error of the tessellated solids for a part joined to held
+    /// regions or tabs. `tool_gap` already takes each triangle's own error
+    /// off its answer (decision record 0729, Q2 and OI-2307), so a
+    /// caller does not take this off its tolerance; it says how far the
+    /// answer may be from the triangles' own.
+    fn tool_gap_accuracy(&self) -> f64 {
         0.0
     }
 
@@ -258,6 +327,12 @@ pub struct MeshSurface {
     /// Two distances within this are equal up to rounding: see
     /// [`PROJECT_TIE`].
     tie: f64,
+    /// The material behind each triangle, measured when first asked
+    /// ([`MeshSurface::wall_at`]).
+    walls: std::sync::OnceLock<Vec<f64>>,
+    /// The planes of the faces meeting each triangle at a corner, found
+    /// when first asked ([`crate::gap::convex_neighbours`]).
+    neighbours: std::sync::OnceLock<Vec<Vec<(Vec3, f64, bool)>>>,
 }
 
 /// The fraction of the mesh's size within which two distances from a point
@@ -318,6 +393,8 @@ impl MeshSurface {
             normals,
             bounds: Aabb { min, max },
             tie,
+            walls: std::sync::OnceLock::new(),
+            neighbours: std::sync::OnceLock::new(),
         })
     }
 
@@ -474,6 +551,126 @@ impl SurfaceSource for MeshSurface {
         // A hair below, so a tie with the bound is decided as without it.
         cutter::drop_on_mesh_above(self, profile, line, Some(at_least - 1e-7))
     }
+
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &GapQuery,
+    ) -> Option<ToolGap> {
+        self.tool_gap_with(profile, line, query, &|_| 0.0, 0.0)
+    }
+}
+
+impl MeshSurface {
+    /// How thick the material is behind a point `p` of a face with outward
+    /// normal `n`: the distance along `-n` to the first face met, when that
+    /// face opposes it (its outward normal more than 60 degrees against the
+    /// ray: the back of a wall); infinite when the first face met is a side
+    /// (the material turns a convex edge) or none is met.
+    pub(crate) fn wall_at(&self, p: Point3, n: UnitVec3) -> f64 {
+        let d = -n.get();
+        let step = self.tie + 1e-9;
+        let origin = p + d * step;
+        let ray = Ray::new(to_vector(origin), Vector::new(d.x, d.y, d.z));
+        let hit = self.bvh.bvh().cast_ray(&ray, f64::MAX, |i, best| {
+            let tri = self.triangle(i)?;
+            ray_triangle(origin, d, &tri).filter(|t| *t <= best)
+        });
+        match hit {
+            Some((i, t)) => match self.normals.get(i as usize).copied().flatten() {
+                Some(m) if m.get().dot(d) > 0.5 => t + step,
+                _ => f64::INFINITY,
+            },
+            None => f64::INFINITY,
+        }
+    }
+
+    /// The thinnest material behind each triangle, sampled at its centre
+    /// and halfway from there to each corner ([`Self::wall_at`]), measured
+    /// once, in parallel, each alone and in order (NFR-06). A sample is no
+    /// bound: it serves only to name a thin wall (decision record
+    /// 0729, Terms: *Thin wall*), never to keep a move.
+    fn walls(&self) -> &[f64] {
+        self.walls.get_or_init(|| {
+            let ids: Vec<u32> = (0..self.mesh.triangles.len())
+                .map(|i| u32::try_from(i).unwrap_or(u32::MAX))
+                .collect();
+            crate::parallel::map_in_order(&ids, |&i| {
+                let (Some(t), Some(Some(n))) =
+                    (self.triangle(i), self.normals.get(i as usize).copied())
+                else {
+                    return f64::INFINITY;
+                };
+                let c = Point3::new(
+                    (t[0].x + t[1].x + t[2].x) / 3.0,
+                    (t[0].y + t[1].y + t[2].y) / 3.0,
+                    (t[0].z + t[1].z + t[2].z) / 3.0,
+                );
+                std::iter::once(c)
+                    .chain(t.iter().map(|p| c + (*p - c) * 0.5))
+                    .map(|p| self.wall_at(p, n))
+                    .fold(f64::INFINITY, f64::min)
+            })
+        })
+    }
+
+    /// The tool gap over this mesh standing for a surface each triangle
+    /// lies within `error` of (by its index), `largest` the most of them:
+    /// each triangle's bounds and values are taken that much lower, so the
+    /// answer holds the surface's gap ([`SurfaceSource::tool_gap`]).
+    pub(crate) fn tool_gap_with(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &GapQuery,
+        error: &dyn Fn(u32) -> f64,
+        largest: f64,
+    ) -> Option<ToolGap> {
+        if !line.origin.is_finite() || !query.limit.is_finite() {
+            return None;
+        }
+        let outline = crate::gap::Outline::new(profile);
+        let body = crate::gap::Body::new(&outline, line, query);
+        let reach = query.limit + largest;
+        let near = body.bounds(reach);
+        let mut found: Vec<u32> = self
+            .bvh
+            .bvh()
+            .leaves(|node: &BvhNode| {
+                let (lo, hi) = (node.mins(), node.maxs());
+                let b = Aabb {
+                    min: Point3::new(lo.x, lo.y, lo.z),
+                    max: Point3::new(hi.x, hi.y, hi.z),
+                };
+                crate::gap::overlaps(&near, &b) && body.near(&b, reach)
+            })
+            .filter(|i| {
+                self.triangle(*i)
+                    .is_some_and(|t| body.far_from(&t) <= reach)
+            })
+            .collect();
+        found.sort_unstable();
+        if let Some(wall) = query.skip_walls_thinner_than {
+            let walls = self.walls();
+            found.retain(|&i| walls.get(i as usize).is_none_or(|w| *w >= wall));
+        }
+        let triangles = found
+            .into_iter()
+            .filter_map(|i| self.triangle(i).map(|t| (i, t)));
+        let neighbours = self
+            .neighbours
+            .get_or_init(|| crate::gap::convex_neighbours(&self.mesh));
+        crate::gap::search(
+            &body,
+            triangles,
+            query.limit,
+            query.accept,
+            query.pieces,
+            error,
+            &|i| neighbours.get(i as usize).cloned().unwrap_or_default(),
+        )
+    }
 }
 
 /// The closest point of triangle `t` to `p` (Ericson, Real-Time Collision
@@ -566,4 +763,270 @@ pub(crate) fn ray_triangle(o: Point3, d: Vec3, t: &[Point3; 3]) -> Option<f64> {
     }
     let dist = e2.dot(q) * inv;
     (dist >= 0.0).then_some(dist)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod gap_with_error_tests {
+    use super::*;
+    use crate::gap::GAP_ACCURACY;
+    use openchuck_types::tool::profile::{ProfilePoint, ProfileSegment, ToolProfile};
+
+    /// Four uneven triangles (the tool-gap tests' `uneven`, seed 0.3, 0.7,
+    /// 0.2, 0.9).
+    fn uneven() -> MeshSurface {
+        let v = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+        MeshSurface::new(&TriangleMesh {
+            vertices: vec![
+                v(-4.0, -4.0, -1.7),
+                v(0.21, -4.0, 0.0),
+                v(4.0, -4.0, -0.8),
+                v(-4.0, 4.0, -1.1),
+                v(-0.21, 4.0, 0.06),
+                v(4.0, 4.0, -1.4),
+            ],
+            triangles: vec![[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]],
+        })
+        .unwrap()
+    }
+
+    /// A bull nose of radius 1.5 and corner 0.4, 10 mm of flute.
+    fn bull() -> RevolvedProfile {
+        ToolProfile {
+            segments: vec![
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.1, 0.0),
+                },
+                ProfileSegment::Arc {
+                    to: ProfilePoint::new(1.5, 0.4),
+                    centre: ProfilePoint::new(1.1, 0.4),
+                },
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.5, 10.0),
+                },
+            ],
+        }
+        .validate()
+        .unwrap()
+    }
+
+    /// A flat end of radius 1.5, 10 mm of flute.
+    fn flat() -> RevolvedProfile {
+        ToolProfile {
+            segments: vec![
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.5, 0.0),
+                },
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.5, 10.0),
+                },
+            ],
+        }
+        .validate()
+        .unwrap()
+    }
+
+    #[test]
+    fn req_op_12_a_tool_below_a_triangles_layer_but_within_its_faces_is_counted() {
+        // A triangle stands for a face within its error `e`, so the face's
+        // layer reaches `e` lower than the triangle's. A tool whose whole
+        // cutting part is between the two floors is in the face's material
+        // there: the answer must count it, not read it as clear (the review
+        // of 1 Dec 2026, finding M4; the owner's answer Q-GAPERR A).
+        let v = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+        let surface = MeshSurface::new(&TriangleMesh {
+            vertices: vec![v(-50.0, -50.0, 0.0), v(50.0, -50.0, 0.0), v(0.0, 50.0, 0.0)],
+            triangles: vec![[0, 1, 2]],
+        })
+        .unwrap();
+        let (limit, e) = (0.0125, 0.005);
+        let top = -(limit + 0.5 * e);
+        let line = ToolLine {
+            origin: Point3::new(0.0, 0.0, top - 10.0),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        };
+        for query in [
+            GapQuery::pose(limit),
+            GapQuery::pose(limit).accept_above(-0.01).within_pieces(0),
+            GapQuery::swept(Vec3::new(2.0, 0.0, 0.0), limit),
+            GapQuery::swept(Vec3::new(2.0, 0.0, 0.0), limit)
+                .accept_above(-0.01)
+                .within_pieces(0),
+        ] {
+            let gap = surface.tool_gap_with(&flat(), &line, &query, &|_| e, e);
+            let Some(gap) = gap else {
+                panic!("{query:?}: read as clear, below the triangle's layer");
+            };
+            assert!(gap.lower <= top + e, "{query:?}: {gap:?}");
+        }
+    }
+
+    #[test]
+    fn req_op_12_a_value_found_only_in_a_triangles_widened_layer_is_not_a_depth() {
+        // A triangle stands for a face within its error `e`, so its layer
+        // is searched `e` deeper than the face's (finding M4). A tool point
+        // found in that extra band may be counted by the triangle and not
+        // by the face: the face may be `e` higher, and the point then more
+        // than the layer below it. Such a value proves no depth: the answer
+        // keeps its proven bound and has no real value above it. A value
+        // found within the layer less the error is counted by the face
+        // wherever it is, and gives the interval (the review of 2 Dec 2026,
+        // the witness finding; the owner's answer Q-1057-ROUND2 B).
+        let v = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+        let surface = MeshSurface::new(&TriangleMesh {
+            vertices: vec![v(-50.0, -50.0, 0.0), v(50.0, -50.0, 0.0), v(0.0, 50.0, 0.0)],
+            triangles: vec![[0, 1, 2]],
+        })
+        .unwrap();
+        let (limit, e) = (0.0125, 0.005);
+        let at = |top: f64| ToolLine {
+            origin: Point3::new(0.0, 0.0, top - 10.0),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        };
+        let query = GapQuery::pose(limit);
+        // In the band: 0.010 mm below the triangle, which may stand for a
+        // face 0.005 mm above it, 0.015 mm below that.
+        let band = surface
+            .tool_gap_with(&flat(), &at(-0.010), &query, &|_| e, e)
+            .expect("within the widened layer");
+        assert!(band.lower <= -0.010, "{band:?}");
+        assert!(band.upper.is_infinite() && band.upper > 0.0, "{band:?}");
+        // Reaching up into the layer less the error, 0.0075 mm below the
+        // triangle, the tool has a point every face within the error
+        // counts, and it reaches down through each such face's whole layer:
+        // the gap is the layer's depth whichever the face is, a real value.
+        let inside = surface
+            .tool_gap_with(&flat(), &at(-0.005), &query, &|_| e, e)
+            .unwrap();
+        assert!((inside.upper + limit).abs() < 1e-9, "{inside:?}");
+        assert!(inside.lower <= -limit, "{inside:?}");
+        // With no error, the layer is the face's: the value found at its
+        // floor is the gap, as before.
+        let exact = surface
+            .tool_gap_with(&flat(), &at(-0.010), &query, &|_| 0.0, 0.0)
+            .unwrap();
+        assert!((exact.upper + limit).abs() < 1e-9, "{exact:?}");
+    }
+
+    #[test]
+    fn req_op_12_a_tool_within_the_side_margin_is_counted_by_the_face_across_it() {
+        // A face's side margin (`gap::SIDE_MARGIN`, 1e-7 mm) takes a tool
+        // that far over the side as off the face. Where another face is
+        // across the side, that face counts it, whatever the edge: a flat
+        // end cutting 0.02 mm below a face at z = 0 and over its side at
+        // x = 0 by 5e-8 mm is read as cutting with a coplanar neighbour or
+        // one sloping away at 45 degrees, and at its true depth into the
+        // material, 5e-8 mm, beside a wall going down (the review of 1 Dec
+        // 2026, the side-margin finding; the owner's answer Q-SIDEMARGIN
+        // (i): at an open mesh edge, with no face across, nothing is
+        // counted by convention, OI-2316).
+        let v = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+        let (a, b, c) = (v(-50.0, -50.0, 0.0), v(0.0, -50.0, 0.0), v(0.0, 50.0, 0.0));
+        let limit = 0.0125;
+        let line = ToolLine {
+            origin: Point3::new(1.5 - 5e-8, 0.0, -0.02),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        };
+        for (name, d, e, at_most) in [
+            (
+                "coplanar",
+                v(50.0, -50.0, 0.0),
+                v(50.0, 50.0, 0.0),
+                -limit + 1e-9,
+            ),
+            (
+                "convex, 45 degrees",
+                v(50.0, -50.0, -50.0),
+                v(50.0, 50.0, -50.0),
+                -limit + 1e-9,
+            ),
+            (
+                "convex, a wall down",
+                v(0.0, -50.0, -50.0),
+                v(0.0, 50.0, -50.0),
+                -4e-8,
+            ),
+        ] {
+            let surface = MeshSurface::new(&TriangleMesh {
+                vertices: vec![a, b, c, d, e],
+                triangles: vec![[0, 1, 2], [1, 3, 4], [1, 4, 2]],
+            })
+            .unwrap();
+            for query in [
+                GapQuery::pose(limit),
+                GapQuery::pose(limit).accept_above(-0.01).within_pieces(0),
+                GapQuery::pose(limit)
+                    .accept_above(-0.01)
+                    .within_pieces(4096),
+            ] {
+                let gap = surface.tool_gap(&flat(), &line, &query);
+                let Some(gap) = gap else {
+                    panic!("{name} {query:?}: read as clear");
+                };
+                assert!(gap.lower <= at_most, "{name} {query:?}: {gap:?}");
+                assert!(gap.lower >= -limit - 1e-9, "{name} {query:?}: {gap:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn req_op_12_a_budgeted_query_with_no_acceptance_is_narrowed_as_the_budget_allows() {
+        // Only a query with an acceptance stops at the first value found
+        // below it: one given a number of pieces and no acceptance has no
+        // pass to settle, so it narrows its answer as far as the pieces
+        // allow, as a query with no budget does (the review of 2 Dec 2026,
+        // the budgeted early-exit finding).
+        let surface = uneven();
+        let tool = bull();
+        let line = ToolLine {
+            origin: Point3::new(0.3, -0.2, -0.3),
+            axis: UnitVec3::new(Vec3::new(0.3, 0.2, 1.0)).unwrap(),
+        };
+        let query = GapQuery::pose(4.0);
+        let exact = surface.tool_gap(&tool, &line, &query).unwrap();
+        let budgeted = surface
+            .tool_gap(&tool, &line, &query.within_pieces(4096))
+            .unwrap();
+        assert!(
+            budgeted.upper - budgeted.lower <= exact.upper - exact.lower + GAP_ACCURACY,
+            "{budgeted:?} against {exact:?}"
+        );
+    }
+
+    #[test]
+    fn req_op_12_a_budgeted_query_stops_once_its_answer_cannot_be_a_pass() {
+        // A caller that gives the search a number of pieces only asks
+        // whether the gap is above its acceptance. Where each triangle
+        // stands for its face within a stated error, a value found less
+        // that error below the acceptance already decides it: the answer's
+        // lower bound is at most that value, so the search stops there
+        // instead of narrowing (the review of 29 Nov 2026, lane A finding
+        // 2). The error is chosen so that the value found is below the
+        // acceptance while the value plus twice the error is above it:
+        // no real point is confirmed below the acceptance, but none can
+        // be proven above it either.
+        let surface = uneven();
+        let tool = bull();
+        let line = ToolLine {
+            origin: Point3::new(0.3, -0.2, -0.3),
+            axis: UnitVec3::new(Vec3::new(0.3, 0.2, 1.0)).unwrap(),
+        };
+        let accept = -0.01;
+        let query = GapQuery::pose(4.0).accept_above(accept);
+        let exact = surface.tool_gap(&tool, &line, &query).unwrap();
+        assert!(exact.upper < accept, "{exact:?}");
+        // value = gap - error < accept < gap + error.
+        let error = accept - exact.upper + 1e-3;
+        let short = surface
+            .tool_gap_with(&tool, &line, &query.within_pieces(4096), &|_| error, error)
+            .unwrap();
+        assert!(short.lower < accept, "{short:?}");
+        // The value found is the answer's upper less twice the error; a
+        // search narrowed to the accuracy has its lower within that of it.
+        let found = short.upper - 2.0 * error;
+        assert!(
+            found - short.lower > 10.0 * GAP_ACCURACY,
+            "{short:?} was narrowed although it could not pass (error {error}, exact {exact:?})"
+        );
+    }
 }

@@ -15,3 +15,9 @@ A task's verification and validation notes live in its decision record's Verific
 | [0260-exact-face-queries/](0260-exact-face-queries/) | [0260](../decisions/0260-exact-face-and-trim-queries.md) | Benchmark evidence |
 | [0248-rampbudget/](0248-rampbudget/) | [0248](../decisions/0248-ramp-clearance-budget.md) | Baseline, red/green, coverage and released-integration logs |
 | [0682-swarf-entries-and-exits/](0682-swarf-entries-and-exits/) | [0682](../decisions/0682-swarf-entries-and-exits-meet-the-faces-next-to-the-face-set.md) | The blisk entry measurement helper and its two outputs (issue #572) |
+| [0729-se1/](0729-se1/) | [0729](../decisions/0729-continuous-seed-and-whole-tool-clearance.md) | SE-1, the tool gap query: the time baseline and its runs |
+| [0729-se2-handover/](0729-se2-handover/) | [0729](../decisions/0729-continuous-seed-and-whole-tool-clearance.md) | The SE-2 hand-over note, the timing script and the timings, with lane SE-PERF's measurements and replays |
+| [0729-shelved-exact-measure/](0729-shelved-exact-measure/) | [0729](../decisions/0729-continuous-seed-and-whole-tool-clearance.md) | The shelved exact-part measure: its patch series, the diff from tier B and its evidence |
+| [0729-review-lanes/](0729-review-lanes/) | [0729](../decisions/0729-continuous-seed-and-whole-tool-clearance.md) | The three review lanes' reports and the plan that followed the review |
+| [0729-o2-trace/](0729-o2-trace/) | [0729](../decisions/0729-continuous-seed-and-whole-tool-clearance.md) | Plan step 2: the O2 placement trace, its instrumentation and its runs |
+| [0729-evidence-2026-11-30/](0729-evidence-2026-11-30/) | [0729](../decisions/0729-continuous-seed-and-whole-tool-clearance.md) | Plan step 2: the checker at every kept move on the public blisk, the move and wall traces, the replay and the scratch patches |

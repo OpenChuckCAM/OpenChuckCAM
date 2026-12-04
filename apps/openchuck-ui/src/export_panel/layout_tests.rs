@@ -224,7 +224,8 @@ fn layout(files: bool) {
     app.set_post(choices.selection());
     app.set_output_grouping(choices.grouping);
     let run = files.then(|| Arc::new(app.regenerate().unwrap()));
-    for (width, height) in [(1366.0, 768.0), (1920.0, 1080.0)] {
+    // The verified sizes of UI-16, and 1366 × 768 as best effort (decision 0706).
+    for (width, height) in [(1920.0, 1080.0), (1920.0, 1000.0), (1366.0, 768.0)] {
         for scale in [1.0, 1.2] {
             for size in [[980.0, 700.0], [720.0, 460.0]] {
                 let ctx = egui::Context::default();
@@ -337,7 +338,12 @@ fn req_ui_12_req_ui_16_confirmations_and_results_keep_bounds_and_actions_while_s
     // Complete success, total failure, partial success and overwrite review.
     // Actual I/O/result wiring is covered in write_feedback_tests.
     for state in 0..4 {
-        for (w, h) in [(1366.0, 768.0), (1920.0, 1080.0), (720.0, 480.0)] {
+        for (w, h) in [
+            (1920.0, 1080.0),
+            (1920.0, 1000.0),
+            (1366.0, 768.0),
+            (720.0, 480.0),
+        ] {
             for scale in [1.0, 1.2] {
                 let ctx = egui::Context::default();
                 crate::theme::install_style(&ctx, crate::theme::Theme::Dark);

@@ -47,7 +47,7 @@ _BANNER = re.compile(r"<!--latest-banner-->.*?<!--/latest-banner-->", re.S)
 # release's copy describes that release, so the pages that tell the reader where to download say so.
 _LATEST_ONLY = re.compile(r"<!--latest-only-->.*?<!--/latest-only-->", re.S)
 _RELEASE_ONLY = re.compile(r"<!--release-only-->.*?<!--/release-only-->", re.S)
-RELEASES = "https://github.com/OpenChuckCAM/OpenChuckCAM/releases"
+RELEASES = check.RELEASES
 
 
 def download_url(version):

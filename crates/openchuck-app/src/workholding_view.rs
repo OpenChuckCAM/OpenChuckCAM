@@ -10,6 +10,7 @@
 //! outlines and legend of the display.
 
 use openchuck_types::geometry::Point3;
+use openchuck_types::position::WorkFrame;
 use openchuck_types::setup::{PartExtent, SetupWarningKind};
 use openchuck_types::stock::Stock;
 use openchuck_types::units::{Degrees, Millimetres};
@@ -69,9 +70,16 @@ pub struct FieldProblem {
     pub message: String,
 }
 
-/// A length with the minus sign of the specification (U+2212) and 3 places.
-fn x(v: f64) -> String {
-    format!("{v:.3}").replacen('-', "\u{2212}", 1)
+/// A position along the rotary axis from the setup's work zero (decision
+/// 0699), "X 10.000", with the minus sign of the specification (U+2212).
+fn place(frame: WorkFrame, v: f64) -> String {
+    frame.x(v).replace('-', "\u{2212}")
+}
+
+/// A span along the rotary axis from the work zero, "X 10.000 to 12.500", with
+/// the minus sign of the specification.
+fn span(frame: WorkFrame, lo: f64, hi: f64) -> String {
+    frame.x_span(lo, hi).replace('-', "\u{2212}")
 }
 
 fn problem(field: Field, message: impl Into<String>) -> Option<FieldProblem> {
@@ -95,7 +103,11 @@ fn positive(v: f64) -> Option<&'static str> {
 /// The first check `draft` fails, in the order of the fields, against the
 /// stock where it is known (11.7, Validation; NFR-07). The checks that need
 /// the part and the tools are the job of the setup report.
-pub fn check_draft(draft: &Workholding, stock: Option<&Stock>) -> Option<FieldProblem> {
+pub fn check_draft(
+    draft: &Workholding,
+    stock: Option<&Stock>,
+    frame: WorkFrame,
+) -> Option<FieldProblem> {
     let bounds = stock.and_then(|s| s.bounds(None));
     let stock_x = bounds.map(|b| (b.min.x, b.max.x));
     let cylinder = matches!(stock, Some(Stock::Cylinder { .. }));
@@ -170,7 +182,7 @@ pub fn check_draft(draft: &Workholding, stock: Option<&Stock>) -> Option<FieldPr
         {
             return problem(
                 Field::TabStartX(i),
-                format!("Not inside the stock (X {} to {} mm).", x(a), x(b)),
+                format!("Not inside the stock ({} mm).", span(frame, a, b)),
             );
         }
         for (name, span) in [("start", start_span), ("end", end_span)] {
@@ -299,14 +311,14 @@ pub fn holding_hint(stock: Option<&Stock>) -> String {
 /// The X span a held region covers on `stock`, as the read-only "Held span"
 /// line ("X −16.000 to −10.000"); `None` when there is no such region or the
 /// stock's extent is not known.
-pub fn held_span(draft: &Workholding, end: End, stock: &Stock) -> Option<String> {
+pub fn held_span(draft: &Workholding, end: End, stock: &Stock, frame: WorkFrame) -> Option<String> {
     let bounds = stock.bounds(None)?;
     let (start, last) = draft.held_intervals((bounds.min.x, bounds.max.x));
     let (lo, hi) = match end {
         End::Start => start,
         End::End => last,
     }?;
-    Some(format!("X {} to {}", x(lo), x(hi)))
+    Some(span(frame, lo, hi))
 }
 
 /// The head or the tail zone (decision 0035, owner's answers).
@@ -341,17 +353,21 @@ impl Zone {
 /// from the part's extent against the stored held regions: "Head zone X
 /// −10.000 to −8.000 mm (2.000 mm)", or "Head zone: no room for a tab".
 /// `None` when the stock's extent is not known.
-pub fn zone_lines(stored: &Workholding, stock: &Stock, part: &PartExtent) -> Option<[String; 2]> {
+pub fn zone_lines(
+    stored: &Workholding,
+    stock: &Stock,
+    part: &PartExtent,
+    frame: WorkFrame,
+) -> Option<[String; 2]> {
     let (head, tail) = openchuck_types::workholding::tab_zones(stored, stock, part)?;
     let line = |zone: Zone, (lo, hi): (f64, f64)| {
         if hi - lo <= 1e-6 {
             format!("{} zone: no room for a tab", zone.name())
         } else {
             format!(
-                "{} zone X {} to {} mm ({:.3} mm)",
+                "{} zone {} mm ({:.3} mm)",
                 zone.name(),
-                x(lo),
-                x(hi),
+                span(frame, lo, hi),
                 hi - lo
             )
         }
@@ -376,6 +392,7 @@ pub fn kept_clear(
     workholding: &Workholding,
     stock: &Stock,
     tools: &[crate::workholding::SetupTool],
+    frame: WorkFrame,
 ) -> [Option<String>; 2] {
     let reach = tools.iter().map(|t| t.reach).fold(f64::NAN, f64::max);
     let Some(bounds) = stock.bounds(None).filter(|_| reach.is_finite()) else {
@@ -384,8 +401,8 @@ pub fn kept_clear(
     let keep = reach + crate::operation::HELD_CLEARANCE;
     let (start, end) = workholding.held_intervals((bounds.min.x, bounds.max.x));
     [
-        start.map(|(_, hi)| format!("to X {} mm", x(hi + keep))),
-        end.map(|(lo, _)| format!("from X {} mm", x(lo - keep))),
+        start.map(|(_, hi)| format!("to {} mm", place(frame, hi + keep))),
+        end.map(|(lo, _)| format!("from {} mm", place(frame, lo - keep))),
     ]
 }
 
@@ -410,6 +427,7 @@ pub fn no_default_line(
     zone: Zone,
     default: &crate::workholding::ZoneDefault,
     stored: &Workholding,
+    frame: WorkFrame,
 ) -> Option<String> {
     use crate::workholding::ZoneDefault;
     match default {
@@ -430,9 +448,9 @@ pub fn no_default_line(
             ))
         }
         ZoneDefault::Point { x: at } => Some(format!(
-            "The part comes to a point at X {} mm, so there is no diameter to base a default \
+            "The part comes to a point at {} mm, so there is no diameter to base a default \
              tab on; add the tab by hand.",
-            x(*at)
+            place(frame, *at)
         )),
         ZoneDefault::NoFit {
             stock_diameter,
@@ -440,8 +458,8 @@ pub fn no_default_line(
             x: at,
         } => Some(format!(
             "The stock ({stock_diameter:.3} mm across) leaves no room for a default tab of \
-             {small:.3} mm at X {} mm; add the tab by hand.",
-            x(*at)
+             {small:.3} mm at {} mm; add the tab by hand.",
+            place(frame, *at)
         )),
     }
 }
@@ -487,19 +505,19 @@ pub fn grip_warning(
     end: End,
     stock: Option<&Stock>,
     part: Option<&PartExtent>,
+    frame: WorkFrame,
 ) -> Option<String> {
     openchuck_types::workholding::check_held_regions(draft, stock, part)
         .into_iter()
         .find_map(|kind| match kind {
-            SetupWarningKind::HeldRegionCoversPart { at_end, x: span }
+            SetupWarningKind::HeldRegionCoversPart { at_end, x: covered }
                 if at_end == matches!(end, End::End) =>
             {
                 Some(format!(
-                    "The chuck grips {:.3} mm of the part here (X {} to {} mm), so that length is never \
+                    "The chuck grips {:.3} mm of the part here ({} mm), so that length is never \
                      machined. Shorten the grip if it should be cut.",
-                    span.1 - span.0,
-                    x(span.0),
-                    x(span.1)
+                    covered.1 - covered.0,
+                    span(frame, covered.0, covered.1)
                 ))
             }
             _ => None,
@@ -884,6 +902,7 @@ pub fn display_items(
     workholding: &Workholding,
     stock: Option<&Stock>,
     part: &PartExtent,
+    frame: WorkFrame,
 ) -> Result<DisplayItems, AppError> {
     let mut meshes = Vec::new();
     let mut lines = Vec::new();
@@ -939,7 +958,7 @@ pub fn display_items(
         solids.push(SceneSolid {
             mesh: meshes.len(),
             item,
-            description: describe(workholding, item, &solid, nth),
+            description: describe(workholding, item, &solid, nth, frame),
             section,
         });
         meshes.push(SceneMesh {
@@ -976,6 +995,7 @@ fn describe(
     item: WorkholdingItem,
     solid: &openchuck_path::Solid,
     nth: u32,
+    frame: WorkFrame,
 ) -> String {
     let (lo, hi) = (solid.base().x, solid.top().x);
     match item {
@@ -1007,9 +1027,12 @@ fn describe(
             let (d0, d1) = (2.0 * solid.base_radius(), 2.0 * solid.top_radius());
             let shape = match tab.map(|t| &t.shape) {
                 Some(TabShape::Cylinder { .. }) => {
-                    format!("cylinder · X {lo:.3} to {hi:.3} mm · Ø {d0:.3} mm")
+                    format!("cylinder · {} mm · Ø {d0:.3} mm", frame.x_span(lo, hi))
                 }
-                _ => format!("frustum · X {lo:.3} to {hi:.3} mm · Ø {d0:.3} to Ø {d1:.3} mm"),
+                _ => format!(
+                    "frustum · {} mm · Ø {d0:.3} to Ø {d1:.3} mm",
+                    frame.x_span(lo, hi)
+                ),
             };
             let around = match tab.map(|t| &t.layout) {
                 Some(TabLayout::AroundAxis {
@@ -1032,8 +1055,9 @@ pub fn display_scene(
     workholding: &Workholding,
     stock: Option<&Stock>,
     part: &PartExtent,
+    frame: WorkFrame,
 ) -> Result<SceneView, AppError> {
-    let (meshes, lines, solids) = display_items(workholding, stock, part)?;
+    let (meshes, lines, solids) = display_items(workholding, stock, part, frame)?;
     Ok(SceneView {
         meshes,
         lines,

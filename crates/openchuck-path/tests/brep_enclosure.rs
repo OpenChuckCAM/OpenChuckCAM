@@ -606,6 +606,44 @@ fn req_op_23_req_nfr_07_a_weight_too_small_to_scale_its_pole_is_refused() {
     assert!(e.contains("face 0") && e.contains("weight"), "{e}");
 }
 
+#[test]
+fn req_op_23_req_nfr_07_a_normal_weight_that_loses_a_small_coordinate_is_refused() {
+    // CodeRabbit on #918: the check is on each coordinate times the weight,
+    // not on the weight alone. A weight of 1e-300 is a normal number, but a
+    // pole coordinate of 1e-30 times it (1e-330) is not: the pole is lost
+    // when scaled, so the face is refused, named. The same weight with
+    // coordinates it scales to normal numbers (or zero) is accepted.
+    let mut patch = bulge();
+    patch.weights[4] = 1e-300;
+    let kept = enclose(&spline_face(patch.clone(), [0.0, 1.0, 0.0, 1.0]));
+    assert!(kept.is_ok(), "{kept:?}");
+    patch.poles[4].y = 1e-30;
+    let e = enclose(&spline_face(patch, [0.0, 1.0, 0.0, 1.0]))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("face 0") && e.contains("weight"), "{e}");
+    // The same on a B-spline edge of a flat face.
+    let edge = |z: f64| {
+        let mut model = rod(5.0, 0.0, 10.0);
+        model.edges[0].curve = Some(EdgeCurve::BSpline(openchuck_types::brep::BSplineCurve {
+            degree: 2,
+            knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            poles: vec![
+                Point3::new(0.0, 5.0, 0.0),
+                Point3::new(0.0, 5.0, z),
+                Point3::new(0.0, 0.0, 5.0),
+            ],
+            weights: vec![1.0, 1e-300, 1.0],
+            first: 0.0,
+            last: 1.0,
+        }));
+        enclose(&model)
+    };
+    assert!(edge(5.0).is_ok(), "{:?}", edge(5.0));
+    let e = edge(1e-30).unwrap_err().to_string();
+    assert!(e.contains("face 0") && e.contains("weight"), "{e}");
+}
+
 /// A patch of `degree` in both directions and `spans x spans` unit-weight spans over
 /// [0, 1]^2, every interior knot single, gently waved so no span is flat.
 fn many_spans(degree: usize, spans: usize) -> BSplinePatch {

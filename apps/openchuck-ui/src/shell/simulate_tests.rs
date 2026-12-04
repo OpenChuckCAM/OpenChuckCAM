@@ -374,6 +374,8 @@ fn req_gc_07_req_nfr_06_display_and_navigation_preserve_project_paths_and_posted
     }
     rig.shell.viewport.set_cut_part_solid(true);
     rig.click(at(&rig, "Deviation colours"));
+    // Colours are on the cut part at the end of the program only (issue #454).
+    rig.shell.play.go_to_end();
     let deadline = Instant::now() + crate::testing::wait_limit(120);
     while rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
@@ -465,6 +467,8 @@ fn req_sim_05_req_ui_15_cut_part_opacity_defaults_to_translucent_and_changes_cur
         .unwrap();
     rig.settle();
     rig.click(at(&rig, "Deviation colours"));
+    // Colours are on the cut part at the end of the program only (issue #454).
+    rig.shell.play.go_to_end();
     let deadline = Instant::now() + crate::testing::wait_limit(120);
     while rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
@@ -925,7 +929,15 @@ fn req_sim_02_the_part_is_at_its_design_orientation_outside_simulate() {
     });
     assert!(turned.is_some(), "the program turns A somewhere");
     let pose = rig.shell.play.pose().unwrap();
-    rig.frame(Vec::new());
+    // When still, the part waits for the cut part at its cursor (issue
+    // #333), which is now shown at once, plain (issue #454).
+    let expected = pose.part_rotation(openchuck_app::playback::ViewFrame::Machine);
+    let deadline = Instant::now() + crate::testing::wait_limit(120);
+    while rig.shell.viewport.part_turn() != expected {
+        rig.frame(Vec::new());
+        assert!(Instant::now() < deadline, "the part never turned");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(
         rig.shell.viewport.part_turn(),
         pose.part_rotation(openchuck_app::playback::ViewFrame::Machine)
@@ -1092,6 +1104,8 @@ fn req_sim_05_req_nfr_12_deviation_colours_can_be_hidden_on_current_and_stale_re
             "display choice stays accessible"
         );
         rig.click(at(&rig, "Deviation colours"));
+        // Colours are on the cut part at the end of the program only (issue #454).
+        rig.shell.play.go_to_end();
         let deadline = Instant::now() + crate::testing::wait_limit(120);
         while rig.shell.viewport.bands().is_none() {
             rig.frame(Vec::new());
@@ -1158,6 +1172,8 @@ fn req_ui_11_a_stale_toolpath_keeps_the_part_colours_with_the_banner() {
     .unwrap();
     rig.settle();
     rig.click(at(&rig, "Deviation colours"));
+    // Colours are on the cut part at the end of the program only (issue #454).
+    rig.shell.play.go_to_end();
     let deadline = Instant::now() + crate::testing::wait_limit(120);
     while rig.shell.viewport.part_bands().is_none() || rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
@@ -1185,6 +1201,8 @@ fn req_ui_11_a_changed_part_is_drawn_plain_in_the_shell_with_the_note() {
             toolpath: false,
         });
     rig.click(at(&rig, "Deviation colours"));
+    // Colours are on the cut part at the end of the program only (issue #454).
+    rig.shell.play.go_to_end();
     let deadline = Instant::now() + crate::testing::wait_limit(120);
     while rig.shell.viewport.part_bands().is_none() || rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
@@ -1218,7 +1236,7 @@ fn req_ui_11_a_changed_part_is_drawn_plain_in_the_shell_with_the_note() {
     );
     assert_eq!(
         rig.shell.viewport.scale_title(),
-        "Cut part \u{b7} nearest target sample"
+        "Cut part at the end \u{b7} measured against the finished part"
     );
 }
 
@@ -1731,25 +1749,43 @@ fn check_dock(rig: &Rig, rows: &[&str], what: &str) {
 
 #[test]
 fn req_ui_16_req_sim_04_the_playback_dock_lays_out_whole_in_every_state() {
-    // Fixed physical windows at 100% and 120%: the expanded dock keeps its
-    // bounds, progress never covers controls, and the viewport stale message
-    // is not repeated here. Below the supported logical minimum, first use
-    // the existing small-window rule and reopen the dock as the user can.
+    // The verified sizes of UI-16 (decision 0706): 1920 × 1080 and 1920 ×
+    // 1000 at 100%, and 1920 × 1080 at 120%.
+    playback_dock_lays_out_whole(&[
+        (1920.0, 1080.0, 1.0),
+        (1920.0, 1080.0, 1.2),
+        (1920.0, 1000.0, 1.0),
+    ]);
+}
+
+/// Best effort (decision 0706): smaller windows, below the compact-window
+/// threshold at 120%.
+#[test]
+fn req_ui_16_req_sim_04_the_playback_dock_lays_out_whole_best_effort_in_smaller_windows() {
+    playback_dock_lays_out_whole(&[
+        (1366.0, 768.0, 1.0),
+        (1366.0, 768.0, 1.2),
+        (1440.0, 900.0, 1.0),
+        (1440.0, 900.0, 1.2),
+    ]);
+}
+
+/// Fixed physical windows (`width`, `height`) at a scale: the expanded dock
+/// keeps its bounds, progress never covers controls, and the viewport stale
+/// message is not repeated here. Below the compact-window threshold, first
+/// use the compact-window rule and reopen the dock as the user can.
+fn playback_dock_lays_out_whole(windows: &[(f32, f32, f32)]) {
     let all = [
         "Speed",
         "Go to move",
         "Turn part with A",
         "Hide path outside window",
     ];
-    for (width, height, zoom) in [
-        (1366.0, 768.0, 1.0),
-        (1366.0, 768.0, 1.2),
-        (1440.0, 900.0, 1.0),
-        (1440.0, 900.0, 1.2),
-        (1920.0, 1080.0, 1.0),
-        (1920.0, 1080.0, 1.2),
-    ] {
-        let mut rig = simulated(&format!("sim-dock-layout-{width}-{}", (zoom * 10.0) as u32));
+    for &(width, height, zoom) in windows {
+        let mut rig = simulated(&format!(
+            "sim-dock-layout-{width}-{height}-{}",
+            (zoom * 10.0) as u32
+        ));
         crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
         // RawInput uses logical points. Keep the physical window fixed as
         // scaling increases, just as the native integration does.
@@ -1757,7 +1793,8 @@ fn req_ui_16_req_sim_04_the_playback_dock_lays_out_whole_in_every_state() {
         rig.ctx.set_zoom_factor(zoom);
         rig.shell.dock_tab = DockTab::Playback;
         rig.settle();
-        if rig.size.x < 1366.0 || rig.size.y < 768.0 {
+        let compact = super::frame::COMPACT_WINDOW;
+        if rig.size.x < compact.x || rig.size.y < compact.y {
             assert!(rig.shell.collapsed(super::frame::Region::Dock));
             rig.press(egui::Key::Num3, egui::Modifiers::COMMAND);
             rig.settle();
@@ -1885,6 +1922,8 @@ fn req_sim_15_a_band_unticked_or_a_range_set_hides_its_deviation_and_says_so() {
     let mut rig = simulated("sim-bands");
     let colour = at(&rig, "Deviation colours");
     rig.click(colour);
+    // Colours are on the cut part at the end of the program only (issue #454).
+    rig.shell.play.go_to_end();
     let deadline = Instant::now() + crate::testing::wait_limit(120);
     while rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
@@ -2043,6 +2082,8 @@ fn req_sim_05_req_sim_15_a_bore_no_tool_reaches_shows_on_the_cut_part_and_can_be
     }));
     let colour = at(&rig, "Deviation colours");
     rig.click(colour);
+    // Colours are on the cut part at the end of the program only (issue #454).
+    rig.shell.play.go_to_end();
     let deadline = Instant::now() + crate::testing::wait_limit(120);
     while rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
@@ -2093,6 +2134,8 @@ fn req_sim_05_the_faced_end_over_a_bore_is_violet_only_over_the_bore() {
     let mut rig = simulate(Rig::tube("sim-bite"));
     let colour = at(&rig, "Deviation colours");
     rig.click(colour);
+    // Colours are on the cut part at the end of the program only (issue #454).
+    rig.shell.play.go_to_end();
     let deadline = Instant::now() + crate::testing::wait_limit(120);
     while rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
@@ -2133,4 +2176,196 @@ fn req_sim_05_the_faced_end_over_a_bore_is_violet_only_over_the_bore() {
         (violet - disc).abs() < 0.2 * disc,
         "{violet} against {disc}"
     );
+}
+
+#[test]
+fn req_sim_16_go_to_on_load_and_highest_moves_playback_to_the_start_of_the_stretch() {
+    // At the design size, choosing the Load figure (by mouse, or Enter on
+    // it) moves playback to the start of the heaviest stretch, and Highest
+    // to the start of the fastest (issue #935; decision record 0698, Q2).
+    let mut rig = simulated("sim-go-to");
+    rig.size = egui::vec2(1920.0, 1080.0);
+    for _ in 0..3 {
+        rig.frame(Vec::new());
+    }
+    let run = rig.shell.run.last().unwrap().clone();
+    let summary = crate::results_panel::summarise(&run);
+    let row = &summary[0].operations[0];
+    let load = row.load.as_ref().unwrap();
+    let start = rig.shell.play.first_move_of(row.id).unwrap();
+    for (text, first) in [
+        (
+            format!("{:.2} mm²", load.heaviest.unwrap()),
+            load.heaviest_first.unwrap(),
+        ),
+        (
+            format!("{:.0}", load.highest.unwrap()),
+            load.highest_first.unwrap(),
+        ),
+    ] {
+        let at = rig
+            .visible_text_rects()
+            .iter()
+            .find(|(s, _)| *s == text)
+            .map(|(_, rect)| rect.center())
+            .unwrap_or_else(|| panic!("missing {text}: {:?}", rig.texts()));
+        rig.click(at);
+        for _ in 0..2 {
+            rig.frame(Vec::new());
+        }
+        assert_eq!(rig.shell.play.moves_done(), start + first, "{text}");
+    }
+}
+
+#[test]
+fn req_sim_16_req_nfr_07_add_roughing_with_no_flat_end_says_why() {
+    // The cube's only tool is a ball end: the Add roughing link, if taken,
+    // changes nothing and says why in a dialog (decision record 0698, TL-3).
+    let mut rig = simulated("sim-rough-refused");
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    rig.shell
+        .message_action(openchuck_app::overview::MessageAction::AddRoughingBefore(
+            op,
+        ));
+    for _ in 0..3 {
+        rig.frame(Vec::new());
+    }
+    assert!(rig.shows("Add roughing"), "{:?}", rig.texts());
+    assert!(
+        rig.texts().iter().any(|t| t.0.contains("no flat end")),
+        "{:?}",
+        rig.texts()
+    );
+    assert_eq!(
+        rig.shell.app.as_ref().unwrap().project().operations().len(),
+        1
+    );
+}
+
+#[test]
+fn req_sim_16_go_to_a_stretch_at_the_first_move_starts_the_operation_and_waits_for_playback() {
+    // A stretch that starts at the operation's first move goes to where the
+    // operation starts; before playback is ready, Go to moves nothing
+    // (issue #935).
+    let op = openchuck_app::project::id::OperationId::new();
+    assert!(!crate::playback_panel::PlaybackPanel::default().go_to(op, 0));
+    let mut rig = simulated("sim-go-to-first");
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    let start = rig.shell.play.first_move_of(op).unwrap();
+    rig.shell.play.go_to(op, 3);
+    assert!(rig.shell.play.go_to(op, 0));
+    assert_eq!(rig.shell.play.moves_done(), start);
+}
+
+/// The view's own overlays (the out-of-date banner, the waiting lozenge)
+/// stay under a dialog and never take its Esc (UI-14, specification section
+/// 16; decision 0677 item 9), whenever they appear. One that appeared after
+/// Post and export opened, as a slow run's "Preparing playback…" does, was
+/// put above the dialog, drawn over it, and the dialog's Esc did nothing.
+#[test]
+fn req_ui_14_a_banner_that_appears_after_a_dialog_stays_under_it_and_esc_closes_it() {
+    let mut rig = simulated("simui-banner-under-dialog");
+    rig.press(Key::Num5, Modifiers::ALT);
+    rig.settle();
+    assert!(rig.shell.export.is_open());
+    // The result goes out of date while the dialog is open: the banner
+    // appears over the view.
+    let app = rig.shell.app.as_mut().unwrap();
+    let operation = app.project().operations()[0].id;
+    app.set_parameter(
+        operation,
+        "stepover",
+        Some(openchuck_app::project::ParameterValue::Number(0.6)),
+    )
+    .unwrap();
+    rig.settle();
+    assert_eq!(count(&rig, super::out_of_date::TITLE), 1);
+    let (banner, dialog) = rig.ctx.memory(|m| {
+        let order: Vec<egui::LayerId> = m.layer_ids().collect();
+        let at = |name: &str| {
+            order
+                .iter()
+                .position(|l| format!("{:?}", l.id).contains(name))
+        };
+        (at("out of date banner"), at("export dialog"))
+    });
+    assert!(
+        banner.unwrap() < dialog.unwrap(),
+        "the banner is drawn under the dialog"
+    );
+    rig.press(Key::Escape, Modifiers::NONE);
+    rig.settle();
+    assert!(!rig.shell.export.is_open(), "Esc closes the dialog");
+    std::fs::remove_dir_all(&rig.dirs[0]).ok();
+}
+
+#[test]
+fn req_sim_16_req_ui_08_add_roughing_from_simulate_opens_the_new_operation() {
+    // Taking "Add roughing before this operation" on Simulate opens the
+    // Operations step on the new roughing, so its settings are in the
+    // inspector before the user generates (decision record 0698, TL-3; the
+    // follow-up to #1051's review).
+    let mut rig = simulated("sim-rough-opens");
+    let app = rig.shell.app.as_mut().unwrap();
+    let mut flat = app.project().tools()[0].clone();
+    flat.id = openchuck_app::project::id::ToolId::new();
+    flat.name = "4 mm flat".into();
+    flat.tool.shape = openchuck_app::tools::ToolShape::FlatEnd;
+    app.execute(openchuck_app::Command::Add {
+        item: openchuck_app::project::Item::Tool(flat),
+        placement: openchuck_app::project::Placement::End,
+    })
+    .unwrap();
+    let op = app.project().operations()[0].id;
+    assert_eq!(rig.shell.step, Step::Simulate);
+    rig.shell
+        .message_action(openchuck_app::overview::MessageAction::AddRoughingBefore(
+            op,
+        ));
+    for _ in 0..3 {
+        rig.frame(Vec::new());
+    }
+    let added = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    assert_ne!(added, op, "the roughing is placed first");
+    assert_eq!(rig.shell.step, Step::Operations);
+    assert_eq!(rig.shell.selected, Some(Selection::Operation(added)));
+    assert!(rig.shows("Roughing for"), "{:?}", rig.texts());
+}
+
+#[test]
+fn req_sim_16_a_go_to_chosen_while_playback_prepares_is_applied_when_it_is_ready() {
+    // A Go to chosen while playback is still being prepared is kept and
+    // applied once it is ready, not dropped (issue #935; the follow-up to
+    // #1051's review). A new run drops it, since its stretch is the old
+    // run's.
+    let mut rig = simulated("sim-go-to-wait");
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    let start = rig.shell.play.first_move_of(op).unwrap();
+    let run = rig.shell.run.last().unwrap().clone();
+    rig.shell
+        .play
+        .set_run(rig.shell.app.as_ref().unwrap(), run.clone());
+    assert!(rig.shell.play.is_preparing());
+    assert!(!rig.shell.play.go_to(op, 3), "not ready yet");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while rig.shell.play.is_preparing() {
+        assert!(Instant::now() < deadline, "playback never got ready");
+        rig.frame(Vec::new());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rig.frame(Vec::new());
+    assert_eq!(rig.shell.play.moves_done(), start + 3);
+    // Chosen, then replaced by a new run before it was ready: dropped.
+    rig.shell
+        .play
+        .set_run(rig.shell.app.as_ref().unwrap(), run.clone());
+    assert!(!rig.shell.play.go_to(op, 5));
+    rig.shell.play.set_run(rig.shell.app.as_ref().unwrap(), run);
+    while rig.shell.play.is_preparing() {
+        assert!(Instant::now() < deadline, "playback never got ready");
+        rig.frame(Vec::new());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rig.frame(Vec::new());
+    assert_ne!(rig.shell.play.moves_done(), start + 5);
 }

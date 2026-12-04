@@ -419,6 +419,7 @@ impl Strategy for StepThenRing {
             .collect();
         Ok(vec![openchuck_path::Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -532,6 +533,7 @@ impl Strategy for RingOnAxis {
             .collect();
         Ok(vec![openchuck_path::Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -789,6 +791,7 @@ impl Strategy for NarrowingRings {
                     .collect();
                 openchuck_path::Pass {
                     turn_above: None,
+                    proven: false,
                     helical_pass_start: false,
                     low_link: false,
                     points,
@@ -932,6 +935,7 @@ impl Strategy for DropBeforeHead {
             .collect();
         Ok(vec![openchuck_path::Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -1019,6 +1023,7 @@ impl Strategy for LayerPastTheEnd {
             });
         Ok(vec![openchuck_path::Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -1181,6 +1186,7 @@ impl Strategy for Through {
             .collect();
         Ok(vec![openchuck_path::Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,

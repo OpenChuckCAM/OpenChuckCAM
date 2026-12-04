@@ -64,9 +64,11 @@ pub(super) struct AutoCollapse {
     inspector_kept_open: bool,
 }
 
-/// Below this window size, in logical pixels, the dock collapses first
-/// (UI-16).
-pub(super) const SMALLEST: egui::Vec2 = egui::vec2(1366.0, 768.0);
+/// The compact-window threshold, in logical pixels: below it the dock
+/// collapses first, then the inspector (UI-16; specification section 3,
+/// "Window size"; decision 0706 kept it at 1366 by 768, the owner's answer
+/// Q4 A).
+pub(super) const COMPACT_WINDOW: egui::Vec2 = egui::vec2(1366.0, 768.0);
 /// The narrowest the viewport may get before the inspector collapses too.
 const NARROWEST_VIEW: f32 = 420.0;
 /// The width of a collapsed side panel's rail.
@@ -285,10 +287,10 @@ impl Shell {
         }
     }
 
-    /// The small-window rule: below 1366 × 768 the dock collapses, and the
+    /// The compact-window rule: below 1366 × 768 the dock collapses, and the
     /// inspector too when the viewport would get narrower than it can use.
     fn small_window(&mut self, screen: egui::Vec2) {
-        let small = screen.x < SMALLEST.x || screen.y < SMALLEST.y;
+        let small = screen.x < COMPACT_WINDOW.x || screen.y < COMPACT_WINDOW.y;
         if !small {
             self.auto_collapsed.dock_kept_open = false;
             self.auto_collapsed.inspector_kept_open = false;
@@ -577,31 +579,60 @@ impl Shell {
                 .show(ui, |ui| {
                     crate::focus::region(ui, crate::focus::main_window::DOCK, |ui| {
                         // The show button is at the right end, where the hide
-                        // button of the open dock is (issue 433). Its width is
-                        // taken first, so a narrow window clips the tabs and
-                        // never the button (issue 468, OI-2040).
+                        // button of the open dock is (issue 433). Its width
+                        // from the last frame is kept clear first, so a
+                        // narrow window clips the tabs and never the button
+                        // (issue 468, OI-2040); the tabs are drawn before it,
+                        // so Tab reads the row left to right (UI-14; issue
+                        // #868 item 2).
                         ui.horizontal_centered(|ui| {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
+                            let full = ui.available_rect_before_wrap();
+                            let width_id = egui::Id::unique("dock rail button width");
+                            let button = ui.data(|d| d.get_temp::<f32>(width_id)).unwrap_or(0.0);
+                            let gap = ui.spacing().item_spacing.x;
+                            let tabs = egui::Rect::from_min_max(
+                                full.min,
+                                egui::pos2(
+                                    (full.right() - button - gap).max(full.left()),
+                                    full.max.y,
+                                ),
+                            );
+                            ui.scope_builder(
+                                egui::UiBuilder::new()
+                                    .max_rect(tabs)
+                                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
                                 |ui| {
-                                    if ui
-                                        .small_button("\u{23f6}")
-                                        .tip("Open the dock (Ctrl 3)")
-                                        .clicked()
-                                    {
-                                        self.toggle_region(Region::Dock);
-                                    }
-                                    // The tabs fill what is left of the row, from the
-                                    // left, and are cut off at its edge.
-                                    ui.with_layout(
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            ui.shrink_clip_rect(ui.max_rect());
-                                            self.dock_tabs(ui);
-                                        },
-                                    );
+                                    ui.shrink_clip_rect(tabs);
+                                    self.dock_tabs(ui);
                                 },
                             );
+                            let place = egui::Rect::from_min_max(
+                                egui::pos2((full.right() - button).max(full.left()), full.top()),
+                                full.max,
+                            );
+                            let drawn = ui
+                                .scope_builder(
+                                    egui::UiBuilder::new()
+                                        .max_rect(place)
+                                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                                    |ui| {
+                                        if ui
+                                            .small_button("\u{23f6}")
+                                            .tip("Open the dock (Ctrl 3)")
+                                            .clicked()
+                                        {
+                                            self.toggle_region(Region::Dock);
+                                        }
+                                    },
+                                )
+                                .response
+                                .rect
+                                .width();
+                            if (drawn - button).abs() > 0.5 {
+                                ui.data_mut(|d| d.insert_temp(width_id, drawn));
+                                ui.ctx()
+                                    .request_discard("the dock rail's button was measured");
+                            }
                         });
                     })
                 });
@@ -672,24 +703,41 @@ impl Shell {
                     (a.project().name().to_owned(), a.is_modified())
                 });
             ui.add_space(24.0);
+            // The auto-save switch, before the name (decision 0738).
+            if self.app.is_some() {
+                self.autosave_switch(ui);
+                ui.add_space(8.0);
+            }
             let folder = self
                 .app
                 .as_ref()
                 .map(|a| a.location().display().to_string());
-            let label = ui.label(RichText::new(name).strong());
+            let state = self.app.is_some().then(|| self.save_state_text(modified));
+            // The name takes the width the save state and the buttons at
+            // the right leave, cut short with "…" (#1003): a name of any
+            // length is allowed, and it must not push them out of the window.
+            let room = (ui.available_width() - title_bar_reserve(ui, state.as_ref())).max(40.0);
+            let label = ui
+                .scope(|ui| {
+                    ui.set_max_width(room);
+                    ui.add(egui::Label::new(RichText::new(name).strong()).truncate())
+                })
+                .inner;
             if let Some(folder) = folder {
                 label.tip(folder);
             }
-            if self.app.is_some() {
+            if let Some((text, colour, tip)) = state {
                 // A neutral dot and "Edited", or "· saved"; amber is kept
-                // for warnings (specification section 10).
-                let (text, tip) = crate::window_title::save_state(modified);
-                if modified {
+                // for warnings (specification section 10). With auto-save
+                // on, what it did or waits for.
+                if colour == DARK.warning {
+                    super::mark_beside(ui, openchuck_app::overview::ItemState::Warning, &text);
+                } else if modified {
                     let (rect, _) =
                         ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                     ui.painter().circle_filled(rect.center(), 3.5, DARK.muted);
                 }
-                let label = ui.label(RichText::new(text).color(DARK.muted));
+                let label = ui.label(RichText::new(text).color(colour));
                 if let Some(tip) = tip {
                     label.tip(tip);
                 }
@@ -720,10 +768,49 @@ impl Shell {
         });
     }
 
+    /// The footer's "mm | in" switch (UI-18; specification section 10):
+    /// how lengths and feeds are shown and typed, remembered per user.
+    /// Values are stored in millimetres either way (NFR-05). A box holding
+    /// unconfirmed text is resolved first, as Undo is (decision 0233), so a
+    /// typed number is never read in the other unit.
+    fn units_switch(&mut self, ui: &mut egui::Ui) {
+        let current = crate::units::Display::from_setting(&self.settings.units);
+        let options = [
+            crate::units::Display::Millimetres,
+            crate::units::Display::Inches,
+        ];
+        let chosen = ui
+            .scope(|ui| {
+                crate::field_row::segmented(
+                    ui,
+                    &["mm", "in"],
+                    options.iter().position(|o| *o == current),
+                    true,
+                )
+            })
+            .inner;
+        if let Some(index) = chosen
+            && let Some(display) = options.get(index).copied()
+            && display != current
+        {
+            self.set_units(display);
+        }
+    }
+
+    /// Shows and reads lengths and feeds in `display`'s unit from now on.
+    pub(super) fn set_units(&mut self, display: crate::units::Display) {
+        if self.defer(move |s| s.set_units(display)) {
+            return;
+        }
+        display.setting().clone_into(&mut self.settings.units);
+        self.settings_touched();
+    }
+
     /// The File menu's "Open recent" submenu (issue 381; UI-15): the recent
     /// project folders, newest first, each by its folder name with the full
     /// path on hover, then "Clear recent list". A folder that is gone is
-    /// forgotten when the menu is drawn. A choice goes through the ordinary
+    /// kept, greyed, and asks what to do when chosen (decision
+    /// 0735 item 2); Clear offers Undo on the start card. A choice goes through the ordinary
     /// Open command, so the unsaved-changes question and the recovery rules
     /// (decision 0460) apply; the Open dialog shows the folder to confirm.
     fn recent_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -733,23 +820,37 @@ impl Shell {
                 ui.add_enabled(false, egui::Button::new("No recent projects"));
                 return;
             }
-            for (index, folder) in recent.iter().enumerate() {
+            for (index, entry) in recent.iter().enumerate() {
+                let folder = &entry.folder;
+                let missing = self.recent_ui.missing.contains(folder);
+                let mut label = RichText::new(recent_label(folder));
+                if missing {
+                    label = label.color(ui.visuals().weak_text_color());
+                }
+                let tip = if missing {
+                    format!("Folder not found: {}", super::checkpoints::shown(folder))
+                } else {
+                    super::checkpoints::shown(folder)
+                };
                 let clicked = ui
-                    .push_id(index, |ui| {
-                        ui.button(recent_label(folder))
-                            .tip(super::checkpoints::shown(folder))
-                            .clicked()
-                    })
+                    .push_id(index, |ui| ui.button(label).tip(tip).clicked())
                     .inner;
                 if clicked {
                     self.recent_clicked = Some(folder.clone());
-                    self.open_recent(folder, ctx);
+                    let folder = folder.clone();
+                    self.open_recent_entry(&folder, ctx);
+                    self.recent_ui.logged = None;
                     ui.close();
                 }
             }
             ui.separator();
             if ui.button("Clear recent list").clicked() {
-                self.settings.clear_recent();
+                let removed = self.settings.clear_recent();
+                self.recent_ui.undo = Some(super::recent_list::Undone {
+                    removed,
+                    missing: self.recent_ui.missing.clone(),
+                    text: "Recent list cleared.".to_owned(),
+                });
                 self.settings_touched();
                 ui.close();
             }
@@ -786,6 +887,14 @@ impl Shell {
                 let save = egui::Button::new("Save").shortcut_text(ctx.format_shortcut(&SAVE));
                 if ui.add_enabled(open, save).clicked() {
                     self.save();
+                }
+                let mut auto = self.settings.auto_save;
+                if ui
+                    .add_enabled(open, egui::Checkbox::new(&mut auto, "Save automatically"))
+                    .clicked()
+                {
+                    self.set_auto_save(auto);
+                    ui.close();
                 }
                 let export = egui::Button::new("Post and export…")
                     .shortcut_text(ctx.format_shortcut(&EXPORT));
@@ -1078,6 +1187,10 @@ impl Shell {
                     self.open_dialog(Dialog::Settings);
                     ui.close();
                 }
+                if ui.button("Save files for a bug report…").clicked() {
+                    self.open_dialog(Dialog::BugReport(super::bug_report::Draft::default()));
+                    ui.close();
+                }
                 if ui.button("About OpenChuckCAM…").clicked() {
                     self.open_dialog(Dialog::About);
                     ui.close();
@@ -1276,7 +1389,11 @@ impl Shell {
         let full = ui.available_rect_before_wrap();
         let width_id = egui::Id::unique("footer right width");
         let right = ui.data(|d| d.get_temp::<f32>(width_id)).unwrap_or(0.0);
-        let split = (full.right() - right).max(full.left());
+        // Not held at the left edge: in a footer too narrow for the
+        // right-hand items they start left of it and are clipped there, so
+        // the first of them is cut and the primary, the last, stays whole
+        // (UI-10; issue #868 item 4).
+        let split = full.right() - right;
         let gap = ui.spacing().item_spacing.x;
         let left = egui::Rect::from_min_max(
             full.min,
@@ -1287,6 +1404,8 @@ impl Shell {
                 .max_rect(left)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
+                // The status never draws over the right-hand items.
+                ui.set_clip_rect(ui.clip_rect().intersect(left));
                 // The current job, with its one percentage and the
                 // operation it works on; choosing it opens the Jobs tab, with
                 // every job, their history and Cancel (issue 201, the
@@ -1337,9 +1456,17 @@ impl Shell {
                     .max_rect(right_box)
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 |ui| {
-                    ui.label("mm · deg").tip("Display units");
+                    ui.set_clip_rect(ui.clip_rect().intersect(full));
+                    self.units_switch(ui);
                     if let Some(tolerance) = self.footer_tolerance() {
-                        ui.monospace(format!("Tol {tolerance:.3} mm"));
+                        let display = crate::units::Display::from_setting(&self.settings.units);
+                        let unit = crate::units::shown_unit("mm", display);
+                        let text = crate::units::shown_text(
+                            &crate::field_row::number(tolerance, Some(3)),
+                            "mm",
+                            display,
+                        );
+                        ui.monospace(format!("Tol {text} {unit}"));
                     }
                     let warnings = self.overview.machine_warnings.clone();
                     let text = match warnings.as_slice() {
@@ -1548,14 +1675,11 @@ impl Shell {
         }
     }
 
-    /// The empty state: a card in the view with the next things to do
-    /// (specification section 11.1). Recent projects and dropping a file are
-    /// UI-23 (P2).
     /// The start card (specification 11.1; UI-23, decision record
-    /// 0697 item 1): the way to start, a drop zone, the recent
-    /// projects and the four steps. It is centred, at most 560 points wide
-    /// and as tall as its content; with a short view the recent list
-    /// scrolls inside it, so the buttons and the drop zone stay in view.
+    /// 0697 item 1 as amended by decision 0735): the way to
+    /// start, a drop zone, the recent projects (five rows, then Show all)
+    /// and the four steps. It is centred, at most 560 points wide and as
+    /// tall as its content.
     fn empty_state(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let rect = ui.max_rect();
@@ -1576,8 +1700,6 @@ impl Shell {
             egui::pos2(room.center().x - width / 2.0, top.max(room.top())),
             egui::vec2(width, room.bottom() - top.max(room.top())),
         );
-        let mut chosen = None;
-        let mut clear = false;
         let shown = ui
             .scope_builder(egui::UiBuilder::new().max_rect(card), |ui| {
                 egui::Frame::group(ui.style())
@@ -1611,27 +1733,14 @@ impl Shell {
                         });
                         ui.add_space(10.0);
                         drop_zone(ui, open);
-                        // The steps' height, kept below the list.
-                        let steps = 4.0 * ui.text_style_height(&egui::TextStyle::Body) + 40.0;
-                        if !recent.is_empty() {
-                            ui.add_space(12.0);
-                            ui.label(RichText::new("RECENT PROJECTS").small().color(DARK.muted));
-                            let list = (ui.available_height() - steps - 40.0).max(48.0);
-                            egui::ScrollArea::vertical()
-                                .id_salt("start recent")
-                                .max_height(list)
-                                .auto_shrink([false, true])
-                                .show_keeping_focus(ui, |ui| {
-                                    for (index, folder) in recent.iter().enumerate() {
-                                        ui.push_id(index, |ui| {
-                                            if recent_row(ui, folder).clicked() {
-                                                chosen = Some(folder.clone());
-                                            }
-                                        });
-                                    }
-                                });
-                            clear = ui.button("Clear recent list").clicked();
-                        }
+                        self.recent_list(
+                            ui,
+                            &recent,
+                            super::recent_list::CardFit {
+                                room: room.height(),
+                                last,
+                            },
+                        );
                         ui.add_space(12.0);
                         for step in Step::ALL {
                             ui.label(
@@ -1653,14 +1762,6 @@ impl Shell {
         if (height - last).abs() > 0.5 {
             ctx.data_mut(|d| d.insert_temp(height_id, height));
             ctx.request_repaint();
-        }
-        if let Some(folder) = chosen {
-            self.recent_clicked = Some(folder.clone());
-            self.open_recent(&folder, &ctx);
-        }
-        if clear {
-            self.settings.clear_recent();
-            self.settings_touched();
         }
     }
 }
@@ -1710,18 +1811,6 @@ fn drop_zone(ui: &mut egui::Ui, open: bool) {
         galley,
         DARK.muted,
     );
-}
-
-/// One recent project on the start card: a button with the folder's name,
-/// a Tab stop in reading order, and its full path beside it, muted.
-fn recent_row(ui: &mut egui::Ui, folder: &std::path::Path) -> egui::Response {
-    ui.horizontal(|ui| {
-        let path = super::checkpoints::shown(folder);
-        let button = ui.button(recent_label(folder)).tip(path.clone());
-        ui.add(egui::Label::new(RichText::new(path).small().color(DARK.muted)).truncate());
-        button
-    })
-    .inner
 }
 
 /// What the status bar adds after the current job when others run too:
@@ -1936,6 +2025,40 @@ pub(super) fn recent_label(folder: &std::path::Path) -> String {
         || super::checkpoints::shown(folder),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+/// The width the title bar keeps after the project's name: the save state
+/// with its mark, then Undo, Redo and the history button (#1003).
+fn title_bar_reserve(
+    ui: &egui::Ui,
+    state: Option<&(String, egui::Color32, Option<String>)>,
+) -> f32 {
+    let spacing = ui.spacing().item_spacing.x;
+    let button = |glyph: &str| {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        ui.painter()
+            .layout_no_wrap(glyph.to_owned(), font, egui::Color32::WHITE)
+            .size()
+            .x
+            + 2.0 * ui.spacing().button_padding.x
+            + spacing
+    };
+    let buttons: f32 = ["\u{2630}", "\u{21b7}", "\u{21b6}"]
+        .iter()
+        .map(|g| button(g))
+        .sum();
+    let state = state.map_or(0.0, |(text, _, _)| {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        // The text, the mark or dot before it (at most a line high), and
+        // the spaces between.
+        ui.painter()
+            .layout_no_wrap(text.clone(), font.clone(), egui::Color32::WHITE)
+            .size()
+            .x
+            + font.size
+            + 3.0 * spacing
+    });
+    buttons + state + spacing
 }
 
 #[cfg(test)]

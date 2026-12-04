@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The UI smoke test (slice 22 step 3, lane X8; UI-01, UI-10, UI-16): the shell is drawn
-//! whole, without a window, at 1366 × 768 and 100% (UI-16), through every step, panel and
-//! dialog. A step, panel or dialog that panics when drawn, or that does not open, fails here.
+//! whole, without a window, at the verified sizes of UI-16 (1920 × 1080 and 1920 × 1000
+//! at 100%; decision 0706), through every step, panel and dialog, and at 1366 × 768 as best
+//! effort. A step, panel or dialog that panics when drawn, or that does not open, fails here.
 //! What only a display can judge (contrast, pixel widths, tooltips on focus) is in the lane's
 //! report, not here.
 
@@ -12,17 +13,21 @@ use openchuck_app::overview::{SetupPart, Step};
 
 use super::frame_tests::Rig;
 use super::*;
+use crate::testing::{BEST_EFFORT_WINDOW, VERIFIED_WINDOWS};
 use crate::tool_library_window::Purpose;
 
-/// The reference window of UI-16.
-const WINDOW: egui::Vec2 = egui::vec2(1366.0, 768.0);
-
+/// The cube project, generated, drawn at the 1920 by 1080 window of UI-16.
 fn rig(name: &str) -> Rig {
+    rig_at(name, VERIFIED_WINDOWS[0])
+}
+
+/// The cube project, generated, drawn at `window`.
+fn rig_at(name: &str, window: egui::Vec2) -> Rig {
     let mut rig = Rig::cube(name, None);
     // Simulate waits for a run (UI-10).
     rig.shell.generate(true);
     rig.settle();
-    rig.size = WINDOW;
+    rig.size = window;
     rig.frame(Vec::new());
     rig.frame(Vec::new());
     rig
@@ -36,8 +41,28 @@ fn draw(rig: &mut Rig) {
 }
 
 #[test]
-fn req_ui_01_req_ui_10_req_ui_16_every_step_opens_and_draws_at_1366_by_768() {
+fn req_ui_01_req_ui_10_req_ui_16_every_step_opens_and_draws_at_the_verified_sizes() {
     let mut rig = rig("smoke-steps");
+    for window in VERIFIED_WINDOWS {
+        rig.size = window;
+        every_step_opens_and_draws(&mut rig);
+    }
+}
+
+/// Best effort (decision 0706): the small window draws every step too.
+#[test]
+fn req_ui_01_req_ui_10_req_ui_16_every_step_opens_and_draws_best_effort_at_1366_by_768() {
+    let mut rig = rig_at("smoke-steps-small", BEST_EFFORT_WINDOW);
+    every_step_opens_and_draws(&mut rig);
+}
+
+fn every_step_opens_and_draws(rig: &mut Rig) {
+    // Post and export, left open by a run at another size, closes with Esc (UI-14).
+    if rig.shell.export.is_open() {
+        rig.press(Key::Escape, Modifiers::NONE);
+        draw(rig);
+        assert!(!rig.shell.export.is_open());
+    }
     for step in Step::ALL {
         assert!(
             rig.shell.overview.step(step).is_available(),
@@ -45,7 +70,7 @@ fn req_ui_01_req_ui_10_req_ui_16_every_step_opens_and_draws_at_1366_by_768() {
             step.name()
         );
         rig.shell.open_step(step);
-        draw(&mut rig);
+        draw(rig);
         assert_eq!(rig.shell.step, step);
         // The workflow bar names every step, and the footer carries the notice.
         for each in Step::ALL {
@@ -207,21 +232,45 @@ fn req_ui_01_req_ui_16_the_results_and_playback_draw_after_a_run() {
 }
 
 #[test]
-fn req_ui_16_the_three_regions_collapse_and_reopen_at_1366_by_768() {
+fn req_ui_16_the_three_regions_collapse_and_reopen_at_the_verified_sizes() {
     let mut rig = rig("smoke-regions");
+    for window in VERIFIED_WINDOWS {
+        rig.size = window;
+        regions_collapse_and_reopen(&mut rig);
+    }
+}
+
+/// Best effort (decision 0706).
+#[test]
+fn req_ui_16_the_three_regions_collapse_and_reopen_best_effort_at_1366_by_768() {
+    let mut rig = rig_at("smoke-regions-small", BEST_EFFORT_WINDOW);
+    regions_collapse_and_reopen(&mut rig);
+}
+
+fn regions_collapse_and_reopen(rig: &mut Rig) {
     for key in [Key::Num1, Key::Num2, Key::Num3] {
         rig.press(key, Modifiers::COMMAND);
-        draw(&mut rig);
+        draw(rig);
         rig.press(key, Modifiers::COMMAND);
-        draw(&mut rig);
+        draw(rig);
     }
     assert!(rig.shows("Verify G-code before running it"));
 }
 
-/// OI-359: the dock's default height fits its content at 1366 × 768 (the owner checks it on
-/// Windows), and a size the window clamps is not remembered as the user's choice.
+/// OI-359: the dock's default height fits its content at the verified sizes and, as best
+/// effort, at 1366 × 768, the size decision 0187 chose it for; a size the window clamps is not
+/// remembered as the user's choice.
 #[test]
 fn req_ui_16_the_default_dock_shows_the_playback_controls_and_a_clamp_is_not_remembered() {
+    for window in [VERIFIED_WINDOWS[0], VERIFIED_WINDOWS[1], BEST_EFFORT_WINDOW] {
+        let mut rig = rig_at("smoke-dock-height", window);
+        rig.shell.open_step(Step::Simulate);
+        draw(&mut rig);
+        assert_eq!(rig.shell.settings.dock.size, 260.0);
+        for text in ["Speed", "Whole program", "Go to move"] {
+            assert!(rig.shows(text), "{text} at {window:?}: {:?}", rig.texts());
+        }
+    }
     let mut rig = rig("smoke-dock-height");
     rig.shell.open_step(Step::Simulate);
     draw(&mut rig);
@@ -235,17 +284,25 @@ fn req_ui_16_the_default_dock_shows_the_playback_controls_and_a_clamp_is_not_rem
     draw(&mut rig);
     assert_eq!(rig.shell.settings.dock.size, 600.0);
     // The window grows: the dock goes back to the saved size, not to the clamped one.
-    rig.size = egui::vec2(1366.0, 1400.0);
+    rig.size = egui::vec2(1920.0, 1400.0);
     draw(&mut rig);
     assert_eq!(rig.shell.settings.dock.size, 600.0);
 }
 
-/// OI-525: a message's source link never lies over its wrapped sentence.
+/// OI-525: a message's source link never lies over its wrapped sentence, at the verified
+/// sizes and, as best effort, at 1366 × 768, where it was found.
 #[test]
 fn req_ui_12_req_ui_16_a_message_link_keeps_clear_of_its_wrapped_sentence() {
     let mut rig = rig("smoke-message-links");
     rig.shell.dock_tab = DockTab::Messages;
-    draw(&mut rig);
+    for window in [VERIFIED_WINDOWS[0], VERIFIED_WINDOWS[1], BEST_EFFORT_WINDOW] {
+        rig.size = window;
+        draw(&mut rig);
+        message_link_keeps_clear(&rig, window);
+    }
+}
+
+fn message_link_keeps_clear(rig: &Rig, window: egui::Vec2) {
     let rects = rig.text_rects();
     let sentence = rects
         .iter()
@@ -257,7 +314,7 @@ fn req_ui_12_req_ui_16_a_message_link_keeps_clear_of_its_wrapped_sentence() {
         .expect("its source link is shown");
     assert!(
         !sentence.1.intersects(link.1),
-        "{:?} over {:?}",
+        "{:?} over {:?} at {window:?}",
         link.1,
         sentence.1
     );
@@ -265,8 +322,8 @@ fn req_ui_12_req_ui_16_a_message_link_keeps_clear_of_its_wrapped_sentence() {
 
 /// Issue 215 (F-59, OI-570, decision 0187): the default dock shows the whole
 /// playback tab, down to its last row, above the footer, and no row moves
-/// when the simulation plays or steps. At the reference window and at
-/// 1920 × 1080.
+/// when the simulation plays or steps. At the verified sizes of UI-16 and,
+/// as best effort, at 1366 × 768 (decision 0706).
 #[test]
 fn req_ui_16_req_sim_04_the_whole_playback_tab_shows_in_the_default_dock_and_stays_put() {
     let rows = [
@@ -282,7 +339,7 @@ fn req_ui_16_req_sim_04_the_whole_playback_tab_shows_in_the_default_dock_and_sta
         "Hide path outside window",
         "Skip stock simulation",
     ];
-    for window in [WINDOW, egui::vec2(1920.0, 1080.0)] {
+    for window in [VERIFIED_WINDOWS[0], VERIFIED_WINDOWS[1], BEST_EFFORT_WINDOW] {
         let mut rig = rig("smoke-playback-tab");
         crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
         rig.size = window;

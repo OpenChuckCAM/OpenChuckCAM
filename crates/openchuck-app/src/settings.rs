@@ -13,12 +13,14 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
 use crate::acknowledgement::SETTINGS_FILE;
 use crate::error::AppError;
 use crate::output_names::FileNameTemplates;
+use crate::recent::RecentProject;
 use crate::tool_library::ToolLibraryView;
 
 /// The table of `settings.toml` this module owns.
@@ -157,6 +159,13 @@ pub struct SimulateSettings {
     /// while simulating, so the cut part plays at once. Unset, the
     /// computer's default applies: on with 16 GB of memory or more.
     pub playback_with_generation: Option<bool>,
+    /// "Prepare deviation data in the background" (the owner's decision of
+    /// 26 Nov 2026, issues #454 and #538): after a simulating run, while
+    /// nothing else runs, the final cut part's colours are made on one
+    /// thread, so they show at once when colours are turned on. Unset, the
+    /// computer's default applies: on with 16 GB of memory or more, as for
+    /// `playback_with_generation`.
+    pub deviation_in_background: Option<bool>,
 }
 
 /// The memory for playback checkpoints, MB of 2^20 bytes: the least, the
@@ -175,6 +184,7 @@ impl Default for SimulateSettings {
             skip_stock_simulation: false,
             playback_memory_mb: PLAYBACK_MEMORY_MB.1,
             playback_with_generation: None,
+            deviation_in_background: None,
         }
     }
 }
@@ -203,8 +213,9 @@ pub struct UserSettings {
     pub scale: f32,
     /// The theme.
     pub theme: ThemeChoice,
-    /// The display units. Only millimetres and degrees exist in P1 (inch
-    /// display is UI-18, P2), so this is "mm".
+    /// How lengths and feeds are shown and typed: "mm" or "in" (UI-18;
+    /// decision 0737). Values are stored in millimetres whatever this
+    /// says (NFR-05); anything else reads as "mm".
     pub units: String,
     /// The window's normal (not maximised) size in logical pixels, when it
     /// has been opened before.
@@ -219,8 +230,10 @@ pub struct UserSettings {
     pub inspector: PanelLayout,
     /// The dock.
     pub dock: PanelLayout,
-    /// Project folders opened, newest first.
-    pub recent: Vec<PathBuf>,
+    /// Project folders opened, newest first, each with when it was last
+    /// opened (UI-15, UI-23). A folder that is gone stays until the user
+    /// removes it (decision 0735 item 2).
+    pub recent: Vec<RecentProject>,
     /// The inspector sections that are open, by kind of item ("setup",
     /// "operation").
     pub open_sections: BTreeMap<String, Vec<String>>,
@@ -232,6 +245,13 @@ pub struct UserSettings {
     /// Periodic recovery checkpoint interval, in whole minutes (PRJ-08).
     /// The independent interim checkpoint uses the fixed 15-second debounce.
     pub checkpoint_minutes: u16,
+    /// Whether the project is saved automatically (PRJ-08; decision
+    /// 0738): the title bar's switch, off by default, for every
+    /// project. A file written before the field existed reads as off.
+    pub auto_save: bool,
+    /// How often auto-save saves while there are changes, in whole minutes
+    /// from 1 to 30 (`autosave::MINUTES`).
+    pub auto_save_minutes: u16,
     /// The Simulate step's choices.
     pub simulate: SimulateSettings,
     /// The tool library's folded groups and size filter (decision record
@@ -251,6 +271,11 @@ pub struct UserSettings {
     /// decision 0702), remembered across projects. A file written before
     /// the field existed shows every kind.
     pub facing_labels: crate::facing_labels::ShownFacingLabels,
+    /// "Memory a toolpath job may use": the share of the computer's memory
+    /// one toolpath job may hold, percent, 10 to 90 in steps of 5 (issue
+    /// #847; [`crate::memory`]). A file written before the field existed
+    /// reads half.
+    pub job_memory_percent: u8,
 }
 
 impl Default for UserSettings {
@@ -268,11 +293,14 @@ impl Default for UserSettings {
             open_sections: BTreeMap::new(),
             record_actions: true,
             checkpoint_minutes: 3,
+            auto_save: false,
+            auto_save_minutes: crate::autosave::MINUTES.1,
             simulate: SimulateSettings::default(),
             tool_library: ToolLibraryView::default(),
             file_names: FileNameTemplates::default(),
             path_moves: crate::pathview::ShownMoves::ALL,
             facing_labels: crate::facing_labels::ShownFacingLabels::ALL,
+            job_memory_percent: crate::memory::JOB_MEMORY_PERCENT.1,
         }
     }
 }
@@ -287,8 +315,15 @@ impl UserSettings {
         } else {
             d.scale
         };
-        self.units = "mm".to_owned();
+        self.units = if self.units.trim().eq_ignore_ascii_case("in") {
+            "in".to_owned()
+        } else {
+            "mm".to_owned()
+        };
         self.checkpoint_minutes = self.checkpoint_minutes.clamp(1, 15);
+        self.auto_save_minutes = self
+            .auto_save_minutes
+            .clamp(crate::autosave::MINUTES.0, crate::autosave::MINUTES.2);
         let range = |r: (f32, f32, f32)| (r.1, r.2);
         self.project_panel = self
             .project_panel
@@ -300,6 +335,7 @@ impl UserSettings {
         self.recent.truncate(RECENT_KEPT);
         self.simulate = self.simulate.clamped();
         self.file_names = self.file_names.clamped();
+        self.job_memory_percent = crate::memory::clamp_percent(self.job_memory_percent);
         self.window = self
             .window
             .filter(|[w, h]| window_side(*w) && window_side(*h));
@@ -333,42 +369,53 @@ impl UserSettings {
         }
     }
 
-    /// Puts `folder` first in the recent projects, once.
-    pub fn opened(&mut self, folder: &Path) {
+    /// Puts `folder` first in the recent projects, once, opened at `at`.
+    pub fn opened(&mut self, folder: &Path, at: SystemTime) {
         let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
-        self.recent.retain(|p| *p != folder);
-        self.recent.insert(0, folder);
+        self.recent.retain(|p| p.folder != folder);
+        self.recent.insert(0, RecentProject::new(folder, at));
         self.recent.truncate(RECENT_KEPT);
     }
 
-    /// Drops the recent projects whose folder is gone; whether any was
-    /// dropped. The rest keep their order. It only looks at the file system
-    /// (no network of its own), and a folder that cannot be read counts as
-    /// gone. A folder on a network share can take long to answer, so the
-    /// application asks [`existing_folders`] off the UI thread and applies
-    /// the answer with [`UserSettings::forget_missing_in`] rather than
-    /// calling this one while drawing.
-    pub fn forget_missing(&mut self) -> bool {
-        let checked = self.recent.clone();
-        let existing = existing_folders(&checked);
-        self.forget_missing_in(&checked, &existing)
+    /// The recent project folders, newest first.
+    pub fn recent_folders(&self) -> Vec<PathBuf> {
+        self.recent.iter().map(|p| p.folder.clone()).collect()
     }
 
-    /// Applies an answer of [`existing_folders`] for the list `checked`:
-    /// drops the recent projects that were in `checked` and are not in
-    /// `existing`; whether any was dropped. A project added since `checked`
-    /// was taken was never looked at, so it stays; the rest keep their
-    /// order.
-    pub fn forget_missing_in(&mut self, checked: &[PathBuf], existing: &[PathBuf]) -> bool {
-        let before = self.recent.len();
-        self.recent
-            .retain(|p| !checked.contains(p) || existing.contains(p));
-        self.recent.len() != before
+    /// Takes `folder` out of the recent projects, with where it was, so it
+    /// can be put back ([`UserSettings::restore_recent`]). The project
+    /// itself is not touched.
+    pub fn remove_recent(&mut self, folder: &Path) -> Option<(usize, RecentProject)> {
+        let at = self.recent.iter().position(|p| p.folder == folder)?;
+        Some((at, self.recent.remove(at)))
     }
 
-    /// Forgets every recent project.
-    pub fn clear_recent(&mut self) {
-        self.recent.clear();
+    /// Puts back entries taken out, each at the place it had, unless the
+    /// folder has been listed again since; the list stays within
+    /// [`RECENT_KEPT`].
+    pub fn restore_recent(&mut self, removed: Vec<(usize, RecentProject)>) {
+        for (at, entry) in removed {
+            if self.recent.iter().any(|p| p.folder == entry.folder) {
+                continue;
+            }
+            let at = at.min(self.recent.len());
+            self.recent.insert(at, entry);
+        }
+        self.recent.truncate(RECENT_KEPT);
+    }
+
+    /// Replaces the entry for `from`, whose folder is gone, by the project
+    /// opened at `to` (Locate…; decision 0735 item 2): `to`
+    /// is first in the list and `from` is no longer in it.
+    pub fn relocated(&mut self, from: &Path, to: &Path, at: SystemTime) {
+        self.recent.retain(|p| p.folder != from);
+        self.opened(to, at);
+    }
+
+    /// Takes every recent project out, in order, so the list can be put
+    /// back with [`UserSettings::restore_recent`].
+    pub fn clear_recent(&mut self) -> Vec<(usize, RecentProject)> {
+        self.recent.drain(..).enumerate().collect()
     }
 
     /// Whether the inspector section `section` of an item of `kind` is open;
@@ -402,6 +449,17 @@ impl UserSettings {
 #[must_use]
 pub fn existing_folders(folders: &[PathBuf]) -> Vec<PathBuf> {
     folders.iter().filter(|p| p.is_dir()).cloned().collect()
+}
+
+/// The folders of `checked` that an answer of [`existing_folders`] did not
+/// find: the recent projects to show as missing. They are kept, never
+/// forgotten (decision 0735 item 2).
+pub fn missing_in(checked: &[PathBuf], existing: &[PathBuf]) -> Vec<PathBuf> {
+    checked
+        .iter()
+        .filter(|p| !existing.contains(p))
+        .cloned()
+        .collect()
 }
 
 /// The settings file of one user.

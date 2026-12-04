@@ -2217,6 +2217,55 @@ fn req_op_27_req_prj_04_req_gc_07_older_operations_keep_their_surface_contact() 
     );
 }
 
+/// Schema 30 (decision record 0729; the project owner's answer of
+/// 29 Nov 2026): simultaneous finishing gains the optional Thorough gouge
+/// check. A current file keeps it as saved; an older operation has none, so
+/// the check is off and it machines as before; a schema 29 file that
+/// already holds it was not written by any version that knew it, so it is
+/// refused naming the setting (OP-12, PRJ-04, GC-07, NFR-07).
+#[test]
+fn req_op_12_req_prj_04_req_gc_07_the_thorough_gouge_check_is_new_in_schema_30() {
+    let mut p = sample();
+    let mut op = p.operation(op_id(101)).unwrap().clone();
+    op.strategy = "simultaneous_finishing".into();
+    p.replace(Item::Operation(op.clone())).unwrap();
+    let off = temp_dir_saved(&p, "thorough-off");
+    assert!(
+        !read_tree(&off)
+            .values()
+            .any(|t| t.contains("thorough_check")),
+        "an operation that never set it stores none"
+    );
+    let older = copy_tree_with(&read_tree(&off), "thorough-29", |_, text| {
+        text.replacen(&current(), "schema = 29\n", 1)
+    });
+    let opened = file::load(&older).unwrap();
+    assert_eq!(
+        opened
+            .operation(op_id(101))
+            .unwrap()
+            .parameters
+            .get("thorough_check"),
+        None,
+        "an older operation has the check off"
+    );
+
+    op.parameters
+        .insert("thorough_check".into(), ParameterValue::Flag(true));
+    p.replace(Item::Operation(op)).unwrap();
+    let on = temp_dir_saved(&p, "thorough-on");
+    assert_eq!(file::load(&on).unwrap(), p, "a current file keeps it");
+
+    let early = copy_tree_with(&read_tree(&on), "thorough-early-29", |_, text| {
+        text.replacen(&current(), "schema = 29\n", 1)
+    });
+    let err = file::load(&early).unwrap_err().to_string();
+    assert!(
+        err.contains("`thorough_check`") && err.contains("schema 30"),
+        "{err}"
+    );
+}
+
 #[test]
 fn req_op_24_req_prj_04_req_gc_07_older_end_facing_operations_keep_their_slice_and_band() {
     // Schema 28 (decision record 0547 item 3): End facing reads the Stepover

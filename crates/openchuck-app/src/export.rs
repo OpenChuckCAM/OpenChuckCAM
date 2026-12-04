@@ -205,8 +205,13 @@ fn setup_collisions(run: &Regeneration) -> Vec<String> {
                     crate::overview::setup_warning_in_form(
                         &setup.name,
                         w,
-                        Some(machine.rotary_origin.x),
-                        openchuck_types::position::WorkFrame::of_setup(&setup.frame),
+                        crate::overview::WarningWords {
+                            reference_x: Some(machine.rotary_origin.x),
+                            stock_follows_part: crate::setup::stock_follows_part(
+                                setup.stock.as_ref(),
+                            ),
+                            frame: openchuck_types::position::WorkFrame::of_setup(&setup.frame),
+                        },
                     )
                 }),
         );
@@ -244,21 +249,26 @@ fn setup_collisions(run: &Regeneration) -> Vec<String> {
 /// not meet the part at its end, so the part may drop or shift when it is cut
 /// free. Writing waits for their acknowledgement, which is a tick of its own:
 /// it is not a possible collision of the tool. Read from the run, so they are
-/// this result's: each setup's findings are the same for every group of it,
-/// and are listed once, in the setups' order.
+/// this result's: each setup's findings are read from every group of it, as
+/// they are the same for each group unless a linked model changed on disk
+/// between two operations (caching off), and a sentence the groups share is
+/// listed once, in the setups' order, then the groups'.
 pub fn unheld_tab_warnings(run: &Regeneration) -> Vec<String> {
     let mut out = Vec::new();
     for setup in run.project.setups() {
-        let Some(group) = run.groups.iter().find(|g| g.setup == setup.id) else {
-            continue;
-        };
-        out.extend(group.unheld_tabs.iter().map(|text| {
-            crate::lead_in::in_form(
-                crate::lead_in::topic::TAB,
-                &crate::lead_in::Context::setup(&setup.name),
-                text,
-            )
-        }));
+        let mut listed: Vec<&String> = Vec::new();
+        for group in run.groups.iter().filter(|g| g.setup == setup.id) {
+            for text in &group.unheld_tabs {
+                if !listed.contains(&text) {
+                    listed.push(text);
+                    out.push(crate::lead_in::in_form(
+                        crate::lead_in::topic::TAB,
+                        &crate::lead_in::Context::setup(&setup.name),
+                        text,
+                    ));
+                }
+            }
+        }
     }
     out
 }

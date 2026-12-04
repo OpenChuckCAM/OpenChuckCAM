@@ -251,6 +251,30 @@ def release_problems(site, version):
 
 _NIGHTLY = "releases/tag/nightly"
 _LATEST_RELEASE = "releases/latest"
+RELEASES = "https://github.com/OpenChuckCAM/OpenChuckCAM/releases"
+
+
+class _Anchors(html.parser.HTMLParser):
+    """The `href` of every anchor (`a`) of a page: not another element's, and not an attribute
+    that only ends in href, such as `data-href`."""
+
+    def __init__(self):
+        super().__init__()
+        self.hrefs = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.hrefs.extend(v for k, v in attrs if k == "href" and v is not None)
+
+
+def _links_to_release(page, version):
+    """True when `page` has an anchor whose address is the release's own page, with or without a
+    fragment or a query (issue #1105): not a longer version, another host or text."""
+    parser = _Anchors()
+    parser.feed(page)
+    parser.close()
+    own = f"{RELEASES}/tag/app-v{version}"
+    return any(h == own or h.startswith((own + "#", own + "?")) for h in parser.hrefs)
 
 
 def _page(site, rel):
@@ -290,7 +314,7 @@ def release_download_problems(site, version):
     install = _page(site, "start/install.html")
     if install is None:
         problems.append("start/install.html is missing")
-    elif f"releases/tag/app-v{version}" not in install:
+    elif not _links_to_release(install, version):
         problems.append(f"start/install.html does not link the release page releases/tag/app-v{version}")
     return problems
 

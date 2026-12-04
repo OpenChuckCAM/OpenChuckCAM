@@ -27,6 +27,8 @@
 
 mod acknowledgement;
 mod action_log;
+pub mod autosave;
+pub mod bug_report;
 mod cache;
 pub mod checkpoint_schedule;
 pub mod checkpoints;
@@ -48,6 +50,7 @@ pub mod machine_library;
 pub mod machine_view;
 pub mod materials;
 mod memo;
+pub mod memory;
 pub mod model;
 pub mod note_groups;
 pub mod operation;
@@ -63,6 +66,7 @@ mod pipeline;
 pub mod playback;
 mod posting;
 pub mod preset;
+pub mod recent;
 pub mod requirements;
 pub mod scene;
 pub mod selection;
@@ -128,6 +132,8 @@ pub use openchuck_project as project;
 pub use openchuck_project::new_folder;
 pub use openchuck_sim as sim;
 pub use openchuck_types::notice::VERIFY_GCODE_NOTICE;
+/// Where a position along the rotary axis is written from: the setup's work zero (decision 0699).
+pub use openchuck_types::position;
 pub use opflow::{SetOptionsShown, StrategyChoice};
 pub use output_names::{FileNameTemplates, OutputFiles, ProgramFile, ProgramStep};
 pub use output_write::{OutputFailure, OutputPlan, OutputReport};
@@ -1146,7 +1152,8 @@ impl Application {
             } else {
                 let document = self.document.clone();
                 let setup = s.clone();
-                self.jobs
+                let found = self
+                    .jobs
                     .submit("check tabs", self.events_tx.clone(), move |context| {
                         workholding::unheld_tabs_of(
                             &document.location,
@@ -1155,8 +1162,12 @@ impl Application {
                             context,
                         )
                     })
-                    .wait()
-                    .unwrap_or_default()
+                    .wait();
+                // A part that could not be read for the tabs is told, unless
+                // the read for its extent failed too and said so above.
+                let (tabs, note) = workholding::unheld_or_note(found, &s.name, part.is_some());
+                notes.extend(note);
+                tabs
             };
             reports.push(SetupReport {
                 setup: s.id,
@@ -1168,6 +1179,7 @@ impl Application {
                 unheld_tabs,
                 rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
                 work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
+                stock_follows_part: setup::stock_follows_part(s.stock.as_ref()),
             });
         }
         Ok(reports)
@@ -1301,7 +1313,18 @@ impl Application {
 
     /// The parameter form of an operation (UI-07).
     pub fn parameter_form(&self, operation: OperationId) -> Result<form::ParameterForm, AppError> {
-        form::parameter_form(&self.document.project, &self.strategies, operation)
+        let mut form = form::parameter_form(&self.document.project, &self.strategies, operation)?;
+        // What a raised Adaptive work limit could need, against the memory a
+        // job may use here (issue #847).
+        for field in &mut form.fields {
+            if field.name == openchuck_path::adaptive::parameter::WORK_LIMIT
+                && let Some(openchuck_project::ParameterValue::Integer(work)) = field.value
+            {
+                field.note =
+                    memory::work_limit_note(u64::try_from(work).unwrap_or(0), self.job_memory());
+            }
+        }
+        Ok(form)
     }
 
     /// Selects all four Box sides in one undoable command, preserving each
@@ -1789,10 +1812,32 @@ impl Application {
         self.part_colours.made()
     }
 
+    /// How many setups' part colours are kept: lets a test show that the
+    /// colours of a removed setup are let go (issue #995).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn part_colours_kept(&self) -> usize {
+        self.part_colours.kept()
+    }
+
     /// The memory playback's checkpoints may hold when they are kept while
     /// simulating, or `None` when they are not.
     pub fn playback_with_generation(&self) -> Option<usize> {
         self.playback_with_generation
+    }
+
+    /// Sets the memory a toolpath job may use, for the jobs started from now
+    /// on (issue #847): the app sets it from Settings, the command line from
+    /// `--job-memory`. `None`, no limit (the computer's memory cannot be
+    /// read). It never changes what a job that finishes makes, only whether
+    /// it finishes.
+    pub fn set_job_memory(&self, memory: Option<crate::memory::JobMemory>) {
+        self.jobs.set_memory(memory);
+    }
+
+    /// The memory a toolpath job may use, as set.
+    pub fn job_memory(&self) -> Option<crate::memory::JobMemory> {
+        self.jobs.memory()
     }
 
     /// Chooses the post that turns toolpaths into G-code (GC-02, OI-88).
@@ -2149,7 +2194,7 @@ impl Application {
     /// make the run's files out of date (issue #607). The export dialog asks
     /// the same question (`Project::same_output`).
     fn run_has_project_output(&self, run: &Regeneration) -> bool {
-        run.project.same_output(&self.document.project)
+        run.project.same_output(&self.document.project) && run.replaced == self.cache.replaced()
     }
 
     /// Revalidates the reviewed plan and writes in order, stopping at the
