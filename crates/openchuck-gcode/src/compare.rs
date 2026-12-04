@@ -318,6 +318,9 @@ pub fn compare_with_moves(
         // the words as a binary32 controller holds them (9.0880003 for
         // X9.088) is still at the written X (decision 0646, issue #641).
         let at_written = |v: f64| written(v, tolerances.pos_decimals);
+        // The block's end in A likewise: A0.005 is held as 0.00499999989, and
+        // a pose at 0.005 is still on the block.
+        let at_a = |v: f64| written(v, tolerances.a_decimals);
         #[allow(clippy::float_cmp)]
         // Never an inverse-time block: its F word is the whole block's time,
         // so no part of it can be timed on its own.
@@ -344,8 +347,8 @@ pub fn compare_with_moves(
                     next.fed.is_some()
                         && !e.boundary_after
                         && after.iter().zip(&wanted).take(3).all(|(x, y)| x == y)
-                        && ((counter < beyond && beyond <= block.to[3])
-                            || (block.to[3] <= beyond && beyond < counter))
+                        && ((counter < beyond && at_a(beyond) <= at_a(block.to[3]))
+                            || (at_a(block.to[3]) <= at_a(beyond) && beyond < counter))
                 }));
         let mut to = block.to;
         if on_the_way {
