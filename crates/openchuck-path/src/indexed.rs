@@ -132,6 +132,7 @@ impl Strategy for IndexedFinishing {
                 crate::finishing::parameter::STEPDOWN,
                 crate::load_relief::parameter::LIMIT_TOOL_LOAD,
                 crate::load_relief::parameter::TOOL_LOAD_LIMIT,
+                crate::load_relief::parameter::RELIEF_POINTS,
                 crate::finishing::parameter::FINISH_TO_A_POINT,
                 axial_parameter::SCALLOP,
                 adaptive::parameter::ADAPTIVE_SPACING,

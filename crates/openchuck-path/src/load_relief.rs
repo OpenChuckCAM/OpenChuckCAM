@@ -372,7 +372,19 @@ pub mod parameter {
     /// the host fills in from the operation or its tool (the Largest cut
     /// section of Tool load); required with Limit tool load on.
     pub const TOOL_LOAD_LIMIT: &str = "tool_load_limit";
+    /// The most toolpath points the layers may add to the operation, a
+    /// whole number from 100,000 to 50,000,000 (NFR-07; the owner's answer
+    /// on #1136, 4 Dec 2026): shown with Limit tool load on.
+    pub const RELIEF_POINTS: &str = "relief_points";
 }
+
+/// The Most points for layers an operation has when it gives none (and so
+/// every operation saved before the setting).
+pub const DEFAULT_RELIEF_POINTS: usize = 4_000_000;
+/// The least Most points for layers.
+const LEAST_RELIEF_POINTS: i64 = 100_000;
+/// The largest Most points for layers: there is always a bound (NFR-07).
+const LARGEST_RELIEF_POINTS: i64 = 50_000_000;
 
 /// The Limit tool load settings of a finishing strategy's schema.
 pub(crate) fn specs() -> Vec<ParameterSpec> {
@@ -403,6 +415,20 @@ pub(crate) fn specs() -> Vec<ParameterSpec> {
                 default: Some(0.0),
             },
         },
+        ParameterSpec {
+            name: parameter::RELIEF_POINTS.to_owned(),
+            label: "Most points for layers".to_owned(),
+            description: "The most toolpath points Limit tool load may add for its layers in \
+                          this operation; past it, the operation stops with an error instead \
+                          of using a great deal of memory. Raise it only if the computer has \
+                          the memory to spare."
+                .to_owned(),
+            kind: ParameterKind::Integer {
+                min: LEAST_RELIEF_POINTS,
+                max: LARGEST_RELIEF_POINTS,
+                default: Some(DEFAULT_RELIEF_POINTS as i64),
+            },
+        },
     ]
 }
 
@@ -429,7 +455,7 @@ pub(crate) fn schema_for(
     } else {
         schema
             .parameters
-            .retain(|p| p.name != parameter::TOOL_LOAD_LIMIT);
+            .retain(|p| p.name != parameter::TOOL_LOAD_LIMIT && p.name != parameter::RELIEF_POINTS);
     }
     schema
 }
@@ -616,7 +642,13 @@ fn relieve_with(
     // Rules 5 to 8: the layers over each zone, before its pass.
     let mut out = Vec::with_capacity(plans.len());
     let (mut relieved, mut layers_made, mut spikes) = (0_usize, 0_usize, Vec::new());
-    // The points the layers add, against MOST_POINTS (NFR-07).
+    // The points the layers add, against the operation's Most points for
+    // layers (NFR-07).
+    let most_points = parameters
+        .integer(parameter::RELIEF_POINTS)
+        .ok()
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap_or(DEFAULT_RELIEF_POINTS);
     let mut points_made = 0_usize;
     // Roughing's halves still past the limit: (X, A, half, allowed).
     let mut beyond: Vec<(f64, f64, f64, f64)> = Vec::new();
@@ -695,15 +727,15 @@ fn relieve_with(
                 .zip(span.last())
                 .map_or(0.0, |(a, b)| (b.s - a.s).abs());
             let estimate = span.len() as f64 * traverses(n, deepest, slope, length);
-            if !estimate.is_finite() || points_made as f64 + estimate > MOST_POINTS as f64 {
+            if !estimate.is_finite() || points_made as f64 + estimate > most_points as f64 {
                 return Err(PathError::parameter(
-                    parameter::TOOL_LOAD_LIMIT,
+                    parameter::RELIEF_POINTS,
                     format!(
                         "Limit tool load would cut the stock over these passes in {} or \
-                         more where it is deepest, more points than the {MOST_POINTS} it \
-                         makes for one operation. Set a larger Largest cut section for this \
-                         operation, rough the part first in this setup, or take a smaller \
-                         stepover",
+                         more where it is deepest, more points than the Most points for \
+                         layers, {most_points}, allows. Raise it, set a larger Largest cut \
+                         section for this operation, rough the part first in this setup, or \
+                         take a smaller stepover",
                         crate::counted(n, "layer", "layers"),
                     ),
                 ));
@@ -947,10 +979,6 @@ fn depth_over(
         }
     }
 }
-
-/// The most points Limit tool load adds to one operation (NFR-07; CodeRabbit
-/// on #1136): past it, the operation is refused with the setting to change.
-pub const MOST_POINTS: usize = 4_000_000;
 
 /// The rays read round each ring of the disc where the stock answers no
 /// disc query.

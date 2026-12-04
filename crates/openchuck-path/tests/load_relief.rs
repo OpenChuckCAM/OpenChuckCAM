@@ -7,10 +7,11 @@
 use std::collections::BTreeMap;
 
 use openchuck_path::finishing::parameter::{FINISH_ALLOWANCE, FINISHING_LAYERS, STEPDOWN};
-use openchuck_path::load_relief::parameter::{LIMIT_TOOL_LOAD, TOOL_LOAD_LIMIT};
+use openchuck_path::load_relief::DEFAULT_RELIEF_POINTS;
+use openchuck_path::load_relief::parameter::{LIMIT_TOOL_LOAD, RELIEF_POINTS, TOOL_LOAD_LIMIT};
 use openchuck_path::{
     AnalyticStock, AxialFinishing, GeneratedPath, HelicalFinishing, IndexedFinishing, MeshSurface,
-    ParameterValue, RotaryRoughing, StockModel, Strategy,
+    ParameterKind, ParameterValue, RotaryRoughing, StockModel, Strategy,
 };
 use openchuck_testkit::parts::{Cylinder, RadialPart};
 use openchuck_types::geometry::{Point3, UnitVec3};
@@ -621,8 +622,92 @@ fn req_op_29_req_nfr_07_a_limit_that_would_need_too_many_layers_is_refused() {
     let f = cylinder(12.0);
     for s in [&AxialFinishing as &dyn Strategy, &HelicalFinishing] {
         let err = made(&f, s, &limited(0.0001)).unwrap_err();
-        assert!(err.contains("tool_load_limit"), "{}: {err}", s.name());
+        assert!(err.contains(RELIEF_POINTS), "{}: {err}", s.name());
+        assert!(
+            err.contains("Most points for layers"),
+            "{}: {err}",
+            s.name()
+        );
         assert!(err.contains("Largest cut section"), "{}: {err}", s.name());
+    }
+}
+
+#[test]
+fn req_op_29_req_nfr_07_most_points_for_layers_is_a_setting_with_limit_tool_load() {
+    // The owner's answer on #1136 (4 Dec 2026, relayed): the bound on the
+    // points Limit tool load adds is the operation's own setting, shown
+    // with Limit tool load, with a default and a range and no unlimited
+    // value (NFR-07).
+    let on: BTreeMap<String, ParameterValue> =
+        [(LIMIT_TOOL_LOAD.to_owned(), ParameterValue::Flag(true))]
+            .into_iter()
+            .collect();
+    let off: BTreeMap<String, ParameterValue> =
+        [(LIMIT_TOOL_LOAD.to_owned(), ParameterValue::Flag(false))]
+            .into_iter()
+            .collect();
+    for s in [
+        &AxialFinishing as &dyn Strategy,
+        &HelicalFinishing,
+        &IndexedFinishing,
+        &RotaryRoughing,
+    ] {
+        let spec = s
+            .schema_for(&on)
+            .get(RELIEF_POINTS)
+            .cloned()
+            .unwrap_or_else(|| panic!("{}: no {RELIEF_POINTS}", s.name()));
+        assert_eq!(spec.label, "Most points for layers", "{}", s.name());
+        assert_eq!(
+            spec.kind,
+            ParameterKind::Integer {
+                min: 100_000,
+                max: 50_000_000,
+                default: Some(4_000_000),
+            },
+            "{}",
+            s.name()
+        );
+        assert!(
+            s.schema_for(&off).get(RELIEF_POINTS).is_none(),
+            "{}",
+            s.name()
+        );
+    }
+    assert_eq!(DEFAULT_RELIEF_POINTS, 4_000_000);
+}
+
+#[test]
+fn req_op_29_req_nfr_07_the_layers_are_held_to_the_operations_most_points() {
+    // A limit whose layers come to more than 100,000 points and well under
+    // the default: refused at a setting of 100,000, naming the setting;
+    // made with the default; and an operation without the value (as saved
+    // before the setting) makes exactly what the default makes.
+    let f = cylinder(12.0);
+    for s in [&AxialFinishing as &dyn Strategy, &HelicalFinishing] {
+        let mut low = limited(0.1);
+        low.push((RELIEF_POINTS, ParameterValue::Integer(100_000)));
+        let err = made(&f, s, &low).unwrap_err();
+        assert!(
+            err.contains("Most points for layers"),
+            "{}: {err}",
+            s.name()
+        );
+        assert!(err.contains("100000"), "{}: {err}", s.name());
+        let saved = made(&f, s, &limited(0.1)).unwrap();
+        let mut default = limited(0.1);
+        default.push((
+            RELIEF_POINTS,
+            ParameterValue::Integer(DEFAULT_RELIEF_POINTS as i64),
+        ));
+        let default = made(&f, s, &default).unwrap();
+        assert_eq!(saved.group.segments, default.group.segments, "{}", s.name());
+        let off = made(&f, s, &[]).unwrap();
+        assert!(
+            saved.group.segments.len() > off.group.segments.len(),
+            "{}: nothing relieved",
+            s.name()
+        );
     }
 }
 

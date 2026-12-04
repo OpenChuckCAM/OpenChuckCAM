@@ -518,12 +518,13 @@ Built by lane TOOL-LOAD on branch `claude/lane-tool-load-tl2a` (pull request to 
   - Zones are found over the whole pass and then split by the width the pass cuts, only where each part is at least three diameters long. Before, a heavy stretch was cut short where it changed from a first cut to a cut beside an earlier one.
   - A stock with no disc query (rotary roughing's carried stock) is read by rays across the tool's disc, not down its centre alone.
   - On a closed pass (a ring), the layers end where the pass starts, and the pass is linked low there, so no retract is added inside the zone (rule 7).
-  - The relief is held to `MOST_POINTS` (4,000,000 points an operation) and refused past it, naming the setting (NFR-07). It also stops when the job is cancelled. The figure is the lane's choice, accepted by the coordinator for now as the NFR-07 bound and flagged to the owner; it is one constant and easy to change.
+  - The relief is held to the operation's **Most points for layers** (`relief_points`; 4,000,000 by default, a whole number from 100,000 to 50,000,000, shown with Limit tool load on, with no unlimited value) and refused past it, naming the setting (NFR-07). The owner asked for the bound to be a user setting (4 Dec 2026, relayed by the coordinator). An operation without the value, as saved before the setting, takes the default, so its program is unchanged. The estimate checked before making the layers counts each layer's ramp and its traverse at height, and the relief stops when the job is cancelled, inside a long pass too.
   - Face free ends' and Finish to a point's turns, which step down by the Stepdown, are warned of where they pass the limit with the whole tool cutting (OP-29: the operation says where it cannot keep within the limit).
   - Roughing compares each station's half with its own allowance, and its note does not claim the limit was kept where it was not.
   - The flute warning does not suggest Finishing layers while Limit tool load hides it.
   - The disc query has analytic tests of a cell grazed off its centre and a cell more than one away.
   - Three points from the review's summary were fixed too: the disc query allows for an axis that is all but along the columns drifting sideways over the stock's height; `StockModel::top_over_disc` says a cell model may answer up to one cell above the material and never below it; and rule 4's test checks that the smoothed zones cover the passes with no gaps.
+  - CodeRabbit's follow-ups were fixed in the same push: the warning of unrelieved turns names each end it is at, and the disc query's brute-force reference reads each cell's whole footprint, with a test that a taller cell the disc does not reach is not read.
 
 ### The public crankshaft, finish alone (the Load criterion: not met as written; the owner ruled B, TL-1c)
 
