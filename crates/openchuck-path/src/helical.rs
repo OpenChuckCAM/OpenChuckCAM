@@ -723,6 +723,7 @@ fn passes(
         // Limit tool load's layers over the heavy stretches, when on
         // (OP-29).
         let relief = crate::load_relief::relieve(input, passes, parameters, context)?;
+        let relief_points = relief.points;
         let mut passes = relief.passes;
         // The free ends, in layers down beside them (decision record 0344).
         let free = crate::finishing::free_ends(
@@ -758,7 +759,10 @@ fn passes(
             .chain(past)
             .collect();
         let (run_past, _) = crate::finishing::layers(input, run_past, parameters)?;
-        let past_relief = crate::load_relief::relieve(input, run_past, parameters, context)?;
+        // The run past the point's layers count with the passes' towards the
+        // operation's Most points for layers (CodeRabbit on #1136).
+        let past_relief =
+            crate::load_relief::relieve_after(input, run_past, parameters, relief_points, context)?;
         passes.extend(past_relief.passes);
         let mut turns_down = Vec::new();
         for end in &pointed {

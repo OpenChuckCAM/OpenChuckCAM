@@ -477,6 +477,9 @@ pub(crate) struct Relief {
     /// The heavy stretches too short to relieve, and those roughing's
     /// halves could not keep within the limit, when there are any.
     pub(crate) warnings: Vec<Notice>,
+    /// The points the layers added, with those added before (see
+    /// [`relieve_after`]), against the operation's Most points for layers.
+    pub(crate) points: usize,
 }
 
 /// One station along a pass: how far along it, the point there, the depth
@@ -505,7 +508,21 @@ pub(crate) fn relieve(
     parameters: &Parameters,
     context: &JobContext<'_>,
 ) -> Result<Relief> {
-    relieve_with(input, passes, parameters, None, context)
+    relieve_after(input, passes, parameters, 0, context)
+}
+
+/// [`relieve`] for more of an operation's passes, after layers of `already`
+/// points: the operation's Most points for layers counts them all
+/// (CodeRabbit's follow-up on #1136: helical finishing relieves its run past
+/// a point after its passes).
+pub(crate) fn relieve_after(
+    input: &StrategyInput<'_>,
+    passes: Vec<Pass>,
+    parameters: &Parameters,
+    already: usize,
+    context: &JobContext<'_>,
+) -> Result<Relief> {
+    relieve_with(input, passes, parameters, None, already, context)
 }
 
 /// Limit tool load on rotary roughing's `passes` (decision record 0698, Q4
@@ -521,7 +538,7 @@ pub(crate) fn relieve_roughing(
     stepdown: f64,
     context: &JobContext<'_>,
 ) -> Result<Relief> {
-    relieve_with(input, passes, parameters, Some(stepdown), context)
+    relieve_with(input, passes, parameters, Some(stepdown), 0, context)
 }
 
 /// [`relieve`], or with `roughing` (its Stepdown, mm) roughing's two half
@@ -531,6 +548,7 @@ fn relieve_with(
     passes: Vec<Pass>,
     parameters: &Parameters,
     roughing: Option<f64>,
+    already: usize,
     context: &JobContext<'_>,
 ) -> Result<Relief> {
     if !parameters.flag(parameter::LIMIT_TOOL_LOAD).unwrap_or(false) {
@@ -538,6 +556,7 @@ fn relieve_with(
             passes,
             note: None,
             warnings: Vec::new(),
+            points: already,
         });
     }
     let limit = parameters.number(parameter::TOOL_LOAD_LIMIT)?;
@@ -649,7 +668,7 @@ fn relieve_with(
         .ok()
         .and_then(|n| usize::try_from(n).ok())
         .unwrap_or(DEFAULT_RELIEF_POINTS);
-    let mut points_made = 0_usize;
+    let mut points_made = already;
     // Roughing's halves still past the limit: (X, A, half, allowed).
     let mut beyond: Vec<(f64, f64, f64, f64)> = Vec::new();
     for (plan, marks) in plans.into_iter().zip(relieve_at) {
@@ -822,6 +841,7 @@ fn relieve_with(
         passes: out,
         note,
         warnings: warning.into_iter().chain(past).collect(),
+        points: points_made,
     })
 }
 
@@ -840,6 +860,7 @@ fn stations(
     let stock: &dyn StockModel = pass.stock.as_ref().map_or(input.stock, |s| s.0.as_ref());
     let mut points: Vec<(f64, CutPoint)> = Vec::new();
     let mut s = 0.0;
+    let mut checks = Checks::default();
     for pair in pass.points.windows(2) {
         let [p, q] = pair else { continue };
         let length = (q.tip - p.tip).length();
@@ -851,6 +872,7 @@ fn stations(
         }
         let parts = ((length / step).ceil() as usize).clamp(1, 1_000_000);
         for k in 1..=parts {
+            checks.tick(context)?;
             let t = k as f64 / parts as f64;
             points.push((
                 s + t * length,
@@ -984,8 +1006,25 @@ fn depth_over(
 /// disc query.
 const DISC_RAYS: usize = 8;
 
-/// How many stations go by between checks that the job is not cancelled.
+/// How many steps of a loop go by between checks that the job is not
+/// cancelled.
 const CANCEL_EVERY: usize = 1024;
+
+/// Counts a loop's steps and checks the job is not cancelled every
+/// [`CANCEL_EVERY`] of them, so a long pass or traverse still stops soon
+/// (CodeRabbit's follow-up on #1136).
+#[derive(Default)]
+struct Checks(usize);
+
+impl Checks {
+    fn tick(&mut self, context: &JobContext<'_>) -> Result<()> {
+        self.0 += 1;
+        if self.0.is_multiple_of(CANCEL_EVERY) {
+            context.check_cancelled()?;
+        }
+        Ok(())
+    }
+}
 
 /// How many traverses of a span `length` long [`layered`] makes for `n`
 /// layers over `deepest` at the ramp's `slope`, at most: the first layer,
@@ -1020,6 +1059,7 @@ fn layered(
     let share = deepest / n as f64;
     let target = |k: usize| share * (n - k) as f64;
     let mut points: Vec<CutPoint> = Vec::new();
+    let mut checks = Checks::default();
     let mut height = target(1);
     let mut k = 1;
     let mut forward = true;
@@ -1036,6 +1076,7 @@ fn layered(
         };
         let mut last: Option<f64> = None;
         for st in order {
+            checks.tick(context)?;
             if let Some(prev) = last {
                 height = (height - (st.s - prev).abs() * slope).max(target(k));
             }
@@ -1167,6 +1208,30 @@ mod tests {
         assert_eq!(parts(&long, &runs, 4.0), vec![(0.0, 40.0)]);
         // With no width read over it, the zone is kept whole.
         assert_eq!(parts(&long, &[], 4.0), vec![(0.0, 40.0)]);
+    }
+
+    #[test]
+    fn req_nfr_07_a_long_loop_checks_for_cancelling_every_so_many_steps() {
+        // CodeRabbit's follow-up on #1136: the sampling of a pass and each
+        // traverse of the layers tick a counter that checks the job every
+        // CANCEL_EVERY steps, so a pass or traverse of millions of steps
+        // still stops soon after a cancel.
+        use openchuck_types::job::{CancelToken, NoProgress};
+        let cancel = CancelToken::new();
+        let context = JobContext::new(&cancel, &NoProgress);
+        let mut checks = Checks::default();
+        for _ in 0..3 * CANCEL_EVERY {
+            assert!(checks.tick(&context).is_ok());
+        }
+        cancel.cancel();
+        let mut stopped = None;
+        for k in 1..=CANCEL_EVERY {
+            if checks.tick(&context).is_err() {
+                stopped = Some(k);
+                break;
+            }
+        }
+        assert_eq!(stopped, Some(CANCEL_EVERY));
     }
 
     #[test]
