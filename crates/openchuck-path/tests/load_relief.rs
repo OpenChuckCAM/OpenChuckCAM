@@ -488,6 +488,15 @@ fn req_op_29_req_nfr_12_rotary_roughing_says_where_half_a_layer_is_still_too_dee
         .find(|n| n.text.contains("could not keep"))
         .unwrap_or_else(|| panic!("no warning: {:?}", on.notices));
     assert!(warning.text.contains("Stepdown"), "{}", warning.text);
+    // The note does not claim every layer is within the limit (CodeRabbit
+    // on #1136).
+    let note = on
+        .notices
+        .iter()
+        .find(|n| n.text.starts_with("Limit tool load cut"))
+        .unwrap_or_else(|| panic!("no note: {:?}", on.notices));
+    assert!(!note.text.contains("each no deeper than"), "{}", note.text);
+    assert!(note.text.contains("still past it"), "{}", note.text);
 }
 
 #[test]
@@ -501,4 +510,23 @@ fn req_op_29_rotary_roughing_off_is_as_before() {
         ],
     );
     assert_eq!(off.group, roughed(&f, &[]).group);
+}
+
+#[test]
+fn req_op_29_req_tl_04_with_limit_tool_load_on_the_flute_warning_does_not_offer_finishing_layers() {
+    // CodeRabbit on #1136: the flute warning offers Finishing layers, which
+    // Limit tool load hides (the owner's answer A). 45 mm of stock over the
+    // part against 40 mm of flute, and a limit too high to relieve anything.
+    let f = cylinder(55.0);
+    let flute = |path: &GeneratedPath| {
+        path.notices
+            .iter()
+            .find(|n| n.text.contains("of flute"))
+            .map(|n| n.text.clone())
+            .unwrap_or_else(|| panic!("no flute warning: {:?}", path.notices))
+    };
+    let off = flute(&made(&f, &AxialFinishing, &[]).unwrap());
+    assert!(off.contains("Finishing layers"), "{off}");
+    let on = flute(&made(&f, &AxialFinishing, &limited(1.0e6)).unwrap());
+    assert!(!on.contains("Finishing layers"), "{on}");
 }

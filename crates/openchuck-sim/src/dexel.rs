@@ -1444,6 +1444,31 @@ mod tests {
         }
     }
 
+    /// Analytic cases over a tower one cell wide in X (CodeRabbit on #1136):
+    /// a disc that overlaps the tower's cell but misses its centre reads the
+    /// tower's top, never less; a disc more than a cell clear of it reads no
+    /// material.
+    #[test]
+    fn req_sim_16_req_tl_04_a_disc_that_only_grazes_a_cell_still_reads_it() {
+        let stock = Stock::Box {
+            bounds: Aabb {
+                min: Point3::new(0.0, -10.0, -10.0),
+                max: Point3::new(1.0, 10.0, 10.0),
+            },
+        };
+        let d = DexelStock::from_stock(&stock, None, 1.0).unwrap();
+        // Spans X 0.95 to 1.25: inside the tower's cell, clear of its centre.
+        let grazing = d
+            .top_over_disc(Point3::new(1.1, 0.0, 0.0), UnitVec3::Z, 0.15)
+            .unwrap();
+        assert!(grazing >= 10.0 - 1e-9, "{grazing}");
+        // Spans X 2.85 to 3.15: more than a cell from the tower.
+        let clear = d
+            .top_over_disc(Point3::new(3.0, 0.0, 0.0), UnitVec3::Z, 0.15)
+            .unwrap();
+        assert!(clear.is_infinite() && clear < 0.0, "{clear}");
+    }
+
     /// A disc or axis that is not a finite number has no answer (NFR-07).
     #[test]
     fn req_sim_16_req_nfr_07_the_top_over_a_disc_of_nonsense_is_none() {

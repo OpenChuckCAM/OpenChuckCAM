@@ -567,8 +567,11 @@ fn relieve_with(
             if deepest <= 0.0 {
                 continue;
             }
-            if roughing.is_some() && deepest / 2.0 > least {
+            if roughing.is_some() {
+                // Each station's half against its own allowance (CodeRabbit
+                // on #1136): the worst of those still past it, if any.
                 let worst = within()
+                    .filter(|(st, a)| st.depth / 2.0 > **a)
                     .max_by(|a, b| (a.0.depth / a.1).total_cmp(&(b.0.depth / b.1)))
                     .map(|(st, a)| (st.point.tip.x, st.point.a.value(), st.depth / 2.0, *a));
                 beyond.extend(worst);
@@ -594,11 +597,18 @@ fn relieve_with(
     }
     let note = (relieved > 0).then(|| {
         Notice::information(format!(
-            "Limit tool load cut {} first, in {} above the passes, each no deeper than the \
-             largest cut section of {limit} mm² allows; the depths are read from the stock \
-             as it is before this operation",
+            "Limit tool load cut {} first, in {} above the passes, {}; the depths are read \
+             from the stock as it is before this operation",
             crate::counted(relieved, "heavy stretch", "heavy stretches"),
             crate::counted(layers_made, "layer", "layers"),
+            if beyond.is_empty() {
+                format!("each no deeper than the largest cut section of {limit} mm² allows")
+            } else {
+                format!(
+                    "planned to the largest cut section of {limit} mm², with some still past \
+                     it (see the warning)"
+                )
+            },
         ))
         .about(topic::TOOL_LOAD)
     });

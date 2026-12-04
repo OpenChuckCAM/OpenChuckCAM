@@ -646,10 +646,17 @@ fn generate_unsettled(
     // ones the tool turns through.
     if !strategy.cuts_in_layers(&parameters) {
         let _timing = context.time_stage("flute check");
-        let layers = strategy
+        // Finishing layers is offered only where the operation shows it:
+        // Limit tool load hides it (OP-29; the owner's answer A to decision
+        // record 0698, Q4; CodeRabbit on #1136).
+        let limited = parameters
+            .flag(crate::load_relief::parameter::LIMIT_TOOL_LOAD)
+            .unwrap_or(false);
+        let layers = (strategy
             .schema()
             .get(crate::finishing::parameter::FINISHING_LAYERS)
             .is_some()
+            && !limited)
             .then_some(crate::finishing::parameter::FINISHING_LAYERS);
         // A warning, not a refusal (decision record 0522): the path is
         // kept and the user decides (NFR-12).
