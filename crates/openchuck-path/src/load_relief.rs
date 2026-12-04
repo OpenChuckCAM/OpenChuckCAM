@@ -82,16 +82,24 @@ pub(crate) fn unrelieved(
     if stepdown <= allowed {
         return None;
     }
-    // Where: the first point of these cuts.
-    let first = passes.iter().flat_map(|p| p.points.first()).next()?;
-    let (x, a) = (first.tip.x, first.a.value());
+    // Where: the start of these cuts at each end they are at, the lowest
+    // and highest in X, named apart when they are more than a diameter
+    // apart (both free ends, or a point at each end).
+    let starts = || passes.iter().filter_map(|p| p.points.first());
+    let low = starts().min_by(|p, q| p.tip.x.total_cmp(&q.tip.x))?;
+    let high = starts().max_by(|p, q| p.tip.x.total_cmp(&q.tip.x))?;
+    let place = |p: &CutPoint| format!("{}, A {:.1}°", crate::words::x(p.tip.x), p.a.value());
+    let places = if high.tip.x - low.tip.x > diameter {
+        format!("{} and from {}", place(low), place(high))
+    } else {
+        place(low)
+    };
     Some(
         Notice::warning(format!(
             "Limit tool load does not relieve {what}: they step down by the Stepdown, \
              {stepdown} mm, with up to the whole tool in the material, past the {allowed:.3} mm \
-             the largest cut section of {limit} mm² allows, from {}, A {a:.1}°. Take \
+             the largest cut section of {limit} mm² allows, from {places}. Take \
              a smaller Stepdown for this operation, or rough the ends first",
-            crate::words::x(x),
         ))
         .about(topic::TOOL_LOAD),
     )

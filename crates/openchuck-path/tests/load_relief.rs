@@ -690,8 +690,21 @@ fn req_op_29_free_end_turns_past_the_limit_are_warned_by_place() {
             s.name(),
             warning.text
         );
+        // Both free ends have turns, and the warning names each of them
+        // (CodeRabbit's follow-up on #1136).
+        let places: Vec<f64> = warning
+            .text
+            .split("X ")
+            .skip(1)
+            .filter_map(|t| {
+                t.split(|c: char| c != '.' && c != '-' && !c.is_ascii_digit())
+                    .next()?
+                    .parse()
+                    .ok()
+            })
+            .collect();
         assert!(
-            warning.text.contains("X "),
+            places.len() == 2 && (places[0] - places[1]).abs() > 20.0,
             "{}: {}",
             s.name(),
             warning.text
