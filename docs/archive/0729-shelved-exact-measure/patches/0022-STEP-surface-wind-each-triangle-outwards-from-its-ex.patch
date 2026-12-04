@@ -1,0 +1,126 @@
+From 43d0bbdaf999102112c825e05dbe710dec693d3e Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 01:15:19 +0000
+Subject: [PATCH 22/39] STEP surface: wind each triangle outwards from its
+ exact face at load
+
+The gap counts the tool below each triangle's outward side. A
+tessellation wound the other way, as the hand-built cylinder of
+req_op_05_exact_faces_drive_the_path_with_their_own_normals is, turned
+the part inside out: a ball resting on it read a cut at the layer, and
+the path had no cutting move (found by lane SE-PERF).
+
+Each triangle is now turned to agree with its face's outward normal at
+the face point nearest its centre.
+
+Test first, watched to fail: a cylinder with its triangles turned over
+reads no cut, and the same as before. The SE-PERF case now passes in
+2.9 s.
+
+Lane SIMUL-EDGE, SE-2 integration. Local only.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEio1igy9GEBpYPeg9pPq
+---
+ crates/openchuck-path/src/brep.rs       | 36 +++++++++++++++++++++++++
+ crates/openchuck-path/tests/tool_gap.rs | 30 +++++++++++++++++++++
+ 2 files changed, 66 insertions(+)
+
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index 8614e82c..074002cf 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -777,6 +777,41 @@ const TOL: f64 = 1e-12;
+ /// as close as [`SAMPLE_STEPS`] puts them.
+ pub(crate) const SAMPLED_SAFETY: f64 = 2.0;
+ 
++/// The tessellation with each triangle wound counter-clockwise seen from
++/// outside its exact face (its outward normal at the face point nearest the
++/// triangle's centre): the gap counts the tool below each triangle's own
++/// outward side, so a tessellation wound the other way, as an importer or a
++/// hand-built model may give it, would turn the part inside out (found by
++/// lane SE-PERF). A triangle whose face or nearest point is not found keeps
++/// its winding. Each triangle alone, in order (NFR-06).
++fn oriented(faces: &[ExactFace], mut mesh: TriangleMesh, face_of: &[FaceId]) -> TriangleMesh {
++    let by_number: std::collections::BTreeMap<u32, &ExactFace> =
++        faces.iter().map(|f| (f.number(), f)).collect();
++    let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
++    let turn = crate::parallel::map_in_order(&indices, |&i| {
++        let (Some(t), Some(face)) = (
++            mesh.triangle(i),
++            face_of.get(i).and_then(|f| by_number.get(&f.0)),
++        ) else {
++            return false;
++        };
++        let n = (t[1] - t[0]).cross(t[2] - t[0]);
++        let centre = Point3::new(
++            (t[0].x + t[1].x + t[2].x) / 3.0,
++            (t[0].y + t[1].y + t[2].y) / 3.0,
++            (t[0].z + t[1].z + t[2].z) / 3.0,
++        );
++        face.closest_within(centre, f64::MAX)
++            .is_some_and(|c| n.dot(c.point.normal.get()) < 0.0)
++    });
++    for (t, turn) in mesh.triangles.iter_mut().zip(turn) {
++        if turn {
++            t.swap(1, 2);
++        }
++    }
++    mesh
++}
++
+ /// How wide, mm, a failed pose's triangles are refined to be off their
+ /// faces (both ways together) before it is checked again: the band within
+ /// which a cut is left out because of the tessellation, not of the cut (the
+@@ -2576,6 +2611,7 @@ impl BrepSurface {
+                 a.max.z.max(b.max.z),
+             ),
+         });
++        let mesh = oriented(&faces, mesh, &face_of_triangle);
+         let fallback = if mesh.triangles.is_empty() {
+             None
+         } else {
+diff --git a/crates/openchuck-path/tests/tool_gap.rs b/crates/openchuck-path/tests/tool_gap.rs
+index f188c199..d569994e 100644
+--- a/crates/openchuck-path/tests/tool_gap.rs
++++ b/crates/openchuck-path/tests/tool_gap.rs
+@@ -777,6 +777,36 @@ fn req_op_12_a_failed_pose_on_an_exact_part_is_rechecked_on_finer_triangles() {
+     }
+ }
+ 
++#[test]
++fn req_op_12_tool_gap_of_an_exact_part_does_not_depend_on_its_triangles_winding() {
++    // An exact face's outward side is its own normal; a tessellation wound
++    // the other way (as an importer or a hand-built model may give it) must
++    // not turn the part inside out: a ball resting on the cylinder reads no
++    // cut either way (found by lane SE-PERF on a hand-built cylinder).
++    let model = openchuck_testkit::brep::banded_cylinder(10.0, 20.0, &[]);
++    let mut turned = model.clone();
++    for face in &mut turned.faces {
++        for t in &mut face.tessellation.triangles {
++            t.swap(1, 2);
++        }
++    }
++    let query = GapQuery::pose(0.0125).accept_above(-0.01);
++    let tip = line(Point3::new(10.0, 0.0, 10.0 + 1e-4), UP);
++    let answers: Vec<_> = [&model, &turned]
++        .into_iter()
++        .map(|m| {
++            BrepSurface::new(m)
++                .unwrap()
++                .tool_gap(&ball(1.0), &tip, &query)
++                .unwrap()
++        })
++        .collect();
++    for g in &answers {
++        assert!(g.lower >= -0.01, "{g:?} reads a cut");
++    }
++    assert_eq!(answers[0].lower.to_bits(), answers[1].lower.to_bits());
++}
++
+ #[test]
+ fn req_gc_07_req_nfr_06_tool_gap_is_the_same_on_every_thread() {
+     let surface = Arc::new(mesh(&ridge(5.0)));
+-- 
+2.43.0
+

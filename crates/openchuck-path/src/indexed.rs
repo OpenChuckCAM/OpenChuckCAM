@@ -130,10 +130,14 @@ impl Strategy for IndexedFinishing {
                 crate::finishing::parameter::FINISH_ALLOWANCE,
                 crate::finishing::parameter::FINISHING_LAYERS,
                 crate::finishing::parameter::STEPDOWN,
+                crate::load_relief::parameter::LIMIT_TOOL_LOAD,
+                crate::load_relief::parameter::TOOL_LOAD_LIMIT,
+                crate::load_relief::parameter::RELIEF_POINTS,
                 crate::finishing::parameter::FINISH_TO_A_POINT,
                 axial_parameter::SCALLOP,
                 adaptive::parameter::ADAPTIVE_SPACING,
                 adaptive::parameter::MIN_SPACING,
+                adaptive::parameter::WORK_LIMIT,
             ] {
                 if let Some(spec) = own.get(name) {
                     schema.parameters.push(spec.clone());
@@ -218,11 +222,7 @@ fn output(made: Made) -> Result<StrategyOutput> {
     let mut spaced = None;
     if let Some((settings, outcome)) = &made.spaced {
         spaced = Some(outcome.note(settings));
-        warnings.extend(outcome.warning(
-            settings,
-            &adaptive::Limits::OWNER,
-            axial_parameter::SCALLOP,
-        ));
+        warnings.extend(outcome.warning(settings, &settings.limits(), axial_parameter::SCALLOP));
     }
     Ok(StrategyOutput {
         notices: crate::strategy::notices(
@@ -367,23 +367,38 @@ fn passes(
     };
     // Finishing layers above them, when on; each layer keeps the pass's A
     // (decision record 0345).
-    let (mut passes, layered) = crate::finishing::layers(input, passes, parameters)?;
+    let (passes, layered) = crate::finishing::layers(input, passes, parameters)?;
+    // Limit tool load's layers over the heavy stretches, when on (OP-29).
+    let relief = crate::load_relief::relieve(input, passes, parameters, context)?;
+    let mut passes = relief.passes;
     // Then whole turns take the tool to the rotary axis past each point.
     let first = angles.first().copied().unwrap_or(0.0);
+    let mut turns_down = Vec::new();
     for end in &ends {
-        passes.extend(along.point_turns(
+        turns_down.extend(along.point_turns(
             end,
             parameters,
             (first, crate::axial::TURN_STEP),
             context,
         )?);
     }
-    let pointed = crate::finishing::point_warnings(input, &ends, &[]);
+    // Limit tool load leaves these turns as they are: it says where they
+    // pass its limit (OP-29; CodeRabbit on #1136).
+    let point_load = crate::load_relief::unrelieved(
+        input,
+        &turns_down,
+        parameters,
+        "Finish to a point's turns down to the rotary axis",
+    );
+    passes.extend(turns_down);
+    let mut pointed = crate::finishing::point_warnings(input, &ends, &[]);
+    pointed.extend(relief.warnings);
+    pointed.extend(point_load);
     along.mark_low_links(&mut passes);
     Ok(Made {
         passes,
         range: along.range(),
-        layered,
+        layered: layered.or(relief.note),
         spaced,
         pointed,
     })
@@ -632,7 +647,7 @@ fn adaptive_passes(
         intervals,
         input.tool,
         &settings,
-        &adaptive::Limits::OWNER,
+        &settings.limits(),
         points,
         context,
     )?;

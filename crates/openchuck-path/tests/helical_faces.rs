@@ -1015,6 +1015,196 @@ fn req_op_05_req_op_21_the_simultaneous_spiral_faces_the_ends_beside_a_short_tab
 }
 
 #[test]
+fn req_op_12_req_op_21_with_the_check_on_a_turn_move_not_shown_is_left_out_and_listed() {
+    // The same turns, where the check cannot show any of their moves within
+    // the tolerance: each move is halved at the turn's own middle point a
+    // bounded number of times and then left out, and its place listed, at
+    // the end face it would have cut. No move beyond the tabs' ends is cut
+    // (the owner's answer Q-1057-F1B B).
+    let job = short_tabs();
+    let range = (-TAB_LENGTH, 30.0 + TAB_LENGTH);
+    let surface = GapsBeyond {
+        inner: job.surface.as_ref(),
+        range,
+        beyond: std::sync::atomic::AtomicUsize::new(0),
+        unproven: true,
+    };
+    let tag = tags();
+    let input = input_for(&surface, job.stock.as_ref(), &job.profile, &tag);
+    let mut values: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, STEPOVER),
+        (names::FEED, 600.0),
+        (names::PLUNGE_FEED, 150.0),
+        (names::TOLERANCE, TOLERANCE),
+    ]
+    .into_iter()
+    .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
+    .collect();
+    values.insert(
+        openchuck_path::simultaneous::parameter::THOROUGH_CHECK.to_owned(),
+        ParameterValue::Flag(true),
+    );
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &values, ctx)).unwrap();
+    let beyond = |x: f64| x < range.0 - 1e-6 || x > range.1 + 1e-6;
+    let cut_beyond = path
+        .group
+        .segments
+        .iter()
+        .filter(|s| s.kind == MoveKind::Cutting && beyond(s.end.tip.x))
+        .count();
+    assert_eq!(cut_beyond, 0);
+    assert!(
+        path.unreached.iter().any(|u| {
+            matches!(
+                u.reason,
+                openchuck_path::UnreachedReason::WouldGouge { found: false, .. }
+            ) && [0.0, 30.0]
+                .iter()
+                .any(|face| u.x.0 <= face + 1.0 && u.x.1 >= face - 1.0)
+        }),
+        "{:?}",
+        path.unreached
+    );
+    // Halving stops after a bounded number of tries on each pass.
+    let asked = surface.beyond.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(asked < 20_000, "{asked} checks beyond the tabs");
+}
+
+/// A surface that answers as `inner` does and counts the gap queries asked
+/// of it with the tool's tip beyond the X range `range`. With `unproven`,
+/// it answers each of those with no real value, as a gap the search could
+/// not show within the tolerance.
+#[derive(Debug)]
+struct GapsBeyond<'a> {
+    inner: &'a dyn SurfaceSource,
+    range: (f64, f64),
+    beyond: std::sync::atomic::AtomicUsize,
+    unproven: bool,
+}
+
+impl SurfaceSource for GapsBeyond<'_> {
+    fn bounds(&self) -> openchuck_types::geometry::Aabb {
+        self.inner.bounds()
+    }
+    fn project(&self, point: Point3) -> Option<openchuck_path::SurfacePoint> {
+        self.inner.project(point)
+    }
+    fn distance(&self, point: Point3) -> Option<f64> {
+        self.inner.distance(point)
+    }
+    fn within(&self, point: Point3, max_distance: f64) -> bool {
+        self.inner.within(point, max_distance)
+    }
+    fn cast_ray(
+        &self,
+        origin: Point3,
+        direction: openchuck_types::geometry::UnitVec3,
+        max_distance: f64,
+    ) -> Option<openchuck_path::RayHit> {
+        self.inner.cast_ray(origin, direction, max_distance)
+    }
+    fn tessellation(&self) -> &TriangleMesh {
+        self.inner.tessellation()
+    }
+    fn drop_tool(
+        &self,
+        profile: &RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+    ) -> Option<openchuck_path::Contact> {
+        self.inner.drop_tool(profile, line)
+    }
+    fn drop_tool_above(
+        &self,
+        profile: &RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+        at_least: f64,
+    ) -> Option<openchuck_path::Contact> {
+        self.inner.drop_tool_above(profile, line, at_least)
+    }
+    fn drop_accuracy(&self) -> f64 {
+        self.inner.drop_accuracy()
+    }
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+        query: &openchuck_path::GapQuery,
+    ) -> Option<openchuck_path::ToolGap> {
+        let x = line.origin.x;
+        if x < self.range.0 || x > self.range.1 {
+            self.beyond
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if self.unproven {
+                return Some(openchuck_path::ToolGap {
+                    lower: -query.limit,
+                    upper: f64::INFINITY,
+                    at: line.origin,
+                });
+            }
+        }
+        self.inner.tool_gap(profile, line, query)
+    }
+    fn tool_gap_accuracy(&self) -> f64 {
+        self.inner.tool_gap_accuracy()
+    }
+    fn drop_on_part(
+        &self,
+        profile: &RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+    ) -> Option<openchuck_path::Contact> {
+        self.inner.drop_on_part(profile, line)
+    }
+}
+
+#[test]
+fn req_op_12_req_op_21_with_the_check_on_the_turn_beside_a_short_tab_is_checked() {
+    // The turn at each end face beside a short tab lies a tool radius
+    // beyond the face, past the tab's end: outside the range the drive's
+    // zones cover, where the drive finds no surface. With the Thorough gouge
+    // check on it is still helical finishing's turn, which drops the tool
+    // onto the end face, and each of its moves is checked as every other
+    // move is: before, nothing checked them (the review of 2 Dec 2026 on
+    // `c7fa6a09`; the owner's answer Q-1057-F1B B). The end faces are still
+    // cleaned and the tabs not cut.
+    let job = short_tabs();
+    let surface = GapsBeyond {
+        inner: job.surface.as_ref(),
+        range: (-TAB_LENGTH, 30.0 + TAB_LENGTH),
+        beyond: std::sync::atomic::AtomicUsize::new(0),
+        unproven: false,
+    };
+    let tag = tags();
+    let input = input_for(&surface, job.stock.as_ref(), &job.profile, &tag);
+    let mut values: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, STEPOVER),
+        (names::FEED, 600.0),
+        (names::PLUNGE_FEED, 150.0),
+        (names::TOLERANCE, TOLERANCE),
+    ]
+    .into_iter()
+    .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
+    .collect();
+    values.insert(
+        openchuck_path::simultaneous::parameter::THOROUGH_CHECK.to_owned(),
+        ParameterValue::Flag(true),
+    );
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &values, ctx)).unwrap();
+    assert!(
+        surface.beyond.load(std::sync::atomic::Ordering::Relaxed) > 0,
+        "no move beyond the tabs' ends was checked"
+    );
+    let faces = end_faces(0.1);
+    for (face, left) in faces.iter().zip(job.left(&path, &faces, 3.0)) {
+        let (w, d) = (worst(&left), deepest(&left));
+        let x = face[0].x;
+        assert!(w <= TOLERANCE, "end face X {x}: {w:.4} mm left");
+        assert!(d >= -TOLERANCE, "end face X {x}: cut to {d:.4}");
+    }
+    let cut = deepest(&job.left(&path, &[tab_surfaces(0.1)], 3.0)[0]);
+    assert!(cut >= -TOLERANCE, "a tab is cut into by {cut:.4} mm");
+}
+
+#[test]
 fn req_op_09_req_op_21_rest_machining_faces_the_ends_beside_a_short_tab() {
     // Rest machining is helical finishing where material is left, so it
     // turns at the faces as helical finishing does (decision record 0297).
@@ -3072,4 +3262,34 @@ fn req_op_04_req_nfr_07_a_free_end_is_not_faced_to_the_axis_without_ray_evidence
     // pin's top along each line), never below the part's nearest point.
     assert!(lowest.is_finite(), "the end is not faced");
     assert!(lowest >= nearest - TOLERANCE, "{lowest} below {nearest}");
+}
+
+#[test]
+fn req_op_04_req_nfr_07_a_free_end_met_only_by_the_probe_stays_a_stepdown_off_the_axis() {
+    // Issue #1083 item 1, the owner's answer B (30 Nov 2026, relayed): where
+    // the end's nearest sample comes from the probe alone (no ray under it),
+    // the grid rule still sets the last layer, but it never reaches the
+    // axis: with a drop under one Stepdown the last layer is one Stepdown
+    // above the axis. The note says the probe met it, not that it is the
+    // face's nearest point (item 2).
+    let stepdown = 8.0;
+    let mut job = off_axis_job(&pin_at(90.0), false);
+    job.surface = Box::new(RayBlind(MeshSurface::new(&pin_at(90.0)).unwrap()));
+    let path = job.path(&HelicalFinishing, &[("stepdown", stepdown)]);
+    let lowest = moves_at(&path, NEAR_END)
+        .iter()
+        .map(|(_, b)| height_of(b))
+        .fold(f64::INFINITY, f64::min);
+    assert!(lowest.is_finite(), "the end is not faced");
+    // Before the change the last layer here was the axis (0.000).
+    assert!(
+        (lowest - stepdown).abs() < 1e-6,
+        "the last layer is at {lowest}, not one Stepdown ({stepdown}) above the axis: {}",
+        messages(&path)
+    );
+    let text = messages(&path);
+    assert!(
+        text.contains("the probe meets it") && !text.contains("its nearest point is"),
+        "{text}"
+    );
 }

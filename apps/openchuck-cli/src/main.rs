@@ -98,6 +98,13 @@ struct Cli {
     /// Worker threads (default: one per core).
     #[arg(long, global = true)]
     threads: Option<usize>,
+    /// The share of this computer's memory one toolpath job may use, in
+    /// percent: 10 to 90 in steps of 5 (default 50). A job that would need
+    /// more is stopped with an error and nothing is made for its operation.
+    /// It is not a guarantee that the system will not stop the program when
+    /// the computer runs short of memory.
+    #[arg(long, global = true, value_parser = job_memory_percent)]
+    job_memory: Option<u8>,
     /// Create a project in a folder that has none, instead of asking.
     #[arg(long, global = true)]
     create: bool,
@@ -163,6 +170,15 @@ enum Action {
         /// warning first.
         #[arg(long)]
         acknowledge_collision_warnings: bool,
+        /// Turn on the Thorough gouge check of every simultaneous finishing
+        /// operation for this run (not saved): every move is checked along
+        /// its whole length for the whole cutting part; a wider shank is
+        /// checked at the tested points. Places that could not be shown to
+        /// stay within the tolerance are left out and listed.
+        /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
+        /// ball end and 2.5 to 19 times with a flat end.
+        #[arg(long)]
+        thorough_gouge_check: bool,
         /// Write the files of this run even though a retaining tab does not
         /// meet the part and so holds nothing there (the warning says which
         /// tab): the part may drop or shift when it is cut free. It
@@ -181,6 +197,15 @@ enum Action {
         /// (default 0.1; finer costs time and memory, down to 0.025).
         #[arg(long)]
         cell: Option<f64>,
+        /// Turn on the Thorough gouge check of every simultaneous finishing
+        /// operation for this run (not saved): every move is checked along
+        /// its whole length for the whole cutting part; a wider shank is
+        /// checked at the tested points. Places that could not be shown to
+        /// stay within the tolerance are left out and listed.
+        /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
+        /// ball end and 2.5 to 19 times with a flat end.
+        #[arg(long)]
+        thorough_gouge_check: bool,
     },
     /// Compare a LinuxCNC simulator report with the replay of the G-code file
     /// it ran: every move must reach its position, LinuxCNC must
@@ -221,6 +246,29 @@ enum Action {
     Report {
         /// The project folder.
         project: PathBuf,
+    },
+    /// Write one file for a bug report: the build information and
+    /// the log files always; the project's own files, its model files and
+    /// program files only when asked. Folder names show the home folder as
+    /// "~". Nothing is sent anywhere; attach the file to your report
+    /// yourself.
+    BugReport {
+        /// The zip file to write.
+        #[arg(long)]
+        out: PathBuf,
+        /// The folder of the log files, as Help > About shows it. Without it,
+        /// no log is included.
+        #[arg(long)]
+        log_folder: Option<PathBuf>,
+        /// A project folder whose own files to include (not its models).
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// Also include the project's model files.
+        #[arg(long, requires = "project")]
+        models: bool,
+        /// A program file to include; may be given more than once.
+        #[arg(long)]
+        program: Vec<PathBuf>,
     },
     /// Print the summary and check report of a model file, or of every
     /// model in a project folder.
@@ -301,7 +349,9 @@ enum Action {
         part: Option<String>,
         /// `cylinder=DIAMETER,LENGTH,X_START`, `box=X0,Y0,Z0,X1,Y1,Z1`,
         /// `bbox=OFFSET` (the part's bounding box grown by OFFSET), or `none`.
-        /// Millimetres, in the model frame.
+        /// Millimetres. X_START, X0 and X1 are along the rotary axis, from the
+        /// work zero (Zero at X, with --work-x in the same command if you give
+        /// it); the others are in the model frame.
         #[arg(long)]
         stock: Option<String>,
         /// The stock material's name, or `none`.
@@ -314,8 +364,10 @@ enum Action {
         /// The work offset register (G54 to G59).
         #[arg(long)]
         work_offset: Option<String>,
-        /// Model X of the work zero, which is on the rotary axis, measured
-        /// from the machine's rotary reference point, in mm.
+        /// Zero at X: where the work zero is on the rotary axis, measured from
+        /// the machine's rotary reference point, in mm. It moves only the
+        /// program's X0: the stock, the held regions and the tabs stay where
+        /// they are, and the X values typed for them are from this zero.
         #[arg(long, allow_hyphen_values = true)]
         work_x: Option<f64>,
         /// `RADIUS,SAFE_Z` in mm from the rotary axis, or `machine` to use
@@ -507,11 +559,75 @@ fn main() -> ExitCode {
     }
 }
 
+/// Turns the Thorough gouge check on for every simultaneous finishing
+/// operation of the open project, for this run only: the project is not
+/// saved after it (decision record 0729). Says how many it turned on.
+fn thorough_check_on(app: &mut Application) -> Result<()> {
+    use openchuck_app::path::simultaneous;
+    use openchuck_app::project::ParameterValue;
+    let ids: Vec<_> = app
+        .project()
+        .operations()
+        .iter()
+        .filter(|o| o.strategy == simultaneous::NAME)
+        .map(|o| o.id)
+        .collect();
+    for &operation in &ids {
+        app.execute(Command::SetParameter {
+            operation,
+            name: simultaneous::parameter::THOROUGH_CHECK.to_owned(),
+            value: Some(ParameterValue::Flag(true)),
+        })?;
+    }
+    eprintln!(
+        "thorough gouge check on for {} (this run only, not saved)",
+        openchuck_app::path::counted(
+            ids.len(),
+            "simultaneous finishing operation",
+            "simultaneous finishing operations"
+        )
+    );
+    Ok(())
+}
+
 /// Opens the project in `folder`. A folder with no project gives a warning
 /// and an offer to create one: `--create` accepts it, a terminal is asked, and
 /// anything else stops with an error so a script never carries on by accident
 /// (decision record 0008 item 8).
-fn open_project(folder: &Path, threads: Threads, create: bool) -> Result<Application> {
+fn open_project(
+    folder: &Path,
+    threads: Threads,
+    create: bool,
+    job_memory: u8,
+) -> Result<Application> {
+    let app = open_or_create(folder, threads, create)?;
+    // The memory a toolpath job may use: a share of this computer's memory
+    // (issue #847); no limit where the memory cannot be read.
+    app.set_job_memory(openchuck_app::memory::JobMemory::of(
+        job_memory,
+        openchuck_app::memory::physical(),
+        openchuck_app::memory::MemoryOrigin::CommandLine,
+    ));
+    Ok(app)
+}
+
+/// `--job-memory`: a whole percentage from 10 to 90, a multiple of 5.
+fn job_memory_percent(text: &str) -> std::result::Result<u8, String> {
+    let (least, _, most, step) = openchuck_app::memory::JOB_MEMORY_PERCENT;
+    text.trim()
+        .trim_end_matches('%')
+        .parse::<u8>()
+        .ok()
+        .filter(|p| (least..=most).contains(p) && p % step == 0)
+        .ok_or_else(|| {
+            format!(
+                "'{text}' is not a share of this computer's memory a job may use: give a whole \
+                 percentage from {least} to {most}, in steps of {step}"
+            )
+        })
+}
+
+fn open_or_create(folder: &Path, threads: Threads, create: bool) -> Result<Application> {
     match Application::open(folder, threads) {
         Err(AppError::NoProject(path)) => {
             eprintln!(
@@ -549,6 +665,9 @@ fn confirm_create() -> bool {
 fn run(cli: Cli) -> Result<()> {
     let threads = cli.threads.map_or(Threads::All, Threads::Exactly);
     let create = cli.create;
+    let job_memory = cli
+        .job_memory
+        .unwrap_or(openchuck_app::memory::JOB_MEMORY_PERCENT.1);
     match cli.command {
         Action::New { project, name } => {
             let name = name.unwrap_or_else(|| {
@@ -561,7 +680,7 @@ fn run(cli: Cli) -> Result<()> {
             println!("{}: created project '{name}'", project.display());
         }
         Action::Validate { project } => {
-            let app = open_project(&project, threads, create)?;
+            let app = open_project(&project, threads, create, job_memory)?;
             let mut problems = 0;
             for (id, check) in app.check_models()? {
                 let model = app.project().models().iter().find(|m| m.id == id);
@@ -638,7 +757,7 @@ fn run(cli: Cli) -> Result<()> {
             println!("{}: valid", project.display());
         }
         Action::Resave { project } => {
-            let app = open_project(&project, threads, create)?;
+            let app = open_project(&project, threads, create, job_memory)?;
             app.save()?;
             println!("{}: saved", project.display());
         }
@@ -651,9 +770,10 @@ fn run(cli: Cli) -> Result<()> {
             setup_sheet,
             acknowledge_partial_path,
             acknowledge_collision_warnings,
+            thorough_gouge_check,
             acknowledge_unheld_tabs,
         } => {
-            let mut app = open_project(&project, threads, create)?;
+            let mut app = open_project(&project, threads, create, job_memory)?;
             if setup_sheet && out.is_none() {
                 anyhow::bail!("--setup-sheet needs --out: say which folder to write it into");
             }
@@ -663,6 +783,11 @@ fn run(cli: Cli) -> Result<()> {
             app.set_output_grouping(grouping);
             if post.is_some() {
                 confirm_tool_numbers(&mut app, tool_numbers)?;
+            }
+            // After the tool numbers, which may save the project: the check
+            // is for this run only.
+            if thorough_gouge_check {
+                thorough_check_on(&mut app)?;
             }
             app.set_post(post.as_deref().map(PostSelection::parse));
             let result = app.regenerate()?;
@@ -826,13 +951,21 @@ fn run(cli: Cli) -> Result<()> {
             // checks failed was a blocking check above, so none is written.
             println!("{VERIFY_GCODE_NOTICE}");
         }
-        Action::Simulate { project, cell } => {
-            let mut app = open_project(&project, threads, create)?;
+        Action::Simulate {
+            project,
+            cell,
+            thorough_gouge_check,
+        } => {
+            let mut app = open_project(&project, threads, create, job_memory)?;
             if let Some(cell) = cell {
                 app.execute(Command::SetSimulation(SimulationSettings {
                     cell: Millimetres(cell),
                 }))?;
                 app.save()?;
+            }
+            // After the save: the check is for this run only.
+            if thorough_gouge_check {
+                thorough_check_on(&mut app)?;
             }
             let settings = app.project().simulation();
             println!(
@@ -901,7 +1034,7 @@ fn run(cli: Cli) -> Result<()> {
             set,
             max,
         } => {
-            let mut app = open_project(&project, threads, create)?;
+            let mut app = open_project(&project, threads, create, job_memory)?;
             print_tool_numbers(&app);
             if auto || !set.is_empty() {
                 let numbering = if auto {
@@ -937,8 +1070,74 @@ fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
+        Action::BugReport {
+            out,
+            log_folder,
+            project,
+            models,
+            program,
+        } => {
+            use openchuck_app::bug_report::{self, Choice, Sources};
+            let logs = log_folder
+                .map(|folder| {
+                    // The current file and the three the program keeps.
+                    (0..=3)
+                        .map(|i| {
+                            if i == 0 {
+                                folder.join("openchuckcam.log")
+                            } else {
+                                folder.join(format!("openchuckcam.{i}.log"))
+                            }
+                        })
+                        .filter(|p| p.is_file())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let model_files = match (&project, models) {
+                (Some(folder), true) => {
+                    // Read only: a report never makes a project, so no
+                    // offer to create one (NFR-20).
+                    let app = match Application::open(folder, threads) {
+                        Err(AppError::NoProject(path)) => anyhow::bail!(
+                            "no project in '{}': --models takes a project folder",
+                            path.display()
+                        ),
+                        other => other?,
+                    };
+                    app.project()
+                        .models()
+                        .iter()
+                        .map(|m| m.path.resolve(folder))
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
+            let sources = Sources {
+                build: openchuck_buildinfo::current_text().to_owned(),
+                logs,
+                project: project.clone(),
+                models: model_files,
+                programs: program.clone(),
+                home: bug_report::home_folder(),
+            };
+            let entries = bug_report::entries(
+                &sources,
+                Choice {
+                    project: project.is_some(),
+                    models,
+                    programs: !program.is_empty(),
+                },
+            );
+            bug_report::write_zip(&out, &entries, bug_report::FIXED_TIME)
+                .map_err(|e| anyhow::anyhow!(e))?;
+            println!("{}: written; it holds:", out.display());
+            for (name, size) in bug_report::preview(&entries) {
+                println!("  {name} ({size} bytes)");
+            }
+            println!("Nothing was sent anywhere; attach the file to your report yourself.");
+        }
         Action::Report { project } => {
-            let app = open_project(&project, threads, create)?;
+            let app = open_project(&project, threads, create, job_memory)?;
             let summary = match app.query(Query::Summary) {
                 QueryResult::Summary(summary) => summary,
                 other => anyhow::bail!("unexpected answer to a summary query: {other:?}"),
@@ -965,7 +1164,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Action::Inspect { path, units } => {
             if path.is_dir() {
-                let app = open_project(&path, threads, create)?;
+                let app = open_or_create(&path, threads, create)?;
                 let ids: Vec<_> = app.project().models().iter().map(|m| m.id).collect();
                 if ids.is_empty() {
                     println!("{}: no models", path.display());
@@ -989,7 +1188,7 @@ fn run(cli: Cli) -> Result<()> {
             units,
         } => {
             let units = units.as_deref().map(parse_unit).transpose()?;
-            let mut app = open_project(&project, threads, create)?;
+            let mut app = open_project(&project, threads, create, job_memory)?;
             let storage = if link {
                 ModelStorage::Link
             } else {
@@ -1037,7 +1236,7 @@ fn run(cli: Cli) -> Result<()> {
             print_inspection(&inspection);
         }
         Action::CopyModel { project, model } => {
-            let mut app = open_project(&project, threads, create)?;
+            let mut app = open_project(&project, threads, create, job_memory)?;
             let ids = match model {
                 Some(text) => vec![app.find_model(&text)?.id],
                 None => app.linked_models(),
@@ -1103,7 +1302,7 @@ fn run(cli: Cli) -> Result<()> {
             library,
             clear,
         } => {
-            let mut app = open_project(&project, threads, create)?;
+            let mut app = open_project(&project, threads, create, job_memory)?;
             if clear {
                 app.execute(Command::SetMachine(None))?;
                 app.save()?;
@@ -1149,7 +1348,7 @@ fn run(cli: Cli) -> Result<()> {
                 clear_tabs,
                 default_tabs,
             } = *holding;
-            let mut app = open_project(&project, threads, create)?;
+            let mut app = open_project(&project, threads, create, job_memory)?;
             let mut edited = match (&new, &setup) {
                 (Some(name), _) => Setup::new(SetupId::new(), name.clone()),
                 (None, Some(text)) => app.find_setup(text)?.clone(),
@@ -1164,8 +1363,14 @@ fn run(cli: Cli) -> Result<()> {
                     text => Some(app.find_model(text)?.id),
                 };
             }
+            // Zero at X first: the X values typed for the stock and the tabs in
+            // this command are from the work zero it sets (decision 0699).
+            if let Some(x) = work_x {
+                edited.frame.work_offset.x = Millimetres(x);
+            }
+            let frame = openchuck_app::position::WorkFrame::of_setup(&edited.frame);
             if let Some(stock) = stock {
-                edited.stock = parse_stock(&stock)?;
+                edited.stock = parse_stock(&stock, frame)?;
             }
             if let Some(material) = material {
                 edited.material = (material != "none").then_some(material);
@@ -1178,9 +1383,6 @@ fn run(cli: Cli) -> Result<()> {
                     .with_context(|| {
                         format!("'{register}' is not a work offset; use G54 to G59")
                     })?;
-            }
-            if let Some(x) = work_x {
-                edited.frame.work_offset.x = Millimetres(x);
             }
             if let Some(clearance) = clearance {
                 edited.clearance = parse_clearance(&clearance)?;
@@ -1203,7 +1405,7 @@ fn run(cli: Cli) -> Result<()> {
                 edited.workholding.tabs.clear();
             }
             for text in &tabs {
-                edited.workholding.tabs.push(parse_tab(text)?);
+                edited.workholding.tabs.push(parse_tab(text, frame)?);
             }
             let id = edited.id;
             // The workholding is checked as Apply checks it: a tab outside the
@@ -1238,12 +1440,13 @@ fn run(cli: Cli) -> Result<()> {
                 let report = app.start_default_tabs_report(id).wait()?;
                 for (end, tab) in &report.created {
                     let end_x = tab.x_start.0 + tab.length.0;
+                    // From the setup's work zero (decision 0699).
                     println!(
-                        "Workholding (setup '{}'): added a default tab at the {}, X {:.3} to {:.3} mm",
+                        "Workholding (setup '{}'): added a default tab at the {}, {}",
                         edited.name,
                         end.name(),
-                        tab.x_start.0,
-                        end_x
+                        openchuck_app::position::WorkFrame::of_setup(&edited.frame)
+                            .x_span(tab.x_start.0, end_x)
                     );
                 }
                 for (end, why) in &report.skipped {
@@ -1278,7 +1481,7 @@ fn run(cli: Cli) -> Result<()> {
             print_setup(&app, &report);
         }
         Action::Tools { project, library } => {
-            let app = open_project(&project, threads, create)?;
+            let app = open_project(&project, threads, create, job_memory)?;
             let library = open_library(library.as_deref())?;
             if app.project().tools().is_empty() {
                 println!("{}: no tools", project.display());
@@ -1305,7 +1508,7 @@ fn run(cli: Cli) -> Result<()> {
             stick_out,
             remove,
         } => {
-            let mut app = open_project(&project, threads, create)?;
+            let mut app = open_project(&project, threads, create, job_memory)?;
             let library = open_library(library.as_deref())?;
             let need_library = || {
                 library
@@ -1421,7 +1624,7 @@ fn run(cli: Cli) -> Result<()> {
                 "default" => None,
                 other => Some(parse_unit(other)?),
             };
-            let mut app = open_project(&project, threads, create)?;
+            let mut app = open_project(&project, threads, create, job_memory)?;
             let id = app.find_model(&model)?.id;
             app.execute(Command::SetModelUnits { model: id, units })?;
             app.save()?;
@@ -1433,7 +1636,7 @@ fn run(cli: Cli) -> Result<()> {
             steps,
             clear,
         } => {
-            let mut app = open_project(&project, threads, create)?;
+            let mut app = open_project(&project, threads, create, job_memory)?;
             let reference = app.find_model(&model)?;
             let id = reference.id;
             let mut transform = if clear {
@@ -1719,7 +1922,7 @@ fn run_library(path: &Path, action: LibraryAction, threads: Threads, create: boo
             println!("    {}", describe(&entry.tool));
         }
         LibraryAction::Store { project, tool } => {
-            let app = open_project(&project, threads, create)?;
+            let app = open_or_create(&project, threads, create)?;
             let snapshot = find_tool(app.project(), &tool)
                 .with_context(|| format!("the project has no single tool named \"{tool}\""))?;
             let written = library.save_tool(LibraryTool::from_snapshot(snapshot))?;
@@ -1836,7 +2039,7 @@ fn find_profile(text: &str, library: Option<&Path>) -> Result<ProfileEntry> {
 }
 
 /// Reads the `--stock` option.
-fn parse_stock(text: &str) -> Result<Option<Stock>> {
+fn parse_stock(text: &str, frame: openchuck_app::position::WorkFrame) -> Result<Option<Stock>> {
     if text == "none" {
         return Ok(None);
     }
@@ -1853,12 +2056,12 @@ fn parse_stock(text: &str) -> Result<Option<Stock>> {
         ("cylinder", [d, l, x]) => Stock::Cylinder {
             diameter: Millimetres(*d),
             length: Millimetres(*l),
-            x_start: Millimetres(*x),
+            x_start: Millimetres(frame.to_setup(*x)),
         },
         ("box", [x0, y0, z0, x1, y1, z1]) => Stock::Box {
             bounds: Aabb {
-                min: Point3::new(*x0, *y0, *z0),
-                max: Point3::new(*x1, *y1, *z1),
+                min: Point3::new(frame.to_setup(*x0), *y0, *z0),
+                max: Point3::new(frame.to_setup(*x1), *y1, *z1),
             },
         },
         ("bbox", [offset]) => Stock::OffsetBoundingBox {
@@ -1907,7 +2110,7 @@ fn parse_numbers(values: &str, whole: &str) -> Result<Vec<f64>> {
 /// Reads a `--tab`: `cylinder=X_START,LENGTH,DIAMETER` or
 /// `frustum=X_START,LENGTH,START_DIAMETER,END_DIAMETER`, with an optional
 /// `@COUNT,START_ANGLE,RADIAL_OFFSET` for tabs around the axis.
-fn parse_tab(text: &str) -> Result<Tab> {
+fn parse_tab(text: &str, frame: openchuck_app::position::WorkFrame) -> Result<Tab> {
     let usage = || {
         format!(
             "'{text}' is not a tab: use cylinder=X_START,LENGTH,DIAMETER or \
@@ -1954,7 +2157,7 @@ fn parse_tab(text: &str) -> Result<Tab> {
     };
     Ok(Tab {
         auto: None,
-        x_start: Millimetres(x_start),
+        x_start: Millimetres(frame.to_setup(x_start)),
         length: Millimetres(length),
         shape,
         layout,
@@ -2025,8 +2228,13 @@ fn print_machine(profile: &MachineProfile) {
     }
     let (lo, hi) = (p.travel.min, p.travel.max);
     println!(
-        "travel:     X {} to {}, Y {} to {}, Z {} to {} mm",
-        lo.x, hi.x, lo.y, hi.y, lo.z, hi.z
+        "travel:     {} to {}, Y {} to {}, Z {} to {} mm",
+        openchuck_app::position::machine_x(lo.x),
+        openchuck_app::position::machine_x(hi.x).trim_start_matches("machine X "),
+        lo.y,
+        hi.y,
+        lo.z,
+        hi.z
     );
     let f = p.max_feeds;
     println!(
@@ -2087,7 +2295,11 @@ fn print_machine(profile: &MachineProfile) {
 /// Prints the held regions and tabs of a setup (SET-09, OP-21). Without a
 /// holding diameter a held region is the stock's own diameter on round stock,
 /// else its outline (decision 0160).
-fn print_workholding(w: &Workholding, stock: Option<&Stock>) {
+fn print_workholding(
+    w: &Workholding,
+    stock: Option<&Stock>,
+    frame: openchuck_app::position::WorkFrame,
+) {
     let own = if matches!(stock, None | Some(Stock::Cylinder { .. })) {
         "the stock's diameter"
     } else {
@@ -2114,11 +2326,11 @@ fn print_workholding(w: &Workholding, stock: Option<&Stock>) {
                 start_diameter,
                 end_diameter,
             } => format!(
-                "frustum, diameter {} mm at X {} to {} mm at X {}",
+                "frustum, diameter {} mm at {} to {} mm at {}",
                 start_diameter.0,
-                t.x_start.0,
+                frame.x(t.x_start.0),
                 end_diameter.0,
-                t.x_start.0 + t.length.0
+                frame.x(t.x_start.0 + t.length.0)
             ),
             _ => "unknown shape".to_owned(),
         };
@@ -2135,10 +2347,9 @@ fn print_workholding(w: &Workholding, stock: Option<&Stock>) {
             _ => "unknown layout".to_owned(),
         };
         println!(
-            "tab {}:      {shape}, X {} to {} mm, {layout}",
+            "tab {}:      {shape}, {} mm, {layout}",
             i + 1,
-            t.x_start.0,
-            t.x_start.0 + t.length.0
+            frame.x_span(t.x_start.0, t.x_start.0 + t.length.0)
         );
     }
 }
@@ -2161,12 +2372,18 @@ fn print_setup(app: &Application, report: &SetupReport) {
             length,
             x_start,
         }) => format!(
-            "cylinder, diameter {} mm, length {} mm, from X {}",
-            diameter.0, length.0, x_start.0
+            "cylinder, diameter {} mm, length {} mm, from {}",
+            diameter.0,
+            length.0,
+            openchuck_app::position::WorkFrame::of_setup(&setup.frame).x(x_start.0)
         ),
         Some(Stock::Box { bounds: b }) => format!(
-            "box, X {} to {}, Y {} to {}, Z {} to {} mm",
-            b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z
+            "box, {} mm, Y {} to {}, Z {} to {} mm",
+            openchuck_app::position::WorkFrame::of_setup(&setup.frame).x_span(b.min.x, b.max.x),
+            b.min.y,
+            b.max.y,
+            b.min.z,
+            b.max.z
         ),
         Some(Stock::OffsetBoundingBox { offset }) => {
             format!("the part's bounding box plus {} mm", offset.0)
@@ -2174,7 +2391,11 @@ fn print_setup(app: &Application, report: &SetupReport) {
         Some(_) => "imported (not available yet)".to_owned(),
     };
     println!("stock:      {stock}");
-    print_workholding(&setup.workholding, setup.stock.as_ref());
+    print_workholding(
+        &setup.workholding,
+        setup.stock.as_ref(),
+        openchuck_app::position::WorkFrame::of_setup(&setup.frame),
+    );
     println!(
         "material:   {}",
         setup.material.as_deref().unwrap_or("not set")
@@ -2230,8 +2451,9 @@ fn print_setup(app: &Application, report: &SetupReport) {
     }
     if let Some(e) = report.part {
         println!(
-            "part size:  radius {:.3} mm about the rotary axis, X {} to {}",
-            e.radius.0, e.bounds.min.x, e.bounds.max.x
+            "part size:  radius {:.3} mm about the rotary axis, {}",
+            e.radius.0,
+            report.work_frame.x_span(e.bounds.min.x, e.bounds.max.x)
         );
     }
     if report.warnings.is_empty() && report.notes.is_empty() && report.unheld_tabs.is_empty() {
@@ -2392,8 +2614,13 @@ fn print_inspection(inspection: &ModelInspection) {
     );
     if let Some(b) = summary.bounds {
         println!(
-            "bounds:    X {} to {}, Y {} to {}, Z {} to {} mm (model frame; X is the rotary axis)",
-            b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z
+            "bounds:    {} to {}, Y {} to {}, Z {} to {} mm (model frame; X is the rotary axis)",
+            openchuck_app::position::model_x(b.min.x),
+            openchuck_app::position::model_x(b.max.x).trim_start_matches("model X "),
+            b.min.y,
+            b.max.y,
+            b.min.z,
+            b.max.z
         );
     }
     match report.volume {

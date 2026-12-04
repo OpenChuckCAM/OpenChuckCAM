@@ -1,0 +1,117 @@
+diff --git a/crates/openchuck-path/tests/tool_gap.rs b/crates/openchuck-path/tests/tool_gap.rs
+index 24178ee..69467a4 100644
+--- a/crates/openchuck-path/tests/tool_gap.rs
++++ b/crates/openchuck-path/tests/tool_gap.rs
+@@ -1317,3 +1317,112 @@ fn req_op_12_tool_gap_at_a_corner_where_hundreds_of_faces_meet_is_answered_and_a
+     }
+     assert!(ours.as_secs() < 30, "the queries took {ours:?}");
+ }
++
++#[test]
++fn zz_fuzz_exact_edges_against_the_checker() {
++    // SE-PERF's attempt to break the exact-edge convexity: a ball near
++    // every edge of the shouldered shaft; where the product proves the
++    // pose, the checker on the exact faces must not find a cut deeper than
++    // the tolerance.
++    let steps: usize = std::env::var("FUZZ_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
++    let count: u64 = std::env::var("FUZZ_N").ok().and_then(|v| v.parse().ok()).unwrap_or(600);
++    let model = openchuck_testkit::brep::shouldered_shaft(steps);
++    let surface = BrepSurface::new(&model).unwrap();
++    // The shaft's exact shape as a fine mesh about the pose only: its
++    // profile turned about X, 1,024 columns a turn (5.6e-5 from a radius
++    // of 12), the fillet in 64 steps (1.5e-4).
++    let mut outline: Vec<(f64, f64)> = vec![(0.0, 0.0), (0.0, 8.0), (12.0, 8.0), (12.0, 12.0), (24.0, 12.0), (24.0, 10.0)];
++    for j in 1..=64 {
++        let v = -std::f64::consts::PI + std::f64::consts::FRAC_PI_2 * f64::from(j) / 64.0;
++        outline.push((26.0 + 2.0 * v.cos(), 10.0 + 2.0 * v.sin()));
++    }
++    outline.extend([(40.0, 8.0), (40.0, 0.0)]);
++    let patch = |x: f64, phi: f64, reach: f64| {
++        let step = std::f64::consts::TAU / 1024.0;
++        let columns = ((reach / 7.0) / step).ceil() as i64 + 2;
++        let mut m = TriangleMesh::default();
++        for w in outline.windows(2) {
++            let ((x0, r0), (x1, r1)) = (w[0], w[1]);
++            if x0.max(x1) < x - reach || x0.min(x1) > x + reach {
++                continue;
++            }
++            for c in -columns..columns {
++                let (p0, p1) = (phi + step * c as f64, phi + step * (c + 1) as f64);
++                let at = |xx: f64, r: f64, p: f64| Point3::new(xx, r * p.cos(), r * p.sin());
++                let (a, b, cc, d) = (at(x0, r0, p0), at(x1, r1, p0), at(x1, r1, p1), at(x0, r0, p1));
++                for t in [[a, d, cc], [a, cc, b]] {
++                    if (t[1] - t[0]).cross(t[2] - t[0]).length() > 1e-12 {
++                        let base = m.vertices.len() as u32;
++                        m.vertices.extend(t);
++                        m.triangles.push([base, base + 1, base + 2]);
++                    }
++                }
++            }
++        }
++        m
++    };
++    let settings = Settings { margin: 2.0, tolerance: 2e-4, budget: 40_000 };
++    let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
++    let mut next = || {
++        seed ^= seed << 13;
++        seed ^= seed >> 7;
++        seed ^= seed << 17;
++        (seed >> 11) as f64 / (1u64 << 53) as f64
++    };
++    let radius_at = |x: f64| {
++        if x < 12.0 { 8.0 } else if x < 24.0 { 12.0 } else if x < 26.0 {
++            let t = x - 24.0;
++            10.0 - (4.0 - (2.0 - t) * (2.0 - t)).max(0.0).sqrt() + 0.0 * t
++        } else { 8.0 }
++    };
++    let edges = [0.0, 12.0, 24.0, 26.0, 40.0];
++    let (mut proven, mut failed, mut none, mut bad) = (0, 0, 0, 0);
++    for k in 0..count {
++        let rb = 0.5 + 2.5 * next();
++        let profile = ball(rb);
++        let tool = ConvexTool::new(&profile).unwrap();
++        let e = edges[(next() * 5.0) as usize % 5];
++        let x = e + (next() - 0.5) * 2.0 * (rb + 0.2);
++        let phi = next() * std::f64::consts::TAU;
++        let radial = Vec3::new(0.0, phi.cos(), phi.sin());
++        let tangent = Vec3::new(0.0, -phi.sin(), phi.cos());
++        // Which surface the ball sits on: the cylinder at x, or a flat
++        // face beside the edge.
++        let delta = -0.013 + 0.017 * next();
++        let mode = next();
++        let centre = if mode < 0.5 {
++            let r = radius_at(x.clamp(0.0, 40.0));
++            Point3::ORIGIN + Vec3::new(x, 0.0, 0.0) + radial * (r + rb + delta)
++        } else {
++            // On the flat face at the edge: the ends at 0 and 40, the
++            // shoulders at 12 and 24.
++            let (side, lo, hi) = if e == 0.0 { (-1.0, 0.0, 8.0) } else if e == 12.0 { (-1.0, 8.0, 12.0) } else if e == 24.0 { (1.0, 10.0, 12.0) } else if e == 40.0 { (1.0, 0.0, 8.0) } else { (1.0, 8.0, 8.0) };
++            let r = lo + (hi - lo) * next() + (next() - 0.5) * 0.2;
++            Point3::ORIGIN + Vec3::new(e + side * (rb + delta), 0.0, 0.0) + radial * r
++        };
++        let axis = radial + Vec3::new(1.0, 0.0, 0.0) * ((next() - 0.5) * 1.6) + tangent * ((next() - 0.5) * 1.0);
++        let unit = UnitVec3::new(axis).unwrap().get();
++        let tip = centre + unit * (-rb);
++        let ours = surface.tool_gap(&profile, &line(tip, axis), &checked());
++        let geometry = Geometry::of_mesh(&patch(centre.x, centre.z.atan2(centre.y), rb + 0.6)).unwrap();
++        let theirs = interval(geometry.face_gap(&tool, tip, unit, 0.0125, 0.01, &settings));
++        match ours {
++            None => none += 1,
++            Some(g) if g.lower >= -0.01 => {
++                proven += 1;
++                if theirs.upper < -0.01 - 5e-4 {
++                    bad += 1;
++                    eprintln!("BAD {k} rb {rb:.4} tip ({:?},{:?},{:?}) axis ({:?},{:?},{:?}) ours {g:?} theirs [{:.5},{:.5}] at {:?}", tip.x, tip.y, tip.z, unit.x, unit.y, unit.z, theirs.lower, theirs.upper, theirs.at);
++                }
++            }
++            Some(g) => {
++                failed += 1;
++                if theirs.lower > -0.01 + 5e-4 && std::env::var("FUZZ_FALSE").is_ok() {
++                    eprintln!("FALSEFAIL {k} ours [{:.5},{:.5}] theirs [{:.5},{:.5}] x {:.3}", g.lower, g.upper, theirs.lower, theirs.upper, tip.x);
++                }
++            }
++        }
++    }
++    eprintln!("FUZZ steps {steps} n {count}: proven {proven} failed {failed} none {none} BAD {bad}");
++    assert_eq!(bad, 0);
++}

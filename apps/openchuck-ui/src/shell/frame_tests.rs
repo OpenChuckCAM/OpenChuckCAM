@@ -31,9 +31,14 @@ pub(super) struct Rig {
     /// What the last frame told the platform: clicks, focus and value
     /// changes, each with the widget's accessible name and state.
     pub(super) events: Vec<egui::output::OutputEvent>,
+    /// The commands the last frame gave the platform, such as text to copy.
+    pub(super) commands: Vec<egui::OutputCommand>,
     /// The scope id of the root `Ui` the shell draws into: egui 0.37 derives a
     /// panel's id from its parent's scope id and its salt.
     root: egui::Id,
+    /// How long after the last frame the window asked to be drawn again,
+    /// with no input (`Duration::MAX` for not until the next input).
+    pub(super) repaint_after: Duration,
 }
 
 impl Rig {
@@ -46,7 +51,9 @@ impl Rig {
             dirs,
             focused: None,
             events: Vec::new(),
+            commands: Vec::new(),
             root: egui::Id::NULL,
+            repaint_after: Duration::MAX,
         };
         rig.frame(Vec::new());
         rig
@@ -134,7 +141,12 @@ impl Rig {
                 .and_then(|id| ui.ctx().read_response(id));
         });
         output.textures_delta.clear();
+        self.repaint_after = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or(Duration::MAX, |v| v.repaint_delay);
         self.events = output.platform_output.events;
+        self.commands = output.platform_output.commands;
         self.shapes = output.shapes;
     }
 
@@ -462,8 +474,16 @@ fn req_ui_16_panels_collapse_with_ctrl_1_2_3_and_on_a_small_window() {
         rig.press(key, Modifiers::COMMAND);
         assert!(!rig.shell.collapsed(region), "{region:?}");
     }
-    // Below 1366 × 768 the dock collapses first, then the inspector, and
-    // neither choice is kept.
+    // At the verified sizes of UI-16 (decision 0706) every region is open.
+    for window in crate::testing::VERIFIED_WINDOWS {
+        rig.size = window;
+        rig.frame(Vec::new());
+        for region in Region::ALL {
+            assert!(!rig.shell.collapsed(region), "{region:?} at {window:?}");
+        }
+    }
+    // Below the compact-window threshold (1366 × 768) the dock collapses
+    // first, then the inspector, and neither choice is kept.
     rig.size = egui::vec2(1300.0, 700.0);
     rig.frame(Vec::new());
     assert!(rig.shell.collapsed(Region::Dock));
@@ -476,8 +496,8 @@ fn req_ui_16_panels_collapse_with_ctrl_1_2_3_and_on_a_small_window() {
     // Ctrl 3 opens the dock the rule closed.
     rig.press(Key::Num3, Modifiers::COMMAND);
     assert!(!rig.shell.collapsed(Region::Dock));
-    // At 1366 × 768 itself every region stays open (UI-16).
-    rig.size = super::frame::SMALLEST;
+    // At the threshold itself every region stays open (UI-16).
+    rig.size = super::frame::COMPACT_WINDOW;
     rig.frame(Vec::new());
     for region in Region::ALL {
         assert!(!rig.shell.collapsed(region), "{region:?}");
@@ -515,7 +535,7 @@ fn req_ui_15_the_layout_and_scale_survive_a_restart() {
     assert!((kept.settings.scale - 0.9).abs() < 1e-6);
     let project = rig.shell.app.as_ref().unwrap().location().to_path_buf();
     let project = std::fs::canonicalize(&project).unwrap_or(project);
-    assert_eq!(kept.settings.recent.first(), Some(&project));
+    assert_eq!(kept.settings.recent_folders().first(), Some(&project));
     // A restart starts from them.
     let shell = Shell::with_settings(false, None, Some(file));
     assert!(shell.settings.inspector.collapsed);
@@ -1686,6 +1706,55 @@ fn req_ui_15_req_nfr_07_settings_sets_the_memory_for_playback_checkpoints() {
     assert!(!rig.shows("This computer: at most"));
 }
 
+/// Issue #847: "Memory a toolpath job may use" is a share of this
+/// computer's memory, set in Settings with its size, kept in the user's
+/// settings, given to the application for every job, and brought into its
+/// range; where the memory cannot be read there is no limit, and Settings
+/// says so.
+#[test]
+fn req_ui_15_req_nfr_07_settings_sets_the_memory_a_toolpath_job_may_use() {
+    use openchuck_app::memory::MemoryOrigin;
+    let config = temp("frame-job-memory");
+    let file = SettingsFile::in_folder(&config);
+    let mut rig = Rig::cube("frame-job-memory", Some(file.clone()));
+    rig.dirs.push(config);
+    const GIB: u64 = 1 << 30;
+    rig.shell.physical_memory = Some(64 * GIB);
+    rig.shell.set_job_memory_percent(50);
+    let given = rig.shell.app.as_ref().unwrap().job_memory().unwrap();
+    assert_eq!((given.percent, given.bytes), (50, 32 * GIB));
+    assert_eq!(given.origin, MemoryOrigin::Settings);
+    rig.shell.dialog = Some(Dialog::Settings);
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    assert!(rig.shows("Memory a toolpath job may use (%)"));
+    assert!(rig.shows("32 GB of this computer's 64 GB"));
+    assert!(!rig.shows("Above 75 %"));
+    rig.shell.set_job_memory_percent(80);
+    rig.frame(Vec::new());
+    assert!(rig.shows("Above 75 %"));
+    assert_eq!(
+        rig.shell
+            .app
+            .as_ref()
+            .unwrap()
+            .job_memory()
+            .map(|m| m.bytes),
+        Some(64 * GIB * 80 / 100)
+    );
+    rig.shell.set_job_memory_percent(7);
+    assert_eq!(rig.shell.settings.job_memory_percent, 10);
+    rig.shell.set_job_memory_percent(42);
+    rig.shell.save_settings();
+    assert_eq!(file.load().settings.job_memory_percent, 40);
+    // No limit where this computer's memory cannot be read.
+    rig.shell.physical_memory = None;
+    rig.shell.set_job_memory_percent(40);
+    assert_eq!(rig.shell.app.as_ref().unwrap().job_memory(), None);
+    rig.frame(Vec::new());
+    assert!(rig.shows("This computer's memory could not be read"));
+}
+
 /// The owner's decision D2 with a setting (decision record 0333):
 /// "Generate playback information with toolpath generation" is in Settings,
 /// says which default this computer gives, is the user's to change and to
@@ -1886,8 +1955,11 @@ fn req_ui_11_the_step_bar_says_the_overall_status_in_words_and_shape() {
     );
     assert!(rig.shows("Error to fix"));
     // The badge and the step names do not run into each other, at the
-    // smallest window the specification names (UI-16) and at 120 % scale.
+    // verified sizes of UI-16 and, as best effort, at 1366 × 768 at 100 %
+    // and 120 % scale (decision 0706).
     for (size, ppp) in [
+        (egui::vec2(1920.0, 1080.0), 1.0),
+        (egui::vec2(1920.0, 1000.0), 1.0),
         (egui::vec2(1366.0, 768.0), 1.0),
         (egui::vec2(1366.0, 768.0), 1.2),
     ] {
@@ -2074,7 +2146,15 @@ fn setup_entries(window: (f32, f32), scale: f32, pane: f32) -> (Vec<egui::Rect>,
 /// and UI scales of the trial.
 #[test]
 fn req_ui_16_req_ui_07_entry_boxes_fit_the_pane_and_the_scroll_bar_never_covers_them() {
-    for window in [(1366.0, 768.0), (1920.0, 700.0), (1100.0, 700.0)] {
+    // The verified sizes of UI-16, then smaller windows as best effort
+    // (decision 0706).
+    for window in [
+        (1920.0, 1080.0),
+        (1920.0, 1000.0),
+        (1366.0, 768.0),
+        (1920.0, 700.0),
+        (1100.0, 700.0),
+    ] {
         for scale in [1.0, 1.2] {
             for pane in [280.0, 388.0, 520.0] {
                 let (entries, left, right, bar) = setup_entries(window, scale, pane);

@@ -1,0 +1,4 @@
+refined rc=0 wall 64.599648690 s: O2MEAS mode Some(2) moves 3000 failed 24 queries 44859 secs 8.0 drops 41863 drop_us_mean 15.9 err_n 1581 err(chosen-exact) min -0.01935 p10 -0.00229 p50 -0.00023 p90 0.00025 max 18.56863
+  tails: 148
+exact rc=0 wall 132.912284946 s: O2MEAS mode Some(1) moves 3000 failed 26 queries 42767 secs 8.9 drops 42032 drop_us_mean 137.9 err_n 1574 err(chosen-exact) min 0.00000 p10 0.00000 p50 0.00000 p90 0.00000 max 0.00000
+  tails: 12

@@ -47,12 +47,29 @@
 //! (positive: the move would cut in; negative: it would leave material) and
 //! taken along the surface normal. The quarter points of a move are the
 //! middles of its halves, so their drops are handed down when the move is
-//! split. A move that still cuts in by more than the tolerance at its middle
-//! after [`MAX_DEPTH`] halvings is refused with a message naming it.
+//! split.
+//!
+//! **Every kept move is proven (OP-12; decision record 0729, Q3).**
+//! Before a move is kept, the whole cutting part is tested over the whole
+//! move, not only at those poses (a wider shank is tested at those poses
+//! only): in the machine's frame the tool only translates
+//! while the part turns under it, so each piece of the move sweeps a convex
+//! shape whose gap from the surface the source answers proven
+//! ([`SurfaceSource::tool_gap`](crate::SurfaceSource::tool_gap)), and the
+//! part's turn over the piece moves no point of it further than half the
+//! turn times its distance from the rotary axis. A move is kept only when,
+//! with that allowance, no piece cuts deeper than the tolerance less the
+//! source's stated accuracy. A move that fails is halved; after the last
+//! halving and the raised pose it is left out: the pass breaks there and
+//! links round, and the place is marked as an area left uncut because
+//! following the surface would gouge it ([`UnreachedReason::WouldGouge`]),
+//! with a warning. The operation is not refused for it.
+//!
+//! [`UnreachedReason::WouldGouge`]: crate::assemble::UnreachedReason::WouldGouge
 
 use crate::notice::{Level, Notice, topic};
 use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
-use openchuck_types::job::JobContext;
+use openchuck_types::job::{CancelToken, JobContext};
 use openchuck_types::tool::profile::RevolvedProfile;
 use openchuck_types::units::Degrees;
 
@@ -60,6 +77,7 @@ use crate::adaptive::{self, Counting, Family, Interval, Pose};
 use crate::cutter::{self, Contact, ToolLine};
 use crate::error::{PathError, Result};
 use crate::faces;
+use crate::gap::GapQuery;
 use crate::parallel;
 use crate::params::{ParameterKind, ParameterSchema, ParameterSpec, Parameters, Unit, names};
 use crate::region::RegionConstraint;
@@ -98,6 +116,11 @@ pub mod parameter {
     /// The spiral pattern's passes: a spiral or rings, as helical
     /// finishing's (decision records 0390 and 0497).
     pub const PASS_SHAPE: &str = crate::helical::parameter::PASS_SHAPE;
+    /// The Thorough gouge check: whether every move is proven within the
+    /// tolerance for the whole cutting part (decision record 0729; the
+    /// project owner's answer of 29 Nov 2026). Off by default and for an
+    /// operation saved before it (project schema 30).
+    pub const THOROUGH_CHECK: &str = "thorough_check";
 }
 
 /// How far apart the drive samples are round the axis, in degrees, where
@@ -138,6 +161,295 @@ const RAISES: u32 = 12;
 /// How many times the limit of an allowed region is bisected.
 const EDGE_STEPS: u32 = 12;
 
+/// The depth below a face down to which the move check counts the tool, as
+/// a multiple of the allowance (decision record 0729, Terms:
+/// *Layer*). A cut deeper than the layer reads as the layer, so it must be
+/// deeper than the allowance for such a cut to fail the check; the margin
+/// is well over the query's own accuracy at the smallest tolerance.
+const LAYER: f64 = 1.25;
+
+/// Whether a tool on a STEP part rests on the refined tessellation with the
+/// Thorough gouge check off too. Off: with the check off, tools are placed as
+/// before (decision record 0729, Q-PLACE; the project owner's answer
+/// A of 29 Nov 2026, from the whole-job times of both modes).
+pub const PLACE_ON_CHECKED_SURFACE_ALWAYS: bool = false;
+
+/// The refinement target of the surface the Thorough gouge check measures for
+/// an operation `tolerance`: a quarter of the gap queries' limit, which is
+/// [`LAYER`] times the tolerance (OI-2307).
+fn placement_target(tolerance: f64) -> f64 {
+    0.25 * LAYER * tolerance
+}
+
+/// The motion of a move from one fraction of it to another, for the move
+/// check: the tool's line at the first and the query for the same motion
+/// from there (see [`check_motion`]).
+type Stretch<'a> = dyn Fn(f64, f64) -> (ToolLine, GapQuery) + 'a;
+
+/// A move the move check failed: the answer, the grown tool's line there
+/// and its profile.
+type Failed<'p> = (crate::gap::ToolGap, ToolLine, &'p RevolvedProfile);
+
+/// [`check_motion_until`] with no cancel, for the unit tests.
+#[cfg(test)]
+fn check_motion<'p>(
+    surface: &dyn crate::surface::SurfaceSource,
+    checks: &'p [(f64, RevolvedProfile)],
+    allowed: f64,
+    travel: f64,
+    pose: &dyn Fn(f64) -> ToolLine,
+    stretch: Option<&Stretch<'_>>,
+) -> Option<Failed<'p>> {
+    check_motion_until(surface, checks, allowed, travel, pose, stretch, None)
+}
+
+/// The move check over a move (decision record 0729, Q3, the method
+/// the owner confirmed on 27 Nov 2026): `pose(f)` is the tool's line at the
+/// fraction `f` of the move, and no tool point moves more than `travel`
+/// over the whole of it. Samples are checked one pose at a time with the
+/// tool grown by the furthest a point moves between a sample and the
+/// midpoints to its neighbours (`checks`, coarsest first, each with its
+/// growth), so every pose between lies inside the grown tool, and the
+/// measure reads no shallower for a larger tool: a move whose every sample
+/// passes is proven. A sample the grown tool fails is checked again with
+/// finer samples and the tool grown less; at the finest a failure is the
+/// move's: its answer, the grown tool's line there and its profile. `None`
+/// when proven.
+///
+/// With the move's motion given (`stretch`), a whole stretch of samples is
+/// first asked as one query (lane SE-PERF, the owner's method 2 of 27 Nov
+/// 2026: a stretch of a move is bounded before it is sampled): the tool
+/// grown as its samples' is, over the stretch's own motion, within no
+/// pieces. The faces' own bounds, each holding at every pose of the
+/// stretch, then prove the grown tool no deeper than `allowed` at every
+/// pose, so at each of its samples, or leave the stretch undecided. An
+/// undecided stretch is asked once more with the finest level's growth,
+/// which proves the tool itself at every pose as that level's samples
+/// would; still undecided, it is halved, down to one sample; and what is
+/// left is sampled as before.
+///
+/// The move is taken in order, each failed sample checked finer before
+/// the next (NFR-06), so the first place it fails ends the check.
+///
+/// Once `cancel` is set it asks no further gap (the coordinator's agreement
+/// of 29 Nov 2026, item a): what it answers then means nothing, and the
+/// caller returns [`PathError::Cancelled`].
+fn check_motion_until<'p>(
+    surface: &dyn crate::surface::SurfaceSource,
+    checks: &'p [(f64, RevolvedProfile)],
+    allowed: f64,
+    travel: f64,
+    pose: &dyn Fn(f64) -> ToolLine,
+    stretch: Option<&Stretch<'_>>,
+    cancel: Option<&CancelToken>,
+) -> Option<Failed<'p>> {
+    MoveCheck {
+        surface,
+        checks,
+        allowed,
+        travel,
+        pose,
+        stretch,
+        cancel,
+    }
+    .span(0.0, 1.0, 0, false)
+}
+
+/// What [`check_motion`] checks a move with.
+struct MoveCheck<'a, 'p> {
+    surface: &'a dyn crate::surface::SurfaceSource,
+    checks: &'p [(f64, RevolvedProfile)],
+    allowed: f64,
+    travel: f64,
+    pose: &'a dyn Fn(f64) -> ToolLine,
+    stretch: Option<&'a Stretch<'a>>,
+    /// Once set, no further gap is asked.
+    cancel: Option<&'a CancelToken>,
+}
+
+impl<'p> MoveCheck<'_, 'p> {
+    /// Checks the move from the fraction `f0` to `f1` with the grown tool
+    /// of `level`: the first failure at the finest level, or `None` when
+    /// it is proven. `asked` says the whole of it was already asked as a
+    /// stretch with the finest growth, and left undecided.
+    fn span(&self, f0: f64, f1: f64, level: usize, asked: bool) -> Option<Failed<'p>> {
+        let (grow, profile) = self.checks.get(level)?;
+        let n = ((f1 - f0) * self.travel / (2.0 * grow)).ceil().max(1.0);
+        let count = n.min(f64::from(u32::MAX)) as u32;
+        let step = (f1 - f0) / f64::from(count);
+        let motion = self.stretch.filter(|_| count <= STRETCH_MOST);
+        // Runs of samples, the first on top: a run the bounds prove whole
+        // needs no sample; one they leave undecided is halved.
+        let mut runs = vec![(0_u32, count)];
+        while let Some((lo, hi)) = runs.pop() {
+            let (a, b) = (f0 + step * f64::from(lo), f0 + step * f64::from(hi));
+            if let Some(motion) = motion {
+                let whole = (lo, hi) == (0, count);
+                // Where the tool cuts deeper than this level's growth
+                // leaves room for, no stretch at this level is proven,
+                // however short: the run is asked with the finest growth
+                // too, which proves the tool itself at every pose of it,
+                // as the finest samples would, and is enough whatever the
+                // levels between would say. The run is proven when either
+                // answer proves it. The finest is asked first, as it
+                // proves most of the runs either proves (the review of 29
+                // Nov 2026, lane A finding 6; the plan's step 1): the two
+                // are pure, so the order changes no answer.
+                let finest = self.checks.len() - 1;
+                if level < finest && !(asked && whole) && self.bounded(motion, finest, a, b) {
+                    continue;
+                }
+                if hi - lo >= STRETCH_MIN && self.bounded(motion, level, a, b) {
+                    continue;
+                }
+                if hi - lo >= STRETCH_MIN {
+                    let mid = lo + (hi - lo) / 2;
+                    runs.push((mid, hi));
+                    runs.push((lo, mid));
+                    continue;
+                }
+            }
+            for k in lo..hi {
+                let (s0, s1) = (f0 + step * f64::from(k), f0 + step * f64::from(k + 1));
+                // A sample that is checked again finer when it fails is
+                // given few pieces: cut short it is unproven, and the finer
+                // check settles it. The last check has the search's whole
+                // cap.
+                let last = level + 1 == self.checks.len();
+                let pieces = (!last).then_some(SAMPLE_PIECES);
+                let Some((g, line)) = self.sample(level, 0.5 * (s0 + s1), pieces) else {
+                    continue;
+                };
+                if proven(&g, self.allowed) {
+                    continue;
+                }
+                if last {
+                    return Some((g, line, profile));
+                }
+                // With its motion known, the sample's part of the move was
+                // asked as a stretch with the finest growth above.
+                if let Some(failed) = self.span(s0, s1, level + 1, motion.is_some()) {
+                    return Some(failed);
+                }
+            }
+        }
+        None
+    }
+
+    /// The sample of `level` at the fraction `f` of the move: the answer
+    /// for the grown tool there and its line, splitting at most `pieces`
+    /// pieces when given; `None` when nothing is within the layer.
+    fn sample(
+        &self,
+        level: usize,
+        f: f64,
+        pieces: Option<usize>,
+    ) -> Option<(crate::gap::ToolGap, ToolLine)> {
+        if self.cancelled() {
+            return None;
+        }
+        let (grow, profile) = self.checks.get(level)?;
+        let line = grown(&(self.pose)(f), *grow);
+        let query = move_query(Vec3::ZERO, self.allowed);
+        let query = pieces.map_or(query, |p| query.within_pieces(p));
+        self.surface
+            .tool_gap(profile, &line, &query)
+            .map(|g| (g, line))
+    }
+
+    /// Whether the stretch of the move from the fraction `a` to `b` is
+    /// proven whole by the faces' own bounds, for the tool grown as
+    /// `level`'s samples are: no deeper than allowed at every pose of it.
+    fn bounded(&self, motion: &Stretch<'_>, level: usize, a: f64, b: f64) -> bool {
+        if self.cancelled() {
+            return true;
+        }
+        let Some((grow, profile)) = self.checks.get(level) else {
+            return false;
+        };
+        let (line, query) = motion(a, b);
+        self.surface
+            .tool_gap(profile, &grown(&line, *grow), &query.within_pieces(0))
+            .is_none_or(|g| proven(&g, self.allowed))
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.is_some_and(CancelToken::is_cancelled)
+    }
+}
+
+/// The line of the tool grown by `grow` on `line`: its tip is `grow` below
+/// the tool's.
+fn grown(line: &ToolLine, grow: f64) -> ToolLine {
+    ToolLine {
+        origin: line.origin + line.axis.get() * (-grow),
+        axis: line.axis,
+    }
+}
+
+/// The most pieces the search splits for a sample of the move check that
+/// is checked again finer when it fails (lane SE-PERF). On the public
+/// crankshaft and the lobed reference part no sample that was proven took
+/// more than 128, and on the public blisk none more than 1,024; a sample
+/// the grown tool leaves exactly at the tolerance (the ball over the edge
+/// of the crankshaft's end face) ran to the search's own cap, 17 s each,
+/// to the same answer: unproven.
+const SAMPLE_PIECES: usize = 4096;
+
+/// The fewest samples a stretch of a move stands for when it is bounded
+/// whole in their place ([`check_motion`]).
+const STRETCH_MIN: u32 = 2;
+
+/// The most samples of one move whose stretches are bounded whole: a move
+/// with more is sampled alone.
+const STRETCH_MOST: u32 = 1 << 20;
+
+/// The move check's question for the tool swept along `sweep`: counted to
+/// the layer below each face, and answered once the move is proven no
+/// deeper than `allowed` (decision record 0729, Q3 and Terms).
+fn move_query(sweep: Vec3, allowed: f64) -> GapQuery {
+    GapQuery::swept(sweep, LAYER * allowed).accept_above(-allowed)
+}
+
+/// How deep inside the part the tool point of `g`'s found value is: the
+/// point `g.upper` along the normal of the face point `g.at`, measured by
+/// its own distance to the nearest surface point, which must face it from
+/// outside. `None` when the point is not inside, or `surface` does not say
+/// (decision record 0729; the project owner's answer of 29 Nov 2026).
+fn depth_inside(
+    surface: &dyn crate::surface::SurfaceSource,
+    g: &crate::gap::ToolGap,
+) -> Option<f64> {
+    let under = surface.project(g.at)?;
+    let point = g.at + under.normal.get() * g.upper;
+    let near = surface.project(point)?;
+    let off = point - near.point;
+    (off.dot(near.normal.get()) < 0.0).then(|| off.length())
+}
+
+/// Whether the answer proves the move cuts no deeper than `allowed`.
+fn proven(g: &crate::gap::ToolGap, allowed: f64) -> bool {
+    g.lower >= -allowed
+}
+
+/// The most a tool point may move between a sample of the move check and
+/// the midpoints to its neighbours, as a share of the allowance: each sample
+/// is checked with the tool grown by that much (decision record
+/// 0729, Q3), reading at most that much deeper than the tool. Half
+/// the tolerance for the first spacing, the project owner's answer of 27 Nov
+/// 2026; a sample that fails is checked again finer ([`CHECK_LEVELS`]).
+const CHECK_GROWTH: f64 = 0.5;
+
+/// How many times a sample the grown tool fails is checked again, with
+/// finer samples and the tool grown a quarter as much.
+const CHECK_LEVELS: usize = 4;
+
+/// How many times one move may be split because its proof failed, over all
+/// its halvings: a move that still cannot be proven after that is left out
+/// and marked, so a region the check cannot prove costs a bounded number
+/// of queries instead of doubling at every level.
+const GOUGE_SPLITS: u32 = 32;
+
 /// Most drive samples one run may make (NFR-07).
 const MAX_SAMPLES: f64 = 5.0e6;
 
@@ -176,6 +488,52 @@ fn degrees_spec(
     }
 }
 
+/// `schema` with the Thorough gouge check right after Exact STEP surface
+/// contact, its sibling, and the contact's description saying how the two
+/// differ (decision record 0729; agreed by the coordinator on 29 Nov
+/// 2026): the contact sets where the tool rests, the check how the moves
+/// between rests are checked. Last when there is no contact setting.
+fn with_thorough_check(mut schema: ParameterSchema) -> ParameterSchema {
+    let contact = schema
+        .parameters
+        .iter()
+        .position(|p| p.name == crate::contact::parameter::EXACT_CONTACT);
+    if let Some(spec) = contact.and_then(|i| schema.parameters.get_mut(i)) {
+        spec.description.push_str(
+            " The Thorough gouge check says how the moves between those places are checked.",
+        );
+    }
+    let at = contact.map_or(schema.parameters.len(), |i| i + 1);
+    schema.parameters.insert(at, thorough_check_spec());
+    schema
+}
+
+/// The Thorough gouge check, an Advanced setting off by default (decision
+/// record 0729; the project owner's answer of 29 Nov 2026).
+fn thorough_check_spec() -> ParameterSpec {
+    ParameterSpec {
+        name: parameter::THOROUGH_CHECK.to_owned(),
+        label: "Thorough gouge check".to_owned(),
+        description: "Checks every move against the part along its whole length, for the whole \
+                      cutting part; a wider shank is checked at the tested points. It checks \
+                      to within the tolerance measured into the part along each face's \
+                      normal, and leaves out and lists the places that could not be shown to \
+                      stay within it. Beside a sharp edge, the tool can come a little nearer \
+                      than the tolerance measured another way. Generation takes longer than without \
+                      the check: on test parts, 1.6 to 1.8 times with a ball end and 2.5 to 19 \
+                      times with a flat end; no bull nose was measured. Exact \
+                      STEP surface contact says where the tool rests; this check says how the \
+                      moves between rests are checked. With it on, on a STEP part, a tool that \
+                      Exact STEP surface contact does not place rests within a third of the \
+                      tolerance of the exact faces, on the surface this check measures, unless \
+                      the operation has a selection set. Off, \
+                      each move is checked at points along it, and nothing between them. Either \
+                      way, check the toolpath and the simulation before running the program."
+            .to_owned(),
+        kind: ParameterKind::Flag { default: false },
+    }
+}
+
 fn choice(name: &str, label: &str, description: &str, options: &[&str]) -> ParameterSpec {
     ParameterSpec {
         name: name.to_owned(),
@@ -195,6 +553,43 @@ impl Strategy for SimultaneousFinishing {
         Some(crate::contact::ExactContact::Ball)
     }
 
+    /// With the Thorough gouge check on, the refinement target its tool gap
+    /// queries use: a quarter of their limit (OI-2307). A flat end or bull
+    /// nose then rests on the surface its moves are checked against
+    /// (decision record 0729, Q-O2 and Q-PLACE; the project owner's
+    /// answers of 29 Nov 2026). With the check off, only when
+    /// [`PLACE_ON_CHECKED_SURFACE_ALWAYS`] is set.
+    fn refined_placement(
+        &self,
+        values: &std::collections::BTreeMap<String, crate::params::ParameterValue>,
+    ) -> Option<f64> {
+        // The two settings alone, each its stored value or the schema's
+        // default: the operation's other values are checked when it is
+        // generated.
+        use crate::params::{ParameterKind, ParameterValue};
+        let schema = self.schema();
+        let thorough = match values.get(parameter::THOROUGH_CHECK) {
+            Some(ParameterValue::Flag(on)) => *on,
+            _ => matches!(
+                schema.get(parameter::THOROUGH_CHECK).map(|p| &p.kind),
+                Some(ParameterKind::Flag { default: true })
+            ),
+        };
+        if !thorough && !PLACE_ON_CHECKED_SURFACE_ALWAYS {
+            return None;
+        }
+        let tolerance = match values.get(names::TOLERANCE) {
+            Some(ParameterValue::Number(v)) => *v,
+            #[allow(clippy::cast_precision_loss)]
+            Some(ParameterValue::Integer(i)) => *i as f64,
+            _ => match schema.get(names::TOLERANCE).map(|p| &p.kind) {
+                Some(ParameterKind::Number { default, .. }) => (*default)?,
+                _ => return None,
+            },
+        };
+        (tolerance.is_finite() && tolerance > 0.0).then(|| placement_target(tolerance))
+    }
+
     fn name(&self) -> &str {
         NAME
     }
@@ -208,20 +603,22 @@ impl Strategy for SimultaneousFinishing {
     }
 
     fn schema(&self) -> ParameterSchema {
-        crate::contact::with_switch(crate::contact::ExactContact::Ball, {
-            let mut step = degrees_spec(
-                parameter::MAX_ANGLE_STEP,
-                "Largest angle step",
-                "The most the path turns round the axis between two seeded points; points are \
+        with_thorough_check(crate::contact::with_switch(
+            crate::contact::ExactContact::Ball,
+            {
+                let mut step = degrees_spec(
+                    parameter::MAX_ANGLE_STEP,
+                    "Largest angle step",
+                    "The most the path turns round the axis between two seeded points; points are \
              added where the surface needs them.",
-                Some(0.0),
-                Some(90.0),
-                5.0,
-            );
-            if let ParameterKind::Number { min_exclusive, .. } = &mut step.kind {
-                *min_exclusive = true;
-            }
-            ParameterSchema::with_common(
+                    Some(0.0),
+                    Some(90.0),
+                    5.0,
+                );
+                if let ParameterKind::Number { min_exclusive, .. } = &mut step.kind {
+                    *min_exclusive = true;
+                }
+                ParameterSchema::with_common(
             vec![
             choice(
                 parameter::PATTERN,
@@ -308,7 +705,8 @@ impl Strategy for SimultaneousFinishing {
         .chain(std::iter::once(crate::order::spec()))
         .chain(std::iter::once(crate::axial::link_height_spec()))
         .collect())
-        })
+            },
+        ))
     }
 
     fn schema_for(
@@ -489,6 +887,22 @@ struct Plan<'a> {
     leave: f64,
     tolerance: f64,
     chord: f64,
+    /// The deepest a kept move may cut into the surface the source answers
+    /// on: the tolerance less the source's stated accuracy (decision record
+    /// 0729, Q2 and Q3).
+    allowed: f64,
+    /// Whether the Thorough gouge check is on ([`parameter::THOROUGH_CHECK`]):
+    /// every kept move proven within the tolerance for the whole cutting
+    /// part.
+    /// Off, each move is tested at its middle and quarter points, and along
+    /// a long move, as before it (decision record 0729).
+    thorough: bool,
+    /// The tool grown for the move check's samples, each with how much,
+    /// coarsest first ([`CHECK_LEVELS`]); none with the check off.
+    checks: &'a [(f64, RevolvedProfile)],
+    /// The job's cancel, which the Thorough gouge check looks at before each
+    /// gap it asks: one pass can take long with it on.
+    cancel: &'a CancelToken,
     /// Radius from which drive rays start.
     outside: f64,
     /// The X zones and the centres their drive rays aim at (OP-26).
@@ -516,6 +930,50 @@ struct Findings {
     lean_at: Option<(f64, f64)>,
     /// Where a pass broke because the shank would meet the part.
     shank_breaks: Vec<crate::assemble::ShankBreak>,
+    /// Where a move was left out because it would gouge the surface.
+    gouges: Vec<Gouge>,
+}
+
+/// A move left out because following the surface there would gouge it
+/// (decision record 0729, Q4).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Gouge {
+    /// The two ends' contact points and the deepest surface point found.
+    points: [Point3; 3],
+    /// A at the two ends, degrees.
+    a: (f64, f64),
+    /// About how deep the move would have cut, mm.
+    depth: f64,
+    /// The tool's diameter, for the area left.
+    width: f64,
+    /// When the move failed only beside a wall thinner than the layer: the
+    /// wall's thickness there and its exact face, if it has one.
+    thin: Option<(f64, Option<u32>)>,
+    /// Whether a surface point that deep was found (see
+    /// [`UnreachedReason::WouldGouge`]).
+    found: bool,
+    /// Whether the tool was checked as its convex hull.
+    hull: bool,
+}
+
+/// What the Thorough gouge check found on a move it could not prove: about
+/// how deep it cuts, the deepest point found on the part if any, the wall
+/// it is beside when that wall is thinner than the layer (its thickness and
+/// exact face), and whether a cut that deep was found.
+type Proof = (f64, Option<Point3>, Option<(f64, Option<u32>)>, bool);
+
+/// The deepest surface point a failed check found on the part, if it found
+/// one: a gap with a real value (a finite upper bound) is at a point of a
+/// face; one without is at the tool's tip ([`crate::gap::ToolGap::at`]),
+/// which is not on the part.
+fn surface_witness(g: &crate::gap::ToolGap) -> Option<Point3> {
+    g.upper.is_finite().then_some(g.at)
+}
+
+/// The points an area left uncut marks: the two ends' contacts and the
+/// deepest surface point found, or the first end again when none was found.
+fn area_points(a: Point3, b: Point3, deepest: Option<Point3>) -> [Point3; 3] {
+    [a, b, deepest.unwrap_or(a)]
 }
 
 /// The points a move is refined into, and the most material it leaves.
@@ -525,6 +983,11 @@ struct Refined {
     under: f64,
     /// Where the pass broke because the shank would meet the part.
     breaks: Vec<crate::assemble::ShankBreak>,
+    /// Where a move was left out because it would gouge the surface.
+    gouges: Vec<Gouge>,
+    /// How many more times the move being refined may be split because its
+    /// proof failed ([`GOUGE_SPLITS`]).
+    gouge_splits: u32,
 }
 
 fn run(
@@ -547,6 +1010,7 @@ fn run(
     let lead = parameters.number(parameter::LEAD_ANGLE)?;
     let max_tilt = parameters.number(parameter::MAX_TILT)?;
     let max_lean = parameters.number(parameter::MAX_HIDDEN_LEAN)?;
+    let thorough = parameters.flag(parameter::THOROUGH_CHECK)?;
     // Adaptive spacing of the axial pattern (decision record 0239).
     let adaptive = if pattern == "axial" {
         adaptive::Settings::read(parameters, parameter::SCALLOP)?
@@ -709,6 +1173,31 @@ fn run(
 
     let grown = cutter::grow_profile(input.tool, leave)?;
     let body = hidden::body(&grown, input.shank, leave);
+    // The move check's grown tools: a tenth of the allowance, then each a
+    // quarter of the last (decision record 0729, Q3).
+    // A tool whose profile is not convex is checked as its convex hull,
+    // which holds it (the project owner's answer of 27 Nov 2026, "Concave
+    // Q1 B", relayed): the grown tools are grown from that.
+    // Only with the Thorough gouge check on (decision record 0729;
+    // the project owner's answer of 29 Nov 2026).
+    let checks = if thorough {
+        let cover = cutter::convex_cover(&grown).ok_or_else(|| {
+            PathError::refused(
+                crate::topic::SIMULTANEOUS_FINISHING,
+                "the Thorough gouge check cannot check this tool's moves: its profile has no \
+                 convex cover to check them with. Turn the check off or choose another tool"
+                    .to_owned(),
+            )
+        })?;
+        (0..CHECK_LEVELS)
+            .map(|l| {
+                let d = CHECK_GROWTH * tolerance / 4_f64.powi(l as i32);
+                cutter::grow_profile(&cover, d).map(|p| (d, p))
+            })
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        Vec::new()
+    };
     let mut plan = Plan {
         input,
         region,
@@ -724,6 +1213,13 @@ fn run(
         leave,
         tolerance,
         chord: CHORD_FACTOR * tolerance,
+        // The gap query takes each triangle's own error against the exact
+        // surface off its answer (OI-2307), so the whole tolerance is the
+        // check's.
+        allowed: tolerance,
+        thorough,
+        checks: &checks,
+        cancel: context.cancel,
         outside: radius + 1.0,
         sense,
         zones: &zones,
@@ -777,10 +1273,22 @@ fn run(
     let mut groups: Vec<Vec<Pass>> = Vec::with_capacity(face_turns.len());
     for (k, turn) in face_turns.into_iter().enumerate() {
         context.check_cancelled()?;
-        if let Some(zone) = zones
+        // With the Thorough gouge check on, a turn round the rotary axis
+        // goes the same way, in the zone that holds it, so that its moves
+        // are proven as every other move is (the review of 1 Dec 2026,
+        // finding M5; the owner's answer Q-FACETURN A). Off, it is helical
+        // finishing's turn, as before.
+        let in_zone = |z: &crate::section::Zone| turn.0 >= z.x0 && turn.0 <= z.x1;
+        let tracked = zones
             .iter()
-            .position(|z| z.centres.is_some() && turn.0 >= z.x0 && turn.0 <= z.x1)
-        {
+            .position(|z| z.centres.is_some() && in_zone(z))
+            .or_else(|| {
+                plan.thorough
+                    .then(|| zones.iter().position(in_zone))
+                    .flatten()
+            });
+        if let Some(zone) = tracked {
+            let off_axis = zones.get(zone).is_some_and(|z| z.centres.is_some());
             let th0 = 90.0 - sense * turn.1;
             let track = Track {
                 x0: turn.0,
@@ -794,7 +1302,7 @@ fn run(
             };
             let axis = plan.axis_plan(&track, 0.0, max_tilt, &mut findings);
             groups.push(plan.track_passes(&track, &axis, 0.0, &mut findings, context)?);
-            if !plan.flat_bottom {
+            if off_axis && !plan.flat_bottom {
                 let up = face_up.get(k).copied().unwrap_or(true);
                 corners.push(faces::face_of(
                     turn.0,
@@ -805,7 +1313,7 @@ fn run(
             }
             continue;
         }
-        groups.push(crate::helical::turn_passes(
+        let passes = crate::helical::turn_passes(
             input,
             region,
             (&grown, leave, &[]),
@@ -814,7 +1322,15 @@ fn run(
             step,
             None,
             context,
-        )?);
+        )?;
+        // With the check on, a turn in no zone (beyond the target's ends)
+        // is still helical finishing's, and each of its moves is proven
+        // (the owner's answer Q-1057-F1B B).
+        groups.push(if plan.thorough {
+            plan.proven_turn(passes, &grown, turn.0, &mut findings.gouges)?
+        } else {
+            passes
+        });
     }
     let mut ring_note = None;
     if rings {
@@ -867,18 +1383,27 @@ fn run(
     let reach = hidden_reach(&plan);
     let hidden_count = plan.contours.len() as u64;
     let mut hidden_x = (f64::INFINITY, f64::NEG_INFINITY);
-    let mut area = None;
-    for k in 0..plan.contours.len() {
-        context.check_cancelled()?;
-        context.report(
-            "simultaneous finishing: surfaces hidden from the drive",
-            k as u64,
-            Some(hidden_count),
-        );
-        let Some(c) = plan.contours.get(k) else {
-            continue;
-        };
+    for c in &plan.contours {
         hidden_x = (hidden_x.0.min(c.x), hidden_x.1.max(c.x));
+    }
+    // Each contour's passes are much work and independent of the others',
+    // so each is its own task (lane SE-PERF; as issue #252). What each
+    // finds is taken in afterwards in the contours' order, so the result
+    // is the one the contours give one after another, whatever the thread
+    // count (NFR-06).
+    context.report(
+        "simultaneous finishing: surfaces hidden from the drive",
+        0,
+        Some(hidden_count),
+    );
+    let done = std::sync::atomic::AtomicU64::new(0);
+    let indices: Vec<usize> = (0..plan.contours.len()).collect();
+    type ContourCut = Result<Option<(Vec<Pass>, Findings)>>;
+    let cuts: Vec<ContourCut> = parallel::map_each_in_order(&indices, |&k| {
+        context.check_cancelled()?;
+        let Some(c) = plan.contours.get(k) else {
+            return Ok(None);
+        };
         let track = Track {
             x0: c.x,
             x1: c.x,
@@ -890,7 +1415,25 @@ fn run(
             contour: Some(k),
         };
         let axis = contour_axis_plan(c);
-        let cut = plan.track_passes(&track, &axis, 0.0, &mut findings, context)?;
+        let mut found = Findings::default();
+        let cut = plan.track_passes(&track, &axis, 0.0, &mut found, context)?;
+        let finished = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        context.report(
+            "simultaneous finishing: surfaces hidden from the drive",
+            finished,
+            Some(hidden_count),
+        );
+        Ok(Some((cut, found)))
+    });
+    let mut area = None;
+    for (k, cut) in cuts.into_iter().enumerate() {
+        let Some((cut, found)) = cut? else {
+            continue;
+        };
+        let Some(c) = plan.contours.get(k) else {
+            continue;
+        };
+        findings.merge(&found);
         match groups.last_mut() {
             Some(group) if area == Some(c.area) => group.extend(cut),
             _ => groups.push(cut),
@@ -1002,12 +1545,19 @@ fn run(
         );
     }
     let shank_breaks = places(std::mem::take(&mut findings.shank_breaks));
+    let gouged = gouge_areas(std::mem::take(&mut findings.gouges), tolerance);
     let mut warnings: Vec<Notice> = unreached_warning(
         &found.unreached,
         2.0 * input.tool.cutting_radius(),
         max_lean,
     )
     .into_iter()
+    .chain(gouge_warning(
+        &gouged,
+        2.0 * input.tool.cutting_radius(),
+        max_lean,
+    ))
+    .chain(thin_wall_warning(&gouged, tolerance))
     .chain(shank_warning(&shank_breaks))
     .chain(under_warning(findings.under))
     .chain(faces::held_warning(&held))
@@ -1016,7 +1566,7 @@ fn run(
     .collect();
     if let Some((settings, outcome)) = &spaced {
         notes.push(outcome.note(settings));
-        warnings.extend(outcome.warning(settings, &adaptive::Limits::OWNER, parameter::SCALLOP));
+        warnings.extend(outcome.warning(settings, &settings.limits(), parameter::SCALLOP));
     }
     // Every pass may be linked low when asked (decision 0521).
     let mut passes = passes;
@@ -1024,7 +1574,7 @@ fn run(
     Ok(StrategyOutput {
         passes,
         notices: crate::strategy::notices(warnings, notes),
-        unreached: found.unreached,
+        unreached: found.unreached.into_iter().chain(gouged).collect(),
         shank_breaks,
     })
 }
@@ -1071,6 +1621,271 @@ fn places(mut breaks: Vec<crate::assemble::ShankBreak>) -> Vec<crate::assemble::
 /// How near two breaks for the shank are one place, mm along X and degrees
 /// of A.
 const BREAK_NEAR: f64 = 1.0;
+
+/// The turn about the rotary axis, seen from the part, that takes the tool
+/// from angle `a0` to `a1` with the machine at the fixed position `at`: the
+/// axis line from two of its points, and the signed angle that carries the
+/// tool's place at `a0` to its place at `a1`. `None` without a turn.
+fn axis_turn(
+    rotary: &crate::rotary::RotaryMapping,
+    a0: Degrees,
+    a1: Degrees,
+    at: AxisPosition,
+) -> Option<crate::gap::Rotation> {
+    let turn = (a1.0 - a0.0).to_radians();
+    if turn == 0.0 {
+        return None;
+    }
+    let on = |along: f64| {
+        rotary.to_model(
+            AxisPosition {
+                along,
+                across: 0.0,
+                height: 0.0,
+            },
+            a0,
+        )
+    };
+    let point = on(0.0);
+    let axis = UnitVec3::new(on(1.0) - point).ok()?;
+    // The sense of A against the right-handed turn about the axis: the
+    // one of the two that carries a machine point's place at `a0` to its
+    // place at `a1`. The point is a millimetre off the axis at the move's
+    // place along it: the part turns as one, so any point off the axis
+    // tells the two apart, and one on it (a tip on the axis) cannot (the
+    // review of 1 Dec 2026).
+    let beside = AxisPosition {
+        along: at.along,
+        across: 1.0,
+        height: 0.0,
+    };
+    let (from, to) = (rotary.to_model(beside, a0), rotary.to_model(beside, a1));
+    let probe = |angle: f64| {
+        let q = from - point;
+        let along = axis.get() * q.dot(axis.get());
+        let (s, c) = angle.sin_cos();
+        (point + along + (q - along) * c + axis.get().cross(q) * s).distance(to)
+    };
+    let angle = if probe(turn) <= probe(-turn) {
+        turn
+    } else {
+        -turn
+    };
+    Some(crate::gap::Rotation { point, axis, angle })
+}
+
+/// The areas left uncut because following the surface would gouge it
+/// (decision record 0729, Q4): the moves left out, joined where
+/// their X ranges come within [`BREAK_NEAR`] mm and their A ranges within as
+/// many degrees of each other (the halvings round one edge find it several
+/// times), largest first. Each move's area is its length times the tool's
+/// width; its points are the contacts at its ends and the deepest point
+/// found.
+fn gouge_areas(mut gouges: Vec<Gouge>, tolerance: f64) -> Vec<crate::assemble::Unreached> {
+    use crate::assemble::{MAX_UNREACHED_POINTS, Unreached, UnreachedReason};
+    let span = |g: &Gouge| {
+        let xs = g.points.map(|p| p.x);
+        (
+            xs.iter().copied().fold(f64::INFINITY, f64::min),
+            xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        )
+    };
+    gouges.sort_by(|a, b| {
+        span(a)
+            .0
+            .total_cmp(&span(b).0)
+            .then(a.a.0.rem_euclid(TURN).total_cmp(&b.a.0.rem_euclid(TURN)))
+    });
+    let mut areas: Vec<Unreached> = Vec::new();
+    for g in gouges {
+        let (x0, x1) = span(&g);
+        let (lo, hi) = if g.a.0 <= g.a.1 { g.a } else { (g.a.1, g.a.0) };
+        let area = g.points[0].distance(g.points[1]).max(g.width) * g.width;
+        let reason = match g.thin {
+            Some((thickness, face)) => UnreachedReason::ThinWall {
+                thickness,
+                layer: LAYER * tolerance,
+                face,
+            },
+            None => UnreachedReason::WouldGouge {
+                depth: g.depth,
+                tolerance,
+                found: g.found,
+                hull: g.hull,
+            },
+        };
+        let joined = areas.iter_mut().rev().find(|u| {
+            if std::mem::discriminant(&u.reason) != std::mem::discriminant(&reason) {
+                return false;
+            }
+            let close_x = x0 <= u.x.1 + BREAK_NEAR && u.x.0 <= x1 + BREAK_NEAR;
+            // A ranges compared a whole number of turns apart.
+            let shift = TURN * ((0.5 * (u.a.0 + u.a.1) - 0.5 * (lo + hi)) / TURN).round();
+            let close_a = lo + shift <= u.a.1 + BREAK_NEAR && u.a.0 <= hi + shift + BREAK_NEAR;
+            close_x && close_a
+        });
+        match joined {
+            Some(u) => {
+                let shift = TURN * ((0.5 * (u.a.0 + u.a.1) - 0.5 * (lo + hi)) / TURN).round();
+                u.x = (u.x.0.min(x0), u.x.1.max(x1));
+                u.a = (u.a.0.min(lo + shift), u.a.1.max(hi + shift));
+                u.area += area;
+                match (&mut u.reason, reason) {
+                    (UnreachedReason::WouldGouge { depth, found, .. }, _) => {
+                        *depth = depth.max(g.depth);
+                        *found = *found || g.found;
+                    }
+                    (
+                        UnreachedReason::ThinWall {
+                            thickness, face, ..
+                        },
+                        UnreachedReason::ThinWall {
+                            thickness: t,
+                            face: f,
+                            ..
+                        },
+                    ) if t < *thickness => {
+                        // The thinnest place's thickness and its face,
+                        // together.
+                        *thickness = t;
+                        *face = f;
+                    }
+                    _ => {}
+                }
+                for p in g.points {
+                    if u.points.len() < MAX_UNREACHED_POINTS {
+                        u.points.push(p);
+                    }
+                }
+            }
+            None => areas.push(Unreached {
+                x: (x0, x1),
+                a: (lo, hi),
+                area,
+                reason,
+                points: g.points.to_vec(),
+            }),
+        }
+    }
+    areas.sort_by(|a, b| b.area.total_cmp(&a.area).then(a.x.0.total_cmp(&b.x.0)));
+    areas
+}
+
+/// The warning for areas left uncut because following the surface would
+/// gouge it (decision record 0729, Q4, with the owner's wording).
+fn gouge_warning(
+    areas: &[crate::assemble::Unreached],
+    diameter: f64,
+    max_lean: f64,
+) -> Option<Notice> {
+    let areas: Vec<_> = areas
+        .iter()
+        .filter(|u| {
+            matches!(
+                u.reason,
+                crate::assemble::UnreachedReason::WouldGouge { .. }
+            )
+        })
+        .cloned()
+        .collect();
+    let areas = &areas[..];
+    if areas.is_empty() {
+        return None;
+    }
+    let count = crate::words::counted(areas.len(), "area", "areas");
+    let flags = |u: &crate::assemble::Unreached| match u.reason {
+        crate::assemble::UnreachedReason::WouldGouge { found, hull, .. } => (found, hull),
+        _ => (true, false),
+    };
+    let list = unreached_list(areas, diameter, max_lean);
+    // The project owner's wording (27 Nov 2026, relayed): text 1 for a tool
+    // checked as its convex hull; else the first sentence says a move could
+    // also be left out unproven (Q-D B).
+    let text = if areas.iter().any(|u| flags(u).1) {
+        format!(
+            "simultaneous finishing leaves {count} of the part uncut, because the tool could \
+             not be proven to stay within the tolerance there: {list}. This tool's profile is \
+             concave, and the check counts the hollow of the profile as solid, so the real tool \
+             may clear some of these areas, but that could not be proven; finish them with \
+             another strategy or a convex tool, then check them in the simulation before \
+             running the program"
+        )
+    } else {
+        let or_not = if areas.iter().all(|u| flags(u).0) {
+            ""
+        } else {
+            ", or could not be shown to stay within it"
+        };
+        format!(
+            "simultaneous finishing leaves {count} of the part uncut, because following \
+             the surface there would gouge (overcut) the finished surface by more than the \
+             tolerance{or_not}: {list}; finish them with another strategy or a smaller tool, \
+             then check them in the simulation before running the program"
+        )
+    };
+    Some(Notice {
+        level: Level::Warning,
+        topic: Some(topic::UNREACHED_AREAS.to_owned()),
+        segment: None,
+        text,
+        setting: None,
+        acknowledgement: None,
+    })
+}
+
+/// The warning for areas left uncut beside a wall thinner than the move
+/// check's layer (decision record 0729, Terms: *Thin wall*, the
+/// owner's instruction and the wording confirmed for him).
+fn thin_wall_warning(areas: &[crate::assemble::Unreached], tolerance: f64) -> Option<Notice> {
+    use crate::assemble::UnreachedReason;
+    const LISTED: usize = 5;
+    let walls: Vec<_> = areas
+        .iter()
+        .filter_map(|u| match u.reason {
+            UnreachedReason::ThinWall {
+                thickness, face, ..
+            } => Some((u, thickness, face)),
+            _ => None,
+        })
+        .collect();
+    if walls.is_empty() {
+        return None;
+    }
+    let count = crate::words::counted(walls.len(), "area", "areas");
+    let mut list: Vec<String> = walls
+        .iter()
+        .take(LISTED)
+        .map(|(u, t, face)| {
+            let on = face.map_or(String::new(), |n| format!(" on face {n}"));
+            format!(
+                "{}{on} ({:.1} mm2), a wall about {t:.3} mm thick",
+                crate::words::x_span(u.x.0, u.x.1),
+                u.area
+            )
+        })
+        .collect();
+    let more = walls.len().saturating_sub(LISTED);
+    if more > 0 {
+        list.push(format!("and {more} smaller"));
+    }
+    Some(Notice {
+        level: Level::Warning,
+        topic: Some(topic::THIN_WALLS.to_owned()),
+        segment: None,
+        text: format!(
+            "simultaneous finishing leaves {count} of the part uncut where a wall is thinner \
+             than {} mm (a quarter more than the tolerance of {tolerance} mm): {}. A wall this \
+             thin is unlikely to survive milling, and the tool cannot be proven clear of its far \
+             side, so those moves are left out: check the model there (it may be a modelling \
+             error or a detail too fine to cut), and check these areas in the simulation before \
+             running the program",
+            LAYER * tolerance,
+            list.join("; ")
+        ),
+        setting: None,
+        acknowledgement: None,
+    })
+}
 
 /// The warning for the places a pass broke because the tool's shank would
 /// meet the part (decision record 0368, the owner's answer on OI-1456).
@@ -1186,6 +2001,40 @@ pub(crate) fn unreached_list(
                 UnreachedReason::TooShort { length } => {
                     format!("a cut of {length:.1} mm, shorter than the Shortest cut")
                 }
+                UnreachedReason::ThinWall {
+                    thickness, layer, ..
+                } => format!(
+                    "left uncut: the wall here is about {thickness:.3} mm thick, thinner than \
+                     {layer} mm, so the tool cannot be proven clear of its far side; a wall this \
+                     thin is unlikely to survive milling"
+                ),
+                UnreachedReason::WouldGouge {
+                    depth,
+                    tolerance,
+                    hull: true,
+                    ..
+                } => format!(
+                    "left uncut: with the hollow of the tool's concave profile counted as \
+                     solid, the tool would reach about {depth:.3} mm into the finished surface \
+                     here, more than the tolerance of {tolerance} mm; the real tool may clear \
+                     it, but this could not be proven"
+                ),
+                UnreachedReason::WouldGouge {
+                    tolerance,
+                    found: false,
+                    ..
+                } => format!(
+                    "left uncut: following the surface here could not be shown to stay within \
+                     the tolerance of {tolerance} mm of the finished surface; no cut deeper than \
+                     that was found, but the check could not rule one out"
+                ),
+                UnreachedReason::WouldGouge {
+                    depth, tolerance, ..
+                } => format!(
+                    "left uncut: following the surface here would gouge the finished surface, \
+                     cutting about {depth:.3} mm into it, more than the tolerance of \
+                     {tolerance} mm"
+                ),
             };
             format!(
                 "{} {place} ({:.1} mm2), {why}",
@@ -1326,6 +2175,7 @@ impl Findings {
             self.lean_at = other.lean_at;
         }
         self.shank_breaks.extend_from_slice(&other.shank_breaks);
+        self.gouges.extend_from_slice(&other.gouges);
     }
 }
 
@@ -1497,6 +2347,10 @@ fn adaptive_passes(
             leave: plan.leave,
             tolerance: plan.tolerance,
             chord: plan.chord,
+            allowed: plan.allowed,
+            thorough: plan.thorough,
+            checks: plan.checks,
+            cancel: plan.cancel,
             outside: plan.outside,
             zones: plan.zones,
             sense: plan.sense,
@@ -1559,7 +2413,7 @@ fn adaptive_passes(
         intervals,
         input.tool,
         &settings,
-        &adaptive::Limits::OWNER,
+        &settings.limits(),
         points,
         context,
     )?;
@@ -1671,7 +2525,11 @@ fn ring_passes(
         let off_axis = plan.zones.get(zone).is_some_and(|z| z.centres.is_some());
         // Start where the step before held A, or at the start angle.
         let a0 = held.map_or(a, |phi| sense * (90.0 - phi));
-        let ring_end = if face.is_some() && !off_axis {
+        // A face's ring round the rotary axis is helical finishing's turn,
+        // except with the Thorough gouge check on, where it is tracked as
+        // the other rings are so that its moves are proven (the review of 1
+        // Dec 2026, finding M5; the owner's answer Q-FACETURN A).
+        let ring_end = if face.is_some() && !off_axis && !plan.thorough {
             crate::helical::join(
                 &mut passes,
                 crate::helical::turn_passes(
@@ -2112,10 +2970,29 @@ impl Plan<'_> {
     /// The tool at `t` on `track`, or `None` where there is no surface or
     /// the region forbids a cut.
     fn node(&self, track: &Track, axis: &AxisPlan, t: f64) -> Option<Node> {
-        let drive = self.drive_at(track, t)?;
+        self.node_or_lost(track, axis, t).0
+    }
+
+    /// [`Self::node`], and where it is `None`, what [`Self::shank_at`]
+    /// says at `t`: the place, when the tool would be lost there because
+    /// its shank would meet the part. Both come from the one drop of the
+    /// cutting part on the seed's line, which `shank_at` would make again
+    /// on the same line (OI-2286; lane SE-PERF's profile of #1014: on the
+    /// Subby tips every such drop repeated one just made).
+    fn node_or_lost(
+        &self,
+        track: &Track,
+        axis: &AxisPlan,
+        t: f64,
+    ) -> (Option<Node>, Option<crate::assemble::ShankBreak>) {
+        let Some(drive) = self.drive_at(track, t) else {
+            return (None, None);
+        };
         // The plan's angle is continuous along the track; keep it so, and
         // take the normal's angle as its equivalent nearest it.
-        let phi = axis.phi_at(t)?;
+        let Some(phi) = axis.phi_at(t) else {
+            return (None, None);
+        };
         let a = Degrees(self.sense * (90.0 - phi));
         let axis_dir = self.input.rotary.tool_axis(a);
         let line = ToolLine {
@@ -2124,23 +3001,41 @@ impl Plan<'_> {
         };
         // On a hidden surface the tool is placed touching its drive point,
         // and rests there or higher (OP-20).
-        let contact = if track.contour.is_some() {
-            self.input
+        let floor = track.contour.map(|_| 0.0);
+        let contact = match floor {
+            Some(floor) => self
+                .input
                 .surface
-                .drop_tool_above(self.drop_profile, &line, 0.0)?
-        } else {
-            self.input.surface.drop_tool(self.drop_profile, &line)?
+                .drop_tool_above(self.drop_profile, &line, floor),
+            None => self.input.surface.drop_tool(self.drop_profile, &line),
+        };
+        let Some(contact) = contact else {
+            return (None, None);
+        };
+        // Whether the shank, where wider than the cutting part, meets the
+        // part on this line, asked at most once.
+        let clash = std::cell::OnceCell::new();
+        let clashes = || {
+            *clash.get_or_init(|| {
+                self.body.is_some() && self.shank_clashes_over(Some(&contact), &line, floor)
+            })
+        };
+        let lost = || {
+            clashes().then_some(crate::assemble::ShankBreak {
+                x: drive.point.x,
+                a: a.0,
+            })
         };
         if let Some(region) = self.region
             && !region.allows(contact.contact, contact.tip, self.drop_profile, &line)
         {
-            return None;
+            return (None, lost());
         }
         // The shank, where wider than the cutting part, must not meet the
         // part: the pass breaks there (decision record 0368, the owner's
         // answer on OI-1456).
-        if track.contour.is_none() && self.body.is_some() && self.shank_clashes(&line, None) {
-            return None;
+        if track.contour.is_none() && clashes() {
+            return (None, lost());
         }
         // On a hidden surface the tool must rest on its drive point, not on
         // something in the way between the samples where its axis was
@@ -2150,21 +3045,22 @@ impl Plan<'_> {
             let d = drive.point - contact.tip;
             let along = d.dot(axis_dir.get());
             let across = (d - axis_dir.get() * along).length();
-            if hidden::to_tool(self.drop_profile, across, along) > self.tolerance
-                || self.shank_clashes(&line, Some(0.0))
-            {
-                return None;
+            if hidden::to_tool(self.drop_profile, across, along) > self.tolerance || clashes() {
+                return (None, lost());
             }
         }
-        Some(Node {
-            t,
-            a,
-            contact,
-            normal: drive.normal,
-            phi_n: near(drive.phi, phi),
-            phi,
-            raised: false,
-        })
+        (
+            Some(Node {
+                t,
+                a,
+                contact,
+                normal: drive.normal,
+                phi_n: near(drive.phi, phi),
+                phi,
+                raised: false,
+            }),
+            None,
+        )
     }
 
     /// Where the tool at `t` on `track` is lost because its shank would meet
@@ -2262,29 +3158,71 @@ impl Plan<'_> {
     /// there the axis is far from the normal and changes quickly at an
     /// edge, and the drive normal does not measure it.
     fn deviation(&self, track: &Track, a: &Node, b: &Node, at: &Node) -> Option<f64> {
+        let (line, contact) = self.straight_drop(a, b, at);
+        self.deviation_of(track, at, &line, contact)
+    }
+
+    /// The straight move's line from `a` to `b` at `at`, and the cutting
+    /// part's drop on it: [`Self::deviation`] reads the one, and the shank
+    /// check of the same pose reuses it rather than dropping the cutting
+    /// part on the same line again (OI-2286).
+    fn straight_drop(&self, a: &Node, b: &Node, at: &Node) -> (ToolLine, Option<Contact>) {
         let (line, _) = self.straight_pose(a, b, at);
-        self.input
-            .surface
-            .drop_tool(self.drop_profile, &line)
-            .map(|c| {
-                if track.contour.is_some() && c.offset > 0.0 {
-                    let d = c.contact - line.origin;
-                    let along = d.dot(line.axis.get());
-                    let across = (d - line.axis.get() * along).length();
-                    return hidden::to_tool(self.drop_profile, across, along).min(c.offset);
-                }
-                let along = line.axis.get().dot(at.normal.get()).max(0.0);
-                // A cut in is never read at less than half its depth along
-                // the axis: on a face steep along X (a blisk's blade) the drive
-                // normal is nearly across the tool axis, and a drop of tenths
-                // of a millimetre read as thousandths (decision record 0363
-                // item 2). A wall the tool only slides on is a wall move.
-                if c.offset > 0.0 {
-                    c.offset * along.max(MIN_ALONG)
-                } else {
-                    c.offset * along
-                }
-            })
+        let contact = self.input.surface.drop_tool(self.drop_profile, &line);
+        (line, contact)
+    }
+
+    /// Whether the shank, where wider than the cutting part, meets the part
+    /// on `line`, where the cutting part's drop is `contact`.
+    fn clashes_on(&self, line: &ToolLine, contact: Option<&Contact>) -> bool {
+        self.body.is_some() && self.shank_clashes_over(contact, line, None)
+    }
+
+    /// [`Self::deviation`] from the straight move's `line` at `at` and the
+    /// cutting part's drop `contact` on it.
+    fn deviation_of(
+        &self,
+        track: &Track,
+        at: &Node,
+        line: &ToolLine,
+        contact: Option<Contact>,
+    ) -> Option<f64> {
+        contact.map(|c| {
+            // A cut in is also read at the face the dropped tool rests on:
+            // its drop along the axis times the cosine between the axis and
+            // that face's normal, on every pass. The readings below are at
+            // the drive point, or at the rest point's depth inside the tool,
+            // which is nothing at a flat end's rim, so a move that cuts in
+            // with the rim passed them (decision record 0729, plan
+            // step 2, O3; review finding F2).
+            let at_contact = || {
+                let cos = self
+                    .input
+                    .surface
+                    .project(c.contact)
+                    .map_or(1.0, |sp| line.axis.get().dot(sp.normal.get()).abs());
+                c.offset * cos
+            };
+            if track.contour.is_some() && c.offset > 0.0 {
+                let d = c.contact - line.origin;
+                let along = d.dot(line.axis.get());
+                let across = (d - line.axis.get() * along).length();
+                return hidden::to_tool(self.drop_profile, across, along)
+                    .min(c.offset)
+                    .max(at_contact());
+            }
+            let along = line.axis.get().dot(at.normal.get()).max(0.0);
+            // A cut in is never read at less than half its depth along
+            // the axis: on a face steep along X (a blisk's blade) the drive
+            // normal is nearly across the tool axis, and a drop of tenths
+            // of a millimetre read as thousandths (decision record 0363
+            // item 2). A wall the tool only slides on is a wall move.
+            if c.offset > 0.0 {
+                (c.offset * along.max(MIN_ALONG)).max(at_contact())
+            } else {
+                c.offset * along
+            }
+        })
     }
 
     /// The tool's line and A on the straight machine move from `a` to `b`
@@ -2415,6 +3353,9 @@ impl Plan<'_> {
         depth: u32,
         out: &mut Refined,
     ) -> Result<()> {
+        if depth == 0 {
+            out.gouge_splits = GOUGE_SPLITS;
+        }
         self.refine_from(track, axis, a, b, depth, None, out)
     }
 
@@ -2436,20 +3377,22 @@ impl Plan<'_> {
         let t = 0.5 * (a.t + b.t);
         // On a hidden surface a test pose where the shank meets the part
         // fails too (OP-20).
-        let clash = |q: &Node| {
-            self.body.is_some() && self.shank_clashes(&self.straight_pose(a, b, q).0, None)
-        };
-        let middle = middle.unwrap_or_else(|| self.node(track, axis, t));
         // A middle lost because the shank would meet the part breaks the
         // pass, as on a hidden surface (decision record 0368).
-        let shank_mid = if middle.is_none() {
-            self.shank_at(track, axis, t)
-        } else {
-            None
+        let (middle, shank_mid) = match middle {
+            Some(None) => (None, self.shank_at(track, axis, t)),
+            Some(given) => (given, None),
+            None => self.node_or_lost(track, axis, t),
         };
+        // Set where the pass breaks on this move: the move is then a link,
+        // not a cut, and the gouge check has nothing to prove on it (the
+        // review of 2 Dec 2026, the broken-move finding).
+        let mut broken = false;
         match middle {
             Some(mid) => {
-                let over = self.deviation(track, a, b, &mid);
+                let (mid_line, mid_drop) = self.straight_drop(a, b, &mid);
+                let over = self.deviation_of(track, &mid, &mid_line, mid_drop);
+                let clash_mid = || self.clashes_on(&mid_line, mid_drop.as_ref());
                 let error = over.unwrap_or(0.0);
                 let jumps = self.travel(a, b) > self.reach;
                 if depth < MAX_DEPTH {
@@ -2465,16 +3408,17 @@ impl Plan<'_> {
                     // record 0363 item 2).
                     let quarter = |n: &Option<Node>| match n {
                         Some(q) => {
-                            self.deviation(track, a, b, q)
+                            let (line, drop) = self.straight_drop(a, b, q);
+                            self.deviation_of(track, q, &line, drop)
                                 .is_none_or(|e| e.abs() > self.chord)
-                                || clash(q)
+                                || self.clashes_on(&line, drop.as_ref())
                         }
                         None => self.gappy(track),
                     };
                     let first = self.node(track, axis, 0.5 * (a.t + mid.t));
                     let second = self.node(track, axis, 0.5 * (mid.t + b.t));
                     if over.is_none_or(|e| e.abs() > self.chord)
-                        || clash(&mid)
+                        || clash_mid()
                         || self.long_move_cuts(track, axis, a, b)
                         || quarter(&first)
                         || quarter(&second)
@@ -2490,7 +3434,7 @@ impl Plan<'_> {
                             out,
                         );
                     }
-                } else if clash(&mid) {
+                } else if clash_mid() {
                     // The shank still meets the part after every halving:
                     // the pass breaks here, and the move is a link.
                     out.breaks.push(crate::assemble::ShankBreak {
@@ -2498,6 +3442,7 @@ impl Plan<'_> {
                         a: mid.a.0,
                     });
                     out.points.push(None);
+                    broken = true;
                 } else if (error.abs() > self.chord || jumps) && !self.wall_move(a, b) {
                     // After every halving the tool still cuts in, or still
                     // jumps further than its radius between two points as
@@ -2511,24 +3456,45 @@ impl Plan<'_> {
                         self.refine_from(track, axis, a, &raised, depth + 1, None, out)?;
                         return self.refine_from(track, axis, &raised, b, depth + 1, None, out);
                     }
-                    if error > self.tolerance && track.contour.is_some() {
-                        // A pass on a hidden surface breaks where it cannot
-                        // be kept within the tolerance (OP-20).
+                    if error > self.tolerance && !self.thorough {
+                        // Without the Thorough gouge check, as before it: a
+                        // pass on a hidden surface breaks where it cannot be
+                        // kept within the tolerance (OP-20), and any other is
+                        // refused.
+                        if track.contour.is_none() {
+                            return Err(PathError::refused(
+                                crate::topic::SIMULTANEOUS_FINISHING,
+                                format!(
+                                    "simultaneous finishing cannot keep the move to {xp1}, A \
+                                     {:.3} within the tolerance: it would cut {error:.4} mm into \
+                                     the surface; the tool jumps between two surfaces there (a \
+                                     sharp edge, or a wall the drive meets), so a smaller largest \
+                                     tilt or angle step does not help: limit the operation to a \
+                                     region away from it, or finish that part with helical \
+                                     finishing",
+                                    b.a.0,
+                                    xp1 = crate::words::x(b.contact.tip.x)
+                                ),
+                            ));
+                        }
                         out.points.push(None);
+                        broken = true;
                     } else if error > self.tolerance {
-                        return Err(PathError::refused(
-                            crate::topic::SIMULTANEOUS_FINISHING,
-                            format!(
-                                "simultaneous finishing cannot keep the move to {xp1}, A {:.3} \
-                             within the tolerance: it would cut {error:.4} mm into the surface; \
-                             the tool jumps between two surfaces there (a sharp edge, or a wall \
-                             the drive meets), so a smaller largest tilt or angle step does not \
-                             help: limit the operation to a region away from it, or finish that \
-                             part with helical finishing",
-                                b.a.0,
-                                xp1 = crate::words::x(b.contact.tip.x)
-                            ),
+                        // The pass breaks where it cannot be kept within the
+                        // tolerance, on every pass (OP-20; decision record
+                        // 0729, Q4): the move is left out and the
+                        // place marked, never refused.
+                        out.gouges.push(self.gouge(
+                            a,
+                            b,
+                            error,
+                            Some(mid.contact.contact),
+                            None,
+                            true,
                         ));
+                        out.points.push(None);
+                        out.points.push(Some(*b));
+                        return Ok(());
                     }
                     if -error > self.tolerance {
                         out.under = out.under.max(-error);
@@ -2555,11 +3521,373 @@ impl Plan<'_> {
             None if track.contour.is_some() || shank_mid.is_some() => {
                 out.breaks.extend(shank_mid);
                 out.points.push(None);
+                broken = true;
             }
+            // No tool at the middle of a move that travels further than the
+            // tool reaches: nothing tests the straight move, and its two
+            // ends can be on different surfaces (a jump of the drive that
+            // its seeds straddle), so it is not fed. The pass breaks there
+            // and the two ends are linked (OP-12; issue #1009). On the STEP
+            // blisk such moves, up to 31 mm long with A turning up to 90
+            // degrees, cut up to 0.9 mm into the part.
+            None if self.travel(a, b) > self.reach => {
+                out.points.push(None);
+                broken = true;
+            }
+            // A shorter one is kept: a middle with nothing under it (a hole
+            // or a seam narrower than the tool) is no reason to break.
             None => {}
+        }
+        // The proof (decision record 0729, Q3), with the Thorough
+        // gouge check on: the move is kept only when the whole cutting part over the
+        // whole move cuts no deeper than allowed. One that fails is halved,
+        // then raised at its middle; after that it is left out and the place
+        // marked.
+        let proof = (self.thorough && !broken)
+            .then(|| self.gouges(a, b))
+            .flatten();
+        self.cancel.check()?;
+        if let Some((cut, deepest, thin, found)) = proof {
+            // A thin wall stays thin however the move is split.
+            if thin.is_none() && depth < MAX_DEPTH + RAISES && out.gouge_splits > 0 {
+                out.gouge_splits -= 1;
+                let split = match middle {
+                    Some(m) if depth < MAX_DEPTH => Some(m),
+                    Some(m) => self.raised(a, b, &m),
+                    None => None,
+                };
+                if let Some(m) = split.filter(|m| m.t > a.t && m.t < b.t) {
+                    self.refine_from(track, axis, a, &m, depth + 1, None, out)?;
+                    return self.refine_from(track, axis, &m, b, depth + 1, None, out);
+                }
+            }
+            out.gouges.push(self.gouge(a, b, cut, deepest, thin, found));
+            out.points.push(None);
         }
         out.points.push(Some(*b));
         Ok(())
+    }
+
+    /// A face's turn that helical finishing fitted at `x` (`passes`), with
+    /// each of its moves proven as every other move is: one the check
+    /// cannot prove within the tolerance is halved at the turn's own point
+    /// in the middle, up to [`MAX_DEPTH`] times and [`GOUGE_SPLITS`] times a
+    /// pass, as the drive's moves are (not beside a thin wall, which stays
+    /// thin however a move is split), and otherwise left out,
+    /// the pass breaking there, and its place marked in `gouges`. For a
+    /// turn beyond the target's ends, where the drive finds no surface (the
+    /// part's end face beside a tab shorter than the tool's radius, issue
+    /// 404; the review of 2 Dec 2026 on `c7fa6a09`, the owner's answer
+    /// Q-1057-F1B B). The passes come back marked proven.
+    fn proven_turn(
+        &self,
+        passes: Vec<Pass>,
+        grown: &RevolvedProfile,
+        x: f64,
+        gouges: &mut Vec<Gouge>,
+    ) -> Result<Vec<Pass>> {
+        let mut out = Vec::new();
+        for pass in passes {
+            let mut points: Vec<CutPoint> = Vec::new();
+            let mut iter = pass.points.iter().copied();
+            let Some(first) = iter.next() else {
+                continue;
+            };
+            points.push(first);
+            let mut from = first;
+            let mut splits = GOUGE_SPLITS;
+            for to in iter {
+                self.turn_move(
+                    from,
+                    to,
+                    (0, &mut splits),
+                    (grown, x),
+                    &pass,
+                    &mut points,
+                    &mut out,
+                    gouges,
+                )?;
+                from = to;
+            }
+            if points.len() > 1 {
+                out.push(Pass {
+                    points,
+                    proven: true,
+                    ..pass.clone()
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// One move of a face's turn, from `p` to `q`, proven or halved or left
+    /// out (see [`proven_turn`](Self::proven_turn)): the points kept go on
+    /// `points`, and a pass broken by a move left out goes on `out`.
+    #[allow(clippy::too_many_arguments)]
+    fn turn_move(
+        &self,
+        p: CutPoint,
+        q: CutPoint,
+        (depth, splits): (u32, &mut u32),
+        (grown, x): (&RevolvedProfile, f64),
+        template: &Pass,
+        points: &mut Vec<CutPoint>,
+        out: &mut Vec<Pass>,
+        gouges: &mut Vec<Gouge>,
+    ) -> Result<()> {
+        // The check measures the grown tool, whose tip lies the stock to
+        // leave below the cut point's along the tool's axis.
+        let grown_tip =
+            |c: &CutPoint| c.tip + self.input.rotary.tool_axis(c.a).get() * (-self.leave);
+        let proof = self.gouges_between((p.a, grown_tip(&p)), (q.a, grown_tip(&q)));
+        self.cancel.check()?;
+        let Some((cut, deepest, thin, found)) = proof else {
+            points.push(q);
+            return Ok(());
+        };
+        if thin.is_none() && depth < MAX_DEPTH && *splits > 0 {
+            *splits -= 1;
+            let middle = p.a.0 + 0.5 * (crate::rotary::nearest_turn(q.a, p.a).0 - p.a.0);
+            if let Some(m) = crate::helical::turn_point(
+                self.input,
+                self.region,
+                (grown, self.leave),
+                self.tolerance,
+                x,
+                middle,
+            ) {
+                self.turn_move(
+                    p,
+                    m,
+                    (depth + 1, &mut *splits),
+                    (grown, x),
+                    template,
+                    points,
+                    out,
+                    gouges,
+                )?;
+                return self.turn_move(
+                    m,
+                    q,
+                    (depth + 1, &mut *splits),
+                    (grown, x),
+                    template,
+                    points,
+                    out,
+                    gouges,
+                );
+            }
+        }
+        gouges.push(self.gouge_between(
+            (p.a, p.contact),
+            (q.a, q.contact),
+            (cut, deepest, thin, found),
+        ));
+        if points.len() > 1 {
+            out.push(Pass {
+                points: std::mem::take(points),
+                proven: true,
+                ..template.clone()
+            });
+        } else {
+            points.clear();
+        }
+        points.push(q);
+        Ok(())
+    }
+
+    /// Where the move from `a` to `b` cuts deeper into the surface than
+    /// allowed, at any pose of the whole tool along it: about how deep, and
+    /// the deepest surface point found, if the check found one on the part.
+    /// `None` when proven within it (decision record 0729, Q3).
+    ///
+    /// The machine moves X, Y, Z and A together in straight proportion, so
+    /// seen from the part the tool shifts straight in the machine's frame
+    /// while that frame turns about the rotary axis by the change in A.
+    /// That is the motion the query bounds ([`GapQuery::rotating`]), with
+    /// the shift as it is seen at the first pose, so the proof is for the
+    /// move itself and the whole allowance is the check's.
+    fn gouges(&self, a: &Node, b: &Node) -> Option<Proof> {
+        self.gouges_between((a.a, a.contact.tip), (b.a, b.contact.tip))
+    }
+
+    /// [`gouges`](Self::gouges) for the move from the (grown) tool's tip
+    /// `t0` at A `a` to its tip `t1` at A `b`, wherever the two came from.
+    fn gouges_between(
+        &self,
+        (a, t0): (Degrees, Point3),
+        (b, t1): (Degrees, Point3),
+    ) -> Option<Proof> {
+        let rotary = &self.input.rotary;
+        let (a0, a1) = (a, Degrees(crate::rotary::nearest_turn(b, a).0));
+        let pb = rotary.to_axis(t1, b);
+        let sweep = rotary.to_model(pb, a0) - t0;
+        let axis = rotary.tool_axis(a0);
+        let rotation = axis_turn(rotary, a0, a1, pb);
+        let angle = rotation.map_or(0.0, |r| r.angle);
+        // The part of the move from `f0` to `f1`: its first pose and the
+        // same motion from there (turns about one line commute).
+        let part = |f0: f64, f1: f64| {
+            let turn = |v: Vec3, by: f64| {
+                rotation.map_or(v, |r| {
+                    let n = r.axis.get();
+                    let along = n * v.dot(n);
+                    let (s, c) = by.sin_cos();
+                    along + (v - along) * c + n.cross(v) * s
+                })
+            };
+            let start = t0 + sweep * f0;
+            let origin = rotation.map_or(start, |r| r.point + turn(start - r.point, f0 * angle));
+            let line = ToolLine {
+                origin,
+                axis: UnitVec3::new(turn(axis.get(), f0 * angle)).unwrap_or(axis),
+            };
+            let mut query = move_query(turn(sweep * (f1 - f0), f0 * angle), self.allowed);
+            if let Some(r) = rotation {
+                query = query.rotating(crate::gap::Rotation {
+                    angle: (f1 - f0) * angle,
+                    ..r
+                });
+            }
+            (line, query)
+        };
+        // How far any tool point moves over the whole move, at most: the
+        // shift, and the turn of the point furthest from the line turned
+        // about (the tool reaches no further than its top and radius from
+        // the tip).
+        let tool_reach = self.drop_profile.top() + self.drop_profile.cutting_radius();
+        let furthest = rotation.map_or(0.0, |r| {
+            let n = r.axis.get();
+            let off = |p: Point3| {
+                let d = p - r.point;
+                (d - n * d.dot(n)).length()
+            };
+            // A turn keeps each point's distance from the line, and only
+            // points within the part's own reach of it, plus the layer, the
+            // largest growth and the shift, can come near a face: the turn
+            // of points further out does not matter.
+            let b = self.input.surface.bounds();
+            let mut part = 0.0_f64;
+            for x in [b.min.x, b.max.x] {
+                for y in [b.min.y, b.max.y] {
+                    for z in [b.min.z, b.max.z] {
+                        part = part.max(off(Point3::new(x, y, z)));
+                    }
+                }
+            }
+            let near = part
+                + LAYER * self.allowed
+                + self.checks.first().map_or(0.0, |c| c.0)
+                + sweep.length();
+            (off(t0).max(off(t0 + sweep)) + tool_reach).min(near)
+        });
+        let travel = sweep.length() + angle.abs() * furthest;
+        let pose = |f: f64| part(f, f).0;
+        let (g, grown, profile) = check_motion_until(
+            self.input.surface,
+            self.checks,
+            self.allowed,
+            travel,
+            &pose,
+            Some(&part),
+            Some(self.cancel),
+        )?;
+        let query = move_query(Vec3::ZERO, self.allowed);
+        let thin = self.thin_wall(&grown, &query, &g, profile);
+        // A cut is called found only when a real tool point is confirmed
+        // inside the part, deeper than allowed, by its own distance to the
+        // surface: the measure's depth below one face is not that distance
+        // at a part's edge (lane SE-PERF's replay of the 363 reports, 28
+        // Nov 2026), so a measured point alone is a move not proven, not a
+        // gouge (the project owner's answer of 29 Nov 2026). The real tool
+        // is the checked one less its growth.
+        let growth = self
+            .checks
+            .iter()
+            .find(|(_, p)| std::ptr::eq(p, profile))
+            .map_or(0.0, |c| c.0);
+        let confirmed = (g.upper < -self.allowed)
+            .then(|| depth_inside(self.input.surface, &g))
+            .flatten()
+            .map(|d| d - growth)
+            .filter(|d| *d > self.allowed);
+        Some((
+            confirmed.unwrap_or(self.allowed),
+            surface_witness(&g),
+            thin,
+            confirmed.is_some(),
+        ))
+    }
+
+    /// Whether a move part the check failed (`g`, from `query` on `line`)
+    /// failed only beside a wall thinner than the layer (decision record
+    /// 0729, Terms: *Thin wall*): the deepest point found is on a
+    /// face whose material, measured into it along its normal, is thinner
+    /// than the depth read, so the tool is past the wall's far side; and
+    /// asked again with the faces of such walls left out, the part cuts
+    /// nothing deeper than allowed (a real gouge wins). The wall's
+    /// thickness and its exact face; `None` for a gouge. It decides only
+    /// what the move is called: either way the move is left out.
+    fn thin_wall(
+        &self,
+        line: &ToolLine,
+        query: &GapQuery,
+        g: &crate::gap::ToolGap,
+        profile: &RevolvedProfile,
+    ) -> Option<(f64, Option<u32>)> {
+        let surface = self.input.surface;
+        let layer = LAYER * self.allowed;
+        let at = surface.project(g.at)?;
+        let inward = UnitVec3::new(-at.normal.get()).ok()?;
+        // Started a hair inside, so the ray does not meet the face it
+        // starts on.
+        const START: f64 = 1e-6;
+        let wall = START
+            + surface
+                .cast_ray(g.at + inward.get() * START, inward, layer)?
+                .distance;
+        if !(wall < -g.upper && wall < layer) || self.cancel.is_cancelled() {
+            return None;
+        }
+        let rest = surface.tool_gap(profile, line, &query.skip_walls_thinner_than(layer));
+        rest.is_none_or(|r| proven(&r, self.allowed))
+            .then(|| (wall, at.position.map(|p| p.face)))
+    }
+
+    /// The place of a move left out because it would gouge the surface.
+    fn gouge(
+        &self,
+        a: &Node,
+        b: &Node,
+        depth: f64,
+        deepest: Option<Point3>,
+        thin: Option<(f64, Option<u32>)>,
+        found: bool,
+    ) -> Gouge {
+        self.gouge_between(
+            (a.a, a.contact.contact),
+            (b.a, b.contact.contact),
+            (depth, deepest, thin, found),
+        )
+    }
+
+    /// [`gouge`](Self::gouge) for the move from the contact `ca` at A `a` to
+    /// the contact `cb` at A `b`.
+    fn gouge_between(
+        &self,
+        (a, ca): (Degrees, Point3),
+        (b, cb): (Degrees, Point3),
+        (depth, deepest, thin, found): Proof,
+    ) -> Gouge {
+        Gouge {
+            points: area_points(ca, cb, deepest),
+            a: (a.0, crate::rotary::nearest_turn(b, a).0),
+            depth,
+            width: 2.0 * self.input.tool.cutting_radius(),
+            thin,
+            found,
+            hull: !self.convex,
+        }
     }
 
     /// Whether a node where the tool may not cut breaks the pass, rather
@@ -2580,21 +3908,13 @@ impl Plan<'_> {
     ) -> Result<Vec<Pass>> {
         let n = track.seeds;
         let ts: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64).collect();
-        let nodes: Vec<Option<Node>> = parallel::map_in_order(&ts, |t| self.node(track, axis, *t));
-        context.check_cancelled()?;
         // Where a seed is lost because the shank would meet the part, the
         // pass breaks there and the break is said (decision record 0368).
-        let lost: Vec<Option<crate::assemble::ShankBreak>> = if self.body.is_some() {
-            parallel::map_in_order(&ts.iter().zip(&nodes).collect::<Vec<_>>(), |(t, n)| {
-                if n.is_none() {
-                    self.shank_at(track, axis, **t)
-                } else {
-                    None
-                }
-            })
-        } else {
-            vec![None; ts.len()]
-        };
+        let (nodes, lost): (Vec<Option<Node>>, Vec<Option<crate::assemble::ShankBreak>>) =
+            parallel::map_in_order(&ts, |t| self.node_or_lost(track, axis, *t))
+                .into_iter()
+                .unzip();
+        context.check_cancelled()?;
         let breaks = |i: usize| self.gappy(track) || lost.get(i).is_some_and(Option::is_some);
 
         let mut pieces: Vec<Vec<Node>> = Vec::new();
@@ -2634,14 +3954,20 @@ impl Plan<'_> {
         for piece in &pieces {
             context.check_cancelled()?;
             let intervals: Vec<(&Node, &Node)> = piece.iter().zip(piece.iter().skip(1)).collect();
-            let refined: Vec<Result<Refined>> = parallel::map_in_order(&intervals, |(a, b)| {
-                let mut out = Refined::default();
-                self.refine(track, axis, a, b, 0, &mut out).map(|()| out)
-            });
+            // Each interval is much work (its moves are checked, split and
+            // checked again), and a pass between two blades has few of
+            // them: in chunks they would all stay on one thread (lane
+            // SE-PERF; as issue #252 for the passes of axial finishing).
+            let refined: Vec<Result<Refined>> =
+                parallel::map_each_in_order(&intervals, |(a, b)| {
+                    let mut out = Refined::default();
+                    self.refine(track, axis, a, b, 0, &mut out).map(|()| out)
+                });
             let mut points = Vec::new();
             let mut breaks = Vec::new();
             let offset = lead * track.travel();
             let mut under = 0.0_f64;
+            let mut gouges = Vec::new();
             let mut push = |n: &Node, points: &mut Vec<CutPoint>| {
                 if track.contour.is_some() {
                     self.note_hidden(n, findings);
@@ -2657,6 +3983,7 @@ impl Plan<'_> {
                 let steps = steps?;
                 under = under.max(steps.under);
                 breaks.extend(steps.breaks);
+                gouges.extend(steps.gouges);
                 for step in steps.points {
                     match step {
                         Some(n) => push(&n, &mut points),
@@ -2664,6 +3991,7 @@ impl Plan<'_> {
                             if !points.is_empty() {
                                 passes.push(Pass {
                                     turn_above: None,
+                                    proven: self.thorough,
                                     helical_pass_start: false,
                                     low_link: false,
                                     points: std::mem::take(&mut points),
@@ -2678,9 +4006,11 @@ impl Plan<'_> {
             }
             findings.under = findings.under.max(under);
             findings.shank_breaks.extend(breaks);
+            findings.gouges.extend(gouges);
             if !points.is_empty() {
                 passes.push(Pass {
                     turn_above: None,
+                    proven: self.thorough,
                     helical_pass_start: false,
                     low_link: false,
                     points,
@@ -2924,10 +4254,1191 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
 
+    /// An area left uncut marks points on the part: its ends' contacts and
+    /// the deepest surface point the check found. A search that found none
+    /// (no real value, its upper bound infinite) answers at the tool's own
+    /// tip, which is not on the part, so the area marks its ends only (the
+    /// review of 2 Dec 2026 on `c7fa6a09`, the witness-point finding).
+    #[test]
+    fn req_op_12_an_area_left_uncut_marks_only_points_on_the_part() {
+        let (a, b) = (Point3::new(1.0, 0.0, 5.0), Point3::new(2.0, 0.0, 5.0));
+        let tip = Point3::new(1.5, 0.0, 6.0);
+        let none = crate::gap::ToolGap {
+            lower: -0.02,
+            upper: f64::INFINITY,
+            at: tip,
+        };
+        assert_eq!(surface_witness(&none), None);
+        assert!(!area_points(a, b, surface_witness(&none)).contains(&tip));
+        let on = Point3::new(1.5, 0.0, 5.0);
+        let found = crate::gap::ToolGap {
+            lower: -0.02,
+            upper: -0.015,
+            at: on,
+        };
+        assert_eq!(surface_witness(&found), Some(on));
+        assert_eq!(area_points(a, b, surface_witness(&found)), [a, b, on]);
+    }
+
+    /// The turn a move's gap query sweeps the tool through is the machine's,
+    /// under either sense of A, even with the tip on the rotary axis, where
+    /// the tip alone cannot tell the two directions apart (the review of 1
+    /// Dec 2026).
+    #[test]
+    fn req_op_12_a_move_s_turn_follows_the_sense_of_a_with_its_tip_on_the_axis() {
+        use crate::rotary::{AxisPosition, RotaryMapping};
+        use openchuck_types::machine::{ASense, MachineProfile};
+        for sense in [ASense::Positive, ASense::Negative] {
+            let mut rotary = RotaryMapping::of_profile(&MachineProfile::example_x_rotary());
+            rotary.sense = sense;
+            let (a0, a1) = (Degrees(0.0), Degrees(30.0));
+            for tip in [
+                AxisPosition {
+                    along: 5.0,
+                    across: 0.0,
+                    height: 0.0,
+                },
+                AxisPosition {
+                    along: 5.0,
+                    across: 2.0,
+                    height: 3.0,
+                },
+            ] {
+                let turn = axis_turn(&rotary, a0, a1, tip).unwrap();
+                let off = AxisPosition {
+                    along: 5.0,
+                    across: 4.0,
+                    height: 1.0,
+                };
+                let (from, to) = (rotary.to_model(off, a0), rotary.to_model(off, a1));
+                let q = from - turn.point;
+                let axis = turn.axis.get();
+                let along = axis * q.dot(axis);
+                let (s, c) = turn.angle.sin_cos();
+                let turned = turn.point + along + (q - along) * c + axis.cross(q) * s;
+                assert!(
+                    turned.distance(to) < 1e-9,
+                    "{sense:?}, tip {tip:?}: turned to {turned:?}, the machine puts it at {to:?}"
+                );
+            }
+        }
+    }
+
+    /// Two thin-wall areas joined keep the thinner one's thickness and the
+    /// face it was measured on together (the review of 1 Dec 2026).
+    #[test]
+    fn req_op_12_a_joined_thin_wall_names_the_face_of_its_thinnest_place() {
+        let thin = |thickness: f64, face: Option<u32>| Gouge {
+            points: [Point3::new(1.0, 0.0, 5.0); 3],
+            a: (0.0, 2.0),
+            depth: 0.0,
+            width: 3.0,
+            thin: Some((thickness, face)),
+            found: false,
+            hull: false,
+        };
+        for (first, second, expected) in [
+            (thin(0.008, Some(7)), thin(0.004, Some(9)), (0.004, Some(9))),
+            (thin(0.004, Some(9)), thin(0.008, Some(7)), (0.004, Some(9))),
+            (thin(0.008, Some(7)), thin(0.004, None), (0.004, None)),
+        ] {
+            let areas = gouge_areas(vec![first, second], 0.01);
+            assert_eq!(areas.len(), 1, "{areas:?}");
+            match areas[0].reason {
+                crate::assemble::UnreachedReason::ThinWall {
+                    thickness, face, ..
+                } => assert_eq!((thickness, face), expected),
+                ref other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    /// Adaptive spacing gathers what its added tracks found with
+    /// `Findings::merge`, so a move one of them left out for a gouge must
+    /// reach the warning and the unreached areas (decision record 0729, Q4).
+    #[test]
+    fn req_op_12_merged_findings_keep_the_gouges() {
+        let gouge = Gouge {
+            points: [Point3::new(1.0, 0.0, 5.0); 3],
+            a: (0.0, 2.0),
+            depth: 0.05,
+            width: 3.0,
+            thin: None,
+            found: true,
+            hull: false,
+        };
+        let added = Findings {
+            gouges: vec![gouge],
+            ..Findings::default()
+        };
+        let mut all = Findings::default();
+        all.merge(&added);
+        assert_eq!(all.gouges, vec![gouge]);
+    }
+
+    /// An area left out for a gouge, at X 1 to 2 all round.
+    fn gouged_area(depth: f64, found: bool, hull: bool) -> crate::assemble::Unreached {
+        crate::assemble::Unreached {
+            x: (1.0, 2.0),
+            a: (0.0, 360.0),
+            area: 3.0,
+            reason: crate::assemble::UnreachedReason::WouldGouge {
+                depth,
+                tolerance: 0.01,
+                found,
+                hull,
+            },
+            points: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn req_op_12_req_nfr_12_a_cut_not_ruled_out_is_said_so_not_called_a_gouge() {
+        // The project owner's wording of 27 Nov 2026 (Q-D B, relayed): where
+        // no deeper point was found, the area says the check could not rule
+        // a cut out, not that the tool would cut; the warning's first
+        // sentence says either.
+        let areas = [gouged_area(0.01, false, false)];
+        let text = gouge_warning(&areas, 6.0, 30.0).unwrap().text;
+        assert!(
+            text.contains(
+                "would gouge (overcut) the finished surface by more than the tolerance, or \
+                 could not be shown to stay within it:"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "left uncut: following the surface here could not be shown to stay within \
+                 the tolerance of 0.01 mm of the finished surface; no cut deeper than that was \
+                 found, but the check could not rule one out"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("cutting about"), "{text}");
+        // A cut found deeper keeps the wording the owner gave first.
+        let found = [gouged_area(0.03, true, false)];
+        let text = gouge_warning(&found, 6.0, 30.0).unwrap().text;
+        assert!(
+            text.contains(
+                "would gouge (overcut) the finished surface by more than the tolerance: "
+            ),
+            "{text}"
+        );
+        assert!(text.contains("cutting about 0.030 mm into it"), "{text}");
+    }
+
+    /// A box 10 mm a side, from the origin, wound outwards.
+    fn cube() -> TriangleMesh {
+        let v = |x: f64, y: f64, z: f64| Point3::new(10.0 * x, 10.0 * y, 10.0 * z);
+        TriangleMesh {
+            vertices: vec![
+                v(0.0, 0.0, 0.0),
+                v(1.0, 0.0, 0.0),
+                v(1.0, 1.0, 0.0),
+                v(0.0, 1.0, 0.0),
+                v(0.0, 0.0, 1.0),
+                v(1.0, 0.0, 1.0),
+                v(1.0, 1.0, 1.0),
+                v(0.0, 1.0, 1.0),
+            ],
+            triangles: vec![
+                [0, 2, 1],
+                [0, 3, 2],
+                [4, 5, 6],
+                [4, 6, 7],
+                [0, 1, 5],
+                [0, 5, 4],
+                [1, 2, 6],
+                [1, 6, 5],
+                [2, 3, 7],
+                [2, 7, 6],
+                [3, 0, 4],
+                [3, 4, 7],
+            ],
+        }
+    }
+
+    #[test]
+    fn req_op_12_req_nfr_12_a_cut_is_found_only_where_the_tool_point_is_that_deep_inside() {
+        // The project owner's answer of 29 Nov 2026: a move is called a
+        // gouge only for a real tool point confirmed deeper than allowed, by
+        // its own distance to the surface. 0.02 mm below the middle of the
+        // top it is 0.02 mm inside; 0.02 mm below the top 0.005 mm from its
+        // edge it is only 0.005 mm inside, the side being nearer (the
+        // measure's depth below one face is not the depth at a part's
+        // edge); above the top it is not inside at all.
+        let surface = crate::surface::MeshSurface::new(&cube()).unwrap();
+        let gap = |at: Point3, upper: f64| crate::gap::ToolGap {
+            lower: upper,
+            upper,
+            at,
+        };
+        let middle = depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0), -0.02)).unwrap();
+        assert!((middle - 0.02).abs() < 1e-9, "{middle}");
+        let edge = depth_inside(&surface, &gap(Point3::new(9.995, 5.0, 10.0), -0.02)).unwrap();
+        assert!((edge - 0.005).abs() < 1e-9, "{edge}");
+        assert_eq!(
+            depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0), 0.02)),
+            None
+        );
+    }
+
+    #[test]
+    fn req_op_12_req_nfr_12_a_concave_tool_s_areas_say_its_hollow_was_counted_as_solid() {
+        // The project owner's texts 1 and 2 of 27 Nov 2026 (relayed), for a
+        // tool checked as its convex hull; kept for both cases (Q-D B).
+        for found in [true, false] {
+            let areas = [gouged_area(0.02, found, true)];
+            let text = gouge_warning(&areas, 6.0, 30.0).unwrap().text;
+            assert!(
+                text.starts_with(
+                    "simultaneous finishing leaves 1 area of the part uncut, because the tool \
+                     could not be proven to stay within the tolerance there: "
+                ),
+                "{text}"
+            );
+            assert!(
+                text.ends_with(
+                    ". This tool's profile is concave, and the check counts the hollow of the \
+                     profile as solid, so the real tool may clear some of these areas, but that \
+                     could not be proven; finish them with another strategy or a convex tool, \
+                     then check them in the simulation before running the program"
+                ),
+                "{text}"
+            );
+            assert!(
+                text.contains(
+                    "left uncut: with the hollow of the tool's concave profile counted as \
+                     solid, the tool would reach about 0.020 mm into the finished surface here, \
+                     more than the tolerance of 0.01 mm; the real tool may clear it, but this \
+                     could not be proven"
+                ),
+                "{text}"
+            );
+        }
+    }
+    use crate::surface::SurfaceSource;
+    use openchuck_types::mesh::TriangleMesh;
+
     fn eval(v: &[(f64, f64)], x: f64) -> f64 {
         let i = v.partition_point(|p| p.0 < x).clamp(1, v.len() - 1);
         let (a, b) = (v[i - 1], v[i]);
         a.1 + (x - a.0) / (b.0 - a.0) * (b.1 - a.1)
+    }
+
+    /// A ball of radius 1 on the tool line at `tip`, along +Z.
+    fn ball_at(tip: Point3) -> (RevolvedProfile, ToolLine) {
+        use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
+        let profile = ToolProfile {
+            segments: vec![
+                ProfileSegment::Arc {
+                    to: ProfilePoint::new(1.0, 1.0),
+                    centre: ProfilePoint::new(0.0, 1.0),
+                },
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.0, 8.0),
+                },
+            ],
+        }
+        .validate()
+        .unwrap();
+        let line = ToolLine {
+            origin: tip,
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        };
+        (profile, line)
+    }
+
+    /// A ball end of radius `r` with flutes to 22 mm.
+    fn ball_of(r: f64) -> RevolvedProfile {
+        use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
+        ToolProfile {
+            segments: vec![
+                ProfileSegment::Arc {
+                    to: ProfilePoint::new(r, r),
+                    centre: ProfilePoint::new(0.0, r),
+                },
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(r, 22.0),
+                },
+            ],
+        }
+        .validate()
+        .unwrap()
+    }
+
+    /// The move check's grown tools for `tolerance`, as the plan makes them.
+    fn checks_for(profile: &RevolvedProfile, tolerance: f64) -> Vec<(f64, RevolvedProfile)> {
+        (0..CHECK_LEVELS)
+            .map(|l| {
+                let d = CHECK_GROWTH * tolerance / 4_f64.powi(l as i32);
+                (d, cutter::grow_profile(profile, d).unwrap())
+            })
+            .collect()
+    }
+
+    /// The line at fraction `f` of a move from `line`: shifted by `f` times
+    /// `sweep`, then turned by `f` times `angle` about the X axis through
+    /// `centre` (the rotary axis), and the most any point of a tool `reach`
+    /// long moves over the move.
+    fn moving(
+        line: ToolLine,
+        sweep: Vec3,
+        centre: Point3,
+        angle: f64,
+        reach: f64,
+    ) -> (impl Fn(f64) -> ToolLine, f64) {
+        let turn = move |v: Vec3, a: f64| {
+            let (s, c) = a.sin_cos();
+            Vec3::new(v.x, v.y * c - v.z * s, v.y * s + v.z * c)
+        };
+        let off = |p: Point3| (p.y - centre.y).hypot(p.z - centre.z);
+        let travel =
+            sweep.length() + angle.abs() * (off(line.origin).max(off(line.origin + sweep)) + reach);
+        (
+            move |f: f64| ToolLine {
+                origin: centre + turn(line.origin + sweep * f - centre, f * angle),
+                axis: UnitVec3::new(turn(line.axis.get(), f * angle)).unwrap(),
+            },
+            travel,
+        )
+    }
+
+    /// The same move as [`moving`] as the move check's stretches: the line
+    /// at the fraction `f0` and the query for the motion from there to `f1`.
+    fn stretches(
+        line: ToolLine,
+        sweep: Vec3,
+        centre: Point3,
+        angle: f64,
+        allowed: f64,
+    ) -> impl Fn(f64, f64) -> (ToolLine, GapQuery) {
+        let turn = move |v: Vec3, a: f64| {
+            let (s, c) = a.sin_cos();
+            Vec3::new(v.x, v.y * c - v.z * s, v.y * s + v.z * c)
+        };
+        move |f0: f64, f1: f64| {
+            let at = ToolLine {
+                origin: centre + turn(line.origin + sweep * f0 - centre, f0 * angle),
+                axis: UnitVec3::new(turn(line.axis.get(), f0 * angle)).unwrap(),
+            };
+            let query = move_query(turn(sweep * (f1 - f0), f0 * angle), allowed).rotating(
+                crate::gap::Rotation {
+                    point: centre,
+                    axis: UnitVec3::new(Vec3::new(1.0, 0.0, 0.0)).unwrap(),
+                    angle: (f1 - f0) * angle,
+                },
+            );
+            (at, query)
+        }
+    }
+
+    /// A mesh surface that counts the tool gap queries asked of it.
+    #[derive(Debug)]
+    struct Asked {
+        inner: crate::MeshSurface,
+        gaps: std::sync::atomic::AtomicU64,
+    }
+
+    impl Asked {
+        fn new(mesh: &TriangleMesh) -> Self {
+            Self {
+                inner: crate::MeshSurface::new(mesh).unwrap(),
+                gaps: std::sync::atomic::AtomicU64::new(0),
+            }
+        }
+
+        fn gaps(&self) -> u64 {
+            self.gaps.load(std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+
+    impl SurfaceSource for Asked {
+        fn bounds(&self) -> openchuck_types::geometry::Aabb {
+            self.inner.bounds()
+        }
+
+        fn project(&self, point: Point3) -> Option<crate::surface::SurfacePoint> {
+            self.inner.project(point)
+        }
+
+        fn cast_ray(
+            &self,
+            origin: Point3,
+            direction: UnitVec3,
+            max_distance: f64,
+        ) -> Option<crate::surface::RayHit> {
+            self.inner.cast_ray(origin, direction, max_distance)
+        }
+
+        fn tessellation(&self) -> &TriangleMesh {
+            self.inner.tessellation()
+        }
+
+        fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<cutter::Contact> {
+            self.inner.drop_tool(profile, line)
+        }
+
+        fn tool_gap(
+            &self,
+            profile: &RevolvedProfile,
+            line: &ToolLine,
+            query: &GapQuery,
+        ) -> Option<crate::gap::ToolGap> {
+            self.gaps.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.inner.tool_gap(profile, line, query)
+        }
+    }
+
+    /// A plate, the plane z = 0, 5 mm either side of the origin.
+    fn plate() -> TriangleMesh {
+        TriangleMesh {
+            vertices: vec![
+                Point3::new(-5.0, -5.0, 0.0),
+                Point3::new(5.0, -5.0, 0.0),
+                Point3::new(5.0, 5.0, 0.0),
+                Point3::new(-5.0, 5.0, 0.0),
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        }
+    }
+
+    #[test]
+    fn req_op_12_a_move_along_a_face_is_proven_by_stretches_with_few_queries() {
+        // A 2 mm ball 0.002 mm above a plate, moving 2 mm along it while it
+        // turns a hundredth of a radian about a rotary axis 10 mm below
+        // (lane SE-PERF, method 2 of the owner's list of 27 Nov 2026: a
+        // whole stretch of a move is bounded before it is sampled). Sampled
+        // alone the move takes a grown-tool query every 0.01 mm of travel,
+        // over 200 of them; with its stretches bounded first it is proven
+        // with a small share of that, and the same move 0.02 mm into the
+        // plate is still found.
+        let profile = ball_of(1.0);
+        let checks = checks_for(&profile, 0.01);
+        let centre = Point3::new(0.0, 0.0, -10.0);
+        let (sweep, angle) = (Vec3::new(2.0, 0.0, 0.0), 0.01);
+        let at = |z: f64| ToolLine {
+            origin: Point3::new(-1.0, -0.05, z),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        };
+        let (pose, travel) = moving(at(0.002), sweep, centre, angle, profile.top() + 1.0);
+        let stretch = stretches(at(0.002), sweep, centre, angle, 0.01);
+        let sampled = Asked::new(&plate());
+        assert!(check_motion(&sampled, &checks, 0.01, travel, &pose, None).is_none());
+        assert!(sampled.gaps() > 200, "{}", sampled.gaps());
+        let bounded = Asked::new(&plate());
+        assert!(check_motion(&bounded, &checks, 0.01, travel, &pose, Some(&stretch)).is_none());
+        assert!(
+            bounded.gaps() * 10 <= sampled.gaps(),
+            "{} against {}",
+            bounded.gaps(),
+            sampled.gaps()
+        );
+        let (pose, travel) = moving(at(-0.02), sweep, centre, angle, profile.top() + 1.0);
+        let stretch = stretches(at(-0.02), sweep, centre, angle, 0.01);
+        let cut = Asked::new(&plate());
+        let found = check_motion(&cut, &checks, 0.01, travel, &pose, Some(&stretch));
+        assert!(
+            found.is_some_and(|(g, ..)| g.upper < -0.01),
+            "{:?}",
+            found.map(|f| f.0)
+        );
+    }
+
+    #[test]
+    fn req_op_12_a_move_cutting_past_half_the_tolerance_is_proven_by_finer_stretches() {
+        // A 2 mm ball 0.007 mm into a plate, within the tolerance of 0.01
+        // but deeper than the first growth (half the tolerance) leaves room
+        // for, moving 2 mm along it: every first sample fails and is
+        // checked again finer, about a thousand queries. With its
+        // stretches bounded (lane SE-PERF), a stretch whose middle pose
+        // fails at the first growth is asked with the finer growths, and
+        // the move is proven with a small share of the queries; 0.0105 mm
+        // into the plate it is still found.
+        let profile = ball_of(1.0);
+        let checks = checks_for(&profile, 0.01);
+        let centre = Point3::new(0.0, 0.0, -10.0);
+        let (sweep, angle) = (Vec3::new(2.0, 0.0, 0.0), 0.0);
+        let at = |z: f64| ToolLine {
+            origin: Point3::new(-1.0, -0.05, z),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        };
+        let (pose, travel) = moving(at(-0.007), sweep, centre, angle, profile.top() + 1.0);
+        let stretch = stretches(at(-0.007), sweep, centre, angle, 0.01);
+        let sampled = Asked::new(&plate());
+        assert!(check_motion(&sampled, &checks, 0.01, travel, &pose, None).is_none());
+        assert!(sampled.gaps() >= 1000, "{}", sampled.gaps());
+        let bounded = Asked::new(&plate());
+        assert!(check_motion(&bounded, &checks, 0.01, travel, &pose, Some(&stretch)).is_none());
+        assert!(bounded.gaps() <= 20, "{}", bounded.gaps());
+        let (pose, travel) = moving(at(-0.0105), sweep, centre, angle, profile.top() + 1.0);
+        let stretch = stretches(at(-0.0105), sweep, centre, angle, 0.01);
+        let cut = Asked::new(&plate());
+        let found = check_motion(&cut, &checks, 0.01, travel, &pose, Some(&stretch));
+        assert!(
+            found.is_some_and(|(g, ..)| g.upper < -0.01),
+            "{:?}",
+            found.map(|f| f.0)
+        );
+    }
+
+    #[test]
+    fn req_op_12_a_stretch_within_no_pieces_is_answered_at_once() {
+        // The move that stalled the exact motion bound on the public
+        // crankshaft (see the pin root test below): asked as a stretch
+        // within no pieces, the query answers from each face's bounds alone,
+        // at once, whether or not they prove it; and an answer cut short is
+        // never read as clear when the tool is in the part.
+        let surface = crate::MeshSurface::new(&crankshaft()).unwrap();
+        let profile = ball_of(1.5875);
+        let line = ToolLine {
+            origin: Point3::new(30.12811112067591, 4.371648036338245, 1.5876255946573061),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.4476688135066719, -0.8941994371579131)).unwrap(),
+        };
+        let sweep = Vec3::new(
+            1.2299508757251942e-5,
+            -0.00016018000323825277,
+            -0.0022255155355228595,
+        );
+        let stretch = stretches(line, sweep, Point3::ORIGIN, -0.0009743024932623805, 0.01);
+        let (at, query) = stretch(0.0, 1.0);
+        let started = std::time::Instant::now();
+        for _ in 0..20 {
+            let _ = surface.tool_gap(&profile, &at, &query.within_pieces(0));
+        }
+        assert!(
+            started.elapsed().as_secs_f64() < 0.5,
+            "{:?}",
+            started.elapsed()
+        );
+        // Pushed half a millimetre into the pin, no bound can prove it.
+        let deep = ToolLine {
+            origin: at.origin + at.axis.get() * (-0.5),
+            ..at
+        };
+        let g = surface
+            .tool_gap(&profile, &deep, &query.within_pieces(0))
+            .unwrap();
+        assert!(!proven(&g, 0.01), "{g:?}");
+    }
+
+    #[test]
+    fn req_op_12_a_moving_tool_grazing_a_face_is_proven_clear_at_once() {
+        // A 3.175 mm ball lying on its side along a face's edge, 0.128 mm
+        // above its plane, the face beginning where the tool's side is
+        // upright (a ball's flutes running beside a crank web), turning
+        // about a rotary axis 9.6 mm away by a thousandth of a radian: its
+        // points move about 0.009 mm, nearly the tolerance. Checked one
+        // grown pose at a time (decision record 0729, Q3, as
+        // confirmed on 27 Nov 2026) it is proven at once.
+        let r = 1.5875;
+        let strip = TriangleMesh {
+            vertices: vec![
+                Point3::new(r, -6.0, 0.0),
+                Point3::new(6.0, -6.0, 0.0),
+                Point3::new(6.0, 6.0, 0.0),
+                Point3::new(r, 6.0, 0.0),
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        };
+        let surface = crate::MeshSurface::new(&strip).unwrap();
+        let profile = ball_of(r);
+        let line = ToolLine {
+            origin: Point3::new(0.0, -5.0 - r, 0.128),
+            axis: UnitVec3::new(Vec3::new(0.0, 1.0, 0.0)).unwrap(),
+        };
+        let (pose, travel) = moving(
+            line,
+            Vec3::new(0.0, 0.0002, 0.0),
+            Point3::new(0.0, 0.0, -9.6),
+            -0.00097,
+            profile.top() + r,
+        );
+        assert!(travel > 0.009);
+        let checks = checks_for(&profile, 0.01);
+        let started = std::time::Instant::now();
+        assert!(check_motion(&surface, &checks, 0.01, travel, &pose, None).is_none());
+        assert!(
+            started.elapsed().as_secs_f64() < 1.0,
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    /// The public crankshaft, `testdata/stl/crankshaft.stl`.
+    fn crankshaft() -> TriangleMesh {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/stl/crankshaft.stl"
+        ))
+        .unwrap();
+        let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        let mut mesh = TriangleMesh::default();
+        for t in 0..count {
+            let base = 84 + 50 * t + 12;
+            let mut ids = [0_u32; 3];
+            for (k, id) in ids.iter_mut().enumerate() {
+                let at = |o: usize| {
+                    let i = base + 12 * k + o;
+                    f64::from(f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()))
+                };
+                mesh.vertices.push(Point3::new(at(0), at(4), at(8)));
+                *id = u32::try_from(mesh.vertices.len() - 1).unwrap();
+            }
+            mesh.triangles.push(ids);
+        }
+        mesh
+    }
+
+    #[test]
+    fn req_op_12_the_crankshaft_pin_root_move_is_proven_clear() {
+        // The move that stalled the exact motion bound on the public
+        // crankshaft (27 Nov 2026): the 3.175 mm ball at the pin's root
+        // against the web at X 30, touching the web's edge (the independent
+        // checker reads its gap 0 there), turning 0.00097 rad about X.
+        let surface = crate::MeshSurface::new(&crankshaft()).unwrap();
+        let profile = ball_of(1.5875);
+        let line = ToolLine {
+            origin: Point3::new(30.12811112067591, 4.371648036338245, 1.5876255946573061),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.4476688135066719, -0.8941994371579131)).unwrap(),
+        };
+        let (pose, travel) = moving(
+            line,
+            Vec3::new(
+                1.2299508757251942e-5,
+                -0.00016018000323825277,
+                -0.0022255155355228595,
+            ),
+            Point3::ORIGIN,
+            -0.0009743024932623805,
+            profile.top() + profile.cutting_radius(),
+        );
+        let checks = checks_for(&profile, 0.01);
+        let started = std::time::Instant::now();
+        let answer = check_motion(&surface, &checks, 0.01, travel, &pose, None);
+        assert!(answer.is_none(), "{:?}", answer.map(|a| a.0));
+        assert!(
+            started.elapsed().as_secs_f64() < 2.0,
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn req_op_12_a_sample_the_search_cannot_settle_is_rechecked_finer_at_once() {
+        // A sample of the move check on the public crankshaft (lane
+        // SE-PERF, 27 Nov 2026): the 3.175 mm ball over the edge of the end
+        // face at X 0, where the tool grown by half the tolerance reads the
+        // tolerance itself and the search can neither prove nor refute it
+        // (it ran to its cap of pieces, 17 s, nine times in the job). A
+        // sample that is rechecked finer when it fails is given a small
+        // share of the cap: cut short it is unproven, never a pass, and the
+        // finer check proves it.
+        let surface = crate::MeshSurface::new(&crankshaft()).unwrap();
+        let profile = ball_of(1.5875);
+        let axis = UnitVec3::new(Vec3::new(0.0, 0.9503546964546309, 0.31116868564594746)).unwrap();
+        // The logged line is the grown tool's, half the tolerance below.
+        let line = ToolLine {
+            origin: Point3::new(0.09178979675036959, 7.16095577162037, 12.196193925905073)
+                + axis.get() * 0.005,
+            axis,
+        };
+        let checks = checks_for(&profile, 0.01);
+        let started = std::time::Instant::now();
+        let answer = check_motion(&surface, &checks, 0.01, 0.0, &|_| line, None);
+        assert!(answer.is_none(), "{:?}", answer.map(|a| a.0));
+        assert!(
+            started.elapsed().as_secs_f64() < 3.0,
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn req_op_12_a_grown_tool_grazing_the_crankshaft_web_is_settled_at_once() {
+        // One sample of the move check on the public crankshaft (27 Nov
+        // 2026): the 3.175 mm ball grown by a tenth of the tolerance at the
+        // pin's root, its flutes running along the edge of a web face at
+        // X 30. A single pose (no motion in the query): the bound from the
+        // tool's lower surface along the face's normal settles it, where the
+        // dual's multipliers alone ran out of pieces; the independent checker
+        // finds no cut deeper than the tolerance there either.
+        use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+        let mesh = crankshaft();
+        let surface = crate::MeshSurface::new(&mesh).unwrap();
+        let profile = cutter::grow_profile(&ball_of(1.5875), 0.001).unwrap();
+        let line = ToolLine {
+            origin: Point3::new(30.1281298926032, 5.027586765226726, 0.26685493010008204),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.4463386324178039, -0.8948641378507715)).unwrap(),
+        };
+        let started = std::time::Instant::now();
+        let g = surface
+            .tool_gap(&profile, &line, &move_query(Vec3::ZERO, 0.01))
+            .unwrap();
+        let took = started.elapsed().as_secs_f64();
+        assert!(proven(&g, 0.01), "{g:?}");
+        assert!(took < 0.5, "{took} s");
+        let geometry = Geometry::of_mesh(&mesh).unwrap();
+        let settings = Settings {
+            margin: 5.0,
+            tolerance: 1e-4,
+            budget: 200_000,
+        };
+        let theirs = geometry
+            .face_gap(
+                &ConvexTool::new(&profile).unwrap(),
+                line.origin,
+                line.axis.get(),
+                LAYER * 0.01,
+                0.01,
+                &settings,
+            )
+            .unwrap();
+        assert!(theirs.upper >= -0.01, "{theirs:?}");
+    }
+
+    /// The public blisk, `testdata/stl/blisk.stl`.
+    fn blisk() -> TriangleMesh {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/stl/blisk.stl"
+        ))
+        .unwrap();
+        let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        let mut mesh = TriangleMesh::default();
+        for t in 0..count {
+            let base = 84 + 50 * t + 12;
+            let mut ids = [0_u32; 3];
+            for (k, id) in ids.iter_mut().enumerate() {
+                let at = |o: usize| {
+                    let i = base + 12 * k + o;
+                    f64::from(f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()))
+                };
+                mesh.vertices.push(Point3::new(at(0), at(4), at(8)));
+                *id = u32::try_from(mesh.vertices.len() - 1).unwrap();
+            }
+            mesh.triangles.push(ids);
+        }
+        mesh
+    }
+
+    /// A 3 mm flat end with flutes to 16 mm.
+    fn flat_3mm() -> RevolvedProfile {
+        use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
+        ToolProfile {
+            segments: vec![
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.5, 0.0),
+                },
+                ProfileSegment::Line {
+                    to: ProfilePoint::new(1.5, 16.0),
+                },
+            ],
+        }
+        .validate()
+        .unwrap()
+    }
+
+    /// One grown sample of the move check at `line` on `mesh`: proven when
+    /// the independent checker finds no cut deeper than the tolerance
+    /// there, within half a second, and the two overlap.
+    fn sample_agrees(mesh: &TriangleMesh, profile: &RevolvedProfile, line: ToolLine) {
+        use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+        let surface = crate::MeshSurface::new(mesh).unwrap();
+        let started = std::time::Instant::now();
+        let g = surface
+            .tool_gap(profile, &line, &move_query(Vec3::ZERO, 0.01))
+            .unwrap();
+        let took = started.elapsed().as_secs_f64();
+        let geometry = Geometry::of_mesh(mesh).unwrap();
+        let settings = Settings {
+            margin: 5.0,
+            tolerance: 1e-4,
+            budget: 400_000,
+        };
+        let theirs = geometry
+            .face_gap(
+                &ConvexTool::new(profile).unwrap(),
+                line.origin,
+                line.axis.get(),
+                LAYER * 0.01,
+                0.01,
+                &settings,
+            )
+            .unwrap();
+        assert!(took < 0.5, "{took} s: {g:?}");
+        if theirs.lower >= -0.01 {
+            assert!(proven(&g, 0.01), "{g:?} against {theirs:?}");
+        }
+        assert!(
+            theirs.lower <= g.upper + 1e-6 && g.lower <= theirs.upper + 1e-6,
+            "{g:?} against {theirs:?}"
+        );
+    }
+
+    #[test]
+    fn req_op_12_a_flat_end_along_a_blisk_blade_is_settled_at_once() {
+        // One sample of the move check on the public blisk (27 Nov 2026): a
+        // 3 mm flat end grown by a tenth of the tolerance along a blade at
+        // X 26, where the dual ran out of pieces after a minute.
+        sample_agrees(
+            &blisk(),
+            &cutter::grow_profile(&flat_3mm(), 0.001).unwrap(),
+            ToolLine {
+                origin: Point3::new(25.863143502192667, -12.852973502343001, 15.352902130085894),
+                axis: UnitVec3::new(Vec3::new(0.0, -0.6787119585156624, 0.7344045733571066))
+                    .unwrap(),
+            },
+        );
+    }
+
+    #[test]
+    fn req_op_12_a_ball_passing_under_a_face_below_its_layer_is_settled_at_once() {
+        // Three samples of the move check on the public blisk (lane
+        // SE-PERF, 27 Nov 2026): a 3 mm ball grown by half the tolerance,
+        // beside a blade. Under one small place of a face the ball passes
+        // below the layer and is clear of the face's prism above the
+        // layer's floor by a few micrometres: nothing counts there, but
+        // only a plane leaning as the ball's own surface does parts them,
+        // and without it the place was halved until the pieces ran out
+        // (about 1,400 samples in the first 7 minutes of the job, 0.7 to
+        // 1.1 s each at 4,096 pieces; 17 s each at the search's own cap).
+        let ball = cutter::grow_profile(&ball_of(1.5), 0.005).unwrap();
+        let mesh = blisk();
+        for (tip, axis) in [
+            (
+                Point3::new(26.21162319325053, 9.882742617251452, 17.365848196177094),
+                Vec3::new(0.0, 0.5211065836573098, 0.8534916100753465),
+            ),
+            (
+                Point3::new(23.469310553204792, 19.959728585920725, -0.8824015753254995),
+                Vec3::new(0.0, 0.9993647806823853, -0.03563755226791186),
+            ),
+            (
+                Point3::new(14.017279142984387, 16.793136086576144, 10.969426535797933),
+                Vec3::new(0.0, 0.6104692070959622, 0.7920399909017392),
+            ),
+        ] {
+            sample_agrees(
+                &mesh,
+                &ball,
+                ToolLine {
+                    origin: tip,
+                    axis: UnitVec3::new(axis).unwrap(),
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn req_op_12_a_flat_end_whose_corner_passes_a_face_below_its_layer_is_settled_at_once() {
+        // A sample of the move check on the public blisk at the finest
+        // growth (lane SE-PERF, 27 Nov 2026): the corner of a 3 mm flat end
+        // passes a small place of a face a few micrometres clear, at the
+        // depth of the layer's floor, its side beside the place above and
+        // its bottom over it below. Nothing counts there (the independent
+        // checker reads 0.0082 mm, within the tolerance), but the plane
+        // that parts them is the one along the tool's side, found from a
+        // point of the place above the floor; without it the search ran to
+        // its cap of pieces, 17 to 30 s, and the move was left out.
+        sample_agrees(
+            &blisk(),
+            &cutter::grow_profile(&flat_3mm(), 0.005 / 64.0).unwrap(),
+            ToolLine {
+                origin: Point3::new(32.135088242599764, 13.028077435040666, 14.808769655743358),
+                axis: UnitVec3::new(Vec3::new(0.0, 0.43921578773187847, 0.8983815958750856))
+                    .unwrap(),
+            },
+        );
+    }
+
+    #[test]
+    fn req_op_12_a_flat_end_whose_corner_grazes_a_piece_is_settled_at_once() {
+        // Four more samples of the move check on the public blisk at the
+        // finest growth (lane SE-PERF, 27 Nov 2026), each of which ran to
+        // the search's cap of pieces: the corner of the 3 mm flat end a
+        // fraction of a micrometre clear of a small place of a face, in two
+        // of them inside the thin region a nearly level neighbour leaves a
+        // face to count. Each must be settled at once, and where it is
+        // proven the independent checker must not read deeper than the
+        // tolerance.
+        use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+        let mesh = blisk();
+        let surface = crate::MeshSurface::new(&mesh).unwrap();
+        let geometry = Geometry::of_mesh(&mesh).unwrap();
+        let profile = cutter::grow_profile(&flat_3mm(), 0.005 / 64.0).unwrap();
+        let tool = ConvexTool::new(&profile).unwrap();
+        for (tip, axis) in [
+            (
+                Point3::new(39.74304147790153, -19.688781456717635, 2.66530518881695),
+                Vec3::new(0.0, -0.9988906834292923, 0.047089304073871886),
+            ),
+            (
+                Point3::new(38.634574865149006, -19.612141004217953, 4.933094161277826),
+                Vec3::new(0.0, -0.998736097204247, 0.05026139812250504),
+            ),
+            (
+                Point3::new(29.60809652062892, -5.990183095756758, -18.94396242886031),
+                Vec3::new(0.0, -0.4665616263280874, -0.8844886934484185),
+            ),
+            (
+                Point3::new(41.463678983598314, 11.487210660686216, -17.41229587436939),
+                Vec3::new(0.0, -0.06844945768971303, -0.9976545853861367),
+            ),
+        ] {
+            let line = ToolLine {
+                origin: tip,
+                axis: UnitVec3::new(axis).unwrap(),
+            };
+            let started = std::time::Instant::now();
+            let g = surface.tool_gap(&profile, &line, &move_query(Vec3::ZERO, 0.01));
+            let took = started.elapsed().as_secs_f64();
+            assert!(took < 1.0, "{took} s: {g:?}");
+            if g.is_none_or(|g| proven(&g, 0.01)) {
+                let settings = Settings {
+                    margin: 5.0,
+                    tolerance: 1e-4,
+                    budget: 20_000,
+                };
+                let upper = match geometry.face_gap(
+                    &tool,
+                    line.origin,
+                    line.axis.get(),
+                    LAYER * 0.01,
+                    0.01,
+                    &settings,
+                ) {
+                    Ok(b) => b.upper,
+                    Err(openchuck_testkit::contact::ContactError::Budget { upper, .. }) => upper,
+                    Err(e) => panic!("{e}"),
+                };
+                assert!(upper >= -0.01 - 1e-6, "{g:?} against {upper}");
+            }
+        }
+    }
+
+    #[test]
+    fn req_op_12_a_flat_end_overhanging_the_blisk_rim_is_settled_at_once() {
+        // One sample of the move check on the public blisk (27 Nov 2026): a
+        // 3 mm flat end grown by a tenth of the tolerance, its bottom resting
+        // on the rim at the end face X 0 and overhanging it. The end face's
+        // pieces under the rim lie wholly below the tool, parted from it by
+        // a plane across the face towards the tool's nearest point; the
+        // independent checker reads the gap -0.001 there (the growth).
+        use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+        let mesh = blisk();
+        let profile = cutter::grow_profile(&flat_3mm(), 0.001).unwrap();
+        let line = ToolLine {
+            origin: Point3::new(0.006857042969743199, 0.8612806537201169, 19.97784899716719),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0245498683554625, 0.9996986065628628)).unwrap(),
+        };
+        let surface = crate::MeshSurface::new(&mesh).unwrap();
+        let started = std::time::Instant::now();
+        let g = surface
+            .tool_gap(&profile, &line, &move_query(Vec3::ZERO, 0.01))
+            .unwrap();
+        let took = started.elapsed().as_secs_f64();
+        assert!(proven(&g, 0.01), "{g:?}");
+        assert!(took < 0.5, "{took} s");
+        let geometry = Geometry::of_mesh(&mesh).unwrap();
+        let settings = Settings {
+            margin: 5.0,
+            tolerance: 1e-4,
+            budget: 400_000,
+        };
+        let theirs = geometry
+            .face_gap(
+                &ConvexTool::new(&profile).unwrap(),
+                line.origin,
+                line.axis.get(),
+                LAYER * 0.01,
+                0.01,
+                &settings,
+            )
+            .unwrap();
+        assert!(
+            theirs.lower <= g.upper + 1e-6 && g.lower <= theirs.upper + 1e-6,
+            "{g:?} against {theirs:?}"
+        );
+    }
+
+    #[test]
+    fn req_op_12_a_sample_the_coarse_growth_fails_is_proven_finer() {
+        // A ball resting 0.0095 mm into a plate, within the tolerance of
+        // 0.01: grown by a tenth of the tolerance it reads 0.0105, so the
+        // sample is checked again with the tool grown a quarter as much, and
+        // proven. 0.0105 mm into the plate it fails at every growth.
+        let plate = TriangleMesh {
+            vertices: vec![
+                Point3::new(-5.0, -5.0, 0.0),
+                Point3::new(5.0, -5.0, 0.0),
+                Point3::new(5.0, 5.0, 0.0),
+                Point3::new(-5.0, 5.0, 0.0),
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        };
+        let surface = crate::MeshSurface::new(&plate).unwrap();
+        let profile = ball_of(1.0);
+        let checks = checks_for(&profile, 0.01);
+        let at = |depth: f64| {
+            move |_: f64| ToolLine {
+                origin: Point3::new(0.2, 0.1, -depth),
+                axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+            }
+        };
+        assert!(check_motion(&surface, &checks, 0.01, 0.0, &at(0.0095), None).is_none());
+        assert!(check_motion(&surface, &checks, 0.01, 0.0, &at(0.0105), None).is_some());
+    }
+
+    #[test]
+    fn req_op_12_a_move_that_dips_between_its_ends_is_found() {
+        // A move clear of a plate at both ends that dips 0.05 mm into it at
+        // its middle: the samples between find the cut.
+        let plate = TriangleMesh {
+            vertices: vec![
+                Point3::new(-5.0, -5.0, 0.0),
+                Point3::new(5.0, -5.0, 0.0),
+                Point3::new(5.0, 5.0, 0.0),
+                Point3::new(-5.0, 5.0, 0.0),
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        };
+        let surface = crate::MeshSurface::new(&plate).unwrap();
+        let profile = ball_of(1.0);
+        let checks = checks_for(&profile, 0.01);
+        let pose = |f: f64| ToolLine {
+            origin: Point3::new(
+                -1.0 + 2.0 * f,
+                0.0,
+                0.02 - 0.07 * (std::f64::consts::PI * f).sin(),
+            ),
+            axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        };
+        // No point moves more than the path's length, about 2.01 mm.
+        let found = check_motion(&surface, &checks, 0.01, 2.1, &pose, None);
+        assert!(
+            found.is_some_and(|(g, ..)| g.upper < -0.01),
+            "{:?}",
+            found.map(|f| f.0)
+        );
+        assert!(
+            check_motion(
+                &surface,
+                &checks,
+                0.01,
+                2.1,
+                &|f| pose(if f < 0.5 { 0.0 } else { 1.0 }),
+                None
+            )
+            .is_none()
+        );
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
+
+        /// A move proven by the check cuts no deeper than the allowance at
+        /// any pose along it, as the independent checker measures each pose
+        /// (decision record 0729, Q3, the method confirmed on 27 Nov
+        /// 2026), over an uneven part with convex and concave edges.
+        #[test]
+        fn req_op_12_a_move_the_check_proves_cuts_no_deeper_at_any_pose(
+            seed in proptest::array::uniform4(0.0_f64..1.0),
+            tip in (-2.0_f64..2.0, -2.0_f64..2.0, -0.3_f64..1.0),
+            lean in (-0.6_f64..0.6, -0.6_f64..0.6),
+            sweep in (-1.0_f64..1.0, -1.0_f64..1.0, -0.2_f64..0.2),
+            angle in -0.02_f64..0.02,
+            r in 0.5_f64..2.0,
+        ) {
+            use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+            let [a, b, c, d] = seed;
+            let v = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+            let part = TriangleMesh {
+                vertices: vec![
+                    v(-4.0, -4.0, -2.0 + a),
+                    v(0.3 * b, -4.0, 0.0),
+                    v(4.0, -4.0, -1.0 + c),
+                    v(-4.0, 4.0, -2.0 + d),
+                    v(-0.3 * b, 4.0, 0.2 * a),
+                    v(4.0, 4.0, -1.5 + 0.5 * c),
+                ],
+                triangles: vec![[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]],
+            };
+            let surface = crate::MeshSurface::new(&part).unwrap();
+            let geometry = Geometry::of_mesh(&part).unwrap();
+            let profile = ball_of(r);
+            let tool = ConvexTool::new(&profile).unwrap();
+            let line = ToolLine {
+                origin: Point3::new(tip.0, tip.1, tip.2),
+                axis: UnitVec3::new(Vec3::new(lean.0, lean.1, 1.0)).unwrap(),
+            };
+            let (pose, travel) = moving(
+                line,
+                Vec3::new(sweep.0, sweep.1, sweep.2),
+                Point3::new(0.0, 0.0, -6.0),
+                angle,
+                profile.top() + r,
+            );
+            let allowed = 0.01;
+            let checks = checks_for(&profile, allowed);
+            // With the stretches bounded first (lane SE-PERF) a move the
+            // samples alone prove is still proven, and whatever is proven
+            // either way holds at every pose.
+            let stretch = stretches(line, Vec3::new(sweep.0, sweep.1, sweep.2), Point3::new(0.0, 0.0, -6.0), angle, allowed);
+            let sampled = check_motion(&surface, &checks, allowed, travel, &pose, None).is_none();
+            let bounded = check_motion(&surface, &checks, allowed, travel, &pose, Some(&stretch)).is_none();
+            proptest::prop_assert!(bounded || !sampled, "the samples prove it and the stretches do not");
+            if bounded {
+                let settings = Settings { margin: 5.0, tolerance: 1e-4, budget: 20_000 };
+                for k in 0..=32 {
+                    let at = pose(f64::from(k) / 32.0);
+                    if let Ok(b) = geometry.face_gap(&tool, at.origin, at.axis.get(), LAYER * allowed, allowed, &settings) {
+                        proptest::prop_assert!(b.upper >= -allowed - 1e-6, "{b:?} at {k}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn req_op_12_the_move_check_finds_a_cut_deeper_than_its_layer() {
+        // A ball plunged 1 mm into the top of a plate, far deeper than the
+        // tolerance and the layer: the check must not prove it (decision
+        // record 0729, Q3). A face reads a cut deeper than its layer
+        // as the layer, so the layer must lie deeper than the allowance.
+        let tolerance = 0.01;
+        let plate = TriangleMesh {
+            vertices: vec![
+                Point3::new(-5.0, -5.0, 0.0),
+                Point3::new(5.0, -5.0, 0.0),
+                Point3::new(5.0, 5.0, 0.0),
+                Point3::new(-5.0, 5.0, 0.0),
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        };
+        let mesh = crate::MeshSurface::new(&plate).unwrap();
+        let (profile, line) = ball_at(Point3::new(0.3, 0.2, -1.0));
+        for sweep in [Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)] {
+            let g = mesh
+                .tool_gap(&profile, &line, &move_query(sweep, tolerance))
+                .unwrap();
+            assert!(!proven(&g, tolerance), "mesh, sweep {sweep:?}: {g:?}");
+        }
+        // On an exact face: the top of a cylinder of radius 10, plunged 1 mm.
+        let model = openchuck_testkit::brep::banded_cylinder(10.0, 20.0, &[]);
+        let exact = crate::BrepSurface::new(&model).unwrap();
+        let (profile, line) = ball_at(Point3::new(10.0, 0.0, 9.0));
+        let g = exact
+            .tool_gap(&profile, &line, &move_query(Vec3::ZERO, tolerance))
+            .unwrap();
+        assert!(!proven(&g, tolerance), "exact face: {g:?}");
+        // A ball resting on the plate is proven.
+        let (profile, line) = ball_at(Point3::new(0.3, 0.2, 0.0));
+        let g = mesh
+            .tool_gap(&profile, &line, &move_query(Vec3::ZERO, tolerance))
+            .unwrap();
+        assert!(proven(&g, tolerance), "resting: {g:?}");
     }
 
     #[test]

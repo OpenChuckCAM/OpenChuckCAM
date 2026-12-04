@@ -257,6 +257,16 @@ priority = 79
 # unchanged full case passed alone at 323.661 s. All remain selected by default
 # (apart from the pre-existing independent-oracle nightly-only exclusion).
 [profile.coverage]
+# Lane SIMUL-EDGE, SE-2, 28 Nov 2026, alone and uninstrumented on 4 vCPU (cargo test) with the
+# proven move check and lane SE-PERF's clip cap: every_tool_profile on the lobed part 528.8 s,
+# the surface of revolution 60.3 s, the independent checker on the reference parts 179.5 s
+# (still nightly-only under OI-506, above), tilt_bound 206 s; SE-PERF's head also gave
+# smoothing's fewer A reversals 159 s and the feed at the contact 139 s. All are listed below
+# and in `long`. The project owner's decision of 28 Nov 2026 (B, relayed): the first two follow
+# the standard long-test rule (the pull request's Tests job runs them); if that job gets
+# noticeably slower they can go back to nightly-only.
+# Lane SE-PERF, 27 Nov 2026: simultaneous_walls' thin tube (98.2 s on 26 Nov) takes 2 to
+# 3 s with the move check's stretches bounded, and is no longer listed.
 # RAMPENTRY 10 Nov 2026 (issue #687): ramp_follows' public blisk roughed in rings at
 # 3 degrees with 1 mm steps, 182 s uninstrumented alone on one test thread (4 vCPU). It
 # is the only public case found that reaches both the end-face ring and the short
@@ -382,6 +392,12 @@ priority = 79
 #     69.1 s  openchuck-path::integration tool_gap::req_op_12_tool_gap_agrees_with_the_independent_checker
 # STALETAB 6 Nov 2026 (issue #558): stale_setup_edits' free end held and generated again,
 # 67.6 s uninstrumented beside the file's other eleven tests (58.7 s with fewer alongside).
+# SIMUL-EDGE 29 Nov 2026 (plan step 2, Q-O2): step_accuracy's flat end resting within the
+# refinement bound on the public blisk, 96 s uninstrumented (debug, kernel tests), almost all of
+# it building the refined tessellation (0.8 s without it; lane SE-PERF's lock fix follows).
+# SIMUL-EDGE 2 Dec 2026 (review finding M2): step_accuracy's selection set holding a flat end's
+# contact with the check on, 151 s uninstrumented (debug, kernel tests), almost all of it building
+# the refined tessellation its premise compares against.
 default-filter = '''not (
     test(~finest_setting_is_within)
   | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count))
@@ -485,6 +501,8 @@ default-filter = '''not (
   | test(=playback_panel::tests::req_sim_03_req_sim_04_final_cut_part_is_published_after_play_to_end)
   | (binary_id(=openchuck-app::integration) & test(=stale_setup_edits::req_set_09_req_ui_11_req_nfr_12_holding_the_free_end_regenerates_a_different_path))
   | (binary_id(=openchuck-path::integration) & test(=ramp_follows::req_op_11_req_op_03_roughing_the_blisk_in_rings_ramps_beside_its_end_face_and_over_short_steps))
+  | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces))
+  | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_contact))
 )'''
 
 [profile.long]
@@ -502,6 +520,8 @@ default-filter = '''not (
 # Existing CLI blisk_helical_2 / cone_held_tabs end-to-end: 78.996 / 131.726 s.
 # 67.238 s uninstrumented; see the coverage profile above.
 # PATH-QUALITY 29 Nov 2026: facing_approach's six Round cases on the Baluster bar, 86 to 114 s (see the coverage profile).
+# SIMUL-EDGE 29 Nov 2026: step_accuracy's flat end within the refinement bound, 96 s (see the coverage profile).
+# SIMUL-EDGE 2 Dec 2026: step_accuracy's selection set holding a flat end's contact, 151 s (see the coverage profile).
 # PATH-QUALITY 29 Nov 2026 (issue #1013): facing_approach's thread-count test of Round on the Baluster bar, 110 s (see the coverage profile).
 # CI-HYGIENE 3 Dec 2026 (OI-2330): seven tests over a minute, 69 to 252 s (see the coverage profile).
 # TABS-CHECK 1 Nov 2026: the sixteen tests added to the coverage profile above (times there).
@@ -608,6 +628,8 @@ default-filter = '''
   | test(=playback_panel::tests::req_sim_03_req_sim_04_final_cut_part_is_published_after_play_to_end)
   | (binary_id(=openchuck-app::integration) & test(=stale_setup_edits::req_set_09_req_ui_11_req_nfr_12_holding_the_free_end_regenerates_a_different_path))
   | (binary_id(=openchuck-path::integration) & test(=ramp_follows::req_op_11_req_op_03_roughing_the_blisk_in_rings_ramps_beside_its_end_face_and_over_short_steps))
+  | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces))
+  | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_contact))
 '''
 
 # Decision record 0725 (issue #1045, from the review of #1042): the two calibration checks

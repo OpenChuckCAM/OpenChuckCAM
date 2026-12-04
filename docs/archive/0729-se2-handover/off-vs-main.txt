@@ -1,0 +1,18 @@
+base lobed rc=0 2.1 s peakMB=110 workerMB=0 lines=1818
+base crank_stl rc=0 2.1 s peakMB=48 workerMB=0 lines=20506
+base blisk_flat rc=0 7.3 s peakMB=160 workerMB=0 lines=98644
+base blisk_ball rc=0 39.1 s peakMB=225 workerMB=0 lines=129862
+base step_flat rc=0 136.2 s peakMB=123 workerMB=4 lines=79826
+base step_ball rc=0 162.6 s peakMB=164 workerMB=11 lines=93761
+bins9 lobed rc=0 1.5 s peakMB=111 workerMB=0 lines=1818
+bins9 crank_stl rc=0 1.6 s peakMB=39 workerMB=0 lines=20506
+bins9 blisk_flat rc=0 6.3 s peakMB=172 workerMB=0 lines=98644
+bins9 blisk_ball rc=0 33.1 s peakMB=228 workerMB=0 lines=129862
+bins9 step_flat rc=0 119.5 s peakMB=126 workerMB=12 lines=79826
+bins9 step_ball rc=0 138.4 s peakMB=156 workerMB=11 lines=93761
+lobed DIFFERS
+crank_stl DIFFERS
+blisk_flat DIFFERS
+blisk_ball DIFFERS
+step_flat DIFFERS
+step_ball DIFFERS

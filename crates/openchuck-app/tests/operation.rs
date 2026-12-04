@@ -72,6 +72,7 @@ impl Strategy for OneRing {
             .collect();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -439,6 +440,111 @@ fn req_op_05_req_op_01_simultaneous_finishing_runs_from_a_project_with_the_built
         result.notes
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn req_nfr_07_req_gc_07_an_operation_over_the_memory_a_job_may_use_is_stopped_and_named() {
+    // Issue #847: with the memory a toolpath job may use set far below what
+    // the helical finish's points need, regenerating stops it with an error
+    // that names it and where the limit is set; nothing is made, so the
+    // same project regenerates once the limit is lifted.
+    use openchuck_app::memory::{JobMemory, MemoryOrigin};
+    let (dir, mut app, op) = project("memory-stop");
+    let mut operation = app.project().operation(op).unwrap().clone();
+    operation.strategy = "helical_finishing".into();
+    operation
+        .parameters
+        .insert("face_free_ends".to_owned(), ParameterValue::Flag(false));
+    operation
+        .parameters
+        .insert("adaptive_spacing".to_owned(), ParameterValue::Flag(true));
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    // Before the first regenerate: a regenerate of an unchanged project
+    // keeps the toolpaths it made.
+    app.set_job_memory(Some(JobMemory {
+        percent: 50,
+        bytes: 1_000,
+        origin: MemoryOrigin::Settings,
+    }));
+    assert_eq!(app.job_memory().map(|m| m.bytes), Some(1_000));
+    let e = app.regenerate().unwrap_err();
+    assert!(
+        matches!(&e, AppError::MemoryStop { memory: Some(m), .. } if m.bytes == 1_000),
+        "{e:?}"
+    );
+    let text = e.to_string();
+    assert!(
+        text.starts_with("Operation 'Ring' was stopped: it would need more memory")
+            && text.contains("set in Settings, 'Memory a toolpath job may use'"),
+        "{text}"
+    );
+    app.set_job_memory(None);
+    assert!(app.regenerate().is_ok());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn req_op_04_req_nfr_07_the_form_says_when_a_raised_work_limit_could_need_more_memory_than_allowed()
+{
+    // Issue #847: under Adaptive work limit, the form compares the most
+    // memory the operation could need at that limit with what a toolpath
+    // job may use, and says so only where it is more. It is a note, not a
+    // refusal, and says nothing where the limit is unknown.
+    use openchuck_app::memory::{JobMemory, MemoryOrigin};
+    let (dir, mut app, op) = project("memory-note");
+    let mut operation = app.project().operation(op).unwrap().clone();
+    operation.strategy = "helical_finishing".into();
+    operation
+        .parameters
+        .insert("adaptive_spacing".to_owned(), ParameterValue::Flag(true));
+    app.execute(Command::Replace(Item::Operation(operation.clone())))
+        .unwrap();
+    let note = |app: &Application| {
+        app.parameter_form(op)
+            .unwrap()
+            .fields
+            .into_iter()
+            .find(|f| f.name == "adaptive_work_limit")
+            .expect("the field is shown with adaptive spacing on")
+            .note
+    };
+    const GIB: u64 = 1 << 30;
+    app.set_job_memory(Some(JobMemory {
+        percent: 50,
+        bytes: 32 * GIB,
+        origin: MemoryOrigin::Settings,
+    }));
+    // The default needs at most 1,000,000 points at 1.7 kB: 1.6 GB.
+    assert_eq!(note(&app), None);
+    operation.parameters.insert(
+        "adaptive_work_limit".to_owned(),
+        ParameterValue::Integer(30_000_000),
+    );
+    app.execute(Command::Replace(Item::Operation(operation.clone())))
+        .unwrap();
+    // 30,000,000 points at 1.7 kB: 47 GB, over the 32 GB allowed.
+    assert_eq!(
+        note(&app).as_deref(),
+        Some(
+            "At this limit the operation could need up to 47 GB; toolpath jobs may use 32 GB \
+             on this computer (Settings). If it needs more, it is stopped with an error."
+        )
+    );
+    app.set_job_memory(Some(JobMemory {
+        percent: 50,
+        bytes: 32 * GIB,
+        origin: MemoryOrigin::CommandLine,
+    }));
+    assert!(
+        note(&app).is_some_and(|n| n.contains("on this computer (--job-memory)")),
+        "{:?}",
+        note(&app)
+    );
+    // No limit where the computer's memory cannot be read: nothing to say.
+    app.set_job_memory(None);
+    assert_eq!(note(&app), None);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -2738,6 +2844,7 @@ impl Strategy for OnePoint {
         let c = input.surface.drop_tool(input.tool, &line).into_iter();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points: c
@@ -2868,6 +2975,7 @@ impl Strategy for OneLine {
             .collect();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -3460,9 +3568,25 @@ fn req_op_11_a_saved_roughing_operation_keeps_its_entry_and_its_program() {
         &context,
     )
     .unwrap_or_else(|e| panic!("a new roughing operation is refused: {e}"));
+    // The same new operation with Plunge written in: only its entry differs
+    // (the toolpath's tags carry the operation's ID; CodeRabbit on #1069).
+    let mut plunged = app.project().operation(added).unwrap().clone();
+    plunged
+        .parameters
+        .insert(ENTRY.to_owned(), ParameterValue::Text("plunge".into()));
+    app.execute(Command::Replace(Item::Operation(plunged)))
+        .unwrap();
+    let plain = openchuck_app::operation::generate_operation(
+        &dir,
+        app.project(),
+        added,
+        &registry,
+        &context,
+    )
+    .unwrap();
     assert_ne!(
         format!("{:?}", ramped.group),
-        format!("{:?}", saved.group),
+        format!("{:?}", plain.group),
         "the new operation ramps"
     );
     std::fs::remove_dir_all(&dir).unwrap();

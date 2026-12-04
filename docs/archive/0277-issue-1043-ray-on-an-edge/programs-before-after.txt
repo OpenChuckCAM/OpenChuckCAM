@@ -1,0 +1,43 @@
+b1043_lobed rc=0 2 s lines=1818 sha=8345a73b3584
+f1043_lobed rc=0 2 s lines=1818 sha=8345a73b3584
+b1043_lobed f1043_lobed lines 1819 1819
+lines differing 0 with different words 0
+b1043_crank_stl rc=0 3 s lines=20506 sha=1d91964e6bd9
+f1043_crank_stl rc=0 3 s lines=20506 sha=1d91964e6bd9
+b1043_crank_stl f1043_crank_stl lines 20507 20507
+lines differing 0 with different words 0
+b1043_blisk_ball rc=0 70 s lines=129862 sha=fab91970ded4
+f1043_blisk_ball rc=0 84 s lines=129862 sha=fab91970ded4
+b1043_blisk_ball f1043_blisk_ball lines 129863 129863
+lines differing 0 with different words 0
+b1043_blisk_flat rc=0 14 s lines=98644 sha=a3f76335aa05
+f1043_blisk_flat rc=0 15 s lines=98644 sha=a3f76335aa05
+b1043_blisk_flat f1043_blisk_flat lines 98645 98645
+lines differing 0 with different words 0
+b1043_step_ball rc=1 0 s lines=0 sha=e3b0c44298fc
+f1043_step_ball rc=0 350 s lines=93760 sha=d431cc210f20
+b1043_step_ball f1043_step_ball lines 0 93761
+DIFFERENT LINE COUNTS
+b1043_step_flat rc=1 0 s lines=0 sha=e3b0c44298fc
+f1043_step_flat rc=0 301 s lines=79825 sha=7392b6d99170
+b1043_step_flat f1043_step_flat lines 0 79826
+DIFFERENT LINE COUNTS
+b1043_subby rc=1 0 s lines=0 sha=e3b0c44298fc
+f1043_subby rc=0 1085 s lines=8171 sha=d95fba9628df
+b1043_subby f1043_subby lines 0 8172
+DIFFERENT LINE COUNTS
+
+[exited with code 0]
+DIFFERENT LINE COUNTS
+
+[exited with code 0]
+b1043_step_ball rc=0 369 s lines=93760 sha=d431cc210f20
+b1043_step_ball f1043_step_ball lines 93761 93761
+lines differing 0 with different words 0
+b1043_step_flat rc=0 300 s lines=79825 sha=7392b6d99170
+b1043_step_flat f1043_step_flat lines 79826 79826
+lines differing 0 with different words 0
+b1043_subby rc=0 1129 s lines=8479 sha=5e47da0821d6
+b1043_subby f1043_subby lines 8480 8172
+DIFFERENT LINE COUNTS
+simulate f1043_subby

@@ -226,6 +226,67 @@ class ReleaseChecks(unittest.TestCase):
         d = self.site("0.31.0", '<h2>0.31.0</h2>', install=f'<a href="{self.RELEASE.format("0.30.0")}">old</a>')
         self.assertTrue(any("app-v0.31.0" in p for p in check.release_problems(d, "0.31.0")))
 
+    def test_req_nfr_19_a_longer_version_does_not_stand_for_the_release_link(self):
+        # app-v0.55.10 starts with app-v0.55.1: the link must be exactly the release's own page.
+        d = self.site("0.55.1", '<h2>0.55.1</h2>', install=f'<a href="{self.RELEASE.format("0.55.10")}">other</a>')
+        self.assertTrue(any("app-v0.55.1" in p and "install" in p for p in check.release_problems(d, "0.55.1")))
+        d = self.site("0.55.1", '<h2>0.55.1</h2>', install=f'<a href="{self.RELEASE.format("0.55.1")}">r</a>')
+        self.assertEqual(check.release_problems(d, "0.55.1"), [])
+        d = self.site("0.55.1", '<h2>0.55.1</h2>', install=f'<a href="{self.RELEASE.format("0.55.1")}#assets">r</a>')
+        self.assertEqual(check.release_problems(d, "0.55.1"), [])
+
+    def test_req_nfr_19_only_a_real_link_to_the_release_page_stands_for_the_release_link(self):
+        # Issue #1105: the address must be the href of an anchor and the
+        # release's own page, not text that contains it.
+        own = self.RELEASE.format("0.55.1")
+        for tag, why in (
+            (f'<a data-href="{own}">r</a>', "an attribute that only ends in href"),
+            ('<a href="https://example.com/x/releases/tag/app-v0.55.1">r</a>', "another host"),
+            (f'<p>{own}</p>', "plain text"),
+            (f'<link rel="canonical" href="{own}">', "an element that is not a link to follow"),
+        ):
+            d = self.site("0.55.1", "<h2>0.55.1</h2>", install=tag)
+            self.assertTrue(
+                any("app-v0.55.1" in p and "install" in p for p in check.release_problems(d, "0.55.1")),
+                why,
+            )
+        for tag in (f'<a href="{own}">r</a>', f'<a class="x" href="{own}#assets">r</a>', f'<a href="{own}?x=1">r</a>'):
+            d = self.site("0.55.1", "<h2>0.55.1</h2>", install=tag)
+            self.assertEqual(check.release_problems(d, "0.55.1"), [], tag)
+
+    def candidate_site(self, tag, link_tag):
+        """A candidate's copy: the version of the release, stamped and linked with the candidate's tag."""
+        d = tempfile.mkdtemp()
+        stamp = f"Describes OpenChuckCAM 0.31.0 release candidate 2 ({tag}, commit abc1234)"
+        link = f'<a href="https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/{link_tag}">this candidate</a>'
+        write(d, "start/install.html", page(body=link, version="0.31.0", stamp=stamp))
+        write(d, "index.html", page(version="0.31.0", stamp=stamp))
+        write(d, "release-notes.html", page(body="<h2>0.31.0</h2>", version="0.31.0", stamp=stamp))
+        return d
+
+    def test_release_candidate_copy_is_checked_against_its_own_tag(self):
+        """Decision 0717 (CodeRabbit on #1093): a candidate's install page links the candidate's tag, and
+        the check takes that tag, so the guide check passes for a candidate; the plain release check is
+        as strict as before."""
+        tag = "app-v0.31.0-rc2"
+        d = self.candidate_site(tag, tag)
+        self.assertEqual(check.release_problems(d, "0.31.0", tag), [])
+        # Without the tag the check is the plain release's, and a candidate's link is not that page.
+        self.assertTrue(any("app-v0.31.0" in p and "install" in p for p in check.release_problems(d, "0.31.0")))
+        # A candidate's copy that links the plain release page, or another candidate, is refused.
+        for wrong in ("app-v0.31.0", "app-v0.31.0-rc3", "app-v0.31.0-rc20"):
+            d = self.candidate_site(tag, wrong)
+            problems = check.release_problems(d, "0.31.0", tag)
+            self.assertTrue(any(tag in p and "install" in p for p in problems), (wrong, problems))
+        # The footer stamp must name the candidate's tag.
+        d = self.candidate_site("app-v0.31.0", tag)
+        self.assertTrue(any("footer stamp" in p and tag in p for p in check.release_problems(d, "0.31.0", tag)))
+
+    def test_release_candidate_the_action_passes_the_tag_to_the_check(self):
+        with open(os.path.join(check.REPO, ".github", "actions", "user-docs", "action.yml"), encoding="utf-8") as f:
+            action = f.read()
+        self.assertIn('check.py --site "$guide" --release "$VERSION" --tag "${TAG:-app-v$VERSION}"', action)
+
     def test_req_nfr_19_a_release_copy_without_an_install_page_fails(self):
         d = self.site("0.31.0", '<h2>0.31.0</h2>')
         os.remove(os.path.join(d, "start", "install.html"))

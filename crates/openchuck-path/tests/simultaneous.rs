@@ -890,3 +890,213 @@ fn req_op_02_cuts_stay_on_the_selected_region() {
     assert!(lo <= 20.0 + 0.05, "the cut stops short at x = {lo}");
     assert!(hi >= 40.0 - 0.1, "highest cut at x = {hi}");
 }
+
+/// A surface on which the tool finds nothing to rest on where its line
+/// starts between two positions along X: an exact part's drop that gives no
+/// answer between two faces, made small (issue #1009).
+#[derive(Debug)]
+struct NoToolBetween<'a> {
+    surface: &'a MeshSurface,
+    x: (f64, f64),
+    /// How many drops found nothing for being there.
+    refused: std::sync::atomic::AtomicUsize,
+    /// How many tool gap queries had a pose or a move over that X range,
+    /// where no move is fed.
+    checked_inside: std::sync::atomic::AtomicUsize,
+}
+
+impl openchuck_path::SurfaceSource for NoToolBetween<'_> {
+    fn bounds(&self) -> openchuck_types::geometry::Aabb {
+        self.surface.bounds()
+    }
+    fn project(&self, point: Point3) -> Option<openchuck_path::SurfacePoint> {
+        self.surface.project(point)
+    }
+    fn cast_ray(
+        &self,
+        origin: Point3,
+        direction: openchuck_types::geometry::UnitVec3,
+        max_distance: f64,
+    ) -> Option<openchuck_path::RayHit> {
+        self.surface.cast_ray(origin, direction, max_distance)
+    }
+    fn tessellation(&self) -> &openchuck_types::mesh::TriangleMesh {
+        self.surface.tessellation()
+    }
+    fn drop_tool(
+        &self,
+        profile: &openchuck_types::tool::RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+    ) -> Option<openchuck_path::Contact> {
+        if line.origin.x > self.x.0 && line.origin.x < self.x.1 {
+            self.refused
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return None;
+        }
+        self.surface.drop_tool(profile, line)
+    }
+    fn tool_gap(
+        &self,
+        profile: &openchuck_types::tool::RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+        query: &openchuck_path::GapQuery,
+    ) -> Option<openchuck_path::ToolGap> {
+        // Any query of a move, or a pose, over that X range: no tool is
+        // found there, so no move kept has an end there, and a query over it
+        // checks the move left out across it, at a pose or in pieces of any
+        // length.
+        let (x0, x1) = (line.origin.x, line.origin.x + query.sweep.x);
+        if x0.min(x1) <= self.x.1 && x0.max(x1) >= self.x.0 {
+            self.checked_inside
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.surface.tool_gap(profile, line, query)
+    }
+}
+
+/// The longest cutting move of `path` by the distance between its ends'
+/// tips: that distance and the two ends.
+fn longest_cut(path: &GeneratedPath) -> (f64, ToolPose, ToolPose) {
+    cuts(path)
+        .into_iter()
+        .map(|(from, s)| ((s.end.tip - from.tip).length(), from, s.end))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .unwrap()
+}
+
+#[test]
+fn req_op_12_a_long_move_with_no_tool_at_its_middle_is_not_fed_across() {
+    // Issue #1009. A shaft with a shoulder 6 mm high: beside it the 3 mm
+    // ball climbs from the low side to the corner in one step, so two tool
+    // positions as close as wanted on the track are over 4 mm apart. The
+    // straight move between them is tested at its middle and kept (it is
+    // along the tool's own axis).
+    let mesh = MeshSurface::new(&openchuck_testkit::parts::revolve(
+        &[(0.0, 6.0), (10.005, 6.0), (10.005, 12.0), (20.0, 12.0)],
+        180,
+    ))
+    .unwrap();
+    let f = Fixture::new(mesh, 13.0, &ball(3.0));
+    let v = values(1.0, &[]);
+    let plain = simultaneous(&f, &v);
+    let (length, from, to) = longest_cut(&plain);
+    assert!(length > 4.0, "{length}");
+
+    // Now the tool finds nothing to rest on just where that step is, as an
+    // exact part's drop can between two faces. The move across has no tool
+    // at its middle, so nothing tests it: it must not be fed. The pass
+    // breaks there, and both sides are still cut.
+    let (lo, hi) = (from.tip.x.min(to.tip.x), from.tip.x.max(to.tip.x));
+    let surface = NoToolBetween {
+        surface: &f.surface,
+        x: (lo - 1e-4, hi + 1e-4),
+        refused: std::sync::atomic::AtomicUsize::new(0),
+        checked_inside: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let input = openchuck_path::StrategyInput {
+        surface: &surface,
+        ..f.input()
+    };
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
+    assert!(surface.refused.load(std::sync::atomic::Ordering::Relaxed) > 0);
+    let (longest, a, b) = longest_cut(&path);
+    assert!(
+        longest <= 1.5,
+        "a cutting move of {longest:.3} mm from X {:.4} to X {:.4} crosses where no tool was found",
+        a.tip.x,
+        b.tip.x
+    );
+    let xs: Vec<f64> = cuts(&path).iter().map(|(_, s)| s.end.tip.x).collect();
+    assert!(xs.iter().any(|x| *x < lo - 1.0));
+    assert!(xs.iter().any(|x| *x > hi + 1.0));
+}
+
+#[test]
+fn req_op_12_with_the_check_on_a_move_left_out_as_a_link_is_not_checked_or_fed() {
+    // Issue #1009's move again, with the Thorough gouge check on (decision
+    // record 0729, the review of 2 Dec 2026, the broken-move finding). The
+    // move across the step has no tool at its middle, so the pass breaks
+    // there and the move is a link, not a cut: the check has nothing to
+    // prove on it, so it is not checked (a failed check would list a gouge
+    // area for a move that is not cut, and split it), and it is not fed.
+    let mesh = MeshSurface::new(&openchuck_testkit::parts::revolve(
+        &[(0.0, 6.0), (10.005, 6.0), (10.005, 12.0), (20.0, 12.0)],
+        180,
+    ))
+    .unwrap();
+    let f = Fixture::new(mesh, 13.0, &ball(3.0));
+    // Where the step is, found with the check off as issue #1009's test
+    // finds it.
+    let plain = simultaneous(&f, &values(1.0, &[]));
+    let (length, from, to) = longest_cut(&plain);
+    assert!(length > 4.0, "{length}");
+    let (lo, hi) = (from.tip.x.min(to.tip.x), from.tip.x.max(to.tip.x));
+    let surface = NoToolBetween {
+        surface: &f.surface,
+        x: (lo - 1e-4, hi + 1e-4),
+        refused: std::sync::atomic::AtomicUsize::new(0),
+        checked_inside: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let input = openchuck_path::StrategyInput {
+        surface: &surface,
+        ..f.input()
+    };
+    let mut v = values(1.0, &[]);
+    v.insert(
+        parameter::THOROUGH_CHECK.to_owned(),
+        ParameterValue::Flag(true),
+    );
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
+    assert!(surface.refused.load(std::sync::atomic::Ordering::Relaxed) > 0);
+    let (longest, a, b) = longest_cut(&path);
+    assert!(
+        longest <= 1.5,
+        "a cutting move of {longest:.3} mm from X {:.4} to X {:.4} crosses where no tool was found",
+        a.tip.x,
+        b.tip.x
+    );
+    // The move across is not checked: no query of the gouge check has a
+    // move across the step, where no tool was found.
+    assert_eq!(
+        surface
+            .checked_inside
+            .load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
+}
+
+#[test]
+fn req_op_12_a_short_move_with_no_tool_at_its_middle_is_kept() {
+    // The other side of issue #1009's rule: on a plain cylinder two
+    // neighbouring tool positions are closer than the tool's radius, and a
+    // middle with nothing under it (a hole narrower than the tool, a seam)
+    // is no reason to break the pass. The path is the same with and without
+    // the gap.
+    let part = Cylinder {
+        radius: 6.0,
+        length: 20.0,
+    };
+    let f = fixture(&part, 40, 180, &ball(3.0));
+    let v = values(1.0, &[]);
+    let plain = simultaneous(&f, &v);
+    // The middle of one move, well inside the part.
+    let (from, s) = cuts(&plain)
+        .into_iter()
+        .find(|(from, s)| from.tip.x > 10.0 && s.end.tip.x > from.tip.x)
+        .unwrap();
+    let middle = 0.5 * (from.tip.x + s.end.tip.x);
+    let half = 0.25 * (s.end.tip.x - from.tip.x);
+    let surface = NoToolBetween {
+        surface: &f.surface,
+        x: (middle - half, middle + half),
+        refused: std::sync::atomic::AtomicUsize::new(0),
+        checked_inside: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let input = openchuck_path::StrategyInput {
+        surface: &surface,
+        ..f.input()
+    };
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
+    assert!(surface.refused.load(std::sync::atomic::Ordering::Relaxed) > 0);
+    assert_eq!(path.group.segments, plain.group.segments);
+}

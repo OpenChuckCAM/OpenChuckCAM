@@ -204,6 +204,10 @@ impl Shell {
             self.play
                 .set_band_filter(&self.results.filter, &mut self.viewport);
         }
+        // Go to on Highest or Load (issue #935).
+        if let Some(go_to) = self.results.take_go_to() {
+            self.play.go_to(go_to.operation, go_to.first);
+        }
     }
 
     /// The header: the name in an editable field (when the item has a name of
@@ -423,7 +427,7 @@ impl Shell {
                                 ui,
                                 "Position",
                                 setup_form::POSITION_EXPLAINED,
-                                setup_form::position_on_axis(extent.as_ref()),
+                                setup_form::position_on_axis(&setup, extent.as_ref()),
                             );
                             field_row::note_line(
                                 ui,

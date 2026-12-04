@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (TOOL-LOAD, TL-1c; issue #844; decision 0698, the owner's ruling B on Q-TL2A-2)
+
+- **Added:** `MoveLoad::swept`, how far the middle of the flute in the material travelled during the move. **Changed:** `ToolLoad::summarise` takes the stretches and their cut sections along it instead of the tip's travel, so a turn of A near the rotary axis gives the cut's cross-section, not a figure without bound. Passes along X are unchanged; the removal rate and the engaged length are unchanged.
+
+## Unreleased (TOOL-LOAD, TL-2a; issues #844 and #960; decision 0698, accepted)
+
+- **Added:** `DexelStock` answers `StockModel::top_over_disc`: the highest material over the tool's disc along the tool axis, read from the columns the disc covers and never below the material there (within a cell). The flute check is exact on the stock earlier operations left, and Limit tool load reads its depths from it.
+- **Changed, same output:** `ToolLoad::summarise` keeps the longest engaged length of a stretch in a monotonic deque instead of scanning the stretch (#960, item 1).
+
 ## Unreleased (TOOL-LOAD, TL-1; issue #844; decision 0698, accepted)
 
 - **Added:** the tool-load measure (SIM-16). `GroupResult::load` (`ToolLoad`) holds, for each move of a simulated group, the volume removed, the lowest and highest point removed along the tool axis and the tip's travel through the part (`MoveLoad`); `ToolLoad::summarise(group, limit)` gives the `LoadSummary`: stretches of one tool diameter of travel, those past the limit, the heaviest cut section, the highest removal rate, the longest engaged length, and the material removed over the cutting time. Deterministic at any thread count. A replay (`stock_at`) does not measure. Additive; `GroupResult` gains a public field.

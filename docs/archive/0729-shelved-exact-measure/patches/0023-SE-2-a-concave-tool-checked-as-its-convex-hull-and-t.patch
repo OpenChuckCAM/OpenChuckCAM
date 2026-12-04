@@ -1,0 +1,485 @@
+From 5ff04d6ac66a17717043cea82586aa17e78c1f2a Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 01:24:26 +0000
+Subject: [PATCH 23/39] SE-2: a concave tool checked as its convex hull, and
+ the owner's wording for unproven areas
+
+The project owner's answers of 27 Nov 2026, relayed: "Concave Q1 B",
+texts 1 and 2, and Q-D B.
+
+- A profile that is not convex is taken as its convex hull, each
+  corner-rounding arc replaced by its chord (cutter::convex_hull_profile).
+  This applies both in the gap query's outline, which before took the
+  cylinder of the cutting radius, and for the move check's grown tools,
+  which before refused such a profile. Where the chords do not make the
+  profile convex, the cylinder is still taken (cutter::convex_cover).
+- UnreachedReason::WouldGouge gains two fields: `found`, whether a point
+  that deep was found, and `hull`, whether the tool was checked as its
+  hull. This is a breaking change, part of SE-2's minor bump.
+- The texts:
+  - a concave tool's areas get texts 1 and 2;
+  - an area with no deeper point found says it could not be shown to
+    stay within the tolerance;
+  - the warning's first sentence adds "or could not be shown to stay
+    within it". Before, such an area printed the tolerance as its depth.
+
+Tests:
+- the non-convex tool-gap test, renamed for the hull and its closed form
+  (0.75, where the cylinder read 0.25), was watched to fail;
+- two wording tests were written before the texts.
+
+Lane SIMUL-EDGE, SE-2 integration steps 4 and 5. Local only.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEio1igy9GEBpYPeg9pPq
+---
+ crates/openchuck-path/src/assemble.rs     |  10 ++
+ crates/openchuck-path/src/cutter.rs       |  51 ++++++
+ crates/openchuck-path/src/gap.rs          |   9 +-
+ crates/openchuck-path/src/simultaneous.rs | 191 ++++++++++++++++++++--
+ crates/openchuck-path/tests/tool_gap.rs   |  12 +-
+ 5 files changed, 252 insertions(+), 21 deletions(-)
+
+diff --git a/crates/openchuck-path/src/assemble.rs b/crates/openchuck-path/src/assemble.rs
+index 2dfc831f..e5c21260 100644
+--- a/crates/openchuck-path/src/assemble.rs
++++ b/crates/openchuck-path/src/assemble.rs
+@@ -122,6 +122,16 @@ pub enum UnreachedReason {
+         depth: f64,
+         /// The operation's tolerance, in millimetres.
+         tolerance: f64,
++        /// Whether a point of the surface was found that deep. When not,
++        /// the check could not show the move stays within the tolerance,
++        /// but found no cut deeper than it either, and `depth` is the
++        /// tolerance (the project owner's wording of 27 Nov 2026).
++        found: bool,
++        /// Whether the tool's profile is not convex and was checked as its
++        /// convex hull, its hollow counted as solid (the project owner's
++        /// answer of 27 Nov 2026, "Concave Q1 B"): the real tool may clear
++        /// the area.
++        hull: bool,
+     },
+     /// The tool reaches it, but the part there is a wall thinner than the
+     /// move check's layer: the tool beside it lies within the layer of its
+diff --git a/crates/openchuck-path/src/cutter.rs b/crates/openchuck-path/src/cutter.rs
+index 1cc56a4f..74f873f3 100644
+--- a/crates/openchuck-path/src/cutter.rs
++++ b/crates/openchuck-path/src/cutter.rs
+@@ -776,6 +776,57 @@ fn piece_normal(piece: &ProfilePiece, p: ProfilePoint) -> (f64, f64) {
+     }
+ }
+ 
++/// The convex hull of `profile`: the profile itself when it is convex;
++/// otherwise each arc that bulges into the tool (a corner-rounding arc)
++/// replaced by its chord (the project owner's answer of 27 Nov 2026,
++/// "Concave Q1 B", relayed). The hull holds the tool, so a gap proven for
++/// it holds for the tool, and a cut it reads is at most the tool's own plus
++/// the hollow it fills. `None` when the chords do not make the profile
++/// convex (a hollow between convex parts); the caller then takes the
++/// cylinder of the cutting radius, which holds any profile.
++pub(crate) fn convex_hull_profile(profile: &RevolvedProfile) -> Option<RevolvedProfile> {
++    if profile.is_convex() {
++        return Some(profile.clone());
++    }
++    let segments = profile
++        .pieces()
++        .iter()
++        .map(|p| match *p {
++            ProfilePiece::Arc {
++                end,
++                centre,
++                convex: true,
++                ..
++            } => ProfileSegment::Arc { to: end, centre },
++            _ => ProfileSegment::Line { to: p.end() },
++        })
++        .collect();
++    let hull = ToolProfile { segments }.validate().ok()?;
++    hull.is_convex().then_some(hull)
++}
++
++/// A convex profile holding `profile`: its convex hull
++/// ([`convex_hull_profile`]), or the cylinder of its cutting radius when the
++/// hull is not found. `None` only for a profile whose cylinder cannot be
++/// made (no radius or no height).
++pub(crate) fn convex_cover(profile: &RevolvedProfile) -> Option<RevolvedProfile> {
++    convex_hull_profile(profile).or_else(|| {
++        let (r, top) = (profile.cutting_radius(), profile.top());
++        ToolProfile {
++            segments: vec![
++                ProfileSegment::Line {
++                    to: ProfilePoint::new(r, 0.0),
++                },
++                ProfileSegment::Line {
++                    to: ProfilePoint::new(r, top),
++                },
++            ],
++        }
++        .validate()
++        .ok()
++    })
++}
++
+ /// The tool grown by `offset` in every direction (the Minkowski sum of the
+ /// revolved tool and a ball of that radius), for stock to leave: a drop with
+ /// the grown tool leaves `offset` of material on the surface (OP-11).
+diff --git a/crates/openchuck-path/src/gap.rs b/crates/openchuck-path/src/gap.rs
+index 317c2bb0..bc9fb88e 100644
+--- a/crates/openchuck-path/src/gap.rs
++++ b/crates/openchuck-path/src/gap.rs
+@@ -384,14 +384,19 @@ pub(crate) struct Outline {
+     pieces: Vec<ProfilePiece>,
+     radius: f64,
+     top: f64,
+-    /// Whether the outline is the profile's own (convex) or its bounding
+-    /// cylinder.
++    /// Whether the outline is the profile's own (convex, or the convex hull
++    /// of a profile that is not) or its bounding cylinder.
+     own: bool,
+     lower: Vec<ProfilePiece>,
+ }
+ 
+ impl Outline {
+     pub(crate) fn new(profile: &RevolvedProfile) -> Self {
++        // A profile that is not convex is taken as its convex hull, which
++        // holds it ([`crate::cutter::convex_hull_profile`]), or else as the
++        // cylinder of its cutting radius.
++        let hull = crate::cutter::convex_hull_profile(profile);
++        let profile = hull.as_ref().unwrap_or(profile);
+         let radius = profile.cutting_radius();
+         let top = profile.top();
+         let tip = ProfilePoint::TIP;
+diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
+index 589340db..231d5f2f 100644
+--- a/crates/openchuck-path/src/simultaneous.rs
++++ b/crates/openchuck-path/src/simultaneous.rs
+@@ -858,6 +858,11 @@ struct Gouge {
+     /// When the move failed only beside a wall thinner than the layer: the
+     /// wall's thickness there and its exact face, if it has one.
+     thin: Option<(f64, Option<u32>)>,
++    /// Whether a surface point that deep was found (see
++    /// [`UnreachedReason::WouldGouge`]).
++    found: bool,
++    /// Whether the tool was checked as its convex hull.
++    hull: bool,
+ }
+ 
+ /// The points a move is refined into, and the most material it leaves.
+@@ -1058,10 +1063,18 @@ fn run(
+     let body = hidden::body(&grown, input.shank, leave);
+     // The move check's grown tools: a tenth of the allowance, then each a
+     // quarter of the last (decision record SIMUL-EDGE-1, Q3).
++    // A tool whose profile is not convex is checked as its convex hull,
++    // which holds it (the project owner's answer of 27 Nov 2026, "Concave
++    // Q1 B", relayed): the grown tools are grown from that.
++    let cover = cutter::convex_cover(&grown).ok_or_else(|| {
++        PathError::Surface(
++            "the tool's profile has no convex cover to check its moves with".to_owned(),
++        )
++    })?;
+     let checks = (0..CHECK_LEVELS)
+         .map(|l| {
+             let d = CHECK_GROWTH * tolerance / 4_f64.powi(l as i32);
+-            cutter::grow_profile(&grown, d).map(|p| (d, p))
++            cutter::grow_profile(&cover, d).map(|p| (d, p))
+         })
+         .collect::<Result<Vec<_>>>()?;
+     let mut plan = Plan {
+@@ -1510,6 +1523,8 @@ fn gouge_areas(mut gouges: Vec<Gouge>, tolerance: f64) -> Vec<crate::assemble::U
+             None => UnreachedReason::WouldGouge {
+                 depth: g.depth,
+                 tolerance,
++                found: g.found,
++                hull: g.hull,
+             },
+         };
+         let joined = areas.iter_mut().rev().find(|u| {
+@@ -1529,7 +1544,10 @@ fn gouge_areas(mut gouges: Vec<Gouge>, tolerance: f64) -> Vec<crate::assemble::U
+                 u.a = (u.a.0.min(lo + shift), u.a.1.max(hi + shift));
+                 u.area += area;
+                 match (&mut u.reason, reason) {
+-                    (UnreachedReason::WouldGouge { depth, .. }, _) => *depth = depth.max(g.depth),
++                    (UnreachedReason::WouldGouge { depth, found, .. }, _) => {
++                        *depth = depth.max(g.depth);
++                        *found = *found || g.found;
++                    }
+                     (
+                         UnreachedReason::ThinWall {
+                             thickness, face, ..
+@@ -1586,17 +1604,41 @@ fn gouge_warning(
+         return None;
+     }
+     let count = crate::words::counted(areas.len(), "area", "areas");
++    let flags = |u: &crate::assemble::Unreached| match u.reason {
++        crate::assemble::UnreachedReason::WouldGouge { found, hull, .. } => (found, hull),
++        _ => (true, false),
++    };
++    let list = unreached_list(areas, diameter, max_lean);
++    // The project owner's wording (27 Nov 2026, relayed): text 1 for a tool
++    // checked as its convex hull; else the first sentence says a move could
++    // also be left out unproven (Q-D B).
++    let text = if areas.iter().any(|u| flags(u).1) {
++        format!(
++            "simultaneous finishing leaves {count} of the part uncut, because the tool could \
++             not be proven to stay within the tolerance there: {list}. This tool's profile is \
++             concave, and the check counts the hollow of the profile as solid, so the real tool \
++             may clear some of these areas, but that could not be proven; finish them with \
++             another strategy or a convex tool, then check them in the simulation before \
++             running the program"
++        )
++    } else {
++        let or_not = if areas.iter().all(|u| flags(u).0) {
++            ""
++        } else {
++            ", or could not be shown to stay within it"
++        };
++        format!(
++            "simultaneous finishing leaves {count} of the part uncut, because following \
++             the surface there would gouge (overcut) the finished surface by more than the \
++             tolerance{or_not}: {list}; finish them with another strategy or a smaller tool, \
++             then check them in the simulation before running the program"
++        )
++    };
+     Some(Notice {
+         level: Level::Warning,
+         topic: Some(topic::UNREACHED_AREAS.to_owned()),
+         segment: None,
+-        text: format!(
+-            "simultaneous finishing leaves {count} of the part uncut, because following \
+-             the surface there would gouge (overcut) the finished surface by more than the \
+-             tolerance: {}; finish them with another strategy or a smaller tool, then check them \
+-             in the simulation before running the program",
+-            unreached_list(areas, diameter, max_lean)
+-        ),
++        text,
+         setting: None,
+         acknowledgement: None,
+     })
+@@ -1771,7 +1813,29 @@ pub(crate) fn unreached_list(
+                      {layer} mm, so the tool cannot be proven clear of its far side; a wall this \
+                      thin is unlikely to survive milling"
+                 ),
+-                UnreachedReason::WouldGouge { depth, tolerance } => format!(
++                UnreachedReason::WouldGouge {
++                    depth,
++                    tolerance,
++                    hull: true,
++                    ..
++                } => format!(
++                    "left uncut: with the hollow of the tool's concave profile counted as \
++                     solid, the tool would reach about {depth:.3} mm into the finished surface \
++                     here, more than the tolerance of {tolerance} mm; the real tool may clear \
++                     it, but this could not be proven"
++                ),
++                UnreachedReason::WouldGouge {
++                    tolerance,
++                    found: false,
++                    ..
++                } => format!(
++                    "left uncut: following the surface here could not be shown to stay within \
++                     the tolerance of {tolerance} mm of the finished surface; no cut deeper than \
++                     that was found, but the check could not rule one out"
++                ),
++                UnreachedReason::WouldGouge {
++                    depth, tolerance, ..
++                } => format!(
+                     "left uncut: following the surface here would gouge the finished surface, \
+                      cutting about {depth:.3} mm into it, more than the tolerance of \
+                      {tolerance} mm"
+@@ -3111,7 +3175,7 @@ impl Plan<'_> {
+                         // SIMUL-EDGE-1, Q4): the move is left out and the
+                         // place marked, never refused.
+                         out.gouges
+-                            .push(self.gouge(a, b, error, mid.contact.contact, None));
++                            .push(self.gouge(a, b, error, mid.contact.contact, None, true));
+                         out.points.push(None);
+                         out.points.push(Some(*b));
+                         return Ok(());
+@@ -3148,7 +3212,7 @@ impl Plan<'_> {
+         // only when the whole tool over the whole move cuts no deeper than
+         // allowed. One that fails is halved, then raised at its middle;
+         // after that it is left out and the place marked.
+-        if let Some((cut, deepest, thin)) = self.gouges(a, b) {
++        if let Some((cut, deepest, thin, found)) = self.gouges(a, b) {
+             // A thin wall stays thin however the move is split.
+             if thin.is_none() && depth < MAX_DEPTH + RAISES && out.gouge_splits > 0 {
+                 out.gouge_splits -= 1;
+@@ -3162,7 +3226,7 @@ impl Plan<'_> {
+                     return self.refine_from(track, axis, &m, b, depth + 1, None, out);
+                 }
+             }
+-            out.gouges.push(self.gouge(a, b, cut, deepest, thin));
++            out.gouges.push(self.gouge(a, b, cut, deepest, thin, found));
+             out.points.push(None);
+         }
+         out.points.push(Some(*b));
+@@ -3181,7 +3245,11 @@ impl Plan<'_> {
+     /// the shift as it is seen at the first pose, so the proof is for the
+     /// move itself and the whole allowance is the check's.
+     #[allow(clippy::type_complexity)]
+-    fn gouges(&self, a: &Node, b: &Node) -> Option<(f64, Point3, Option<(f64, Option<u32>)>)> {
++    fn gouges(
++        &self,
++        a: &Node,
++        b: &Node,
++    ) -> Option<(f64, Point3, Option<(f64, Option<u32>)>, bool)> {
+         let rotary = &self.input.rotary;
+         let (a0, a1) = (a.a, Degrees(crate::rotary::nearest_turn(b.a, a.a).0));
+         let pb = rotary.to_axis(b.contact.tip, b.a);
+@@ -3258,7 +3326,10 @@ impl Plan<'_> {
+         )?;
+         let query = move_query(Vec3::ZERO, self.allowed);
+         let thin = self.thin_wall(&grown, &query, &g, profile);
+-        Some((-g.upper.min(g.lower.max(-self.allowed)), g.at, thin))
++        // A real point deeper than allowed was found, or only the bound
++        // fell short of proving the move.
++        let found = g.upper < -self.allowed;
++        Some((-g.upper.min(g.lower.max(-self.allowed)), g.at, thin, found))
+     }
+ 
+     /// Whether a move part the check failed (`g`, from `query` on `line`)
+@@ -3304,6 +3375,7 @@ impl Plan<'_> {
+         depth: f64,
+         deepest: Point3,
+         thin: Option<(f64, Option<u32>)>,
++        found: bool,
+     ) -> Gouge {
+         Gouge {
+             points: [a.contact.contact, b.contact.contact, deepest],
+@@ -3311,6 +3383,8 @@ impl Plan<'_> {
+             depth,
+             width: 2.0 * self.input.tool.cutting_radius(),
+             thin,
++            found,
++            hull: !self.convex,
+         }
+     }
+ 
+@@ -3676,6 +3750,93 @@ fn taut_vertices(x: &[f64], lo: &[f64], hi: &[f64], start: f64, end: f64) -> Vec
+ mod tests {
+     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+     use super::*;
++
++    /// An area left out for a gouge, at X 1 to 2 all round.
++    fn gouged_area(depth: f64, found: bool, hull: bool) -> crate::assemble::Unreached {
++        crate::assemble::Unreached {
++            x: (1.0, 2.0),
++            a: (0.0, 360.0),
++            area: 3.0,
++            reason: crate::assemble::UnreachedReason::WouldGouge {
++                depth,
++                tolerance: 0.01,
++                found,
++                hull,
++            },
++            points: Vec::new(),
++        }
++    }
++
++    #[test]
++    fn req_op_12_req_nfr_12_a_cut_not_ruled_out_is_said_so_not_called_a_gouge() {
++        // The project owner's wording of 27 Nov 2026 (Q-D B, relayed): where
++        // no deeper point was found, the area says the check could not rule
++        // a cut out, not that the tool would cut; the warning's first
++        // sentence says either.
++        let areas = [gouged_area(0.01, false, false)];
++        let text = gouge_warning(&areas, 6.0, 30.0).unwrap().text;
++        assert!(
++            text.contains(
++                "would gouge (overcut) the finished surface by more than the tolerance, or \
++                 could not be shown to stay within it:"
++            ),
++            "{text}"
++        );
++        assert!(
++            text.contains(
++                "left uncut: following the surface here could not be shown to stay within \
++                 the tolerance of 0.01 mm of the finished surface; no cut deeper than that was \
++                 found, but the check could not rule one out"
++            ),
++            "{text}"
++        );
++        assert!(!text.contains("cutting about"), "{text}");
++        // A cut found deeper keeps the wording the owner gave first.
++        let found = [gouged_area(0.03, true, false)];
++        let text = gouge_warning(&found, 6.0, 30.0).unwrap().text;
++        assert!(
++            text.contains(
++                "would gouge (overcut) the finished surface by more than the tolerance: "
++            ),
++            "{text}"
++        );
++        assert!(text.contains("cutting about 0.030 mm into it"), "{text}");
++    }
++
++    #[test]
++    fn req_op_12_req_nfr_12_a_concave_tool_s_areas_say_its_hollow_was_counted_as_solid() {
++        // The project owner's texts 1 and 2 of 27 Nov 2026 (relayed), for a
++        // tool checked as its convex hull; kept for both cases (Q-D B).
++        for found in [true, false] {
++            let areas = [gouged_area(0.02, found, true)];
++            let text = gouge_warning(&areas, 6.0, 30.0).unwrap().text;
++            assert!(
++                text.starts_with(
++                    "simultaneous finishing leaves 1 area of the part uncut, because the tool \
++                     could not be proven to stay within the tolerance there: "
++                ),
++                "{text}"
++            );
++            assert!(
++                text.ends_with(
++                    ". This tool's profile is concave, and the check counts the hollow of the \
++                     profile as solid, so the real tool may clear some of these areas, but that \
++                     could not be proven; finish them with another strategy or a convex tool, \
++                     then check them in the simulation before running the program"
++                ),
++                "{text}"
++            );
++            assert!(
++                text.contains(
++                    "left uncut: with the hollow of the tool's concave profile counted as \
++                     solid, the tool would reach about 0.020 mm into the finished surface here, \
++                     more than the tolerance of 0.01 mm; the real tool may clear it, but this \
++                     could not be proven"
++                ),
++                "{text}"
++            );
++        }
++    }
+     use crate::surface::SurfaceSource;
+     use openchuck_types::mesh::TriangleMesh;
+ 
+diff --git a/crates/openchuck-path/tests/tool_gap.rs b/crates/openchuck-path/tests/tool_gap.rs
+index d569994e..f59911cc 100644
+--- a/crates/openchuck-path/tests/tool_gap.rs
++++ b/crates/openchuck-path/tests/tool_gap.rs
+@@ -514,10 +514,14 @@ fn req_op_12_tool_gap_accepted_above_a_depth_ends_once_proven() {
+ }
+ 
+ #[test]
+-fn req_op_12_tool_gap_of_a_profile_that_is_not_convex_is_its_cylinder() {
++fn req_op_12_tool_gap_of_a_profile_that_is_not_convex_is_its_hull() {
+     // A corner-rounding profile (a concave arc) is not convex; the query
+-    // answers for the cylinder of its cutting radius, which holds it, so
+-    // its answer is never less safe than the tool's own.
++    // answers for its convex hull, the arc replaced by its chord, which
++    // holds it, so its answer is never less safe than the tool's own (the
++    // project owner's answer of 27 Nov 2026, "Concave Q1 B", relayed). Here
++    // the hull's lowest point is the rounded corner's start, as the tool's
++    // own is: 1 - 0.5 sin 30 degrees above the plane (the cylinder of the
++    // cutting radius read 1 - 1.5 sin 30).
+     let profile = ToolProfile {
+         segments: vec![
+             ProfileSegment::Line {
+@@ -544,7 +548,7 @@ fn req_op_12_tool_gap_of_a_profile_that_is_not_convex_is_its_cylinder() {
+         &line(Point3::new(0.0, 0.0, 1.0), axis),
+         Vec3::ZERO,
+     );
+-    holds(&g, 1.0 - 1.5 * t.sin());
++    holds(&g, 1.0 - 0.5 * t.sin());
+ }
+ 
+ /// A source that answers only what the trait requires, so its tool gap is
+-- 
+2.43.0
+
