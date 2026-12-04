@@ -75,9 +75,7 @@ pub(crate) fn unrelieved(
         f64::INFINITY
     };
     // The depth the limit allows with the whole diameter cutting: the
-    // limit over the diameter (rule 1, without the turning term, which
-    // measures the tip's travel and grows without bound where these turns
-    // reach the rotary axis).
+    // limit over the diameter (rule 1).
     let allowed = (limit / diameter).min(flutes);
     if stepdown <= allowed {
         return None;
@@ -501,11 +499,6 @@ struct Station {
     depth: f64,
     width: f64,
     fresh: bool,
-    /// The tip's distance from the rotary axis, mm.
-    radius: f64,
-    /// How much of the tip's motion there is a turn about the rotary axis,
-    /// 0 to 1.
-    turning: f64,
 }
 
 /// Limit tool load on `passes`, when on (OP-29; decision record 0698, Q4):
@@ -592,8 +585,10 @@ fn relieve_with(
     // The depth one pass may take (rule 1): the limit over the width it
     // cuts, the distance to the operation's earlier cut beside it (its
     // stepover) and the whole diameter where nothing of the operation has
-    // cut within a diameter of it; less where the pass turns about the
-    // rotary axis ([`allowed_depth`]); never more than the flutes.
+    // cut within a diameter of it, on every pass, turning or not (the
+    // owner's answer A to Q-TL2A-TURN: SIM-16 measures the cut along the
+    // middle of the cutting edge in the material, so a cut's section is its
+    // width times its depth); never more than the flutes.
     // A cut beside a station is one at about its distance from the rotary
     // axis: within half a diameter, or for roughing half its Stepdown, so a
     // layer above or below is not taken for a neighbour.
@@ -626,10 +621,7 @@ fn relieve_with(
                 widths.sort_by(f64::total_cmp);
                 widths.get(widths.len() / 2).copied().unwrap_or(diameter)
             };
-            allowed.extend(
-                run.iter()
-                    .map(|st| allowed_depth(limit / width, st.radius, st.turning).min(flutes)),
-            );
+            allowed.extend(run.iter().map(|_| (limit / width).min(flutes)));
             // The run reaches to where the next one starts.
             let from = run.first().map_or(0.0, |st| st.s);
             let to = stations
@@ -933,51 +925,12 @@ fn stations(
             depth,
             width: nearest.unwrap_or(diameter).min(diameter),
             fresh: nearest.is_none_or(|d| d > FRESH_WIDTH * diameter),
-            radius: point.tip.y.hypot(point.tip.z),
-            turning: 0.0,
         });
     }
     for st in out.get(joined..).unwrap_or_default() {
         near.add(st.point.tip);
     }
-    // The share of the motion that turns about the rotary axis (X): the
-    // tip's direction of travel against the direction of a turn there.
-    let tips: Vec<Point3> = out.iter().map(|st| st.point.tip).collect();
-    for (i, st) in out.iter_mut().enumerate() {
-        let before = tips.get(i.saturating_sub(1)).copied();
-        let after = tips.get(i + 1).copied();
-        let (Some(p), Some(q)) = (before, after) else {
-            continue;
-        };
-        let along = q - p;
-        let length = along.length();
-        let tip = st.point.tip;
-        if length > 1e-12 && st.radius > 1e-12 {
-            // The direction a turn about +X moves the tip.
-            let round = Vec3::new(0.0, -tip.z, tip.y) * (1.0 / st.radius);
-            st.turning = (along.dot(round) / length).abs().min(1.0);
-        }
-    }
     Ok(out)
-}
-
-/// The depth whose cut section, as the simulation measures it, is `ratio`
-/// times the width cut (the limit over the width): where a share
-/// `turning` of the tip's motion is a turn about the rotary axis at
-/// `radius`, material higher up the tool sweeps further than the tip, so a
-/// cut `d` deep removes `width * (d + turning * d² / (2 radius))` per
-/// millimetre of the tip's travel. With no turn it is `ratio` (the record's
-/// rule 1); near the axis it is small. Never more than `ratio`, however
-/// small: a limit too small for the layers relief cuts is refused, not
-/// raised (CodeRabbit on #1136).
-fn allowed_depth(ratio: f64, radius: f64, turning: f64) -> f64 {
-    let k = turning.clamp(0.0, 1.0) / (2.0 * radius.max(1e-3));
-    if k * ratio < 1e-9 {
-        ratio
-    } else {
-        // k d² + d - ratio = 0.
-        2.0 * ratio / (1.0 + (1.0 + 4.0 * k * ratio).sqrt())
-    }
 }
 
 /// How deep the stock stands over the tool's end at `point`, along the tool
@@ -1235,26 +1188,6 @@ mod tests {
     }
 
     #[test]
-    fn req_op_29_the_allowed_depth_is_never_more_than_the_limit_allows() {
-        // CodeRabbit's review of be998d8b on #1136: the allowed depth is the
-        // limit over the width, less on a turning pass, and never more,
-        // however small the limit; a limit too small to cut in the layers
-        // relief makes is refused, not raised.
-        for ratio in [4.0, 0.1, 1e-3, 3.15e-4, 1e-6] {
-            for (radius, turning) in [(10.0, 0.0), (10.0, 1.0), (0.5, 1.0), (1e-6, 1.0)] {
-                let d = allowed_depth(ratio, radius, turning);
-                assert!(d > 0.0 && d.is_finite(), "{ratio} {radius} {turning}: {d}");
-                assert!(
-                    d <= ratio * (1.0 + 1e-12),
-                    "{ratio} {radius} {turning}: {d}"
-                );
-            }
-            // A pass that does not turn is allowed the limit over the width.
-            assert!((allowed_depth(ratio, 10.0, 0.0) - ratio).abs() <= 1e-12 * ratio);
-        }
-    }
-
-    #[test]
     fn req_nfr_07_a_long_loop_checks_for_cancelling_every_so_many_steps() {
         // CodeRabbit's follow-up on #1136: the sampling of a pass and each
         // traverse of the layers tick a counter that checks the job every
@@ -1301,8 +1234,6 @@ mod tests {
                     depth: 10.0,
                     width: 4.0,
                     fresh: true,
-                    radius: 10.0,
-                    turning: 0.0,
                 }
             })
             .collect();

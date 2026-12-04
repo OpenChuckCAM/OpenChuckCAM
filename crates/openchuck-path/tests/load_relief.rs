@@ -475,13 +475,17 @@ fn req_op_29_rotary_roughing_cuts_a_heavy_zone_in_two_half_layers() {
         "{levels:?}"
     );
     // Only where a layer's first pass slots the whole diameter is half a
-    // layer still too deep.
+    // layer still too deep. These passes turn about the rotary axis, and
+    // what they are allowed is the limit over the diameter, 1.5 / 3.175 =
+    // 0.472 mm (rule 1 on every pass: the owner's answer A to Q-TL2A-TURN,
+    // 4 Dec 2026, which drops the turning correction of Q-TL2A-1, under
+    // which it was 0.464 mm).
     for n in on
         .notices
         .iter()
         .filter(|n| n.text.contains("could not keep"))
     {
-        assert!(n.text.contains("0.464 mm is allowed"), "{}", n.text);
+        assert!(n.text.contains("0.472 mm is allowed"), "{}", n.text);
     }
 }
 
