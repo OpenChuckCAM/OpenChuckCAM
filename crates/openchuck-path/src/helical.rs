@@ -791,7 +791,8 @@ fn passes(
             .chain(order_note)
             .chain(spaced_note)
             .chain(layered)
-            .chain(relief.note.or(past_relief.note))
+            .chain(relief.note)
+            .chain(past_relief.note)
             .chain(free.notes)
             .collect();
         let mut warnings = free.warnings;

@@ -350,6 +350,9 @@ pub fn zones(stations: &[(f64, f64)], allowed: f64, diameter: f64) -> (Vec<Zone>
 
 /// The number of layers over a zone (rule 5): its deepest stock over the
 /// allowed depth, rounded up, the same along the whole zone; at least one.
+/// Never capped: a zone that needs more layers than relief cuts over one
+/// stretch ([`MOST_LAYERS`]) is refused, not cut in fewer, deeper layers
+/// (CodeRabbit on #1136).
 #[must_use]
 pub fn layer_count(deepest: f64, allowed: f64) -> usize {
     if !(deepest.is_finite() && allowed.is_finite() && allowed > 0.0) {
@@ -359,10 +362,17 @@ pub fn layer_count(deepest: f64, allowed: f64) -> usize {
     if n <= 1.0 {
         1
     } else {
-        // A count far past any pass's layers is held to a sane bound.
-        n.min(10_000.0) as usize
+        // A float past `usize` saturates.
+        n as usize
     }
 }
+
+/// The most layers relief cuts over one heavy stretch: a stretch that needs
+/// more is refused with the setting to change (NFR-07).
+pub const MOST_LAYERS: usize = 10_000;
+
+/// The most traverses [`layered`] makes over one stretch.
+const MOST_TRAVERSES: usize = 100_000;
 
 /// The names of the Limit tool load settings.
 pub mod parameter {
@@ -745,7 +755,20 @@ fn relieve_with(
                 .first()
                 .zip(span.last())
                 .map_or(0.0, |(a, b)| (b.s - a.s).abs());
-            let estimate = span.len() as f64 * traverses(n, deepest, slope, length);
+            let passes_over = traverses(n, deepest, slope, length);
+            if n > MOST_LAYERS || !passes_over.is_finite() || passes_over > MOST_TRAVERSES as f64 {
+                return Err(PathError::parameter(
+                    parameter::TOOL_LOAD_LIMIT,
+                    format!(
+                        "Limit tool load would cut the stock over these passes in {} where \
+                         it is deepest, more than the {MOST_LAYERS} it cuts over one stretch. \
+                         Set a larger Largest cut section for this operation, rough the part \
+                         first in this setup, or take a smaller stepover",
+                        crate::counted(n, "layer", "layers"),
+                    ),
+                ));
+            }
+            let estimate = span.len() as f64 * passes_over;
             if !estimate.is_finite() || points_made as f64 + estimate > most_points as f64 {
                 return Err(PathError::parameter(
                     parameter::RELIEF_POINTS,
@@ -1066,7 +1089,7 @@ fn layered(
     // Each traverse goes down at the ramp's slope until it stands at the
     // layer's height; a traverse that started at that height cuts the
     // layer, and the next goes down to the next layer.
-    for _ in 0..100_000 {
+    for _ in 0..MOST_TRAVERSES {
         context.check_cancelled()?;
         let at_height = (height - target(k)).abs() <= 1e-9;
         let order: Vec<&Station> = if forward {
@@ -1373,5 +1396,8 @@ mod tests {
         assert_eq!(zones(&stations, 1.0, f64::NAN), (Vec::new(), Vec::new()));
         assert_eq!(layer_count(f64::NAN, 1.0), 1);
         assert_eq!(layer_count(0.5, 1.0), 1);
+        // No cap: a count past what relief cuts is refused, not cut in
+        // fewer, deeper layers (CodeRabbit on #1136).
+        assert_eq!(layer_count(30.0, 0.001), 30_000);
     }
 }

@@ -621,10 +621,30 @@ fn req_op_29_req_nfr_07_a_limit_that_would_need_too_many_layers_is_refused() {
     // change, before the points are made (NFR-07).
     let f = cylinder(12.0);
     for s in [&AxialFinishing as &dyn Strategy, &HelicalFinishing] {
-        let err = made(&f, s, &limited(0.0001)).unwrap_err();
+        let err = made(&f, s, &limited(0.001)).unwrap_err();
         assert!(err.contains(RELIEF_POINTS), "{}: {err}", s.name());
         assert!(
             err.contains("Most points for layers"),
+            "{}: {err}",
+            s.name()
+        );
+        assert!(err.contains("Largest cut section"), "{}: {err}", s.name());
+    }
+}
+
+#[test]
+fn req_op_29_req_nfr_07_a_stretch_needing_more_layers_than_are_cut_is_refused() {
+    // CodeRabbit on #1136: a limit so small that a stretch needs more than
+    // the 10,000 layers relief cuts over one stretch is refused, naming the
+    // setting, and never cut in fewer layers each deeper than it allows
+    // (rule 5). The allowed depth is never below a micrometre, so this takes
+    // more than 10 mm of stock over the pass: 15 mm here.
+    let f = cylinder(25.0);
+    for s in [&AxialFinishing as &dyn Strategy, &HelicalFinishing] {
+        let err = made(&f, s, &limited(0.00001)).unwrap_err();
+        assert!(err.contains(TOOL_LOAD_LIMIT), "{}: {err}", s.name());
+        assert!(
+            err.contains("more than the 10000 it cuts over one stretch"),
             "{}: {err}",
             s.name()
         );

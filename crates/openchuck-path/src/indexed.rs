@@ -373,16 +373,27 @@ fn passes(
     let mut passes = relief.passes;
     // Then whole turns take the tool to the rotary axis past each point.
     let first = angles.first().copied().unwrap_or(0.0);
+    let mut turns_down = Vec::new();
     for end in &ends {
-        passes.extend(along.point_turns(
+        turns_down.extend(along.point_turns(
             end,
             parameters,
             (first, crate::axial::TURN_STEP),
             context,
         )?);
     }
+    // Limit tool load leaves these turns as they are: it says where they
+    // pass its limit (OP-29; CodeRabbit on #1136).
+    let point_load = crate::load_relief::unrelieved(
+        input,
+        &turns_down,
+        parameters,
+        "Finish to a point's turns down to the rotary axis",
+    );
+    passes.extend(turns_down);
     let mut pointed = crate::finishing::point_warnings(input, &ends, &[]);
     pointed.extend(relief.warnings);
+    pointed.extend(point_load);
     along.mark_low_links(&mut passes);
     Ok(Made {
         passes,
