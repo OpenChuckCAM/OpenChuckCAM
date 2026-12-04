@@ -182,7 +182,7 @@ pub fn warning(
          cut section of {:.2} mm²{}, with \
          {:.2} mm of the {:.2} mm flute in the material. A cut like this can be far \
          heavier than the tool and the machine are meant to take. Rough the setup \
-         first, use Finishing layers where the operation has them, take a smaller \
+         first, turn on Limit tool load where the operation has it, take a smaller \
          Stepdown or Stepover, or set this operation's Largest cut section if you \
          judge the load acceptable, and check the cut in the simulation. {}",
         limit.value,

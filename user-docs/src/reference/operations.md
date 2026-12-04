@@ -170,6 +170,9 @@ Cutting direction
 Finishing layers, Finish allowance, Stepdown
 : **Finishing layers** (off by default) cuts in layers the **Stepdown** apart along the tool axis, the last on the finished surface. The layers stop **Finish allowance** (default 0.1 mm, less than the stepdown) above the surface, and the final pass takes the rest. **Stepdown** comes from the tool's cutting data when it is not set, and is required with finishing layers on. Helical, axial and indexed finishing.
 
+Limit tool load
+: **Limit tool load** (off by default) keeps the cut within the operation's **Largest cut section** (see [Tool load and removal rate](../concepts/simulation.md#tool-load-and-removal-rate)) where the stock over a pass is deep. Before each pass it reads the stock over the pass at points a tenth of the tool's diameter apart, and finds the stretches where the stock is deeper than the limit allows: the limit divided by the width the pass cuts (its stepover, or the whole diameter where nothing beside it has been cut yet), and less on a pass that turns about the rotary axis, where the material higher up the tool sweeps further than the tip. A stretch starts where the stock passes that depth and ends only where it falls below 80 % of it; stretches less than two tool diameters apart are joined; and the stretches of neighbouring passes are made to line up, so a pass between two relieved passes is relieved too. Over each stretch, helical, axial and indexed finishing first cut equal layers above the pass, the same number all along the stretch, each starting and ending one tool diameter beyond it, going back and forth without lifting and stepping down from one layer to the next by a ramp no steeper than the **Ramp angle**; then the pass itself. Rotary roughing cuts a layer there in two halves. A heavy stretch shorter than three tool diameters is cut as it is and named in a warning, so the path never pecks at a small heavy area; where roughing's halves are still too deep, a warning says where. **Face free ends**' turns and **Finish to a point**'s turns keep stepping down by the **Stepdown**; where that is deeper than the limit allows with the whole tool cutting, a warning says so and where. **Most points for layers** (shown with Limit tool load on; 4,000,000 by default, from 100,000 to 50,000,000) is the most toolpath points the layers may add to the operation: where the layers would need more, the operation stops with an error that names the settings to change, instead of using a great deal of memory. Raise it only if the computer has the memory to spare. A stretch so deep for the limit that it would need more than 10,000 layers is refused the same way, never cut in fewer, deeper layers. The feed does not change. With Limit tool load on, **Finishing layers** is not offered: Limit tool load decides the layers. The depths are read from the stock as it is before the operation or the pass, so the simulation's measure afterwards is the check; it does not make a cut acceptable for your tool and machine. Helical, axial and indexed finishing, and rotary roughing.
+
 ## Rotary roughing
 
 Removes most of the material from the stock in layers, from the outside in. The part can turn continuously or be held at chosen angles. Use it before finishing, with a stock to leave for the finishing tool.
@@ -185,7 +188,7 @@ Removes most of the material from the stock in layers, from the outside in. The 
 | Smallest cut | 0.15 mm | Material standing less than this above the tool is treated as air. Keep it at least the simulation's cell size (0.1 mm by default). |
 | Passes | Spiral | Continuous form around the part: **Spiral**, one continuous spiral per layer, or **Rings**, one full turn at a time. |
 
-It also has **Extend past the stock**, and **Adaptive spacing** when its passes run along the axis.
+It also has **Extend past the stock**, **Limit tool load**, and **Adaptive spacing** when its passes run along the axis.
 
 ## Facing
 
@@ -232,7 +235,7 @@ Follows the surface in a spiral round the part as the tool moves along it: a gen
 | Scallop height / Allowed excess | 0 / 0.01 mm | See [the shared settings](#settings-some-strategies-share). |
 | Passes | Spiral | **Spiral** or **Rings** (one full turn at a time, at the start angle). |
 
-Also: **Exact STEP surface contact** (on), **Extend past the stock**, **Face free ends**, **Finish to a point**, **Finishing layers**, **Adaptive spacing**, **Pass order** and **Links between passes**.
+Also: **Exact STEP surface contact** (on), **Extend past the stock**, **Face free ends**, **Finish to a point**, **Finishing layers**, **Limit tool load**, **Adaptive spacing**, **Pass order** and **Links between passes**.
 
 ## Axial finishing
 
@@ -245,7 +248,7 @@ Passes along the length of the part, turning it a small step between passes. Use
 | Scallop height / Allowed excess | 0 / 0.01 mm | See [the shared settings](#settings-some-strategies-share). |
 | Largest step along X | 1 mm | The most X may advance between two points of a pass. |
 
-Also: **Exact STEP surface contact** (off), **Links between passes**, **Extend past the stock**, **Face free ends**, **Finish to a point**, **Finishing layers** and **Adaptive spacing**.
+Also: **Exact STEP surface contact** (off), **Links between passes**, **Extend past the stock**, **Face free ends**, **Finish to a point**, **Finishing layers**, **Limit tool load** and **Adaptive spacing**.
 
 ## Indexed finishing
 
@@ -259,7 +262,7 @@ Turns the part to each chosen angle, holds it still, and follows the surface alo
 | Direction | Zig-zag | As for axial finishing. |
 | Largest step along X | 1 mm | As for axial finishing. |
 
-Also: **Exact STEP surface contact** (on), **Links between passes**, **Extend past the stock**, **Finish to a point**, **Finishing layers** and **Adaptive spacing**. It has no Scallop height and no Face free ends.
+Also: **Exact STEP surface contact** (on), **Links between passes**, **Extend past the stock**, **Finish to a point**, **Finishing layers**, **Limit tool load** and **Adaptive spacing**. It has no Scallop height and no Face free ends.
 
 ## Simultaneous 4-axis finishing
 

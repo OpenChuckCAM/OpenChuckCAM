@@ -298,6 +298,9 @@ pub fn parameter_form(
         .iter()
         .filter(|spec| on_step || spec.name != EXACT_CONTACT)
         .filter(|spec| reversing_set || spec.name != names::RAMP_BACK_AND_FORTH)
+        // Limit tool load's limit is the operation's Largest cut section,
+        // which the form shows with the tool's figures (OP-29).
+        .filter(|spec| spec.name != openchuck_path::load_relief::parameter::TOOL_LOAD_LIMIT)
         .map(|spec| {
             let set = op.parameters.get(&spec.name).cloned();
             let (kind, default) = match &spec.kind {
