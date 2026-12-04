@@ -1111,7 +1111,14 @@ impl StockModel for DexelStock {
                 let quad_c = qx * qx + qy * qy - qa * qa - r * r;
                 // The `u` range inside the cylinder.
                 let inside = if quad_a < 1e-12 {
-                    (quad_c <= 0.0).then_some((f64::NEG_INFINITY, f64::INFINITY))
+                    // Along the columns: the line drifts sideways by up to
+                    // `sqrt(quad_a)` per unit of `u` over the stock's
+                    // height, so the column is taken where it is within `r`
+                    // and that drift (CodeRabbit on #1136).
+                    let reach = (b.min.z - centre.z).abs().max((b.max.z - centre.z).abs()) + r;
+                    let drift = quad_a.max(0.0).sqrt() * reach;
+                    let off = (qx * qx + qy * qy - qa * qa).max(0.0).sqrt();
+                    (off <= r + drift).then_some((f64::NEG_INFINITY, f64::INFINITY))
                 } else {
                     let disc = quad_b * quad_b - 4.0 * quad_a * quad_c;
                     (disc >= 0.0).then(|| {
@@ -1467,6 +1474,29 @@ mod tests {
             .top_over_disc(Point3::new(3.0, 0.0, 0.0), UnitVec3::Z, 0.15)
             .unwrap();
         assert!(clear.is_infinite() && clear < 0.0, "{clear}");
+    }
+
+    /// An axis all but along the columns drifts sideways over the stock's
+    /// height: a column just out of reach at the centre's height but within
+    /// it further along the axis is still read (CodeRabbit on #1136).
+    #[test]
+    fn req_sim_16_req_tl_04_an_axis_nearly_along_the_columns_still_reads_what_it_drifts_over() {
+        let stock = Stock::Box {
+            bounds: Aabb {
+                min: Point3::new(-0.05, 0.2, -10.0),
+                max: Point3::new(0.05, 0.3, 10.0),
+            },
+        };
+        let d = DexelStock::from_stock(&stock, None, 0.1).unwrap();
+        let axis = UnitVec3::new(Vec3::new(0.0, 5e-7, 1.0)).unwrap();
+        // The column's centre is at Y 0.25; the disc reaches 0.0002 short of
+        // it at the centre's height, and the axis drifts 0.0005 towards it
+        // over the 1,000 mm to the stock.
+        let radius = 0.25 - 0.5 * 0.1_f64.hypot(0.1) - 0.0002;
+        let top = d
+            .top_over_disc(Point3::new(0.0, 0.0, -1000.0), axis, radius)
+            .unwrap();
+        assert!(top.is_finite(), "{top}");
     }
 
     /// A disc or axis that is not a finite number has no answer (NFR-07).

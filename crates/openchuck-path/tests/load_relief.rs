@@ -398,18 +398,17 @@ fn req_op_29_a_pass_between_relieved_passes_is_relieved_too() {
     ]);
     let path = made_in(&f, &stock, &AxialFinishing, &limited(2.6));
     let by = relieved_by_angle(&path);
-    assert!(by.iter().any(|(_, up)| !*up) || by.iter().all(|(_, up)| *up));
-    for k in 0..by.len() {
-        let before = by[(k + by.len() - 1) % by.len()].1;
-        let after = by[(k + 1) % by.len()].1;
-        if before && after {
-            assert!(
-                by[k].1,
-                "the pass at {}° is left out: {by:?}",
-                by[k].0 as f64 / 10.0
-            );
-        }
-    }
+    // Every pass over the box is relieved: around the flats the passes
+    // between relieved ones are relieved too, so the run has no gap (without
+    // rule 4 the pass at 91.4° is left out). CodeRabbit on #1136: assert the
+    // run itself.
+    assert!(by.len() > 50, "{by:?}");
+    let gaps: Vec<f64> = by
+        .iter()
+        .filter(|(_, up)| !*up)
+        .map(|(a, _)| *a as f64 / 10.0)
+        .collect();
+    assert!(gaps.is_empty(), "passes left out at {gaps:?}°: {by:?}");
 }
 
 fn roughed(f: &Fixture, extra: &[(&str, ParameterValue)]) -> GeneratedPath {
