@@ -14,6 +14,8 @@
 mod adaptive;
 #[path = "adaptive_held_steps.rs"]
 mod adaptive_held_steps;
+#[path = "adaptive_work_limit.rs"]
+mod adaptive_work_limit;
 #[path = "axial.rs"]
 mod axial;
 #[path = "axial_links.rs"]
@@ -110,6 +112,8 @@ mod helical_rings;
 mod indexed;
 #[path = "lead_follows.rs"]
 mod lead_follows;
+#[path = "load_relief.rs"]
+mod load_relief;
 #[path = "pass_order.rs"]
 mod pass_order;
 #[path = "pathing.rs"]

@@ -218,6 +218,7 @@ fn libm_free(name: &str) -> bool {
 fn req_gc_07_req_nfr_06_evaluator_and_pose_hashes_match_the_committed_ones() {
     let hashes = all_hashes();
     let mut failed = Vec::new();
+    let mut differing = Vec::new();
     for (name, h) in &hashes {
         let same = EXPECTED.iter().any(|(e, x)| e == name && x == h);
         let kind = if libm_free(name) {
@@ -232,12 +233,79 @@ fn req_gc_07_req_nfr_06_evaluator_and_pose_hashes_match_the_committed_ones() {
         );
         if !same && libm_free(name) {
             failed.push(format!("{name}={h:016x}"));
+        } else if !same {
+            differing.push((name.clone(), *h));
         }
+    }
+    // A passing test's output is hidden in CI, so a platform-maths
+    // difference is written to the job's step summary as well (issue #1106).
+    if let (Some(text), Ok(path)) = (
+        differences_summary(std::env::consts::ARCH, &differing),
+        std::env::var(STEP_SUMMARY),
+    ) {
+        append(std::path::Path::new(&path), &text);
     }
     assert!(
         failed.is_empty(),
         "libm-free tables that differ: {failed:?}"
     );
+}
+
+/// The file GitHub Actions shows as the step's summary, named by this variable.
+const STEP_SUMMARY: &str = "GITHUB_STEP_SUMMARY";
+
+/// The step-summary text for the platform-maths tables that differ from the committed
+/// hashes: a heading naming the architecture and one line per table. `None` when none
+/// differ. They are reported, not failed: decision 0719 option B leaves the policy on
+/// them to the owner.
+fn differences_summary(arch: &str, differing: &[(String, u64)]) -> Option<String> {
+    if differing.is_empty() {
+        return None;
+    }
+    let mut text =
+        format!("### Platform maths differ on {arch} (reported, not failed; decision 0719)\n\n");
+    for (name, h) in differing {
+        text.push_str(&format!("- `{name}`: `{h:016x}`\n"));
+    }
+    text.push('\n');
+    Some(text)
+}
+
+/// Appends `text` to the file at `path`, creating it if need be.
+fn append(path: &std::path::Path, text: &str) {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap_or_else(|e| panic!("cannot open the step summary {}: {e}", path.display()));
+    file.write_all(text.as_bytes())
+        .unwrap_or_else(|e| panic!("cannot write the step summary {}: {e}", path.display()));
+}
+
+/// Issue #1106: a platform-maths table that differs is named in the step summary, which
+/// CI shows on the run's page although the test passes; with none differing nothing is
+/// written.
+#[test]
+fn req_gc_07_a_platform_maths_difference_is_named_in_the_step_summary() {
+    assert_eq!(differences_summary("x86_64", &[]), None);
+    let text = differences_summary(
+        "aarch64",
+        &[("sin".into(), 0x1234), ("part:cone".into(), 0xabcd)],
+    )
+    .unwrap();
+    assert!(text.contains("Platform maths differ on aarch64"), "{text}");
+    assert!(text.contains("- `sin`: `0000000000001234`"), "{text}");
+    assert!(text.contains("- `part:cone`: `000000000000abcd`"), "{text}");
+    // Appended to what is there, as each step's writers do.
+    let dir = std::env::temp_dir().join(format!("platform-identity-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("summary.md");
+    std::fs::write(&path, "before\n").unwrap();
+    append(&path, &text);
+    let written = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(written, format!("before\n{text}"));
 }
 
 /// GC-07: the tables are the same on a second run in the same process (no hidden state).
