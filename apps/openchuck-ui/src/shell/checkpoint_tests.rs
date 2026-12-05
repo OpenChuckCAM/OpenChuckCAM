@@ -32,6 +32,8 @@ pub(super) fn ready_project(name: &str) -> Rig {
         std::thread::sleep(Duration::from_millis(1));
     }
     drop(session);
+    // Its own deadline, so a slow wait above cannot spend this one's budget (issue #1033).
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while Catalog::read(&project).unwrap().live {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
@@ -304,6 +306,8 @@ fn req_prj_08_req_ui_07_pending_field_text_is_excluded_and_recovery_cancel_prese
         app.revision(),
         app.is_modified(),
     );
+    // Its own deadline, so a slow wait above cannot spend this one's budget (issue #1033).
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     loop {
         if session
             .poll(Duration::from_secs(16))
@@ -320,6 +324,8 @@ fn req_prj_08_req_ui_07_pending_field_text_is_excluded_and_recovery_cancel_prese
         openchuck_app::checkpoints::recover(&root, &choice.id, &choice.metadata.project_id);
     assert!(recovered.is_err()); // another live writer is not crash recovery
     drop(session);
+    // Its own deadline, so a slow wait above cannot spend this one's budget (issue #1033).
+    let deadline = Instant::now() + crate::testing::wait_limit(60);
     while Catalog::read(&root).unwrap().live {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));

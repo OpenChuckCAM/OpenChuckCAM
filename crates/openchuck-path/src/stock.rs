@@ -53,8 +53,11 @@ pub trait StockModel: Send + Sync + std::fmt::Debug {
     /// The highest any material stands along `axis` above `centre`, within
     /// `radius` of the line through `centre` along `axis`, as
     /// `dot(p - centre, axis)` at its largest; negative infinity where there
-    /// is no material there. Exact where it is given: the flute check of
-    /// decision record 0509 then cannot miss material between readings.
+    /// is no material there. Never below the material where it is given: the
+    /// flute check of decision record 0509 then cannot miss material between
+    /// readings. A model read in cells, as the simulation's stock is, may
+    /// answer up to one cell above it, counting a cell the disc only nears
+    /// (CodeRabbit on #1136); an analytic model answers exactly.
     /// `None`, the default, when the model does not compute it; the check
     /// then holds the stock to a conservative bound from
     /// [`StockModel::max_radius`] (OI-2025).

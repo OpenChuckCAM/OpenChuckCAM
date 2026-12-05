@@ -123,6 +123,11 @@ jobs:
           for d in crates/openchuck-project/tests/fixtures/*/; do
             (cd "$d" && find . -name '*.toml' | sort | while read -r f; do printf '=== %s\n' "${f#./}"; cat "$f"; done) > "fuzz/corpus/project_folder/$(basename "$d")"
           done
+      # Issue #876: cargo-fuzz has no --locked, so a stale fuzz lock file fails here, with the
+      # toolchain that fuzzes, instead of being changed quietly (`cargo xtask records` checks that
+      # it holds the product's versions; `cargo xtask fuzz-lock` makes it again).
+      - name: The fuzz lock file is current
+        run: cargo +nightly metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
       - run: cargo +nightly fuzz build --target x86_64-unknown-linux-gnu ${{ matrix.target }}
       - name: Fuzz for one hour
         shell: bash
@@ -284,28 +289,38 @@ jobs:
       # calibration checks of decision record 0725 (issue #700): a work unit whose
       # time drifts past x2 of the runner's recorded value is written to the report below,
       # never failed here.
-      - run: cargo nextest run --profile long --workspace --locked --no-fail-fast
+      - id: tests
+        run: cargo nextest run --profile long --workspace --locked --no-fail-fast
         env:
           OPENCHUCK_CALIBRATION_REPORT: ${{ github.workspace }}/target/calibration-drift.md
+      # `true` when a unit drifted; `false` only when the tests ran to a pass and wrote no
+      # report; `unmeasured` otherwise (a build or test failure), which skips the
+      # calibration-drift job so a night that measured nothing leaves its issue as it is
+      # (issue #1045).
       - name: Calibration drift
         id: drift
         if: always()
+        env:
+          TESTS: ${{ steps.tests.outcome }}
         run: |
           if [ -s target/calibration-drift.md ]; then
             echo "drift=true" >> "$GITHUB_OUTPUT"
             { echo '| Unit | Recorded | Measured | Margin |'; echo '| --- | --- | --- | --- |'; cat target/calibration-drift.md; } | tee -a "$GITHUB_STEP_SUMMARY"
-          else
+          elif [ "$TESTS" = "success" ]; then
             echo "drift=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "drift=unmeasured" >> "$GITHUB_OUTPUT"
+            echo "The calibration was not measured: the tests step ended with $TESTS." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
-  # Decision decision 0725 (issue #700): red only when the long-tests job found a work
+  # Decision 0725 (issue #700): red only when the long-tests job found a work
   # unit's time drifted past x2 of its calibration, so the issues job below keeps one issue
   # for it (`nightly-calibration-drift`) without failing the long-tests job. No build: about
   # 10 s of runner time a night. A failing long test still fails the long-tests job, as before.
   calibration-drift:
     name: Calibration drift
     needs: long-tests
-    if: always() && needs.long-tests.result != 'skipped' && needs.long-tests.result != 'cancelled'
+    if: always() && needs.long-tests.result != 'skipped' && needs.long-tests.result != 'cancelled' && needs.long-tests.outputs.drift != 'unmeasured'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

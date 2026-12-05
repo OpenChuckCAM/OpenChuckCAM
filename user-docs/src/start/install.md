@@ -24,10 +24,20 @@ The project publishes each release for three systems on its [release page](https
 | System | Archive | Notes |
 | --- | --- | --- |
 | Linux | x86-64 | Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later), a Vulkan or OpenGL driver, and X11 or Wayland. |
-| Windows | x64 | Not signed: Windows SmartScreen may warn before it runs. |
+| Windows | x64, a zip and an installer | Not signed: Windows SmartScreen may warn before it runs. |
 | macOS | Apple silicon, macOS 11 or later | Not signed or notarised: macOS blocks it the first time (see below). |
 
 The programs are not signed, and no release so far has been signed.
+
+### Which to download
+
+| You want | Download |
+| --- | --- |
+| Windows, with nothing installed: unpack it and run it | The zip, `openchuckcam-...-x86_64-pc-windows-msvc.zip` |
+| Windows, installed for you, with a Start menu entry, an entry in Settings, Apps, and later versions updating it in place | The installer, `openchuckcam-...-x86_64-pc-windows-msvc-setup.exe` |
+| Linux or macOS | The archive for your system |
+
+The installer and the zip hold the same programs. A **release's** installer installs **OpenChuckCAM**. A **nightly build's** installer, and a release candidate's, installs **OpenChuckCAM Pre-release**, beside a release: the two have their own folders, Start menu entries and entries in Settings, Apps, and each keeps its own settings, machine profiles, tool library and log, so you can have both on one computer.
 
 Each archive holds:
 
@@ -53,6 +63,12 @@ xattr -dr com.apple.quarantine OpenChuckCAM.app openchuck-cli openchuck-step-wor
 ```
 
 **Windows, the first time.** If SmartScreen shows "Windows protected your PC", click **More info**, then **Run anyway**. Or, before unpacking, right-click the zip file, choose **Properties**, tick **Unblock** and click **OK**.
+
+**The Windows installer.** The installer is not signed yet, so Windows may show "Windows protected your PC" when you run it. Choose **More info**, then **Run anyway**. It installs for you only and needs no administrator rights: the program goes in `%LOCALAPPDATA%\Programs\OpenChuckCAM` (`OpenChuckCAM Pre-release` for a nightly build), with a Start menu entry. It makes no network connection.
+
+- **Updating.** Run the newer version's installer. It finds the version you have, replaces it in the same folder, removes the files the new version no longer has, and leaves your projects, settings, machine profiles, tool library and log alone. If OpenChuckCAM is running, the installer asks you to close it first. A release's installer will not put an older version over a newer one: remove the newer one first (below). A nightly build's installer replaces whatever nightly build or release candidate is installed, and says which; if the one installed is newer it asks you first.
+- **Removing.** Open **Settings, Apps**, choose **OpenChuckCAM** (or **OpenChuckCAM Pre-release**) and **Uninstall**. Your projects, settings, machine profiles, tool library and log stay where they are.
+- If an update does not finish, the version you had is put back. Run the installer again.
 
 **Linux.** Nothing extra: the archive has no signature to check. If the program does not start, check that your system meets the needs in the table above.
 

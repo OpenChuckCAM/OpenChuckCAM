@@ -418,6 +418,7 @@ impl Simulator {
         let mut tally = measure.then(|| Tally {
             owners: Vec::new(),
             loads: vec![MoveLoad::default(); group.segments.len()],
+            carry: None,
         });
         let mut prev = first
             .checked_sub(1)
@@ -435,6 +436,9 @@ impl Simulator {
                     context,
                     total,
                 )?;
+                if let Some(t) = tally.as_mut() {
+                    t.carry = None;
+                }
                 sample_move(&self.frame, &prev, &segment.end, &sampling, &mut batch);
                 let (removed, depth) = self.stock.cut_deepest(&tool, &batch, context.cancel)?;
                 result.poses += batch.len();
@@ -452,6 +456,15 @@ impl Simulator {
                 }
             } else {
                 let from = batch.len();
+                if let Some(t) = tally.as_mut()
+                    && t.carry.is_none()
+                    && batch.is_empty()
+                {
+                    t.carry = Some(Pose {
+                        tip: prev.tip,
+                        axis: prev.axis.get(),
+                    });
+                }
                 sample_move(&self.frame, &prev, &segment.end, &sampling, &mut batch);
                 if let Some(t) = tally.as_mut() {
                     // The tip's travel through the part, pose to pose, from
@@ -517,13 +530,32 @@ impl Simulator {
     ) -> Result<f64> {
         let removed = if let Some(t) = tally {
             let (removed, poses) = self.stock.cut_tallied(tool, batch, context.cancel)?;
-            for (pose, owner) in poses.iter().zip(&t.owners) {
-                if pose.removed()
-                    && let Some(load) = t.loads.get_mut(*owner)
-                {
+            for (k, (pose, owner)) in poses.iter().zip(&t.owners).enumerate() {
+                let Some(load) = t.loads.get_mut(*owner) else {
+                    continue;
+                };
+                if pose.removed() {
                     load.add(pose.volume, pose.low, pose.high);
                 }
+                // The middle of what this pose removed, along the axis, and
+                // how far that point of the tool moved from the pose before.
+                let mid = if pose.removed() {
+                    0.5 * (pose.low + pose.high)
+                } else {
+                    0.0
+                };
+                let before = k
+                    .checked_sub(1)
+                    .and_then(|j| batch.get(j))
+                    .copied()
+                    .or(t.carry);
+                if let (Some(before), Some(now)) = (before, batch.get(k)) {
+                    let a = before.tip + before.axis * mid;
+                    let b = now.tip + now.axis * mid;
+                    load.swept += a.distance(b);
+                }
             }
+            t.carry = batch.last().copied().or(t.carry);
             t.owners.clear();
             removed
         } else {
@@ -559,6 +591,9 @@ impl Simulator {
 struct Tally {
     owners: Vec<usize>,
     loads: Vec<MoveLoad>,
+    /// The pose before the batch's first, for the engaged flute's travel
+    /// ([`MoveLoad::swept`]); `None` after a rapid.
+    carry: Option<Pose>,
 }
 
 /// The progress of one range of a longer replay, reported as a share of the

@@ -1,0 +1,10 @@
+fS_subon rc=0 1381 s (beside the test suites) lines=39121 sha=4eb72c6449e3
+note: Tool load: the removal rate over the job is 14 mm³/min on average over the cutting time, 3041 mm³/min at most (operation 'Propeller tips').
+  setup 'Subby Full': 1060 x 440 columns, 19.3 MB; material 161114.8 -> 151182.6 mm3
+    operation 'Propeller tips': 47228 moves, 5664573 poses, removed 9932.2 mm3
+      tool load: heaviest cut section 45.59 mm2 (limit 9.00, 391 stretches past it); removal rate 14 mm3/min on average over the cutting time, 3041 at most
+    against the part: 4351520 surface samples, 3588727 counted
+      most material left: 3.0000 mm at (80.863, 8.685, 6.913), at least
+      deepest overcut: 0.0442 mm at (8.326, -21.944, 1.527)
+simulated in 1448.8 s
+DONE

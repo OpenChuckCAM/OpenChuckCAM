@@ -33,6 +33,15 @@ on:
         required: false
         default: ""
         type: string
+      tag:
+        description: >
+          The release tag being built (`app-v<version>` or, for a release candidate,
+          `app-v<version>-rc<N>`, decision 0717), or empty for a nightly build and a dry run. The
+          programs read it at build time, so a candidate says "release candidate N"; a tag of
+          another version or form stops the build.
+        required: false
+        default: ""
+        type: string
       channel:
         description: >
           The release channel the programs are built for (decision 0732): "release" for a release
@@ -209,6 +218,7 @@ jobs:
       - name: Build the binaries (release)
         env:
           OPENCHUCK_RELEASE_CHANNEL: ${{ inputs.channel }}
+          OPENCHUCK_RELEASE_TAG: ${{ inputs.tag }}
         run: cargo build --release --locked --target ${{ matrix.target }} -p openchuck-cli -p openchuck-ui
       # The STEP reader runs as its own program so that a crash on a damaged file cannot take the
       # application down (decision 0003); the application finds it beside itself (OI-118).
@@ -243,6 +253,7 @@ jobs:
           SHA: ${{ github.sha }}
           REF: ${{ github.ref_name }}
           KIND: ${{ inputs.kind }}
+          TAG: ${{ inputs.tag }}
           VERSION: ${{ inputs.version }}
           BUILT_IN: ${{ matrix.built-in }}
         run: |
@@ -292,11 +303,16 @@ jobs:
           # The NFR-12 notice, read from its one definition in the code.
           notice=$(perl -0777 -ne 'if (/VERIFY_GCODE_NOTICE: &str = "(.*?)";/s) { $s = $1; $s =~ s/\\\n\s*//g; print $s }' crates/openchuck-types/src/notice.rs)
           [ -n "$notice" ] || { echo "could not read the G-code notice"; exit 1; }
+          # A release candidate (decision 0717) is a release build of a tag app-v<version>-rc<N>.
+          candidate=""
+          if [ "$KIND" = release ] && [[ "$TAG" =~ -rc([1-9][0-9]*)$ ]]; then
+            candidate="${BASH_REMATCH[1]}"
+          fi
           {
             case "$KIND" in
               nightly) echo "OpenChuckCAM nightly development build" ;;
               dry-run) echo "OpenChuckCAM release dry run" ;;
-              release) echo "OpenChuckCAM $VERSION" ;;
+              release) echo "OpenChuckCAM $VERSION${candidate:+ release candidate $candidate}" ;;
             esac
             echo
             echo "Commit:   $SHA ($REF)"
@@ -313,8 +329,14 @@ jobs:
                 echo "This is a dry run of the release workflow, not a release. It passed the"
                 echo "release gate at the commit above, but was not published." ;;
               release)
-                echo "This release passed the release gate at the commit above: the dependency"
-                echo "rules, cargo deny, the golden G-code comparison and the LinuxCNC replay." ;;
+                if [ -n "$candidate" ]; then
+                  echo "This is a release candidate, a pre-release for testing, not the release. It"
+                  echo "passed the release gate at the commit above: the dependency rules, cargo"
+                  echo "deny, the golden G-code comparison and the LinuxCNC replay."
+                else
+                  echo "This release passed the release gate at the commit above: the dependency"
+                  echo "rules, cargo deny, the golden G-code comparison and the LinuxCNC replay."
+                fi ;;
             esac
             echo
             echo "$notice"
@@ -386,11 +408,60 @@ jobs:
       - name: Pack (zip)
         if: matrix.archive == 'zip'
         run: cd dist && 7z a -tzip -bso0 "$NAME.zip" "$NAME"
+      # The Windows installer (decision 0718, issue #697): an NSIS `setup.exe` of the same folder the
+      # zip holds, per user, for this build's channel (decision 0732). Not signed. NSIS is installed
+      # from Chocolatey at a pinned version; this step, like the update test below, has never run on a
+      # runner (decision 0718, Verification).
+      - name: Build the installer (Windows)
+        if: runner.os == 'Windows'
+        env:
+          NSIS_VERSION: "3.10"
+          KIND: ${{ inputs.kind }}
+          CHANNEL: ${{ inputs.channel }}
+          TAG: ${{ inputs.tag }}
+          RELEASE_NAME: ${{ inputs.name }}
+        run: |
+          choco install nsis --version="$NSIS_VERSION" --no-progress -y
+          nsis="/c/Program Files (x86)/NSIS/makensis.exe"
+          [ -f "$nsis" ] || { echo "makensis is not at $nsis"; exit 1; }
+          # In its Windows form, for the native `cargo xtask`; and kept for the later steps of the job
+          # (the update test builds its fixture installers with it): an `export` does not outlive
+          # this step, GITHUB_ENV does.
+          export MAKENSIS="$(cygpath -w "$nsis")"
+          echo "MAKENSIS=$MAKENSIS" >> "$GITHUB_ENV"
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          # What the Settings entry and the installer's messages call this build.
+          label="$version"
+          if [ "$KIND" = nightly ] && [[ "$RELEASE_NAME" =~ -([0-9]{8})-([0-9a-f]+)$ ]]; then
+            label="nightly ${BASH_REMATCH[1]} (${BASH_REMATCH[2]})"
+          elif [ "$KIND" = dry-run ]; then
+            label="dry run ($version)"
+          elif [[ "$TAG" =~ -rc([1-9][0-9]*)$ ]]; then
+            label="release candidate ${BASH_REMATCH[1]}"
+          fi
+          cargo xtask windows-installer build --stage "dist/$NAME" --channel "$CHANNEL" --version "$version" \
+            --commit-time "$(git log -1 --format=%ct)" --label "$label" --out "dist/$NAME-setup.exe"
+          cargo xtask windows-installer check --stage "dist/$NAME" --installer "dist/$NAME-setup.exe" --version "$version"
+          ls -l "dist/$NAME-setup.exe"
+          echo "SHA-256 of the installer: $(sha256sum "dist/$NAME-setup.exe" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+      # The proof that an installer updates an older install in place (decision 0718 item 19,
+      # OI-2289): two fixture installers, installed for real on this throwaway runner. Releases and
+      # dry runs only: the nightly build does not run it.
+      - name: Test installing, updating and removing (Windows, not nightly)
+        if: runner.os == 'Windows' && inputs.kind != 'nightly'
+        run: cargo xtask windows-installer update-test --work "$RUNNER_TEMP/installer-test"
       # Uploaded as the archive itself (not zipped again), so the Unix
       # executable bits survive the download.
       - uses: actions/upload-artifact@v7
         with:
           path: dist/${{ env.NAME }}.${{ matrix.archive }}
+          archive: false
+          retention-days: ${{ inputs.retention-days }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          path: dist/${{ env.NAME }}-setup.exe
           archive: false
           retention-days: ${{ inputs.retention-days }}
           if-no-files-found: error

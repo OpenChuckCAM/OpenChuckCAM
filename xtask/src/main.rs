@@ -37,6 +37,7 @@ mod conflicts;
 mod coverage;
 mod deps;
 mod examples_zip;
+mod fuzz_lock;
 mod glibc_floor;
 mod golden;
 mod icon;
@@ -51,6 +52,7 @@ mod replay;
 mod testdata;
 mod topics;
 mod trace;
+mod windows_installer;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -77,6 +79,10 @@ enum Check {
     Licences,
     /// Dependency pins, single declaration and NFR-14 records.
     Records,
+    /// Make `fuzz/Cargo.lock` agree with the product's versions, then check it (issue #876):
+    /// the fuzz workspace's own crates updated, then each drifted crate moved to the product's
+    /// version with `cargo update --precise`, one at a time.
+    FuzzLock,
     /// Traceability report from requirement-ID test names.
     Trace {
         /// Read test names from this file (one per line) instead of running `cargo test -- --list`.
@@ -201,6 +207,12 @@ enum Check {
         #[arg(long, conflicts_with = "out")]
         check: Option<PathBuf>,
     },
+    /// The Windows installer (decision 0718, issue #697): build it from the staged Windows archive,
+    /// check it, or run the update test on a Windows runner. Not part of `all`.
+    WindowsInstaller {
+        #[command(subcommand)]
+        command: InstallerCommand,
+    },
     /// The changelog since the last release: the *Development version* section of
     /// `user-docs/src/release-notes.md` (decision record 0678).
     Changelog {
@@ -209,6 +221,49 @@ enum Check {
     },
     /// Every check.
     All,
+}
+
+#[derive(Debug, Subcommand)]
+enum InstallerCommand {
+    /// Make the NSIS installer of a staged archive folder (needs `makensis`, or `MAKENSIS`).
+    Build {
+        /// The staged Windows archive folder: what the installer installs.
+        #[arg(long)]
+        stage: PathBuf,
+        /// `release` for a release, `prerelease` for a nightly build or a release candidate.
+        #[arg(long)]
+        channel: String,
+        /// The workspace version (X.Y.Z).
+        #[arg(long)]
+        version: String,
+        /// The commit time in seconds, which orders two builds of one version.
+        #[arg(long)]
+        commit_time: u64,
+        /// What the Settings entry and the installer's messages call this build.
+        #[arg(long)]
+        label: String,
+        /// The installer to write.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Check the staged folder, the installer and the script against decision 0718.
+    Check {
+        #[arg(long)]
+        stage: PathBuf,
+        /// The installer that was built.
+        #[arg(long)]
+        installer: PathBuf,
+        /// The workspace version (X.Y.Z).
+        #[arg(long)]
+        version: String,
+    },
+    /// Install, update and remove two fixture installers on a Windows runner (OI-2289). It
+    /// installs for real: it runs only on Windows and only where `CI` is set.
+    UpdateTest {
+        /// A scratch folder for the fixtures and the installs.
+        #[arg(long)]
+        work: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -227,6 +282,10 @@ enum ChangelogCommand {
         /// Write the notes here (default: standard output).
         #[arg(long)]
         out: Option<PathBuf>,
+        /// The version in Cargo.toml has no release yet: when it is also the newest section of the
+        /// release notes, say it is being prepared (a release candidate cycle, decision 0717).
+        #[arg(long)]
+        preparing: bool,
     },
     /// Check a pull request: a Development version entry (and a library crate's CHANGELOG.md),
     /// or a line "No user-visible change: <reason>" in its description, read from `$PR_BODY`.
@@ -242,6 +301,11 @@ enum ChangelogCommand {
     StartRelease {
         /// The version being released (X.Y.Z).
         version: String,
+        /// Add the Development version's entries to the version's section that already exists
+        /// (made for a release candidate), instead of making a new one: run it again before the
+        /// final tag. The version must be the newest section.
+        #[arg(long)]
+        into_existing: bool,
     },
     /// The release-notes checks of a release: the version's section is written and the
     /// Development version is empty.
@@ -277,6 +341,7 @@ fn run() -> Result<bool> {
         Check::Messages => vec![("messages", messages::check(&root)?)],
         Check::Licences => vec![("licences", licences::check(&root)?)],
         Check::Records => vec![("records", records::check(&root)?)],
+        Check::FuzzLock => vec![("fuzz-lock", fuzz_lock::refresh(&root)?)],
         Check::Trace { tests_from, report } => {
             vec![(
                 "trace",
@@ -366,15 +431,58 @@ fn run() -> Result<bool> {
             examples_zip::run(&root, &name, out.as_ref(), check.as_ref())?;
             vec![]
         }
+        Check::WindowsInstaller { command } => match command {
+            InstallerCommand::Build {
+                stage,
+                channel,
+                version,
+                commit_time,
+                label,
+                out,
+            } => {
+                let installer = windows_installer::build(
+                    &root,
+                    &windows_installer::BuildOptions {
+                        stage,
+                        channel: windows_installer::Channel::parse(&channel)?,
+                        version,
+                        commit_time,
+                        label,
+                        out,
+                    },
+                )?;
+                println!("wrote {}", installer.display());
+                vec![]
+            }
+            InstallerCommand::Check {
+                stage,
+                installer,
+                version,
+            } => vec![(
+                "windows-installer",
+                windows_installer::check(&root, &stage, &installer, &version)?,
+            )],
+            InstallerCommand::UpdateTest { work } => {
+                windows_installer::update_test(&root, &work)?;
+                vec![]
+            }
+        },
         Check::Changelog { command } => match command {
             ChangelogCommand::NightlyNotes {
                 sha,
                 date,
                 repo,
                 out,
+                preparing,
             } => {
-                let notes =
-                    changelog::write_nightly_notes(&root, &sha, &date, &repo, out.as_deref())?;
+                let notes = changelog::write_nightly_notes(
+                    &root,
+                    &sha,
+                    &date,
+                    &repo,
+                    out.as_deref(),
+                    preparing,
+                )?;
                 if out.is_none() {
                     print!("{notes}");
                 }
@@ -390,13 +498,24 @@ fn run() -> Result<bool> {
                 }
                 vec![("changelog", findings)]
             }
-            ChangelogCommand::StartRelease { version } => {
-                let moved = changelog::start_release_file(&root, &version)?;
-                println!(
-                    "Moved {} into a draft section for {version} in {}. Write the section, then delete its draft comment.",
-                    changelog::entries_in_words(moved),
-                    changelog::NOTES_PATH
-                );
+            ChangelogCommand::StartRelease {
+                version,
+                into_existing,
+            } => {
+                let moved = changelog::start_release_file(&root, &version, into_existing)?;
+                if into_existing {
+                    println!(
+                        "Added {} to the section for {version} in {}. Check where they stand, and that the fixes are last.",
+                        changelog::entries_in_words(moved),
+                        changelog::NOTES_PATH
+                    );
+                } else {
+                    println!(
+                        "Moved {} into a draft section for {version} in {}. Write the section, then delete its draft comment.",
+                        changelog::entries_in_words(moved),
+                        changelog::NOTES_PATH
+                    );
+                }
                 return Ok(true);
             }
             ChangelogCommand::CheckRelease { version } => {

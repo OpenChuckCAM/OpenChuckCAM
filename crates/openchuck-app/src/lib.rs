@@ -50,6 +50,7 @@ pub mod machine_library;
 pub mod machine_view;
 pub mod materials;
 mod memo;
+pub mod memory;
 pub mod model;
 pub mod note_groups;
 pub mod operation;
@@ -1312,7 +1313,18 @@ impl Application {
 
     /// The parameter form of an operation (UI-07).
     pub fn parameter_form(&self, operation: OperationId) -> Result<form::ParameterForm, AppError> {
-        form::parameter_form(&self.document.project, &self.strategies, operation)
+        let mut form = form::parameter_form(&self.document.project, &self.strategies, operation)?;
+        // What a raised Adaptive work limit could need, against the memory a
+        // job may use here (issue #847).
+        for field in &mut form.fields {
+            if field.name == openchuck_path::adaptive::parameter::WORK_LIMIT
+                && let Some(openchuck_project::ParameterValue::Integer(work)) = field.value
+            {
+                field.note =
+                    memory::work_limit_note(u64::try_from(work).unwrap_or(0), self.job_memory());
+            }
+        }
+        Ok(form)
     }
 
     /// Selects all four Box sides in one undoable command, preserving each
@@ -1689,6 +1701,9 @@ impl Application {
         let cache = self.cache.clone();
         let record = std::sync::Arc::clone(&self.record);
         let playback = self.playback_with_generation;
+        // The limit the job is given, so the failure recorded on the
+        // operation says where it is set, as the job's error does (#1138).
+        let memory = self.jobs.memory();
         self.jobs
             .submit(name, self.events_tx.clone(), move |context| {
                 let result = pipeline::regenerate(
@@ -1703,7 +1718,8 @@ impl Application {
                     until,
                     force,
                     context,
-                );
+                )
+                .map_err(|e| e.with_memory(memory));
                 match &result {
                     Ok(run) => record.succeeded(&document.project, simulate, run),
                     Err(e) if e.is_cancelled() => record.cancelled(),
@@ -1812,6 +1828,20 @@ impl Application {
     /// simulating, or `None` when they are not.
     pub fn playback_with_generation(&self) -> Option<usize> {
         self.playback_with_generation
+    }
+
+    /// Sets the memory a toolpath job may use, for the jobs started from now
+    /// on (issue #847): the app sets it from Settings, the command line from
+    /// `--job-memory`. `None`, no limit (the computer's memory cannot be
+    /// read). It never changes what a job that finishes makes, only whether
+    /// it finishes.
+    pub fn set_job_memory(&self, memory: Option<crate::memory::JobMemory>) {
+        self.jobs.set_memory(memory);
+    }
+
+    /// The memory a toolpath job may use, as set.
+    pub fn job_memory(&self) -> Option<crate::memory::JobMemory> {
+        self.jobs.memory()
     }
 
     /// Chooses the post that turns toolpaths into G-code (GC-02, OI-88).

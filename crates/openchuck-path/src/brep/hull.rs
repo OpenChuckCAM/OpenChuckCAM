@@ -103,13 +103,42 @@ impl Net {
     }
 
     /// Whether to split along u: the direction in which the control net is
-    /// longer.
+    /// longer, measured between its corners; or, where a direction's corners
+    /// are nearer than half the length of its boundary control polygons (a
+    /// piece that bends far round, or closes on itself, as a blade section
+    /// modelled as one closed curve does), along those polygons. Between
+    /// the corners alone such a piece has no length, would never be split
+    /// across, and no cell of it would get small (issue #1014).
     pub fn longer_in_u(&self) -> bool {
         let (du, dv) = (self.du, self.dv);
         let len = |a: Hom, b: Hom| project(a).distance(project(b));
         let lu = len(self.at(0, 0), self.at(du, 0)) + len(self.at(0, dv), self.at(du, dv));
         let lv = len(self.at(0, 0), self.at(0, dv)) + len(self.at(du, 0), self.at(du, dv));
+        let along_u =
+            |j: usize| -> f64 { (0..du).map(|i| len(self.at(i, j), self.at(i + 1, j))).sum() };
+        let along_v =
+            |i: usize| -> f64 { (0..dv).map(|j| len(self.at(i, j), self.at(i, j + 1))).sum() };
+        let (pu, pv) = (along_u(0) + along_u(dv), along_v(0) + along_v(du));
+        let lu = if lu < 0.5 * pu { pu } else { lu };
+        let lv = if lv < 0.5 * pv { pv } else { lv };
         lu >= lv
+    }
+
+    /// Bounds on the first and second derivatives of the patch over this
+    /// cell, in the patch's own parameters: the bounds of the `bound`
+    /// module on the cell's own net, a Bezier piece over its parameter box.
+    /// The net is an exact piece of the patch, so they hold on the cell, and
+    /// they are of the cell's own size where the whole patch's are not
+    /// (OI-2285).
+    pub fn derivatives(&self) -> super::bound::Derivatives {
+        let [u0, u1, v0, v1] = self.uv;
+        let knots = |p: usize, a: f64, b: f64| [vec![a; p + 1], vec![b; p + 1]].concat();
+        super::bound::derivatives(
+            (self.du, self.dv),
+            (self.du + 1, self.dv + 1),
+            (&knots(self.du, u0, u1), &knots(self.dv, v0, v1)),
+            &self.pts,
+        )
     }
 
     /// A cone that holds the patch's normals `S_u x S_v` (up to sign and
@@ -674,6 +703,28 @@ impl HullTree {
         }
         tree.root = tree.join(&mut tops);
         Some(tree)
+    }
+
+    /// The nets of the leaf cells whose parameter boxes meet the box `b`
+    /// (touching counts), in the tree's order, added to `out`.
+    pub fn leaves_meeting(&self, b: [f64; 4], out: &mut Vec<u32>) {
+        let mut stack = vec![self.root];
+        while let Some(i) = stack.pop() {
+            let Some(node) = self.nodes.get(i as usize) else {
+                continue;
+            };
+            let [u0, u1, v0, v1] = node.uv;
+            if u1 < b[0] || u0 > b[1] || v1 < b[2] || v0 > b[3] {
+                continue;
+            }
+            if let Some(k) = node.net {
+                out.push(k);
+            }
+            if let Some((x, y)) = node.children {
+                stack.push(y);
+                stack.push(x);
+            }
+        }
     }
 
     fn push(&mut self, node: Node) -> u32 {

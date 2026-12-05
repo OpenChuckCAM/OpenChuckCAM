@@ -101,3 +101,9 @@ Face flow cuts on one thread, so the thread count does not change its output (GC
 Not verified: no air or wood cut.
 
 Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
+
+### The seam join test (review Minor of #1084, issue #1099)
+
+Accepted by the project owner on 3 Dec 2026, relayed by the coordinator (decision 0049).
+
+CodeRabbit's review of #1084 (comment 4747910290): `face_flow::req_op_28_req_op_14_stay_down_joins_across_the_seam_with_no_tilt_allowed` checked only that some run crosses the seam, which a pass going round the seam on its own does without any join. It now also generates the face without Stay down and asserts that Stay down joins passes (fewer runs) and that its runs cross the seam more often than the passes do on their own, so a join crosses it. Taking Stay down off in the test makes it fail ("Stay down joined no passes"). Test only; the program does not change.
