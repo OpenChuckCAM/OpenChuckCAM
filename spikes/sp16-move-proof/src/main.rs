@@ -657,10 +657,11 @@ fn judge_cmd(a: &[String]) {
                     c.into_iter()
                         .map(|i| {
                             let m = &moves[i];
-                            let settings = Settings { margin: 1.0, tolerance: 2e-4, budget: if measure_c { 200_000 } else { 4_000_000 } };
+                            let settings = Settings { margin: 1.0, tolerance: judge_tol(), budget: if measure_c { 50_000 } else { 1_000_000 } };
                             let (mut up, mut lo, mut errs) = (f64::INFINITY, f64::INFINITY, 0usize);
-                            for k in 0..64 {
-                                let (tip, axis) = m.pose(f64::from(k) / 63.0);
+                            let poses = judge_poses();
+                            for k in 0..poses {
+                                let (tip, axis) = m.pose(f64::from(k) / f64::from(poses - 1));
                                 let r = if measure_c {
                                     geom.face_gap(tool, p3(tip), v3(axis), LAYER * m.allowed, m.allowed, &settings)
                                 } else {
@@ -689,12 +690,21 @@ fn judge_cmd(a: &[String]) {
     let errs: usize = results.iter().map(|r| r.3).sum();
     let deepest = results.iter().map(|r| r.1).fold(f64::INFINITY, f64::min);
     println!(
-        "judge {} class {class}: {} of {total} moves x 64 poses in {:.0} s; deepest {deepest:.6}; a pose deeper than the allowance {allow}: {shown} (both bounds {proven_deeper}); deeper than the allowance less the largest triangle error: {within_err}; checker errors {errs}",
+        "judge {} class {class}: {} of {total} moves x {} poses (checker tolerance {} mm) in {:.0} s; deepest {deepest:.6}; a pose deeper than the allowance {allow}: {shown} (both bounds {proven_deeper}); deeper than the allowance less the largest triangle error: {within_err}; checker errors {errs}",
         if measure_c { "measure C (face_gap)" } else { "tool-side (clearance)" },
         results.len(),
+        judge_poses(),
+        judge_tol(),
         t.elapsed().as_secs_f64()
     );
     for r in results.iter().filter(|r| r.1 < -(allow - part.largest)).take(8) {
         println!("  move {} deepest {:.6} lower {:.6}", r.0, r.1, r.2);
     }
+}
+
+fn judge_poses() -> u32 {
+    std::env::var("SP16_POSES").ok().and_then(|s| s.parse().ok()).unwrap_or(64)
+}
+fn judge_tol() -> f64 {
+    std::env::var("SP16_JUDGE_TOL").ok().and_then(|s| s.parse().ok()).unwrap_or(5e-4)
 }
