@@ -1,9 +1,561 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! SP-16 (record SIMUL-EDGE-2): replays logged moves of simultaneous
-//! finishing through cheaper whole-tool move proofs and judges them with
-//! decision 0255's checker. Throwaway; never merged. Not started: the spike
-//! runs after step 2 of the plan is merged.
+//! SP-16 (decision record 0730): replays moves the Thorough gouge check of
+//! simultaneous finishing examined, logged by the spike's product patch
+//! (`OCC_MOVELOG`), through cheaper move proofs, and judges them with
+//! decision 0255's checker. Throwaway; never merged.
+//!
+//! Candidates:
+//! - O4a (measure C): second-order stretches, each asked as one swept,
+//!   turning gap query of the product, with the allowance less the
+//!   stretch's sagitta.
+//! - O4b (measure C): the swept tool (the hull of a stretch's two poses,
+//!   grown by its sagitta) separated by GJK from per-triangle slabs.
+//! - O5a (tool-side measure): the swept tool shrunk by the tolerance,
+//!   separated by GJK from the triangles (lane B's prototype, rebuilt).
+//! - O5b (tool-side measure): one drop of the tool shrunk by the tolerance
+//!   per sample, with today's sampling rule.
+#![allow(clippy::many_single_char_names, clippy::too_many_lines)]
+
+use std::time::Instant;
+
+use openchuck_path::surface::SurfaceSource;
+use openchuck_path::{GapQuery, MeshSurface, Rotation, ToolLine};
+use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
+use openchuck_types::mesh::TriangleMesh;
+use openchuck_types::tool::profile::RevolvedProfile;
+use openchuck_types::tool::{Tool, ToolShape};
+use openchuck_types::units::Millimetres;
+
+mod gjk;
+use gjk::{V, add, cross, dot, len, mul, sub};
+
+/// The product's layer, as a multiple of the allowance (`simultaneous::LAYER`).
+const LAYER: f64 = 1.25;
+
+/// A logged move: the motion of `simultaneous::Plan::gouges_between`.
+#[derive(Clone, Debug)]
+struct Move {
+    allowed: f64,
+    t0: V,
+    sweep: V,
+    axis: V,
+    rp: V,
+    rd: V,
+    angle: f64,
+    travel: f64,
+    failed: bool,
+    nanos: f64,
+}
+
+fn turn(v: V, n: V, a: f64) -> V {
+    let along = mul(n, dot(v, n));
+    let (s, c) = a.sin_cos();
+    add(add(along, mul(sub(v, along), c)), mul(cross(n, v), s))
+}
+
+impl Move {
+    /// The tool's tip and axis at the fraction `f` (the product's `part`).
+    fn pose(&self, f: f64) -> (V, V) {
+        let start = add(self.t0, mul(self.sweep, f));
+        if self.angle == 0.0 {
+            return (start, self.axis);
+        }
+        (
+            add(self.rp, turn(sub(start, self.rp), self.rd, f * self.angle)),
+            turn(self.axis, self.rd, f * self.angle),
+        )
+    }
+
+    /// The product's line and query for the part of the move from `f0` to
+    /// `f1`, with `limit` and acceptance `accept`.
+    fn query(&self, f0: f64, f1: f64, limit: f64, accept: f64) -> (ToolLine, GapQuery) {
+        let (tip, axis) = self.pose(f0);
+        let shift = if self.angle == 0.0 {
+            mul(self.sweep, f1 - f0)
+        } else {
+            turn(mul(self.sweep, f1 - f0), self.rd, f0 * self.angle)
+        };
+        let mut q = GapQuery::swept(Vec3::new(shift[0], shift[1], shift[2]), limit).accept_above(accept);
+        if self.angle != 0.0 {
+            q = q.rotating(Rotation {
+                point: p3(self.rp),
+                axis: UnitVec3::new(v3(self.rd)).unwrap(),
+                angle: (f1 - f0) * self.angle,
+            });
+        }
+        (
+            ToolLine {
+                origin: p3(tip),
+                axis: UnitVec3::new(v3(axis)).unwrap(),
+            },
+            q,
+        )
+    }
+}
+
+fn p3(v: V) -> Point3 {
+    Point3::new(v[0], v[1], v[2])
+}
+fn v3(v: V) -> Vec3 {
+    Vec3::new(v[0], v[1], v[2])
+}
+
+fn read_moves(path: &str) -> Vec<Move> {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|l| l.starts_with("M "))
+        .map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            let f = |i: usize| w[i].parse::<f64>().unwrap();
+            Move {
+                allowed: f(1),
+                t0: [f(3), f(4), f(5)],
+                sweep: [f(6), f(7), f(8)],
+                axis: [f(9), f(10), f(11)],
+                rp: [f(12), f(13), f(14)],
+                rd: [f(15), f(16), f(17)],
+                angle: f(18),
+                travel: f(19),
+                failed: w[20] == "1",
+                nanos: f(22),
+            }
+        })
+        .collect()
+}
+
+/// A mesh and each triangle's error (zero for an STL).
+struct Part {
+    mesh: TriangleMesh,
+    errors: Vec<f64>,
+    largest: f64,
+}
+
+fn read_part(path: &str) -> Part {
+    let mut mesh = TriangleMesh::default();
+    let mut errors = Vec::new();
+    if path.ends_with(".stl") {
+        let bytes = std::fs::read(path).unwrap();
+        let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        for t in 0..count {
+            let base = 84 + 50 * t + 12;
+            let mut ids = [0u32; 3];
+            for (k, id) in ids.iter_mut().enumerate() {
+                let at = |o: usize| {
+                    let i = base + 12 * k + o;
+                    f64::from(f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()))
+                };
+                mesh.vertices.push(Point3::new(at(0), at(4), at(8)));
+                *id = u32::try_from(mesh.vertices.len() - 1).unwrap();
+            }
+            mesh.triangles.push(ids);
+            errors.push(0.0);
+        }
+    } else {
+        for l in std::fs::read_to_string(path).unwrap().lines() {
+            if l.starts_with('#') {
+                continue;
+            }
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            let mut ids = [0u32; 3];
+            for (k, id) in ids.iter_mut().enumerate() {
+                mesh.vertices.push(Point3::new(v[3 * k], v[3 * k + 1], v[3 * k + 2]));
+                *id = u32::try_from(mesh.vertices.len() - 1).unwrap();
+            }
+            mesh.triangles.push(ids);
+            errors.push(v[9]);
+        }
+    }
+    let largest = errors.iter().copied().fold(0.0, f64::max);
+    Part {
+        mesh,
+        errors,
+        largest,
+    }
+}
+
+/// The cutting part of a tool: a flat end or a ball, `radius` and `flute`.
+#[derive(Clone, Copy, Debug)]
+pub struct Shape {
+    pub ball: bool,
+    pub radius: f64,
+    pub flute: f64,
+}
+
+impl Shape {
+    fn tool(self, radius: f64, flute: f64) -> Tool {
+        Tool {
+            shape: if self.ball {
+                ToolShape::BallEnd
+            } else {
+                ToolShape::FlatEnd
+            },
+            diameter: Millimetres(2.0 * radius),
+            flute_length: Millimetres(flute),
+            overall_length: Millimetres(flute + 10.0),
+            shank_diameter: Millimetres(2.0 * radius),
+            flute_count: 2,
+            material: None,
+            centre_cutting: None,
+            stick_out: None,
+        }
+    }
+    fn profile(self) -> RevolvedProfile {
+        self.tool(self.radius, self.flute).profile().unwrap()
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Work {
+    stretches: u64,
+    queries: u64,
+    gjk: u64,
+    tris: u64,
+    undecided: u64,
+}
+
+/// The sagitta of a stretch `df` of `m`: how far any point of a tool within
+/// `rho` of the turn's line leaves the chord between its two ends.
+fn sagitta(m: &Move, df: f64, rho: f64) -> f64 {
+    let s = len(m.sweep);
+    df * df / 8.0 * (m.angle * m.angle * rho + 2.0 * m.angle.abs() * s)
+}
+
+/// The furthest a point of the tool that can meet the part is from the
+/// turn's line: the part's reach plus the layer and the shift.
+fn reach(m: &Move, part_reach: f64) -> f64 {
+    part_reach + LAYER * m.allowed + len(m.sweep)
+}
+
+fn part_reach(part: &Part, rp: V, rd: V) -> f64 {
+    let mut r = 0.0f64;
+    for v in &part.mesh.vertices {
+        let d = sub([v.x, v.y, v.z], rp);
+        r = r.max(len(sub(d, mul(rd, dot(d, rd)))));
+    }
+    r
+}
+
+/// How much of the allowance the sagitta may take before a stretch is halved.
+const E_SHARE: f64 = 0.25;
+/// The shortest stretch a candidate halves to, in mm of travel.
+const MIN_TRAVEL: f64 = 2e-3;
+/// The most stretches a move may take.
+const MAX_STRETCHES: u64 = 4096;
+
+/// O4a: second-order stretches, each one swept turning query of the product.
+fn o4a(m: &Move, surf: &MeshSurface, part: &Part, profile: &RevolvedProfile, rho: f64, w: &mut Work) -> bool {
+    let limit = LAYER * m.allowed;
+    let mut stack = vec![(0.0f64, 1.0f64)];
+    let start = w.stretches;
+    while let Some((fa, fb)) = stack.pop() {
+        let df = fb - fa;
+        let e = sagitta(m, df, rho);
+        if e > E_SHARE * m.allowed {
+            let fm = 0.5 * (fa + fb);
+            stack.push((fm, fb));
+            stack.push((fa, fm));
+            continue;
+        }
+        w.stretches += 1;
+        let allowance = m.allowed - e;
+        let (line, q) = m.query(fa, fb, limit, -allowance);
+        w.queries += 1;
+        let g = surf.tool_gap_with(profile, &line, &q, &|i| part.errors.get(i as usize).copied().unwrap_or(0.0), part.largest);
+        if g.is_none_or(|g| g.lower >= -allowance) {
+            continue;
+        }
+        if df * m.travel < MIN_TRAVEL || w.stretches - start > MAX_STRETCHES {
+            return false;
+        }
+        let fm = 0.5 * (fa + fb);
+        stack.push((fm, fb));
+        stack.push((fa, fm));
+    }
+    true
+}
+
+/// O5a: the swept tool shrunk by the allowance less each triangle's error,
+/// separated from the triangles.
+fn o5a(m: &Move, bvh: &gjk::Bvh, shape: Shape, rho: f64, w: &mut Work) -> bool {
+    let mut stack = vec![(0.0f64, 1.0f64)];
+    let start = w.stretches;
+    while let Some((fa, fb)) = stack.pop() {
+        let df = fb - fa;
+        let e = sagitta(m, df, rho);
+        if e > E_SHARE * m.allowed {
+            let fm = 0.5 * (fa + fb);
+            stack.push((fm, fb));
+            stack.push((fa, fm));
+            continue;
+        }
+        w.stretches += 1;
+        let (ta, aa) = m.pose(fa);
+        let (tb, ab) = m.pose(fb);
+        let body = gjk::Body {
+            a: gjk::Pose { tip: ta, axis: aa },
+            b: gjk::Pose { tip: tb, axis: ab },
+            shape,
+            // The rounding margin of the record: a micrometre's thousandth.
+            grow: e + 1e-9,
+        };
+        if bvh.clear(&body, m.allowed, w) {
+            continue;
+        }
+        if df * m.travel < MIN_TRAVEL || w.stretches - start > MAX_STRETCHES {
+            return false;
+        }
+        let fm = 0.5 * (fa + fb);
+        stack.push((fm, fb));
+        stack.push((fa, fm));
+    }
+    true
+}
+
+/// O4b: the swept tool, grown by the sagitta, separated from each
+/// triangle's measure-C slab.
+fn o4b(m: &Move, slabs: &gjk::Slabs, shape: Shape, rho: f64, w: &mut Work) -> bool {
+    let mut stack = vec![(0.0f64, 1.0f64)];
+    let start = w.stretches;
+    while let Some((fa, fb)) = stack.pop() {
+        let df = fb - fa;
+        let e = sagitta(m, df, rho);
+        if e > E_SHARE * m.allowed {
+            let fm = 0.5 * (fa + fb);
+            stack.push((fm, fb));
+            stack.push((fa, fm));
+            continue;
+        }
+        w.stretches += 1;
+        let (ta, aa) = m.pose(fa);
+        let (tb, ab) = m.pose(fb);
+        let body = gjk::Body {
+            a: gjk::Pose { tip: ta, axis: aa },
+            b: gjk::Pose { tip: tb, axis: ab },
+            shape,
+            grow: e + 1e-9,
+        };
+        if slabs.clear(&body, w) {
+            continue;
+        }
+        if df * m.travel < MIN_TRAVEL || w.stretches - start > MAX_STRETCHES {
+            return false;
+        }
+        let fm = 0.5 * (fa + fb);
+        stack.push((fm, fb));
+        stack.push((fa, fm));
+    }
+    true
+}
+
+/// O5b: one drop of the tool shrunk by the allowance (less the largest
+/// triangle error) per sample, spaced by today's rule: samples a share of
+/// the allowance apart in travel, the shrunk tool grown back by half the
+/// spacing; a failed sample is asked again finer.
+fn o5b(m: &Move, surf: &MeshSurface, part: &Part, shape: Shape, w: &mut Work) -> bool {
+    let room = m.allowed - part.largest;
+    // Growths as the product's (a half, then each a quarter), of the room.
+    let mut growth = 0.5 * room;
+    let mut todo: Vec<(f64, f64)> = vec![(0.0, 1.0)];
+    for _level in 0..4 {
+        let erode = room - growth;
+        let tool = shape.tool(shape.radius - erode, shape.flute).profile().unwrap();
+        let mut next = Vec::new();
+        for (f0, f1) in todo {
+            let n = ((f1 - f0) * m.travel / (2.0 * growth)).ceil().max(1.0);
+            let count = n as u64;
+            if w.queries > 2_000_000 {
+                return false;
+            }
+            let step = (f1 - f0) / n;
+            for k in 0..count {
+                let f = f0 + step * (k as f64 + 0.5);
+                let (tip, axis) = m.pose(f);
+                // The shrunk tool's tip is `erode` up its axis.
+                let line = ToolLine {
+                    origin: p3(add(tip, mul(axis, erode))),
+                    axis: UnitVec3::new(v3(axis)).unwrap(),
+                };
+                w.queries += 1;
+                let clear = surf.drop_tool(&tool, &line).is_none_or(|c| c.offset <= 0.0);
+                if !clear {
+                    next.push((f - 0.5 * step, f + 0.5 * step));
+                }
+            }
+        }
+        if next.is_empty() {
+            return true;
+        }
+        todo = next;
+        growth *= 0.25;
+    }
+    false
+}
+
+fn quantiles(mut v: Vec<f64>) -> (f64, f64, f64) {
+    if v.is_empty() {
+        return (0.0, 0.0, 0.0);
+    }
+    v.sort_by(f64::total_cmp);
+    let q = |p: f64| v[((v.len() - 1) as f64 * p) as usize];
+    (q(0.5), q(0.9), q(1.0))
+}
 
 fn main() {
-    eprintln!("SP-16 is not started; see RESULT.md");
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("ratio") {
+        gjk::ratio_test(&args[2..]);
+        return;
+    }
+    let (part_path, log, tool_kind, cands) = (&args[1], &args[2], &args[3], &args[4]);
+    let limit: usize = args.get(5).map_or(usize::MAX, |s| s.parse().unwrap());
+    let judge: usize = args.get(6).map_or(0, |s| s.parse().unwrap());
+    let shape = Shape {
+        ball: tool_kind == "ball",
+        radius: 1.5,
+        flute: 16.0,
+    };
+    let part = read_part(part_path);
+    let mut moves = read_moves(log);
+    moves.truncate(limit);
+    eprintln!(
+        "triangles {} largest error {:.6} moves {} (product failed {})",
+        part.mesh.triangles.len(),
+        part.largest,
+        moves.len(),
+        moves.iter().filter(|m| m.failed).count()
+    );
+    let (rp, rd) = moves
+        .iter()
+        .find(|m| m.angle != 0.0)
+        .map_or(([0.0; 3], [1.0, 0.0, 0.0]), |m| (m.rp, m.rd));
+    let reach0 = part_reach(&part, rp, rd);
+    let surf = MeshSurface::new(&part.mesh).unwrap();
+    let profile = shape.profile();
+    let bvh = gjk::Bvh::build(&part);
+    let slabs = cands.contains("o4b").then(|| gjk::Slabs::build(&part, moves[0].allowed));
+    let prod: Vec<f64> = moves.iter().map(|m| m.nanos / 1e3).collect();
+    let (pm, p9, px) = quantiles(prod.clone());
+    let pfail = moves.iter().filter(|m| m.failed).count();
+    println!(
+        "product (tier B): {} moves, failed {pfail}, {:.1} s single thread; per move median {pm:.0} us p90 {p9:.0} us max {px:.0} us",
+        moves.len(),
+        prod.iter().sum::<f64>() / 1e6
+    );
+    for cand in cands.split(',') {
+        let mut verdicts = Vec::with_capacity(moves.len());
+        let mut times = Vec::with_capacity(moves.len());
+        let mut work = Work::default();
+        let all = Instant::now();
+        for m in &moves {
+            let rho = reach(m, reach0);
+            let t = Instant::now();
+            let ok = match cand {
+                "o4a" => o4a(m, &surf, &part, &profile, rho, &mut work),
+                "o4b" => o4b(m, slabs.as_ref().unwrap(), shape, rho, &mut work),
+                "o5a" => o5a(m, &bvh, shape, rho, &mut work),
+                "o5b" => o5b(m, &surf, &part, shape, &mut work),
+                _ => panic!("candidate {cand}"),
+            };
+            times.push(t.elapsed().as_secs_f64() * 1e6);
+            verdicts.push(ok);
+        }
+        let secs = all.elapsed().as_secs_f64();
+        let failed = verdicts.iter().filter(|v| !**v).count();
+        let both = moves.iter().zip(&verdicts).filter(|(m, v)| m.failed && !**v).count();
+        let only_c = moves.iter().zip(&verdicts).filter(|(m, v)| !m.failed && !**v).count();
+        let only_p = moves.iter().zip(&verdicts).filter(|(m, v)| m.failed && **v).count();
+        let (cm, c9, cx) = quantiles(times.clone());
+        // Per move against the product on the same move.
+        let ratios: Vec<f64> = times.iter().zip(&prod).map(|(c, p)| c / p.max(1e-3)).collect();
+        let (rm, r9, rx) = quantiles(ratios);
+        println!(
+            "{cand}: {:.2} s single thread ({:.1}% of the product's); per move median {cm:.0} us p90 {c9:.0} us max {cx:.0} us; ratio to the product's per move median {rm:.3} p90 {r9:.3} max {rx:.3}",
+            secs,
+            100.0 * secs * 1e6 / prod.iter().sum::<f64>()
+        );
+        println!(
+            "{cand}: failed {failed}; both failed {both}; only the candidate {only_c}; only the product {only_p}; stretches {} queries {} gjk iterations {} triangle tests {} undecided {}",
+            work.stretches, work.queries, work.gjk, work.tris, work.undecided
+        );
+        if judge > 0 {
+            judge_moves(cand, &part, shape, &moves, &verdicts, judge);
+        }
+        if let Ok(dir) = std::env::var("SP16_VERDICTS") {
+            let lines: Vec<String> = verdicts.iter().map(|v| u8::from(*v).to_string()).collect();
+            std::fs::write(format!("{dir}/{cand}.verdicts"), lines.join("\n")).unwrap();
+        }
+    }
+}
+
+/// Judges up to `n` moves the candidate proved and `n` it failed, spread
+/// over the log, with the checker at 64 poses (record 0730, criterion 1):
+/// in the candidate's own measure, measure C by `face_gap` (O4) or the
+/// tool-side measure by `clearance` (O5).
+fn judge_moves(cand: &str, part: &Part, shape: Shape, moves: &[Move], verdicts: &[bool], n: usize) {
+    let geom = Geometry::of_mesh(&part.mesh).unwrap();
+    let tool = ConvexTool::new(&shape.profile()).unwrap();
+    let measure_c = cand.starts_with("o4");
+    for pass in [true, false] {
+        let idx: Vec<usize> = (0..moves.len()).filter(|&i| verdicts[i] == pass).collect();
+        let step = (idx.len() / n.max(1)).max(1);
+        let (mut checked, mut deeper, mut errs, mut worst) = (0usize, 0usize, 0usize, f64::INFINITY);
+        let mut shallow = 0usize;
+        let t = Instant::now();
+        for &i in idx.iter().step_by(step).take(n) {
+            let m = &moves[i];
+            // The allowance against each measure: the STEP's triangles' error
+            // is the product's to keep (it shrinks the tool by it).
+            let allow = m.allowed - part.largest;
+            let settings = Settings {
+                margin: 1.0,
+                tolerance: 2e-4,
+                budget: if measure_c { 200_000 } else { 4_000_000 },
+            };
+            let mut deepest = f64::INFINITY;
+            let mut lower = f64::INFINITY;
+            for k in 0..64 {
+                let (tip, axis) = m.pose(f64::from(k) / 63.0);
+                let r = if measure_c {
+                    geom.face_gap(&tool, p3(tip), v3(axis), LAYER * m.allowed, m.allowed, &settings)
+                } else {
+                    geom.clearance(&tool, p3(tip), v3(axis), &settings)
+                };
+                match r {
+                    Ok(b) => {
+                        if b.upper < deepest {
+                            deepest = b.upper;
+                        }
+                        lower = lower.min(b.lower);
+                    }
+                    Err(_) => errs += 1,
+                }
+            }
+            checked += 1;
+            worst = worst.min(deepest);
+            if pass {
+                // A proved move with a pose shown deeper than allowed is unsound.
+                if deepest < -allow - 1e-6 && lower < -allow {
+                    deeper += 1;
+                    println!("  UNSOUND {cand} move {i}: deepest {deepest:.6} lower {lower:.6} allowed {allow:.6}");
+                }
+            } else if deepest < -allow {
+                deeper += 1;
+            } else {
+                shallow += 1;
+            }
+        }
+        if pass {
+            println!(
+                "  judge {cand} proved: {checked} moves x 64 poses in {:.1} s: deepest {worst:.6}; shown deeper than allowed {deeper}; checker errors {errs}",
+                t.elapsed().as_secs_f64()
+            );
+        } else {
+            println!(
+                "  judge {cand} failed: {checked} moves x 64 poses in {:.1} s: with a pose deeper than allowed {deeper}; none sampled deeper {shallow}; deepest {worst:.6}; checker errors {errs}",
+                t.elapsed().as_secs_f64()
+            );
+        }
+    }
 }

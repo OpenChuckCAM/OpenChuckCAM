@@ -3783,7 +3783,9 @@ impl Plan<'_> {
         });
         let travel = sweep.length() + angle.abs() * furthest;
         let pose = |f: f64| part(f, f).0;
-        let (g, grown, profile) = check_motion_until(
+        // SP-16 (spike only, never merged): the move log.
+        let started = std::time::Instant::now();
+        let checked = check_motion_until(
             self.input.surface,
             self.checks,
             self.allowed,
@@ -3791,7 +3793,19 @@ impl Plan<'_> {
             &pose,
             Some(&part),
             Some(self.cancel),
-        )?;
+        );
+        sp16_log::moved(
+            self.allowed,
+            self.checks,
+            t0,
+            sweep,
+            axis.get(),
+            rotation.as_ref(),
+            travel,
+            checked.as_ref().map(|c| c.0.lower),
+            started.elapsed().as_nanos(),
+        );
+        let (g, grown, profile) = checked?;
         let query = move_query(Vec3::ZERO, self.allowed);
         let thin = self.thin_wall(&grown, &query, &g, profile);
         // A cut is called found only when a real tool point is confirmed
@@ -5594,5 +5608,63 @@ mod tests {
         // Over 0 to 20 the sine turns six times (at pi/2, 3 pi/2, ... 11 pi/2);
         // the band is too narrow to skip any, and the string adds none.
         assert_eq!(crate::rotary::reversals(&ys, 0.0), 6);
+    }
+}
+
+/// SP-16 (spike only, never merged): with `OCC_MOVELOG` set, every move the
+/// Thorough check examines is written there, one line each, with what is
+/// needed to rebuild its motion exactly.
+pub mod sp16_log {
+    use openchuck_types::geometry::{Point3, Vec3};
+    use std::io::Write;
+    use std::sync::{Mutex, OnceLock};
+
+    fn out() -> &'static Mutex<Option<std::io::BufWriter<std::fs::File>>> {
+        static OUT: OnceLock<Mutex<Option<std::io::BufWriter<std::fs::File>>>> = OnceLock::new();
+        OUT.get_or_init(|| {
+            Mutex::new(
+                std::env::var_os("OCC_MOVELOG")
+                    .and_then(|p| std::fs::File::create(p).ok())
+                    .map(std::io::BufWriter::new),
+            )
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn moved(
+        allowed: f64,
+        checks: &[(f64, openchuck_types::tool::profile::RevolvedProfile)],
+        t0: Point3,
+        sweep: Vec3,
+        axis: Vec3,
+        rotation: Option<&crate::gap::Rotation>,
+        travel: f64,
+        failed: Option<f64>,
+        nanos: u128,
+    ) {
+        let Ok(mut guard) = out().lock() else { return };
+        let Some(w) = guard.as_mut() else { return };
+        let growths: Vec<String> = checks.iter().map(|c| format!("{:?}", c.0)).collect();
+        let (rp, rd, ra) = rotation.map_or(
+            (Point3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0), 0.0),
+            |r| (r.point, r.axis.get(), r.angle),
+        );
+        let _ = writeln!(
+            w,
+            "M {:?} {} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {} {:?} {}",
+            allowed,
+            growths.join(","),
+            t0.x, t0.y, t0.z,
+            sweep.x, sweep.y, sweep.z,
+            axis.x, axis.y, axis.z,
+            rp.x, rp.y, rp.z,
+            rd.x, rd.y, rd.z,
+            ra,
+            travel,
+            u8::from(failed.is_some()),
+            failed.unwrap_or(0.0),
+            nanos,
+        );
+        let _ = w.flush();
     }
 }

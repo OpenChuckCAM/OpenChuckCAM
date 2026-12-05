@@ -619,7 +619,7 @@ impl MeshSurface {
     /// lies within `error` of (by its index), `largest` the most of them:
     /// each triangle's bounds and values are taken that much lower, so the
     /// answer holds the surface's gap ([`SurfaceSource::tool_gap`]).
-    pub(crate) fn tool_gap_with(
+    pub fn tool_gap_with(
         &self,
         profile: &RevolvedProfile,
         line: &ToolLine,

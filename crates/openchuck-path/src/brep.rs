@@ -2631,6 +2631,24 @@ impl BrepSurface {
             self.deflection,
         );
         let surface = MeshSurface::new(&r.mesh).ok()?;
+        // SP-16 (spike only, never merged): the refined tessellation and
+        // each triangle's error, one triangle a line.
+        if let Some(path) = std::env::var_os("OCC_DUMP_REFINED") {
+            use std::io::Write;
+            if let Ok(f) = std::fs::File::create(path) {
+                let mut w = std::io::BufWriter::new(f);
+                let _ = writeln!(w, "# target {target:?} largest {:?}", r.largest);
+                for (i, e) in r.errors.iter().enumerate() {
+                    if let Some([a, b, c]) = r.mesh.triangle(i) {
+                        let _ = writeln!(
+                            w,
+                            "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {e:?}",
+                            a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z
+                        );
+                    }
+                }
+            }
+        }
         let made = std::sync::Arc::new((r, surface));
         kept.push((key, std::sync::Arc::clone(&made)));
         Some(made)
