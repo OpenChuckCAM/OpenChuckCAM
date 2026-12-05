@@ -70,7 +70,7 @@ Cases:
 
 Added (numbered at release, 1 Dec 2026):
 
-- **OI-2311** (29 Nov 2026): Q-MEASURE, the owner's choice of the Thorough gouge check's measure (tier B's measure C or the checker's tool-side measure), and the cost the owner counts as "cheap enough to be on by default". It is asked after SP-16's results. Open.
+- **OI-2311** (29 Nov 2026): Q-MEASURE, the owner's choice of the Thorough gouge check's measure (tier B's measure C or the checker's tool-side measure), and the cost the owner counts as "cheap enough to be on by default". It is asked after SP-16's results. **Closed 5 Dec 2026:** the project owner answered (a), relayed (decision 0049): measure C, in the checker's version, which counts nothing deeper than the layer (O4b as built in the spike; see *Verification*, criterion 2). The default for every tool shape, for new operations only, is the next build; it is not started.
 
 ## Verification
 
@@ -119,7 +119,7 @@ The spike ran on 5 Dec 2026, after the plan's step 2 merged (#1057, #1088).
 ### Reading
 
 - **O4b** keeps measure C, the measure the owner accepted (decision 0729, Q2; Q-011 of 5 Dec 2026). It costs a small fraction of tier B's check. It is the candidate to build for one default for all tool shapes (the owner's answer to Q-013).
-- **Before it is built,** Q-MEASURE (OI-2311) needs a second answer: which measure C, tier B's deep-layer reading or the checker's, which O4b implements.
+- **Q-MEASURE (OI-2311) answered (a)** by the project owner on 5 Dec 2026, relayed (decision 0049): measure C, in the checker's version, which counts nothing deeper than the layer. That is what O4b implements, so its 764 extra proofs stand as proofs in the chosen measure, and tier B's deep-layer reading is not kept.
 - **Not reproduced by the spike:** the product's SIDE_MARGIN and the layer floor's margin.
 - **blisk_flat is still about 2.2×** with O4b. Further speed is possible, by caching each triangle's last separating plane (the review's idea 3.x), but it was not measured.
 
