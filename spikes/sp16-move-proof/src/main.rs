@@ -16,7 +16,12 @@
 //!   per sample, with today's sampling rule.
 #![allow(clippy::many_single_char_names, clippy::too_many_lines)]
 
+use std::cell::RefCell;
 use std::time::Instant;
+
+thread_local! {
+    static DEBUG_SURF: RefCell<Option<MeshSurface>> = const { RefCell::new(None) };
+}
 
 use openchuck_path::surface::SurfaceSource;
 use openchuck_path::{GapQuery, MeshSurface, Rotation, ToolLine};
@@ -206,8 +211,10 @@ impl Shape {
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 struct Work {
+    /// The corners of the last item a test found not separated, and how.
+    last: Option<(Vec<V>, Option<bool>)>,
     stretches: u64,
     queries: u64,
     gjk: u64,
@@ -339,6 +346,11 @@ fn o4b(m: &Move, slabs: &gjk::Slabs, shape: Shape, rho: f64, w: &mut Work) -> bo
         if slabs.clear(&body, w) {
             continue;
         }
+        if std::env::var_os("SP16_DEBUG").is_some() {
+            let (line, q) = m.query(fa, fa, LAYER * m.allowed, -m.allowed);
+            let surf = DEBUG_SURF.with(|s| s.borrow().as_ref().map(|s| s.tool_gap(&shape.profile(), &line, &GapQuery::pose(q.limit))));
+            eprintln!("o4b fails stretch {fa:.4}..{fb:.4} e {e:.2e}: item {:?}; product pose gap at fa {:?}", w.last, surf);
+        }
         if df * m.travel < MIN_TRAVEL || w.stretches - start > MAX_STRETCHES {
             return false;
         }
@@ -404,6 +416,10 @@ fn quantiles(mut v: Vec<f64>) -> (f64, f64, f64) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("slabtest") {
+        slab_test();
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("ratio") {
         gjk::ratio_test(&args[2..]);
         return;
@@ -432,6 +448,7 @@ fn main() {
         .map_or(([0.0; 3], [1.0, 0.0, 0.0]), |m| (m.rp, m.rd));
     let reach0 = part_reach(&part, rp, rd);
     let surf = MeshSurface::new(&part.mesh).unwrap();
+    DEBUG_SURF.with(|s| *s.borrow_mut() = MeshSurface::new(&part.mesh).ok());
     let profile = shape.profile();
     let bvh = gjk::Bvh::build(&part);
     let slabs = cands.contains("o4b").then(|| gjk::Slabs::build(&part, moves[0].allowed));
@@ -556,6 +573,40 @@ fn judge_moves(cand: &str, part: &Part, shape: Shape, moves: &[Move], verdicts: 
                 "  judge {cand} failed: {checked} moves x 64 poses in {:.1} s: with a pose deeper than allowed {deeper}; none sampled deeper {shallow}; deepest {worst:.6}; checker errors {errs}",
                 t.elapsed().as_secs_f64()
             );
+        }
+    }
+}
+
+/// A plane z = 0 of two triangles; a flat end and a ball at heights over
+/// and under it: O4b and O5a must agree with the plain answer.
+fn slab_test() {
+    let s = 20.0;
+    let mesh = TriangleMesh {
+        vertices: [[-s, -s, 0.0], [s, -s, 0.0], [s, s, 0.0], [-s, s, 0.0]]
+            .iter()
+            .map(|p| Point3::new(p[0], p[1], p[2]))
+            .collect(),
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+    };
+    let part = Part { errors: vec![0.0; 2], largest: 0.0, mesh };
+    let slabs = gjk::Slabs::build(&part, 0.01);
+    let bvh = gjk::Bvh::build(&part);
+    for ball in [false, true] {
+        let shape = Shape { ball, radius: 1.5, flute: 16.0 };
+        for z in [0.005, 0.0, -0.005, -0.009, -0.011, -0.02, -0.5] {
+            for lean in [0.0f64, 20.0] {
+                let l = lean.to_radians();
+                let axis = [l.sin(), 0.0, l.cos()];
+                // The lowest point of the tool at height z.
+                let low = if ball { 0.0 } else { 1.5 * l.sin() };
+                let tip = [0.3, 0.2, z + low];
+                let p = gjk::Pose { tip, axis };
+                let body = gjk::Body { a: p, b: p, shape, grow: 0.0 };
+                let mut w = Work::default();
+                let c = slabs.clear(&body, &mut w);
+                let t = bvh.clear(&body, 0.01, &mut w);
+                println!("ball {ball} lean {lean} lowest {z}: O4b clear {c}, O5a clear {t} (undecided {})", w.undecided);
+            }
         }
     }
 }

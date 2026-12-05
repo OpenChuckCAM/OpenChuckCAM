@@ -95,6 +95,16 @@ impl Body {
 /// separates (a certificate), `Some(true)` when the simplex holds the
 /// origin, `None` when undecided within the cap.
 fn gjk(s: &dyn Fn(V) -> V, start: V, iters: &mut u64) -> Option<bool> {
+    let r = gjk_run(s, start, iters, false);
+    if r.is_none() && std::env::var_os("SP16_GJK").is_some() {
+        let mut i = 0;
+        gjk_run(s, start, &mut i, true);
+        std::process::exit(0);
+    }
+    r
+}
+
+fn gjk_run(s: &dyn Fn(V) -> V, start: V, iters: &mut u64, verbose: bool) -> Option<bool> {
     let mut d = start;
     if dot(d, d) < 1e-300 {
         d = [1.0, 0.0, 0.0];
@@ -111,6 +121,9 @@ fn gjk(s: &dyn Fn(V) -> V, start: V, iters: &mut u64) -> Option<bool> {
             return Some(true);
         }
         let w = s(neg(v));
+        if verbose {
+            eprintln!("v {v:?} |v| {:.3e} w {w:?} v.w {:.3e} simplex {}", vv.sqrt(), dot(v, w), sx.len());
+        }
         if dot(v, w) > 0.0 {
             return Some(false);
         }
@@ -230,6 +243,9 @@ fn tri3(a: V, b: V, c: V) -> (V, Vec<V>) {
 struct Item {
     corners: Vec<V>,
     erode: f64,
+    /// Half-spaces `p.x <= q` holding the item: a plane the tool lies wholly
+    /// beyond separates the two exactly, with no GJK.
+    planes: Vec<(V, f64)>,
 }
 
 fn support_of(corners: &[V], d: V) -> V {
@@ -327,14 +343,39 @@ impl Tree {
                     continue;
                 }
                 w.tris += 1;
-                let s = |d: V| sub(body.support(r, d), support_of(&it.corners, neg(d)));
+                if it.planes.iter().any(|(p, q)| dot(*p, body.support(r, neg(*p))) > q + 1e-12) {
+                    continue;
+                }
+                // A solid item (a slab) is clipped to the tool's box first:
+                // nothing left, the two are apart; otherwise GJK works on a
+                // small, well-shaped piece instead of a long sliver.
+                let clipped;
+                let corners: &[V] = if it.planes.len() > 2 {
+                    let mut planes = it.planes.clone();
+                    for k in 0..3 {
+                        let mut e = [0.0; 3];
+                        e[k] = 1.0;
+                        planes.push((e, bhi[k]));
+                        planes.push((neg(e), -blo[k]));
+                    }
+                    clipped = vertices(&planes);
+                    if clipped.is_empty() {
+                        continue;
+                    }
+                    &clipped
+                } else {
+                    &it.corners
+                };
+                let s = |d: V| sub(body.support(r, d), support_of(corners, neg(d)));
                 let centre = mul(add(blo, bhi), 0.5);
-                let c = mul(it.corners.iter().fold([0.0; 3], |a, p| add(a, *p)), 1.0 / it.corners.len() as f64);
+                let c = mul(corners.iter().fold([0.0; 3], |a, p| add(a, *p)), 1.0 / corners.len() as f64);
                 match gjk(&s, sub(centre, c), &mut w.gjk) {
                     Some(false) => {}
-                    Some(true) => return false,
-                    None => {
-                        w.undecided += 1;
+                    found => {
+                        if found.is_none() {
+                            w.undecided += 1;
+                        }
+                        w.last = Some((corners.to_vec(), found));
                         return false;
                     }
                 }
@@ -353,9 +394,20 @@ impl Bvh {
         let items = (0..part.mesh.triangles.len())
             .filter_map(|i| {
                 let t = part.mesh.triangle(i)?;
+                let corners: Vec<V> = t.iter().map(|p| [p.x, p.y, p.z]).collect();
+                let n = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
+                let l = len(n);
+                let planes = if l > 0.0 {
+                    let n = mul(n, 1.0 / l);
+                    let h = dot(n, corners[0]);
+                    vec![(n, h), (neg(n), -h)]
+                } else {
+                    Vec::new()
+                };
                 Some(Item {
-                    corners: t.iter().map(|p| [p.x, p.y, p.z]).collect(),
+                    corners,
                     erode: part.errors.get(i).copied().unwrap_or(0.0),
+                    planes,
                 })
             })
             .collect();
@@ -382,16 +434,18 @@ impl Slabs {
             let l = len(n);
             (l > 0.0).then(|| mul(n, 1.0 / l))
         };
-        // Edges by their two corners' positions, rounded to 1e-9 mm.
-        let key = |p: V| p.map(|x| (x * 1e9).round() as i64);
-        let mut edges: std::collections::HashMap<([i64; 3], [i64; 3]), Vec<usize>> = std::collections::HashMap::new();
+        // Neighbours as `gap::convex_neighbours` finds them: every triangle
+        // sharing a corner (by exact position), not parallel, convex when
+        // each lies on or below the other's plane within 1e-9 of the scale.
+        let key = |p: V| p.map(|x| (x + 0.0).to_bits());
+        let mut at: std::collections::HashMap<[u64; 3], Vec<usize>> = std::collections::HashMap::new();
         for (i, t) in tris.iter().enumerate() {
-            for k in 0..3 {
-                let (a, b) = (key(t[k]), key(t[(k + 1) % 3]));
-                let e = if a < b { (a, b) } else { (b, a) };
-                edges.entry(e).or_default().push(i);
+            for p in t {
+                at.entry(key(*p)).or_default().push(i);
             }
         }
+        let scale = tris.iter().flatten().map(|p| p[0].abs().max(p[1].abs()).max(p[2].abs())).fold(1.0, f64::max);
+        let eps = 1e-9 * scale;
         let mut items = Vec::new();
         for (i, t) in tris.iter().enumerate() {
             let Some(n) = normal(t) else { continue };
@@ -407,24 +461,25 @@ impl Slabs {
                     let s = mul(s, 1.0 / sl);
                     planes.push((neg(s), -dot(s, a)));
                 }
-                let (ka, kb) = (key(a), key(b));
-                let ek = if ka < kb { (ka, kb) } else { (kb, ka) };
-                for &j in edges.get(&ek).map_or(&[][..], Vec::as_slice) {
-                    if j == i {
-                        continue;
-                    }
-                    let u = &tris[j];
-                    let Some(m) = normal(u) else { continue };
-                    // Convex: every corner of each on or below the other's plane.
-                    let below = |p: &[V; 3], nn: V, hh: f64| p.iter().all(|c| dot(nn, *c) <= hh + 1e-9);
-                    if below(u, n, h) && below(t, m, dot(m, u[0])) {
-                        planes.push((m, dot(m, u[0]) - allowed));
-                    }
+            }
+            let mut others: Vec<usize> = t.iter().filter_map(|p| at.get(&key(*p))).flatten().copied().filter(|j| *j != i).collect();
+            others.sort_unstable();
+            others.dedup();
+            for j in others {
+                let u = &tris[j];
+                let Some(m) = normal(u) else { continue };
+                if dot(m, n) > 1.0 - 1e-12 {
+                    continue;
+                }
+                let below = |p: &[V; 3], nn: V, hh: f64| p.iter().all(|c| dot(nn, *c) - hh <= eps);
+                let hm = dot(m, u[0]);
+                if below(u, n, h) && below(t, m, hm) {
+                    planes.push((m, hm - allowed));
                 }
             }
             let corners = vertices(&planes);
             if corners.len() >= 4 {
-                items.push(Item { corners, erode: 0.0 });
+                items.push(Item { corners, erode: 0.0, planes });
             }
         }
         Slabs(Tree::build(items))
