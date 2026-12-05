@@ -49,7 +49,7 @@ The owner's answer: **B now, and G for flat ends and bull noses; not F.**
 
 ## Consequences
 
-- OI-2331 is settled for a ball end. It stays open for flat ends and bull noses under G (SP-16, OI-2311).
+- OI-2331 is settled for a ball end: its case, the STEP blisk with a 3 mm ball, simulates at 0.0294 mm against 0.0937 mm (see *Verification*). It stays open for flat ends and bull noses under G (SP-16, OI-2311).
 - Simultaneous finishing with a ball end takes 1.6 to 1.9 times as long on the blisk cases measured, and up to about 3.3 times on a small part (the crankshaft: 1.5 s to 5.0 s).
 - Places the check cannot prove are left uncut and listed by default with a ball end (on the STEP blisk, 3 places).
 - Tests that generate simultaneous finishing with a ball end through the application now run the check; their times are listed under *Verification*.
@@ -74,6 +74,7 @@ Branch `lane/lane-simul-edge` from `main` `50d2aeb6`; 5 Dec 2026; a 4 vCPU Linux
   | blisk, STL | 3 mm flat end | 6.7 s | 6.8 s | identical to `main` |
   | blisk, STEP | 3 mm flat end | 135.8 s | 136.8 s | identical to `main` |
 
+- **OI-2331's case** (`simulate --cell 0.05`, 4 threads, the STEP blisk with the 3 mm ball at the defaults): `main` `50d2aeb6` overcuts 0.0937 mm at (42.561, 18.358, 7.911), 351 samples beyond one cell, and `simulate` exits with 1; this change 0.0294 mm, none beyond a cell, exit 0 (390 s and 481 s for generation and simulation together). On the STL blisk with the same tool both give 0.0299 mm.
 - **Test times** (`cargo nextest run`, 4 threads, the ten simultaneous tests of the two crates side by side, `main` then this change): held_region's simultaneous finishing beside a held start 70.3 to 128.6 s, the reference jobs at 1 and N threads 142.5 to 168.3 s, the lobed sample end to end 95.0 to 122.4 s; the ten together 165 to 219 s. Every test over a minute was already listed in `.config/nextest.toml`; the times are added there.
 - **Checks:** `cargo fmt --all`, `cargo clippy --workspace --all-targets` (no warnings), `cargo xtask deps`, `licences`, `records` and `trace` pass.
 - **Not verified here:** coverage of the changed lines (run before the pull request is marked ready); the guide's site build.
