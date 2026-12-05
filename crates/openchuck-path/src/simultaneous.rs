@@ -2782,7 +2782,7 @@ fn near(angle: f64, previous: f64) -> f64 {
     angle + TURN * ((previous - angle) / TURN).round()
 }
 
-impl Plan<'_> {
+impl<'a> Plan<'a> {
     /// The drive point at (`x`, polar angle `th`): the first surface point on
     /// the ray from outside the part towards the axis.
     fn drive(&self, track: &Track, x: f64, th: f64) -> Option<Drive> {
@@ -3810,9 +3810,13 @@ impl Plan<'_> {
         });
         let travel = sweep.length() + angle.abs() * furthest;
         // The proof by separation first (decision record 0747): a move it
-        // proves is within the allowance at every pose; one it does not is
-        // examined by the sampled check, which gives the place and depth of
-        // a failure, and may still prove it.
+        // proves is within the allowance at every pose. For one it does not,
+        // the pose where it first fails is asked at the finest growth of the
+        // sampled check, which gives the place and depth of a failure there;
+        // a move that pose does not fail goes to the sampled check whole,
+        // which may still prove it.
+        let pose = |f: f64| part(f, f).0;
+        let mut failed = None;
         if let Some(proof) = self.proof {
             let motion = crate::move_proof::Motion {
                 t0,
@@ -3826,23 +3830,27 @@ impl Plan<'_> {
                 reach: rotation.map_or(0.0, |_| reach),
                 travel,
             };
-            match proof.proves(&motion, &|| self.cancel.is_cancelled()) {
-                crate::move_proof::Proven::Yes | crate::move_proof::Proven::Cancelled => {
+            match proof.settle(&motion, &|| self.cancel.is_cancelled()) {
+                crate::move_proof::Settled::Yes | crate::move_proof::Settled::Cancelled => {
                     return None;
                 }
-                crate::move_proof::Proven::No => {}
+                crate::move_proof::Settled::No(at) => {
+                    failed = self.failing_pose(&pose(at));
+                }
             }
         }
-        let pose = |f: f64| part(f, f).0;
-        let (g, grown, profile) = check_motion_until(
-            self.input.surface,
-            self.checks,
-            self.allowed,
-            travel,
-            &pose,
-            Some(&part),
-            Some(self.cancel),
-        )?;
+        let found = failed.or_else(|| {
+            check_motion_until(
+                self.input.surface,
+                self.checks,
+                self.allowed,
+                travel,
+                &pose,
+                Some(&part),
+                Some(self.cancel),
+            )
+        });
+        let (g, grown, profile) = found?;
         let query = move_query(Vec3::ZERO, self.allowed);
         let thin = self.thin_wall(&grown, &query, &g, profile);
         // A cut is called found only when a real tool point is confirmed
@@ -3868,6 +3876,21 @@ impl Plan<'_> {
             thin,
             confirmed.is_some(),
         ))
+    }
+
+    /// The sampled check's finest answer at the tool's pose `line`: the
+    /// answer, the grown tool's line and its profile when the tool grown by
+    /// the finest growth cuts deeper than allowed there, `None` when it does
+    /// not (decision record 0747). Where the finest sample fails, so does
+    /// the sampled check of the move, at that pose or before.
+    fn failing_pose(&self, line: &ToolLine) -> Option<Failed<'a>> {
+        let (grow, profile) = self.checks.last()?;
+        let line = grown(line, *grow);
+        let g =
+            self.input
+                .surface
+                .tool_gap(profile, &line, &move_query(Vec3::ZERO, self.allowed))?;
+        (!proven(&g, self.allowed)).then_some((g, line, profile))
     }
 
     /// Whether a move part the check failed (`g`, from `query` on `line`)

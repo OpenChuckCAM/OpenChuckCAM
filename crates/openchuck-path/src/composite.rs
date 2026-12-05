@@ -178,7 +178,9 @@ impl SurfaceSource for CompositeSurface {
         let mut all = self.model.gap_triangles(limit);
         let first = u32::try_from(all.mesh.vertices.len()).unwrap_or(u32::MAX);
         all.errors.resize(all.mesh.triangles.len(), 0.0);
-        all.mesh.vertices.extend(self.solid_mesh.vertices.iter().copied());
+        all.mesh
+            .vertices
+            .extend(self.solid_mesh.vertices.iter().copied());
         all.mesh.triangles.extend(
             self.solid_mesh
                 .triangles

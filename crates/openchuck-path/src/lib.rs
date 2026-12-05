@@ -140,8 +140,8 @@ pub use field::HeightStock;
 pub use gap::{GAP_ACCURACY, GapQuery, Rotation, ToolGap};
 pub use helical::HelicalFinishing;
 pub use holes::{Hole, HoleEnd, find_holes};
-pub use move_proof::GapTriangles;
 pub use indexed::IndexedFinishing;
+pub use move_proof::GapTriangles;
 pub use notice::{Acknowledgement, Level, Notice, topic};
 pub use params::{
     CommonParameters, EntryParameters, EntryStyle, ParameterKind, ParameterSchema, ParameterSpec,

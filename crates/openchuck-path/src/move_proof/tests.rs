@@ -249,7 +249,10 @@ fn req_op_12_the_slabs_read_a_plane_as_the_checker_does_for_every_shape() {
                     ..probe
                 };
                 let read = checker_depth(&geometry, &convex, &m, 0.0, 100.0);
-                assert!((read - depth).abs() < 2e-3, "{name} {lean}: {read} for {depth}");
+                assert!(
+                    (read - depth).abs() < 2e-3,
+                    "{name} {lean}: {read} for {depth}"
+                );
                 for (allowed, want) in [(read * 1.01, Proven::Yes), (read * 0.99, Proven::No)] {
                     let layer = (LAYER_FACTOR * allowed).max(read * 1.1);
                     let proof = MoveProof::new(&plane(), &cover, allowed, layer);
@@ -491,7 +494,12 @@ fn req_gc_07_req_nfr_06_the_proof_is_the_same_at_every_thread_count() {
             .install(|| {
                 let proof = MoveProof::new(
                     &shaft(),
-                    &cover(&tool(ToolShape::BullNose { corner_radius: Millimetres(0.4) }, 1.5)),
+                    &cover(&tool(
+                        ToolShape::BullNose {
+                            corner_radius: Millimetres(0.4),
+                        },
+                        1.5,
+                    )),
                     allowed,
                     LAYER_FACTOR * allowed,
                 );
@@ -499,14 +507,22 @@ fn req_gc_07_req_nfr_06_the_proof_is_the_same_at_every_thread_count() {
                     .tree
                     .slabs
                     .iter()
-                    .flat_map(|s| s.corners.iter().flat_map(|c| [c.x.to_bits(), c.y.to_bits(), c.z.to_bits()]))
+                    .flat_map(|s| {
+                        s.corners
+                            .iter()
+                            .flat_map(|c| [c.x.to_bits(), c.y.to_bits(), c.z.to_bits()])
+                    })
                     .collect();
                 let verdicts: Vec<Proven> = moves.iter().map(|m| proof.proves(m, &never)).collect();
                 (slabs, verdicts)
             })
     };
     let one = run(1);
-    assert!(one.1.contains(&Proven::Yes) && one.1.contains(&Proven::No), "{:?}", one.1);
+    assert!(
+        one.1.contains(&Proven::Yes) && one.1.contains(&Proven::No),
+        "{:?}",
+        one.1
+    );
     assert_eq!(run(2), one);
     assert_eq!(run(rayon::current_num_threads().max(3)), one);
 }
@@ -543,11 +559,25 @@ fn req_op_12_the_support_function_is_the_furthest_point_of_the_profile() {
         }
         for k in 0..60 {
             let t = f64::from(k);
-            let d = unit(Vec3::new((t * 1.3).sin(), (t * 0.7).cos(), (t * 2.1).sin() + 0.3)).unwrap();
+            let d = unit(Vec3::new(
+                (t * 1.3).sin(),
+                (t * 0.7).cos(),
+                (t * 2.1).sin() + 0.3,
+            ))
+            .unwrap();
             let got = tool.support(&pose, d).dot(d);
-            let best = cloud.iter().map(|p| p.dot(d)).fold(f64::NEG_INFINITY, f64::max);
-            assert!(got >= best - 1e-9, "{name} direction {k}: {got} under {best}");
-            assert!(got <= best + 0.02, "{name} direction {k}: {got} over {best}");
+            let best = cloud
+                .iter()
+                .map(|p| p.dot(d))
+                .fold(f64::NEG_INFINITY, f64::max);
+            assert!(
+                got >= best - 1e-9,
+                "{name} direction {k}: {got} under {best}"
+            );
+            assert!(
+                got <= best + 0.02,
+                "{name} direction {k}: {got} over {best}"
+            );
         }
     }
 }

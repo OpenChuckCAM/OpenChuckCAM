@@ -95,20 +95,30 @@ pub(crate) struct Motion {
 }
 
 /// How a move was settled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Proven {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Settled {
     /// No pose of the tool along it is deeper than allowed.
     Yes,
-    /// Not shown: a stretch could not be separated from a slab.
-    No,
+    /// Not shown: the first stretch (in the move's order) that could not be
+    /// separated from a slab, at its smallest, is centred on this fraction
+    /// of the move.
+    No(f64),
     /// The caller cancelled.
+    Cancelled,
+}
+
+/// [`Settled`] without the place, for a caller that wants only the answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(test)]
+pub(crate) enum Proven {
+    Yes,
+    No,
     Cancelled,
 }
 
 fn v(p: Point3) -> Vec3 {
     Vec3::new(p.x, p.y, p.z)
 }
-
 
 fn component(a: Vec3, k: usize) -> f64 {
     match k {
@@ -259,7 +269,10 @@ impl SupportTool {
                         && s * (ua * arc.end.1 - ub * arc.end.0) >= -1e-12 * arc.radius
                 };
                 if inside {
-                    let p = (arc.centre.0 + arc.radius * ua, arc.centre.1 + arc.radius * ub);
+                    let p = (
+                        arc.centre.0 + arc.radius * ua,
+                        arc.centre.1 + arc.radius * ub,
+                    );
                     let d = p.0 * a + p.1 * b;
                     if d > most {
                         most = d;
@@ -277,7 +290,11 @@ impl SupportTool {
         let perp = d - pose.axis * z;
         let a = perp.length();
         let (r, h) = self.support2(a, z);
-        let radial = if a > 1e-300 { perp * (r / a) } else { Vec3::ZERO };
+        let radial = if a > 1e-300 {
+            perp * (r / a)
+        } else {
+            Vec3::ZERO
+        };
         pose.tip + pose.axis * h + radial
     }
 }
@@ -371,7 +388,12 @@ fn closest(simplex: &[Vec3]) -> (Vec3, Vec<Vec3>) {
         [a, b] => segment(*a, *b),
         [a, b, c] => triangle(*a, *b, *c),
         [a, b, c, d] => {
-            let faces = [(*a, *b, *c, *d), (*a, *c, *d, *b), (*a, *d, *b, *c), (*b, *d, *c, *a)];
+            let faces = [
+                (*a, *b, *c, *d),
+                (*a, *c, *d, *b),
+                (*a, *d, *b, *c),
+                (*b, *d, *c, *a),
+            ];
             let scale = [a, b, c, d]
                 .iter()
                 .map(|p| p.length())
@@ -543,14 +565,18 @@ impl Slab {
     /// more than the layer and `e` below it, inside its prism (less
     /// [`SIDE_MARGIN`]) and `allowed` below the plane of each of its
     /// convex neighbours `clips`.
-    fn of(t: &[Point3; 3], e: f64, allowed: f64, layer: f64, clips: &[(Vec3, f64)]) -> Option<Self> {
+    fn of(
+        t: &[Point3; 3],
+        e: f64,
+        allowed: f64,
+        layer: f64,
+        clips: &[(Vec3, f64)],
+    ) -> Option<Self> {
         let [a, b, c] = t.map(v);
         let n = unit((b - a).cross(c - a))?;
         let h = n.dot(a);
-        let mut planes: Vec<(Vec3, f64)> = vec![
-            (n, h - (allowed - e)),
-            (-n, -(h - layer - e) - SIDE_MARGIN),
-        ];
+        let mut planes: Vec<(Vec3, f64)> =
+            vec![(n, h - (allowed - e)), (-n, -(h - layer - e) - SIDE_MARGIN)];
         for (p, q) in [(a, b), (b, c), (c, a)] {
             if let Some(s) = unit(n.cross(q - p)) {
                 // The side's outward normal, the margin taken inside.
@@ -572,7 +598,12 @@ impl Slab {
             .map(|(m, q)| (q - m.dot(centre), *m, *q))
             .collect();
         relevant.sort_by(|x, y| x.0.total_cmp(&y.0));
-        planes.extend(relevant.into_iter().take(MOST_CLIPS).map(|(_, m, q)| (m, q)));
+        planes.extend(
+            relevant
+                .into_iter()
+                .take(MOST_CLIPS)
+                .map(|(_, m, q)| (m, q)),
+        );
         Self::new(planes)
     }
 }
@@ -670,7 +701,12 @@ impl MoveProof {
     /// The proof for the triangles `gap` with the tool `cover`, a move
     /// being within `allowed` of the surface, counting down to `layer`.
     /// Built in parallel, each triangle alone, in order (NFR-06).
-    pub(crate) fn new(gap: &GapTriangles, cover: &RevolvedProfile, allowed: f64, layer: f64) -> Self {
+    pub(crate) fn new(
+        gap: &GapTriangles,
+        cover: &RevolvedProfile,
+        allowed: f64,
+        layer: f64,
+    ) -> Self {
         let neighbours = crate::gap::convex_neighbours(&gap.mesh);
         let ids: Vec<usize> = (0..gap.mesh.triangles.len()).collect();
         let made = parallel::map_in_order(&ids, |&i| {
@@ -698,7 +734,11 @@ impl MoveProof {
     fn clear(&self, body: &Body<'_>) -> bool {
         let (blo, bhi) = body.bounds();
         let centre = (blo + bhi) * 0.5;
-        let mut stack: Vec<u32> = if self.tree.nodes.is_empty() { Vec::new() } else { vec![0] };
+        let mut stack: Vec<u32> = if self.tree.nodes.is_empty() {
+            Vec::new()
+        } else {
+            vec![0]
+        };
         while let Some(i) = stack.pop() {
             let Some(node) = self.tree.nodes.get(i as usize) else {
                 continue;
@@ -742,9 +782,7 @@ impl MoveProof {
         }
         let run = |corners: &[Vec3]| {
             let s = |d: Vec3| body.support(d) - support_of(corners, -d);
-            let c = corners
-                .iter()
-                .fold(Vec3::ZERO, |acc, p| acc + *p)
+            let c = corners.iter().fold(Vec3::ZERO, |acc, p| acc + *p)
                 * (1.0 / corners.len().max(1) as f64);
             gjk(&s, centre - c)
         };
@@ -771,12 +809,23 @@ impl MoveProof {
 
     /// Whether `motion` is proven within the allowance, polling `cancelled`
     /// between stretches.
+    #[cfg(test)]
     pub(crate) fn proves(&self, motion: &Motion, cancelled: &dyn Fn() -> bool) -> Proven {
+        match self.settle(motion, cancelled) {
+            Settled::Yes => Proven::Yes,
+            Settled::No(_) => Proven::No,
+            Settled::Cancelled => Proven::Cancelled,
+        }
+    }
+
+    /// Whether `motion` is proven within the allowance, and where it first
+    /// fails when it is not.
+    pub(crate) fn settle(&self, motion: &Motion, cancelled: &dyn Fn() -> bool) -> Settled {
         let mut stack = vec![(0.0_f64, 1.0_f64)];
         let mut taken = 0_usize;
         while let Some((fa, fb)) = stack.pop() {
             if cancelled() {
-                return Proven::Cancelled;
+                return Settled::Cancelled;
             }
             let df = fb - fa;
             let e = motion.sagitta(df);
@@ -797,13 +846,13 @@ impl MoveProof {
                 continue;
             }
             if df * motion.travel < MIN_TRAVEL || taken > MAX_STRETCHES {
-                return Proven::No;
+                return Settled::No(0.5 * (fa + fb));
             }
             let fm = 0.5 * (fa + fb);
             stack.push((fm, fb));
             stack.push((fa, fm));
         }
-        Proven::Yes
+        Settled::Yes
     }
 }
 
