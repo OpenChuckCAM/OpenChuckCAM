@@ -2379,3 +2379,41 @@ fn req_sim_04_a_stock_cached_without_checkpoints_is_simulated_again_for_playback
     assert!(play.from_the_run());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A setup whose last operation has no moves still shows its final,
+/// coloured cut part at the end of the program: the final stock is the one
+/// after the last group that has moves (issue #1113; SIM-05).
+#[test]
+fn req_sim_05_a_last_operation_without_moves_does_not_hide_the_final_colours() {
+    let (dir, mut app, _) = project("colours-empty-last");
+    let setup = app.project().setups()[0].id;
+    let tool = app.project().tools()[0].id;
+    app.add_operation("Rest", "rest_machining", setup, Some(tool))
+        .unwrap();
+    let mut run = app.simulate().unwrap();
+    assert_eq!(run.toolpath.groups.len(), 2);
+    run.toolpath.groups[1].segments.clear();
+    let run = Arc::new(run);
+    let t = Arc::new(Timeline::new(app.project(), Arc::clone(&run)).unwrap());
+    let playback = Arc::new(
+        app.start_stock_playback(Arc::clone(&t), DEFAULT_PLAYBACK_MEMORY)
+            .wait()
+            .unwrap(),
+    );
+    let end = Cursor {
+        done: t.move_count(),
+        fraction: 0.0,
+    };
+    assert!(playback.is_final(end), "the end of the program is final");
+    let last = Cursor {
+        done: t.move_count() - 1,
+        fraction: 1.0,
+    };
+    assert!(playback.is_final(last), "the last move done is final");
+    let shown = app
+        .start_stock_surface(&playback, end, true)
+        .wait()
+        .unwrap();
+    assert!(shown.bands.is_some(), "the colours are made at the end");
+    let _ = std::fs::remove_dir_all(dir);
+}

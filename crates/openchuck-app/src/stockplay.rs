@@ -256,6 +256,19 @@ impl StockPlayback {
             .as_ref()
     }
 
+    /// The last group of the setup at `index` that has moves: the one after
+    /// which its stock is final, whatever empty operations follow it.
+    fn last_group_with_moves(&self, index: usize) -> Option<usize> {
+        let path = &self.timeline.run().toolpath;
+        self.setups
+            .get(index)?
+            .groups
+            .iter()
+            .rev()
+            .copied()
+            .find(|g| path.groups.get(*g).is_some_and(|g| !g.segments.is_empty()))
+    }
+
     /// The setup whose stock `cursor` shows, by its place in `setups`, and
     /// whether that stock is the setup's final one: every move of its last
     /// group done.
@@ -280,11 +293,7 @@ impl StockPlayback {
             .iter()
             .position(|s| s.groups.contains(&group))
             .ok_or_else(|| AppError::Playback("no simulation covers this move".to_owned()))?;
-        let last = self
-            .setups
-            .get(index)
-            .and_then(|s| s.groups.last())
-            .is_some_and(|g| *g == group);
+        let last = self.last_group_with_moves(index) == Some(group);
         Ok((index, last && done_in_group))
     }
 
@@ -307,7 +316,7 @@ impl StockPlayback {
     /// move.
     fn final_cursor(&self, index: usize) -> Option<Cursor> {
         let path = &self.timeline.run().toolpath;
-        let last = *self.setups.get(index)?.groups.last()?;
+        let last = self.last_group_with_moves(index)?;
         let before: usize = path
             .groups
             .get(..last)?
