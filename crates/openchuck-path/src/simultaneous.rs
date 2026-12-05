@@ -704,6 +704,7 @@ impl Strategy for SimultaneousFinishing {
         .chain(adaptive::specs())
         .chain(std::iter::once(crate::order::spec()))
         .chain(std::iter::once(crate::axial::link_height_spec()))
+        .chain(crate::load_relief::specs())
         .collect())
             },
         ))
@@ -734,7 +735,7 @@ impl Strategy for SimultaneousFinishing {
                 .parameters
                 .retain(|p| p.name != parameter::PASS_SHAPE);
         }
-        crate::helical::ring_step_schema_for(schema, values)
+        crate::load_relief::schema_for(crate::helical::ring_step_schema_for(schema, values), values)
     }
 
     fn honours_region(&self) -> bool {
@@ -1571,6 +1572,13 @@ fn run(
     // Every pass may be linked low when asked (decision 0521).
     let mut passes = passes;
     crate::axial::mark_low_links_if_asked(parameters, &mut passes);
+    // Limit tool load's layers over the heavy stretches, when on (OP-29):
+    // the whole finish is one set of passes, hidden-surface passes
+    // included, each relieved along its own tool axis.
+    let relief = crate::load_relief::relieve(input, passes, parameters, context)?;
+    let passes = relief.passes;
+    notes.extend(relief.note);
+    warnings.extend(relief.warnings);
     Ok(StrategyOutput {
         passes,
         notices: crate::strategy::notices(warnings, notes),

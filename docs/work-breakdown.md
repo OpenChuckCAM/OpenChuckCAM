@@ -1266,7 +1266,7 @@ OP-24 (extend past the stock and Facing, P1) was added after slice 14 closed and
 
 SIM-16 (the load on the tool, measured in the simulation, with its warning and the removal rate, P1) was added after slice 7 closed, with the owner's agreed text (decision record 0698, accepted 25 Nov 2026, relayed by the coordinator; issue #844) and is built by lane TOOL-LOAD (TL-1); it is listed with slice 7, so its tests are required now.
 
-OP-29 (Limit tool load in the strategies, P1) was added after slice 12 closed, with the owner's agreed text ([decision 0698](decisions/0698-managing-tool-load.md), accepted 25 Nov 2026, relayed); it is built by lane TOOL-LOAD in TL-2a (helical, axial and indexed finishing and rotary roughing) and TL-2b (simultaneous finishing).
+OP-29 (Limit tool load in the strategies, P1) was added after slice 12 closed, with the owner's agreed text ([decision 0698](decisions/0698-managing-tool-load.md), accepted 25 Nov 2026, relayed); it is built by lane TOOL-LOAD in TL-2a (helical, axial and indexed finishing and rotary roughing) and TL-2b (simultaneous finishing, built).
 
 SET-10 (manage machine profiles in the application, P1) was added on 31 Oct 2026 with the owner's agreed text ([decision 0380](decisions/0380-machine-library-in-the-application.md), relayed by the coordinator) and is built by lane MACHINES; it is listed with slice 22, the user interface pass, which is not closed.
 

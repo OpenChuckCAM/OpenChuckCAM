@@ -11,7 +11,7 @@ use openchuck_path::load_relief::DEFAULT_RELIEF_POINTS;
 use openchuck_path::load_relief::parameter::{LIMIT_TOOL_LOAD, RELIEF_POINTS, TOOL_LOAD_LIMIT};
 use openchuck_path::{
     AnalyticStock, AxialFinishing, GeneratedPath, HelicalFinishing, IndexedFinishing, MeshSurface,
-    ParameterKind, ParameterValue, RotaryRoughing, StockModel, Strategy,
+    ParameterKind, ParameterValue, RotaryRoughing, SimultaneousFinishing, StockModel, Strategy,
 };
 use openchuck_testkit::parts::{Cylinder, RadialPart};
 use openchuck_types::geometry::{Point3, UnitVec3};
@@ -24,7 +24,12 @@ use support::{Fixture, generate, run, tool};
 /// The tolerance the paths are made to, mm.
 const TOLERANCE: f64 = 0.01;
 
-const STRATEGIES: [&dyn Strategy; 3] = [&HelicalFinishing, &AxialFinishing, &IndexedFinishing];
+const STRATEGIES: [&dyn Strategy; 4] = [
+    &HelicalFinishing,
+    &AxialFinishing,
+    &IndexedFinishing,
+    &SimultaneousFinishing,
+];
 
 /// A radius 10 cylinder, X 0 to 30, in round stock of `stock` radius, with a
 /// 3.175 mm flat end.
@@ -156,7 +161,11 @@ fn req_op_29_limit_tool_load_decides_the_layers_over_finishing_layers() {
     // The owner's answer A (27 Nov 2026): with both on, Limit tool load
     // decides; Finishing layers adds none of its own.
     let f = cylinder(12.0);
-    for s in STRATEGIES {
+    // Simultaneous finishing has no Finishing layers to decide between.
+    for s in STRATEGIES
+        .into_iter()
+        .filter(|s| s.name() != "simultaneous_finishing")
+    {
         let mut both = limited(1.5);
         both.push((FINISHING_LAYERS, ParameterValue::Flag(true)));
         both.push((STEPDOWN, ParameterValue::Number(0.8)));
@@ -834,4 +843,17 @@ fn req_op_29_free_end_turns_past_the_limit_are_warned_by_place() {
             path.notices
         );
     }
+}
+
+#[test]
+fn req_op_29_simultaneous_finishing_offers_the_limit_only_with_it_on() {
+    let s = SimultaneousFinishing;
+    assert!(s.schema().get(LIMIT_TOOL_LOAD).is_some());
+    let off = BTreeMap::new();
+    assert!(s.schema_for(&off).get(TOOL_LOAD_LIMIT).is_none());
+    let on: BTreeMap<String, ParameterValue> =
+        [(LIMIT_TOOL_LOAD.to_owned(), ParameterValue::Flag(true))].into();
+    let schema = s.schema_for(&on);
+    assert!(schema.get(TOOL_LOAD_LIMIT).is_some());
+    assert!(schema.get(RELIEF_POINTS).is_some());
 }
