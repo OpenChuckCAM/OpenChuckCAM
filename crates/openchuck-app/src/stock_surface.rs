@@ -28,6 +28,9 @@ pub struct StockSurface {
     /// Projected final values indexed by the stock's triangle IDs.
     pub bands: Option<DeviationBands>,
     picker: Option<MeshPicker>,
+    /// A still frame made without colours: complete without a picker, since
+    /// it has no values to read (issue #454).
+    plain_still: bool,
 }
 
 impl StockSurface {
@@ -58,14 +61,34 @@ impl StockSurface {
             model,
             bands,
             picker,
+            plain_still: false,
         })
+    }
+
+    /// The cut part with no colours and no picker: a frame shown while
+    /// playback plays, or, when `still`, a still frame shown with deviation
+    /// colours off (issue #454).
+    pub(crate) fn plain(
+        mesh: TriangleMesh,
+        setup: SetupId,
+        model: Option<ModelId>,
+        still: bool,
+    ) -> Self {
+        Self {
+            mesh,
+            setup,
+            model,
+            bands: None,
+            picker: None,
+            plain_still: still,
+        }
     }
 
     /// Whether the surface was made with its picker, or has nothing to pick:
     /// a frame made while playback plays has none, so pointing at it finds
     /// nothing (the owner's decision D5 on issue #382; decision record 0322).
     pub fn can_pick(&self) -> bool {
-        self.picker.is_some() || self.mesh.triangles.is_empty()
+        self.picker.is_some() || self.plain_still || self.mesh.triangles.is_empty()
     }
 
     /// First hit on the actual stock, in its workpiece frame. The triangle
@@ -294,6 +317,10 @@ type Projected = (Option<(f64, bool)>, bool);
 /// A sample's value, and whether its material left is enclosed.
 type Valued = ((f64, bool), bool);
 
+/// The nearest counted sample within the search: its squared distance, its index, its value (none
+/// in a pocket too small to measure) and whether its material left is enclosed.
+type Nearest = (f64, usize, Option<(f64, bool)>, bool);
+
 /// No sample of the behind table.
 const NONE: u32 = u32::MAX;
 
@@ -305,6 +332,10 @@ pub(crate) struct SurfaceSamples {
     counted: Tree,
     /// Each counted node's value, and whether its material left is enclosed.
     values: Vec<Valued>,
+    /// Whether each counted node stands in a pocket too small to measure (issue 849): kept in the
+    /// index so that the face there reads not measured, and a measured neighbour does not
+    /// colour it.
+    unmeasured: Vec<bool>,
     /// Every finite sample, of any kind, for the material behind a face
     /// beyond the search (decision 0513 item 4).
     all: Tree,
@@ -352,12 +383,19 @@ impl SurfaceSamples {
             .filter(|(_, p)| p.point.is_finite() && p.value.is_finite())
             .filter_map(|(id, _)| u32::try_from(id).ok())
             .collect();
+        // A pocket too small to measure has no value to show (issue 849).
+        let too_small = |id: u32| {
+            classes
+                .and_then(|c| c.get(id as usize))
+                .is_some_and(|c| *c == ReachClass::TooSmall)
+        };
         let counted_ids: Vec<u32> = finite
             .iter()
             .copied()
             .filter(|id| points.get(*id as usize).is_some_and(DeviationPoint::counts))
             .collect();
         let counted = Tree::new(points, counted_ids);
+        let unmeasured: Vec<bool> = counted.samples.iter().map(|id| too_small(*id)).collect();
         let values = counted
             .samples
             .iter()
@@ -379,7 +417,8 @@ impl SurfaceSamples {
                     return NONE;
                 };
                 let inside = enclosed(*id as usize);
-                if (p.counts() && p.on == SampleOn::Part && p.at_least) || inside {
+                if (p.counts() && p.on == SampleOn::Part && p.at_least && !too_small(*id)) || inside
+                {
                     behind.push(((p.value, p.at_least), inside));
                     u32::try_from(behind.len() - 1).unwrap_or(NONE)
                 } else {
@@ -391,6 +430,7 @@ impl SurfaceSamples {
         Self {
             counted,
             values,
+            unmeasured,
             all,
             slots,
             behind,
@@ -402,9 +442,11 @@ impl SurfaceSamples {
     /// The counted sample nearest to `point` within the search, ties to the
     /// first in the comparison's order, as (squared distance, sample,
     /// value, whether enclosed).
-    fn within(&self, point: Point3) -> Option<(f64, usize, (f64, bool), bool)> {
+    fn within(&self, point: Point3) -> Option<Nearest> {
         let (squared, sample, node) = self.counted.nearest(point, self.limit_squared)?;
         let (value, enclosed) = *self.values.get(node)?;
+        // A sample in a pocket too small to measure has no value to give.
+        let value = (!self.unmeasured.get(node).copied().unwrap_or(false)).then_some(value);
         Some((squared, sample as usize, value, enclosed))
     }
 
@@ -496,7 +538,7 @@ impl SurfaceSamples {
         if let Some((squared, _, value, enclosed)) = near
             && squared <= surface * surface
         {
-            return (Some(value), enclosed);
+            return (value, enclosed);
         }
         // Off the surface, the face stands for what is behind it (decision
         // 0514 amending decision 0513 item 4): one search distance behind
@@ -513,9 +555,7 @@ impl SurfaceSamples {
         }
         // Nothing bound or enclosed behind it: the nearest counted sample
         // within the search, else not measured.
-        near.map_or((None, false), |(_, _, value, enclosed)| {
-            (Some(value), enclosed)
-        })
+        near.map_or((None, false), |(_, _, value, enclosed)| (value, enclosed))
     }
 }
 
@@ -813,7 +853,9 @@ mod tests {
                 })
                 .filter(|(d, _, _)| *d <= 3.1 * 3.1)
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let actual = index.within(query).map(|(d, id, value, _)| (d, id, value));
+            let actual = index
+                .within(query)
+                .map(|(d, id, value, _)| (d, id, value.unwrap()));
             assert_eq!(actual, reference);
         }
     }
@@ -914,7 +956,7 @@ mod tests {
                 })
                 .filter(|(d, _, _)| *d <= 3.1 * 3.1)
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-                .map(|(d, id, v)| (d, id, v, classes[id] == ReachClass::Enclosed));
+                .map(|(d, id, v)| (d, id, Some(v), classes[id] == ReachClass::Enclosed));
             assert_eq!(index.within(query), reference, "query {query:?}");
         }
     }
@@ -1011,6 +1053,81 @@ mod tests {
         // Within the search, the nearest counted sample, as before.
         assert_eq!(bands.values[5], Some((3.0, true)));
         assert_eq!(band_of(5), Some(DeviationBand::Thick));
+    }
+
+    #[test]
+    fn req_sim_05_a_measured_neighbour_does_not_colour_the_face_over_a_pocket_too_small_to_measure()
+    {
+        // CodeRabbit on #991: a measured sample beside the too-small one must not take over its
+        // face or the probe, and a bound of the too-small sample is not the material behind.
+        let mut points = vec![
+            sample(0.0, 5.0, true, SampleOn::Part),
+            sample(0.0, 0.0, false, SampleOn::Part),
+        ];
+        points[0].point.y = 6.0;
+        points[1].point.y = 6.1;
+        let classes = [ReachClass::TooSmall, ReachClass::NotLeft];
+        let samples = SurfaceSamples::with_reach(&points, Some(&classes), 0.1);
+        let mesh = TriangleMesh {
+            vertices: vec![
+                Point3::new(0.0, 5.99, -0.01),
+                Point3::new(0.0, 6.01, -0.01),
+                Point3::new(0.0, 6.0, 0.01),
+            ],
+            triangles: vec![[0, 1, 2]],
+        };
+        let cancel = CancelToken::new();
+        let bands = samples
+            .bands(&mesh, true, &JobContext::new(&cancel, &NoProgress))
+            .unwrap();
+        assert_eq!(
+            bands.values[0], None,
+            "not the neighbour's 0.0, not the bound's 5.0"
+        );
+        // Away from it, the measured neighbour still colours its own face.
+        let far = TriangleMesh {
+            vertices: vec![
+                Point3::new(0.0, 6.09, -0.01),
+                Point3::new(0.0, 6.11, -0.01),
+                Point3::new(0.0, 6.1, 0.01),
+            ],
+            triangles: vec![[0, 1, 2]],
+        };
+        let bands = samples
+            .bands(&far, true, &JobContext::new(&cancel, &NoProgress))
+            .unwrap();
+        assert_eq!(bands.values[0], Some((0.0, false)));
+    }
+
+    #[test]
+    fn req_sim_05_a_stock_face_over_a_pocket_too_small_to_measure_shows_no_value() {
+        // Issue 849: the sample of a hairline gap has no value to give; the
+        // face over it is not measured, never that sample's 5 mm.
+        let mut points = vec![sample(0.0, 5.0, false, SampleOn::Part)];
+        points[0].point.y = 6.0;
+        let classes = [ReachClass::TooSmall];
+        let samples = SurfaceSamples::with_reach(&points, Some(&classes), 0.1);
+        let mesh = TriangleMesh {
+            vertices: vec![
+                Point3::new(0.0, 5.99, -0.01),
+                Point3::new(0.0, 6.01, -0.01),
+                Point3::new(0.0, 6.0, 0.01),
+            ],
+            triangles: vec![[0, 1, 2]],
+        };
+        let cancel = CancelToken::new();
+        let bands = samples
+            .bands(&mesh, true, &JobContext::new(&cancel, &NoProgress))
+            .unwrap();
+        assert_eq!(bands.values[0], None);
+        assert!(
+            bands
+                .bands
+                .iter()
+                .any(|(b, set)| *b == DeviationBand::Unmeasured && set.contains(&0)),
+            "{:?}",
+            bands.bands
+        );
     }
 
     #[test]

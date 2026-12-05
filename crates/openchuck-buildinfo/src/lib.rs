@@ -19,6 +19,54 @@ pub const UNKNOWN: &str = "unknown";
 /// The name of the program in the build text.
 const PRODUCT: &str = "OpenChuckCAM";
 
+/// Which release channel a build belongs to (decision 0732, the owner's Q10 A). The channel
+/// decides the folders the program keeps its settings, libraries and log in, so a pre-release
+/// (a nightly or a release candidate) and a release installed side by side never share them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// A release, and any build with no channel named (a developer's build).
+    Release,
+    /// A nightly or a release candidate.
+    Prerelease,
+}
+
+impl Channel {
+    /// The channel this build was made for.
+    #[must_use]
+    pub fn current() -> Self {
+        Self::from_name(env!("OPENCHUCK_BUILD_CHANNEL"))
+    }
+
+    /// The channel a build's variable names; anything but `prerelease` is the release.
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        if name == "prerelease" {
+            Self::Prerelease
+        } else {
+            Self::Release
+        }
+    }
+
+    /// The folder name under the platform's configuration and log folders. It is a permanent
+    /// choice: a released build never changes it.
+    #[must_use]
+    pub const fn app_folder(self) -> &'static str {
+        match self {
+            Self::Release => "OpenChuckCAM",
+            Self::Prerelease => "OpenChuckCAM-Prerelease",
+        }
+    }
+
+    /// What the About window and `--version` call the channel.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Release => "Release",
+            Self::Prerelease => "Pre-release",
+        }
+    }
+}
+
 /// One crate of the workspace and its version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrateVersion {
@@ -33,6 +81,11 @@ pub struct CrateVersion {
 pub struct BuildInfo {
     /// The application version (the workspace version).
     pub version: String,
+    /// The release channel (decision 0732).
+    pub channel: Channel,
+    /// The release candidate number, for a build made from a release candidate's tag (decision
+    /// 0717). A release and a nightly have none.
+    pub candidate: Option<u32>,
     /// The full commit hash.
     pub commit: Option<String>,
     /// Whether the tree had uncommitted changes.
@@ -54,6 +107,8 @@ impl BuildInfo {
         let present = |s: &str| (!s.is_empty()).then(|| s.to_owned());
         Self {
             version: env!("CARGO_PKG_VERSION").to_owned(),
+            channel: Channel::current(),
+            candidate: env!("OPENCHUCK_BUILD_CANDIDATE").parse().ok(),
             commit: present(env!("OPENCHUCK_BUILD_COMMIT")),
             dirty: match env!("OPENCHUCK_BUILD_DIRTY") {
                 "yes" => Some(true),
@@ -77,7 +132,12 @@ impl BuildInfo {
             Some(false) => "no",
             None => UNKNOWN,
         };
-        let mut out = format!("{PRODUCT} {}\n", self.version);
+        let mut out = format!("{PRODUCT} {}", self.version);
+        if let Some(candidate) = self.candidate {
+            let _ = write!(out, " release candidate {candidate}");
+        }
+        out.push('\n');
+        let _ = writeln!(out, "Channel: {}", self.channel.label());
         let _ = writeln!(out, "Commit: {}", unknown(&self.commit));
         let _ = writeln!(out, "Uncommitted changes: {dirty}");
         let _ = writeln!(out, "Built: {}", unknown(&self.built));
@@ -124,6 +184,8 @@ mod tests {
     fn fixture() -> BuildInfo {
         BuildInfo {
             version: "1.2.3".to_owned(),
+            channel: Channel::Release,
+            candidate: None,
             commit: Some(HASH.to_owned()),
             dirty: Some(true),
             built: Some("2026-10-19T21:07:07Z".to_owned()),
@@ -147,6 +209,7 @@ mod tests {
     fn req_nfr_16_text_from_a_fixed_fixture() {
         let expected = format!(
             "OpenChuckCAM 1.2.3\n\
+             Channel: Release\n\
              Commit: {HASH}\n\
              Uncommitted changes: yes\n\
              Built: 2026-10-19T21:07:07Z\n\
@@ -155,6 +218,120 @@ mod tests {
              Crates:\n  openchuck-types 1.2.3\n  openchuck-ui 1.2.3\n"
         );
         assert_eq!(fixture().text(), expected);
+    }
+
+    /// NFR-16, decision 0732: the text names the channel, and the two channels have their own
+    /// folder names (the owner's Q10 A: "Pre-release", folders `OpenChuckCAM-Prerelease`).
+    #[test]
+    fn req_nfr_16_the_text_names_the_channel_and_each_channel_has_its_own_folder() {
+        let pre = BuildInfo {
+            channel: Channel::Prerelease,
+            ..fixture()
+        };
+        assert!(
+            pre.text()
+                .starts_with("OpenChuckCAM 1.2.3\nChannel: Pre-release\n")
+        );
+        assert!(fixture().text().contains("Channel: Release\n"));
+        assert_eq!(Channel::Release.app_folder(), "OpenChuckCAM");
+        assert_eq!(Channel::Prerelease.app_folder(), "OpenChuckCAM-Prerelease");
+        // The two folders differ and neither holds a path separator or a dot.
+        for channel in [Channel::Release, Channel::Prerelease] {
+            let name = channel.app_folder();
+            assert!(!name.contains(['/', '\\', '.']), "{name}");
+        }
+        assert_ne!(
+            Channel::Release.app_folder(),
+            Channel::Prerelease.app_folder()
+        );
+    }
+
+    /// Decision 0732: only `prerelease` is the pre-release channel; a build that names nothing
+    /// (a developer's build) is the release channel, and the build refuses a misspelt value.
+    #[test]
+    fn req_nfr_16_the_channel_comes_from_the_build_variable() {
+        assert_eq!(Channel::from_name("prerelease"), Channel::Prerelease);
+        assert_eq!(Channel::from_name("release"), Channel::Release);
+        assert_eq!(Channel::from_name(""), Channel::Release);
+        assert_eq!(probe::channel(None), Ok("release"));
+        assert_eq!(probe::channel(Some("")), Ok("release"));
+        assert_eq!(probe::channel(Some(" prerelease ")), Ok("prerelease"));
+        assert_eq!(probe::channel(Some("release")), Ok("release"));
+        for bad in ["nightly", "Prerelease", "pre-release", "1"] {
+            let err = probe::channel(Some(bad)).unwrap_err();
+            assert!(
+                err.contains(bad) && err.contains("release or prerelease"),
+                "{err}"
+            );
+        }
+    }
+
+    /// Decision 0717, the owner's Q-RC-ABOUT A: a release candidate's build text says so on its
+    /// first line, after the plain version; a release's and a nightly's text has no such words.
+    #[test]
+    fn req_nfr_16_a_release_candidate_says_so_in_the_build_text() {
+        let rc = BuildInfo {
+            channel: Channel::Prerelease,
+            candidate: Some(2),
+            ..fixture()
+        };
+        assert!(
+            rc.text()
+                .starts_with("OpenChuckCAM 1.2.3 release candidate 2\nChannel: Pre-release\n"),
+            "{}",
+            rc.text()
+        );
+        assert!(!fixture().text().contains("candidate"));
+        let nightly = BuildInfo {
+            channel: Channel::Prerelease,
+            ..fixture()
+        };
+        assert!(!nightly.text().contains("candidate"));
+    }
+
+    /// Decision 0717: the build reads the tag. No tag (a developer's or a nightly build) and the
+    /// release's own tag give no candidate; a candidate's tag gives its number; a tag of another
+    /// version, a malformed tag, or a tag in the wrong channel stops the build.
+    #[test]
+    fn req_nfr_16_the_release_tag_gives_the_candidate_number() {
+        let rc = |tag: &str, channel: &str| probe::release_tag(Some(tag), "1.2.3", channel);
+        assert_eq!(probe::release_tag(None, "1.2.3", "release"), Ok(None));
+        assert_eq!(
+            probe::release_tag(Some(""), "1.2.3", "prerelease"),
+            Ok(None)
+        );
+        assert_eq!(rc("app-v1.2.3", "release"), Ok(None));
+        assert_eq!(rc("app-v1.2.3-rc1", "prerelease"), Ok(Some(1)));
+        assert_eq!(rc("app-v1.2.3-rc12", "prerelease"), Ok(Some(12)));
+        for (tag, channel) in [
+            ("app-v1.2.3-rc1", "release"),
+            ("app-v1.2.3", "prerelease"),
+            ("app-v1.2.4", "release"),
+            ("app-v1.2.4-rc1", "prerelease"),
+            ("lib-v1.2.3", "release"),
+            ("app-v1.2.3-rc0", "prerelease"),
+            ("app-v1.2.3-rc01", "prerelease"),
+            ("app-v1.2.3-RC1", "prerelease"),
+            ("app-v1.2.3-rc", "prerelease"),
+            ("app-v1.2.3-rc1-x", "prerelease"),
+            ("app-v1.2.3-rc99999999999", "prerelease"),
+            ("nightly", "prerelease"),
+        ] {
+            assert!(rc(tag, channel).is_err(), "{tag} in {channel}");
+        }
+        let message = rc("app-v1.2.4-rc1", "prerelease").unwrap_err();
+        assert!(
+            message.contains("1.2.3") && message.contains("app-v1.2.4-rc1"),
+            "{message}"
+        );
+    }
+
+    /// A normal test build names no channel, so it is the release channel.
+    #[test]
+    fn req_nfr_16_a_build_without_a_channel_is_the_release_channel() {
+        if std::env::var_os("OPENCHUCK_RELEASE_CHANNEL").is_none() {
+            assert_eq!(BuildInfo::current().channel, Channel::Release);
+        }
     }
 
     /// NFR-16: a fact the build could not find reads "unknown", it is not left out.

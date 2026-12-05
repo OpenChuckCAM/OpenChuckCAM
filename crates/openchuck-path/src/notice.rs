@@ -35,6 +35,9 @@ pub mod topic {
     /// Areas of the part the tool cannot reach stay uncut, or are not
     /// checked.
     pub const UNREACHED_AREAS: &str = "Unreached areas";
+    /// Areas left uncut beside a wall thinner than the move check can prove
+    /// a tool clear of (decision record 0729, Terms: *Thin wall*).
+    pub const THIN_WALLS: &str = "Thin walls";
     /// The stock stands above the tool's flutes.
     pub const FLUTE_LENGTH: &str = "Flute length";
     /// The tool holder is not checked against the part.
@@ -82,6 +85,9 @@ pub mod topic {
     pub const RINGS: &str = "Rings";
     /// The finishing layers above the final pass.
     pub const FINISHING_LAYERS: &str = "Finishing layers";
+    /// The tool's load: Limit tool load's layers, and the heavy stretches
+    /// it leaves (OP-29).
+    pub const TOOL_LOAD: &str = "Tool load";
     /// Passes that run on past the ends of the part.
     pub const PAST_THE_ENDS: &str = "Past the ends";
     /// How the tool axis leans from the surface normal.

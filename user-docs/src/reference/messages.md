@@ -11,7 +11,7 @@ Warning
 : An amber triangle. The item can be used, with a caveat: a path made with a warning, an operation not simulated, unconfirmed machine values. The export goes ahead and lists the warnings, so read each one and decide whether it matters for your job.
 
 Warning to acknowledge
-: An amber triangle whose tooltip starts "Needs acknowledging:". A warning that may be a collision of the tool, its shank or its holder with the part, the stock, a tab or a held region: the stock deeper than the tool's flutes, a tab shorter than the tool is wide, swarf cutting into a face next to it, a check set the tool touches, a part that can be cut free and thrown, a rapid move that removes material, a safe cylinder that does not clear the stock, or a tool too long to clear the workholding. Messages lists these first among the warnings. The export writes nothing until you tick that you have read them, and the command line until you pass `--acknowledge-collision-warnings`. A partial path is accepted with a tick of its own. [Operations and strategies](operations.md) lists which checks ask for the tick.
+: An amber triangle whose tooltip starts "Needs acknowledging:". A warning that may be a collision of the tool, its shank or its holder with the part, the stock, a tab or a held region: the stock deeper than the tool's flutes, swarf cutting into a face next to it, a check set the tool touches, a part that can be cut free and thrown, a rapid move that removes material, a safe cylinder that does not clear the stock, or a tool too long to clear the workholding. Messages lists these first among the warnings. The export writes nothing until you tick that you have read them, and the command line until you pass `--acknowledge-collision-warnings`. A partial path is accepted with a tick of its own, and so is a tab that does not meet the part and so holds nothing (the command line needs `--acknowledge-unheld-tabs`). [Operations and strategies](operations.md) lists which checks ask for the tick.
 
 Information
 : A blue "i". A note about what the program did, such as how many links stayed low or that an STL file has only triangles. Nothing to do, but worth reading once.
@@ -30,7 +30,7 @@ The first words name the check ("Flute length", "Held region", "Feed limit"), th
 Clearance (setup 'Setup 1'): the safe cylinder (radius 15.000 mm) does not enclose the stock (radius 200.000 mm).
 Model file (model 'part.stl'): the file has changed since it was added. The toolpaths will use the file as it is now.
 Rapid cut (operation 'Rough'): move 9 is a rapid that goes 0.250 mm into the stock, deeper than the simulation's cell of 0.100 mm, and removes 0.123 mm³ of material.
-Tool load (operation 'Finish', tool 'Z1 ball 3.175x22'): 4292 stretches of the path remove more than 6.35 mm² per millimetre of travel, …
+Tool load (operation 'Finish', tool '3.175 mm flat'): 892 stretches of the path have a cut section (the material removed per millimetre the cutting edge in the material travels) above 12.70 mm², …
 ```
 
 An operation that cannot be generated reads the same way, by the check that refused it: "End facing (operation 'Face'): …", "Stepover (operation 'Rough'): must be above 0 mm." (a setting is named as the operation shows it), "Tool (operation 'Finish'): it has no tool."

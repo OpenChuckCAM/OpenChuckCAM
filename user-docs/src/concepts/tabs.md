@@ -24,7 +24,9 @@ Diameter
 Placement
 : **On the axis**, one tab on the rotary axis; or **Around the axis**, several tabs evenly spaced round it, set by **Count**, **Start angle** and **Offset from axis**.
 
-A tab must be at least as long along X as the tools that cut beside it are wide; otherwise the tool cannot cut the gap beside it to shape. The program warns when a tab is shorter, with "Tab length (operation ..., tool ...): ...", but makes the path. The tool may cut through such a tab and let the part come loose, so this is a possible collision: the export asks you to acknowledge it before it writes the G-code.
+A tab shorter along X than a tool is wide can leave a collar of stock beside it, because the tool cannot get down into the gap. The program tells you with a note, "Tab length (operation ..., tool ...): ...", in the **Results** tab and as a `note:` line on the command line, and makes the path. The note says where the tool is boxed in: where the held end and the part both stand beside the tab, all round the turn or over about so many degrees of it, so the tool may be unable to cut the gap to shape; or, where the part is narrower than the tab (the point of a cone, for example), that the tool is not boxed in and only a collar of stock may be left. It is information, and the export does not ask you to acknowledge it. Check that end in the simulation before running the program.
+
+A tab must also meet the part. A tab that stops short of the part's end, or that is narrower than the gap between the axis and an end that does not reach the axis (the end of a pin off the axis, for example), holds nothing there, and the part may drop or shift when it is cut free. That is a warning, "Tab (setup '...'): tab 1 (diameter 4.000 mm) does not meet the part at its head end: ...", in Setup, in Messages, in the command line's setup report and in the export's checks. Before it writes any G-code, the export asks you to tick "I have read the tabs listed for this result that hold nothing, and I know the part may drop or shift when it is cut free"; on the command line, pass `--acknowledge-unheld-tabs`. Make the tab wider or longer, or move it.
 
 ## Adding tabs
 

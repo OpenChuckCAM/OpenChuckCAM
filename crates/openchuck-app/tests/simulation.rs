@@ -67,6 +67,7 @@ impl Strategy for FineRing {
             .collect();
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points,
@@ -77,12 +78,46 @@ impl Strategy for FineRing {
     }
 }
 
+/// A test's folder, removed when the test is done with it, also when an
+/// assertion fails (issue #984): declared before the project in it, so the
+/// project is closed first.
+struct Folder(PathBuf);
+
+impl Folder {
+    /// A new, empty folder in the temporary directory, named for `name` and
+    /// this process.
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("openchuck-sim-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Self(dir)
+    }
+}
+
+impl std::ops::Deref for Folder {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Folder {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// The corpus cube (10 mm, X from 0 to 10) on the rotary axis in Ø20 stock
 /// from X -2 to 12, a 4 mm ball,
 /// and `ops` operations of the ring strategy in one setup.
-fn project(name: &str, ops: usize, threads: usize) -> (PathBuf, Application) {
-    let dir = std::env::temp_dir().join(format!("openchuck-sim-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn project(name: &str, ops: usize, threads: usize) -> (Folder, Application) {
+    let dir = Folder::new(name);
     let mut app = Application::create(&dir, name, Threads::Exactly(threads)).unwrap();
     app.register_strategy(Arc::new(FineRing)).unwrap();
     std::fs::create_dir_all(dir.join("models")).unwrap();
@@ -191,7 +226,7 @@ fn plunge_length(group: &openchuck_types::ir::ToolpathGroup) -> f64 {
 
 #[test]
 fn req_sim_06_the_second_operation_is_generated_against_the_stock_the_first_left() {
-    let (dir, app) = project("carry", 2, 2);
+    let (_dir, app) = project("carry", 2, 2);
     let result = app.regenerate().unwrap();
     let (first, second) = (&result.toolpath.groups[0], &result.toolpath.groups[1]);
     // The same strategy and parameters: the first plunges from the approach
@@ -201,18 +236,16 @@ fn req_sim_06_the_second_operation_is_generated_against_the_stock_the_first_left
     println!("plunge: first {p1:.3} mm, second {p2:.3} mm");
     assert!(p2 < p1 - 1.0, "{p1} vs {p2}");
     // Alone, an operation is generated against the stock definition.
-    let (dir1, single) = project("carry-single", 1, 2);
+    let (_dir1, single) = project("carry-single", 1, 2);
     let alone = single.regenerate().unwrap();
     assert_eq!(alone.toolpath.groups[0].segments, first.segments);
     // Regeneration without a simulation request reports none.
     assert!(result.simulation.is_none());
-    std::fs::remove_dir_all(&dir).unwrap();
-    std::fs::remove_dir_all(&dir1).unwrap();
 }
 
 #[test]
 fn req_sim_03_req_sim_05_a_project_simulates_with_a_report_against_its_part() {
-    let (dir, app) = project("report", 2, 2);
+    let (_dir, app) = project("report", 2, 2);
     let result = app.simulate().unwrap();
     let report = result.simulation.unwrap();
     assert_eq!(report.settings, SimulationSettings::default());
@@ -249,13 +282,12 @@ fn req_sim_03_req_sim_05_a_project_simulates_with_a_report_against_its_part() {
         .collect();
     assert!(!near.is_empty());
     assert!(near.iter().all(|v| *v <= 0.1 + 0.01), "{near:?}");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn req_gc_07_req_nfr_06_carried_stock_gives_the_same_toolpath_at_any_thread_count() {
-    let (dir1, one) = project("threads-1", 2, 1);
-    let (dir4, four) = project("threads-4", 2, 4);
+    let (_dir1, one) = project("threads-1", 2, 1);
+    let (_dir4, four) = project("threads-4", 2, 4);
     // The projects' IDs differ; the moves must not.
     let moves = |app: &Application| {
         app.regenerate()
@@ -267,8 +299,6 @@ fn req_gc_07_req_nfr_06_carried_stock_gives_the_same_toolpath_at_any_thread_coun
             .collect::<Vec<_>>()
     };
     assert_eq!(moves(&one), moves(&four));
-    std::fs::remove_dir_all(&dir1).unwrap();
-    std::fs::remove_dir_all(&dir4).unwrap();
 }
 
 #[test]
@@ -303,7 +333,6 @@ fn req_sim_07_the_cell_is_an_undoable_project_setting() {
         assert!(e.contains("0.025"), "{e}");
         assert_eq!(app.project().simulation(), fine);
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// How far below the Ø20 stock's surface [`RapidThrough`]'s rapid goes, mm:
@@ -352,6 +381,7 @@ impl Strategy for RapidThrough {
         };
         Ok(vec![Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points: vec![at(0.5), at(9.5)],
@@ -363,7 +393,7 @@ impl Strategy for RapidThrough {
 }
 
 /// [`project`] with one operation of [`RapidThrough`], simulated at `cell`.
-fn rapid_project(name: &str, cell: f64) -> (PathBuf, Application) {
+fn rapid_project(name: &str, cell: f64) -> (Folder, Application) {
     let (dir, mut app) = project(name, 0, 2);
     app.register_strategy(Arc::new(RapidThrough)).unwrap();
     let setup = app.project().setups()[0].id;
@@ -431,7 +461,7 @@ fn req_sim_03_req_sim_07_req_gc_16_a_rapid_within_one_cell_is_information_and_ne
     // deeper than the simulation's cell is a note of the run, which Messages
     // shows as Information: it is not a warning, is not listed in the export
     // checks and asks for no acknowledgement. It says its depth and the cell.
-    let (dir, mut app) = rapid_project("rapid-within", 0.2);
+    let (_dir, mut app) = rapid_project("rapid-within", 0.2);
     app.set_post(Some(openchuck_app::PostSelection::Builtin(
         "makera-z1".into(),
     )));
@@ -459,7 +489,12 @@ fn req_sim_03_req_sim_07_req_gc_16_a_rapid_within_one_cell_is_information_and_ne
         "{:?}",
         checks.checks
     );
-    std::fs::remove_dir_all(&dir).unwrap();
+    // Written with no acknowledgement (issue #984).
+    let out = Folder::new("rapid-within-out");
+    let plan = app.prepare_output(&out, &std::sync::Arc::new(run)).unwrap();
+    assert!(plan.collisions().is_empty());
+    let written = app.write_output(&plan, false);
+    assert!(written.is_complete(), "{written:?}");
 }
 
 #[test]
@@ -470,7 +505,7 @@ fn req_sim_03_req_sim_07_req_gc_16_a_finer_cell_makes_the_same_rapid_a_warning_a
     // export checks, to acknowledge before writing. Changing the cell and
     // simulating again classifies it afresh, both ways, and an acknowledgement
     // given to an earlier result is never carried to the new one.
-    let (dir, mut app) = rapid_project("rapid-deeper", 0.1);
+    let (_dir, mut app) = rapid_project("rapid-deeper", 0.1);
     app.set_post(Some(openchuck_app::PostSelection::Builtin(
         "makera-z1".into(),
     )));
@@ -500,14 +535,20 @@ fn req_sim_03_req_sim_07_req_gc_16_a_finer_cell_makes_the_same_rapid_a_warning_a
         "{:?}",
         checks.checks
     );
-    let out = std::env::temp_dir().join(format!("openchuck-sim-rapid-out-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&out);
+    let out = Folder::new("rapid-out");
     let mut plan = app.prepare_output(&out, &run).unwrap();
     assert!(!plan.collisions_acknowledged());
     let refused = app.write_output(&plan, false);
     let reason = &refused.failed.as_ref().unwrap().reason;
     assert!(reason.contains("possible collision"), "{reason}");
     plan.acknowledge_collisions();
+    // Acknowledged while the result is current, it is written (issue #984);
+    // to another folder, so `plan` is left to show it is refused once stale.
+    let written_out = Folder::new("rapid-out-written");
+    let mut current = app.prepare_output(&written_out, &run).unwrap();
+    current.acknowledge_collisions();
+    let written = app.write_output(&current, false);
+    assert!(written.is_complete(), "{written:?}");
     // A coarser cell: the rapid is within it, a note again, with nothing to
     // acknowledge; the plan acknowledged for the earlier result is refused.
     app.execute(Command::SetSimulation(SimulationSettings {
@@ -540,6 +581,4 @@ fn req_sim_03_req_sim_07_req_gc_16_a_finer_cell_makes_the_same_rapid_a_warning_a
     let refused = app.write_output(&plan, false);
     let reason = &refused.failed.as_ref().unwrap().reason;
     assert!(reason.contains("possible collision"), "{reason}");
-    let _ = std::fs::remove_dir_all(&out);
-    std::fs::remove_dir_all(&dir).unwrap();
 }

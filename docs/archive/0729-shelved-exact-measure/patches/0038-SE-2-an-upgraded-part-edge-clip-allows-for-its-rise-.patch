@@ -1,0 +1,566 @@
+From 9554c5850a44e6215a5d6c2a98f6de43da63bdee Mon Sep 17 00:00:00 2001
+From: Paul Hampson <528002+paulhampson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 21:20:45 +0000
+Subject: [PATCH 38/39] SE-2: an upgraded part-edge clip allows for its rise,
+ and meets at the edge
+
+A pair the exact faces make convex where the mesh does not is now kept
+only if the two triangles share a corner on an edge their faces share
+(SE-PERF's review), and its clip depth is lowered by how far the
+counting triangle's corners rise above the neighbour's plane, which
+bounds how far a far facet's plane passes below a face that curves the
+concave way along the edge. A mesh's answers are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017vEio1igy9GEBpYPeg9pPq
+---
+ crates/openchuck-path/src/brep.rs       | 84 ++++++++++++++++++---
+ crates/openchuck-path/src/brep/tests.rs | 34 +++++++--
+ crates/openchuck-path/src/brep_edges.rs | 61 +++++++++++-----
+ crates/openchuck-path/src/gap.rs        | 45 ++++++++----
+ crates/openchuck-path/src/gap/tests.rs  | 97 +++++++++++++++++++++++++
+ crates/openchuck-path/src/surface.rs    |  4 +-
+ 6 files changed, 273 insertions(+), 52 deletions(-)
+
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index 47784a1d..2e34d7d2 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -821,10 +821,14 @@ fn inherited(
+ 
+ /// Marks convex each pair of `mesh`'s triangles that the mesh alone does
+ /// not, but that lie on two different exact faces meeting only at outside
+-/// corners (`pairs`, from [`crate::brep_edges::outside_pairs`]) and whose
+-/// own concavity is within their tessellation error: no corner of either
+-/// is above the other's plane by more than the two triangles' bands
+-/// together (`faces[i]` and `bands[i]` are triangle `i`'s). At a curved
++/// corners (`pairs`, from [`crate::brep_edges::outside_pairs`]), share a
++/// corner within `near` of an edge those faces share (so they meet at that
++/// edge, not at a point reached through a third face or welded across a
++/// sliver; lane SE-PERF's review of 28 Nov 2026), and whose own concavity
++/// is within their tessellation error: no corner of either is above the
++/// other's plane by more than the two triangles' bands together
++/// (`faces[i]` and `bands[i]` are triangle `i`'s). The clip then allows for
++/// that rise ([`crate::gap::clip_depth`]). At a curved
+ /// part edge the facets' corners lie on the edge's curve, a hair outside a
+ /// curved neighbour's chord, so the mesh alone loses the edge and its clip,
+ /// and counts the tool beyond the edge (the blisk's blade tips, lane
+@@ -838,11 +842,20 @@ pub(crate) fn exact_convex(
+     neighbours: &mut [Vec<crate::gap::Neighbour>],
+     faces: &[FaceId],
+     bands: &[crate::gap::Band],
+-    pairs: &std::collections::BTreeSet<(u32, u32)>,
++    pairs: &crate::brep_edges::PartEdges,
++    near: f64,
+ ) {
+     if pairs.is_empty() {
+         return;
+     }
++    let on_edge = |p: Point3, lines: &[Vec<Point3>]| {
++        lines.iter().any(|line| {
++            line.windows(2).any(|w| match w {
++                [a, b] => distance_to_segment(p, *a, *b) <= near,
++                _ => false,
++            })
++        })
++    };
+     let plane = |i: usize| {
+         let t = mesh.triangle(i)?;
+         let n = UnitVec3::new((t[1] - t[0]).cross(t[2] - t[0])).ok()?.get();
+@@ -868,7 +881,14 @@ pub(crate) fn exact_convex(
+             }
+             let key = (face.0.min(other.0), face.0.max(other.0));
+             let error = width(i) + width(j);
+-            if pairs.contains(&key)
++            let Some(lines) = pairs.get(&key) else {
++                continue;
++            };
++            let shared_on_edge = t
++                .iter()
++                .filter(|p| q.iter().any(|r| same_point(*r, **p)))
++                .any(|p| on_edge(*p, lines));
++            if shared_on_edge
+                 && error.is_finite()
+                 && above(&q, n, d) <= error
+                 && above(&t, entry.0, entry.1) <= error
+@@ -879,6 +899,32 @@ pub(crate) fn exact_convex(
+     }
+ }
+ 
++/// Whether `a` and `b` are the same corner, as
++/// [`crate::gap::convex_neighbours`] matches them (bit for bit, with -0 as
++/// 0).
++fn same_point(a: Point3, b: Point3) -> bool {
++    let bits = |p: Point3| {
++        [
++            (p.x + 0.0).to_bits(),
++            (p.y + 0.0).to_bits(),
++            (p.z + 0.0).to_bits(),
++        ]
++    };
++    bits(a) == bits(b)
++}
++
++/// The distance from `p` to the segment from `a` to `b`.
++fn distance_to_segment(p: Point3, a: Point3, b: Point3) -> f64 {
++    let ab = b - a;
++    let length = ab.dot(ab);
++    let s = if length > 0.0 {
++        ((p - a).dot(ab) / length).clamp(0.0, 1.0)
++    } else {
++        0.0
++    };
++    p.distance(a + ab * s)
++}
++
+ /// The tessellation with each triangle wound counter-clockwise seen from
+ /// outside its exact face (its outward normal at the face point nearest the
+ /// triangle's centre): the gap counts the tool below each triangle's own
+@@ -2635,7 +2681,7 @@ pub struct BrepSurface {
+     /// The pairs of exact faces that meet only at outside corners
+     /// ([`crate::brep_edges::outside_pairs`]): their triangles clip each
+     /// other where the mesh alone would not ([`exact_convex`]).
+-    outside_pairs: std::sync::Arc<std::collections::BTreeSet<(u32, u32)>>,
++    outside_pairs: std::sync::Arc<crate::brep_edges::PartEdges>,
+     /// The tessellation refined for a target error, kept per target (the
+     /// bits of the target): built on the first gap query that needs it.
+     refined: std::sync::Mutex<Vec<(u64, RefinedSurface)>>,
+@@ -2713,12 +2759,23 @@ impl BrepSurface {
+         faces: Vec<FaceId>,
+         bands: Vec<crate::gap::Band>,
+     ) -> crate::surface::NeighbourRule {
+-        let pairs = std::sync::Arc::clone(&self.outside_pairs);
++        let (pairs, near) = (
++            std::sync::Arc::clone(&self.outside_pairs),
++            self.edge_reach(),
++        );
+         std::sync::Arc::new(move |mesh, neighbours| {
+-            exact_convex(mesh, neighbours, &faces, &bands, &pairs);
++            exact_convex(mesh, neighbours, &faces, &bands, &pairs, near);
+         })
+     }
+ 
++    /// How far a tessellation corner on a part edge may be from the edge's
++    /// points: the edge is sampled at the model's tolerance, and its faces'
++    /// tessellations are within it, so twice the stated deviation, and a
++    /// micrometre more.
++    fn edge_reach(&self) -> f64 {
++        2.0 * self.deflection + 1e-3
++    }
++
+     /// This source with the tessellation's stated deviation; a value that
+     /// is not a positive finite number counts as none.
+     fn with_deflection(mut self, linear: f64) -> Self {
+@@ -2854,7 +2911,14 @@ impl BrepSurface {
+         let mut answer = None;
+         for _ in 0..RECHECK_ROUNDS {
+             let mut found = crate::gap::convex_neighbours(&mesh);
+-            exact_convex(&mesh, &mut found, &face_of, &bands, &self.outside_pairs);
++            exact_convex(
++                &mesh,
++                &mut found,
++                &face_of,
++                &bands,
++                &self.outside_pairs,
++                self.edge_reach(),
++            );
+             let fine = inherited(surface, &mesh, &face_of, &origin, found)?;
+             let largest = bands.iter().map(|b| b.most()).fold(0.0, f64::max);
+             let (g, short) = crate::gap::collect_short(|| {
+diff --git a/crates/openchuck-path/src/brep/tests.rs b/crates/openchuck-path/src/brep/tests.rs
+index 71938efb..ed76c032 100644
+--- a/crates/openchuck-path/src/brep/tests.rs
++++ b/crates/openchuck-path/src/brep/tests.rs
+@@ -636,11 +636,27 @@ fn lifted_roof(lift: f64) -> openchuck_types::mesh::TriangleMesh {
+     m
+ }
+ 
++/// The roof's edge, along X at Y 0 and Z 0.
++fn roof_line() -> Vec<Point3> {
++    vec![Point3::new(0.0, 0.0, 0.0), Point3::new(2.0, 0.0, 0.0)]
++}
++
+ fn upgraded(
+     mesh: &openchuck_types::mesh::TriangleMesh,
+     faces: &[u32],
+     band: f64,
+     pairs: &[(u32, u32)],
++) -> Vec<Vec<u32>> {
++    upgraded_at(mesh, faces, band, pairs, &roof_line())
++}
++
++/// As [`upgraded`], with the face pairs' shared edge along `line`.
++fn upgraded_at(
++    mesh: &openchuck_types::mesh::TriangleMesh,
++    faces: &[u32],
++    band: f64,
++    pairs: &[(u32, u32)],
++    line: &[Point3],
+ ) -> Vec<Vec<u32>> {
+     let mut found = crate::gap::convex_neighbours(mesh);
+     let faces: Vec<_> = faces
+@@ -654,13 +670,8 @@ fn upgraded(
+         };
+         faces.len()
+     ];
+-    super::exact_convex(
+-        mesh,
+-        &mut found,
+-        &faces,
+-        &bands,
+-        &pairs.iter().copied().collect(),
+-    );
++    let pairs = pairs.iter().map(|p| (*p, vec![line.to_vec()])).collect();
++    super::exact_convex(mesh, &mut found, &faces, &bands, &pairs, 1e-6);
+     found
+         .iter()
+         .map(|l| l.iter().filter(|n| n.2).map(|n| n.3).collect())
+@@ -706,6 +717,15 @@ fn req_op_12_a_concave_part_edge_never_clips() {
+         upgraded(&mesh, &[1, 1, 1], 0.0005, &[(0, 1), (1, 1)]),
+         vec![Vec::<u32>::new(); 3]
+     );
++    // Nor triangles of two such faces that meet only away from the edge
++    // the faces share (a corner reached through a third face, or two
++    // triangles welded across a sliver face; lane SE-PERF's review of
++    // 28 Nov 2026): here the faces' shared edge lies 5 mm off.
++    let elsewhere = [Point3::new(0.0, 5.0, 0.0), Point3::new(2.0, 5.0, 0.0)];
++    assert_eq!(
++        upgraded_at(&mesh, &[0, 1, 1], 0.0005, &[(0, 1)], &elsewhere),
++        vec![Vec::<u32>::new(); 3]
++    );
+ }
+ 
+ #[test]
+diff --git a/crates/openchuck-path/src/brep_edges.rs b/crates/openchuck-path/src/brep_edges.rs
+index c46831e0..94d034db 100644
+--- a/crates/openchuck-path/src/brep_edges.rs
++++ b/crates/openchuck-path/src/brep_edges.rs
+@@ -667,23 +667,35 @@ mod tests {
+ /// inward between two places told outward must pass through tangency
+ /// there). Each edge is examined alone, in parallel, in model order
+ /// (NFR-06).
+-pub(crate) fn outside_pairs(model: &BrepModel, faces: &[ExactFace]) -> BTreeSet<(u32, u32)> {
+-    fold_pairs(
+-        parallel::map_each_in_order(&model.edges, |edge| edge_pairs(edge, faces))
++pub(crate) fn outside_pairs(model: &BrepModel, faces: &[ExactFace]) -> PartEdges {
++    let lines = parallel::map_each_in_order(&model.edges, |edge| {
++        let line = exact_points(edge).unwrap_or_else(|| edge.polyline.clone());
++        edge_pairs(edge, faces)
+             .into_iter()
+-            .flatten(),
+-    )
++            .map(|(pair, outward)| (pair, outward, line.clone()))
++            .collect::<Vec<_>>()
++    });
++    fold_pairs(lines.into_iter().flatten())
+ }
+ 
+-/// The face pairs whose every edge is outward (`true`) of `edges`, each an
+-/// edge's pair and whether that edge is outward throughout.
+-fn fold_pairs(edges: impl IntoIterator<Item = ((u32, u32), bool)>) -> BTreeSet<(u32, u32)> {
+-    let mut all: BTreeMap<(u32, u32), bool> = BTreeMap::new();
+-    for (pair, outward) in edges {
+-        *all.entry(pair).or_insert(true) &= outward;
++/// The pairs of faces that meet only at outside corners
++/// ([`outside_pairs`]), each with the points of the edges they share.
++pub(crate) type PartEdges = BTreeMap<(u32, u32), Vec<Vec<Point3>>>;
++
++/// The face pairs whose every edge is outward of `edges` (each an edge's
++/// pair, whether that edge is outward throughout, and what to keep of it),
++/// each with what was kept of its edges, in pair order.
++fn fold_pairs<T>(
++    edges: impl IntoIterator<Item = ((u32, u32), bool, T)>,
++) -> BTreeMap<(u32, u32), Vec<T>> {
++    let mut all: BTreeMap<(u32, u32), (bool, Vec<T>)> = BTreeMap::new();
++    for (pair, outward, kept) in edges {
++        let entry = all.entry(pair).or_insert((true, Vec::new()));
++        entry.0 &= outward;
++        entry.1.push(kept);
+     }
+     all.into_iter()
+-        .filter_map(|(pair, outward)| outward.then_some(pair))
++        .filter_map(|(pair, (outward, kept))| outward.then_some((pair, kept)))
+         .collect()
+ }
+ 
+@@ -756,9 +768,15 @@ mod pair_tests {
+         let model = shouldered_shaft(4);
+         let pairs = outside_pairs(&model, &exact(&model));
+         assert_eq!(
+-            pairs.into_iter().collect::<Vec<_>>(),
++            pairs.keys().copied().collect::<Vec<_>>(),
+             vec![(0, 1), (2, 3), (3, 4), (6, 7)]
+         );
++        // Each with its one edge's points.
++        assert!(
++            pairs
++                .values()
++                .all(|lines| lines.len() == 1 && lines[0].len() > 2)
++        );
+     }
+ 
+     #[test]
+@@ -771,14 +789,16 @@ mod pair_tests {
+         let inside = edge_pairs(&model.edges[1], &faces);
+         assert_eq!(outside, vec![((0, 1), true)]);
+         assert_eq!(inside, vec![((1, 2), false)]);
+-        let same =
+-            |e: &[((u32, u32), bool)]| e.iter().map(|(_, o)| ((5, 9), *o)).collect::<Vec<_>>();
+-        let both = [same(&outside), same(&inside)].concat();
++        let same = |e: &[((u32, u32), bool)], k: u32| {
++            e.iter().map(|(_, o)| ((5, 9), *o, k)).collect::<Vec<_>>()
++        };
++        let both = [same(&outside, 0), same(&inside, 1)].concat();
+         assert!(fold_pairs(both.clone()).is_empty());
+         assert!(fold_pairs(both.into_iter().rev()).is_empty());
++        let alone = fold_pairs(same(&outside, 0));
+         assert_eq!(
+-            fold_pairs(same(&outside)).into_iter().collect::<Vec<_>>(),
+-            vec![(5, 9)]
++            alone.into_iter().collect::<Vec<_>>(),
++            vec![((5, 9), vec![0])]
+         );
+     }
+ 
+@@ -793,6 +813,9 @@ mod pair_tests {
+             p.x += 6.0;
+         }
+         let pairs = outside_pairs(&model, &exact(&model));
+-        assert_eq!(pairs.into_iter().collect::<Vec<_>>(), vec![(3, 4), (6, 7)]);
++        assert_eq!(
++            pairs.keys().copied().collect::<Vec<_>>(),
++            vec![(3, 4), (6, 7)]
++        );
+     }
+ }
+diff --git a/crates/openchuck-path/src/gap.rs b/crates/openchuck-path/src/gap.rs
+index 1e43e2b0..3793dc85 100644
+--- a/crates/openchuck-path/src/gap.rs
++++ b/crates/openchuck-path/src/gap.rs
+@@ -216,7 +216,7 @@ fn se2_trace(state: &Search<'_, '_>, lower: f64, upper: f64, accept: f64, at: Po
+         band.above,
+         band.below
+     );
+-    for (n, _, convex, j) in &neighbours {
++    for (n, _, convex, j, _) in &neighbours {
+         text.push_str(&format!(
+             " [{j} face {:?} band {:.6} convex {convex} n ({:.3},{:.3},{:.3})]",
+             (state.faces)(*j),
+@@ -2553,8 +2553,9 @@ type FaceClips = (Vec<(Vec3, f64, f64)>, Vec<Vec3>);
+ 
+ /// A triangle's neighbour as [`convex_neighbours`] gives it: its plane's
+ /// unit normal and offset, whether it meets the triangle at a convex edge
+-/// or corner, and its index.
+-pub(crate) type Neighbour = (Vec3, f64, bool, u32);
++/// or corner, its index, and how far the triangle's highest corner is above
++/// the neighbour's plane (at least zero; see [`clip_depth`]).
++pub(crate) type Neighbour = (Vec3, f64, bool, u32, f64);
+ 
+ /// The cosine of the sharpest angle between two triangles of one exact face
+ /// that is still taken as an edge of its tessellation, not a crease of the
+@@ -2575,10 +2576,19 @@ const CREASE_COS: f64 = 0.866_025_403_784_438_6;
+ ///   above `m` over `m`'s footprint at a convex edge), so its depth below
+ ///   the exact face, at most that plus `above_m`, is less than `inside`;
+ /// - at an edge of the part (a crease within one face included), or on a
+-///   mesh, `inside - above_n`, at least
++///   mesh, `inside - above_n - rise`, at least
+ ///   [`GAP_ACCURACY`]: the neighbour's face may lie `above_n` outside its
+-///   triangle. On a mesh both errors are zero and this is `inside`, as
+-///   before.
++///   triangle, and `rise` is how far `m`'s highest corner is above `n`'s
++///   plane (zero for a pair the mesh finds convex). A pair the mesh does not
++///   find convex is clipped only at a part edge whose faces meet at outside
++///   corners (`brep::exact_convex`). There `m`'s corners on the edge lie on
++///   `n`'s face, and beyond `n`'s footprint its plane may pass below that
++///   face (a side curving the concave way along the edge): by as much as
++///   `rise` over `m`'s footprint, the face's distance above the plane being
++///   at most its value at `m`'s corners there (lane SE-PERF's caution of
++///   28 Nov 2026; the lane's judgement for a face that curves one way along
++///   the edge, recorded in SIMUL-EDGE-1). On a mesh both errors and every
++///   rise are zero and this is `inside`, as before.
+ fn clip_depth(
+     inside: f64,
+     same_face: bool,
+@@ -2586,6 +2596,7 @@ fn clip_depth(
+     n_normal: Vec3,
+     above_m: f64,
+     above_n: f64,
++    rise: f64,
+ ) -> f64 {
+     // SE2-SWITCH: the old rule's threshold was the tolerance itself.
+     if old_rule() {
+@@ -2601,7 +2612,7 @@ fn clip_depth(
+     if same_face && cos >= CREASE_COS {
+         ((inside - above_m) * cos).max(0.0)
+     } else {
+-        (inside - above_n).max(GAP_ACCURACY)
++        (inside - above_n - rise).max(GAP_ACCURACY)
+     }
+ }
+ 
+@@ -2624,14 +2635,14 @@ impl Search<'_, '_> {
+             let above = error(triangle).above;
+             (
+                 all.iter()
+-                    .filter(|(_, _, convex, _)| *convex)
+-                    .map(|(n, d, _, j)| {
++                    .filter(|(_, _, convex, _, _)| *convex)
++                    .map(|(n, d, _, j, rise)| {
+                         let same = face.is_some() && faces(*j) == face;
+-                        let depth = clip_depth(inside, same, m, *n, above, error(*j).above);
++                        let depth = clip_depth(inside, same, m, *n, above, error(*j).above, *rise);
+                         (*n, d - depth, depth)
+                     })
+                     .collect(),
+-                all.iter().map(|(n, _, _, _)| *n).collect(),
++                all.iter().map(|(n, _, _, _, _)| *n).collect(),
+             )
+         });
+         let floor = corners.map(|p| p + m * (-limit));
+@@ -3358,14 +3369,20 @@ pub(crate) fn convex_neighbours(mesh: &TriangleMesh) -> Vec<Vec<Neighbour>> {
+                     if m.dot(*n) > 1.0 - 1e-12 {
+                         return None;
+                     }
+-                    let below = |pts: &[Point3; 3], n: Vec3, d: f64| {
+-                        pts.iter().all(|p| n.dot(*p - Point3::ORIGIN) - d <= eps)
++                    let rise = |pts: &[Point3; 3], n: Vec3, d: f64| {
++                        pts.iter()
++                            .map(|p| n.dot(*p - Point3::ORIGIN) - d)
++                            .fold(0.0, f64::max)
+                     };
++                    // A pair convex by the mesh rises at most `eps`, and
++                    // counts none (a mesh keeps its answers as they were).
++                    let convex = rise(q, *n, *d) <= eps && rise(pts, *m, *e) <= eps;
+                     Some((
+                         *m,
+                         *e,
+-                        below(q, *n, *d) && below(pts, *m, *e),
++                        convex,
+                         u32::try_from(j).ok()?,
++                        if convex { 0.0 } else { rise(pts, *m, *e) },
+                     ))
+                 })
+                 .collect()
+diff --git a/crates/openchuck-path/src/gap/tests.rs b/crates/openchuck-path/src/gap/tests.rs
+index c750e034..e4f7b441 100644
+--- a/crates/openchuck-path/src/gap/tests.rs
++++ b/crates/openchuck-path/src/gap/tests.rs
+@@ -342,3 +342,100 @@ fn req_op_12_a_tool_beside_a_sharp_crease_within_one_face_reads_no_false_cut() {
+         .unwrap();
+     assert!(g.lower < -TOLERANCE, "{g:?} passes a cut 0.012 deep");
+ }
++
++/// A convex part edge along X between a top (face 0, `z = k x²` for
++/// `y <= k x²`) and a side (face 1, `y = k x²` for `z <= k x²`), both
++/// curving the concave way along the edge, as the blisk's blade side does
++/// at a tip (lane SE-PERF's adjudication of 28 Nov 2026): each face's
++/// facets are chords along the edge, from X -2 to 3 in steps of 1, so a
++/// facet's plane extended past its own footprint passes below its face.
++fn curved_edge(k: f64) -> TriangleMesh {
++    let s = |x: f64| k * x * x;
++    let mut vertices = Vec::new();
++    for i in -2..=3 {
++        let x = f64::from(i);
++        vertices.push(Point3::new(x, s(x), s(x))); // the edge, 3i + 6
++        vertices.push(Point3::new(x, -3.0, s(x))); // the top's far side
++        vertices.push(Point3::new(x, s(x), -3.0)); // the side's foot
++    }
++    let at = |i: u32, k: u32| 3 * i + k;
++    let mut triangles = Vec::new();
++    for i in 0..5 {
++        let (e0, e1) = (at(i, 0), at(i + 1, 0));
++        triangles.push([at(i, 1), e0, e1]);
++        triangles.push([at(i, 1), e1, at(i + 1, 1)]);
++        triangles.push([e0, at(i, 2), at(i + 1, 2)]);
++        triangles.push([e0, at(i + 1, 2), e1]);
++    }
++    let mut mesh = TriangleMesh {
++        vertices,
++        triangles,
++    };
++    for (n, t) in mesh.triangles.iter_mut().enumerate() {
++        let [p, q, w] = t.map(|v| mesh.vertices[v as usize]);
++        let out = if n % 4 < 2 {
++            Vec3::new(0.0, 0.0, 1.0)
++        } else {
++            Vec3::new(0.0, 1.0, 0.0)
++        };
++        if (q - p).cross(w - p).dot(out) < 0.0 {
++            t.swap(1, 2);
++        }
++    }
++    mesh
++}
++
++#[test]
++fn req_op_12_a_far_neighbour_at_a_concavely_curved_part_edge_hides_no_cut() {
++    // The two faces' facets meeting at a corner are convex neighbours, as
++    // the exact faces' outside edge makes them (brep::exact_convex) where
++    // the mesh alone would not: a far facet's plane passes below its face
++    // over the near facets' footprints. A ball pressed 0.011 mm into both
++    // faces at X 0.5 is a cut past the tolerance by the exact faces (each
++    // facet here is its face: no error), and a far facet's clip must not
++    // hide it.
++    let k = 0.004;
++    let mesh = curved_edge(k);
++    let face = |i: u32| Some(u32::from(i % 4 >= 2));
++    let mut neighbours = super::convex_neighbours(&mesh);
++    for (i, list) in neighbours.iter_mut().enumerate() {
++        for n in list.iter_mut() {
++            if face(u32::try_from(i).unwrap()) != face(n.3) {
++                n.2 = true;
++            }
++        }
++    }
++    let surface = MeshSurface::new(&mesh).unwrap().with_neighbours(neighbours);
++    let x = 0.5_f64;
++    let edge = Point3::new(x, k * x * x, k * x * x);
++    // Outward between the side's normal (-2kx, 1, 0) and the top's (-2kx,
++    // 0, 1) there, so the ball's deepest point is as deep into each.
++    let out = UnitVec3::new(Vec3::new(-4.0 * k * x, 1.0, 1.0))
++        .unwrap()
++        .get();
++    let r = 0.2;
++    let press = |depth: f64| {
++        let centre = edge + out * (r - depth * std::f64::consts::SQRT_2);
++        let line = ToolLine {
++            origin: centre + out * (-r),
++            axis: UnitVec3::new(out).unwrap(),
++        };
++        surface
++            .tool_gap_with(
++                &ball(r),
++                &line,
++                &GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE),
++                &|_| Band::default(),
++                0.0,
++                &face,
++            )
++            .unwrap()
++    };
++    let g = press(0.011);
++    assert!(
++        g.lower < -TOLERANCE,
++        "{g:?} hides a cut 0.011 mm into both faces"
++    );
++    let g = press(0.008);
++    assert!(g.lower >= -TOLERANCE, "{g:?} fails a tool 0.008 mm in");
++}
+diff --git a/crates/openchuck-path/src/surface.rs b/crates/openchuck-path/src/surface.rs
+index fed27710..5974ebfa 100644
+--- a/crates/openchuck-path/src/surface.rs
++++ b/crates/openchuck-path/src/surface.rs
+@@ -667,8 +667,8 @@ impl MeshSurface {
+             .get(i as usize)
+             .map(|list| {
+                 list.iter()
+-                    .filter(|(_, _, convex, _)| *convex)
+-                    .map(|(_, _, _, j)| *j)
++                    .filter(|(_, _, convex, _, _)| *convex)
++                    .map(|(_, _, _, j, _)| *j)
+                     .collect()
+             })
+             .unwrap_or_default()
+-- 
+2.43.0
+

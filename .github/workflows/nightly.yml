@@ -17,10 +17,19 @@ on:
         description: 'The id of a job to treat as failed in the issues job, to try the issue flow (for example fuzz); a later normal run closes the issue. Empty for none'
         type: string
         default: ''
+      # A choice, not a free string (issue #461): a typo can no longer skip every job and
+      # show green.
       only:
-        description: 'The id of the one job to run (fuzz, step-mutations, sanitizer, long-tests or beta), to prove a fix without the whole night; empty runs every job. The issues job gives a skipped job no issue action (decision 0490)'
-        type: string
-        default: ''
+        description: 'The one job to run, to prove a fix without the whole night; all runs every job. The issues job gives a skipped job no issue action (decision 0490)'
+        type: choice
+        default: all
+        options:
+          - all
+          - fuzz
+          - step-mutations
+          - sanitizer
+          - long-tests
+          - beta
 
 permissions:
   contents: read
@@ -44,7 +53,7 @@ jobs:
   # docs/fuzzing.md (decision 0107). `-timeout=10` makes a hang on one input a failure (NFR-07).
   fuzz:
     name: Fuzz ${{ matrix.target }} (1 hour)
-    if: (!inputs.only) || inputs.only == 'fuzz'
+    if: (!inputs.only) || inputs.only == 'all' || inputs.only == 'fuzz'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -114,6 +123,11 @@ jobs:
           for d in crates/openchuck-project/tests/fixtures/*/; do
             (cd "$d" && find . -name '*.toml' | sort | while read -r f; do printf '=== %s\n' "${f#./}"; cat "$f"; done) > "fuzz/corpus/project_folder/$(basename "$d")"
           done
+      # Issue #876: cargo-fuzz has no --locked, so a stale fuzz lock file fails here, with the
+      # toolchain that fuzzes, instead of being changed quietly (`cargo xtask records` checks that
+      # it holds the product's versions; `cargo xtask fuzz-lock` makes it again).
+      - name: The fuzz lock file is current
+        run: cargo +nightly metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
       - run: cargo +nightly fuzz build --target x86_64-unknown-linux-gnu ${{ matrix.target }}
       - name: Fuzz for one hour
         shell: bash
@@ -150,7 +164,7 @@ jobs:
   # importer; the application process must never crash, hang or panic. The kernel build is cached.
   step-mutations:
     name: STEP mutation run through the importer
-    if: (!inputs.only) || inputs.only == 'step-mutations'
+    if: (!inputs.only) || inputs.only == 'all' || inputs.only == 'step-mutations'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -205,7 +219,7 @@ jobs:
   # binary; the open item is to find why and fix it at the source, then turn the check back on.
   sanitizer:
     name: AddressSanitizer on the STEP wrapper
-    if: (!inputs.only) || inputs.only == 'sanitizer'
+    if: (!inputs.only) || inputs.only == 'all' || inputs.only == 'sanitizer'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -226,6 +240,10 @@ jobs:
           sym=$(command -v llvm-symbolizer || true)
           [ -n "$sym" ] || sym=$(compgen -G '/usr/bin/llvm-symbolizer-*' | sort -V | tail -n 1 || true)
           if [ -z "$sym" ]; then
+            # Issue #983: the runner image lists packages.microsoft.com, which this job does not use;
+            # when that source is refused or unsigned, apt-get update fails. Drop it first.
+            ms=$(grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null || true)
+            if [ -n "$ms" ]; then echo "Removing apt sources: $ms"; sudo rm -f $ms; fi
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends llvm
             sym=$(command -v llvm-symbolizer)
@@ -254,9 +272,11 @@ jobs:
 
   long-tests:
     name: Long-running tests (uninstrumented)
-    if: (!inputs.only) || inputs.only == 'long-tests'
+    if: (!inputs.only) || inputs.only == 'all' || inputs.only == 'long-tests'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      drift: ${{ steps.drift.outputs.drift }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -265,12 +285,60 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      # The `long` profile selects the tests the Coverage trend job leaves out.
-      - run: cargo nextest run --profile long --workspace --locked --no-fail-fast
+      # The `long` profile selects the tests the Coverage trend job leaves out, and the
+      # calibration checks of decision record 0725 (issue #700): a work unit whose
+      # time drifts past x2 of the runner's recorded value is written to the report below,
+      # never failed here.
+      - id: tests
+        run: cargo nextest run --profile long --workspace --locked --no-fail-fast
+        env:
+          OPENCHUCK_CALIBRATION_REPORT: ${{ github.workspace }}/target/calibration-drift.md
+      # `true` when a unit drifted; `false` only when the tests ran to a pass and wrote no
+      # report; `unmeasured` otherwise (a build or test failure), which skips the
+      # calibration-drift job so a night that measured nothing leaves its issue as it is
+      # (issue #1045).
+      - name: Calibration drift
+        id: drift
+        if: always()
+        env:
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          if [ -s target/calibration-drift.md ]; then
+            echo "drift=true" >> "$GITHUB_OUTPUT"
+            { echo '| Unit | Recorded | Measured | Margin |'; echo '| --- | --- | --- | --- |'; cat target/calibration-drift.md; } | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$TESTS" = "success" ]; then
+            echo "drift=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "drift=unmeasured" >> "$GITHUB_OUTPUT"
+            echo "The calibration was not measured: the tests step ended with $TESTS." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Decision 0725 (issue #700): red only when the long-tests job found a work
+  # unit's time drifted past x2 of its calibration, so the issues job below keeps one issue
+  # for it (`nightly-calibration-drift`) without failing the long-tests job. No build: about
+  # 10 s of runner time a night. A failing long test still fails the long-tests job, as before.
+  calibration-drift:
+    name: Calibration drift
+    needs: long-tests
+    if: always() && needs.long-tests.result != 'skipped' && needs.long-tests.result != 'cancelled' && needs.long-tests.outputs.drift != 'unmeasured'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: A work unit drifted from its calibration
+        env:
+          DRIFT: ${{ needs.long-tests.outputs.drift }}
+        run: |
+          if [ "$DRIFT" = "true" ]; then
+            echo "::error title=Calibration drift::A work unit took more than twice its recorded time; see the long-tests job's summary and decision record 0725"
+            exit 1
+          fi
+          echo "No drift."
 
   beta:
     name: Beta toolchain (${{ matrix.os }})
-    if: (!inputs.only) || inputs.only == 'beta'
+    if: (!inputs.only) || inputs.only == 'all' || inputs.only == 'beta'
     strategy:
       fail-fast: false
       matrix:
@@ -292,7 +360,7 @@ jobs:
   # runs on `main` only (a manual run on another branch never touches the issues).
   issues:
     name: Nightly issues
-    needs: [fuzz, step-mutations, sanitizer, long-tests, beta]
+    needs: [fuzz, step-mutations, sanitizer, long-tests, calibration-drift, beta]
     if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -316,4 +384,5 @@ jobs:
             step-mutations|STEP mutation run|Nightly: the STEP mutation run failed
             sanitizer|AddressSanitizer on the STEP wrapper|Nightly: the AddressSanitizer run failed
             long-tests|Long-running tests|Nightly: a long-running test failed
+            calibration-drift|Calibration drift|Nightly: a work unit's time drifted from its calibration
             beta|Beta toolchain|Nightly: the beta toolchain build or tests failed

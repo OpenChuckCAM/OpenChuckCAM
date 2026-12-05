@@ -1280,6 +1280,132 @@ fn req_sim_16_a_slot_gives_its_cut_section_engaged_length_and_rate() {
 }
 
 #[test]
+fn req_sim_16_a_groove_turned_near_the_axis_measures_its_width_times_depth() {
+    // Decision record 0698, the owner's ruling B on Q-TL2A-2 (TL-1c): a
+    // 3 mm flat end held with its tip 2 mm from the rotary axis cuts a
+    // groove 10 mm deep as the part turns. The cut section is measured at
+    // the middle of the engaged flute, so it is the groove's cross-section,
+    // 3 x 10 = 30 mm², not the 105 mm² per millimetre of the tip's travel
+    // that the material 2 to 12 mm from the axis gives.
+    let m = machine();
+    let profile = tool(ToolShape::FlatEnd, 3.0).profile().unwrap();
+    let stock = DexelStock::from_stock(&cylinder_stock(24.0, 0.0, 30.0), None, 0.1).unwrap();
+    let poses: Vec<_> = (0..=180)
+        .map(|k| turned_pose(&m, 15.0, 2.0, 2.0 * f64::from(k)))
+        .collect();
+    let g = group("groove", &poses, MoveKind::Cutting);
+    let (_, results) = run(stock, &[(&g, &profile)]);
+    // Away from the start, where the first move also takes the tool's own
+    // footprint: the middle half of the turn.
+    let moves = &results[0].load.moves[45..135];
+    let volume: f64 = moves.iter().map(|m| m.volume).sum();
+    let swept: f64 = moves.iter().map(|m| m.swept).sum();
+    let tip: f64 = moves.iter().map(|m| m.travel).sum();
+    let section = volume / swept;
+    println!(
+        "groove: {section:.3} mm2 per mm swept, {:.3} per mm of the tip",
+        volume / tip
+    );
+    assert!((section - 30.0).abs() <= 1.5, "{section}");
+    assert!(
+        volume / tip > 90.0,
+        "the tip's measure is the one without bound"
+    );
+    // A stretch of the summary, past the start, is the same.
+    let summary = results[0].load.summarise(&g, 31.5);
+    assert!(summary.stretches > 100);
+    assert!(
+        summary.over < 20,
+        "only the stretches at the start: {}",
+        summary.over
+    );
+}
+
+#[test]
+fn req_sim_16_the_travel_swept_does_not_depend_on_where_the_poses_are_cut_in_batches() {
+    // CodeRabbit on #1143: the middle of the flute's travel is carried from
+    // one batch of poses to the next, so the same groove cut with a flush
+    // every few moves sweeps the same travel, move by move.
+    let m = machine();
+    let profile = tool(ToolShape::FlatEnd, 3.0).profile().unwrap();
+    let poses: Vec<_> = (0..=90)
+        .map(|k| turned_pose(&m, 15.0, 2.0, 2.0 * f64::from(k)))
+        .collect();
+    let g = group("groove", &poses, MoveKind::Cutting);
+    let swept = |every: Option<usize>| {
+        let cancel = CancelToken::new();
+        let ctx = JobContext::new(&cancel, &NoProgress);
+        let stock = DexelStock::from_stock(&cylinder_stock(24.0, 0.0, 30.0), None, 0.1).unwrap();
+        let mut sim = Simulator::new(stock, &m, None);
+        sim.set_checkpoint_every(every);
+        let result = sim.run_group(&g, &profile, &ctx).unwrap();
+        result
+            .load
+            .moves
+            .iter()
+            .map(|m| m.swept)
+            .collect::<Vec<f64>>()
+    };
+    let whole = swept(None);
+    let flushed = swept(Some(7));
+    assert_eq!(whole.len(), flushed.len());
+    for (k, (a, b)) in whole.iter().zip(&flushed).enumerate() {
+        assert!(
+            (a - b).abs() <= 1e-9 * a.max(1.0),
+            "move {k}: {a} against {b}"
+        );
+    }
+}
+
+#[test]
+fn req_sim_16_a_rapid_between_cuts_adds_nothing_to_the_travel_swept() {
+    // CodeRabbit on #1143: after a move that must not cut, the next cut
+    // starts its travel afresh, so the rapids' distance is not counted as
+    // the flute's travel in the material.
+    let m = machine();
+    let profile = tool(ToolShape::FlatEnd, 3.0).profile().unwrap();
+    let stock = DexelStock::from_stock(&cylinder_stock(24.0, 0.0, 30.0), None, 0.1).unwrap();
+    // A turn at X 10, then up out of the stock, across to X 20 and down
+    // into it again, and a turn there.
+    let start = turned_pose(&m, 10.0, 2.0, 0.0);
+    let mut segments: Vec<_> = (1..=45)
+        .map(|k| {
+            segment(
+                MoveKind::Cutting,
+                turned_pose(&m, 10.0, 2.0, 2.0 * f64::from(k)),
+            )
+        })
+        .collect();
+    segments.push(segment(MoveKind::Rapid, turned_pose(&m, 10.0, 15.0, 90.0)));
+    segments.push(segment(MoveKind::Rapid, turned_pose(&m, 20.0, 15.0, 90.0)));
+    let down = segments.len();
+    segments.push(segment(MoveKind::Cutting, turned_pose(&m, 20.0, 2.0, 90.0)));
+    segments.extend((46..=90).map(|k| {
+        segment(
+            MoveKind::Cutting,
+            turned_pose(&m, 20.0, 2.0, 2.0 * f64::from(k)),
+        )
+    }));
+    let g = ToolpathGroup {
+        segments,
+        ..group("groove", &[start, start], MoveKind::Cutting)
+    };
+    let (_, results) = run(stock, &[(&g, &profile)]);
+    let moves = &results[0].load.moves;
+    assert_eq!(moves.len(), g.segments.len());
+    let plunge = moves[down];
+    assert!(plunge.volume > 0.0, "the plunge cuts");
+    // The plunge goes straight down the tool axis: the middle of what it
+    // cuts travels no further than the tip, never the 10 mm across.
+    assert!(
+        plunge.swept <= plunge.travel + 1e-6,
+        "{} swept against {} of the tip",
+        plunge.swept,
+        plunge.travel
+    );
+}
+
+#[test]
 fn req_sim_16_req_nfr_06_the_tool_load_does_not_depend_on_the_thread_count() {
     let measure = |threads: usize| {
         let (stock, g, profile) = slot(1.5, 4.0);

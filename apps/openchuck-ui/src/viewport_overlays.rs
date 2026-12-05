@@ -406,6 +406,12 @@ pub fn legend_collapsed(height: f32) -> bool {
     height < LEGEND_MIN_HEIGHT
 }
 
+/// One axis line of the readout: the axis letter and its value (already
+/// written to three places) in a column.
+fn axis_line(axis: char, value: &str) -> String {
+    format!("{axis} {value:>10} mm")
+}
+
 /// The readout's lines (7.2): X, Y and Z in mm to 3 places and A in degrees
 /// to 2, wrapped into 0 to 360 (issue 207), then the source and the frame
 /// ("G54 work coordinates").
@@ -415,7 +421,12 @@ pub fn readout_lines(work: [f64; 4], source: &str, register: Option<&str>) -> Ve
         None => "work coordinates".to_owned(),
     };
     vec![
-        format!("X {:>10.3} mm", work[0]),
+        // The numbers are already in the work frame: written by the shared
+        // formatter, so one that rounds to zero is "0.000" (decision 0699).
+        axis_line(
+            'X',
+            &openchuck_app::position::WorkFrame::default().number(work[0]),
+        ),
         format!("Y {:>10.3} mm", work[1]),
         format!("Z {:>10.3} mm", work[2]),
         format!(
@@ -2014,6 +2025,11 @@ mod tests {
             Some("G54"),
         );
         assert_eq!(lines[0], "X    142.318 mm");
+        // A value that rounds to zero is "0.000", never "-0.000" (decision 0699).
+        assert_eq!(
+            readout_lines([-0.0004, 0.0, 0.0, 0.0], "", None)[0],
+            "X      0.000 mm"
+        );
         assert_eq!(lines[1], "Y    -11.900 mm");
         // Issue 207: A reads 0 to 360 degrees.
         assert_eq!(lines[3], "A     306.80 deg");

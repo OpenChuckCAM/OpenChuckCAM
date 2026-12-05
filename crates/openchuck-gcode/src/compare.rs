@@ -284,7 +284,7 @@ pub fn compare_with_moves(
     // poses (a post's combined pure-A run, decision 0506): the move, and
     // where along it the last pose was reached.
     let mut partway: Option<(&Move, Axes)> = None;
-    for e in &expected {
+    for (index, e) in expected.iter().enumerate() {
         let (block, from) = match partway.take() {
             Some(continuing) => continuing,
             None => {
@@ -306,16 +306,21 @@ pub fn compare_with_moves(
         // The pose lies on the block's way, short of its end, only where the
         // block is a fed pure rotation at exactly the pose's written X, Y and
         // Z and the pose's A is strictly between where the block was last
-        // reached and where it ends, more than the A tolerance short of the
-        // end (a pose within it is the block's end, compared as before). The
-        // pose is then compared and timed as the part of the block that
-        // reaches it.
+        // reached and where it ends. A pose within the A tolerance of the end
+        // is the block's end, compared as before, unless the next pose lies
+        // on the block beyond it: poses a single written unit of A apart are
+        // each within the tolerance of the next, and the one before the end
+        // is still on the way (issue #1023). The pose is then compared and
+        // timed as the part of the block that reaches it.
         let wanted = machine_of(e.tip, e.a);
         let counter = wanted[3] - coordinate_shift;
         // The block's X, Y and Z read at the written decimals: a replay of
         // the words as a binary32 controller holds them (9.0880003 for
         // X9.088) is still at the written X (decision 0646, issue #641).
         let at_written = |v: f64| written(v, tolerances.pos_decimals);
+        // The block's end in A likewise: A0.005 is held as 0.00499999989, and
+        // a pose at 0.005 is still on the block.
+        let at_a = |v: f64| written(v, tolerances.a_decimals);
         #[allow(clippy::float_cmp)]
         // Never an inverse-time block: its F word is the whole block's time,
         // so no part of it can be timed on its own.
@@ -331,7 +336,20 @@ pub fn compare_with_moves(
                 .all(|((start, end), want)| start == end && at_written(*end) == *want)
             && ((from[3] < counter && counter < block.to[3])
                 || (block.to[3] < counter && counter < from[3]))
-            && (block.to[3] - counter).abs() > tolerances.a_deg;
+            && ((block.to[3] - counter).abs() > tolerances.a_deg
+                || expected.get(index + 1).is_some_and(|next| {
+                    // The next pose goes on along this block: fed, at the
+                    // same written X, Y and Z, its A beyond this pose's and
+                    // not beyond the block's end. No counter reset lies
+                    // between two poses of one block.
+                    let after = machine_of(next.tip, next.a);
+                    let beyond = after[3] - coordinate_shift;
+                    next.fed.is_some()
+                        && !e.boundary_after
+                        && after.iter().zip(&wanted).take(3).all(|(x, y)| x == y)
+                        && ((counter < beyond && at_a(beyond) <= at_a(block.to[3]))
+                            || (at_a(block.to[3]) <= at_a(beyond) && beyond < counter))
+                }));
         let mut to = block.to;
         if on_the_way {
             to[3] = counter;

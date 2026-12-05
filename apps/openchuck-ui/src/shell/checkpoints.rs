@@ -909,16 +909,33 @@ impl Shell {
     /// is asked on another thread (a folder on a dead network share can
     /// take long to answer, and the window must not wait for it): the last
     /// known list is returned now, and a folder that turns out to be gone is
-    /// forgotten when the answer arrives (issue 381; CodeRabbit on pull
-    /// request 479).
-    pub(super) fn recent_projects(&mut self, ctx: &egui::Context) -> Vec<PathBuf> {
+    /// marked missing when the answer arrives, never forgotten (issue 381
+    /// as amended by decision 0735 item 2; CodeRabbit on
+    /// pull request 479).
+    pub(super) fn recent_projects(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Vec<openchuck_app::recent::RecentProject> {
         let answer = self.recent_check.as_ref().map(Receiver::try_recv);
         match answer {
             Some(Ok((checked, existing))) => {
                 self.recent_check = None;
-                if self.settings.forget_missing_in(&checked, &existing) {
-                    self.settings_touched();
-                }
+                // The answer may be late. It settles only the folders it
+                // looked at that are still in the list: a project relocated
+                // or removed meanwhile is not marked again, and one it did
+                // not look at (put back by Undo meanwhile) keeps its mark.
+                let listed = self.settings.recent_folders();
+                let found = openchuck_app::settings::missing_in(&checked, &existing);
+                let mut missing: Vec<PathBuf> = self
+                    .recent_ui
+                    .missing
+                    .iter()
+                    .filter(|f| !checked.contains(f))
+                    .cloned()
+                    .collect();
+                missing.extend(found);
+                missing.retain(|f| listed.contains(f));
+                self.recent_ui.missing = missing;
             }
             Some(Err(mpsc::TryRecvError::Empty)) => ctx.request_repaint_after(RECENT_POLL),
             Some(Err(mpsc::TryRecvError::Disconnected)) => self.recent_check = None,
@@ -928,7 +945,7 @@ impl Shell {
                     .is_none_or(|at| at.elapsed() >= RECENT_RECHECK);
                 if due && !self.settings.recent.is_empty() {
                     self.recent_checked_at = Some(std::time::Instant::now());
-                    let folders = self.settings.recent.clone();
+                    let folders = self.settings.recent_folders();
                     let (tx, rx) = mpsc::channel();
                     #[cfg(test)]
                     let gate = self.recent_gate.clone();
@@ -1014,7 +1031,7 @@ mod tests {
         // The install adopts the writer, and its failure is the error.
         rig.shell.recovery.attach(&folder, 0, 3);
         rig.shell.recovery.finish_install();
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig.shell.recovery.write_failed.is_none() {
             rig.frame(Vec::new());
             assert!(
@@ -1059,7 +1076,7 @@ mod tests {
                 .unwrap();
         }
         rig.settle();
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig
             .shell
             .recovery
@@ -1090,6 +1107,8 @@ mod tests {
                 true,
             );
         }
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         let mut during = Duration::ZERO;
         let mut frames = 0;
         loop {
@@ -1156,7 +1175,7 @@ mod tests {
     fn req_prj_08_reopening_the_same_project_starts_a_new_revision_namespace() {
         let mut rig = ready_project("checkpoint-reopen");
         click(&mut rig, "Keep saved project");
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig
             .shell
             .recovery
@@ -1191,6 +1210,8 @@ mod tests {
             );
         }
         let folder = rig.shell.app.as_ref().unwrap().location().to_owned();
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         loop {
             rig.frame(Vec::new());
             if Catalog::read(&folder)
@@ -1212,6 +1233,8 @@ mod tests {
             .session_id
             .clone();
         assert!(rig.shell.save());
+        // Its own deadline, so the message's 60 s is this wait's budget (issue #984).
+        let deadline = Instant::now() + crate::testing::wait_limit(60);
         while !Catalog::read(&folder).unwrap().snapshots[0].retired {
             rig.frame(Vec::new());
             assert!(
@@ -1224,7 +1247,7 @@ mod tests {
         // Reopening drops the old session and starts the new one only after a
         // background read of the folder lands on a later frame, so wait for
         // that state (its own deadline: a loaded runner is slow here).
-        let reopen_deadline = Instant::now() + Duration::from_secs(60);
+        let reopen_deadline = Instant::now() + crate::testing::wait_limit(60);
         while rig
             .shell
             .recovery
@@ -1258,7 +1281,7 @@ mod tests {
                 true,
             );
         }
-        let publish_deadline = Instant::now() + Duration::from_secs(60);
+        let publish_deadline = Instant::now() + crate::testing::wait_limit(60);
         loop {
             rig.frame(Vec::new());
             let catalog = Catalog::read(&folder).unwrap();

@@ -80,6 +80,6 @@ Read the [known limitations](start/limitations.md) before you rely on the progra
 
 ## About this guide
 
-Each release of OpenChuckCAM has its own copy of this guide; use **Version** at the top of the page to switch between them. The version called *latest* describes the nightly build, the development version built each night from the main branch, and may describe features that are not in a release yet.
+Each release of OpenChuckCAM has its own copy of this guide; use **Version** at the top of the page to switch between them. <!--latest-only-->The version called *latest* describes the nightly build, the development version built each night from the main branch, and may describe features that are not in a release yet.<!--/latest-only--><!--release-only-->This copy describes release @@RELEASE_VERSION@@. The version called *latest* describes the nightly build, which is made each night from the main branch and may describe features that are not in a release yet.<!--/release-only-->
 
 The guide is part of the project's source and is licensed AGPL-3.0-or-later. To report a mistake in it, see [Contributing to this guide](contributing.md).

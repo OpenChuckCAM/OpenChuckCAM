@@ -11,6 +11,7 @@
 
 use openchuck_project::Setup;
 use openchuck_types::geometry::{Aabb, Point3};
+use openchuck_types::position::WorkFrame;
 
 use crate::setup::{Clearance, MachineProfile, Millimetres, PartExtent, Stock, WorkOffsetRegister};
 
@@ -182,8 +183,24 @@ fn set_component(p: &mut Point3, axis: usize, v: f64) {
     }
 }
 
+/// The value of a box's `axis` component as its field shows it: from the work
+/// zero along X (decision 0699), as it is stored along Y and Z.
+fn shown(frame: WorkFrame, p: Point3, axis: usize) -> f64 {
+    let v = component(p, axis);
+    if axis == 0 { frame.to_work(v) } else { v }
+}
+
+/// The stored value of a box's `axis` component typed as `v`: the inverse of
+/// [`shown`].
+fn stored(frame: WorkFrame, v: f64, axis: usize) -> f64 {
+    if axis == 0 { frame.to_setup(v) } else { v }
+}
+
 /// The rows of the Stock section for the setup's stock, then the material.
 pub fn stock_rows(setup: &Setup) -> Vec<SetupRow> {
+    // Start X and the box's X pair are shown from the setup's work zero
+    // (decision 0699); they are stored from the rotary reference point.
+    let frame = WorkFrame::of_setup(&setup.frame);
     let mut rows = Vec::new();
     match &setup.stock {
         Some(Stock::Cylinder {
@@ -208,11 +225,11 @@ pub fn stock_rows(setup: &Setup) -> Vec<SetupRow> {
             rows.push(row(
                 SetupField::StartX,
                 "Start X",
-                "Where the stock starts along the rotary axis, measured from the machine's rotary \
-                 reference point (X 0: the headstock face on the Makera Z1). It moves the stock \
-                 with its held regions, and the tabs placed from them; tabs placed by hand stay \
-                 where they are on the part. It does not move the part or the work zero.",
-                Some(x_start.0),
+                "Where the stock starts along the rotary axis, measured from the work zero (Zero \
+                 at X). It moves the stock with its held regions, and the tabs placed from them; \
+                 tabs placed by hand stay where they are on the part. It does not move the part \
+                 or the work zero.",
+                Some(frame.to_work(x_start.0)),
                 None,
             ));
         }
@@ -222,14 +239,14 @@ pub fn stock_rows(setup: &Setup) -> Vec<SetupRow> {
                     SetupField::BoxMin(axis),
                     from,
                     "The box's lowest coordinate along this model axis.",
-                    Some(component(bounds.min, axis)),
+                    Some(shown(frame, bounds.min, axis)),
                     None,
                 ));
                 rows.push(row(
                     SetupField::BoxMax(axis),
                     to,
                     "The box's highest coordinate along this model axis.",
-                    Some(component(bounds.max, axis)),
+                    Some(shown(frame, bounds.max, axis)),
                     None,
                 ));
             }
@@ -266,14 +283,22 @@ pub const PART_OFFSET_EXPLAINED: &str = "Moves the part along the rotary axis in
      only, from where the Model step's placement puts it. The stock, the held regions and tabs \
      and the work zero stay where they are, so the toolpaths and the G-code move with the \
      part. Use it to choose where the part sits in the stock. To move the part in every \
-     setup, change the placement in the Model step instead. X is measured from the machine's \
-     rotary reference point (the headstock face on the Makera Z1); to move the stock, change \
-     its Start X (X from and X to for a box).";
+     setup, change the placement in the Model step instead. To move the stock, change its Start \
+     X (X from and X to for a box).";
+
+/// What the setup's offset along X does when the stock is a bounding box,
+/// which follows the placed part (issue #850; decision record 0201).
+pub const PART_OFFSET_EXPLAINED_BOUNDS: &str = "Moves the part along the rotary axis in this \
+     setup only, from where the Model step's placement puts it. A bounding-box stock follows \
+     the part, so it moves with it; the held regions and the automatic tabs move with it; tabs \
+     you placed by hand and the work zero stay where they are, so the toolpaths and the G-code \
+     move with the part. To move the part in every setup, change the placement in the Model \
+     step instead.";
 
 /// What the read-only position row shows (decision record 0201).
 pub const POSITION_EXPLAINED: &str = "Where the part is along the rotary axis in this setup: \
-     the Model step's placement plus this setup's Offset along X, measured from the \
-     machine's rotary reference point (X 0: the headstock face on the Makera Z1). Read only.";
+     the Model step's placement plus this setup's Offset along X, measured from the work \
+     zero (Zero at X). Read only.";
 
 /// The row of the Part position section (SET-05): how far this setup moves
 /// the part along X.
@@ -281,7 +306,11 @@ pub fn part_position_rows(setup: &Setup) -> Vec<SetupRow> {
     vec![row(
         SetupField::PartOffset,
         "Offset along X",
-        PART_OFFSET_EXPLAINED,
+        if crate::setup::stock_follows_part(setup.stock.as_ref()) {
+            PART_OFFSET_EXPLAINED_BOUNDS
+        } else {
+            PART_OFFSET_EXPLAINED
+        },
         Some(setup.frame.part_offset.0),
         None,
     )]
@@ -290,10 +319,14 @@ pub fn part_position_rows(setup: &Setup) -> Vec<SetupRow> {
 /// The read-only position of the part in the setup (decision record 0201):
 /// its X range as the setup places it, `extent`, or `None` while it is not
 /// known.
-pub fn position_on_axis(extent: Option<&PartExtent>) -> String {
+pub fn position_on_axis(setup: &Setup, extent: Option<&PartExtent>) -> String {
     match extent {
         None => "The part is being read\u{2026}".to_owned(),
-        Some(e) => format!("X {} to {} mm", mm(e.bounds.min.x), mm(e.bounds.max.x)),
+        // From the work zero (decision 0699).
+        Some(e) => format!(
+            "{} mm",
+            WorkFrame::of_setup(&setup.frame).x_span(e.bounds.min.x, e.bounds.max.x)
+        ),
     }
 }
 
@@ -303,10 +336,12 @@ pub fn position_breakdown(setup: &Setup, extent: Option<&PartExtent>) -> String 
     let offset = setup.frame.part_offset.0;
     match extent {
         None => format!("Placement + offset {} mm", mm(offset)),
+        // The placement is before any setup moves the part: a model position.
         Some(e) => format!(
-            "Placement X {} to {} + offset {} mm",
-            mm(e.bounds.min.x - offset),
-            mm(e.bounds.max.x - offset),
+            "Placement {} to {} + offset {} mm",
+            openchuck_types::position::model_x(e.bounds.min.x - offset),
+            openchuck_types::position::model_x(e.bounds.max.x - offset)
+                .trim_start_matches("model X "),
             mm(offset)
         ),
     }
@@ -324,9 +359,11 @@ pub fn clearance_rows(setup: &Setup, machine: Option<&MachineProfile>) -> Vec<Se
             SetupField::WorkZeroX,
             "Zero at X",
             "Where the work zero (the program's X0) lies on the rotary axis, measured from the \
-             machine's rotary reference point (X 0: the headstock face on the Makera Z1), like \
-             the stock. It moves only the program's X0: it stays put when the part is moved \
-             with Offset along X, and it does not move the stock.",
+             machine's rotary reference point (X 0: the headstock face on the Makera Z1). It \
+             moves only the program's X0: the stock, the held regions and the tabs stay where \
+             they are, and so does the zero when the part is moved with Offset along X. The X \
+             values of the stock, the held regions and the tabs are measured from this zero, so \
+             the numbers shown for them change by the same amount.",
             Some(setup.frame.work_offset.x.0),
             None,
         ),
@@ -534,6 +571,7 @@ pub fn apply(
         _ => {}
     }
     let v = number(text)?;
+    let frame = WorkFrame::of_setup(&setup.frame);
     match (field, &mut edited.stock) {
         (
             SetupField::Diameter,
@@ -544,9 +582,13 @@ pub fn apply(
         | (SetupField::Length, Some(Stock::Cylinder { length: target, .. })) => {
             *target = Millimetres(positive(v)?);
         }
-        (SetupField::StartX, Some(Stock::Cylinder { x_start, .. })) => *x_start = Millimetres(v),
+        // A typed X is from the work zero; it is stored from the rotary
+        // reference point (decision 0699).
+        (SetupField::StartX, Some(Stock::Cylinder { x_start, .. })) => {
+            *x_start = Millimetres(frame.to_setup(v));
+        }
         (SetupField::BoxMin(axis), Some(Stock::Box { bounds })) => {
-            let max = component(bounds.max, axis);
+            let max = shown(frame, bounds.max, axis);
             if v >= max {
                 return Err(format!(
                     "Must be less than {} to ({} mm).",
@@ -554,10 +596,10 @@ pub fn apply(
                     mm(max)
                 ));
             }
-            set_component(&mut bounds.min, axis, v);
+            set_component(&mut bounds.min, axis, stored(frame, v, axis));
         }
         (SetupField::BoxMax(axis), Some(Stock::Box { bounds })) => {
-            let min = component(bounds.min, axis);
+            let min = shown(frame, bounds.min, axis);
             if v <= min {
                 return Err(format!(
                     "Must be more than {} from ({} mm).",
@@ -565,7 +607,7 @@ pub fn apply(
                     mm(min)
                 ));
             }
-            set_component(&mut bounds.max, axis, v);
+            set_component(&mut bounds.max, axis, stored(frame, v, axis));
         }
         (SetupField::BoundsOffset, Some(Stock::OffsetBoundingBox { offset })) => {
             if v < 0.0 {
@@ -730,13 +772,75 @@ mod tests {
             },
             radius: Millimetres(5.0),
         };
-        assert_eq!(position_on_axis(Some(&extent)), "X 12.500 to 42.500 mm");
+        assert_eq!(position_on_axis(&s, Some(&extent)), "X 12.500 to 42.500 mm");
         assert_eq!(
             position_breakdown(&s, Some(&extent)),
-            "Placement X 0.000 to 30.000 + offset 12.500 mm"
+            "Placement model X 0.000 to 30.000 + offset 12.500 mm"
         );
-        assert_eq!(position_on_axis(None), "The part is being read\u{2026}");
+        assert_eq!(position_on_axis(&s, None), "The part is being read\u{2026}");
         assert_eq!(position_breakdown(&s, None), "Placement + offset 12.500 mm");
+        // From the work zero (decision 0699): a zero of 10 reads the range
+        // 10 mm lower; the placement is a model position and says so.
+        s.frame.work_offset.x = Millimetres(10.0);
+        assert_eq!(position_on_axis(&s, Some(&extent)), "X 2.500 to 32.500 mm");
+    }
+
+    /// Decision 0699, WF-2b (question 2): the X fields of the stock are shown
+    /// and typed from the setup's work zero and stored from the rotary
+    /// reference point. A typed value comes back as typed; the validation says
+    /// work X; changing Zero at X moves no stored value, only the numbers
+    /// shown.
+    #[test]
+    fn req_ui_12_req_set_03_start_x_and_the_box_x_are_shown_and_typed_from_the_work_zero() {
+        let mut s = setup();
+        s.frame.work_offset.x = Millimetres(10.0);
+        // Stored -16, shown from the work zero.
+        assert_eq!(stock_rows(&s)[2].value, "-26.000");
+        let edited = apply(&s, None, SetupField::StartX, "-20").unwrap();
+        let Some(Stock::Cylinder { x_start, .. }) = edited.stock else {
+            panic!("a cylinder");
+        };
+        assert!((x_start.0 - -10.0).abs() < 1e-9, "stored {x_start:?}");
+        assert_eq!(stock_rows(&edited)[2].value, "-20.000");
+        // A box: X from and X to are work X; Y and Z are not along the axis.
+        let boxed = with_stock_shape(&s, StockShape::Box, None);
+        let rows = stock_rows(&boxed);
+        assert_eq!(
+            (rows[0].label, rows[0].value.as_str()),
+            ("X from", "-26.000")
+        );
+        assert_eq!((rows[1].label, rows[1].value.as_str()), ("X to", "6.000"));
+        assert_eq!(rows[2].value, rows[2].value.trim(), "Y is untouched");
+        let moved = apply(&boxed, None, SetupField::BoxMin(0), "-30").unwrap();
+        let Some(Stock::Box { bounds }) = &moved.stock else {
+            panic!("a box");
+        };
+        assert!((bounds.min.x - -20.0).abs() < 1e-9, "{bounds:?}");
+        assert_eq!(
+            apply(&boxed, None, SetupField::BoxMin(0), "7").unwrap_err(),
+            "Must be less than X to (6.000 mm)."
+        );
+        assert_eq!(
+            apply(&boxed, None, SetupField::BoxMax(0), "-27").unwrap_err(),
+            "Must be more than X from (-26.000 mm)."
+        );
+        // Changing Zero at X moves nothing that is stored.
+        let zeroed = apply(&s, None, SetupField::WorkZeroX, "25").unwrap();
+        assert_eq!(zeroed.stock, s.stock);
+        assert_eq!(stock_rows(&zeroed)[2].value, "-41.000");
+        // A zero of 0 reads as it always did.
+        let plain = setup();
+        assert_eq!(stock_rows(&plain)[2].value, "-16.000");
+        let typed = apply(&plain, None, SetupField::StartX, "-12").unwrap();
+        assert_eq!(
+            typed.stock,
+            apply(&plain, None, SetupField::StartX, "-12")
+                .unwrap()
+                .stock
+        );
+        assert!(
+            matches!(typed.stock, Some(Stock::Cylinder { x_start, .. }) if (x_start.0 - -12.0).abs() < 1e-9)
+        );
     }
 
     #[test]
@@ -878,6 +982,15 @@ mod tests {
             ["Zero at X", "Safe radius", "Safe Z", "Minimum clearance"]
         );
         let rows = clearance_rows(&s, Some(&z1));
+        // Decision 0699, question 2: changing Zero at X moves nothing but the
+        // program's X0, and its tooltip says what stays where it is.
+        assert!(
+            rows[0]
+                .description
+                .contains("the stock, the held regions and the tabs stay where they are"),
+            "{}",
+            rows[0].description
+        );
         assert_eq!(rows[3].hint, None);
         assert!(rows[3].description.contains(MACHINE_SETTING));
         z1.min_clearance_radius = Some(Millimetres(45.0));

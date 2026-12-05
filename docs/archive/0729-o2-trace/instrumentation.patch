@@ -1,0 +1,148 @@
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index 61e684e8..497c420e 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -3060,6 +3060,49 @@ impl SurfaceSource for BrepSurface {
+     }
+ 
+     fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
++        if ball_radius(profile).is_none()
++            && let Some(mode) = crate::o2meas::mode()
++        {
++            let refined = if mode == 2 { self.refined_for(0.003125) } else { None };
++            let t0 = std::time::Instant::now();
++            let chosen = match mode {
++                1 => self
++                    .drop_exact(profile, line)
++                    .map(|d| d.contact)
++                    .or_else(|| self.fallback.as_ref()?.drop_tool(profile, line)),
++                2 => match &refined {
++                    Some(r) => r.1.drop_tool(profile, line),
++                    None => self.fallback.as_ref()?.drop_tool(profile, line),
++                },
++                _ => self.fallback.as_ref()?.drop_tool(profile, line),
++            };
++            crate::o2meas::drop_done(t0.elapsed().as_nanos() as u64);
++            if crate::o2meas::sample_now()
++                && let Some(c) = chosen
++            {
++                match self.drop_exact(profile, line) {
++                    Some(e) => {
++                        let err = c.offset - e.contact.offset;
++                        crate::o2meas::error(err);
++                        if err.abs() > 0.0035 {
++                            let d_mesh = self.distance(c.contact);
++                            let d_exact = self.distance(e.contact.contact);
++                            eprintln!(
++                                "O2TAIL err {err:.6} line o ({:.6},{:.6},{:.6}) a ({:.6},{:.6},{:.6}) chosen tip ({:.5},{:.5},{:.5}) contact ({:.5},{:.5},{:.5}) offset {:.6} | exact tip ({:.5},{:.5},{:.5}) contact ({:.5},{:.5},{:.5}) offset {:.6} face {:?} raised {:.6} | dist(chosen contact to faces) {:?} dist(exact contact) {:?}",
++                                line.origin.x, line.origin.y, line.origin.z,
++                                line.axis.get().x, line.axis.get().y, line.axis.get().z,
++                                c.tip.x, c.tip.y, c.tip.z, c.contact.x, c.contact.y, c.contact.z, c.offset,
++                                e.contact.tip.x, e.contact.tip.y, e.contact.tip.z,
++                                e.contact.contact.x, e.contact.contact.y, e.contact.contact.z,
++                                e.contact.offset, e.position.face, e.raised, d_mesh, d_exact
++                            );
++                        }
++                    }
++                    None => eprintln!("O2TAIL exact drop None; chosen offset {:.6}", c.offset),
++                }
++            }
++            return chosen;
++        }
+         // A tool with an exact drop drops onto the exact faces when the host
+         // asked for it (decisions 0277, 0338 and 0526): the host asks only
+         // where the operation's Exact STEP surface contact is on and applies
+diff --git a/crates/openchuck-path/src/lib.rs b/crates/openchuck-path/src/lib.rs
+index d717be51..fa22acca 100644
+--- a/crates/openchuck-path/src/lib.rs
++++ b/crates/openchuck-path/src/lib.rs
+@@ -109,6 +109,8 @@ pub mod roughing;
+ mod scallop;
+ mod section;
+ pub mod simultaneous;
++#[allow(clippy::all, missing_docs)]
++pub mod o2meas;
+ mod solid;
+ pub mod stock;
+ pub mod strategy;
+diff --git a/crates/openchuck-path/src/simultaneous.rs b/crates/openchuck-path/src/simultaneous.rs
+index 1193c1ae..85ebe216 100644
+--- a/crates/openchuck-path/src/simultaneous.rs
++++ b/crates/openchuck-path/src/simultaneous.rs
+@@ -335,6 +335,7 @@ impl<'p> MoveCheck<'_, 'p> {
+             return None;
+         }
+         let (grow, profile) = self.checks.get(level)?;
++        crate::o2meas::query();
+         let line = grown(&(self.pose)(f), *grow);
+         let query = move_query(Vec3::ZERO, self.allowed);
+         let query = pieces.map_or(query, |p| query.within_pieces(p));
+@@ -353,6 +354,7 @@ impl<'p> MoveCheck<'_, 'p> {
+         let Some((grow, profile)) = self.checks.get(level) else {
+             return false;
+         };
++        crate::o2meas::query();
+         let (line, query) = motion(a, b);
+         self.surface
+             .tool_gap(profile, &grown(&line, *grow), &query.within_pieces(0))
+@@ -3487,7 +3489,7 @@ impl Plan<'_> {
+         });
+         let travel = sweep.length() + angle.abs() * furthest;
+         let pose = |f: f64| part(f, f).0;
+-        let (g, grown, profile) = check_motion_until(
++        let checked = check_motion_until(
+             self.input.surface,
+             self.checks,
+             self.allowed,
+@@ -3495,7 +3497,9 @@ impl Plan<'_> {
+             &pose,
+             Some(&part),
+             Some(self.cancel),
+-        )?;
++        );
++        crate::o2meas::moved(checked.is_some());
++        let (g, grown, profile) = checked?;
+         let query = move_query(Vec3::ZERO, self.allowed);
+         let thin = self.thin_wall(&grown, &query, &g, profile);
+         // A cut is called found only when a real tool point is confirmed
+diff --git a/crates/openchuck-path/src/o2meas.rs b/crates/openchuck-path/src/o2meas.rs
+new file mode 100644
+index 00000000..1449d165
+--- /dev/null
++++ b/crates/openchuck-path/src/o2meas.rs
+@@ -0,0 +1,35 @@
++//! Scratch measurement for the O2 design question (not product code).
++use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++use std::sync::{Mutex, OnceLock};
++static START: OnceLock<std::time::Instant> = OnceLock::new();
++pub static DROPS: AtomicU64 = AtomicU64::new(0);
++pub static DROP_NS: AtomicU64 = AtomicU64::new(0);
++pub static MOVES: AtomicU64 = AtomicU64::new(0);
++pub static FAILED: AtomicU64 = AtomicU64::new(0);
++pub static QUERIES: AtomicU64 = AtomicU64::new(0);
++static ERRS: Mutex<Vec<f64>> = Mutex::new(Vec::new());
++pub fn mode() -> Option<u8> {
++    static M: OnceLock<Option<u8>> = OnceLock::new();
++    *M.get_or_init(|| match std::env::var("OC_PLACE").as_deref() { Ok("import") => Some(0), Ok("exact") => Some(1), Ok("refined") => Some(2), _ => None })
++}
++pub fn start() { START.get_or_init(std::time::Instant::now); }
++pub fn drop_done(ns: u64) { DROPS.fetch_add(1, Relaxed); DROP_NS.fetch_add(ns, Relaxed); }
++pub fn sample_now() -> bool { DROPS.load(Relaxed) % 25 == 0 }
++pub fn error(e: f64) { if let Ok(mut v) = ERRS.lock() { v.push(e); } }
++pub fn query() { QUERIES.fetch_add(1, Relaxed); }
++pub fn moved(failed: bool) {
++    start();
++    if failed { FAILED.fetch_add(1, Relaxed); }
++    let n = MOVES.fetch_add(1, Relaxed) + 1;
++    let limit: u64 = std::env::var("OC_MOVES").ok().and_then(|s| s.parse().ok()).unwrap_or(u64::MAX);
++    if n == limit { report(); std::process::exit(0); }
++}
++pub fn report() {
++    let secs = START.get().map_or(0.0, |s| s.elapsed().as_secs_f64());
++    let mut e = ERRS.lock().map(|v| v.clone()).unwrap_or_default();
++    e.sort_by(f64::total_cmp);
++    let q = |p: f64| if e.is_empty() { f64::NAN } else { e[((e.len() - 1) as f64 * p) as usize] };
++    let d = DROPS.load(Relaxed).max(1);
++    eprintln!("O2MEAS mode {:?} moves {} failed {} queries {} secs {:.1} drops {} drop_us_mean {:.1} err_n {} err(chosen-exact) min {:.5} p10 {:.5} p50 {:.5} p90 {:.5} max {:.5}",
++        mode(), MOVES.load(Relaxed), FAILED.load(Relaxed), QUERIES.load(Relaxed), secs, d, DROP_NS.load(Relaxed) as f64 / d as f64 / 1000.0, e.len(), q(0.0), q(0.1), q(0.5), q(0.9), q(1.0));
++}

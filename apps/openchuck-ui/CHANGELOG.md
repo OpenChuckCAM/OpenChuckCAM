@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased (PROJECT-UX-A; issue #706; decision 0735, accepted)
+
+- **Changed:** the start card's recent projects are a list (`shell::recent_list`): one Tab stop over two-line rows (the name; the shortened folder that holds it; the last-opened time at the right), the whole row the target, a remove cross on hover and on the row with the keyboard; Up, Down, Home, End, Enter, Delete, and Shift F10, the menu key or a right click for Open, Copy path and Remove from the list; five rows, then Show all; the rows scroll inside the card when the view is short. "Clear list" is a link at the heading.
+- **Changed:** a recent project whose folder is missing is kept, greyed ("Folder not found"), here and in File > Open recent; opening it asks, with Locate… (the project opened replaces the entry) and Remove from the list. Removing and clearing offer Undo. The action log records "Open recent project" and "Remove recent project", never the folder's name.
+- **Added:** `focus::tip_at_cursor`, a row's tooltip on hover and at once, beside the row, for the row a list's keyboard cursor is on.
+- **Fixed:** Delete while the recent list has the keyboard removes the row and does not reach Edit > Delete.
+
+## Unreleased (PROJECT-UX-B, B3; issue #702; decision 0738, accepted)
+
+- **Added:** auto-save (`shell::autosave`): the title bar's switch before the project's name, File > Save automatically, the Settings interval, the save-state texts while it waits or after it saved, and one Messages warning while saves fail. A save by hand restarts its clock.
+- **Fixed:** a very long project name pushed the title bar's save state, Undo, Redo and history button out of the window; the name is now cut short to the width they leave (#1003).
+
+## Unreleased (PROJECT-UX-B, B2; issue #704; decision 0737, accepted)
+
+- **Added:** `units`: the display choice (`Display`, set per context from the user's settings), lengths and feeds shown and read in inches (`shown_text`, `shown_unit`, `read`, `length_drag`, `length_text`), and a unit typed after a value or a sum. `field_row::text_row` shows and reads the chosen unit and still gives its caller the stored unit; a value confirmed unchanged is never committed again; a value typed with a unit is followed by "Stored as …". The footer's "mm | in" switch, guarded like a departure from a form.
+- **Changed:** the tool library's cutting data, the model's size and placement steps, the tool profile's points and the playback readout follow the unit.
+
+## Unreleased (PROJECT-UX-B, B4; issue #754; decision 0739, accepted)
+
+- **Added:** Help > Save files for a bug report… (`shell::bug_report`): the always-included and chosen parts, the list of what the file holds, and Save through the platform's save dialog. `ExportPanel::written_files`.
+
+## Unreleased (MOPUP-1, PR B5; issue #839 items 1 and 2)
+
+- **Fixed:** in the machine library, Cancel on a saved copy of a machine keeps the warning that its confirmed marks were made on the machine it was copied from; and a value refused at the foot of the window is cleared when Esc puts the applied value back in its box, which sends no change.
+
 ## Unreleased (PROJECT-UX-B; issue #705; decision 0712, accepted)
 
 - **Added:** the undo history popover: the title bar's history button at the right of Undo and Redo, Edit > Undo history and Ctrl H open it; steps newest first, undone steps in italics marked "undone", "Saved … ago" under the step last saved; choosing a row returns to it through the Undo guard; a chosen row is logged without its text (NFR-18).

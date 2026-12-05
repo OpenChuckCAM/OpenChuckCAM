@@ -2993,7 +2993,11 @@ fn req_op_28_req_nfr_07_an_outline_needing_too_many_levels_is_refused() {
         .output(&rig.strategy(&[0], &[]), &v)
         .expect_err("refused");
     assert!(e.to_string().contains("raise the stepover"), "{e}");
-    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < openchuck_testkit::hang_limit(20),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 #[test]
@@ -3253,4 +3257,863 @@ fn req_op_28_req_op_20_a_pass_with_a_run_left_out_and_a_run_kept_still_counts_as
     );
     let notes = joined.notes().join("\n");
     assert!(!notes.contains("of them cut"), "{notes}");
+}
+
+/// Issue #1029: a face that closes round on itself is one face across its
+/// seam, so Follow the outline goes across the seam and never along it: on
+/// the full cylinder with a hole, no pass runs along the seam further than
+/// a Stay down step between passes (twice the stepover at most),
+/// and with Stay down every pass that crosses it carries on across (the
+/// seam's own points, which read as on the trim, are taken a hair inside).
+#[test]
+fn req_op_28_following_the_outline_crosses_the_seam_and_never_runs_along_it() {
+    // The outer trim stops a rounding short of the seam on both sides, as a
+    // STEP face's trim from its edges' parameter curves can (the blisk's
+    // face 1): the seam itself then reads as outside the trim.
+    let mut model = holed_cylinder();
+    let tau = std::f64::consts::TAU;
+    for q in &mut model.faces[0].trims[0].0 {
+        q.u = q.u.clamp(1e-12, tau - 1e-12);
+    }
+    let rig = Rig::new(model, &ball(6.0));
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::OUTLINE)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let on_seam = |q: &Point3| {
+        let a = angle(*q).rem_euclid(2.0 * PI);
+        a.min(2.0 * PI - a) * 10.0 < 0.01
+    };
+    let mut crossings = 0;
+    for (k, pass) in out.passes.iter().enumerate() {
+        let c = contacts(pass);
+        let mut along = 0.0;
+        for w in c.windows(2) {
+            if on_seam(&w[0]) && on_seam(&w[1]) {
+                along += w[0].distance(w[1]);
+                assert!(along < 2.05, "pass {k} runs {along:.2} mm along the seam");
+            } else {
+                along = 0.0;
+            }
+            let (a, b) = (angle(w[0]), angle(w[1]));
+            if (a < 0.0) != (b < 0.0) && a.abs() < 0.5 && b.abs() < 0.5 {
+                crossings += 1;
+            }
+        }
+    }
+    assert!(crossings > 3, "only {crossings} passes cross the seam");
+}
+
+/// Issue #1029: with Stay down, Follow the outline on a face that closes
+/// round on itself joins its passes across the seam as well with a Maximum
+/// tilt of 0 as with 5 degrees. The seam's own points are taken a hair
+/// inside it, so there the tool's axis is off the face's normal by that
+/// hair's rounding, which is not a tilt to refuse the step for.
+#[test]
+fn req_op_28_req_op_14_stay_down_joins_across_the_seam_with_no_tilt_allowed() {
+    let mut model = holed_cylinder();
+    let tau = std::f64::consts::TAU;
+    for q in &mut model.faces[0].trims[0].0 {
+        q.u = q.u.clamp(1e-12, tau - 1e-12);
+    }
+    let rig = Rig::new(model, &ball(6.0));
+    let out = |tilt: f64, stay_down: bool| {
+        rig.output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[
+                    (p::PATTERN, text(p::OUTLINE)),
+                    (p::STAY_DOWN, flag(stay_down)),
+                    (p::MAX_TILT, num(tilt)),
+                ],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("tilt {tilt}, Stay down {stay_down}: refused: {e}"))
+    };
+    let (flat, tilted, apart) = (out(0.0, true), out(5.0, true), out(0.0, false));
+    assert_eq!(flat.passes.len(), tilted.passes.len());
+    // The steps of a run that cross the seam: two neighbouring contacts
+    // either side of it, close together.
+    let tau = std::f64::consts::TAU;
+    let crossings = |out: &StrategyOutput| -> usize {
+        out.passes
+            .iter()
+            .map(|pass| {
+                contacts(pass)
+                    .windows(2)
+                    .filter(|w| {
+                        let (a, b) = (angle(w[0]).rem_euclid(tau), angle(w[1]).rem_euclid(tau));
+                        (a - b).abs() > PI && w[0].distance(w[1]) < 2.0
+                    })
+                    .count()
+            })
+            .sum()
+    };
+    // Stay down joins passes across the seam with no tilt allowed: a join
+    // is a step between two passes, so its crossings are those Stay down
+    // adds to the passes' own (CodeRabbit on #1084: a pass that goes round
+    // the seam on its own crosses it without any join).
+    let (joined, own) = (crossings(&flat), crossings(&apart));
+    assert!(
+        flat.passes.len() < apart.passes.len(),
+        "Stay down joined no passes: {} runs, {} passes",
+        flat.passes.len(),
+        apart.passes.len()
+    );
+    assert!(
+        joined > own,
+        "no join crosses the seam at a tilt of 0: {joined} crossings with Stay down, {own} without"
+    );
+}
+
+/// A crown: the side of a cylinder of radius 20 about X, whole round from
+/// X 0 to 10 (its band), with four tips `tip` mm wide (along the face) running
+/// on to X 20, a quarter turn apart, the first starting 0.3 rad round from
+/// the seam. One face, every edge its own (none shared, so every edge is
+/// open).
+fn crown(tip: f64) -> BrepModel {
+    crown_with(tip, 10.0, false)
+}
+
+/// As [`crown`], its band `band` mm long and its tips 10 mm, and with
+/// `wall` a second face beyond its open edge at X 0: a cone rising at 45
+/// degrees from radius 20 at X 0 to 23 at X -3, sharing the band's edge
+/// (a concave edge, where the next face rises).
+fn crown_with(tip: f64, band: f64, wall: bool) -> BrepModel {
+    let tau = std::f64::consts::TAU;
+    let r = 20.0;
+    let dw = tip / r;
+    let top = band + 10.0;
+    let point = move |u: f64, v: f64| p3(v, r * u.cos(), r * u.sin());
+    let tips: Vec<f64> = (0..4).map(|k| 0.3 + f64::from(k) * tau / 4.0).collect();
+    let mut b = Builder::default();
+    let open: &[u32] = if wall { &[0, 1] } else { &[0] };
+    let mut edges = vec![
+        b.edge(open, &|t| point(tau * t, 0.0), false),
+        b.edge(&[0], &|t| point(0.0, band * t), true),
+    ];
+    // The top of the band and the tips, walking back round from u = tau.
+    let mut trim = vec![(0.0, 0.0), (tau, 0.0), (tau, band)];
+    let mut from = tau;
+    for &u in tips.iter().rev() {
+        let (a, c) = (u + dw, u);
+        edges.push(b.edge(&[0], &|t| point(from + (a - from) * t, band), false));
+        edges.push(b.edge(&[0], &|t| point(a, band + 10.0 * t), true));
+        edges.push(b.edge(&[0], &|t| point(a + (c - a) * t, top), false));
+        edges.push(b.edge(&[0], &|t| point(c, top - 10.0 * t), true));
+        trim.extend([(a, band), (a, top), (c, top), (c, band)]);
+        from = c;
+    }
+    edges.push(b.edge(&[0], &|t| point(from * (1.0 - t), band), false));
+    trim.push((0.0, band));
+    let inside = move |u: f64, v: f64| v <= band || tips.iter().any(|t| u >= *t && u <= t + dw);
+    let first = edges[0];
+    b.face(
+        Surface::Cylinder {
+            frame: about_x(),
+            radius: r,
+        },
+        [0.0, tau, 0.0, top],
+        Some(trim),
+        edges,
+        &point,
+        &inside,
+        false,
+    );
+    if wall {
+        // The cone about -X: its frame's z along -X (x along +Z, y along +Y,
+        // right-handed), its point at (u, v) at slant v from the band's
+        // edge, radius 20 + v sin 45 degrees at X -v cos 45 degrees.
+        let angle = std::f64::consts::FRAC_PI_4;
+        let slant = 3.0 / angle.cos();
+        let cone = move |u: f64, v: f64| {
+            let w = r + v * angle.sin();
+            p3(-v * angle.cos(), w * u.sin(), w * u.cos())
+        };
+        let edges = vec![
+            first,
+            b.edge(&[1], &|t| cone(tau * t, slant), false),
+            b.edge(&[1], &|t| cone(0.0, slant * t), true),
+        ];
+        b.face(
+            Surface::Cone {
+                frame: Frame {
+                    origin: p3(0.0, 0.0, 0.0),
+                    x: Vec3::new(0.0, 0.0, 1.0),
+                    y: Vec3::new(0.0, 1.0, 0.0),
+                    z: Vec3::new(-1.0, 0.0, 0.0),
+                },
+                radius: r,
+                semi_angle: angle,
+            },
+            [0.0, tau, 0.0, slant],
+            None,
+            edges,
+            &cone,
+            &|_, _| true,
+            false,
+        );
+    }
+    b.model
+}
+
+/// Issue #1029 (the owner's answer A): Automatic on a face that closes
+/// round on itself where its rings break rings its band, then cuts each tip
+/// on its own, out along it and back, one after another round the rotary
+/// axis; with Stay down that is one run for the band and one for each tip.
+#[test]
+fn req_op_28_automatic_rings_a_crowns_band_then_cuts_each_tip_on_its_own() {
+    let rig = Rig::new(crown(2.0), &ball(3.0));
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let notes = out.notes().join("\n");
+    assert!(
+        notes.contains("face 0 closes round on itself, so it is cut in")
+            && notes.contains("then each of 4 pieces beyond the band on its own"),
+        "{notes}"
+    );
+    assert_eq!(out.passes.len(), 5, "{notes}");
+    let band = contacts(&out.passes[0]);
+    assert!(band.iter().all(|q| q.x < 10.05), "the band's run leaves it");
+    let mut starts = Vec::new();
+    for pass in &out.passes[1..] {
+        let c = contacts(pass);
+        assert!(c.iter().all(|q| q.x > 9.95), "a tip's run reaches the band");
+        let a0 = angle(c[0]);
+        assert!(
+            c.iter().all(|q| {
+                let d = (angle(*q) - a0).rem_euclid(2.0 * PI);
+                d.min(2.0 * PI - d) < 0.2
+            }),
+            "a run spans two tips"
+        );
+        starts.push(a0.rem_euclid(2.0 * PI));
+    }
+    // A quarter turn on each time, the same way round.
+    let steps: Vec<f64> = starts
+        .windows(2)
+        .map(|w| (w[1] - w[0]).rem_euclid(2.0 * PI))
+        .collect();
+    assert!(
+        steps.iter().all(|d| (d - steps[0]).abs() < 0.1)
+            && ((steps[0] - PI / 2.0).abs() < 0.1 || (steps[0] - 1.5 * PI).abs() < 0.1),
+        "{starts:?}"
+    );
+}
+
+/// Issue #1029 (the owner's answers C and A to Q3): with a flat end wider
+/// than the crown's tips, every tip is cut in one pass down its middle, a
+/// note names each with its width, measured across it (2 mm along the
+/// face, 1.9996 mm straight across), and the tool's centre stays on the
+/// face, so the note for a centre beyond the face's edge is not given.
+#[test]
+fn req_op_28_req_nfr_07_a_flat_end_cuts_a_crowns_narrow_tips_down_their_middle() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let rig = Rig::new(crown(2.0), &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let notes = out.notes();
+    let strips: Vec<&&str> = notes
+        .iter()
+        .filter(|n| {
+            n.contains(
+                "is 2.000 mm wide, narrower than the tool's flat end (3.175 mm across), so it is \
+                 cut in one pass down its middle, and the tool reaches 0.588 mm past each side of it",
+            )
+        })
+        .collect();
+    assert_eq!(strips.len(), 4, "{notes:#?}");
+    assert!(
+        !notes.iter().any(|n| n.contains("beyond the face's edge")),
+        "{notes:#?}"
+    );
+    // Every centre on the face: within the band, or within a tip's angles.
+    let tau = std::f64::consts::TAU;
+    let dw = 2.0 / 20.0;
+    for pass in &out.passes {
+        for c in &pass.points {
+            let q = c.tip;
+            let u = q.z.atan2(q.y).rem_euclid(tau);
+            let on_tip = (0..4).any(|k| {
+                let t = 0.3 + f64::from(k) * tau / 4.0;
+                u >= t - 1e-3 && u <= t + dw + 1e-3
+            });
+            assert!(
+                (-1e-6..=20.0 + 1e-6).contains(&q.x) && (q.x <= 10.0 + 1e-3 || on_tip),
+                "the tool's centre {q:?} is off the face"
+            );
+        }
+    }
+    // Out along each tip, away from its root, the centre runs one track
+    // down the tip's middle, not along an edge or in two tracks (CodeRabbit
+    // on #1044): every centre past X 11 within half a grid spacing (0.125
+    // mm at this stepover; the middle is taken between the grid's points
+    // across the tip) of the middle, and each tip cut there. An edge track
+    // is 1 mm off.
+    for k in 0..4 {
+        let middle = 0.3 + f64::from(k) * tau / 4.0 + 0.5 * dw;
+        let off: Vec<f64> = out
+            .passes
+            .iter()
+            .flat_map(|p| &p.points)
+            .map(|c| c.tip)
+            .filter(|q| q.x > 11.0)
+            .filter_map(|q| {
+                let d = (q.z.atan2(q.y) - middle + PI).rem_euclid(tau) - PI;
+                (d.abs() < dw).then_some(20.0 * d.abs())
+            })
+            .collect();
+        assert!(!off.is_empty(), "tip {k} is not cut away from its root");
+        let most = off.iter().copied().fold(0.0, f64::max);
+        assert!(most < 0.13, "tip {k}: a centre {most:.3} mm off its middle");
+    }
+}
+
+/// Issue #1029 (the owner's answer C): on a crown whose tips are wider than
+/// the flat end, each tip is cut along its edges and back with the tool's
+/// centre the flat's radius in from them, so no strip note is given and
+/// every centre stays on the face.
+#[test]
+fn req_op_28_a_flat_end_insets_its_first_pass_on_a_crowns_wide_tips() {
+    let tip = 8.0;
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let rig = Rig::new(crown(tip), &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let notes = out.notes();
+    assert!(
+        !notes.iter().any(|n| {
+            n.contains("narrower than the tool's flat end") || n.contains("beyond the face's edge")
+        }),
+        "{notes:#?}"
+    );
+    let tau = std::f64::consts::TAU;
+    let dw = tip / 20.0;
+    let mut nearest_side: f64 = f64::INFINITY;
+    for pass in &out.passes {
+        for c in &pass.points {
+            let q = c.tip;
+            let u = q.z.atan2(q.y).rem_euclid(tau);
+            let on_tip = (0..4).find_map(|k| {
+                let t = 0.3 + f64::from(k) * tau / 4.0;
+                (u >= t - 1e-3 && u <= t + dw + 1e-3).then(|| 20.0 * (u - t).min(t + dw - u))
+            });
+            if q.x > 10.5 {
+                let side =
+                    on_tip.unwrap_or_else(|| panic!("the tool's centre {q:?} is off the face"));
+                nearest_side = nearest_side.min(side);
+            }
+            assert!(q.x <= 20.0 + 1e-6, "{q:?} is past the tips' ends");
+        }
+    }
+    // The first pass is the flat's radius in from the tips' sides (and the
+    // tips are cut at all).
+    assert!(
+        nearest_side.is_finite() && nearest_side > 1.5875 - 0.01,
+        "a centre {nearest_side} mm from a tip's side"
+    );
+}
+
+/// The rings of a crown's band: the X of the tool's tip wherever at least
+/// 50 of its positions short of `band` share one X (a ring; the steps
+/// between rings and a flat end's contact, which can lie anywhere under the
+/// flat, are not counted).
+fn band_rings(out: &StrategyOutput, band: f64) -> Vec<f64> {
+    let mut count: BTreeMap<i64, usize> = BTreeMap::new();
+    for pass in &out.passes {
+        for c in &pass.points {
+            if c.tip.x < band - 0.05 {
+                *count.entry((c.tip.x * 1000.0).round() as i64).or_default() += 1;
+            }
+        }
+    }
+    count
+        .into_iter()
+        .filter(|(_, n)| *n >= 50)
+        .map(|(x, _)| x as f64 / 1000.0)
+        .collect()
+}
+
+/// Issue #1029 (the owner's answer C, and the coordinator's ruling on what
+/// is convex): a flat end's first ring is the flat's radius in from an edge
+/// where the face turns down, but not where the next face rises: there the
+/// rings are spaced from the edge itself, as before. The crown's band with
+/// and without a 45-degree wall rising beyond its open edge.
+#[test]
+fn req_op_28_a_flat_end_insets_from_a_convex_edge_and_not_from_a_rising_wall() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let ring_xs = |wall: bool| {
+        let rig = Rig::new(crown_with(8.0, 10.0, wall), &flat);
+        let out = rig
+            .output(
+                &rig.strategy(&[0], &[]),
+                &values(
+                    1.0,
+                    &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+                ),
+            )
+            .unwrap_or_else(|e| panic!("wall {wall}: refused: {e}"));
+        band_rings(&out, 10.0)
+    };
+    let open = ring_xs(false);
+    assert!(
+        (open[0] - 1.5875).abs() < 0.01,
+        "the first ring is at X {}, not the flat's radius in: {open:?}",
+        open[0]
+    );
+    // Beside the wall the rings are spaced from X 0 (8.4125 mm to the
+    // flat's radius short of the tips' root, in nine spaces): no ring at
+    // the flat's radius in, and every ring a whole spacing from the edge.
+    let walled = ring_xs(true);
+    let spacing = (10.0 - 1.5875) / 9.0;
+    // The rings from two spacings out, clear of where the flat end would
+    // reach into the wall, are each there.
+    for k in 2..=9 {
+        let x = f64::from(k) * spacing;
+        assert!(
+            walled.iter().any(|r| (r - x).abs() < 0.01),
+            "no ring at X {x:.4}: {walled:?}"
+        );
+    }
+    assert!(
+        walled.iter().all(|x| {
+            let k = (x / spacing).round();
+            (x - k * spacing).abs() < 0.01
+        }),
+        "{walled:?} against a spacing of {spacing:.4} from X 0"
+    );
+    assert!(
+        !walled.iter().any(|x| (x - 1.5875).abs() < 0.01),
+        "{walled:?}"
+    );
+}
+
+/// Issue #1029 (the owner's answers C and E): a band narrower than the flat
+/// end (2 mm, against a 3.175 mm flat end, with its edges on both sides) is
+/// cut in one ring down its middle, with a note naming it; a band as wide
+/// as the flat end or wider is not named.
+#[test]
+fn req_op_28_a_band_narrower_than_the_flat_end_is_one_ring_down_its_middle() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let rig = Rig::new(crown_with(8.0, 2.0, false), &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let rings = band_rings(&out, 2.0);
+    assert_eq!(rings.len(), 1, "{rings:?}");
+    assert!((rings[0] - 1.0).abs() < 0.05, "{rings:?}");
+    // The owner's answer E: the band is named as a strip is, its width
+    // measured across it (2 mm along X) against the flat end's; the tool
+    // reaches (3.175 - 2) / 2 = 0.5875 mm past each side, written 0.587.
+    let notes = out.notes();
+    let band: Vec<&&str> = notes
+        .iter()
+        .filter(|n| n.contains("the band between edges"))
+        .collect();
+    assert_eq!(band.len(), 1, "{notes:#?}");
+    assert!(
+        band[0].starts_with("face 0: the band between edges ")
+            && band[0].contains(
+                "is 2.000 mm wide, narrower than the tool's flat end (3.175 mm across), so it is \
+                 cut in one ring down its middle, and the tool reaches 0.587 mm past each side of it"
+            ),
+        "{}",
+        band[0]
+    );
+    // A band at least as wide as the flat end is not named.
+    let rig = Rig::new(crown_with(8.0, 4.0, false), &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    assert!(
+        !out.notes()
+            .iter()
+            .any(|n| n.contains("the band between edges")),
+        "{:#?}",
+        out.notes()
+    );
+}
+
+/// NFR-07 (issue #1029): a stepover so small that the crown's band would
+/// need more rings than the pass limit is refused plainly, naming the
+/// Stepover, not cut without end.
+#[test]
+fn req_op_28_req_nfr_07_too_many_rings_round_a_band_are_refused() {
+    let rig = Rig::new(crown(2.0), &ball(3.0));
+    let err = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                0.0004,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("face 0 would need more than") && err.contains("raise the stepover"),
+        "{err}"
+    );
+}
+
+/// A crown as [`crown`], its band X 0 to 10, with tips of any outline:
+/// each is its trim polygon in (u, v) from where it leaves the band's top
+/// (its larger u) to where it comes back to it (its smaller u), the tips
+/// listed from the largest u down, as [`crown_with`] walks them.
+fn crown_of(tips: &[Vec<(f64, f64)>]) -> BrepModel {
+    let tau = std::f64::consts::TAU;
+    let r = 20.0;
+    let band = 10.0;
+    let point = move |u: f64, v: f64| p3(v, r * u.cos(), r * u.sin());
+    let mut b = Builder::default();
+    let mut edges = vec![
+        b.edge(&[0], &|t| point(tau * t, 0.0), false),
+        b.edge(&[0], &|t| point(0.0, band * t), true),
+    ];
+    let mut trim = vec![(0.0, 0.0), (tau, 0.0), (tau, band)];
+    let mut from = (tau, band);
+    for outline in tips {
+        for &to in outline {
+            let f = from;
+            edges.push(b.edge(
+                &[0],
+                &|t| point(f.0 + (to.0 - f.0) * t, f.1 + (to.1 - f.1) * t),
+                (f.0 - to.0).abs() < 1e-12,
+            ));
+            trim.push(to);
+            from = to;
+        }
+    }
+    let f = from;
+    edges.push(b.edge(&[0], &|t| point(f.0 * (1.0 - t), band), false));
+    trim.push((0.0, band));
+    let polygons: Vec<Vec<(f64, f64)>> = tips.to_vec();
+    let inside = move |u: f64, v: f64| {
+        v <= band
+            || polygons.iter().any(|poly| {
+                // Ray casting along +u.
+                let mut ins = false;
+                let n = poly.len();
+                for k in 0..n {
+                    let (a, c) = (poly[k], poly[(k + 1) % n]);
+                    if (a.1 > v) != (c.1 > v) {
+                        let x = a.0 + (v - a.1) / (c.1 - a.1) * (c.0 - a.0);
+                        if u < x {
+                            ins = !ins;
+                        }
+                    }
+                }
+                ins
+            })
+    };
+    b.face(
+        Surface::Cylinder {
+            frame: about_x(),
+            radius: r,
+        },
+        [0.0, tau, 0.0, 20.0],
+        Some(trim),
+        edges,
+        &point,
+        &inside,
+        false,
+    );
+    b.model
+}
+
+/// The furthest any of `samples` (as (u, X) on the crown) lies from the
+/// points `of` the cut points of `out` (their contacts, or their tips),
+/// measured along the face (X, and 20 u round it).
+fn furthest_from(
+    out: &StrategyOutput,
+    samples: &[(f64, f64)],
+    of: impl Fn(&CutPoint) -> Point3,
+) -> (f64, (f64, f64)) {
+    let tau = std::f64::consts::TAU;
+    let cs: Vec<(f64, f64)> = out
+        .passes
+        .iter()
+        .flat_map(|p| p.points.iter().map(&of))
+        .map(|q| (angle(q).rem_euclid(tau), q.x))
+        .collect();
+    samples
+        .iter()
+        .map(|&(u, x)| {
+            let d = cs
+                .iter()
+                .map(|&(cu, cx)| {
+                    let du = (cu - u).rem_euclid(tau);
+                    (20.0 * du.min(tau - du)).hypot(cx - x)
+                })
+                .fold(f64::INFINITY, f64::min);
+            (d, (u, x))
+        })
+        .fold((0.0, (0.0, 0.0)), |m, d| if d.0 > m.0 { d } else { m })
+}
+
+/// Points over the rectangle u0..u1, x0..x1 of the crown, 0.1 mm apart.
+fn crown_samples(u0: f64, u1: f64, x0: f64, x1: f64) -> Vec<(f64, f64)> {
+    let nu = ((u1 - u0) * 20.0 / 0.1).ceil() as usize;
+    let nx = ((x1 - x0) / 0.1).ceil() as usize;
+    (0..=nu)
+        .flat_map(|i| {
+            (0..=nx).map(move |j| {
+                (
+                    u0 + (u1 - u0) * i as f64 / nu as f64,
+                    x0 + (x1 - x0) * j as f64 / nx as f64,
+                )
+            })
+        })
+        .collect()
+}
+
+/// Issue #1029 (CodeRabbit on #1044): a tip that forks into two arms
+/// beyond the band cannot be cut by one pass down its middle; every point
+/// of both arms is still within the stepover's half and a little of a cut
+/// (here 0.75 mm, at a 1 mm stepover), not left between the arms' first
+/// passes.
+#[test]
+fn req_op_28_a_tip_that_forks_has_both_its_arms_cut_to_the_stepover() {
+    // A tip 6 mm wide from X 10 to 14, then two arms 2 mm wide to X 20.
+    let c = 2.0;
+    let w = 0.1;
+    let fork = vec![
+        (c + 3.0 * w, 10.0),
+        (c + 3.0 * w, 20.0),
+        (c + 2.0 * w, 20.0),
+        (c + 2.0 * w, 14.0),
+        (c + w, 14.0),
+        (c + w, 20.0),
+        (c, 20.0),
+        (c, 10.0),
+    ];
+    let plain = vec![(0.4, 10.0), (0.4, 20.0), (0.3, 20.0), (0.3, 10.0)];
+    let rig = Rig::new(crown_of(&[fork, plain]), &ball(3.0));
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let mut samples = crown_samples(c + 0.01, c + w - 0.01, 14.5, 19.5);
+    samples.extend(crown_samples(
+        c + 2.0 * w + 0.01,
+        c + 3.0 * w - 0.01,
+        14.5,
+        19.5,
+    ));
+    let (d, at) = furthest_from(&out, &samples, |c| c.contact);
+    assert!(
+        d < 0.75,
+        "the arm at {at:?} is {d:.3} mm from a cut: {:#?}",
+        out.notes()
+    );
+    assert!(
+        out.notes().iter().any(|n| n.starts_with("face 0:")
+            && n.contains("forks in two")
+            && n.contains("follows its outline")),
+        "{:#?}",
+        out.notes()
+    );
+}
+
+/// Issue #1029 (CodeRabbit on #1044): a short piece beyond the band, a lug
+/// 6 mm round and 0.3 mm out from it (one row of the face's grid), is
+/// reached all over: a ball's contacts come within 0.75 mm (at a 1 mm
+/// stepover) of every point of it, and a flat end's centre within its
+/// radius; a pass down its middle would leave its corners, and it is not
+/// named as a strip narrower than the flat end.
+#[test]
+fn req_op_28_a_short_lug_beyond_the_band_is_cut_all_over() {
+    let lug = vec![(1.3, 10.0), (1.3, 10.3), (1.0, 10.3), (1.0, 10.0)];
+    let plain = vec![(0.4, 10.0), (0.4, 20.0), (0.3, 20.0), (0.3, 10.0)];
+    let samples = crown_samples(1.0, 1.3, 10.0, 10.3);
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    for (tool, reach, by_tip) in [(ball(3.0), 0.75, false), (flat, 1.5875 + 0.01, true)] {
+        let rig = Rig::new(crown_of(&[lug.clone(), plain.clone()]), &tool);
+        let out = rig
+            .output(
+                &rig.strategy(&[0], &[]),
+                &values(
+                    1.0,
+                    &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+                ),
+            )
+            .unwrap_or_else(|e| panic!("refused: {e}"));
+        let (d, at) = if by_tip {
+            furthest_from(&out, &samples, |c| c.tip)
+        } else {
+            furthest_from(&out, &samples, |c| c.contact)
+        };
+        assert!(
+            d < reach,
+            "the lug at {at:?} is {d:.3} mm from the tool: {:#?}",
+            out.notes()
+        );
+        assert!(
+            !out.notes().iter().any(|n| n.contains("X 10.000 to 10.250")),
+            "{:#?}",
+            out.notes()
+        );
+        if by_tip {
+            assert!(
+                out.notes().iter().any(|n| n.starts_with("face 0:")
+                    && n.contains("too short out from it")
+                    && n.contains("follows its outline")),
+                "{:#?}",
+                out.notes()
+            );
+        }
+    }
+}
+
+/// Issue #1029 (CodeRabbit on #1044): a tip found narrow on the grid but
+/// measured a little wider than the flat end (3.25 mm, against 3.175 mm)
+/// is cut down its middle all the same, and is not named as narrower than
+/// the flat end.
+#[test]
+fn req_op_28_a_tip_just_wider_than_the_flat_end_is_not_named_narrower() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let rig = Rig::new(crown(3.25), &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let notes = out.notes();
+    assert!(
+        !notes
+            .iter()
+            .any(|n| n.contains("narrower than the tool's flat end")),
+        "{notes:#?}"
+    );
+}
+
+/// Issue #1029 (CodeRabbit on #1044): a strip's note says its tip was cut
+/// down its middle; where Shortest cut leaves that pass out, the note is
+/// not given, as the toolpath no longer cuts it. With Shortest cut off the
+/// same tips are named.
+#[test]
+fn req_op_28_a_strip_note_is_given_only_while_its_pass_still_cuts() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let rig = Rig::new(crown(2.0), &flat);
+    let strips = |shortest: f64| {
+        let out = rig
+            .output(
+                &rig.strategy(&[0], &[]),
+                &values(
+                    1.0,
+                    &[
+                        (p::PATTERN, text(p::AUTOMATIC)),
+                        (p::STAY_DOWN, flag(true)),
+                        (p::SHORTEST_CUT, num(shortest)),
+                    ],
+                ),
+            )
+            .unwrap_or_else(|e| panic!("refused: {e}"));
+        out.notes()
+            .iter()
+            .filter(|n| n.contains("narrower than the tool's flat end"))
+            .count()
+    };
+    assert_eq!(strips(0.0), 4);
+    // The tips' passes are about 10 mm long; the band's rings are longer.
+    assert_eq!(strips(11.0), 0);
+}
+
+/// Issue #1029 (CodeRabbit on #1044): the rising wall is read from its
+/// surface, not only its mesh's vertices. The walled crown's cone meshed
+/// with only its two boundary rows (its outer row 4.24 mm from the shared
+/// edge, beyond the 3.175 mm the edge is read within) still rises there:
+/// the band's rings are spaced from the edge itself, none the flat's
+/// radius in.
+#[test]
+fn req_op_28_a_rising_wall_meshed_coarsely_is_still_a_rising_wall() {
+    let flat = support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.175);
+    let mut model = crown_with(8.0, 10.0, true);
+    {
+        let wall = &mut model.faces[1];
+        let tau = std::f64::consts::TAU;
+        let (r, angle) = (20.0, std::f64::consts::FRAC_PI_4);
+        let slant = 3.0 / angle.cos();
+        let cone = |u: f64, v: f64| {
+            let w = r + v * angle.sin();
+            p3(-v * angle.cos(), w * u.sin(), w * u.cos())
+        };
+        let n = 64usize;
+        let mut tess = TriangleMesh::default();
+        for i in 0..=n {
+            let u = tau * i as f64 / n as f64;
+            tess.vertices.push(cone(u, 0.0));
+            tess.vertices.push(cone(u, slant));
+        }
+        for i in 0..n {
+            let (a, b, c, d) = (2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3);
+            let [a, b, c, d] = [a, b, c, d].map(|k| u32::try_from(k).unwrap());
+            tess.triangles.push([a, c, d]);
+            tess.triangles.push([a, d, b]);
+        }
+        wall.tessellation = tess;
+    }
+    let rig = Rig::new(model, &flat);
+    let out = rig
+        .output(
+            &rig.strategy(&[0], &[]),
+            &values(
+                1.0,
+                &[(p::PATTERN, text(p::AUTOMATIC)), (p::STAY_DOWN, flag(true))],
+            ),
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let walled = band_rings(&out, 10.0);
+    assert!(
+        !walled.iter().any(|x| (x - 1.5875).abs() < 0.01),
+        "a ring the flat's radius in from a rising wall: {walled:?}"
+    );
 }

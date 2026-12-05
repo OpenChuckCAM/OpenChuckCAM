@@ -441,6 +441,10 @@ pub enum MessageAction {
     /// Undo the last command, for a change the message warns of (changed
     /// tool numbers; decision record 0536 section 8).
     Undo,
+    /// Add a rotary roughing operation just before this one, which is the
+    /// first to cut in its setup and is warned of its tool load (SIM-16;
+    /// decision record 0698, TL-3). One undoable step.
+    AddRoughingBefore(OperationId),
 }
 
 /// The words of "Show in view N" for the areas a warning offers it for.
@@ -472,6 +476,7 @@ impl MessageAction {
                 .unwrap_or("Show in view"),
             Self::Save => "Save",
             Self::Undo => "Undo",
+            Self::AddRoughingBefore(_) => "Add roughing before this operation",
         }
     }
 }
@@ -1036,11 +1041,33 @@ struct SetupChecked {
     notes: Vec<String>,
     /// Why the stored workholding cannot be built, if it cannot.
     unbuildable: Option<String>,
+    /// The setup's tabs that do not meet the part and so hold nothing (issue
+    /// #963; decision 0733), as the sentences that say so, in the work frame
+    /// the checks ran with.
+    unheld_tabs: Vec<String>,
     has_machine: bool,
     /// The machine's rotary reference X the checks ran with, so that
     /// checks from an earlier revision still convert their machine
     /// coordinates with the reference they were made against.
     rotary_reference_x: Option<f64>,
+    /// The setup's work zero the checks ran with: the positions in their warnings are written from
+    /// it, also while a change of **Zero at X** has made the checks old (decision record 0699).
+    work_frame: openchuck_types::position::WorkFrame,
+    /// The checked setup's stock is a bounding box, which follows the part
+    /// (issue #850).
+    stock_follows_part: bool,
+}
+
+impl SetupChecked {
+    /// What its warnings need to know about the setup it checked, in the
+    /// work frame the checks ran with.
+    fn words(&self) -> WarningWords {
+        WarningWords {
+            reference_x: self.rotary_reference_x,
+            stock_follows_part: self.stock_follows_part,
+            frame: self.work_frame,
+        }
+    }
 }
 
 /// What the checks job found: the model files, the mesh checks, the setup
@@ -1092,6 +1119,13 @@ struct RecordState {
     /// Each setup's warning about material no tool can reach, from the last
     /// simulation of it (issue 478); shown while that simulation is current.
     enclosed: BTreeMap<SetupId, String>,
+    /// Each setup's closed pockets too small to measure, from the last
+    /// simulation of it (issue 849); shown while that simulation is current.
+    too_small: BTreeMap<SetupId, crate::simulation::TooSmallSummary>,
+    /// The operations each setup's last simulation ran (issue 1018): what it
+    /// found about the part holds for the setup's enabled operations only
+    /// while they are these.
+    simulated_operations: BTreeMap<SetupId, Vec<OperationId>>,
 }
 
 /// What a pipeline run is doing with the operation it has reached
@@ -1273,12 +1307,22 @@ impl GenerationRecord {
             // Material no tool can reach, by setup (issue 478): a simulated
             // run replaces what its setups said before.
             for setup in run.simulation.iter().flat_map(|r| r.setups.iter()) {
+                s.simulated_operations
+                    .insert(setup.id, setup.operation_ids.clone());
                 match setup.reach.as_ref().and_then(|r| r.enclosed.as_ref()) {
                     Some(summary) => {
                         s.enclosed.insert(setup.id, summary.warning(&setup.setup));
                     }
                     None => {
                         s.enclosed.remove(&setup.id);
+                    }
+                }
+                match setup.reach.as_ref().and_then(|r| r.too_small) {
+                    Some(summary) => {
+                        s.too_small.insert(setup.id, summary);
+                    }
+                    None => {
+                        s.too_small.remove(&setup.id);
                     }
                 }
             }
@@ -1460,13 +1504,22 @@ pub(crate) fn run_checks(
             }
             _ => None,
         };
+        // A part that cannot be read is reported by its model.
+        let unheld_tabs = match crate::workholding::unheld_tabs_of(location, project, s, context) {
+            Ok(found) => found,
+            Err(e) if e.is_cancelled() => return Err(e),
+            Err(_) => Vec::new(),
+        };
         checks.setups.push(SetupChecked {
             setup: s.id,
             warnings,
             notes,
             unbuildable,
+            unheld_tabs,
             has_machine: project.machine().is_some(),
             rotary_reference_x: project.machine().map(|m| m.rotary_origin.x),
+            work_frame: openchuck_types::position::WorkFrame::of_setup(&s.frame),
+            stock_follows_part: crate::setup::stock_follows_part(s.stock.as_ref()),
         });
     }
     let keys = status_keys(project);
@@ -1574,23 +1627,35 @@ fn old_z1_a_limit_text() -> String {
 
 use crate::lead_in::clause;
 
+/// What a setup's warnings need to know about the setup to say what to
+/// change.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct WarningWords {
+    /// The machine X of the profile's rotary reference point, X 0 of the
+    /// setup: with it, a position past the travel along the rotary axis is
+    /// also given in the setup's X, with how to fix it (decision record
+    /// 0672, issue #820).
+    pub reference_x: Option<f64>,
+    /// The setup's stock is a bounding box, which follows the placed part
+    /// and has no Start X of its own: the part's Offset along X moves it
+    /// (issue #850; [`crate::setup::stock_follows_part`]).
+    pub stock_follows_part: bool,
+    /// How the setup's positions along the rotary axis are written: from
+    /// its work zero (decision record 0699).
+    pub frame: openchuck_types::position::WorkFrame,
+}
+
 /// A setup warning in the one form: "Clearance (setup '<name>'): ...",
 /// the same in Messages and in the export checks.
-///
-/// `reference_x` is the machine X of the profile's rotary reference point,
-/// X 0 of the setup: with it, a position past the travel along the rotary
-/// axis is also given in the setup's X, with how to fix it (decision record
-/// 0672, issue #820).
 pub(crate) fn setup_warning_in_form(
     setup: &str,
     warning: &SetupWarning,
-    reference_x: Option<f64>,
-    frame: openchuck_types::position::WorkFrame,
+    words: WarningWords,
 ) -> String {
     crate::lead_in::in_form(
         setup_topic(&warning.kind),
         &Context::setup(setup),
-        &setup_warning_text(warning, reference_x, frame),
+        &setup_warning_text(warning, words),
     )
 }
 
@@ -1637,7 +1702,31 @@ fn sentence(text: &str) -> String {
     out
 }
 
-/// Which part of a setup a setup check's finding is about.
+/// Which part of a setup a setup check's finding is about, for the
+/// message's link.
+pub(crate) fn setup_part_of(kind: &SetupWarningKind, words: WarningWords) -> Option<SetupPart> {
+    match kind {
+        // A bounding-box stock is placed by the part (issue #850).
+        SetupWarningKind::StartsBehindReference { what, .. }
+            if *what == "the stock" && words.stock_follows_part =>
+        {
+            Some(SetupPart::PartPosition)
+        }
+        // Past the X travel, its words say to move the part (Offset along
+        // X), which carries this stock with it.
+        SetupWarningKind::OutsideTravel {
+            what, axis: "X", ..
+        } if words.stock_follows_part
+            && (*what == "the start of the stock" || *what == "the end of the stock") =>
+        {
+            Some(SetupPart::PartPosition)
+        }
+        _ => part_of(kind),
+    }
+}
+
+/// Which part of a setup a setup check's finding is about, whatever the
+/// stock's shape.
 fn part_of(kind: &SetupWarningKind) -> Option<SetupPart> {
     match kind {
         SetupWarningKind::NoStock
@@ -1666,14 +1755,10 @@ fn part_of(kind: &SetupWarningKind) -> Option<SetupPart> {
 /// A setup warning in the user's words: the library's text, with the machine
 /// values it used named as the machine panel names them, not by their names
 /// in the profile file (specification section 15).
-pub(crate) fn setup_warning_text(
-    warning: &SetupWarning,
-    reference_x: Option<f64>,
-    frame: openchuck_types::position::WorkFrame,
-) -> String {
+pub(crate) fn setup_warning_text(warning: &SetupWarning, words: WarningWords) -> String {
     let mut plain = warning.clone();
     plain.unconfirmed.clear();
-    let mut text = match (&warning.kind, reference_x) {
+    let mut text = match (&warning.kind, words.reference_x) {
         (
             SetupWarningKind::OutsideTravel {
                 what,
@@ -1688,11 +1773,36 @@ pub(crate) fn setup_warning_text(
             || what.starts_with("the end of")
             || *what == "the work zero" =>
         {
-            travel_along_text(what, *value, *min, *max, reference)
+            travel_along_text(
+                what,
+                *value,
+                *min,
+                *max,
+                reference,
+                words.frame,
+                words.stock_follows_part,
+            )
+        }
+        // A bounding-box stock has no Start X: the part moves it (issue
+        // #850). The library's words say where the stock starts and how to
+        // measure the grip, then name the stock's own fields; only that fix
+        // is said again here.
+        (SetupWarningKind::StartsBehindReference { what, .. }, _)
+            if *what == "the stock" && words.stock_follows_part =>
+        {
+            let library = plain.text(words.frame);
+            match library.split_once(", and set the stock's Start X") {
+                Some((measured, _)) => format!(
+                    "{measured}; a bounding-box stock follows the part, so set the part's Offset \
+                     along X so that the stock starts at least that far along; move the work \
+                     zero (Zero at X) with it"
+                ),
+                None => library,
+            }
         }
         // Every other position along the rotary axis is written from the setup's work zero
         // (decision record 0699).
-        _ => plain.text(frame),
+        _ => plain.text(words.frame),
     };
     if !warning.unconfirmed.is_empty() {
         let names: Vec<&str> = warning
@@ -1708,17 +1818,33 @@ pub(crate) fn setup_warning_text(
     text
 }
 
-/// A position along the rotary axis past the machine's X travel, in the
-/// setup's X as the user typed it and in machine X, with what to do first
-/// (decision record 0672, issue #820). `reference` is the machine X of the
-/// rotary reference point, the setup's X 0.
-fn travel_along_text(what: &str, value: f64, min: f64, max: f64, reference: f64) -> String {
+/// A position along the rotary axis past the machine's X travel, given both
+/// ways, each labelled (decision record 0699, question 3): X from the work
+/// zero, then the machine's own X, with what to do first (decision record
+/// 0672, issue #820). `reference` is the machine X of the rotary reference
+/// point, the setup's X 0.
+fn travel_along_text(
+    what: &str,
+    value: f64,
+    min: f64,
+    max: f64,
+    reference: f64,
+    frame: openchuck_types::position::WorkFrame,
+    stock_follows_part: bool,
+) -> String {
     let (past, towards) = if value < min {
         (min - value, "+X")
     } else {
         (value - max, "-X")
     };
-    let fix = if what.ends_with("the stock") {
+    let fix = if what.ends_with("the stock") && stock_follows_part {
+        // A bounding-box stock has no Start X: the part moves it, and its
+        // allowance sets its length (issue #850).
+        format!(
+            "Move the part towards {towards} (Offset along X), which moves this bounding-box \
+             stock with it, and the work zero (Zero at X), or give the stock a smaller allowance."
+        )
+    } else if what.ends_with("the stock") {
         format!(
             "Move the stock towards {towards} (Start X, or X from and X to for a box), with the part (Offset along X) and the \
              work zero (Zero at X), or shorten it."
@@ -1729,10 +1855,10 @@ fn travel_along_text(what: &str, value: f64, min: f64, max: f64, reference: f64)
         format!("Move the work zero towards {towards} (Zero at X).")
     };
     format!(
-        "{what}, at X {:.3}, is {past:.3} mm past the machine's X travel: it would be at machine \
-         X {value:.3}, and the machine reaches {min:.3} to {max:.3}. {fix} X is measured from \
-         the machine's rotary reference point, at machine X {reference:.3}",
-        value - reference
+        "{what}, at {}, is {past:.3} mm past the machine's X travel, which reaches {} to {}. {fix}",
+        openchuck_types::position::x_and_machine_x(frame, value - reference, reference),
+        openchuck_types::position::machine_x(min),
+        openchuck_types::position::machine_x(max).trim_start_matches("machine X "),
     )
 }
 
@@ -2217,6 +2343,12 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
                             area,
                         })
                         .collect()
+                } else if warning.topic.as_deref() == Some(crate::lead_in::topic::TOOL_LOAD)
+                    && crate::tool_load::roughing_tool(project, o).is_ok()
+                {
+                    // A warned operation that is the first to cut in its
+                    // setup is offered roughing first (decision 0698, TL-3).
+                    vec![MessageAction::AddRoughingBefore(o.id)]
                 } else {
                     Vec::new()
                 };
@@ -2408,30 +2540,60 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
     for s in project.setups() {
         let setup = ItemRef::Setup(s.id);
         let at = |part| ItemRef::SetupPart(s.id, part);
-        // Material no tool can reach, while the simulation that found it is
-        // current for every enabled operation of the setup (issue 478;
-        // NFR-12): a warning in Messages, on the setup.
-        if let Some(text) = record.enclosed.get(&s.id) {
-            let mut operations = project
+        // Whether the simulation that found the material no tool can reach
+        // (issue 478; NFR-12) or the pockets too small to measure (issue 849)
+        // is current for every enabled operation of the setup, and for no
+        // others: a run that also simulated an operation since turned off
+        // found them with it (issue 1018).
+        let simulation_current = || {
+            let enabled: Vec<OperationId> = project
                 .operations()
                 .iter()
                 .filter(|o| o.setup == s.id && o.enabled)
-                .peekable();
-            let current = operations.peek().is_some()
-                && operations.all(|o| {
+                .map(|o| o.id)
+                .collect();
+            !enabled.is_empty()
+                && record.simulated_operations.get(&s.id).is_some_and(|ran| {
+                    let mut ran = ran.clone();
+                    ran.sort_unstable();
+                    let mut enabled = enabled.clone();
+                    enabled.sort_unstable();
+                    ran == enabled
+                })
+                && enabled.iter().all(|id| {
                     matches!(
-                        (keys.get(&o.id), record.simulated.get(&o.id)),
+                        (keys.get(id), record.simulated.get(id)),
                         (Some(k), Some(simulated)) if k.chained == *simulated
                     )
-                });
-            if current {
-                messages.push(Message::formed(
-                    Severity::Warning,
-                    text.clone(),
-                    Some((setup, s.name.clone())),
-                    Some(MessageAction::ReviewSetup(s.id)),
-                ));
-            }
+                })
+        };
+        // Material no tool can reach: a warning in Messages, on the setup.
+        if let Some(text) = record.enclosed.get(&s.id)
+            && simulation_current()
+        {
+            messages.push(Message::formed(
+                Severity::Warning,
+                text.clone(),
+                Some((setup, s.name.clone())),
+                Some(MessageAction::ReviewSetup(s.id)),
+            ));
+        }
+        // Closed pockets too small to measure: always told, as a note, and a
+        // warning when they are a share of the surface that matters (issue
+        // 849).
+        if let Some(summary) = record.too_small.get(&s.id)
+            && simulation_current()
+        {
+            messages.push(Message::formed(
+                if summary.is_warning() {
+                    Severity::Warning
+                } else {
+                    Severity::Info
+                },
+                summary.message(&s.name, s.frame.work_offset.x.0),
+                Some((setup, s.name.clone())),
+                Some(MessageAction::ReviewSetup(s.id)),
+            ));
         }
         match project.machine() {
             None => {
@@ -2624,14 +2786,10 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
         }
         if let Some(found) = checks.and_then(|c| c.setups.iter().find(|c| c.setup == s.id)) {
             for w in &found.warnings {
-                let part = part_of(&w.kind);
+                let words = found.words();
+                let part = setup_part_of(&w.kind, words);
                 let target = part.map_or(setup, at);
-                let text = sentence(&setup_warning_in_form(
-                    &s.name,
-                    w,
-                    found.rotary_reference_x,
-                    openchuck_types::position::WorkFrame::of_setup(&s.frame),
-                ));
+                let text = sentence(&setup_warning_in_form(&s.name, w, words));
                 // A possible collision must be acknowledged before the
                 // program is written (decision record 0538).
                 let collision = crate::setup::is_possible_collision(&w.kind);
@@ -2691,6 +2849,36 @@ fn build(app: &Application, checks: Option<&Checks>, jobs: &JobLog) -> Overview 
                     Some((at(SetupPart::Workholding), s.name.clone())),
                     Some(MessageAction::EditWorkholding(s.id)),
                 ));
+                setup_checks.push(SetupCheck {
+                    setup: s.id,
+                    passed: false,
+                    text,
+                    action: Some(MessageAction::EditWorkholding(s.id)),
+                });
+            }
+            // A tab that holds nothing is a warning to acknowledge before the
+            // program is written, with a tick of its own (issue #963; decision
+            // 0733).
+            for tab in &found.unheld_tabs {
+                let text = sentence(&crate::lead_in::in_form(
+                    topic::TAB,
+                    &Context::setup(&s.name),
+                    tab,
+                ));
+                raise(
+                    &mut items,
+                    at(SetupPart::Workholding),
+                    ItemStatus::needs_acknowledging(&text),
+                );
+                messages.push(
+                    Message::formed(
+                        Severity::Warning,
+                        text.clone(),
+                        Some((at(SetupPart::Workholding), s.name.clone())),
+                        Some(MessageAction::EditWorkholding(s.id)),
+                    )
+                    .to_acknowledge(),
+                );
                 setup_checks.push(SetupCheck {
                     setup: s.id,
                     passed: false,
@@ -3450,6 +3638,7 @@ mod tests {
                 },
                 warnings: Vec::new(),
                 rapid_cuts: Vec::new(),
+                unheld_tabs: Vec::new(),
             }],
             ..crate::Regeneration::default()
         };
@@ -3596,6 +3785,7 @@ mod tests {
                 },
                 warnings,
                 rapid_cuts,
+                unheld_tabs: Vec::new(),
             }],
             ..crate::Regeneration::default()
         };
@@ -3776,6 +3966,7 @@ mod tests {
                         .with_setting("tolerance".to_owned()),
                 ],
                 rapid_cuts: Vec::new(),
+                unheld_tabs: Vec::new(),
             }],
             ..crate::Regeneration::default()
         };

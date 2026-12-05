@@ -41,6 +41,8 @@ Having said that, G-Code from the system has been run for real. Currently the Ma
 
 The first real tests were done on nightly v0.20.0 app binaries. Other real world machine jobs have been completed and evidence of these will be included in the repository to show that the project isn't without some grounding in reality.
 
+A [video run through of machining the crankshaft part](https://www.youtube.com/watch?v=xiFS2iKToTM) is on YouTube (external link). It was made with version 0.55.0, so its screens may differ from the current build.
+
 ## AI disclosure
 This project has also been an experiment in so called 'agentic development'. Today's AI workflows fundamentally have the challenge of how to control the quality of code (/slop!). This project seeks to do this through comprehensive unit tests at high code coverage levels, test first development flows, use of third-party simulation (shout out LinuxCNC!) and golden references to verify and validate output as well as comprehensive guard-rails around use of requirements and architecture to drive consistent delivery. Comprehensive decision records (see the docs/ folder) reviewed by the developer are also a key part of the workflow and guardrailing.
 
@@ -50,7 +52,7 @@ However - it is still AI developed and you will encounter rough edges (as you wo
 
 ## Platforms
 
-Windows, Linux and macOS on Apple silicon. The programs are unsigned, so Windows and macOS warn the first time you start one: the [install page](https://openchuck.cam/latest/start/install.html#download-a-development-build) gives the first-run steps for each.
+Windows (a zip, or an installer), Linux and macOS on Apple silicon. The programs are unsigned, so Windows and macOS warn the first time you start one: the [install page](https://openchuck.cam/latest/start/install.html#download-a-development-build) gives the first-run steps for each.
 
 ## The user guide
 

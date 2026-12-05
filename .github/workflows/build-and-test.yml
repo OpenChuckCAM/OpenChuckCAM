@@ -105,6 +105,10 @@ jobs:
       matrix:
         shard: ${{ fromJSON(inputs.shard_list) }}
     runs-on: ${{ inputs.os }}
+    # The slowest shares seen are macOS ones on `main`, 26 to 62 minutes with the runner's speed
+    # (OI-2330). Without a limit a hang would hold a runner, a scarce macOS one included, for
+    # GitHub's six hours; 120 minutes is about twice the slowest seen.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:

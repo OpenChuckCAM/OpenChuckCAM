@@ -17,6 +17,7 @@ use openchuck_path::Registry;
 use openchuck_project::{ModelRef, Operation, Project, Setup, ToolSnapshot};
 use openchuck_types::ir::Toolpath;
 use openchuck_types::notice::VERIFY_GCODE_NOTICE;
+use openchuck_types::position::WorkFrame;
 use openchuck_types::setup::PartExtent;
 use openchuck_types::stock::Stock;
 use openchuck_types::workholding::{HeldRegion, Tab, TabLayout, TabShape, Workholding};
@@ -182,22 +183,34 @@ fn clock(seconds: f64) -> String {
     }
 }
 
-fn describe_stock(stock: &Stock) -> String {
+/// The work offset in words: the register and the work zero, which is
+/// measured from the rotary reference point (decision 0699, question 3).
+fn work_offset_text(
+    register: openchuck_types::setup::WorkOffsetRegister,
+    zero_at_x: f64,
+) -> String {
+    format!(
+        "{register:?}, work zero {} mm from the rotary reference point, on the rotary axis",
+        mm(zero_at_x)
+    )
+}
+
+/// The stock in words, its X from the setup's work zero (decision 0699).
+fn describe_stock(stock: &Stock, frame: WorkFrame) -> String {
     match stock {
         Stock::Cylinder {
             diameter,
             length,
             x_start,
         } => format!(
-            "cylinder, diameter {} mm, length {} mm, from X {} mm",
+            "cylinder, diameter {} mm, length {} mm, from {} mm",
             mm(diameter.0),
             mm(length.0),
-            mm(x_start.0)
+            frame.x(x_start.0)
         ),
         Stock::Box { bounds } => format!(
-            "box, X {} to {}, Y {} to {}, Z {} to {} mm",
-            mm(bounds.min.x),
-            mm(bounds.max.x),
+            "box, {} mm, Y {} to {}, Z {} to {} mm",
+            frame.x_span(bounds.min.x, bounds.max.x),
             mm(bounds.min.y),
             mm(bounds.max.y),
             mm(bounds.min.z),
@@ -694,7 +707,7 @@ impl SetupSheet {
                             .tabs
                             .iter()
                             .enumerate()
-                            .map(|(i, tab)| tab_row(i, tab))
+                            .map(|(i, tab)| tab_row(i, tab, WorkFrame::of_setup(&setup.frame)))
                             .collect(),
                     },
                 });
@@ -906,10 +919,10 @@ fn setup_facts(
         .part
         .and_then(|id| project.models().iter().find(|m| m.id == id))
         .map_or_else(|| "none chosen".to_string(), ModelRef::label);
-    let stock = setup
-        .stock
-        .as_ref()
-        .map_or_else(|| "none chosen".to_string(), describe_stock);
+    let stock = setup.stock.as_ref().map_or_else(
+        || "none chosen".to_string(),
+        |stock| describe_stock(stock, WorkFrame::of_setup(&setup.frame)),
+    );
     let mut facts = vec![
         ("Part".to_string(), part),
         ("Stock".to_string(), stock),
@@ -922,10 +935,9 @@ fn setup_facts(
         ),
         (
             "Work offset".to_string(),
-            format!(
-                "{:?}, work zero at model X {} mm on the rotary axis",
+            work_offset_text(
                 setup.frame.work_offset.register,
-                mm(setup.frame.work_offset.x.0)
+                setup.frame.work_offset.x.0,
             ),
         ),
         (
@@ -1002,7 +1014,11 @@ fn workholding_facts(
         Some(region) => {
             let mut text = format!("{} mm of the stock", mm(region.length.0));
             if let Some((lo, hi)) = span {
-                let _ = write!(text, ", X {} to {} mm", mm(lo), mm(hi));
+                let _ = write!(
+                    text,
+                    ", {} mm",
+                    WorkFrame::of_setup(&setup.frame).x_span(lo, hi)
+                );
             }
             match region.diameter {
                 Some(d) => {
@@ -1028,7 +1044,7 @@ fn workholding_facts(
 }
 
 /// One row of a setup's tab table.
-fn tab_row(index: usize, tab: &Tab) -> Vec<String> {
+fn tab_row(index: usize, tab: &Tab, frame: WorkFrame) -> Vec<String> {
     let (shape, diameter) = match tab.shape {
         TabShape::Cylinder { diameter } => ("cylinder", mm(diameter.0)),
         TabShape::Frustum {
@@ -1059,8 +1075,8 @@ fn tab_row(index: usize, tab: &Tab) -> Vec<String> {
     };
     vec![
         (index + 1).to_string(),
-        mm(tab.x_start.0),
-        mm(tab.x_start.0 + tab.length.0),
+        frame.number(tab.x_start.0),
+        frame.number(tab.x_start.0 + tab.length.0),
         shape.to_string(),
         diameter,
         layout,
@@ -1476,16 +1492,48 @@ mod tests {
             auto: None,
         };
         assert_eq!(
-            tab_row(1, &tab),
+            tab_row(1, &tab, WorkFrame::default()),
             [
                 "2",
-                "2",
-                "3.5",
+                "2.000",
+                "3.500",
                 "cylinder",
                 "3",
                 "3 around the axis, 6 mm from it, the first at 30 deg",
                 "by hand"
             ]
+        );
+    }
+
+    /// Decision 0699, WF-2a: the sheet is read at the machine, so the stock,
+    /// the grips and the tabs give X from the setup's work zero; the work zero
+    /// itself is said to be measured from the rotary reference point.
+    #[test]
+    fn req_ui_12_req_gc_12_the_sheet_gives_stock_grips_and_tabs_from_the_work_zero() {
+        let frame = WorkFrame::new(10.0);
+        let cylinder = Stock::Cylinder {
+            diameter: openchuck_types::units::Millimetres(20.0),
+            length: openchuck_types::units::Millimetres(50.0),
+            x_start: openchuck_types::units::Millimetres(4.0),
+        };
+        assert_eq!(
+            describe_stock(&cylinder, frame),
+            "cylinder, diameter 20 mm, length 50 mm, from X -6.000 mm"
+        );
+        let tab = Tab {
+            x_start: openchuck_types::units::Millimetres(12.0),
+            length: openchuck_types::units::Millimetres(3.0),
+            shape: TabShape::Cylinder {
+                diameter: openchuck_types::units::Millimetres(4.0),
+            },
+            layout: TabLayout::OnAxis,
+            auto: None,
+        };
+        let row = tab_row(0, &tab, frame);
+        assert_eq!(&row[1..3], ["2.000", "5.000"]);
+        assert_eq!(
+            work_offset_text(openchuck_types::setup::WorkOffsetRegister::G54, 10.0),
+            "G54, work zero 10 mm from the rotary reference point, on the rotary axis"
         );
     }
 

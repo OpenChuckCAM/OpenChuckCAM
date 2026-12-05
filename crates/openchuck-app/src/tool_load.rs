@@ -7,7 +7,7 @@
 //! what was found:
 //!
 //! - the **limit** is the largest cut section (material removed per
-//!   millimetre of travel, mm²) allowed before a warning: the operation's
+//!   millimetre the engaged cutting edge travels, mm²) allowed before a warning: the operation's
 //!   own Largest cut section where it sets one, else twice a full-width slot
 //!   at the stepdown of the tool's cutting data for the stock material, else,
 //!   with no cutting data, the tool's diameter squared (a stepdown of half
@@ -24,6 +24,7 @@
 //! statement that the load is acceptable.
 
 use openchuck_path::Notice;
+use openchuck_project::id::ToolId;
 use openchuck_project::{Operation, Project};
 use openchuck_sim::LoadSummary;
 use openchuck_types::ir::ToolpathGroup;
@@ -142,12 +143,17 @@ pub fn warns(strategy: &str) -> bool {
     strategy != openchuck_path::drill::NAME
 }
 
-/// Where move `index` of `group` ends, as a message says it.
-fn place(group: &ToolpathGroup, index: usize) -> String {
+/// Where move `index` of `group` ends, as a message says it: X from the
+/// setup's work zero (decision 0699).
+fn place(
+    group: &ToolpathGroup,
+    index: usize,
+    frame: openchuck_types::position::WorkFrame,
+) -> String {
     group.segments.get(index).map_or_else(String::new, |s| {
         format!(
-            " at X {:.3}, A {:.1} (move {})",
-            s.end.tip.x,
+            " at {}, A {:.1} (move {})",
+            frame.x(s.end.tip.x),
             s.end.a.0,
             index + 1
         )
@@ -163,6 +169,7 @@ pub fn warning(
     limit: &Limit,
     group: &ToolpathGroup,
     flute_length: f64,
+    frame: openchuck_types::position::WorkFrame,
 ) -> Option<Notice> {
     if summary.over == 0 {
         return None;
@@ -170,17 +177,19 @@ pub fn warning(
     let heaviest = summary.heaviest?;
     let stretches = openchuck_path::counted(summary.over, "stretch", "stretches");
     let text = format!(
-        "{stretches} of the path remove more than {:.2} mm² per millimetre of travel, \
-         the limit from {}. The heaviest removes {:.2} mm² per millimetre{}, with \
+        "{stretches} of the path have a cut section (the material removed per \
+         millimetre the cutting edge in the material travels) above {:.2} mm², the limit \
+         from {}. The heaviest has a \
+         cut section of {:.2} mm²{}, with \
          {:.2} mm of the {:.2} mm flute in the material. A cut like this can be far \
          heavier than the tool and the machine are meant to take. Rough the setup \
-         first, use Finishing layers where the operation has them, take a smaller \
+         first, turn on Limit tool load where the operation has it, take a smaller \
          Stepdown or Stepover, or set this operation's Largest cut section if you \
          judge the load acceptable, and check the cut in the simulation. {}",
         limit.value,
         limit.source_words(),
         heaviest.section,
-        place(group, heaviest.last),
+        place(group, heaviest.last, frame),
         heaviest.engaged,
         flute_length,
         openchuck_types::notice::VERIFY_GCODE_NOTICE,
@@ -200,7 +209,7 @@ pub fn information(summary: &LoadSummary, limit: &Limit) -> Notice {
         || "removes no material over a stretch of one tool diameter".to_owned(),
         |h| {
             format!(
-                "the heaviest cut removes {:.2} mm² per millimetre of travel (limit {:.2})",
+                "the heaviest cut section is {:.2} mm² (limit {:.2})",
                 h.section, limit.value
             )
         },
@@ -218,6 +227,53 @@ pub fn information(summary: &LoadSummary, limit: &Limit) -> Notice {
         format!("; removal rate {average:.0} mm³/min on average over the cutting time{highest}")
     });
     Notice::information(format!("{heaviest}{engaged}{rates}")).about(topic::TOOL_LOAD)
+}
+
+/// The tool a rotary roughing operation added before `operation` would cut
+/// with (decision record 0698, TL-3), or why there is none: the operation is
+/// warned of its tool load only where its strategy warns, it is not rotary
+/// roughing itself (whose remedy is a smaller Stepdown), it must be the
+/// first enabled operation to cut in its setup (otherwise the stock it meets
+/// is already an earlier operation's), and the tool is a flat end with
+/// cutting data for the operation's material: the operation's own tool where
+/// it is one, else the first in the project's order.
+///
+/// # Errors
+///
+/// The reason, in words for a refusal, when no roughing can be offered.
+pub fn roughing_tool(project: &Project, operation: &Operation) -> Result<ToolId, String> {
+    if !warns(&operation.strategy) {
+        return Err("its strategy is not warned of its tool load".to_owned());
+    }
+    if operation.strategy == openchuck_path::roughing::NAME {
+        return Err("it is rotary roughing itself; take a smaller Stepdown instead".to_owned());
+    }
+    let first = project
+        .operations()
+        .iter()
+        .filter(|o| o.enabled && o.setup == operation.setup)
+        .map(|o| o.id)
+        .next();
+    if first != Some(operation.id) {
+        return Err(
+            "it is not the first operation to cut in its setup, so the stock it meets is an earlier operation's"
+                .to_owned(),
+        );
+    }
+    let material = crate::preset::material_of(project, operation)
+        .ok_or_else(|| "its setup has no stock material".to_owned())?;
+    let fits = |t: &&openchuck_project::ToolSnapshot| {
+        matches!(t.tool.shape, openchuck_types::tool::ToolShape::FlatEnd)
+            && openchuck_types::tool::find_cutting_data(&t.cutting_data, material).is_some()
+    };
+    let tools = project.tools();
+    operation
+        .tool
+        .and_then(|id| tools.iter().find(|t| t.id == id))
+        .filter(fits)
+        .or_else(|| tools.iter().find(fits))
+        .map(|t| t.id)
+        .ok_or_else(|| format!("the project has no flat end with cutting data for {material}"))
 }
 
 /// The run's line for the whole job, in the one form of messages, over every simulated operation: the
@@ -276,6 +332,7 @@ pub fn not_measured() -> String {
 mod tests {
     use super::*;
     use openchuck_sim::Stretch;
+    use openchuck_types::position::WorkFrame;
 
     fn summary(over: usize, section: f64) -> LoadSummary {
         let stretch = Stretch {
@@ -332,9 +389,45 @@ mod tests {
         }
     }
 
+    /// Decision 0699, WF-2a: the place the heaviest stretch ends at is written
+    /// from the setup's work zero, as the readout and the program give it.
+    #[test]
+    fn req_ui_12_req_sim_16_the_place_of_the_heaviest_stretch_is_written_from_the_work_zero() {
+        let moved = |zero: f64| {
+            warning(
+                &summary(4757, 185.7),
+                &twice(),
+                &group(),
+                22.0,
+                WorkFrame::new(zero),
+            )
+            .unwrap()
+            .text
+        };
+        let (here, there) = (moved(0.0), moved(3.0));
+        let place = |text: &str| -> f64 {
+            text.split(" at X ")
+                .nth(1)
+                .and_then(|rest| rest.split(',').next())
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("no place in {text}"))
+        };
+        assert!(
+            ((place(&here) - 3.0) - place(&there)).abs() < 1e-9,
+            "{here} / {there}"
+        );
+    }
+
     #[test]
     fn req_sim_16_req_nfr_12_the_warning_gives_the_figures_the_place_and_the_remedies() {
-        let w = warning(&summary(4757, 185.7), &twice(), &group(), 22.0).unwrap();
+        let w = warning(
+            &summary(4757, 185.7),
+            &twice(),
+            &group(),
+            22.0,
+            WorkFrame::default(),
+        )
+        .unwrap();
         assert!(w.is_warning());
         assert_eq!(w.topic.as_deref(), Some(topic::TOOL_LOAD));
         assert_eq!(w.setting.as_deref(), Some(LARGEST_CUT_SECTION));
@@ -343,7 +436,7 @@ mod tests {
             "4757 stretches",
             "6.35 mm²",
             "twice a full-width slot at this tool's 1.00 mm stepdown in Hardwood",
-            "185.70 mm² per millimetre at X 20.000, A 132.0 (move 1)",
+            "a cut section of 185.70 mm² at X 20.000, A 132.0 (move 1)",
             "21.50 mm of the 22.00 mm flute",
             "Rough the setup first",
             "Largest cut section",
@@ -362,12 +455,28 @@ mod tests {
 
     #[test]
     fn req_sim_16_no_stretch_past_the_limit_gives_no_warning() {
-        assert!(warning(&summary(0, 5.3), &twice(), &group(), 22.0).is_none());
+        assert!(
+            warning(
+                &summary(0, 5.3),
+                &twice(),
+                &group(),
+                22.0,
+                WorkFrame::default()
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn req_sim_16_one_stretch_is_counted_in_the_singular() {
-        let w = warning(&summary(1, 7.0), &twice(), &group(), 22.0).unwrap();
+        let w = warning(
+            &summary(1, 7.0),
+            &twice(),
+            &group(),
+            22.0,
+            WorkFrame::default(),
+        )
+        .unwrap();
         assert!(w.text.starts_with("1 stretch of the path"), "{}", w.text);
     }
 
@@ -377,7 +486,7 @@ mod tests {
         assert!(!n.is_warning());
         assert!(
             n.text
-                .contains("5.30 mm² per millimetre of travel (limit 6.35)"),
+                .contains("the heaviest cut section is 5.30 mm² (limit 6.35)"),
             "{}",
             n.text
         );

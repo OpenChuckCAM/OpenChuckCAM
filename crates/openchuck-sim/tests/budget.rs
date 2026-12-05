@@ -5,17 +5,28 @@
 //! the default 0.1 mm cell finishes in no more than 30 s on 4 threads and
 //! 120 s on one, in no more than 256 MB.
 //!
-//! Timing needs an optimised build and a quiet machine, so the test is
-//! ignored by default:
-//! `cargo test --release -p openchuck-sim --test budget -- --ignored --nocapture`.
+//! Two ways to run it (the owner's answer to the timing question, 29 Nov
+//! 2026; decision record 0725):
+//!
+//! - By hand, in release on a quiet machine (decision record 0025): the times
+//!   are asserted against the budget.
+//!   `cargo nextest run --release -p openchuck-sim --test budget --ignore-default-filter --no-capture`
+//!   (or `cargo test --release -p openchuck-sim --test budget -- --nocapture`).
+//! - In the nightly `long` profile (an unoptimised build on the hosted
+//!   runner, about 70 s): the times are compared with the runner's recorded
+//!   values and drift past the margin is flagged, not failed (one issue).
+//!
+//! The memory limit and the equal results at 1 and 4 threads are asserted in
+//! both. The pull request and coverage runs leave it out (`.config/nextest.toml`).
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 mod support;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use openchuck_sim::{DexelStock, Simulator};
+use openchuck_testkit::calibration::{assert_time_budget, check_unit};
 use openchuck_types::ir::MoveKind;
 use openchuck_types::job::{CancelToken, JobContext, NoProgress};
 use openchuck_types::tool::ToolShape;
@@ -23,7 +34,6 @@ use openchuck_types::tool::ToolShape;
 use support::*;
 
 #[test]
-#[ignore = "timing: run in release by hand (decision record 0025)"]
 fn req_sim_03_req_nfr_04_reference_job_meets_the_budget() {
     let m = machine();
     let mut t = tool(ToolShape::BallEnd, 4.0);
@@ -59,7 +69,37 @@ fn req_sim_03_req_nfr_04_reference_job_meets_the_budget() {
         times.push((threads, secs, bytes, hash));
     }
     assert_eq!(times[0].3, times[1].3);
-    assert!(times[0].1 <= 30.0, "4 threads: {} s", times[0].1);
-    assert!(times[1].1 <= 120.0, "1 thread: {} s", times[1].1);
     assert!(times[0].2 <= 256 * 1024 * 1024);
+    if cfg!(debug_assertions) {
+        // The nightly long profile: compared with the runner's recorded times.
+        check_unit(
+            "the reference job on 4 threads",
+            "s",
+            times[0].1,
+            RUNNER_SECONDS.0,
+        );
+        check_unit(
+            "the reference job on 1 thread",
+            "s",
+            times[1].1,
+            RUNNER_SECONDS.1,
+        );
+    } else {
+        assert_time_budget(
+            "4 threads",
+            Duration::from_secs_f64(times[0].1),
+            Duration::from_secs(30),
+        );
+        assert_time_budget(
+            "1 thread",
+            Duration::from_secs_f64(times[1].1),
+            Duration::from_secs(120),
+        );
+    }
 }
+
+/// The reference job's time on 4 threads and on 1, in seconds, as the hosted
+/// Ubuntu runner measures it in the nightly long profile's build: pending the
+/// first nightly run, which prints it. On the lane's 4-core container the
+/// same build took 23.2 s and 48.2 s (29 Nov 2026).
+const RUNNER_SECONDS: (Option<f64>, Option<f64>) = (None, None);

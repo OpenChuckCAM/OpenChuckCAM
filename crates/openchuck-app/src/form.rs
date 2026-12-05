@@ -165,10 +165,15 @@ impl FormSection {
             | "peck_mode"
             | "peck_depth" => Self::EntryLinksAndRetract,
             // Exact STEP surface contact is in Advanced for every strategy
-            // that has it (decision record 0684 item 4).
+            // that has it (decision record 0684 item 4), and so is the
+            // Thorough gouge check of simultaneous finishing (decision record
+            // 0729; the project owner's answer of 29 Nov 2026).
             "diameter_tolerance" | "crease_angle" | "min_length" | "min_remaining" | "min_cut"
             | "max_material_left" | "through_allowance" | "max_step" | "max_x_step"
-            | "depth_reference" | "exact_contact" => Self::Advanced,
+            | "depth_reference" | "exact_contact" | "thorough_check" => Self::Advanced,
+            // The work adaptive spacing may do (issue #847, the owner's
+            // answer to Q1).
+            "adaptive_work_limit" => Self::Advanced,
             // The entry settings past the basic ones (decision
             // 0695, Q9).
             "ramp_steeper_near_axis"
@@ -207,6 +212,9 @@ pub struct Field {
     /// the operation is generated, in plain words with what to change; shown
     /// under it.
     pub problem: Option<String>,
+    /// What to know about the setting as it is, in plain words, when it
+    /// does not stop it being used; shown under it.
+    pub note: Option<String>,
 }
 
 /// An operation's parameter form.
@@ -290,6 +298,9 @@ pub fn parameter_form(
         .iter()
         .filter(|spec| on_step || spec.name != EXACT_CONTACT)
         .filter(|spec| reversing_set || spec.name != names::RAMP_BACK_AND_FORTH)
+        // Limit tool load's limit is the operation's Largest cut section,
+        // which the form shows with the tool's figures (OP-29).
+        .filter(|spec| spec.name != openchuck_path::load_relief::parameter::TOOL_LOAD_LIMIT)
         .map(|spec| {
             let set = op.parameters.get(&spec.name).cloned();
             let (kind, default) = match &spec.kind {
@@ -397,6 +408,7 @@ pub fn parameter_form(
                     EXACT_CONTACT => contact_problem.clone(),
                     _ => None,
                 },
+                note: None,
             }
         })
         .collect::<Vec<_>>();
@@ -413,7 +425,7 @@ pub fn parameter_form(
 }
 
 /// The operation's Largest cut section (SIM-16; decision record 0698,
-/// Q3): the most material the tool should remove per millimetre of travel,
+/// Q3): the most material the tool should remove per millimetre it travels,
 /// above which the simulation warns. Empty, it shows the limit that applies
 /// and where it comes from, as the cutting-data fields do. `None` with no
 /// tool, as there is nothing to measure against.
@@ -449,6 +461,7 @@ fn tool_load_field(project: &Project, op: &Operation) -> Option<Field> {
         source,
         section: FormSection::ToolAndFeeds,
         problem: None,
+        note: None,
     })
 }
 
@@ -650,6 +663,12 @@ mod section_tests {
         assert_eq!(FormSection::of("entry"), FormSection::EntryLinksAndRetract);
         assert_eq!(FormSection::of("min_length"), FormSection::Advanced);
         assert_eq!(FormSection::of("exact_contact"), FormSection::Advanced);
+        assert_eq!(FormSection::of("thorough_check"), FormSection::Advanced);
+        // Issue #847 (the owner's answer to Q1): under Advanced.
+        assert_eq!(
+            FormSection::of("adaptive_work_limit"),
+            FormSection::Advanced
+        );
         assert_eq!(
             FormSection::of("ramp_angle"),
             FormSection::EntryLinksAndRetract

@@ -103,6 +103,11 @@ pub struct Pass {
     /// distance, above which Facing's rapid check proves a turning rapid
     /// clear (issue #880). `None` turns A where the link is.
     pub turn_above: Option<f64>,
+    /// Whether every move between the pass's points was proven by the
+    /// Thorough gouge check (decision record 0729): assembly then keeps its
+    /// points as they are, as merging a wall's micro-moves would emit moves
+    /// the check did not prove (the review of 2 Dec 2026 on `c7fa6a09`).
+    pub proven: bool,
 }
 
 /// A strategy's passes with what it found worth telling the user, as
@@ -263,6 +268,17 @@ pub trait Strategy: Send + Sync + std::fmt::Debug {
     /// the setting to its schema with
     /// [`contact::with_switch`](crate::contact::with_switch).
     fn exact_contact(&self) -> Option<crate::contact::ExactContact> {
+        None
+    }
+
+    /// The target error of the refined tessellation a host places this
+    /// operation's drops on, for an operation with `values`: a STEP part's
+    /// surface is then made with
+    /// [`BrepSurface::with_refined_placement`](crate::BrepSurface::with_refined_placement).
+    /// `None`, the default, keeps the drops on the import's tessellation (or
+    /// the exact faces, as [`Self::exact_contact`] says).
+    fn refined_placement(&self, values: &BTreeMap<String, ParameterValue>) -> Option<f64> {
+        let _ = values;
         None
     }
 
@@ -630,10 +646,17 @@ fn generate_unsettled(
     // ones the tool turns through.
     if !strategy.cuts_in_layers(&parameters) {
         let _timing = context.time_stage("flute check");
-        let layers = strategy
+        // Finishing layers is offered only where the operation shows it:
+        // Limit tool load hides it (OP-29; the owner's answer A to decision
+        // record 0698, Q4; CodeRabbit on #1136).
+        let limited = parameters
+            .flag(crate::load_relief::parameter::LIMIT_TOOL_LOAD)
+            .unwrap_or(false);
+        let layers = (strategy
             .schema()
             .get(crate::finishing::parameter::FINISHING_LAYERS)
             .is_some()
+            && !limited)
             .then_some(crate::finishing::parameter::FINISHING_LAYERS);
         // A warning, not a refusal (decision record 0522): the path is
         // kept and the user decides (NFR-12).
@@ -827,6 +850,7 @@ fn keep_clear(
                 .collect();
             kept.push(Pass {
                 turn_above: pass.turn_above,
+                proven: pass.proven,
                 helical_pass_start: helical_start_pending,
                 low_link: pass.low_link,
                 points: piece.into_iter().map(|(_, point)| point).collect(),
@@ -1121,6 +1145,7 @@ mod tests {
     fn pass(xs: &[f64]) -> Pass {
         Pass {
             turn_above: None,
+            proven: false,
             helical_pass_start: false,
             low_link: false,
             points: xs.iter().map(|&x| point(x)).collect(),

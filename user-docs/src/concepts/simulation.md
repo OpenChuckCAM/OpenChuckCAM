@@ -24,11 +24,13 @@ On the Simulate step, tick **Deviation colours** in the Inspector. The cut part 
 | Sky blue | 0.25 to 1 mm left |
 | Strong blue | More than 1 mm left |
 | Violet, cross-hatched | Unreachable (enclosed): material no tool on this machine can reach |
-| Dark slate, hatched | Not measured |
+| Dark slate, hatched | Not measured: nothing was sampled there, or it is a closed gap too narrow to read (see below) |
 
 The scale on the view shows the bands from **Overcut** through **On** to **Left > 1 mm**. **Colour by** chooses **Deviation** (both), **Remaining** (only material left) or **Overcut** (only overcut). Hold the mouse still over the part to read the value at that point.
 
 The colours are drawn on the cut part from the nearest point the comparison measured. Tick **Part** in the view's **Show** to see them on the part's own model, which is finer.
+
+The colours show the finished result, so they are drawn only on the cut part at the end of the program. A cut part before the end, and the cut part while playback plays, is plain, and a line under **Deviation colours** says "Colours show the finished result at the end of the program." The first time the colours are made for a run they can take a few seconds. While you wait, a box at the top of the view says "Colouring the cut part…" with how far it has got, and **Stop** (or <kbd>Esc</kbd>) stops it and turns **Deviation colours** off. With **Prepare deviation data in the background** on, in [Settings](../reference/settings.md), the colours are made after each simulation while nothing else runs, so they show at once.
 
 ## The results
 
@@ -52,6 +54,8 @@ Unreachable (enclosed)
 Left, not classified
 : Material left that is not shown to be unreachable.
 
+A hairline slit or fold the model closes (a gap under about two simulation cells thick, 0.2 mm at the default cell) is not enclosed material: the simulation cannot say how much is left in it. It is left out of all the numbers above and the distribution, drawn as **Not measured**, and a note in **Messages** (topic **Mesh check**) says how many places, how much surface and where, as X from the work zero and a share of the part's length. The note is a warning when they are one percent or more of the surface. Fix it in the model: a real cavity two cells or more across still counts as enclosed.
+
 **DEVIATION DISTRIBUTION** splits the surface into bands, with how many points fall in each; untick a band to hide it on the part, or type a range in **Show only from** and **to**. **BY OPERATION** lists each operation's moves and the volume it removed, and says **Clean**, or how many rapid moves cut deeper than one cell into the stock: such a rapid move is a fault in the toolpath.
 
 ## Tool load and removal rate
@@ -59,7 +63,7 @@ Left, not classified
 As it cuts the stock, the simulation measures how much material each move of the tool removes, so you can see how hard the tool works before you run the program:
 
 Cut section
-: The material removed per millimetre the tool travels, in mm², over a stretch of one tool diameter of travel: about the depth of the cut times its width. This is what loads the tool.
+: The material removed per millimetre the cutting edge travels through the material, in mm², over a stretch of one tool diameter of that travel: about the depth of the cut times its width. The travel is measured halfway up the part of the cutting edge in the material, so where the part turns, the figure stays the cut's cross-section even with the tool's tip close to the rotary axis. This is what loads the tool.
 
 Engaged length
 : How much of the cutting edge is in the material, measured along the tool. A long engaged length on a thin sliver is a light cut; the cut section tells them apart.
@@ -67,9 +71,9 @@ Engaged length
 Removal rate
 : The material removed per minute, in mm³/min. **Average** is over the cutting time, the time of the moves that remove material; rapids and moves in air are left out. **Highest** is the highest over any stretch of one tool diameter.
 
-Each operation is measured against its **Largest cut section**. Unless you set one on the operation, it is twice a full-width slot at the stepdown in the tool's cutting data for the stock material (for a 3.175 mm tool with a 1 mm stepdown, 6.35 mm²); with no cutting data, the tool's diameter squared. Where stretches of the path remove more, the operation gets a **Tool load** warning with the heaviest cut, where it is and how much of the flute was in the material. Rough the setup first, use **Finishing layers** where the operation has them, take a smaller stepdown or stepover, or, if you judge the load acceptable for your tool and machine, set a larger **Largest cut section** on the operation. Radial drilling is measured but not warned of: a drill cuts on its end by design.
+Each operation is measured against its **Largest cut section**. Unless you set one on the operation, it is twice a full-width slot at the stepdown in the tool's cutting data for the stock material (for a 3.175 mm tool with a 1 mm stepdown, 6.35 mm²); with no cutting data, the tool's diameter squared. Where stretches of the path have a larger cut section, the operation gets a **Tool load** warning with the heaviest cut, where it is and how much of the flute was in the material. Where the operation is the first to cut in its setup and the project has a flat end with cutting data for the material, the warning in **Messages** offers **Add roughing before this operation**: it adds a rotary roughing operation with that tool just before it, in the same setup, and opens it on the **Operations** step so you can change it before you generate; **Undo** takes it away again. Otherwise rough the setup first yourself, turn on **Limit tool load** where the operation has it (helical, axial and indexed finishing and rotary roughing; see [Operations and strategies](../reference/operations.md#settings-some-strategies-share)), take a smaller stepdown or stepover, or, if you judge the load acceptable for your tool and machine, set a larger **Largest cut section** on the operation. Radial drilling is measured but not warned of: a drill cuts on its end by design.
 
-Under **BY OPERATION**, **REMOVAL RATE, MM³/MIN** lists each operation's **Average** and **Highest** removal rate and its heaviest cut (**Load**), and the setup's own figures in **This setup**. Rest the pointer on a figure for what it means and the move it is at. The **Results** tab gives the same for each operation as information, and one line for the whole job.
+Under **BY OPERATION**, **REMOVAL RATE, MM³/MIN** lists each operation's **Average** and **Highest** removal rate and its heaviest cut (**Load**), and the setup's own figures in **This setup**. Rest the pointer on a figure, or move to it with Tab, for what it means and the move it is at. Choose an operation's **Highest** or **Load** figure to go to the start of that stretch in playback; if playback is still being prepared, it goes there as soon as it is ready. The **Results** tab gives the same for each operation as information, and one line for the whole job.
 
 The limit is a nominal value for a warning, not a measured limit for your tool and machine. A warning says the cut is heavy; no warning does not say the cut is acceptable. With **Skip stock simulation** on, nothing is measured, and the **Results** tab says so.
 

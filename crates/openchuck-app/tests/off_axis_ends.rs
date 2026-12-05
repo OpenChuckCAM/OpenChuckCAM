@@ -293,8 +293,127 @@ fn req_set_09_req_gc_16_a_saved_project_whose_tab_misses_an_end_asks_for_acknowl
         "{refused:?}"
     );
     plan.acknowledge_collisions();
+    // The tab does not meet the end, so it holds nothing: its own tick
+    // (decision 0733) comes after the collision's.
+    assert!(!plan.unheld_tabs().is_empty());
+    plan.acknowledge_unheld_tabs();
     let report = app.write_output(&plan, false);
     assert!(report.is_complete(), "{report:?}");
+}
+
+/// What the finding of a tab that misses the part says, in the setup's form.
+const UNHELD: &str = "Tab (setup 'Setup 1'): tab 1 (diameter 4.000 mm) does not meet the part at its head end: the part's nearest point there is 2.500 mm from the axis, so the tab holds nothing there and the part may drop or shift when it is cut free. Make the tab wider or move it.";
+
+/// Issue #963, decision 0733: a tab 4 mm across on the axis misses the pin's
+/// end, which comes no nearer than 2.5 mm to the axis, so it holds nothing.
+/// The run lists it for writing, and writing waits for a tick of its own: the
+/// possible collision's tick does not satisfy it, nor its tick the other's.
+#[test]
+fn req_op_21_req_set_09_req_gc_16_a_tab_that_holds_nothing_asks_for_a_tick_of_its_own() {
+    let mut built = build("unheld", &[]);
+    let run = std::sync::Arc::new(post(&mut built.app));
+    let app = &built.app;
+    let out = built.dir.join("out");
+    let mut plan = app.prepare_output(&out, &run).unwrap();
+    assert_eq!(plan.unheld_tabs(), [UNHELD.to_owned()]);
+    assert!(!plan.unheld_tabs_acknowledged());
+    // The export checks say it, with what to do.
+    let checks = app.export_checks(Some(&run), Some(&run), None);
+    assert!(
+        checks.checks.iter().any(|c| c.text
+            == format!(
+                "{}. A tab that holds nothing: acknowledge it before the files are written",
+                UNHELD.trim_end_matches('.')
+            )),
+        "{:?}",
+        checks.checks
+    );
+    // Its tick alone is not enough while a possible collision stands, and
+    // the collision's tick alone is not enough for the tab.
+    plan.acknowledge_unheld_tabs();
+    let refused = app.write_output(&plan, false);
+    assert!(refused.written.is_empty());
+    assert!(
+        refused
+            .failed
+            .as_ref()
+            .unwrap()
+            .reason
+            .contains("possible collision"),
+        "{refused:?}"
+    );
+    let mut plan = app.prepare_output(&out, &run).unwrap();
+    plan.acknowledge_collisions();
+    let refused = app.write_output(&plan, false);
+    assert!(refused.written.is_empty());
+    let reason = &refused.failed.as_ref().unwrap().reason;
+    assert!(
+        reason.contains(
+            "1 tab that holds nothing, which must be acknowledged before the files are written"
+        ) && reason.contains(UNHELD.trim_end_matches('.')),
+        "{reason}"
+    );
+    // Both: written.
+    plan.acknowledge_unheld_tabs();
+    let report = app.write_output(&plan, false);
+    assert!(report.is_complete(), "{report:?}");
+    // A newer plan starts unacknowledged: an acknowledgement is of one plan...
+    let again = app.prepare_output(&out, &run).unwrap();
+    assert!(!again.unheld_tabs_acknowledged());
+    // ...and a newer result, made by regenerating, starts unacknowledged too
+    // (CodeRabbit on #1056; issue #1085, item 6).
+    let regenerated = std::sync::Arc::new(post(&mut built.app));
+    let next = built.app.prepare_output(&out, &regenerated).unwrap();
+    assert_eq!(next.unheld_tabs(), [UNHELD.to_owned()]);
+    assert!(!next.unheld_tabs_acknowledged());
+}
+
+/// CodeRabbit on #1056 (issue #1085, item 2): the write gate reads the tabs
+/// that hold nothing from every group of a setup, not the first alone. With
+/// caching off, a linked model that changes on disk between two operations of
+/// one setup can give a later operation another list, which must reach the
+/// acknowledgement. Groups that agree list a tab once.
+#[test]
+fn req_op_21_req_set_09_req_gc_16_the_tabs_of_every_group_of_a_setup_reach_the_tick() {
+    let mut built = build("unheld-groups", &[]);
+    let run = post(&mut built.app);
+    let one = openchuck_app::unheld_tab_warnings(&run);
+    assert_eq!(one.len(), 1, "{one:?}");
+    // A second group of the setup that agrees adds nothing.
+    let mut same = run.clone();
+    same.groups.push(run.groups[0].clone());
+    assert_eq!(openchuck_app::unheld_tab_warnings(&same), one);
+    // A second group that found another tab adds that tab, after the first.
+    let mut differs = run.clone();
+    let mut later = run.groups[0].clone();
+    later.unheld_tabs =
+        vec!["tab 2 (diameter 1.000 mm) does not meet the part at its tail end.".to_owned()];
+    differs.groups.push(later);
+    let found = openchuck_app::unheld_tab_warnings(&differs);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[0], one[0]);
+    assert!(found[1].contains("tab 2 (diameter 1.000 mm)"), "{found:?}");
+}
+
+/// A tab wide enough to reach the pin's end holds it: nothing to acknowledge.
+#[test]
+fn req_op_21_req_set_09_a_tab_that_meets_the_end_has_no_tick() {
+    let mut built = build("meets", &[]);
+    let mut setup = built.app.project().setups()[0].clone();
+    setup.workholding.tabs[0].shape = TabShape::Cylinder {
+        diameter: Millimetres(8.0),
+    };
+    built
+        .app
+        .execute(Command::Replace(Item::Setup(setup)))
+        .unwrap();
+    let run = std::sync::Arc::new(post(&mut built.app));
+    let plan = built
+        .app
+        .prepare_output(&built.dir.join("out"), &run)
+        .unwrap();
+    assert!(plan.unheld_tabs().is_empty(), "{:?}", plan.unheld_tabs());
+    assert!(openchuck_app::unheld_tab_warnings(&run).is_empty());
 }
 
 #[test]
@@ -308,4 +427,100 @@ fn req_set_09_the_tab_warning_is_given_with_face_free_ends_off() {
     let run = post(&mut built.app);
     let found = missed(&built.app, &run);
     assert_eq!(found.len(), 1, "{found:?}");
+}
+
+/// Issue #963: the finding is in Setup and Messages without a run, once the
+/// setup checks have read the part: a warning to acknowledge, on the setup's
+/// workholding, in the work frame the checks ran with; a wider tab clears it.
+#[test]
+fn req_op_21_req_set_09_req_ui_12_a_tab_that_holds_nothing_is_a_warning_in_messages_and_setup() {
+    let mut built = build("unheld-messages", &[]);
+    let found = |app: &Application| {
+        let checked = app.start_checks(None).wait().unwrap();
+        app.overview(Some(&checked), &openchuck_app::JobLog::default())
+    };
+    let overview = found(&built.app);
+    let messages: Vec<_> = overview
+        .messages
+        .iter()
+        .filter(|m| m.text.contains("does not meet the part at its head end"))
+        .collect();
+    assert_eq!(messages.len(), 1, "{:?}", overview.messages);
+    assert_eq!(
+        messages[0].severity,
+        openchuck_app::overview::Severity::Warning
+    );
+    assert!(messages[0].to_acknowledge, "{:?}", messages[0]);
+    assert_eq!(
+        messages[0].text,
+        "Tab (setup 'Setup 1'): tab 1 (diameter 4.000 mm) does not meet the part at its head \
+         end: the part's nearest point there is 2.500 mm from the axis, so the tab holds \
+         nothing there and the part may drop or shift when it is cut free. Make the tab wider \
+         or move it."
+    );
+    assert!(
+        overview
+            .items
+            .values()
+            .any(|s| s.cause.starts_with("Needs acknowledging: ")
+                && s.cause.contains("holds nothing")),
+        "{:?}",
+        overview.items
+    );
+    // A tab wide enough: no message.
+    let mut setup = built.app.project().setups()[0].clone();
+    setup.workholding.tabs[0].shape = TabShape::Cylinder {
+        diameter: Millimetres(8.0),
+    };
+    built
+        .app
+        .execute(Command::Replace(Item::Setup(setup)))
+        .unwrap();
+    let overview = found(&built.app);
+    assert!(
+        overview
+            .messages
+            .iter()
+            .all(|m| !m.text.contains("does not meet the part")),
+        "{:?}",
+        overview.messages
+    );
+}
+
+/// The setup check of the command line and of `check_setups` gives the finding
+/// in the one form (decision 0733).
+#[test]
+fn req_op_21_req_set_09_the_setup_report_lists_a_tab_that_holds_nothing() {
+    let built = build("unheld-report", &[]);
+    let reports = built.app.check_setups().unwrap();
+    let lines = reports[0].warning_lines();
+    assert!(
+        lines.iter().any(|l| l.starts_with(
+            "Tab (setup 'Setup 1'): tab 1 (diameter 4.000 mm) does not meet the part at its head end"
+        )),
+        "{lines:?}"
+    );
+}
+
+/// An automatic tab (decision 0202) is placed against the end and sized for
+/// ends round the axis, so it can miss an off-axis end: it is judged where it
+/// is now, not at the position it was stored with.
+#[test]
+fn req_op_21_req_set_09_an_automatic_tab_that_misses_an_off_axis_end_is_told_of() {
+    let mut built = build("unheld-auto", &[]);
+    let mut setup = built.app.project().setups()[0].clone();
+    // Stored far from the end it is made for; resolved against the part, it
+    // lies against the pin's start end.
+    setup.workholding.tabs[0].auto = Some(openchuck_app::setup::TabEnd::Head);
+    setup.workholding.tabs[0].x_start = Millimetres(-9.0);
+    setup.workholding.tabs[0].length = Millimetres(1.0);
+    built
+        .app
+        .execute(Command::Replace(Item::Setup(setup)))
+        .unwrap();
+    let lines = built.app.check_setups().unwrap()[0].warning_lines();
+    assert!(
+        lines.iter().any(|l| l.contains("tab 1 (diameter 4.000 mm) does not meet the part at its head end")),
+        "{lines:?}"
+    );
 }

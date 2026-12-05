@@ -62,3 +62,41 @@ The estimated time is the IR's, under the controller's feed rule; it does not ch
   - Baluster Rough in Rings, generated twice from the same project: `combine_rotary_runs` on (the built-in Makera Z1 post) gave smooth rotation; off (a copy of the post folder with the option set false) gave significant jerkiness on strings of pure A rotation commands. The owner judged "on" better for the machine. This supports keeping the option on in both built-in posts, as decided; no code or post change.
   - Not verified: neither run was timed; nothing was cut; the cause was not confirmed against the installed firmware source (the read of the published 1.1.2 source in Context stands as a reading, and the physical location of the first report was never found). These stay as notes, not blockers.
   - OI-993 was closed on 20 Nov 2026 on this evidence, by the owner's decision relayed by the coordinator.
+
+## Follow-up, 29 Nov 2026: poses a single written unit of A apart on one block (issue #1023, lane SE-PERF)
+
+**The defect.** Gate 2 (`openchuck-gcode` `compare`) lets one fed block that turns A alone stand for several consecutive IR poses (item 2 of the decision). A pose was taken to lie on the way along the block only when it was more than the A tolerance short of the block's end; a pose within the tolerance was the block's end. At three decimals the A tolerance is 0.001 degree (`Tolerances::for_decimals`), which is also one written unit of A. So in a run whose poses are 0.001 degree apart, the pose before the last was taken for the end, the last pose found no block, and a correct file was refused with "the G-code ends before the IR does". Nothing was written (the export check blocks the file).
+
+It was found on the propeller of issue #801 with Exact STEP surface contact on (the second follow-up of 29 Nov 2026 in [decision 0277](0277-exact-ball-drops.md)): two fed moves in a row from A 1733.559 to 1733.560 to 1733.561 at one written X, Y and Z, written as one block. It does not depend on that part or on exact contact: a path of two such moves is refused on its own.
+
+**The change.** A pose within the A tolerance of the block's end is still the end, unless the next pose lies on the block beyond it: fed, at the same written X, Y and Z, its A beyond this pose's and not beyond the block's end, with no counter reset between them. Then this pose is on the way, compared and timed as the part of the block that reaches it, as any other. Only `compare.rs` changes. The post still combines such runs: the file was right, the check was wrong, and the two-unit block is what item 2 allows.
+
+Not chosen: the post no longer combining a run of single-unit steps. It would have hidden the comparison's rule instead of correcting it, changed programs that are correct, and brought back the short blocks the decision removes.
+
+**Verification.**
+
+- Test, written first and seen failing on `main` at `80e8796` ("2 poses 0.001 apart, one block: the G-code ends before the IR does: group 0 needs a move to tip (0.000, 0.001, 30.000) A 0.002"): `openchuck-gcode` `rotary_runs::req_gc_08_replay_accepts_a_combined_rotation_in_single_written_units`: runs of 2, 3 and 5 poses 0.001, 0.002 and 0.003 degree apart, each written as one block and step by step; every pose is counted, the A travel and the cut time are the toolpath's. On `main` the 0.001 cases fail and the others pass.
+- The decision's own tests still pass, among them `req_gc_08_replay_refuses_a_combined_block_that_does_not_pass_every_pose` (a block beyond the last pose, short of it, the other way round, with a linear axis, with a pose off the point, with poses going back, at the wrong rate).
+- Suites, release: `openchuck-gcode` (37 tests in 7 targets) and `openchuck-post` (95 in 6) pass; `openchuck-app` 331 library and 677 integration tests; `openchuck-cli` 7, 35 and 50 end to end, each of which runs gate 2 on the programs it writes. No test and no golden file changed. `cargo fmt --check`, `cargo clippy -p openchuck-gcode --all-targets`, `cargo xtask deps`, `licences`, `records` and `trace` pass.
+- Not verified: the propeller case's export with this change (it needs the branch of decision 0277's second follow-up as well; reported separately). No machine run. Coverage was not measured in the container (`cargo-llvm-cov` is not installed).
+- Generated G-code remains the user's to verify (NFR-12).
+
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
+
+## Follow-up, 30 Nov 2026: the same run replayed as a binary32 controller holds the words (issue #1070, lane SE-PERF)
+
+Found by the review of the follow-up above, and reproduced. The test that the next pose lies on the block compared the pose's A with the block's end exactly. A replay that holds each word as a binary32 float (the Facing written-motion check's second replay, `openchuck-app` `facing::written::verify_output`) holds A0.005 as 0.00499999989, so the last pose of a run ending there lies a float's rounding beyond the block's end, the pose before it was again taken for the end, and the file was refused with the same message. Only a file with a Facing operation is replayed that way; a file without one is checked by the decimal replay alone, which the follow-up above corrected.
+
+**The change.** The block's end and the next pose are compared at the written decimals of A (`Tolerances::a_decimals`), as the block's X, Y and Z already are (decision 0646). The tolerance checks on every matched pose are unchanged. `crates/openchuck-gcode/src/compare.rs` only.
+
+**Verification.**
+
+- Test, written first and seen failing on the follow-up above ("5 poses 0.001 apart, one block: the G-code ends before the IR does: group 0 needs a move to tip (0.000, 0.003, 30.000) A 0.005"): `rotary_runs::req_gc_08_float_replay_accepts_a_combined_rotation_in_single_written_units`, the same nine runs through the binary32 replay.
+- Suites at `03251dc5` with the change: `openchuck-gcode` 38 tests and `openchuck-post` 95 pass (debug); `openchuck-app` 331 library and 677 integration tests and `openchuck-cli` 7, 35 and 50 end to end pass (release). The decision's refusal tests are among them. No golden file changed. `cargo fmt --check`, `cargo clippy -p openchuck-gcode --all-targets`, `cargo xtask deps`, `licences`, `records` and `trace` pass.
+- Not verified: a posted file with a Facing operation and such a run, end to end. No machine run. Coverage was not measured in the container.
+- Added after acceptance, 1 Dec 2026: merged with `main` at `caad9af4` and the follow-ups of decision 0277 into one change (commit `bd83ca0b`): `openchuck-gcode` and `openchuck-post` pass (debug), `openchuck-app` 375 and 695 and `openchuck-cli` 7, 37 and 51 pass (release). The propeller of issue #801 with Exact STEP surface contact on (no Facing operation, so the single-precision replay does not run on it) is written, 27,612 lines; no posted file with a Facing operation and such a run was tried. Raw output: [docs/archive/0277-combined-exact-step-faces/](../archive/0277-combined-exact-step-faces/).
+- Added after acceptance, 3 Dec 2026: merged again, with `main` at `f62e8f2d`, at family version 0.87.0 (commit `aa49cee6`): `openchuck-gcode` and `openchuck-post` pass (debug), `openchuck-app` 399 and 721 and `openchuck-cli` 7, 41 and 51 pass (release). The propeller of issue #801 with Exact STEP surface contact on is written, 39,121 lines. Still not tried: a posted file with a Facing operation and such a run. Raw output: the `3-dec-` files of [docs/archive/0277-combined-exact-step-faces/](../archive/0277-combined-exact-step-faces/).
+- Added after acceptance, 3 Dec 2026, at the release merge: merged with `main` at `4eaa80f4`, at family version 0.89.0 (commit `4a17a981`): `openchuck-gcode` and `openchuck-post` pass (debug), `openchuck-app` 402 and 724 and `openchuck-cli` 7, 42 and 51 pass (release). Raw output: the `0-89-0-` files of [docs/archive/0277-combined-exact-step-faces/](../archive/0277-combined-exact-step-faces/).
+- Generated G-code remains the user's to verify (NFR-12).
+
+Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049).

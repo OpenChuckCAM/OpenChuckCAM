@@ -267,3 +267,63 @@ fn req_gc_08_float_replay_accepts_a_combined_rotation_at_a_written_x_with_no_exa
         .is_err()
     );
 }
+
+/// GC-08 (issue #1023): a combined rotation whose poses are a single written
+/// unit of A apart is accepted. The pose one unit before the block's end is
+/// within the A tolerance of it, and was taken for the end, so the pose
+/// after it found no block and a correct file was refused.
+#[test]
+fn req_gc_08_replay_accepts_a_combined_rotation_in_single_written_units() {
+    for step in [0.001, 0.002, 0.003] {
+        for poses in [2, 3, 5] {
+            let ends: Vec<(f64, f64)> = (1..=poses).map(|k| (step * f64::from(k), 30.0)).collect();
+            let toolpath = path(&ends);
+            let end = step * f64::from(poses);
+            // An A-only block is fed in degrees a minute: one second a pose.
+            let text = format!("{HEAD}G1 A{end:.3} F{:.4}\nM2\n", step * 60.0);
+            let report = check(&text, &toolpath)
+                .unwrap_or_else(|e| panic!("{poses} poses {step} apart, one block: {e:?}"));
+            assert_eq!(report.poses, usize::try_from(poses).unwrap() + 1);
+            assert!((report.gcode_a_travel - end).abs() < 1e-9);
+            assert!(
+                (report.gcode_cut_seconds - f64::from(poses)).abs() < 1e-6,
+                "{poses} poses {step} apart: {} s",
+                report.gcode_cut_seconds
+            );
+            // Written step by step it matches too.
+            let steps: String = (1..=poses)
+                .map(|k| format!("G1 A{:.3} F{:.4}\n", step * f64::from(k), step * 60.0))
+                .collect();
+            assert_eq!(
+                check(&format!("{HEAD}{steps}M2\n"), &toolpath)
+                    .unwrap()
+                    .poses,
+                usize::try_from(poses).unwrap() + 1
+            );
+        }
+    }
+}
+
+/// GC-08 (issue #1023): the same combined rotations replayed as a binary32
+/// controller holds the words (A0.005 is held as 0.00499999989): the last
+/// pose lies a float's rounding beyond the block's end and is still on it.
+#[test]
+fn req_gc_08_float_replay_accepts_a_combined_rotation_in_single_written_units() {
+    for step in [0.001, 0.002, 0.003] {
+        for poses in [2, 3, 5] {
+            let ends: Vec<(f64, f64)> = (1..=poses).map(|k| (step * f64::from(k), 30.0)).collect();
+            let toolpath = path(&ends);
+            let end = step * f64::from(poses);
+            let text = format!("{HEAD}G1 A{end:.3} F{:.4}\nM2\n", step * 60.0);
+            let report = compare(
+                &float_replay(&text),
+                &toolpath,
+                &frame(),
+                TimingRule::Linuxcnc,
+                Tolerances::for_decimals(3, 3),
+            )
+            .unwrap_or_else(|e| panic!("{poses} poses {step} apart, one block: {e:?}"));
+            assert_eq!(report.poses, usize::try_from(poses).unwrap() + 1);
+        }
+    }
+}

@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Tests of the Windows installer's tools (decision 0718, OI-2289; NFR-02, NFR-06, NFR-10, NFR-12).
+
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+fn script() -> String {
+    std::fs::read_to_string(root().join(SCRIPT)).unwrap()
+}
+
+/// A scratch folder of its own, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(tag: &str) -> Self {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "oc-installer-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A staged archive folder with every required file and one in a folder.
+fn stage(dir: &Path) -> PathBuf {
+    let stage = dir.join("stage");
+    std::fs::create_dir_all(stage.join("sub")).unwrap();
+    for name in REQUIRED {
+        std::fs::write(stage.join(name), format!("{name}\n")).unwrap();
+    }
+    std::fs::write(stage.join("sub").join("extra.txt"), "extra\n").unwrap();
+    stage
+}
+
+fn options(dir: &Path, channel: Channel, out: &str) -> BuildOptions {
+    BuildOptions {
+        stage: stage(dir),
+        channel,
+        version: "0.79.0".into(),
+        commit_time: 1_764_432_000,
+        label: "0.79.0".into(),
+        out: dir.join(out),
+    }
+}
+
+/// Decision 0718 items 7 and 16: the two uninstall keys are permanent. The script, the record and
+/// these constants say the same, so one cannot change without the others.
+#[test]
+fn req_nfr_02_the_installer_keeps_its_permanent_identities() {
+    let script = script();
+    assert!(
+        script_findings(&script).is_empty(),
+        "{:?}",
+        script_findings(&script)
+    );
+    let record =
+        std::fs::read_to_string(root().join("docs/decisions/0718-windows-installer.md")).unwrap();
+    for guid in [RELEASE_GUID, PRERELEASE_GUID] {
+        assert!(script.contains(guid), "{guid} in the script");
+        assert!(record.contains(guid), "{guid} in decision 0718");
+    }
+    assert_ne!(RELEASE_GUID, PRERELEASE_GUID);
+    // A changed GUID is a finding.
+    let changed = script.replace(RELEASE_GUID, "{00000000-0000-0000-0000-000000000000}");
+    assert!(
+        script_findings(&changed)
+            .iter()
+            .any(|f| f.contains("permanent GUID"))
+    );
+}
+
+/// Decision 0718 items 1 and 14: per user, no machine-wide key, no network call.
+#[test]
+fn req_nfr_02_the_installer_is_per_user_and_makes_no_network_call() {
+    let script = script();
+    assert!(script.contains("RequestExecutionLevel user"));
+    for bad in [
+        "WriteRegStr HKLM \"Software\\x\" \"a\" \"b\"",
+        "RequestExecutionLevel admin",
+        "inetc::get \"x\" \"y\"",
+        "NSISdl::download \"x\" \"y\"",
+        "File \"https://example.org/x\"",
+        "ExecShell \"open\" \"x\"",
+    ] {
+        let text = format!("{script}\n{bad}\n");
+        assert!(!script_findings(&text).is_empty(), "{bad} was accepted");
+    }
+    let without = script.replace("RequestExecutionLevel user", "");
+    assert!(
+        script_findings(&without)
+            .iter()
+            .any(|f| f.contains("administrator"))
+    );
+    // A comment may name them.
+    let commented = format!("{script}\n; no HKLM, no https:// here\n");
+    assert!(script_findings(&commented).is_empty());
+}
+
+/// NFR-12: no installer text implies the G-code or the program is verified, and the installer is
+/// not described as signed.
+#[test]
+fn req_nfr_12_the_installer_says_nothing_that_implies_the_gcode_is_checked() {
+    for bad in [
+        "MessageBox MB_OK \"Your G-code is verified.\"",
+        "DetailPrint \"Safe to run\"",
+        "DetailPrint \"Certified build\"",
+        "DetailPrint \"We guarantee the result\"",
+        "DetailPrint \"A signed installer\"",
+    ] {
+        let text = format!("{}\n{bad}\n", script());
+        assert!(!script_findings(&text).is_empty(), "{bad} was accepted");
+    }
+    // The script's own sentence says the installer is not signed.
+    assert!(script().contains("not signed"));
+    // The licence page holds the program's notice first, then the licence.
+    let notice = crate::changelog::read_notice(&root()).unwrap();
+    let page = licence_text(&notice, "THE LICENCE");
+    assert!(page.starts_with(&notice));
+    assert!(page.contains("THE LICENCE") && page.contains("OPENCASCADE-NOTICE.txt"));
+}
+
+/// The list of what is installed: relative paths with `\`, sorted, folders included; a stage with
+/// no file or with a symbolic link is refused.
+#[test]
+fn req_nfr_02_the_file_list_is_what_the_stage_holds() {
+    let scratch = Scratch::new("manifest");
+    let stage = stage(&scratch.0);
+    let files = manifest(&stage).unwrap();
+    assert_eq!(files.len(), REQUIRED.len() + 1);
+    assert!(files.windows(2).all(|w| w[0] < w[1]), "sorted: {files:?}");
+    assert!(files.contains(&"sub\\extra.txt".to_owned()));
+    assert!(files.contains(&"openchuck-ui.exe".to_owned()));
+    let empty = scratch.0.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(manifest(&empty).is_err());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(stage.join("README.txt"), stage.join("link.txt")).unwrap();
+        assert!(
+            manifest(&stage)
+                .unwrap_err()
+                .to_string()
+                .contains("symbolic link")
+        );
+    }
+}
+
+/// NFR-10: a stage without the notice, a licence or a program is refused.
+#[test]
+fn req_nfr_10_a_stage_must_hold_the_programs_and_every_notice() {
+    let scratch = Scratch::new("required");
+    let stage = stage(&scratch.0);
+    assert!(stage_findings(&stage).is_empty());
+    for name in REQUIRED {
+        let moved = stage.join(format!("{name}.moved"));
+        std::fs::rename(stage.join(name), &moved).unwrap();
+        let findings = stage_findings(&stage);
+        assert_eq!(findings.len(), 1, "{name}: {findings:?}");
+        assert!(findings[0].contains(name));
+        std::fs::rename(moved, stage.join(name)).unwrap();
+    }
+}
+
+#[test]
+fn req_nfr_02_a_version_is_three_numbers() {
+    assert_eq!(version_four("0.79.0").unwrap(), "0.79.0.0");
+    assert_eq!(version_four("2026.2.1").unwrap(), "2026.2.1.0");
+    for bad in [
+        "0.79",
+        "0.79.0.1",
+        "a.b.c",
+        "0.79.0-rc1",
+        "",
+        "1..2",
+        "100000.0.0",
+    ] {
+        assert!(version_four(bad).is_err(), "{bad}");
+    }
+}
+
+/// Decision 0718: the channels are `release` and `prerelease`, nothing else.
+#[test]
+fn req_nfr_02_the_channel_is_release_or_prerelease() {
+    assert_eq!(Channel::parse("release").unwrap(), Channel::Release);
+    assert_eq!(Channel::parse("prerelease").unwrap(), Channel::Prerelease);
+    for bad in ["nightly", "Release", "", "pre-release"] {
+        assert!(Channel::parse(bad).is_err(), "{bad}");
+    }
+}
+
+/// A label the script cannot show is refused before `makensis` is run.
+#[test]
+fn req_nfr_07_a_label_with_a_special_character_is_refused() {
+    let scratch = Scratch::new("label");
+    for label in ["", "a\"b", "a$b", "a\\b", "a&b", "a\nb"] {
+        let mut o = options(&scratch.0, Channel::Release, "x.exe");
+        o.label = label.into();
+        assert!(defines(&o, &root(), &scratch.0).is_err(), "{label:?}");
+    }
+    let good = options(&scratch.0, Channel::Prerelease, "x.exe");
+    let defs = defines(&good, &root(), &scratch.0).unwrap();
+    assert!(defs.contains(&"-DCHANNEL=prerelease".to_owned()));
+    assert!(defs.contains(&"-DPRODUCT_VERSION_4=0.79.0.0".to_owned()));
+    assert!(defs.iter().any(|d| d.starts_with("-DICON_FILE=")));
+}
+
+/// The script compiles for both channels with `makensis` (skipped where NSIS is not installed),
+/// and the same inputs give the same installer, byte for byte (NFR-06).
+#[test]
+fn req_nfr_06_the_installer_builds_for_both_channels_and_the_same_inputs_give_the_same_bytes() {
+    if Command::new("makensis").arg("-VERSION").output().is_err() {
+        eprintln!("makensis is not installed: the compile test is skipped");
+        return;
+    }
+    let scratch = Scratch::new("build");
+    let mut sizes = Vec::new();
+    for channel in [Channel::Release, Channel::Prerelease] {
+        let a = build(
+            &root(),
+            &options(&scratch.0, channel, &format!("{}-a.exe", channel.word())),
+        )
+        .unwrap();
+        let b = build(
+            &root(),
+            &options(&scratch.0, channel, &format!("{}-b.exe", channel.word())),
+        )
+        .unwrap();
+        let (bytes_a, bytes_b) = (std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+        assert!(bytes_a.starts_with(b"MZ"));
+        assert_eq!(bytes_a, bytes_b, "{channel:?} is not reproducible");
+        sizes.push(bytes_a.len());
+        // The checks pass on what was built.
+        let stage = scratch.0.join("stage");
+        let findings = check(&root(), &stage, &a, "0.79.0").unwrap();
+        assert!(findings.is_empty(), "{findings:?}");
+    }
+    assert_ne!(sizes[0], 0);
+    // A different version is a different installer.
+    let mut other = options(&scratch.0, Channel::Release, "c.exe");
+    other.version = "0.80.0".into();
+    other.label = "0.80.0".into();
+    let c = build(&root(), &other).unwrap();
+    let a = scratch.0.join("release-a.exe");
+    assert_ne!(std::fs::read(c).unwrap(), std::fs::read(a).unwrap());
+}
+
+/// `check` reports a staged folder that lacks a file and an installer that is not a program.
+#[test]
+fn req_nfr_02_check_reports_a_missing_file_and_a_file_that_is_no_installer() {
+    let scratch = Scratch::new("check");
+    let stage = stage(&scratch.0);
+    let fake = scratch.0.join("fake.exe");
+    std::fs::write(&fake, "not a program").unwrap();
+    let findings = check(&root(), &stage, &fake, "0.79.0").unwrap();
+    assert!(
+        findings.iter().any(|f| f.contains("not a Windows program")),
+        "{findings:?}"
+    );
+    assert!(
+        check(&root(), &stage, &scratch.0.join("missing.exe"), "0.79.0")
+            .unwrap()
+            .iter()
+            .any(|f| f.contains("cannot read"))
+    );
+    std::fs::remove_file(stage.join("OPENCASCADE-NOTICE.txt")).unwrap();
+    let findings = check(&root(), &stage, &fake, "0.79.0").unwrap();
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.contains("OPENCASCADE-NOTICE.txt"))
+    );
+    assert!(check(&root(), &stage, &fake, "not-a-version").is_err());
+}
+
+/// The helpers the update test reads the registry with.
+#[test]
+fn req_nfr_02_the_update_test_reads_reg_query_output() {
+    let out = "\r\nHKEY_CURRENT_USER\\Software\\OpenChuckCAM\r\n    InstallDir    REG_SZ    C:\\Users\\r unner\\x y\r\n    Version    REG_SZ    1.1.0\r\n";
+    assert_eq!(reg_value(out, "Version").as_deref(), Some("1.1.0"));
+    assert_eq!(
+        reg_value(out, "InstallDir").as_deref(),
+        Some("C:\\Users\\r unner\\x y")
+    );
+    assert_eq!(reg_value(out, "Label"), None);
+    let uninstall = "HKEY_CURRENT_USER\\...\\Uninstall\\{A}\r\n    DisplayName    REG_SZ    OpenChuckCAM\r\nHKEY_CURRENT_USER\\...\\Uninstall\\{B}\r\n    DisplayName    REG_SZ    OpenChuckCAM Pre-release\r\nHKEY_CURRENT_USER\\...\\Uninstall\\{C}\r\n    DisplayName    REG_SZ    OpenChuckCAM\r\n";
+    assert_eq!(entries_named(uninstall, "OpenChuckCAM"), 2);
+    assert_eq!(entries_named(uninstall, "OpenChuckCAM Pre-release"), 1);
+    assert_eq!(entries_named("", "OpenChuckCAM"), 0);
+}
+
+/// Off Windows the update test says it cannot run, and does not touch anything.
+#[cfg(not(windows))]
+#[test]
+fn req_nfr_02_the_update_test_does_not_run_off_windows() {
+    let err = update_test(&root(), &std::env::temp_dir())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("only on Windows"), "{err}");
+}
+
+/// The text of `Function <name>` in the script, up to its `FunctionEnd`, with LF line ends: a
+/// Windows checkout may give the script CRLF ones (no `.gitattributes` rule fixes them).
+fn function_body(script: &str, name: &str) -> String {
+    let script = script.replace("\r\n", "\n");
+    let start = script
+        .find(&format!("Function {name}\n"))
+        .unwrap_or_else(|| panic!("no Function {name} in the script"));
+    let rest = &script[start..];
+    rest[..rest.find("FunctionEnd").unwrap()].to_owned()
+}
+
+/// The helper reads the script the same with CRLF line ends, as a Windows checkout may give it.
+#[test]
+fn req_nfr_02_the_script_tests_read_a_crlf_script_the_same() {
+    let lf = script().replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    assert_ne!(lf, crlf);
+    assert_eq!(
+        function_body(&lf, "RestoreOld"),
+        function_body(&crlf, "RestoreOld")
+    );
+}
+
+/// Decision 0718 items 9 and 13 (CodeRabbit on #1093): a failed update that already wrote the new
+/// version's list of installed files over the old one puts the old list back with the old files,
+/// or the next update and the removal would read the wrong list.
+#[test]
+fn req_nfr_02_a_failed_update_puts_the_old_list_of_files_back() {
+    let restore = function_body(&script(), "RestoreOld");
+    assert!(
+        restore.contains(
+            r#"CopyFiles /SILENT "$INSTDIR\${BACKUP_DIR}\${MANIFEST_NAME}" "$INSTDIR\${MANIFEST_NAME}""#
+        ),
+        "RestoreOld does not copy the backed-up list of files back:\n{restore}"
+    );
+    // And the copy comes before the backup folder is removed.
+    let copy = restore.find("CopyFiles").unwrap();
+    let remove = restore.find("RMDir /r").unwrap();
+    assert!(
+        copy < remove,
+        "the list is put back after the backup is gone"
+    );
+}
+
+/// The installer writes its log to `%TEMP%\<registry name>-setup.log`; the update test reads the
+/// log of the channel it installed (CodeRabbit on #1093: the Pre-release step read the Release's).
+#[test]
+fn req_nfr_02_the_update_test_reads_the_log_of_the_channel_it_installed() {
+    let script = script();
+    for (channel, define) in [
+        (Channel::Release, "OpenChuckCAM"),
+        (Channel::Prerelease, "OpenChuckCAM-Prerelease"),
+    ] {
+        assert!(
+            script.contains(&format!("!define REG_NAME \"{define}\"")),
+            "the script's registry name of {channel:?} is not {define}"
+        );
+        assert_eq!(channel.setup_log_name(), format!("{define}-setup.log"));
+    }
+    assert!(script.contains(r#"FileOpen $9 "$TEMP\${REG_NAME}-setup.log" a"#));
+    assert_ne!(
+        Channel::Release.setup_log_name(),
+        Channel::Prerelease.setup_log_name()
+    );
+}
+
+/// `makensis` and the installer's `/D=` take ordinary paths, not the `\\?\` form `canonicalize`
+/// gives on Windows; and the space check looks at the path as it is resolved (CodeRabbit on #1093).
+#[test]
+fn req_nfr_02_the_update_test_work_folder_is_an_ordinary_path_without_a_space() {
+    assert_eq!(
+        without_verbatim_prefix(Path::new(r"\\?\C:\work\x")),
+        PathBuf::from(r"C:\work\x")
+    );
+    assert_eq!(
+        without_verbatim_prefix(Path::new(r"\\?\UNC\srv\share\x")),
+        PathBuf::from(r"\\srv\share\x")
+    );
+    assert_eq!(
+        without_verbatim_prefix(Path::new(r"C:\plain")),
+        PathBuf::from(r"C:\plain")
+    );
+    // Whether a path is taken depends on the machine's own temp and working folders having no
+    // space (a checkout under a user name with a space has one): assert by whether they do.
+    let has_space = |p: &Path| p.to_string_lossy().contains(' ');
+    let scratch = Scratch::new("work");
+    let ok = resolve_work(&scratch.0.join("installer-test"));
+    if has_space(&scratch.0) {
+        assert!(ok.is_err(), "a temp folder with a space was taken");
+    } else {
+        let ok = ok.unwrap();
+        assert!(ok.is_absolute() && !has_space(&ok));
+    }
+    // A space in the path as resolved is refused, in an absolute and in a relative path.
+    let err = resolve_work(&scratch.0.join("with space")).unwrap_err();
+    assert!(err.to_string().contains("space"), "{err}");
+    assert!(resolve_work(Path::new("relative with space")).is_err());
+    // A relative path is resolved before it is judged: against a working folder with a space it is
+    // refused, though its own name has none.
+    let rel = resolve_work(Path::new("relative-ok"));
+    if has_space(&std::env::current_dir().unwrap()) {
+        assert!(
+            rel.is_err(),
+            "a relative path under a folder with a space was taken"
+        );
+    } else {
+        let rel = rel.unwrap();
+        assert!(rel.is_absolute(), "{}", rel.display());
+    }
+}

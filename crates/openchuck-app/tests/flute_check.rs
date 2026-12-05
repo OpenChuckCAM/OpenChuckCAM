@@ -23,6 +23,16 @@ use openchuck_types::units::{FeedRate, SpindleSpeed};
 /// A project of the CrankShaft model in 35 x 35 mm box stock with a 3.175
 /// mm flat end mill of `flute` mm and the operations given, in order.
 fn crankshaft(name: &str, flute: f64, operations: &[(&str, Vec<(&str, f64)>)]) -> Application {
+    crankshaft_with(name, flute, operations, ToolShape::FlatEnd)
+}
+
+/// [`crankshaft`] with the tool's shape given.
+fn crankshaft_with(
+    name: &str,
+    flute: f64,
+    operations: &[(&str, Vec<(&str, f64)>)],
+    shape: ToolShape,
+) -> Application {
     let dir = std::env::temp_dir().join(format!("openchuck-flutes-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut app = Application::create(&dir, name, Threads::Exactly(2)).unwrap();
@@ -61,7 +71,7 @@ fn crankshaft(name: &str, flute: f64, operations: &[(&str, Vec<(&str, f64)>)]) -
         order: OrderKey::default(),
         name: "3.175 mm flat".into(),
         tool: Tool {
-            shape: ToolShape::FlatEnd,
+            shape,
             diameter: Millimetres(3.175),
             flute_length: Millimetres(flute),
             overall_length: Millimetres(flute + 13.0),
@@ -254,10 +264,11 @@ fn held_and_roughed_with(name: &str, flute: f64) -> Application {
 #[test]
 fn req_tl_04_req_nfr_12_a_finish_past_the_flutes_after_roughing_is_made_with_a_warning() {
     // The owner's case (#547) on the public CrankShaft model: the stock
-    // roughing left is held to a bound (OI-2025) past the 8 mm of flute.
-    // Before, generation stopped there, with no operation named; now the
-    // finish is made and the warning names it and its tool, says the depth
-    // is a bound, and offers Finishing layers.
+    // roughing left stands past the 8 mm of flute. Before, generation
+    // stopped there, with no operation named; now the finish is made and
+    // the warning names it and its tool and offers Finishing layers. The
+    // simulated stock is read exactly over the tool's disc (OI-2267,
+    // decision record 0698), so the depth is no longer a bound.
     let app = held_and_roughed("held-roughed");
     let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(flute_warnings(&run).len(), 1, "{:?}", flute_warnings(&run));
@@ -266,11 +277,11 @@ fn req_tl_04_req_nfr_12_a_finish_past_the_flutes_after_roughing_is_made_with_a_w
     let text = &messages[0].text;
     assert!(
         text.starts_with(
-            "Flute length (operation 'Op 2', tool '3.175 mm flat'): the stock may stand up to "
+            "Flute length (operation 'Op 2', tool '3.175 mm flat'): the stock stands up to "
         ),
         "{text}"
     );
-    assert!(text.contains("(a bound, "), "{text}");
+    assert!(!text.contains("(a bound, "), "{text}");
     assert!(
         text.contains("what the earlier operations in this setup left"),
         "{text}"
@@ -361,11 +372,13 @@ fn req_sim_16_req_nfr_12_finishing_the_crankshaft_blank_is_warned_of_its_tool_lo
     let warnings = tool_load_warnings(&run);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(
-        warnings[0].contains("mm² per millimetre of travel"),
+        warnings[0].contains(
+            "the material removed per millimetre the cutting edge in the material travels"
+        ),
         "{warnings:?}"
     );
     // Twice a full-width slot at the tool's 2 mm stepdown in oak.
-    assert!(warnings[0].contains("more than 12.70 mm²"), "{warnings:?}");
+    assert!(warnings[0].contains("above 12.70 mm²"), "{warnings:?}");
     let messages: Vec<_> = app
         .overview(None, &openchuck_app::JobLog::default())
         .messages
@@ -462,4 +475,274 @@ fn req_sim_16_the_operations_own_largest_cut_section_sets_the_limit() {
         Some(ParameterValue::Number(0.0)),
     );
     assert!(refused.is_err());
+}
+
+/// The tool-load warnings of one operation's paths.
+fn tool_load_warnings_of(run: &openchuck_app::Regeneration, operation: OperationId) -> Vec<String> {
+    run.groups
+        .iter()
+        .filter(|g| g.operation == operation)
+        .flat_map(|g| g.warnings.iter())
+        .filter(|w| w.topic.as_deref() == Some(openchuck_app::lead_in::topic::TOOL_LOAD))
+        .map(|w| w.text.clone())
+        .collect()
+}
+
+/// The links Messages offers on the operation's tool-load warning.
+fn tool_load_links(app: &Application) -> Vec<openchuck_app::overview::MessageAction> {
+    app.overview(None, &openchuck_app::JobLog::default())
+        .messages
+        .into_iter()
+        .filter(|m| m.text.starts_with("Tool load"))
+        .flat_map(|m| m.views)
+        .collect()
+}
+
+#[test]
+fn req_sim_16_req_ui_08_the_tool_load_warning_offers_roughing_first_and_undo_restores_it() {
+    // The finish is the first to cut in its setup and is warned: Messages
+    // offers "Add roughing before this operation" (decision 0698, TL-3).
+    // Taking it adds rotary roughing with the finish's tool just before it,
+    // in one undoable step; the finish is then within its limit.
+    let mut app = crankshaft("load-rough-first", 25.0, &[finish()]);
+    app.simulate().unwrap_or_else(|e| panic!("{e}"));
+    let finish_id = app.project().operations()[0].id;
+    let tool = app.project().operations()[0].tool;
+    let action = openchuck_app::overview::MessageAction::AddRoughingBefore(finish_id);
+    assert_eq!(tool_load_links(&app), vec![action.clone()]);
+    assert_eq!(action.label(), "Add roughing before this operation");
+    let before = app.project().clone();
+    let rough = app
+        .add_roughing_before(finish_id)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let ops = app.project().operations();
+    assert_eq!(ops.len(), 2);
+    assert_eq!(ops[0].id, rough);
+    assert_eq!(ops[1].id, finish_id);
+    assert_eq!(ops[0].strategy, "rotary_roughing");
+    assert_eq!(ops[0].tool, tool);
+    assert_eq!(ops[0].setup, ops[1].setup);
+    assert!(ops[0].name.contains("Op 1"), "{}", ops[0].name);
+    assert!(
+        tool_load_links(&app).is_empty(),
+        "the finish is no longer first"
+    );
+    // Regenerated with the guide's coarser roughing steps, to keep the test
+    // short; the finish after it is within its limit.
+    for (name, value) in [("stepdown", 4.0), ("stepover", 2.5)] {
+        app.set_parameter(rough, name, Some(ParameterValue::Number(value)))
+            .unwrap();
+    }
+    let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(tool_load_warnings_of(&run, finish_id), Vec::<String>::new());
+    assert!(app.undo().unwrap());
+    assert!(app.undo().unwrap());
+    assert!(app.undo().unwrap());
+    assert_eq!(app.project(), &before);
+}
+
+#[test]
+fn req_sim_16_roughing_first_is_offered_only_to_the_first_operation_in_its_setup() {
+    // A warned finish after another operation is not offered roughing
+    // first: the stock it meets is already the earlier operation's.
+    let (strategy, mut parameters) = rough();
+    for p in &mut parameters {
+        if p.0 == "stock_to_leave" {
+            p.1 = 8.0;
+        }
+    }
+    let mut app = crankshaft("load-not-first", 25.0, &[(strategy, parameters), finish()]);
+    let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
+    let second = app.project().operations()[1].id;
+    assert_eq!(tool_load_warnings_of(&run, second).len(), 1);
+    // The roughing before it is first, but roughing is not offered
+    // roughing before itself (its remedy is a smaller Stepdown).
+    assert!(
+        tool_load_links(&app).is_empty(),
+        "{:?}",
+        tool_load_links(&app)
+    );
+    let first = app.project().operations()[0].id;
+    assert!(app.add_roughing_before(first).is_err());
+    assert!(app.add_roughing_before(second).is_err());
+}
+
+#[test]
+fn req_sim_16_req_nfr_07_no_roughing_is_offered_without_a_flat_end_for_the_material() {
+    // With only a ball end in the project there is no tool to rough with:
+    // no link, and asking anyway is refused with the reason.
+    let mut app = crankshaft_with("load-no-flat", 25.0, &[finish()], ToolShape::BallEnd);
+    app.simulate().unwrap_or_else(|e| panic!("{e}"));
+    assert!(tool_load_links(&app).is_empty());
+    let id = app.project().operations()[0].id;
+    let refused = app.add_roughing_before(id).unwrap_err().to_string();
+    assert!(refused.contains("flat end"), "{refused}");
+}
+
+#[test]
+fn req_sim_16_the_added_roughing_leaves_at_least_the_operations_own_stock() {
+    // The roughing's stock to leave is the default of decision 0205 (a
+    // tenth of the 3.175 mm tool, 0.3 mm), raised to what the operation
+    // itself leaves where that is more, so it never cuts below the
+    // operation's target (decision record 0698, TL-3). No simulation is
+    // needed to add it.
+    let (strategy, mut parameters) = finish();
+    parameters.push(("stock_to_leave", 0.5));
+    let mut app = crankshaft("load-rough-leave", 25.0, &[(strategy, parameters)]);
+    let finish_id = app.project().operations()[0].id;
+    let rough = app.add_roughing_before(finish_id).unwrap();
+    let leave = |app: &Application, id| {
+        app.project()
+            .operation(id)
+            .and_then(|o| o.parameters.get("stock_to_leave").cloned())
+    };
+    assert_eq!(leave(&app, rough), Some(ParameterValue::Number(0.5)));
+    // With the operation leaving less, the default stands.
+    assert!(app.undo().unwrap());
+    app.set_parameter(
+        finish_id,
+        "stock_to_leave",
+        Some(ParameterValue::Number(0.0)),
+    )
+    .unwrap();
+    let rough = app.add_roughing_before(finish_id).unwrap();
+    assert_eq!(leave(&app, rough), Some(ParameterValue::Number(0.3)));
+}
+
+#[test]
+fn req_sim_16_req_nfr_07_drilling_is_not_offered_roughing_first() {
+    // Radial drilling is measured but not warned, so it is never offered
+    // roughing first, and asking is refused with the reason.
+    let mut app = crankshaft("load-rough-drill", 25.0, &[("radial_drilling", Vec::new())]);
+    let id = app.project().operations()[0].id;
+    let refused = app.add_roughing_before(id).unwrap_err().to_string();
+    assert!(refused.contains("not warned"), "{refused}");
+}
+
+#[test]
+fn req_sim_16_a_whole_number_stock_to_leave_is_carried_to_the_added_roughing() {
+    // A stock to leave saved as a whole number (1, not 1.0) is the same
+    // allowance: the roughing added before the operation leaves at least it
+    // (decision record 0698, TL-3; the follow-up to #1051's review).
+    let mut app = crankshaft("load-rough-whole", 25.0, &[finish()]);
+    let finish_id = app.project().operations()[0].id;
+    app.set_parameter(
+        finish_id,
+        "stock_to_leave",
+        Some(ParameterValue::Integer(1)),
+    )
+    .unwrap();
+    assert_eq!(
+        app.project()
+            .operation(finish_id)
+            .and_then(|o| o.parameters.get("stock_to_leave").cloned()),
+        Some(ParameterValue::Integer(1)),
+        "the whole number is kept as it was set"
+    );
+    let rough = app.add_roughing_before(finish_id).unwrap();
+    let leave = app
+        .project()
+        .operation(rough)
+        .and_then(|o| o.parameters.get("stock_to_leave").cloned());
+    assert_eq!(leave, Some(ParameterValue::Number(1.0)));
+}
+
+/// Helical finishing on the crankshaft blank with Limit tool load `on`.
+fn helical_on_the_blank(name: &str, on: bool) -> Application {
+    let mut app = crankshaft(
+        name,
+        25.0,
+        &[(
+            "helical_finishing",
+            vec![("stepover", 1.0), ("tolerance", 0.1)],
+        )],
+    );
+    let id = app.project().operations().first().unwrap().id;
+    app.set_parameter(
+        id,
+        openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD,
+        Some(ParameterValue::Flag(on)),
+    )
+    .unwrap();
+    app
+}
+
+#[test]
+fn req_op_29_the_limit_is_the_operations_tool_load_limit_and_not_a_field() {
+    // The relief holds each layer to the limit the simulation measures
+    // against (decision record 0698, Q3 and Q4), so the form shows no second
+    // field for it, and with Limit tool load on it does not offer Finishing
+    // layers (the owner's answer A).
+    let mut app = helical_on_the_blank("relief-form", true);
+    let id = app.project().operations().first().unwrap().id;
+    let values = openchuck_app::operation::parameter_values(
+        app.project(),
+        app.project().operations().first().unwrap(),
+        app.strategies(),
+    )
+    .unwrap();
+    assert_eq!(
+        values
+            .values
+            .get(openchuck_path::load_relief::parameter::TOOL_LOAD_LIMIT),
+        Some(&openchuck_path::ParameterValue::Number(2.0 * 2.0 * 3.175))
+    );
+    let names: Vec<String> = app
+        .parameter_form(id)
+        .unwrap()
+        .fields
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert!(names.iter().any(|n| n == "limit_tool_load"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "tool_load_limit"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "finishing_layers"), "{names:?}");
+    app.set_parameter(
+        id,
+        openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD,
+        Some(ParameterValue::Flag(false)),
+    )
+    .unwrap();
+    let names: Vec<String> = app
+        .parameter_form(id)
+        .unwrap()
+        .fields
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert!(names.iter().any(|n| n == "finishing_layers"), "{names:?}");
+}
+
+#[test]
+fn req_op_29_req_sim_16_limit_tool_load_relieves_the_finish_on_the_blank() {
+    // The record's acceptance case: the crankshaft blank finished with no
+    // roughing. With Limit tool load on, the heavy stretches are cut first
+    // in layers, so the simulation finds far fewer stretches past the
+    // limit (fewer than two thirds), and the short ones left are warned by
+    // name.
+    let over = |on: bool| {
+        let app = helical_on_the_blank(if on { "relief-on" } else { "relief-off" }, on);
+        let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
+        let simulation = run.simulation.as_ref().unwrap();
+        let load = simulation
+            .setups
+            .first()
+            .unwrap()
+            .operations
+            .first()
+            .unwrap()
+            .load
+            .as_ref()
+            .unwrap();
+        (load.over, tool_load_warnings(&run))
+    };
+    let (off, _) = over(false);
+    let (on, warnings) = over(true);
+    assert!(3 * on < 2 * off, "off {off}, on {on}");
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("shorter than three tool diameters")),
+        "{warnings:?}"
+    );
 }

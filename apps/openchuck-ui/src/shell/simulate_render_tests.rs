@@ -25,8 +25,17 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 fn surface_fixture(name: &str) -> (Rig, Arc<openchuck_app::stockplay::StockSurface>) {
     let mut rig = simulated(name);
-    let deadline = Instant::now() + Duration::from_secs(120);
-    while rig.shell.viewport.stock_surface().is_none() {
+    // The final cut part, with its colours: only it carries them (issue
+    // #454).
+    rig.shell.play.set_bands_on(true);
+    rig.shell.play.go_to_end();
+    let deadline = Instant::now() + crate::testing::wait_limit(120);
+    while rig
+        .shell
+        .viewport
+        .stock_surface()
+        .is_none_or(|s| s.bands.is_none() || !s.can_pick())
+    {
         rig.frame(Vec::new());
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));

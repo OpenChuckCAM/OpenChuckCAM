@@ -24,6 +24,11 @@ inputs:
   version:
     description: The release version (X.Y.Z), for `release`.
     default: ""
+  tag:
+    description: >
+      The release tag, for `release`: `app-v<version>` (the default) or, for a release candidate,
+      `app-v<version>-rc<N>`.
+    default: ""
   nightly-date:
     description: The date of the nightly build (YYYY-MM-DD), for `nightly`.
     default: ""
@@ -74,6 +79,7 @@ runs:
       env:
         MODE: ${{ inputs.mode }}
         VERSION: ${{ inputs.version }}
+        TAG: ${{ inputs.tag }}
         NIGHTLY: ${{ inputs.nightly-date }}
         RELEASES: ${{ inputs.releases }}
       run: |
@@ -88,15 +94,21 @@ runs:
         [ "$MODE" != release ] || [ -n "$VERSION" ] || { echo "::error::mode release needs the input version"; exit 1; }
         [ "$MODE" != nightly ] || [ -n "$NIGHTLY" ] || { echo "::error::mode nightly needs the input nightly-date"; exit 1; }
         case "$MODE" in
-          preview) guide="$work/latest"; python3 user-docs/tools/build.py --out "$guide" ;;
+          preview)
+            guide="$work/latest"; python3 user-docs/tools/build.py --out "$guide"
+            # A trial copy for a release (issue 1004): built from the same source as a release's own
+            # copy, so a mistake in the text that tells a release's reader where to download fails the
+            # pull request, not the release. Only its download links are checked; it is not published.
+            python3 user-docs/tools/build.py --out "$work/trial/v0.0.0" --version 0.0.0 --tag app-v0.0.0
+            python3 user-docs/tools/check.py --site "$work/trial/v0.0.0" --release-downloads 0.0.0 ;;
           nightly) guide="$work/latest"; python3 user-docs/tools/build.py --out "$guide" --nightly "$NIGHTLY" ;;
           release)
             guide="$work/v$VERSION"
-            python3 user-docs/tools/build.py --out "$guide" --version "$VERSION" --tag "app-v$VERSION"
+            python3 user-docs/tools/build.py --out "$guide" --version "$VERSION" --tag "${TAG:-app-v$VERSION}"
             # The release checks (stamp, release notes, screenshots) fail the step only after the site
             # checks below have run too, so one run reports every problem, and a dry run (where the
             # release workflow tolerates this step's failure) still exercises lychee and the Nu checker.
-            python3 user-docs/tools/check.py --site "$guide" --release "$VERSION" --screens strict || release_failed=1
+            python3 user-docs/tools/check.py --site "$guide" --release "$VERSION" --tag "${TAG:-app-v$VERSION}" --screens strict || release_failed=1
             screens=strict ;;
           *) echo "::error::unknown mode '$MODE'"; exit 1 ;;
         esac
