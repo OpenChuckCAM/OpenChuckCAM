@@ -137,6 +137,8 @@ fn project(name: &str) -> (PathBuf, Application, OperationId) {
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(0.8),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     let snapshot = ToolSnapshot {
@@ -344,6 +346,8 @@ fn req_op_11_req_tl_05_each_material_gives_its_own_feed_and_a_missing_one_is_nam
             plunge_feed: FeedRate(60.0),
             stepover: Millimetres(0.3),
             stepdown: Millimetres(0.5),
+
+            largest_cut_section: None,
         },
     );
     app.execute(Command::Replace(Item::Tool(snapshot))).unwrap();

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.90.0
+
+- **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.
+
 ## 0.89.0
 
 - **Family release (0.89.0; SE-PERF; issues #1014, #1043 and #1070):** `openchuck-path` splits a B-spline piece that closes on itself across, bounds a trim segment from the hull cells it crosses, and keeps a ray's crossing on a face's edge; `openchuck-gcode`'s replay check accepts poses one written unit of A apart when the words are held as binary32 floats; no change to this crate.

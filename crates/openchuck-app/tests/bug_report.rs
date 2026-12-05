@@ -49,7 +49,7 @@ fn sources(name: &str) -> Sources {
     let project = home.join("Projects").join("demo");
     write(
         &project.join("project.toml"),
-        "schema = 30\nname = \"demo\"\n",
+        "schema = 31\nname = \"demo\"\n",
     );
     write(
         &project.join("setups").join("a.toml"),

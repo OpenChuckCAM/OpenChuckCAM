@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (TOOL-LOAD, TL-1b; issue #844; decision 0698, accepted)
+
+- **Changed:** the project schema is 31 (`file::SCHEMA`) and the tool library schema 3 (`tools::LIBRARY_SCHEMA`): a cutting-data entry may hold `largest_cut_section`, written only when set. A tool file declares library schema 3 only when one of its entries holds it, else the lower number it had, so released builds still read it. The 30 to 31 and 2 to 3 steps change only the number and refuse an older tool file that already holds the field.
+
 ## Unreleased (MOPUP-1, PR B7; issue #864; decision 0703, accepted)
 
 - **Changed:** the standalone tool library has its own schema, now 2 (`tools::LIBRARY_SCHEMA`, the newest read). A tool file declares the lowest schema that holds it: 2 when its tool has a `stick_out`, else 1; tool set files declare 1. Schema 1 files read as before, and nothing is rewritten on reading.

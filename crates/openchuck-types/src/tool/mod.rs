@@ -426,6 +426,12 @@ pub struct CuttingData {
     pub stepover: Millimetres,
     /// Default stepdown between passes, along the tool axis.
     pub stepdown: Millimetres,
+    /// The most material the tool should remove per millimetre it travels
+    /// in this material, in mm² (SIM-16, decision record 0698): about the
+    /// depth of cut times the width of cut. Written only when set; an entry
+    /// without it takes the rule of the record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub largest_cut_section: Option<f64>,
 }
 
 impl CuttingData {
@@ -449,6 +455,9 @@ impl CuttingData {
         require_positive(&format!("{field}.plunge_feed"), self.plunge_feed.0)?;
         require_positive(&format!("{field}.stepover"), self.stepover.0)?;
         require_positive(&format!("{field}.stepdown"), self.stepdown.0)?;
+        if let Some(section) = self.largest_cut_section {
+            require_positive(&format!("{field}.largest_cut_section"), section)?;
+        }
         if self.stepover.0 > tool.diameter.0 {
             return Err(Error::invalid(
                 format!("{field}.stepover"),
