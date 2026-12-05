@@ -524,6 +524,10 @@ default-filter = '''not (
 # SIMUL-EDGE 2 Dec 2026: step_accuracy's selection set holding a flat end's contact, 151 s (see the coverage profile).
 # PATH-QUALITY 29 Nov 2026 (issue #1013): facing_approach's thread-count test of Round on the Baluster bar, 110 s (see the coverage profile).
 # CI-HYGIENE 3 Dec 2026 (OI-2330): seven tests over a minute, 69 to 252 s (see the coverage profile).
+# 5 Dec 2026 (decision 0746, the Thorough gouge check on by default for a ball end): side by side,
+# uninstrumented, 4 threads, `main` then this change: held_region's simultaneous finishing beside a
+# held start 70.3 to 128.6 s, the reference jobs at 1 and N threads 142.5 to 168.3 s, the lobed
+# sample end to end 95.0 to 122.4 s, its committed project 39.1 to 53.2 s; all were already listed.
 # TABS-CHECK 1 Nov 2026: the sixteen tests added to the coverage profile above (times there).
 default-filter = '''
     test(~finest_setting_is_within)

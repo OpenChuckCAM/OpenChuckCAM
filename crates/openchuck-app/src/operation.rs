@@ -2527,7 +2527,10 @@ mod tests {
         operation
             .parameters
             .insert(parameter::THOROUGH_CHECK.to_owned(), Value::Flag(false));
-        assert_eq!(super::placement_refinement(&strategy, &operation, None), None);
+        assert_eq!(
+            super::placement_refinement(&strategy, &operation, None),
+            None
+        );
     }
 
     use super::*;
