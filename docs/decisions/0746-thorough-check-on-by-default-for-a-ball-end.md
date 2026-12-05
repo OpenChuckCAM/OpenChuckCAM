@@ -1,9 +1,9 @@
 # 0746: the Thorough gouge check is on by default for a ball end (OP-12, NFR-04)
 
 - **Status:** Proposed on 5 Dec 2026, built to the project owner's answer B of 5 Dec 2026 (relayed, decision 0049). Awaiting the owner's acceptance of this record.
-- **Number:** 0746, the next free number across `main` (`50d2aeb6`) and the unmerged branches (0745 the highest), provisional until release. No schema number: the project file is unchanged. No spike.
+- **Number:** 0746, the next free number across `main` (`50d2aeb6`, rechecked at `9aec810f`) and the unmerged branches (0745 the highest), provisional until release. No schema number: the project file is unchanged. No spike.
 - **Date:** 5 Dec 2026.
-- **Issues:** none filed. OI-2331 (on the open docs pull request #1147: the default move check does not catch a cut into a sharp convex tip; #1107 waits on it through OI-2303).
+- **Issues:** none filed. OI-2331 (added by #1147: the default move check does not catch a cut into a sharp convex tip; #1107 waits on it through OI-2303).
 - **Requirements:** OP-12 (never cut into the model beyond the tolerance for the tool), NFR-04 (time), GC-07 and NFR-06 (determinism, unchanged). `docs/requirements.md` and `docs/architecture.md` are not edited.
 - **Amends:** [decision 0729](0729-continuous-seed-and-whole-tool-clearance.md), the Thorough gouge check's default (off for every tool, the owner's answer of 29 Nov 2026): it is now on for a ball end where the operation does not set it. Nothing else of 0729 changes. [Decision 0730](0730-cheaper-move-proof.md) (SP-16) and OI-2311 are unchanged and now cover the other tools only.
 
@@ -81,5 +81,5 @@ Branch `lane/lane-simul-edge` from `main` `50d2aeb6`; 5 Dec 2026; a 4 vCPU Linux
 
 ## Open items
 
-- OI-2331 (on #1147): settled for a ball end by this record; flat ends and bull noses wait on G.
+- OI-2331: its row says it is settled for a ball end by this record; it stays open for flat ends and bull noses, which wait on G.
 - OI-2311: unchanged; now covers the default of the tools other than a ball end.
