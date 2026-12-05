@@ -36,6 +36,11 @@ use crate::{AppError, Application, JobHandle, Regeneration};
 /// must is refused with a hint to raise it or to coarsen the simulation cell.
 pub const DEFAULT_PLAYBACK_MEMORY: usize = 1_536 * 1024 * 1024;
 
+/// The memory the deviation points A and B may hold by default, in bytes:
+/// the user's setting "Memory for deviation data" changes it (decision
+/// 0747).
+pub const DEFAULT_DEVIATION_MEMORY: usize = 1024 * 1024 * 1024;
+
 /// The fewest moves between two checkpoints inside an operation.
 pub(crate) const MIN_CHECKPOINT_SPACING: usize = 1_000;
 
@@ -57,6 +62,82 @@ struct SetupPlay {
     finished: std::sync::OnceLock<Arc<StockSurface>>,
 }
 
+/// One of the two deviation points the user holds (decision 0747).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Mark {
+    /// Point A.
+    A,
+    /// Point B.
+    B,
+}
+
+impl Mark {
+    /// Both points, A first.
+    pub const BOTH: [Mark; 2] = [Mark::A, Mark::B];
+
+    /// The point's letter.
+    #[must_use]
+    pub fn letter(self) -> char {
+        match self {
+            Mark::A => 'A',
+            Mark::B => 'B',
+        }
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Mark::A => 0,
+            Mark::B => 1,
+        }
+    }
+}
+
+/// What a held point keeps: where it is, the samples of its comparison, and
+/// its cut part in the compact form (whole-triangle colours, no picker),
+/// which is let go past the memory cap and made again when shown.
+struct Held {
+    cursor: Cursor,
+    setup: SetupId,
+    samples: Arc<SurfaceSamples>,
+    compact: Option<Arc<StockSurface>>,
+    /// The order points were held in, the older having the smaller number.
+    order: u64,
+}
+
+impl Held {
+    fn bytes(&self) -> usize {
+        self.samples.memory_bytes() + self.compact.as_ref().map_or(0, |c| c.memory_bytes())
+    }
+}
+
+/// The deviation points A and B and the cap on what they hold.
+struct HeldPoints {
+    slots: [Option<Held>; 2],
+    next_order: u64,
+    limit: usize,
+}
+
+impl HeldPoints {
+    fn bytes(&self) -> usize {
+        self.slots.iter().flatten().map(Held::bytes).sum()
+    }
+
+    /// Lets go of compact forms, the older point's first, until the points
+    /// hold no more than the cap or only samples are left.
+    fn enforce(&mut self) {
+        let mut order: Vec<usize> = (0..2).filter(|i| self.slots[*i].is_some()).collect();
+        order.sort_by_key(|i| self.slots[*i].as_ref().map(|h| h.order));
+        for i in order {
+            if self.bytes() <= self.limit {
+                return;
+            }
+            if let Some(held) = self.slots[i].as_mut() {
+                held.compact = None;
+            }
+        }
+    }
+}
+
 /// The simulation of every setup with its checkpoints, to give the stock at a
 /// point of the playback.
 pub struct StockPlayback {
@@ -68,6 +149,8 @@ pub struct StockPlayback {
     kept: Mutex<Option<Arc<(usize, Checkpoint)>>>,
     /// How many sample indexes were built, for tests (issue #538).
     samples_built: std::sync::atomic::AtomicUsize,
+    /// The deviation points A and B (decision 0747).
+    points: Mutex<HeldPoints>,
 }
 
 impl std::fmt::Debug for StockPlayback {
@@ -366,6 +449,73 @@ impl StockPlayback {
         self.setup_at(cursor).is_ok_and(|(_, finished)| finished)
     }
 
+    fn points(&self) -> std::sync::MutexGuard<'_, HeldPoints> {
+        self.points.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Where the point `mark` is, when it is held.
+    pub fn held_cursor(&self, mark: Mark) -> Option<Cursor> {
+        self.points().slots[mark.index()].as_ref().map(|h| h.cursor)
+    }
+
+    /// The point held at exactly `cursor`, if any.
+    pub fn mark_at(&self, cursor: Cursor) -> Option<Mark> {
+        let points = self.points();
+        Mark::BOTH.into_iter().find(|m| {
+            points.slots[m.index()]
+                .as_ref()
+                .is_some_and(|h| h.cursor == cursor)
+        })
+    }
+
+    /// Lets go of the point `mark`, so it keeps nothing.
+    pub fn release(&self, mark: Mark) {
+        self.points().slots[mark.index()] = None;
+    }
+
+    /// The memory the held points keep, in bytes.
+    pub fn deviation_bytes(&self) -> usize {
+        self.points().bytes()
+    }
+
+    /// Whether the point `mark` keeps its cut part in the compact form (it
+    /// does not past the cap: only its samples are kept).
+    pub fn compact_kept(&self, mark: Mark) -> bool {
+        self.points().slots[mark.index()]
+            .as_ref()
+            .is_some_and(|h| h.compact.is_some())
+    }
+
+    /// Sets the cap on what the held points keep ("Memory for deviation
+    /// data"), letting go of the compact forms the new cap does not fit.
+    pub fn set_deviation_memory(&self, bytes: usize) {
+        let mut points = self.points();
+        points.limit = bytes;
+        points.enforce();
+    }
+
+    /// Holds a generated point: in the free place, else in the older point's
+    /// (a third replaces the older). Returns the place taken.
+    fn hold(&self, held: Held) -> Mark {
+        let mut points = self.points();
+        let mark = Mark::BOTH
+            .into_iter()
+            .find(|m| points.slots[m.index()].is_none())
+            .unwrap_or_else(|| {
+                let order = |m: Mark| points.slots[m.index()].as_ref().map(|h| h.order);
+                if order(Mark::A) <= order(Mark::B) {
+                    Mark::A
+                } else {
+                    Mark::B
+                }
+            });
+        let order = points.next_order;
+        points.next_order += 1;
+        points.slots[mark.index()] = Some(Held { order, ..held });
+        points.enforce();
+        mark
+    }
+
     /// How many checkpoints are kept in all.
     pub fn checkpoints(&self) -> usize {
         self.setups
@@ -525,6 +675,11 @@ impl Application {
                     setups,
                     kept: Mutex::new(None),
                     samples_built: std::sync::atomic::AtomicUsize::new(0),
+                    points: Mutex::new(HeldPoints {
+                        slots: [None, None],
+                        next_order: 0,
+                        limit: DEFAULT_DEVIATION_MEMORY,
+                    }),
                 })
             })
     }
@@ -634,6 +789,138 @@ impl Application {
                     }
                     Ok(())
                 })
+            },
+        )
+    }
+
+    /// "Generate current deviation data": measures the stock at `cursor`
+    /// afresh against the finished part, and holds the result as point A or
+    /// B of `playback` (the free one, else the older), as a job (the owner's
+    /// decision of 26 Nov 2026, decision 0747). Gives the point taken. A
+    /// generation stopped holds nothing.
+    pub fn start_current_deviation(
+        &self,
+        playback: &Arc<StockPlayback>,
+        cursor: Cursor,
+    ) -> JobHandle<Mark> {
+        let playback = Arc::clone(playback);
+        let location = self.document.location.clone();
+        self.jobs.submit(
+            "generate deviation data",
+            self.events_tx.clone(),
+            move |context| {
+                let (index, _) = playback.setup_at(cursor)?;
+                let setup = playback.setups.get(index).ok_or_else(|| {
+                    AppError::Playback("no simulation covers this move".to_owned())
+                })?;
+                let run = Arc::clone(playback.timeline.run());
+                let setup_ref = run
+                    .project
+                    .setup(setup.id)
+                    .ok_or_else(|| AppError::Playback("the setup has no part".to_owned()))?;
+                let model = setup_ref
+                    .part
+                    .and_then(|id| run.project.models().iter().find(|m| m.id == id))
+                    .ok_or_else(|| AppError::Playback("the setup has no part".to_owned()))?;
+                let cell = run.project.simulation().cell.0;
+                context.check_cancelled()?;
+                let part = crate::model::setup_part(&location, model, setup_ref, context)?;
+                // The file is read now: a part edited behind the application
+                // is not the one the run was made with (decision 0492).
+                if part.hash != model.hash {
+                    return Err(AppError::PartChanged(model.label()));
+                }
+                let target = crate::workholding::setup_deviation_target(setup_ref, part.mesh)?;
+                let stock = playback.stock_at(cursor, context)?;
+                context.check_cancelled()?;
+                let options = DeviationOptions::for_cell(cell);
+                let deviation = openchuck_sim::compare_classified(
+                    &stock,
+                    &target.mesh,
+                    &options,
+                    &|t, p, n| target.classify(t, p, n),
+                    context,
+                )?;
+                let mesh = stock_mesh(&stock);
+                drop(stock);
+                context.check_cancelled()?;
+                let samples = Arc::new(SurfaceSamples::with_reach(&deviation.points, None, cell));
+                drop(deviation);
+                // The compact form: whole-triangle colours, no picker.
+                let compact =
+                    StockSurface::new(mesh, setup.id, setup.model, Some(&samples), false, context)?;
+                context.check_cancelled()?;
+                Ok(playback.hold(Held {
+                    cursor,
+                    setup: setup.id,
+                    samples,
+                    compact: Some(Arc::new(compact)),
+                    order: 0,
+                }))
+            },
+        )
+    }
+
+    /// The cut part of the held point `mark`: its compact form (colours by
+    /// whole triangles, no picker), or with `refine` the full form (faces in
+    /// pieces, and the picker), made from the point's samples. A compact
+    /// form let go past the cap is made again, and kept only if the cap
+    /// allows (decision 0747).
+    pub fn start_held_surface(
+        &self,
+        playback: &Arc<StockPlayback>,
+        mark: Mark,
+        refine: bool,
+    ) -> JobHandle<Arc<StockSurface>> {
+        let playback = Arc::clone(playback);
+        self.jobs.submit(
+            "stock at deviation point",
+            self.events_tx.clone(),
+            move |context| {
+                let (cursor, setup_id, samples, kept) = {
+                    let points = playback.points();
+                    let held = points.slots[mark.index()].as_ref().ok_or_else(|| {
+                        AppError::Playback(format!("point {} is not held", mark.letter()))
+                    })?;
+                    (
+                        held.cursor,
+                        held.setup,
+                        Arc::clone(&held.samples),
+                        held.compact.clone(),
+                    )
+                };
+                if !refine && let Some(kept) = kept {
+                    return Ok(kept);
+                }
+                let setup = playback
+                    .setups
+                    .iter()
+                    .find(|s| s.id == setup_id)
+                    .ok_or_else(|| {
+                        AppError::Playback("no simulation covers this move".to_owned())
+                    })?;
+                let mesh = playback.mesh_at(cursor, context)?;
+                let surface = Arc::new(StockSurface::new(
+                    mesh,
+                    setup.id,
+                    setup.model,
+                    Some(&samples),
+                    refine,
+                    context,
+                )?);
+                if !refine {
+                    let mut points = playback.points();
+                    let limit = points.limit;
+                    let others: usize = points.bytes();
+                    if let Some(held) = points.slots[mark.index()].as_mut()
+                        && held.cursor == cursor
+                        && held.compact.is_none()
+                        && others + surface.memory_bytes() <= limit
+                    {
+                        held.compact = Some(Arc::clone(&surface));
+                    }
+                }
+                Ok(surface)
             },
         )
     }

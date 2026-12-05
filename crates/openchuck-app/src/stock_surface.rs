@@ -84,6 +84,20 @@ impl StockSurface {
         }
     }
 
+    /// The memory the surface holds, as near as is known: its mesh and the
+    /// values of its triangles, for the cap on deviation data (decision
+    /// 0747).
+    pub(crate) fn memory_bytes(&self) -> usize {
+        let mesh = self.mesh.vertices.len() * 24 + self.mesh.triangles.len() * 12;
+        let bands = self.bands.as_ref().map_or(0, |b| {
+            let pieces = b.pieces.as_ref().map_or(0, |p| {
+                p.mesh.vertices.len() * 24 + p.mesh.triangles.len() * 16
+            });
+            b.values.len() * 16 + self.mesh.triangles.len() * 4 + pieces
+        });
+        mesh + bands
+    }
+
     /// Whether the surface was made with its picker, or has nothing to pick:
     /// a frame made while playback plays has none, so pointing at it finds
     /// nothing (the owner's decision D5 on issue #382; decision record 0322).
@@ -358,6 +372,16 @@ fn coordinate(point: Point3, axis: usize) -> f64 {
 }
 
 impl SurfaceSamples {
+    /// The memory the indexes hold, as near as is known (decision 0747).
+    pub(crate) fn memory_bytes(&self) -> usize {
+        let tree = |t: &Tree| t.points.len() * 24 + t.samples.len() * 4 + t.boxes.len() * 48;
+        tree(&self.counted)
+            + tree(&self.all)
+            + (self.values.len() + self.behind.len()) * 24
+            + self.unmeasured.len()
+            + self.slots.len() * 4
+    }
+
     #[cfg(test)]
     pub(crate) fn new(points: &[DeviationPoint], cell: f64) -> Self {
         Self::with_reach(points, None, cell)
