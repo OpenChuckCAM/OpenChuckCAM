@@ -215,6 +215,8 @@ fn project_with(
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(0.8),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     let items = vec![

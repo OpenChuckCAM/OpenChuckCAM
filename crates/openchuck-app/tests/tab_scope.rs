@@ -139,6 +139,8 @@ fn build_with(name: &str, shape: ToolShape) -> Built {
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(2.0),
             stepdown: Millimetres(2.0),
+
+            largest_cut_section: None,
         },
     )]);
     let snapshot = ToolSnapshot {

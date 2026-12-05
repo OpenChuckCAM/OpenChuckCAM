@@ -2400,3 +2400,71 @@ fn req_nfr_07_a_bad_or_premature_stick_out_is_refused_naming_the_file() {
         "{err}"
     );
 }
+
+/// Schema 31 (decision record 0698, Q3): a cutting-data entry gains the
+/// optional Largest cut section. A current file keeps it as saved and writes
+/// it only when set; a schema 30 file without it loads with none; a schema 30
+/// tool file that already holds it is refused naming the file (SIM-16,
+/// TL-05, PRJ-04, NFR-07).
+#[test]
+fn req_sim_16_req_prj_04_a_largest_cut_section_is_new_in_schema_31() {
+    let base_dir = temp_dir("lcs-base");
+    file::save(&sample(), &base_dir).unwrap();
+    let base = read_tree(&base_dir);
+    let entry = |extra: &str| {
+        format!(
+            "\n[cutting_data.oak]\nspindle_speed = 18000.0\nfeed_per_tooth = 0.03\n\
+             plunge_feed = 300.0\nstepover = 2.4\nstepdown = 1.5\n{extra}"
+        )
+    };
+    let with = |name: &str, extra: &'static str, schema: Option<&'static str>| {
+        copy_tree_with(&base, name, move |path, text| {
+            if path != TOOL_FILE {
+                return text.to_owned();
+            }
+            let text = match schema {
+                Some(s) => text.replacen(&current(), s, 1),
+                None => text.to_owned(),
+            };
+            format!("{text}{}", entry(extra))
+        })
+    };
+    // Without the field: written without it, read back as none.
+    let plain = with("lcs-plain", "", None);
+    let loaded = file::load(&plain).unwrap();
+    let data = loaded.tools()[0].cutting_data["oak"];
+    assert_eq!(data.largest_cut_section, None);
+    let again = temp_dir("lcs-plain-resaved");
+    file::save(&loaded, &again).unwrap();
+    assert!(
+        !read_tree(&again)
+            .values()
+            .any(|t| t.contains("largest_cut_section")),
+        "unset is not written"
+    );
+    // With it: kept byte for byte.
+    let stated = with("lcs-stated", "largest_cut_section = 3.17\n", None);
+    let loaded = file::load(&stated).unwrap();
+    assert_eq!(
+        loaded.tools()[0].cutting_data["oak"].largest_cut_section,
+        Some(3.17)
+    );
+    let resaved = temp_dir("lcs-resaved");
+    file::save(&loaded, &resaved).unwrap();
+    assert_eq!(read_tree(&resaved), read_tree(&stated));
+    // A schema 30 file without it loads; one that holds it is refused.
+    let old = with("lcs-30", "", Some("schema = 30\n"));
+    file::load(&old).unwrap();
+    let early = with(
+        "lcs-early-30",
+        "largest_cut_section = 3.17\n",
+        Some("schema = 30\n"),
+    );
+    let err = file::load(&early).unwrap_err().to_string();
+    assert!(
+        err.contains("000000000014")
+            && err.contains("largest_cut_section")
+            && err.contains("schema 31"),
+        "{err}"
+    );
+}

@@ -984,6 +984,8 @@ fn tool(name: &str, number: u32, shape: ToolShape, diameter: f64, flutes: f64) -
             plunge_feed: FeedRate(200.0),
             stepover: Millimetres(0.3),
             stepdown: Millimetres(2.0),
+
+            largest_cut_section: None,
         },
     );
     ToolSnapshot {
