@@ -293,9 +293,11 @@ pub struct ToolGap {
     /// found: an answer a caller accepted from the bounds alone
     /// ([`GapQuery::accept`]), or a search cut short ([`GapQuery::pieces`]).
     pub upper: f64,
-    /// The face point under the tool point where `upper` was found. With no
-    /// real value found (`upper` infinite), the tool's tip, which need not be
-    /// on the part.
+    /// Where the answer was found, of one of two kinds. With a real value
+    /// (`upper` finite): the face point under the tool point where `upper`
+    /// was found, on the part. With none (`upper` infinite): the tool's tip,
+    /// which need not be on the part, so a caller reading `at` as a place on
+    /// the part must check `upper` first.
     pub at: Point3,
 }
 
@@ -2237,6 +2239,25 @@ fn ended(best: Option<(f64, Point3, f64)>, lower: f64, limit: f64, tip: Point3) 
     })
 }
 
+/// A piece's real value (height, face point, pose), each point kept with
+/// the pose it was found at: the open region's lowest point where it is not
+/// below the face; else the clipped region's, at most zero (the piece's gap
+/// is at most the open region's, held at zero).
+fn piece_value(
+    near: Option<(f64, Point3, f64)>,
+    near_clipped: Option<(f64, Point3, f64)>,
+    has_clips: bool,
+) -> Option<(f64, Point3, f64)> {
+    match near {
+        Some(v) if !has_clips || v.0 >= 0.0 => Some(v),
+        Some((_, at, f)) => Some(match near_clipped {
+            Some(c) if c.0 < 0.0 => c,
+            _ => (0.0, at, f),
+        }),
+        None => near_clipped.map(|(h, at, f)| (h.min(0.0), at, f)),
+    }
+}
+
 /// What a piece's bounds gave ([`Search::bound`]).
 enum Bound {
     /// No tool point counts over the piece.
@@ -2782,7 +2803,7 @@ impl Search<'_, '_> {
         let has_clips = !clipped.clips.is_empty();
         let (mut open_lower, mut clipped_lower) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
         let mut near: Option<(f64, Point3, f64)> = None;
-        let mut near_clipped: Option<(f64, Point3)> = None;
+        let mut near_clipped: Option<(f64, Point3, f64)> = None;
         for &f in &poses {
             // Nothing counts when the whole tool over the face is deeper
             // than the layer.
@@ -2860,9 +2881,9 @@ impl Search<'_, '_> {
                     .fold(f64::NEG_INFINITY, f64::max);
                 clipped_lower = clipped_lower.max(bound);
                 if let Some((h, at)) = self.body.found(&clipped, &lam, f, floor)
-                    && near_clipped.is_none_or(|(b, _)| h < b)
+                    && near_clipped.is_none_or(|(b, _, _)| h < b)
                 {
-                    near_clipped = Some((h, at));
+                    near_clipped = Some((h, at, f));
                 }
             }
         }
@@ -2875,14 +2896,7 @@ impl Search<'_, '_> {
         // A real value: the open region's lowest point where it is not
         // below the face; else the clipped region's, at most zero (the
         // piece's gap is at most the open region's, held at zero).
-        let value = match near {
-            Some((h, at, f)) if !has_clips || h >= 0.0 => Some((h, at, f)),
-            Some((_, at, f)) => Some(match near_clipped {
-                Some((hc, atc)) if hc < 0.0 => (hc, atc, f),
-                _ => (0.0, at, f),
-            }),
-            None => near_clipped.map(|(h, at)| (h.min(0.0), at, fm)),
-        };
+        let value = piece_value(near, near_clipped, has_clips);
         if let Some((h, at, f)) = value {
             hint = f;
             if self.best.is_none_or(|(b, _, _)| h - e < b) {
@@ -3124,5 +3138,35 @@ mod tests {
         let at = Point3::new(0.0, 0.0, 0.0);
         let gap = ended(Some((-0.01, at, -0.008)), -0.012, 0.0125, tip).unwrap();
         assert_eq!((gap.lower, gap.upper, gap.at), (-0.012, -0.008, at));
+    }
+
+    #[test]
+    fn req_op_12_a_clipped_witness_keeps_the_pose_it_was_found_at() {
+        // The witness below a face is a point found at one pose; the pose
+        // recorded with it is that pose, not the open region's (#1133).
+        let open = Point3::new(1.0, 0.0, 0.0);
+        let clip = Point3::new(2.0, 0.0, 0.0);
+        // The open region's lowest point is below the face's plane: it is
+        // the value, at its own pose.
+        assert_eq!(
+            piece_value(Some((0.1, open, 0.25)), Some((-0.2, clip, 0.75)), false),
+            Some((0.1, open, 0.25))
+        );
+        // Open region below the face: the clipped point and its own pose.
+        assert_eq!(
+            piece_value(Some((-0.1, open, 0.25)), Some((-0.2, clip, 0.75)), true),
+            Some((-0.2, clip, 0.75))
+        );
+        // No clipped point below the face: held at zero at the open pose.
+        assert_eq!(
+            piece_value(Some((-0.1, open, 0.25)), Some((0.3, clip, 0.75)), true),
+            Some((0.0, open, 0.25))
+        );
+        // No open point: the clipped one, at most zero, at its own pose.
+        assert_eq!(
+            piece_value(None, Some((0.3, clip, 0.75)), true),
+            Some((0.0, clip, 0.75))
+        );
+        assert_eq!(piece_value(None, None, true), None);
     }
 }
