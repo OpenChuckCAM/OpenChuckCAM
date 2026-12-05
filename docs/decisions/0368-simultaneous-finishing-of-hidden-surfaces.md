@@ -178,3 +178,64 @@ Tests named after the requirements (AGENTS.md), written first and seen failing. 
 | 3 | The drive's passes of simultaneous finishing did not check a shank wider than the cutting part: with a 1 mm ball on a 3.175 mm shank, the spiral took the shank 1.09 mm into a 3 mm slot's edges. Closed: the owner chose option A with the breaks said (31 Oct 2026, relayed); every pass now checks it (item 7). (OI-1456) | Closed | |
 | 4 | Faces square to the rotary axis under an overhang (the side walls of a T-slot groove round the axis) lie in no section, so they are neither driven nor reported; the groove's floor under the lips is reported. (OI-1457) | When such a part is to be finished | A test part and a sampling across X |
 | 5 | `CompositeSurface` and `BrepSurface` keep the default `drop_tool_above`, which ignores the bound (item 8): the same answers, no faster. (OI-1458) | When generation speed on such parts is worked on | Overrides with tests |
+
+## Follow-up, 29 Nov 2026: a flat-bottomed tool on a hidden-surface pass (issue #1010, lane SE-PERF)
+
+**The defect.** On a hidden surface the move test (`deviation`, the contour branch) reads how deep the point the dropped tool comes to rest on lies inside the tool at the straight move's pose. A point on the tool's straight side stays on that side however far the tool is moved along its axis, so the reading is 0 for a contact on the flank, whatever the tool's body does. A flat end or a bull nose is all flank above its bottom face. Between two positions close together on the part, with A turning far (the tool leaning up to 90 degrees on a wall), the body sweeps through the wall while the middle, the quarter points and every pose of the long-move test read nothing. On the STL blisk with a 3 mm flat end that cut up to 1.99 mm (360,422 surface samples beyond one 0.1 mm cell; Simulate fails the run); in a plain 6 mm keyway, 0.25 mm. Generation gave no warning.
+
+**The change.** With a flat-bottomed tool (`Plan::flat_bottom`: a flat end or a bull nose), a move on a hidden-surface pass that travels further than the tool's cutting radius (decision 0363 item 2's measure: the larger of the tip's straight distance and A's arc at the tip's distance from the rotary axis) is not fed: the pass breaks there and its ends are linked. Ball-ended tools, and the passes over the surfaces the drive reaches, are unchanged.
+
+It is a rule, not a better test: it removes the moves the test cannot judge. Three other forms were measured and rejected:
+
+- The same rule for every tool: clean on the blisk, but three existing ball-end tests fail (`..._on_a_hidden_wall_the_tool_axis_is_the_reachable_one_nearest_the_normal`: 11 positions left on the keyway's walls, 71 before; `..._two_pins_side_by_side_are_cut_all_round`: 0.0296 mm left; `..._a_shank_wider_than_the_cutter_never_meets_the_part`: 467 hidden positions of over 1,000). With a ball on a wall almost every move travels further than the reach while the tool only slides along the wall.
+- Splitting such a move instead of breaking the pass: 0.1440 mm stays on the blisk at 1,164 samples however finely it is split (to the reach, a quarter and a tenth of it). So that residue is not the sweep between two positions. Not traced: a possible third cause.
+- A test of the flank (whether the surface comes nearer the tool's axis than its radius less the tolerance, at poses a quarter of the reach apart; split, then break): the existing tests pass, but the blisk still has 0.4178 mm at 136,317 samples, and the two-blade test still fails, where the cut is by the bottom rim rolling over the blade's top edge.
+
+**The choice.**
+
+The owner chose (c) on 29 Nov 2026 (relayed by the coordinator session, session_01CFw3bzew7zizFQ91L5tvT7): this rule is the default, in force when the operation's Thorough gouge check (decision SIMUL-EDGE-1) is off; with the check on, the proven check applies. Ball-ended tools stay outside the rule. A ball end has the same blindness above its hemisphere, and that stays open (OI-2287).
+
+**Verification.**
+
+- Tests, written first, each seen failing without the rule:
+  - `openchuck-path` `simultaneous_hidden::req_op_12_req_op_20_a_flat_end_is_not_fed_through_a_blade_on_a_hidden_pass`: two separate radial blades, a 3 mm flat end, the independent outline checker along every cutting move. Without the rule the deepest cut is 0.1372 mm; with it 0.0038 mm, and nothing over 0.02 mm is left on the blades' sides (1,700 points) either way.
+  - `simultaneous_hidden::req_op_12_req_op_20_a_flat_end_finishes_a_keyways_walls_and_cuts_nothing_in`: the 6 mm keyway. Without the rule 0.2523 mm is cut into the part; with it 0.0073 mm. The walls have at most 0.0040 mm left and no area is reported unreached, with and without it.
+  - About 11 s together, uninstrumented.
+- Suites, release: `openchuck-path` 160 library and 957 integration tests pass; `openchuck-app` 324 and 663; `openchuck-cli` 7, 35 and 50. No test or golden file changed.
+- Programs against `main`'s, byte for byte: the lobed part, the crankshaft and the STL blisk with a ball end are identical. The STL blisk with a flat end changes (103,355 lines; 98,644 before).
+- Simulate at a 0.1 mm cell, the STL blisk with a 3 mm flat end:
+
+  | | `main` | The rule | The proven check (`23fab1b`) |
+  | --- | --- | --- | --- |
+  | Deepest overcut | 1.9884 mm | 0.0522 mm | 0.0522 mm |
+  | Samples beyond one cell | 360,422 | 0 | 0 |
+  | Samples with over 0.1 mm left | 396,382 | 405,081 | 402,849 |
+  | Generation time alone | 13.3 s | 10.6 s | 865.5 s |
+
+**Not verified.**
+
+- A bull nose: one case measured (3 mm, 0.5 mm corner radius, the 6 mm keyway). The rule changes nothing there; the deepest cut is 0.0158 mm with and without it, 0.006 mm over the tolerance, and is not traced.
+- A flat-bottomed tool on a STEP part.
+- A ball end has the same blindness above its hemisphere (OI-2287). On the three ball-end cases measured nothing is beyond one cell; that is evidence on those parts, not a proof.
+- The STEP test files ran no tests (no STEP kernel in the container): CI shows them. Coverage was not measured (`cargo-llvm-cov` is not installed there).
+- Generated G-code remains the user's to verify (NFR-12).
+
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
+
+Added 3 Dec 2026, after acceptance: not built on `main`. The rule of this section is not in `main`'s code; the section is kept as the record of what was measured (the owner's ruling in the follow-up of 3 Dec 2026 below).
+
+## Follow-up, 3 Dec 2026: the rule of 29 Nov 2026 is not on `main`; issue #1010's tests pass there by another change (lane SE-PERF)
+
+Accepted by the project owner on 3 Dec 2026 (relayed by the coordinator, decision 0049), with the ruling below. It changes no code.
+
+**What happened.** The follow-up above was built on lane SE-PERF's `claude/lane-se-perf-1010-hidden-surface-jump` (draft pull request #1068) and is not merged. Pull request #1057 (lane SIMUL-EDGE, library 0.86.0) took the section's two tests and makes them pass by a different change, [decision 0729](0729-continuous-seed-and-whole-tool-clearance.md)'s plan step 2, O3: a move's cut in is also read at the face the dropped tool rests on, on every pass. That record's verification table gives the two tests' results with it (0.0038 mm and 0.0042 mm), and its measurement on the STL blisk with a 3 mm flat end (0.0522 mm deepest overcut at a 0.1 mm cell, the figure the rule gave).
+
+**The state on `main`.** `Plan::refine_from` has no rule that breaks a flat-bottomed tool's long move on a hidden-surface pass. The owner's choice (c) of 29 Nov 2026 named that rule as the default with the Thorough gouge check off; `main` reaches the tests' results with O3 instead.
+
+**The ruling.** The owner ruled on 3 Dec 2026 (relayed by the coordinator session, session_01CFw3bzew7zizFQ91L5tvT7):
+
+- Pull request #1057's method ([decision 0729](0729-continuous-seed-and-whole-tool-clearance.md), plan step 2) stands in place of the rule of 29 Nov 2026. Choice (c) of that follow-up named the rule as the default with the Thorough gouge check off; that part of it no longer holds. Pull requests #1067 and #1068 are closed unmerged, and issue #1010 is closed by #1057.
+- The section of 29 Nov 2026 above is kept as the record of what was measured, marked as not built on `main`.
+- OI-2287 (a ball end's straight side on a hidden-surface pass) stays open, reworded for O3 in the register with this section.
+
+**Not verified.** Lane SE-PERF has not re-measured the rule against O3 on `main` at `f62e8f2d`: the comparison above is from decision 0729's own figures. Whether O3 also judges a ball end's straight side on a hidden-surface pass (OI-2287) was not tested. Generated G-code remains the user's to verify (NFR-12).

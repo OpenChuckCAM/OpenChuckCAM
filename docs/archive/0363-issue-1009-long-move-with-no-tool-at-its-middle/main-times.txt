@@ -1,0 +1,5 @@
+step_ball rc=0 257.3 s peakMB=152 workerMB=12 lines=93761
+blisk_ball rc=0 63.7 s peakMB=225 workerMB=0 lines=129862
+blisk_flat rc=0 13.3 s peakMB=159 workerMB=0 lines=98644
+crank_stl rc=0 2.6 s peakMB=24 workerMB=0 lines=20506
+lobed rc=0 2.6 s peakMB=113 workerMB=0 lines=1818
