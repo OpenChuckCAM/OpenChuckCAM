@@ -1175,8 +1175,9 @@ fn scale_notes(
     viewport: &Viewport,
 ) -> Vec<(std::sync::Arc<egui::Galley>, Color32)> {
     viewport
-        .scale_notes()
+        .scale_rows_note()
         .into_iter()
+        .chain(viewport.scale_notes())
         .map(|text| {
             let colour = if text == crate::viewport::PART_CHANGED_NOTE {
                 roles::OVERLAY_TEXT

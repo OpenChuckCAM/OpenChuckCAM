@@ -287,7 +287,7 @@ fn group_digits(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -2702,6 +2702,15 @@ mod tests {
     /// The colour of a class of move.
     fn class_colour(class: PathClass) -> Colour {
         class_look(class).0
+    }
+
+    /// The chips write a move number with thousands separators.
+    #[test]
+    fn req_sim_05_a_point_s_move_number_has_thousands_separators() {
+        assert_eq!(group_digits(0), "0");
+        assert_eq!(group_digits(999), "999");
+        assert_eq!(group_digits(9_946), "9,946");
+        assert_eq!(group_digits(1_234_567), "1,234,567");
     }
 
     #[test]

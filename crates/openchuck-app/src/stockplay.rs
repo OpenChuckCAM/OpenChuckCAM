@@ -83,13 +83,6 @@ impl Mark {
             Mark::B => 'B',
         }
     }
-
-    fn index(self) -> usize {
-        match self {
-            Mark::A => 0,
-            Mark::B => 1,
-        }
-    }
 }
 
 /// What a held point keeps: where it is, the samples of its comparison, and
@@ -112,26 +105,44 @@ impl Held {
 
 /// The deviation points A and B and the cap on what they hold.
 struct HeldPoints {
-    slots: [Option<Held>; 2],
+    a: Option<Held>,
+    b: Option<Held>,
     next_order: u64,
     limit: usize,
 }
 
 impl HeldPoints {
+    fn slot(&self, mark: Mark) -> &Option<Held> {
+        match mark {
+            Mark::A => &self.a,
+            Mark::B => &self.b,
+        }
+    }
+
+    fn slot_mut(&mut self, mark: Mark) -> &mut Option<Held> {
+        match mark {
+            Mark::A => &mut self.a,
+            Mark::B => &mut self.b,
+        }
+    }
+
     fn bytes(&self) -> usize {
-        self.slots.iter().flatten().map(Held::bytes).sum()
+        self.a.iter().chain(self.b.iter()).map(Held::bytes).sum()
     }
 
     /// Lets go of compact forms, the older point's first, until the points
     /// hold no more than the cap or only samples are left.
     fn enforce(&mut self) {
-        let mut order: Vec<usize> = (0..2).filter(|i| self.slots[*i].is_some()).collect();
-        order.sort_by_key(|i| self.slots[*i].as_ref().map(|h| h.order));
-        for i in order {
+        let mut order: Vec<(u64, Mark)> = Mark::BOTH
+            .into_iter()
+            .filter_map(|m| self.slot(m).as_ref().map(|h| (h.order, m)))
+            .collect();
+        order.sort_by_key(|(order, _)| *order);
+        for (_, mark) in order {
             if self.bytes() <= self.limit {
                 return;
             }
-            if let Some(held) = self.slots[i].as_mut() {
+            if let Some(held) = self.slot_mut(mark).as_mut() {
                 held.compact = None;
             }
         }
@@ -461,22 +472,20 @@ impl StockPlayback {
 
     /// Where the point `mark` is, when it is held.
     pub fn held_cursor(&self, mark: Mark) -> Option<Cursor> {
-        self.points().slots[mark.index()].as_ref().map(|h| h.cursor)
+        self.points().slot(mark).as_ref().map(|h| h.cursor)
     }
 
     /// The point held at exactly `cursor`, if any.
     pub fn mark_at(&self, cursor: Cursor) -> Option<Mark> {
         let points = self.points();
-        Mark::BOTH.into_iter().find(|m| {
-            points.slots[m.index()]
-                .as_ref()
-                .is_some_and(|h| h.cursor == cursor)
-        })
+        Mark::BOTH
+            .into_iter()
+            .find(|m| points.slot(*m).as_ref().is_some_and(|h| h.cursor == cursor))
     }
 
     /// Lets go of the point `mark`, so it keeps nothing.
     pub fn release(&self, mark: Mark) {
-        self.points().slots[mark.index()] = None;
+        *self.points().slot_mut(mark) = None;
     }
 
     /// The memory the held points keep, in bytes.
@@ -487,7 +496,8 @@ impl StockPlayback {
     /// Whether the point `mark` keeps its cut part in the compact form (it
     /// does not past the cap: only its samples are kept).
     pub fn compact_kept(&self, mark: Mark) -> bool {
-        self.points().slots[mark.index()]
+        self.points()
+            .slot(mark)
             .as_ref()
             .is_some_and(|h| h.compact.is_some())
     }
@@ -506,9 +516,9 @@ impl StockPlayback {
         let mut points = self.points();
         let mark = Mark::BOTH
             .into_iter()
-            .find(|m| points.slots[m.index()].is_none())
+            .find(|m| points.slot(*m).is_none())
             .unwrap_or_else(|| {
-                let order = |m: Mark| points.slots[m.index()].as_ref().map(|h| h.order);
+                let order = |m: Mark| points.slot(m).as_ref().map(|h| h.order);
                 if order(Mark::A) <= order(Mark::B) {
                     Mark::A
                 } else {
@@ -517,7 +527,7 @@ impl StockPlayback {
             });
         let order = points.next_order;
         points.next_order += 1;
-        points.slots[mark.index()] = Some(Held { order, ..held });
+        *points.slot_mut(mark) = Some(Held { order, ..held });
         points.enforce();
         mark
     }
@@ -682,7 +692,8 @@ impl Application {
                     kept: Mutex::new(None),
                     samples_built: std::sync::atomic::AtomicUsize::new(0),
                     points: Mutex::new(HeldPoints {
-                        slots: [None, None],
+                        a: None,
+                        b: None,
                         next_order: 0,
                         limit: DEFAULT_DEVIATION_MEMORY,
                     }),
@@ -885,7 +896,7 @@ impl Application {
             move |context| {
                 let (cursor, setup_id, samples, kept) = {
                     let points = playback.points();
-                    let held = points.slots[mark.index()].as_ref().ok_or_else(|| {
+                    let held = points.slot(mark).as_ref().ok_or_else(|| {
                         AppError::Playback(format!("point {} is not held", mark.letter()))
                     })?;
                     (
@@ -918,7 +929,7 @@ impl Application {
                     let mut points = playback.points();
                     let limit = points.limit;
                     let others: usize = points.bytes();
-                    if let Some(held) = points.slots[mark.index()].as_mut()
+                    if let Some(held) = points.slot_mut(mark).as_mut()
                         && held.cursor == cursor
                         && held.compact.is_none()
                         && others + surface.memory_bytes() <= limit

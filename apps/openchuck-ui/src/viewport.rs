@@ -1125,6 +1125,17 @@ impl Viewport {
         }
     }
 
+    /// What the rows of the scale mean, the first line under it (decision
+    /// 0747).
+    pub(crate) fn scale_rows_note(&self) -> Option<String> {
+        self.scale_bands().map(|bands| {
+            format!(
+                "0: on the finished surface (within \u{b1}{:.3} mm); above 0: material still to remove; below 0: cut under the finished surface",
+                bands.tolerance
+            )
+        })
+    }
+
     /// Says the cut part's colours are of a deviation point, for the colour
     /// scale's title ("Point A · move 9,946"), or of the end of the program
     /// (`None`; decision 0747).
@@ -1138,13 +1149,7 @@ impl Viewport {
         if self.part_changed {
             notes.push(PART_CHANGED_NOTE.to_owned());
         }
-        // What the rows of the scale mean (decision 0747).
-        if let Some(bands) = self.scale_bands() {
-            notes.push(format!(
-                "0: on the finished surface (within \u{b1}{:.3} mm); above 0: material still to remove; below 0: cut under the finished surface",
-                bands.tolerance
-            ));
-        }
+
         // The pieces' budget ran out (decision 0514 item 3).
         if self
             .scale_bands()
