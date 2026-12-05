@@ -2925,8 +2925,8 @@ pub(crate) mod tests {
             toolpath: false,
         });
         viewport.set_part_bands(Some((model, overcut_bands())));
-        let middle = pos2(200.0, 200.0);
-        frame_at(&mut viewport, &ctx, pos2(190.0, 200.0), false, 0.0);
+        let middle = pos2(280.0, 200.0);
+        frame_at(&mut viewport, &ctx, pos2(270.0, 200.0), false, 0.0);
         frame_at(&mut viewport, &ctx, middle, false, 0.1);
         frame_at(&mut viewport, &ctx, middle, false, 0.2 + PROBE_PAUSE);
         let t = viewport.probe_hover.expect("the part is under the pointer");
@@ -2974,8 +2974,8 @@ pub(crate) mod tests {
         );
         assert!(texts.iter().any(|t| t == "Not measured"), "{texts:?}");
         // Clear of the colour scale's box, which its legend rows make taller.
-        let middle = pos2(230.0, 160.0);
-        frame_at(&mut viewport, &ctx, pos2(220.0, 160.0), false, 0.0);
+        let middle = pos2(280.0, 170.0);
+        frame_at(&mut viewport, &ctx, pos2(270.0, 170.0), false, 0.0);
         frame_at(&mut viewport, &ctx, middle, false, 0.1);
         frame_at(&mut viewport, &ctx, middle, false, 0.2 + PROBE_PAUSE);
         let t = viewport.probe_hover.expect("the part is under the pointer");
@@ -3676,7 +3676,7 @@ pub(crate) mod tests {
         let mut viewport = Viewport::new(true);
         viewport.set_scene(view, true);
         viewport.set_view(StandardView::Top);
-        let middle = pos2(200.0, 170.0);
+        let middle = pos2(280.0, 170.0);
         // Inside the view, beside the cube and clear of the overlays.
         let off = pos2(20.0, 120.0);
         // Without the colours there is no probe.
@@ -3734,7 +3734,7 @@ pub(crate) mod tests {
             model,
             openchuck_app::pathview::deviation_bands(&values, 0.1),
         )));
-        let middle = pos2(200.0, 170.0);
+        let middle = pos2(280.0, 170.0);
         frame_at(&mut viewport, &ctx, pos2(190.0, 170.0), false, 0.0);
         frame_at(&mut viewport, &ctx, middle, false, 0.1);
         frame_at(&mut viewport, &ctx, middle, false, 0.2 + PROBE_PAUSE);
@@ -3764,7 +3764,7 @@ pub(crate) mod tests {
             model,
             openchuck_app::pathview::deviation_bands(&values, 0.1),
         )));
-        let middle = pos2(200.0, 170.0);
+        let middle = pos2(280.0, 170.0);
         frame_at(&mut viewport, &ctx, pos2(190.0, 170.0), false, 0.0);
         frame_at(&mut viewport, &ctx, middle, false, 0.1);
         frame_at(&mut viewport, &ctx, middle, false, 0.2 + PROBE_PAUSE);
