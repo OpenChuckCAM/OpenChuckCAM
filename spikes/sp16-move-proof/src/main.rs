@@ -629,6 +629,8 @@ fn judge_cmd(a: &[String]) {
     let moves = read_moves(&a[1]);
     let shape = Shape { ball: a[2] == "ball", radius: 1.5, flute: 16.0 };
     let measure_c = a[3] == "c";
+    // `p`: the product's own pose query (measure C, not independent).
+    let by_product = a[3] == "p";
     let verdicts: Vec<bool> = std::fs::read_to_string(&a[4]).unwrap().lines().map(|l| l == "1").collect();
     let class = a[5].as_str();
     let n: usize = a[6].parse().unwrap();
@@ -644,35 +646,46 @@ fn judge_cmd(a: &[String]) {
     let total = idx.len();
     let step = (total / n.max(1)).max(1);
     let chosen: Vec<usize> = idx.into_iter().step_by(step).take(n).collect();
-    let geom = Geometry::of_mesh(&part.mesh).unwrap();
     let tool = ConvexTool::new(&shape.profile()).unwrap();
+    let profile = shape.profile();
+    let surf = MeshSurface::new(&part.mesh).unwrap();
     let t = Instant::now();
     let results: Vec<(usize, f64, f64, usize)> = std::thread::scope(|sc| {
         let chunks: Vec<Vec<usize>> = (0..4).map(|k| chosen.iter().copied().skip(k).step_by(4).collect()).collect();
         let hs: Vec<_> = chunks
             .into_iter()
             .map(|c| {
-                let (geom, tool, moves) = (&geom, &tool, &moves);
+                let (tool, moves, part, surf, profile) = (&tool, &moves, &part, &surf, &profile);
                 sc.spawn(move || {
                     c.into_iter()
                         .map(|i| {
                             let m = &moves[i];
+                            // The checker gets the triangles within the tool's
+                            // reach of the move (its box over the move, grown
+                            // by 0.5 mm): it is independent of the candidates,
+                            // and much faster than on the whole mesh.
+                            let geom = if by_product { None } else { Some(Geometry::of_mesh(&crop(part, m, shape)).unwrap()) };
                             let settings = Settings { margin: 1.0, tolerance: judge_tol(), budget: if measure_c { 50_000 } else { 1_000_000 } };
                             let (mut up, mut lo, mut errs) = (f64::INFINITY, f64::INFINITY, 0usize);
                             let poses = judge_poses();
                             for k in 0..poses {
                                 let (tip, axis) = m.pose(f64::from(k) / f64::from(poses - 1));
-                                let r = if measure_c {
-                                    geom.face_gap(tool, p3(tip), v3(axis), LAYER * m.allowed, m.allowed, &settings)
+                                let r = if by_product {
+                                    let line = ToolLine { origin: p3(tip), axis: UnitVec3::new(v3(axis)).unwrap() };
+                                    surf.tool_gap_with(profile, &line, &GapQuery::pose(LAYER * m.allowed), &|i| part.errors.get(i as usize).copied().unwrap_or(0.0), part.largest)
+                                        .map(|g| (g.upper, g.lower))
+                                        .ok_or(())
+                                } else if measure_c {
+                                    geom.as_ref().unwrap().face_gap(tool, p3(tip), v3(axis), LAYER * m.allowed, m.allowed, &settings).map(|b| (b.upper, b.lower)).map_err(|_| ())
                                 } else {
-                                    geom.clearance(tool, p3(tip), v3(axis), &settings)
+                                    geom.as_ref().unwrap().clearance(tool, p3(tip), v3(axis), &settings).map(|b| (b.upper, b.lower)).map_err(|_| ())
                                 };
                                 match r {
-                                    Ok(b) => {
-                                        up = up.min(b.upper);
-                                        lo = lo.min(b.lower);
+                                    Ok((u, l)) => {
+                                        up = up.min(u);
+                                        lo = lo.min(l);
                                     }
-                                    Err(_) => errs += 1,
+                                    Err(()) => errs += 1,
                                 }
                             }
                             (i, up, lo, errs)
@@ -691,7 +704,7 @@ fn judge_cmd(a: &[String]) {
     let deepest = results.iter().map(|r| r.1).fold(f64::INFINITY, f64::min);
     println!(
         "judge {} class {class}: {} of {total} moves x {} poses (checker tolerance {} mm) in {:.0} s; deepest {deepest:.6}; a pose deeper than the allowance {allow}: {shown} (both bounds {proven_deeper}); deeper than the allowance less the largest triangle error: {within_err}; checker errors {errs}",
-        if measure_c { "measure C (face_gap)" } else { "tool-side (clearance)" },
+        if by_product { "measure C (the product's pose query, not independent)" } else if measure_c { "measure C (face_gap)" } else { "tool-side (clearance)" },
         results.len(),
         judge_poses(),
         judge_tol(),
@@ -707,4 +720,31 @@ fn judge_poses() -> u32 {
 }
 fn judge_tol() -> f64 {
     std::env::var("SP16_JUDGE_TOL").ok().and_then(|s| s.parse().ok()).unwrap_or(5e-4)
+}
+
+/// The triangles whose boxes meet the tool's box over the move, grown by
+/// 0.5 mm.
+fn crop(part: &Part, m: &Move, shape: Shape) -> TriangleMesh {
+    let reach = shape.flute + shape.radius + 0.5;
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for k in 0..=32 {
+        let (tip, _) = m.pose(f64::from(k) / 32.0);
+        for j in 0..3 {
+            lo[j] = lo[j].min(tip[j] - reach);
+            hi[j] = hi[j].max(tip[j] + reach);
+        }
+    }
+    let mut out = TriangleMesh::default();
+    for i in 0..part.mesh.triangles.len() {
+        let Some(t) = part.mesh.triangle(i) else { continue };
+        let c = |p: &Point3| [p.x, p.y, p.z];
+        let out_of = (0..3).any(|j| t.iter().all(|p| c(p)[j] > hi[j]) || t.iter().all(|p| c(p)[j] < lo[j]));
+        if out_of {
+            continue;
+        }
+        let base = u32::try_from(out.vertices.len()).unwrap();
+        out.vertices.extend_from_slice(&t);
+        out.triangles.push([base, base + 1, base + 2]);
+    }
+    out
 }
