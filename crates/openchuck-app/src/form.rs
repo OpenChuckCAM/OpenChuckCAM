@@ -287,12 +287,12 @@ pub fn parameter_form(
     let on_step = crate::operation::on_step_part(project, op);
     let contact_problem = exact_contact_problem(project, registry, op);
     // The tool's cutting diameter, for a length that can be the tool's.
-    let tool_diameter = project
+    let tool_profile = project
         .tools()
         .iter()
         .find(|t| Some(t.id) == op.tool)
-        .and_then(|t| t.tool.profile().ok())
-        .map(|p| 2.0 * p.cutting_radius());
+        .and_then(|t| t.tool.profile().ok());
+    let tool_diameter = tool_profile.as_ref().map(|p| 2.0 * p.cutting_radius());
     let fields = schema
         .parameters
         .iter()
@@ -329,7 +329,20 @@ pub fn parameter_form(
                     default.map(ParameterValue::Integer),
                 ),
                 ParameterKind::Flag { default } => {
-                    (FieldKind::Flag, Some(ParameterValue::Flag(*default)))
+                    // The Thorough gouge check follows the tool where the
+                    // operation does not set it (decision record 0746).
+                    let by_tool = (spec.name
+                        == openchuck_path::simultaneous::parameter::THOROUGH_CHECK)
+                        .then(|| {
+                            tool_profile
+                                .as_ref()
+                                .and_then(|p| crate::operation::thorough_by_tool(op, p))
+                        })
+                        .flatten();
+                    (
+                        FieldKind::Flag,
+                        Some(ParameterValue::Flag(by_tool.unwrap_or(*default))),
+                    )
                 }
                 ParameterKind::AngleList { default } => {
                     (FieldKind::Text, Some(ParameterValue::Text(default.clone())))

@@ -184,6 +184,43 @@ fn checked_areas(path: &GeneratedPath) -> usize {
         .count()
 }
 
+/// Where an operation sets nothing, the Thorough gouge check is on for a
+/// tool whose cutting end is one ball and off for every other tool (OP-12;
+/// decision record 0746, the project owner's answer B of 5 Dec 2026,
+/// relayed): a ball end costs 1.6 to 1.9 times, a flat end up to about 20
+/// times, which waits on spike SP-16 (OI-2311).
+#[test]
+fn req_op_12_the_thorough_check_is_on_by_default_for_a_ball_end_only() {
+    use openchuck_path::simultaneous::thorough_default;
+    use openchuck_types::tool::ToolShape;
+    use openchuck_types::units::{Degrees, Millimetres};
+    let profile = |shape: ToolShape| support::tool(shape, 3.0).profile().unwrap();
+    assert!(thorough_default(&profile(ToolShape::BallEnd)));
+    assert!(thorough_default(&ball(6.0).profile().unwrap()));
+    for shape in [
+        ToolShape::FlatEnd,
+        ToolShape::BullNose {
+            corner_radius: Millimetres(0.5),
+        },
+        // A tapered ball's cutting end is a ball and a taper: its cost was not
+        // measured, so it keeps the check off until SP-16.
+        ToolShape::TaperedBall {
+            tip_radius: Millimetres(0.5),
+            taper_half_angle: Degrees(5.0),
+        },
+        ToolShape::VBit {
+            included_angle: Degrees(90.0),
+            tip_diameter: Millimetres(0.0),
+        },
+    ] {
+        assert!(!thorough_default(&profile(shape.clone())), "{shape:?}");
+    }
+    // A bull nose whose corner is the whole radius has a ball's cutting end.
+    assert!(thorough_default(&profile(ToolShape::BullNose {
+        corner_radius: Millimetres(1.5),
+    })));
+}
+
 #[test]
 fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
     let schema = SimultaneousFinishing.schema();
@@ -264,6 +301,14 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
     // Its cost is said in measured words, with no separate note for a
     // flat-bottomed tool (decision record 0729, Q-THOROUGH-FLAT; the
     // project owner's answer B of 29 Nov 2026, relayed).
+    // It says which tools it is on for where the operation does not set it
+    // (decision record 0746).
+    assert!(
+        spec.description
+            .starts_with("On by default for a ball end, off for other tools."),
+        "{}",
+        spec.description
+    );
     for words in [
         "1.6 to 1.8 times with a ball end",
         "2.5 to 19 times with a flat end",

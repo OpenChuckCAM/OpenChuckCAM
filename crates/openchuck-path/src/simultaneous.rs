@@ -508,13 +508,26 @@ fn with_thorough_check(mut schema: ParameterSchema) -> ParameterSchema {
     schema
 }
 
-/// The Thorough gouge check, an Advanced setting off by default (decision
-/// record 0729; the project owner's answer of 29 Nov 2026).
+/// Whether the Thorough gouge check is on for a tool of `profile` where the
+/// operation does not set it (decision record 0746, the project owner's
+/// answer B of 5 Dec 2026, relayed): on when the cutting end is one ball,
+/// the ball of Exact STEP surface contact, and off for every other tool
+/// until spike SP-16 has measured a cheaper proof (OI-2311). The schema's
+/// default stays off; a host resolves it from the tool, as the application
+/// does.
+pub fn thorough_default(profile: &RevolvedProfile) -> bool {
+    crate::ball_radius(profile).is_some()
+}
+
+/// The Thorough gouge check, an Advanced setting. Its schema default is off;
+/// where an operation does not set it, a host turns it on for a ball end
+/// ([`thorough_default`]; decision record 0746, amending 0729).
 fn thorough_check_spec() -> ParameterSpec {
     ParameterSpec {
         name: parameter::THOROUGH_CHECK.to_owned(),
         label: "Thorough gouge check".to_owned(),
-        description: "Checks every move against the part along its whole length, for the whole \
+        description: "On by default for a ball end, off for other tools. Checks every move \
+                      against the part along its whole length, for the whole \
                       cutting part; a wider shank is checked at the tested points. It checks \
                       to within the tolerance measured into the part along each face's \
                       normal, and leaves out and lists the places that could not be shown to \

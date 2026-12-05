@@ -174,7 +174,8 @@ enum Action {
         /// operation for this run (not saved): every move is checked along
         /// its whole length for the whole cutting part; a wider shank is
         /// checked at the tested points. Places that could not be shown to
-        /// stay within the tolerance are left out and listed.
+        /// stay within the tolerance are left out and listed. It is
+        /// already on for an operation with a ball end that does not set it.
         /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
         /// ball end and 2.5 to 19 times with a flat end.
         #[arg(long)]
@@ -201,7 +202,8 @@ enum Action {
         /// operation for this run (not saved): every move is checked along
         /// its whole length for the whole cutting part; a wider shank is
         /// checked at the tested points. Places that could not be shown to
-        /// stay within the tolerance are left out and listed.
+        /// stay within the tolerance are left out and listed. It is
+        /// already on for an operation with a ball end that does not set it.
         /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
         /// ball end and 2.5 to 19 times with a flat end.
         #[arg(long)]

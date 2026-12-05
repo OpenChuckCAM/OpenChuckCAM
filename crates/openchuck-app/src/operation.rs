@@ -23,7 +23,7 @@ use openchuck_path::{
     CompositeSurface, CurveSource, EdgeFollowing, MeshSurface, Notice, ParameterValue,
     PencilFinishing, Protection, RegionConstraint, Registry, RotaryMapping, Shank, StockModel,
     Strategy, StrategyInput, SurfaceSource, WatchedSurface, Window, drill, edge_following,
-    face_flow, generate, generate_in_region, generate_in_zones, pencil, swarf,
+    face_flow, generate, generate_in_region, generate_in_zones, pencil, simultaneous, swarf,
 };
 use openchuck_project::id::{OperationId, SelectionSetId};
 use openchuck_project::{
@@ -71,11 +71,41 @@ pub struct ResolvedValues {
 /// refused on a selected face or missed on an avoided one (the review of
 /// 1 Dec 2026, finding M2; the owner's answer Q-1057-M2 A; issue #1116).
 #[must_use]
-pub fn placement_refinement(strategy: &dyn Strategy, operation: &Operation) -> Option<f64> {
+///
+/// `tool` is the operation's tool's profile: where the operation does not
+/// set the Thorough gouge check, it follows the tool (decision record 0746).
+pub fn placement_refinement(
+    strategy: &dyn Strategy,
+    operation: &Operation,
+    tool: Option<&openchuck_types::tool::RevolvedProfile>,
+) -> Option<f64> {
     if operation.selection_refs().next().is_some() {
         return None;
     }
-    strategy.refined_placement(&stored_values(operation))
+    let mut values = stored_values(operation);
+    if let Some(on) = tool.and_then(|t| thorough_by_tool(operation, t)) {
+        values.insert(
+            simultaneous::parameter::THOROUGH_CHECK.to_owned(),
+            ParameterValue::Flag(on),
+        );
+    }
+    strategy.refined_placement(&values)
+}
+
+/// The Thorough gouge check of a simultaneous finishing `operation` that
+/// does not set it, for a tool of `profile`: on for a ball end, off for any
+/// other tool (decision record 0746, the project owner's answer B of 5 Dec
+/// 2026, relayed). `None` for another strategy, or where the operation sets
+/// it.
+pub(crate) fn thorough_by_tool(
+    operation: &Operation,
+    profile: &openchuck_types::tool::RevolvedProfile,
+) -> Option<bool> {
+    (operation.strategy == simultaneous::NAME
+        && !operation
+            .parameters
+            .contains_key(simultaneous::parameter::THOROUGH_CHECK))
+    .then(|| simultaneous::thorough_default(profile))
 }
 
 pub(crate) fn stored_values(operation: &Operation) -> BTreeMap<String, ParameterValue> {
@@ -276,6 +306,17 @@ pub fn parameter_values(
         values.insert(
             TOOL_LOAD_LIMIT.to_owned(),
             ParameterValue::Number(limit.value),
+        );
+    }
+    // The Thorough gouge check follows the tool where the operation does not
+    // set it: on for a ball end (decision record 0746).
+    if let Some(on) = snapshot
+        .and_then(|s| s.tool.profile().ok())
+        .and_then(|p| thorough_by_tool(operation, &p))
+    {
+        values.insert(
+            simultaneous::parameter::THOROUGH_CHECK.to_owned(),
+            ParameterValue::Flag(on),
         );
     }
     // Pencil clean-up does not cut a stretch shorter than the tool's
@@ -813,7 +854,7 @@ fn generate_unnamed(
     // Face-flow finishing chooses its own faces and drops onto the whole part
     // (OP-28; decision 0525), so its entries, exits and links are checked
     // against the whole part too, walls its face set leaves out included.
-    let refined = placement_refinement(strategy, operation);
+    let refined = placement_refinement(strategy, operation, Some(&profile));
     let model_surface: Arc<dyn SurfaceSource> = match (&placed.brep, &brep_choice) {
         (Some(brep), Some(choice))
             if !choice.faces.is_empty() && operation.strategy != face_flow::NAME =>
@@ -2462,7 +2503,7 @@ mod tests {
         };
         // No set: on the refined tessellation, as the check measures.
         assert_eq!(
-            super::placement_refinement(&strategy, &operation),
+            super::placement_refinement(&strategy, &operation, None),
             Some(0.003125)
         );
         let set = SelectionSetId::new();
@@ -2477,7 +2518,7 @@ mod tests {
             let mut with = operation.clone();
             add(&mut with, set);
             assert_eq!(
-                super::placement_refinement(&strategy, &with),
+                super::placement_refinement(&strategy, &with, None),
                 None,
                 "with a {name} set"
             );
@@ -2486,7 +2527,7 @@ mod tests {
         operation
             .parameters
             .insert(parameter::THOROUGH_CHECK.to_owned(), Value::Flag(false));
-        assert_eq!(super::placement_refinement(&strategy, &operation), None);
+        assert_eq!(super::placement_refinement(&strategy, &operation, None), None);
     }
 
     use super::*;
@@ -4441,6 +4482,74 @@ mod tests {
     /// The shouldered shaft of the testkit (one sharp inside corner at X 12,
     /// radius 8, and a fillet tessellated in four facets), under pencil
     /// clean-up at a 20 degree crease angle.
+    #[test]
+    fn req_op_12_the_thorough_check_follows_the_tool_where_the_operation_sets_none() {
+        // Decision record 0746 (the project owner's answer B of 5 Dec 2026,
+        // relayed): where a simultaneous finishing operation does not set the
+        // Thorough gouge check, it is on for a ball end and off for any other
+        // tool, in the form (as its default), when the path is made and for
+        // where the tool rests on a STEP part; a value the operation sets is
+        // kept, either way.
+        let registry = Registry::builtin();
+        let strategy = registry.get(simultaneous::NAME).unwrap();
+        let name = simultaneous::parameter::THOROUGH_CHECK;
+        let shapes = [
+            (ToolShape::BallEnd, true),
+            (ToolShape::FlatEnd, false),
+            (
+                ToolShape::BullNose {
+                    corner_radius: Millimetres(0.5),
+                },
+                false,
+            ),
+        ];
+        for (shape, on) in shapes {
+            let f = bar_fixture_with(simultaneous::NAME, "bar.step", shape.clone());
+            let op = f.project.operation(f.operation).unwrap().clone();
+            let profile = f
+                .project
+                .tools()
+                .iter()
+                .find(|t| Some(t.id) == op.tool)
+                .unwrap()
+                .tool
+                .profile()
+                .unwrap();
+            for stored in [None, Some(!on)] {
+                let mut op = op.clone();
+                if let Some(stored) = stored {
+                    op.parameters.insert(name.to_owned(), Value::Flag(stored));
+                }
+                let want = stored.unwrap_or(on);
+                let resolved = parameter_values(&f.project, &op, &registry).unwrap();
+                assert_eq!(
+                    resolved.values.get(name),
+                    Some(&openchuck_path::ParameterValue::Flag(want)),
+                    "{shape:?}, stored {stored:?}"
+                );
+                assert_eq!(
+                    placement_refinement(strategy, &op, Some(&profile)).is_some(),
+                    want,
+                    "{shape:?}, stored {stored:?}"
+                );
+                let mut project = f.project.clone();
+                project.replace(Item::Operation(op.clone())).unwrap();
+                let form = crate::form::parameter_form(&project, &registry, op.id).unwrap();
+                let field = form.fields.iter().find(|x| x.name == name).unwrap();
+                assert_eq!(field.value, Some(Value::Flag(want)), "{shape:?}");
+                assert_eq!(
+                    field.source,
+                    if stored.is_some() {
+                        crate::form::Source::Operation
+                    } else {
+                        crate::form::Source::Default
+                    },
+                    "{shape:?}"
+                );
+            }
+        }
+    }
+
     fn shaft_fixture() -> Fixture {
         let ball = Tool {
             shape: ToolShape::BallEnd,

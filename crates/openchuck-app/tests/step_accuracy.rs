@@ -489,7 +489,7 @@ fn req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_cont
     let place = |op: &Operation| {
         BrepSurface::new(&model)
             .unwrap()
-            .with_refined_placement(placement_refinement(&SimultaneousFinishing, op))
+            .with_refined_placement(placement_refinement(&SimultaneousFinishing, op, None))
             .drop_tool(&profile, &line)
             .unwrap()
     };
