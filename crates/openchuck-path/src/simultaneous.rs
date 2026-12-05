@@ -900,6 +900,10 @@ struct Plan<'a> {
     /// The tool grown for the move check's samples, each with how much,
     /// coarsest first ([`CHECK_LEVELS`]); none with the check off.
     checks: &'a [(f64, RevolvedProfile)],
+    /// The proof of a move by separation from the part's slabs (decision
+    /// record 0731), which settles most moves before the sampled check; none
+    /// with the check off.
+    proof: Option<&'a crate::move_proof::MoveProof>,
     /// The job's cancel, which the Thorough gouge check looks at before each
     /// gap it asks: one pass can take long with it on.
     cancel: &'a CancelToken,
@@ -1198,6 +1202,25 @@ fn run(
     } else {
         Vec::new()
     };
+    // The move proof's slabs, built once from the triangles the gap queries
+    // answer on (decision record 0731).
+    let proof = if thorough {
+        let cover = cutter::convex_cover(&grown).ok_or_else(|| {
+            PathError::refused(
+                crate::topic::SIMULTANEOUS_FINISHING,
+                "the Thorough gouge check cannot check this tool's moves: its profile has no \
+                 convex cover to check them with. Turn the check off or choose another tool"
+                    .to_owned(),
+            )
+        })?;
+        let layer = LAYER * tolerance;
+        let triangles = input.surface.gap_triangles(layer);
+        Some(crate::move_proof::MoveProof::new(
+            &triangles, &cover, tolerance, layer,
+        ))
+    } else {
+        None
+    };
     let mut plan = Plan {
         input,
         region,
@@ -1219,6 +1242,7 @@ fn run(
         allowed: tolerance,
         thorough,
         checks: &checks,
+        proof: proof.as_ref(),
         cancel: context.cancel,
         outside: radius + 1.0,
         sense,
@@ -2350,6 +2374,7 @@ fn adaptive_passes(
             allowed: plan.allowed,
             thorough: plan.thorough,
             checks: plan.checks,
+            proof: plan.proof,
             cancel: plan.cancel,
             outside: plan.outside,
             zones: plan.zones,
@@ -3756,6 +3781,7 @@ impl Plan<'_> {
         // about (the tool reaches no further than its top and radius from
         // the tip).
         let tool_reach = self.drop_profile.top() + self.drop_profile.cutting_radius();
+        let mut reach = 0.0_f64;
         let furthest = rotation.map_or(0.0, |r| {
             let n = r.axis.get();
             let off = |p: Point3| {
@@ -3779,9 +3805,34 @@ impl Plan<'_> {
                 + LAYER * self.allowed
                 + self.checks.first().map_or(0.0, |c| c.0)
                 + sweep.length();
+            reach = near;
             (off(t0).max(off(t0 + sweep)) + tool_reach).min(near)
         });
         let travel = sweep.length() + angle.abs() * furthest;
+        // The proof by separation first (decision record 0731): a move it
+        // proves is within the allowance at every pose; one it does not is
+        // examined by the sampled check, which gives the place and depth of
+        // a failure, and may still prove it.
+        if let Some(proof) = self.proof {
+            let motion = crate::move_proof::Motion {
+                t0,
+                sweep,
+                axis: axis.get(),
+                turn: rotation.map(|r| crate::move_proof::Turn {
+                    point: r.point,
+                    axis: r.axis.get(),
+                    angle,
+                }),
+                reach: rotation.map_or(0.0, |_| reach),
+                travel,
+            };
+            match proof.proves(&motion, &|| self.cancel.is_cancelled()) {
+                crate::move_proof::Proven::Yes | crate::move_proof::Proven::Cancelled => {
+                    return None;
+                }
+                crate::move_proof::Proven::No => {}
+            }
+        }
         let pose = |f: f64| part(f, f).0;
         let (g, grown, profile) = check_motion_until(
             self.input.surface,
