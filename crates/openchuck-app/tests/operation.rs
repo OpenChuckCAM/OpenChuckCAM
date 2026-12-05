@@ -2135,7 +2135,7 @@ fn req_op_12_req_gc_07_a_new_simultaneous_operation_has_the_thorough_check_on_an
     // (the schema's default stays off, decision 0545 D3's pattern), so its
     // program is what it was; other strategies get no such setting.
     use openchuck_path::simultaneous::parameter::THOROUGH_CHECK;
-    let (dir, mut app, op) = project("thorough-default");
+    let (dir, mut app, op) = project("thorough-new");
     let setup = app.project().operation(op).unwrap().setup;
     let tool = app.project().operation(op).unwrap().tool;
     let value = |app: &Application, id| {

@@ -508,8 +508,9 @@ fn with_thorough_check(mut schema: ParameterSchema) -> ParameterSchema {
     schema
 }
 
-/// The Thorough gouge check, an Advanced setting off by default (decision
-/// record 0729; the project owner's answer of 29 Nov 2026).
+/// The Thorough gouge check, an Advanced setting. The schema's default is off,
+/// so an operation saved without it keeps its program (decision record 0729);
+/// a new operation is written with it on (decision record 0747).
 fn thorough_check_spec() -> ParameterSpec {
     ParameterSpec {
         name: parameter::THOROUGH_CHECK.to_owned(),
@@ -519,15 +520,17 @@ fn thorough_check_spec() -> ParameterSpec {
                       to within the tolerance measured into the part along each face's \
                       normal, and leaves out and lists the places that could not be shown to \
                       stay within it. Beside a sharp edge, the tool can come a little nearer \
-                      than the tolerance measured another way. Generation takes longer than without \
-                      the check: on test parts, 1.6 to 1.8 times with a ball end and 2.5 to 19 \
-                      times with a flat end; no bull nose was measured. Exact \
+                      than the tolerance measured another way. A new operation has it on; an \
+                      operation saved before it existed keeps it off, and its program does not \
+                      change. Generation takes longer than without the check: on test parts, \
+                      TIMES; no bull nose was measured. Exact \
                       STEP surface contact says where the tool rests; this check says how the \
                       moves between rests are checked. With it on, on a STEP part, a tool that \
                       Exact STEP surface contact does not place rests within a third of the \
                       tolerance of the exact faces, on the surface this check measures, unless \
                       the operation has a selection set. Off, \
-                      each move is checked at points along it, and nothing between them. Either \
+                      each move is checked at points along it, and nothing between them, so a \
+                      sharp tip or edge between those points can be cut into. Either \
                       way, check the toolpath and the simulation before running the program."
             .to_owned(),
         kind: ParameterKind::Flag { default: false },

@@ -1,6 +1,6 @@
 # 0747: The Thorough gouge check proves each move by separation, and is on by default for new simultaneous finishing operations (OP-12, NFR-04, NFR-06)
 
-- **Status:** Proposed by lane thorough-default on 5 Dec 2026, built to the project owner's approval of 5 Dec 2026 (relayed, decision 0049). Awaiting the owner's acceptance of this record; its pull request stays a draft until then.
+- **Status:** Proposed on 5 Dec 2026, built to the project owner's approval of 5 Dec 2026 (relayed, decision 0049). Awaiting the owner's acceptance of this record; its pull request stays a draft until then.
 - **Number:** 0747, the next free number across `main` and the unmerged branches (0746 the highest, on `lane/lane-simul-edge`), provisional until release. No project schema number: the project file is unchanged (see item 4).
 - **Date:** 5 Dec 2026.
 - **Requirements:** OP-12 (never cut into the model beyond the tolerance for the tool), NFR-04 (the time it may cost), NFR-06 and GC-07 (determinism), NFR-07 (no crash on input), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
