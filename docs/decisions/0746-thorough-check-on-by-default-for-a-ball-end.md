@@ -56,7 +56,27 @@ The owner's answer: **B now, and G for flat ends and bull noses; not F.**
 
 ## Verification
 
-To be completed before the pull request is marked ready.
+Branch `lane/lane-simul-edge` from `main` `50d2aeb6`; 5 Dec 2026; a 4 vCPU Linux container.
+
+- **Tests written first and seen to fail** (with the new signatures in place and no behaviour):
+  - `simultaneous_thorough::req_op_12_the_thorough_check_is_on_by_default_for_a_ball_end_only` (`openchuck-path`): the rule for a ball end, a 6 mm ball, a flat end, a bull nose (0.5 mm corner), a tapered ball, a V-bit, and a bull nose whose corner is the whole radius.
+  - `operation::tests::req_op_12_the_thorough_check_follows_the_tool_where_the_operation_sets_none` (`openchuck-app`): for a ball end, a flat end and a bull nose, with nothing stored and with the opposite value stored, the values a path is made from, where the tool rests on a STEP part (`placement_refinement`) and the form's value and source.
+  - `simultaneous_thorough::req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default` now also checks that the description starts by saying it is on by default for a ball end.
+- **Suites:** `cargo nextest run -p openchuck-app -p openchuck-cli`: 1,229 passed, 1 skipped (32 min, 4 vCPU, golden files included). The `openchuck-path` tests of the Thorough check pass.
+- **Programs** (release builds, the command line's `regenerate`, 4 threads, one run at a time, this branch against `main` `50d2aeb6`, headers removed):
+
+  | Case | Tool | `main` | This change | Program |
+  | --- | --- | --- | --- | --- |
+  | lobed reference job | 3 mm ball | 1.6 s | 2.5 s | identical to `main` with `--thorough-gouge-check` |
+  | crankshaft, STL | 3.175 mm ball | 1.4 s | 4.6 s | identical to `main` with the check (20,506 to 20,578 lines) |
+  | blisk, STL | 3 mm ball | 34.1 s | 62.1 s | identical to `main` with the check (132,508 to 136,273 lines) |
+  | blisk, STEP | 3 mm ball | 166.5 s | 261.8 s | identical to `main` with the check (97,039 to 101,182 lines) |
+  | blisk, STL | 3 mm flat end | 6.7 s | 6.8 s | identical to `main` |
+  | blisk, STEP | 3 mm flat end | 135.8 s | 136.8 s | identical to `main` |
+
+- **Test times** (`cargo nextest run`, 4 threads, the ten simultaneous tests of the two crates side by side, `main` then this change): held_region's simultaneous finishing beside a held start 70.3 to 128.6 s, the reference jobs at 1 and N threads 142.5 to 168.3 s, the lobed sample end to end 95.0 to 122.4 s; the ten together 165 to 219 s. Every test over a minute was already listed in `.config/nextest.toml`; the times are added there.
+- **Checks:** `cargo fmt --all`, `cargo clippy --workspace --all-targets` (no warnings), `cargo xtask deps`, `licences`, `records` and `trace` pass.
+- **Not verified here:** coverage of the changed lines (run before the pull request is marked ready); the guide's site build.
 
 ## Open items
 
