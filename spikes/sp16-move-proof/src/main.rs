@@ -244,8 +244,12 @@ fn part_reach(part: &Part, rp: V, rd: V) -> f64 {
     r
 }
 
-/// How much of the allowance the sagitta may take before a stretch is halved.
-const E_SHARE: f64 = 0.25;
+/// How much of the allowance the sagitta may take before a stretch is halved
+/// (`SP16_E_SHARE`, 0.25 by default).
+fn e_share() -> f64 {
+    static S: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("SP16_E_SHARE").ok().and_then(|s| s.parse().ok()).unwrap_or(0.25))
+}
 /// The shortest stretch a candidate halves to, in mm of travel.
 const MIN_TRAVEL: f64 = 2e-3;
 /// The most stretches a move may take.
@@ -259,7 +263,7 @@ fn o4a(m: &Move, surf: &MeshSurface, part: &Part, profile: &RevolvedProfile, rho
     while let Some((fa, fb)) = stack.pop() {
         let df = fb - fa;
         let e = sagitta(m, df, rho);
-        if e > E_SHARE * m.allowed {
+        if e > e_share() * m.allowed {
             let fm = 0.5 * (fa + fb);
             stack.push((fm, fb));
             stack.push((fa, fm));
@@ -291,7 +295,7 @@ fn o5a(m: &Move, bvh: &gjk::Bvh, shape: Shape, rho: f64, w: &mut Work) -> bool {
     while let Some((fa, fb)) = stack.pop() {
         let df = fb - fa;
         let e = sagitta(m, df, rho);
-        if e > E_SHARE * m.allowed {
+        if e > e_share() * m.allowed {
             let fm = 0.5 * (fa + fb);
             stack.push((fm, fb));
             stack.push((fa, fm));
@@ -328,7 +332,7 @@ fn o4b(m: &Move, slabs: &gjk::Slabs, shape: Shape, rho: f64, w: &mut Work) -> bo
     while let Some((fa, fb)) = stack.pop() {
         let df = fb - fa;
         let e = sagitta(m, df, rho);
-        if e > E_SHARE * m.allowed {
+        if e > e_share() * m.allowed {
             let fm = 0.5 * (fa + fb);
             stack.push((fm, fb));
             stack.push((fa, fm));
@@ -418,6 +422,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("slabtest") {
         slab_test();
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("judge") {
+        judge_cmd(&args[2..]);
         return;
     }
     if args.get(1).map(String::as_str) == Some("ratio") {
@@ -608,5 +616,85 @@ fn slab_test() {
                 println!("ball {ball} lean {lean} lowest {z}: O4b clear {c}, O5a clear {t} (undecided {})", w.undecided);
             }
         }
+    }
+}
+
+/// `judge <part> <moves> <flat|ball> <c|t> <verdicts> <class> <n>`: the
+/// checker at 64 poses of up to `n` moves of a class, spread over the log,
+/// on four threads. Classes: `pass` (the candidate proved), `pass_prodfail`
+/// (proved where the product failed), `fail` (the candidate failed),
+/// `fail_prodpass` (failed where the product proved).
+fn judge_cmd(a: &[String]) {
+    let part = read_part(&a[0]);
+    let moves = read_moves(&a[1]);
+    let shape = Shape { ball: a[2] == "ball", radius: 1.5, flute: 16.0 };
+    let measure_c = a[3] == "c";
+    let verdicts: Vec<bool> = std::fs::read_to_string(&a[4]).unwrap().lines().map(|l| l == "1").collect();
+    let class = a[5].as_str();
+    let n: usize = a[6].parse().unwrap();
+    let idx: Vec<usize> = (0..verdicts.len())
+        .filter(|&i| match class {
+            "pass" => verdicts[i],
+            "pass_prodfail" => verdicts[i] && moves[i].failed,
+            "fail" => !verdicts[i],
+            "fail_prodpass" => !verdicts[i] && !moves[i].failed,
+            _ => panic!("class {class}"),
+        })
+        .collect();
+    let total = idx.len();
+    let step = (total / n.max(1)).max(1);
+    let chosen: Vec<usize> = idx.into_iter().step_by(step).take(n).collect();
+    let geom = Geometry::of_mesh(&part.mesh).unwrap();
+    let tool = ConvexTool::new(&shape.profile()).unwrap();
+    let t = Instant::now();
+    let results: Vec<(usize, f64, f64, usize)> = std::thread::scope(|sc| {
+        let chunks: Vec<Vec<usize>> = (0..4).map(|k| chosen.iter().copied().skip(k).step_by(4).collect()).collect();
+        let hs: Vec<_> = chunks
+            .into_iter()
+            .map(|c| {
+                let (geom, tool, moves) = (&geom, &tool, &moves);
+                sc.spawn(move || {
+                    c.into_iter()
+                        .map(|i| {
+                            let m = &moves[i];
+                            let settings = Settings { margin: 1.0, tolerance: 2e-4, budget: if measure_c { 200_000 } else { 4_000_000 } };
+                            let (mut up, mut lo, mut errs) = (f64::INFINITY, f64::INFINITY, 0usize);
+                            for k in 0..64 {
+                                let (tip, axis) = m.pose(f64::from(k) / 63.0);
+                                let r = if measure_c {
+                                    geom.face_gap(tool, p3(tip), v3(axis), LAYER * m.allowed, m.allowed, &settings)
+                                } else {
+                                    geom.clearance(tool, p3(tip), v3(axis), &settings)
+                                };
+                                match r {
+                                    Ok(b) => {
+                                        up = up.min(b.upper);
+                                        lo = lo.min(b.lower);
+                                    }
+                                    Err(_) => errs += 1,
+                                }
+                            }
+                            (i, up, lo, errs)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    let allow = moves.first().map_or(0.01, |m| m.allowed);
+    let shown = results.iter().filter(|r| r.1 < -allow).count();
+    let proven_deeper = results.iter().filter(|r| r.1 < -allow && r.2 < -allow).count();
+    let within_err = results.iter().filter(|r| r.1 < -(allow - part.largest)).count();
+    let errs: usize = results.iter().map(|r| r.3).sum();
+    let deepest = results.iter().map(|r| r.1).fold(f64::INFINITY, f64::min);
+    println!(
+        "judge {} class {class}: {} of {total} moves x 64 poses in {:.0} s; deepest {deepest:.6}; a pose deeper than the allowance {allow}: {shown} (both bounds {proven_deeper}); deeper than the allowance less the largest triangle error: {within_err}; checker errors {errs}",
+        if measure_c { "measure C (face_gap)" } else { "tool-side (clearance)" },
+        results.len(),
+        t.elapsed().as_secs_f64()
+    );
+    for r in results.iter().filter(|r| r.1 < -(allow - part.largest)).take(8) {
+        println!("  move {} deepest {:.6} lower {:.6}", r.0, r.1, r.2);
     }
 }

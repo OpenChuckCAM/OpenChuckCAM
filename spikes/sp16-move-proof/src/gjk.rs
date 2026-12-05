@@ -346,11 +346,19 @@ impl Tree {
                 if it.planes.iter().any(|(p, q)| dot(*p, body.support(r, neg(*p))) > q + 1e-12) {
                     continue;
                 }
-                // A solid item (a slab) is clipped to the tool's box first:
-                // nothing left, the two are apart; otherwise GJK works on a
-                // small, well-shaped piece instead of a long sliver.
-                let clipped;
-                let corners: &[V] = if it.planes.len() > 2 {
+                let centre = mul(add(blo, bhi), 0.5);
+                let run = |corners: &[V], w: &mut Work| {
+                    let s = |d: V| sub(body.support(r, d), support_of(corners, neg(d)));
+                    let c = mul(corners.iter().fold([0.0; 3], |a, p| add(a, *p)), 1.0 / corners.len() as f64);
+                    gjk(&s, sub(centre, c), &mut w.gjk)
+                };
+                let mut found = run(&it.corners, w);
+                // A solid item (a slab) that GJK leaves undecided is clipped
+                // to the tool's box: nothing left, the two are apart;
+                // otherwise GJK runs again on the small piece instead of a
+                // long sliver.
+                let mut corners_used = it.corners.clone();
+                if found.is_none() && it.planes.len() > 2 {
                     let mut planes = it.planes.clone();
                     for k in 0..3 {
                         let mut e = [0.0; 3];
@@ -358,24 +366,20 @@ impl Tree {
                         planes.push((e, bhi[k]));
                         planes.push((neg(e), -blo[k]));
                     }
-                    clipped = vertices(&planes);
+                    let clipped = vertices(&planes);
                     if clipped.is_empty() {
                         continue;
                     }
-                    &clipped
-                } else {
-                    &it.corners
-                };
-                let s = |d: V| sub(body.support(r, d), support_of(corners, neg(d)));
-                let centre = mul(add(blo, bhi), 0.5);
-                let c = mul(corners.iter().fold([0.0; 3], |a, p| add(a, *p)), 1.0 / corners.len() as f64);
-                match gjk(&s, sub(centre, c), &mut w.gjk) {
+                    found = run(&clipped, w);
+                    corners_used = clipped;
+                }
+                match found {
                     Some(false) => {}
                     found => {
                         if found.is_none() {
                             w.undecided += 1;
                         }
-                        w.last = Some((corners.to_vec(), found));
+                        w.last = Some((corners_used, found));
                         return false;
                     }
                 }
