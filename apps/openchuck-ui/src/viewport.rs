@@ -720,6 +720,9 @@ pub struct Viewport {
     /// The part has changed since the simulation, so it is drawn plain and
     /// the colour scale says so (UI-11; decision 0492).
     part_changed: bool,
+    /// What the cut part's colours are of, when it is a deviation point
+    /// (decision 0747): "Point A · move 9,946".
+    point_label: Option<String>,
     /// Whose values the probe reads, to drop a kept value when it changes.
     probe_source: Option<ProbeSource>,
     stock_surface: Option<Arc<openchuck_app::stockplay::StockSurface>>,
@@ -864,6 +867,7 @@ impl Viewport {
             part_bands: None,
             scene_count: 0,
             part_changed: false,
+            point_label: None,
             probe_source: None,
             stock_surface: None,
             cut_part_solid: false,
@@ -1111,19 +1115,35 @@ impl Viewport {
     }
 
     /// What the colour scale says it colours (NFR-15; decision 0492).
-    pub(crate) fn scale_title(&self) -> &'static str {
+    pub(crate) fn scale_title(&self) -> String {
         if self.part_coloured() {
-            "Part \u{b7} final result"
+            "Part \u{b7} final result".to_owned()
+        } else if let Some(point) = &self.point_label {
+            format!("{point} \u{b7} measured against the finished part")
         } else {
-            "Cut part at the end \u{b7} measured against the finished part"
+            "Cut part at the end \u{b7} measured against the finished part".to_owned()
         }
     }
 
+    /// Says the cut part's colours are of a deviation point, for the colour
+    /// scale's title ("Point A · move 9,946"), or of the end of the program
+    /// (`None`; decision 0747).
+    pub fn set_point_label(&mut self, label: Option<String>) {
+        self.point_label = label;
+    }
+
     /// The lines under the colour scale's own, in order (decision 0492).
-    pub(crate) fn scale_notes(&self) -> Vec<&'static str> {
+    pub(crate) fn scale_notes(&self) -> Vec<String> {
         let mut notes = Vec::new();
         if self.part_changed {
-            notes.push(PART_CHANGED_NOTE);
+            notes.push(PART_CHANGED_NOTE.to_owned());
+        }
+        // What the rows of the scale mean (decision 0747).
+        if let Some(bands) = self.scale_bands() {
+            notes.push(format!(
+                "0: on the finished surface (within \u{b1}{:.3} mm); above 0: material still to remove; below 0: cut under the finished surface",
+                bands.tolerance
+            ));
         }
         // The pieces' budget ran out (decision 0514 item 3).
         if self
@@ -1131,11 +1151,11 @@ impl Viewport {
             .and_then(|b| b.pieces.as_ref())
             .is_some_and(|p| p.capped)
         {
-            notes.push(PIECES_CAPPED_NOTE);
+            notes.push(PIECES_CAPPED_NOTE.to_owned());
         }
         // Only the cut part is coloured, and the part is not ticked.
         if self.bands.is_some() && !self.part_changed && !self.simulate_show.model {
-            notes.push(TICK_PART_NOTE);
+            notes.push(TICK_PART_NOTE.to_owned());
         }
         notes
     }
@@ -3057,9 +3077,19 @@ pub(crate) mod tests {
         let mut viewport = Viewport::new(true);
         viewport.set_step(Some(ViewStep::Simulate));
         viewport.set_bands(Some((ModelId::new(), bands)));
-        assert!(viewport.scale_notes().contains(&PIECES_CAPPED_NOTE));
+        assert!(
+            viewport
+                .scale_notes()
+                .iter()
+                .any(|n| n == PIECES_CAPPED_NOTE)
+        );
         viewport.set_bands(Some((ModelId::new(), pieced_bands())));
-        assert!(!viewport.scale_notes().contains(&PIECES_CAPPED_NOTE));
+        assert!(
+            !viewport
+                .scale_notes()
+                .iter()
+                .any(|n| n == PIECES_CAPPED_NOTE)
+        );
     }
 
     /// Decision 0492 item 3 and UI-11: the colour scale says what it colours.

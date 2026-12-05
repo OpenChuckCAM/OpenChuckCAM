@@ -307,6 +307,12 @@ impl StockPlayback {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Whether a sample index has been built, so the first colours of this
+    /// playback are not waiting for it (decision 0740 item 3).
+    pub fn index_built(&self) -> bool {
+        self.samples_built() > 0
+    }
+
     /// The sample index of the setup at `index`, built from the run's final
     /// comparison the first time it is asked for. `None` when the run has no
     /// comparison for that setup.

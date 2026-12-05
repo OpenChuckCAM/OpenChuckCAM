@@ -1185,7 +1185,7 @@ fn scale_notes(
             };
             (
                 painter.layout(
-                    text.to_owned(),
+                    text,
                     egui::FontId::proportional(11.0),
                     colour,
                     SCALE_NOTE_WIDTH,
