@@ -480,11 +480,13 @@ fn req_op_29_rotary_roughing_cuts_a_heavy_zone_in_two_half_layers() {
     // 0.472 mm (rule 1 on every pass: the owner's answer A to Q-TL2A-TURN,
     // 4 Dec 2026, which drops the turning correction of Q-TL2A-1, under
     // which it was 0.464 mm).
-    for n in on
+    let past: Vec<_> = on
         .notices
         .iter()
         .filter(|n| n.text.contains("could not keep"))
-    {
+        .collect();
+    assert!(!past.is_empty(), "{:?}", on.notices);
+    for n in past {
         assert!(n.text.contains("0.472 mm is allowed"), "{}", n.text);
     }
 }
