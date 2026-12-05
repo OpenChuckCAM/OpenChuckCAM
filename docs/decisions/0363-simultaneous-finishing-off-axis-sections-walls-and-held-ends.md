@@ -63,6 +63,48 @@ Tests named after the requirements (AGENTS.md), written first and seen failing:
 - No golden file changes. Programs change only where the job was refused before, at a held band, or where the new tests apply (a long move that fails at one of its extra poses, a blind test pose, a flat bottom on the normal).
 - `testdata/step/valid/crankshaft.step`: the owner's CrankShaft STEP, with its row in `testdata/README.md`.
 
+## Follow-up, 29 Nov 2026: a long move with no tool position at its middle (issue #1009, lane SE-PERF)
+
+Not a new decision: item 2's rule ("a refusal must not become a gouge", OP-12) applied to a case its tests did not reach. Proposed by lane SE-PERF; the coordinator relayed the owner's rule that a defect fix in the default needs no new choice.
+
+**The defect.** `refine_from` halves a move while its middle and quarter poses fail. Where there is no tool position at the middle at all (no drive point, no planned angle, or the dropped tool meets nothing, as an exact part's drop can between two faces), a pass on a hidden surface or in a limited region breaks there, but a pass over the surfaces the drive reaches did nothing: the move was kept as one fed move, untested, however far apart its ends. On the STEP blisk 460 such moves travel over 4 mm (the longest 31.3 mm, with A turning up to 90 degrees), and they cut up to 0.91 mm into the part. Simulate reports it; generation gave no warning.
+
+**The change.** In that case a move that travels further than the tool's cutting radius (item 2's measure of travel and of a long move) breaks the pass, and the ends are linked as the ends of two passes are. A shorter one is kept, as before: a middle with nothing under it is no reason to break.
+
+**Verification.**
+
+- Tests, written first; the first seen failing on `main` at `e24ea63` ("a cutting move of 4.525 mm from X 8.5048 to X 8.5052 crosses where no tool was found"):
+  - `openchuck-path` `simultaneous::req_op_12_a_long_move_with_no_tool_at_its_middle_is_not_fed_across`: a shaft with a 6 mm shoulder behind a test surface on which the tool finds nothing in a band 0.0002 mm wide at the step. No cutting move crosses it, and both sides are still cut.
+  - `simultaneous::req_op_12_a_short_move_with_no_tool_at_its_middle_is_kept`: a plain cylinder with such a gap gives the same path as without it.
+  - Both assert that the gap was met. 0.7 s together, uninstrumented (`cargo test --release`; `cargo-nextest` is not installed in the container).
+- Suites at `3d1a0dd`, release: `openchuck-path` 160 library and 956 integration tests pass; `openchuck-app` 324 and 663; `openchuck-cli` 7, 35 and 50 end to end. No test or golden file changed. `cargo fmt --check`, `cargo clippy -p openchuck-path --all-targets`, `cargo xtask deps`, `licences`, `records`: clean.
+- Simulate at a 0.1 mm cell (`openchuck-cli simulate`; raw output in [the archive folder](../archive/0363-issue-1009-long-move-with-no-tool-at-its-middle/README.md)):
+
+  | Case | `main` `e24ea63` | The fix | The proven check (`23fab1b`) |
+  | --- | --- | --- | --- |
+  | STEP blisk, 3 mm ball | 0.9069 mm; 109,680 of 4,044,878 samples beyond one cell; fails | 0.0940 mm; 0; passes | 0.0508 mm; 0; passes |
+  | STL blisk, 3 mm ball | 0.0581 mm; 0; passes | the same program as `main` (130,127 moves) | 0.0556 mm; 0; passes |
+  | Crankshaft (STL), 3 mm ball | 0.0459 mm; 0; passes | the same program as `main` (20,492 moves) | the same |
+  | STL blisk, 3 mm flat end | 1.9884 mm; 360,422 samples beyond one cell; fails | the same program as `main` (98,642 moves): not fixed here | 0.0522 mm; 0; passes |
+
+  On the STEP blisk the fix leaves over 0.1 mm of material on 896,990 samples, `main` on 893,145 and the proven check on 896,990 (the case has no roughing, so most of that is stock the finishing tool never reaches in every column). With roughing added before it, `main` has the same ten overcut places to the digit.
+- Each of the ten places Simulate lists on `main` is cut by exactly one fed move of the program, 5.6 to 26.5 mm long with A turning up to 90 degrees.
+- Generation time on the STEP blisk, alone, 4 threads, release: 238.8 s and 95,278 G-code lines with the fix; `main` 257.3 s and 93,761 lines (the proven check: 518.1 s, 95,222 lines).
+
+**Not verified.**
+
+- The STEP test files (`step_*.rs`, `brep_edges_step`) ran no tests: the container does not build the STEP kernel. CI shows them.
+- A finer simulation cell on the STEP blisk: 0.025 mm costs 64 times the 0.1 mm time and did not finish in the time given; 0.05 mm is used instead where a finer cell is reported.
+- The 0.0940 mm the fix leaves on the STEP blisk (one place, 96 samples over 0.05 mm, none over the cell): below what the simulation resolves at 0.1 mm, and not traced.
+- Coverage: `cargo-llvm-cov` is not installed in the container. The new arm is reached by the first test.
+- Generated G-code remains the user's to verify (NFR-12).
+
+**Still open.** The flat end on the STL blisk (1.99 mm on `main`) is a different defect, on the passes over hidden surfaces: issue #1010.
+
+Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decision 0049).
+
+Added 3 Dec 2026, after acceptance: the fix reached `main` in pull request #1057 (library 0.86.0), not in lane SE-PERF's own #1067; this section was on #1067's branch only and is brought to `main` unchanged apart from this paragraph.
+
 ## Open items
 
 | # | Item | Decide in | Needs |

@@ -1,0 +1,26 @@
+diff --git a/apps/openchuck-cli/src/main.rs b/apps/openchuck-cli/src/main.rs
+index 16b46a0..e5833ac 100644
+--- a/apps/openchuck-cli/src/main.rs
++++ b/apps/openchuck-cli/src/main.rs
+@@ -1562,6 +1562,21 @@ fn print_simulation(
+             Some(p) => println!("      deepest overcut: {:.4} mm at {}", -p.value, at(p)),
+             None => println!("      no overcut found at the simulation's resolution"),
+         }
++        {
++            let c: Vec<_> = d.points.iter().filter(|p| p.counts()).collect();
++            for t in [0.005, 0.01, 0.0125, 0.025, 0.05, 0.1, 0.2] {
++                println!(
++                    "      TALLY over {t}: overcut {} left {}",
++                    c.iter().filter(|p| -p.value > t).count(),
++                    c.iter().filter(|p| p.value > t).count()
++                );
++            }
++            let mut o: Vec<_> = c.iter().filter(|p| p.value < 0.0).collect();
++            o.sort_by(|a, b| a.value.total_cmp(&b.value));
++            for p in o.iter().take(15) {
++                println!("      DEEP {:.4} at {}", -p.value, at(p));
++            }
++        }
+         if let Some(&leave) = leaves.get(&setup.id) {
+             // A roughing operation ends the setup: how near its stock to
+             // leave the part is (slice 14 item 7).
