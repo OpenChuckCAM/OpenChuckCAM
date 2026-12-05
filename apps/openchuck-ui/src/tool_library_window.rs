@@ -154,6 +154,9 @@ struct CuttingDraft {
     /// exact number, not its rounded inches read back, so Apply changes no
     /// value the user did not change (decision 0737).
     exact: [Option<(String, f64)>; 5],
+    /// The entry's Largest cut section, which the window does not show yet:
+    /// kept as it was so that Apply does not erase it (decision 0698).
+    largest_cut_section: Option<f64>,
     problem: Option<String>,
     /// The unit lengths and feeds are typed in, as it was when the draft
     /// opened.
@@ -180,6 +183,7 @@ impl CuttingDraft {
             material: row.material.clone(),
             values: std::array::from_fn(shown),
             exact: std::array::from_fn(|i| stored.get(i).map(|v| (shown(i), *v))),
+            largest_cut_section: d.largest_cut_section,
             problem: None,
             display,
         }
@@ -224,8 +228,7 @@ impl CuttingDraft {
             plunge_feed: FeedRate(plunge),
             stepover: Millimetres(over),
             stepdown: Millimetres(down),
-
-            largest_cut_section: None,
+            largest_cut_section: self.largest_cut_section,
         })
     }
 }
@@ -2533,6 +2536,25 @@ mod cutting_draft_tests {
         assert_eq!(draft.values[1], "0.0020");
         // ...but Apply stores the millimetres it was given, unchanged.
         assert_eq!(draft.data().unwrap(), row().data);
+    }
+
+    /// Editing a row keeps its Largest cut section, which the window does not
+    /// show, so Apply on any other change does not erase it (SIM-16, TL-05;
+    /// decision record 0698).
+    #[test]
+    fn req_sim_16_req_tl_05_editing_a_row_keeps_its_largest_cut_section() {
+        let mut stored = row();
+        stored.data.largest_cut_section = Some(3.17);
+        let mut draft = CuttingDraft::of(&stored, Display::Millimetres);
+        draft.values[0] = "12000".to_owned();
+        let data = draft.data().unwrap();
+        assert_eq!(data.spindle_speed, SpindleSpeed(12_000.0));
+        assert_eq!(data.largest_cut_section, Some(3.17));
+        // A new entry starts with none.
+        let mut new = CuttingDraft::new(Display::Millimetres);
+        new.material = "Oak".to_owned();
+        new.values = ["18000", "0.03", "300", "2.4", "1.5"].map(str::to_owned);
+        assert_eq!(new.data().unwrap().largest_cut_section, None);
     }
 
     #[test]
