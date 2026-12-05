@@ -424,6 +424,18 @@ fn main() {
         slab_test();
         return;
     }
+    if args.get(1).map(String::as_str) == Some("threads") {
+        threads_cmd(&args[2..]);
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("brute") {
+        brute_cmd(&args[2..]);
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("pose") {
+        pose_cmd(&args[2..]);
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("judge") {
         judge_cmd(&args[2..]);
         return;
@@ -747,4 +759,183 @@ fn crop(part: &Part, m: &Move, shape: Shape) -> TriangleMesh {
         out.triangles.push([base, base + 1, base + 2]);
     }
     out
+}
+
+/// `pose <part> <moves> <flat|ball> <move>`: at 64 poses of one move, the
+/// product's pose query and the checker's face_gap (whole mesh, fine).
+fn pose_cmd(a: &[String]) {
+    let part = read_part(&a[0]);
+    let moves = read_moves(&a[1]);
+    let shape = Shape { ball: a[2] == "ball", radius: 1.5, flute: 16.0 };
+    let m = &moves[a[3].parse::<usize>().unwrap()];
+    let profile = shape.profile();
+    let surf = MeshSurface::new(&part.mesh).unwrap();
+    let geom = Geometry::of_mesh(&crop(&part, m, shape)).unwrap();
+    let tool = ConvexTool::new(&profile).unwrap();
+    let settings = Settings { margin: 1.0, tolerance: 1e-5, budget: 2_000_000 };
+    for k in 0..64 {
+        let f = f64::from(k) / 63.0;
+        let (tip, axis) = m.pose(f);
+        let line = ToolLine { origin: p3(tip), axis: UnitVec3::new(v3(axis)).unwrap() };
+        let g = surf.tool_gap_with(&profile, &line, &GapQuery::pose(LAYER * m.allowed), &|i| part.errors.get(i as usize).copied().unwrap_or(0.0), part.largest);
+        let c = geom.face_gap(&tool, p3(tip), v3(axis), LAYER * m.allowed, m.allowed, &settings);
+        if g.is_some_and(|g| g.upper < -m.allowed) || k % 16 == 0 {
+            println!("f {f:.4}: product {:?}; checker {:?}", g.map(|g| (g.upper, g.lower, g.at)), c.map(|b| (b.upper, b.lower, b.at)));
+        }
+    }
+}
+
+/// `brute <part> <moves> <flat|ball> <move> <f>`: measure C at one pose by
+/// brute force, with the product's clip rule (`gap::convex_neighbours`):
+/// tool surface points sampled densely; for each face near the tool, the
+/// deepest sample in its prism, no deeper than the layer, and at least the
+/// allowance below every convex neighbour's plane. Prints the deepest faces.
+fn brute_cmd(a: &[String]) {
+    let part = read_part(&a[0]);
+    let moves = read_moves(&a[1]);
+    let shape = Shape { ball: a[2] == "ball", radius: 1.5, flute: 16.0 };
+    let m = &moves[a[3].parse::<usize>().unwrap()];
+    let f: f64 = a[4].parse().unwrap();
+    let (tip, axis) = m.pose(f);
+    let t = m.allowed;
+    let layer = LAYER * t;
+    // A frame round the axis.
+    let u = {
+        let c = if axis[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+        let u = cross(axis, c);
+        mul(u, 1.0 / len(u))
+    };
+    let v = cross(axis, u);
+    let mut pts = Vec::new();
+    let (nr, na) = (400, 1440);
+    for i in 0..=nr {
+        let r = shape.radius * f64::from(i) / f64::from(nr);
+        for j in 0..na {
+            let th = std::f64::consts::TAU * f64::from(j) / f64::from(na);
+            let z = if shape.ball { shape.radius - (shape.radius * shape.radius - r * r).max(0.0).sqrt() } else { 0.0 };
+            pts.push(add(add(tip, mul(axis, z)), add(mul(u, r * th.cos()), mul(v, r * th.sin()))));
+        }
+    }
+    for i in 1..=200 {
+        let z = shape.flute * f64::from(i) / 200.0;
+        for j in 0..na {
+            let th = std::f64::consts::TAU * f64::from(j) / f64::from(na);
+            let z = if shape.ball { shape.radius + (shape.flute - shape.radius) * f64::from(i) / 200.0 } else { z };
+            pts.push(add(add(tip, mul(axis, z)), add(mul(u, shape.radius * th.cos()), mul(v, shape.radius * th.sin()))));
+        }
+    }
+    let tris: Vec<[V; 3]> = (0..part.mesh.triangles.len()).filter_map(|i| part.mesh.triangle(i).map(|t| t.map(|p| [p.x, p.y, p.z]))).collect();
+    let key = |p: V| p.map(|x| (x + 0.0).to_bits());
+    let mut at: std::collections::HashMap<[u64; 3], Vec<usize>> = std::collections::HashMap::new();
+    for (i, tr) in tris.iter().enumerate() {
+        for p in tr {
+            at.entry(key(*p)).or_default().push(i);
+        }
+    }
+    let scale = tris.iter().flatten().map(|p| p[0].abs().max(p[1].abs()).max(p[2].abs())).fold(1.0, f64::max);
+    let eps = 1e-9 * scale;
+    let normal = |tr: &[V; 3]| {
+        let n = cross(sub(tr[1], tr[0]), sub(tr[2], tr[0]));
+        let l = len(n);
+        (l > 0.0).then(|| mul(n, 1.0 / l))
+    };
+    let mut found: Vec<(f64, usize, usize)> = Vec::new();
+    for (i, tr) in tris.iter().enumerate() {
+        if tr.iter().all(|p| len(sub(*p, tip)) > shape.flute + 3.0) {
+            continue;
+        }
+        let Some(n) = normal(tr) else { continue };
+        let h = dot(n, tr[0]);
+        let mut clips = Vec::new();
+        let mut others: Vec<usize> = tr.iter().filter_map(|p| at.get(&key(*p))).flatten().copied().filter(|j| *j != i).collect();
+        others.sort_unstable();
+        others.dedup();
+        for j in others {
+            let q = &tris[j];
+            let Some(mm) = normal(q) else { continue };
+            if dot(mm, n) > 1.0 - 1e-12 {
+                continue;
+            }
+            let below = |p: &[V; 3], nn: V, hh: f64| p.iter().all(|c| dot(nn, *c) - hh <= eps);
+            let hm = dot(mm, q[0]);
+            if below(q, n, h) && below(tr, mm, hm) {
+                clips.push((mm, hm - t));
+            }
+        }
+        let (mut best, mut count) = (0.0f64, 0usize);
+        for x in &pts {
+            let d = h - dot(n, *x);
+            // Deeper than the layer reads as the layer (record 0729, Terms:
+            // Layer), unless `SP16_BRUTE_CAP` leaves such points out.
+            if !(d > 0.0) || (std::env::var_os("SP16_BRUTE_CAP").is_some() && d > layer) {
+                continue;
+            }
+            let d = d.min(layer);
+            // In the prism.
+            let inside = (0..3).all(|k| {
+                let (a0, b0) = (tr[k], tr[(k + 1) % 3]);
+                dot(cross(n, sub(b0, a0)), sub(*x, a0)) >= 0.0
+            });
+            if !inside || clips.iter().any(|(mm, b)| dot(*mm, *x) > *b) {
+                continue;
+            }
+            count += 1;
+            best = best.max(d);
+        }
+        if count > 0 {
+            found.push((best, i, clips.len()));
+        }
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    println!("pose f {f}: {} tool samples; faces counting a sample: {}", pts.len(), found.len());
+    for (d, i, c) in found.iter().take(8) {
+        let tr = &tris[*i];
+        println!("  face {i}: deepest counted {d:.6} (clips {c}) corners {:?}", tr);
+    }
+}
+
+/// `threads <part> <moves> <flat|ball> <cand> <n> <out>`: the candidate's
+/// verdicts with the moves shared over `n` threads (criterion 5), written
+/// one a line to `out` in the log's order.
+fn threads_cmd(a: &[String]) {
+    let part = read_part(&a[0]);
+    let moves = read_moves(&a[1]);
+    let shape = Shape { ball: a[2] == "ball", radius: 1.5, flute: 16.0 };
+    let cand = a[3].as_str();
+    let n: usize = a[4].parse().unwrap();
+    let (rp, rd) = moves.iter().find(|m| m.angle != 0.0).map_or(([0.0; 3], [1.0, 0.0, 0.0]), |m| (m.rp, m.rd));
+    let reach0 = part_reach(&part, rp, rd);
+    let bvh = gjk::Bvh::build(&part);
+    let slabs = gjk::Slabs::build(&part, moves[0].allowed);
+    let mut verdicts = vec![false; moves.len()];
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..n)
+            .map(|k| {
+                let (moves, bvh, slabs) = (&moves, &bvh, &slabs);
+                sc.spawn(move || {
+                    let mut w = Work::default();
+                    (k..moves.len())
+                        .step_by(n)
+                        .map(|i| {
+                            let m = &moves[i];
+                            let rho = reach(m, reach0);
+                            let ok = match cand {
+                                "o4b" => o4b(m, slabs, shape, rho, &mut w),
+                                "o5a" => o5a(m, bvh, shape, rho, &mut w),
+                                _ => panic!("candidate {cand}"),
+                            };
+                            (i, ok)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for h in hs {
+            for (i, ok) in h.join().unwrap() {
+                verdicts[i] = ok;
+            }
+        }
+    });
+    let lines: Vec<String> = verdicts.iter().map(|v| u8::from(*v).to_string()).collect();
+    std::fs::write(&a[5], lines.join("\n")).unwrap();
 }

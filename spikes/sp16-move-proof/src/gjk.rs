@@ -429,7 +429,11 @@ pub struct Slabs(Tree);
 
 impl Slabs {
     pub fn build(part: &Part, allowed: f64) -> Self {
-        let layer = crate::LAYER * allowed;
+        // The slab's floor: the layer (the checker's measure C, which counts
+        // nothing deeper), or with `SP16_SLAB_DEEP` far below it (the
+        // product's, where a tool point deeper than the layer reads as the
+        // layer: record 0729, Terms, *Layer*).
+        let layer = if std::env::var_os("SP16_SLAB_DEEP").is_some() { 100.0 } else { crate::LAYER * allowed };
         let tris: Vec<[V; 3]> = (0..part.mesh.triangles.len())
             .filter_map(|i| part.mesh.triangle(i).map(|t| t.map(|p| [p.x, p.y, p.z])))
             .collect();
@@ -527,7 +531,7 @@ pub fn ratio_test(args: &[String]) {
     let cases: usize = args.first().map_or(256, |s| s.parse().unwrap());
     let shape = Shape { ball: false, radius: 1.5, flute: 16.0 };
     let tool = ConvexTool::new(&shape.profile()).unwrap();
-    let settings = Settings { margin: 1.0, tolerance: 1e-5, budget: 4_000_000 };
+    let settings = Settings { margin: 1.0, tolerance: 1e-4, budget: 1_000_000 };
     // A plane z = 0 and a block with a 90 degree edge along Y at x = 0
     // (top z = 0 for x < 0, side x = 0 below), both wound outwards.
     let mesh = |v: &[[f64; 3]], t: &[[u32; 3]]| TriangleMesh {
