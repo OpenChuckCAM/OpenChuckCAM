@@ -70,8 +70,64 @@ Cases:
 
 Added (numbered at release, 1 Dec 2026):
 
-- **OI-2311** (29 Nov 2026): Q-MEASURE, the owner's choice of the Thorough gouge check's measure (tier B's measure C or the checker's tool-side measure), and the cost the owner counts as "cheap enough to be on by default". It is asked after SP-16's results. Open.
+- **OI-2311** (29 Nov 2026): Q-MEASURE, the owner's choice of the Thorough gouge check's measure (tier B's measure C or the checker's tool-side measure), and the cost the owner counts as "cheap enough to be on by default". It is asked after SP-16's results. **Closed 5 Dec 2026:** the project owner answered (a), relayed (decision 0049): measure C, in the checker's version, which counts nothing deeper than the layer (O4b as built in the spike; see *Verification*, criterion 2). The default for every tool shape, for new operations only, is the next build; it is not started.
 
 ## Verification
 
-None yet: the spike has not started. It runs after step 2 of the plan is merged.
+### Where the run is
+
+The spike ran on 5 Dec 2026, after the plan's step 2 merged (#1057, #1088).
+
+- **Branch:** `spike/sp-16-cheaper-move-proof`, at `c517b9ad`, with `main` `50d2aeb6` merged in.
+- **Write-up:** the full method, tables and judges are in `spikes/sp16-move-proof/RESULT.md` on that branch. This section summarises them.
+- **Product patch (spike only, never merged):** it logs every move the Thorough check examines, with its exact motion, tier B's verdict and its single-thread time, and dumps the refined STEP mesh with each triangle's error.
+- **Machine:** release builds on a 4 vCPU Linux container, one thread.
+- **Cases:** the public blisk as STL and as STEP, each with a 3 mm flat end and a 3 mm ball. Every move is replayed: 116,853, 135,081, 93,003 and 98,148.
+- **Deviations from this record's plan:**
+  - step_flat is replayed whole, not only its first 10,000 moves;
+  - the bull-nose keyway case was not run;
+  - the synthetic set is covered only by a plane self-test and the ratio test;
+  - the checker's `face_gap` is used at 16 poses on 8 to 24 moves a class instead of 64 poses, because of its speed (about 25 s a pose on the whole refined STEP mesh). `clearance`, and the product's pose query as a second judge, are used at 64 poses.
+
+### Results against the pass criteria
+
+1. **Soundness.**
+   - **O4b**, measure C by the checker's `face_gap`: no proved move it sampled was deeper than the tolerance, in all four cases.
+     - That holds also for the moves it proved where tier B failed (53 checked).
+     - By the tool-side `clearance` on all 764 of those, one blisk_flat pose is 0.01052 mm, beside a sharp edge (the guide's known limit); none other is deeper than 0.01 mm.
+   - **O5a**, by `clearance`, 200 proved moves a case at 64 poses: none deeper.
+   - The STEP cases are judged on the refined mesh (largest error 0.003124 mm), not the exact faces.
+2. **Agreement with tier B.**
+   - O4b never failed a move tier B proved (0 of 443,085).
+   - It proved 5, 0, 470 and 289 moves tier B failed (blisk_flat, blisk_ball, step_flat, step_ball). Each such difference is a difference of definition, shown at one pose by brute force:
+     - tier B reads a tool point deeper than the layer below a face as a cut at the layer (record 0729, *Layer*): here, faces whose prisms the 16 mm cutting part passes through far below them;
+     - the checker's `face_gap`, and O4b's slab, which stops at the layer, count nothing deeper.
+   - O4a was too slow to replay in full (see 3).
+3. **Cost** (single thread, check time against tier B's check on the same moves):
+   - **O4b:** 5.7%, 19.7%, 3.2% and 5.5%.
+   - **O5a:** 5.4%, 19.3%, 3.0% and 5.4%.
+   - **O4b's estimated whole job** (the job less tier B's check plus O4b's), against the job with the check off: blisk_flat 2.21×, blisk_ball 1.21×, step_flat 1.25×, step_ball 1.22×. Against the proposed bar of at most 2 times on blisk_flat and step_ball, blisk_flat is just over and step_ball within.
+   - **O4a** (one full-search swept query per stretch), first 500 moves: 14.5× tier B on step_ball, 631× on blisk_ball, and over 10× on the two flat-end cases, where the run was cut off.
+   - **O5b** (one drop of the shrunk tool per sample): 1.4× to 2.8× tier B on the ball cases, less on the flat-end cases.
+4. **The 1.41 relation**, a flat end with random leans:
+   - on a plane, the ratio of measure C's depth to the tool-side depth is at most 1.4135 (64 poses);
+   - beside a 90 degree edge it reaches 96 (4 of 26 poses above √2).
+
+   The bound holds on a plane and does not hold at an edge.
+5. **Determinism:** O4b's and O5a's verdicts are identical at 1, 2 and 4 threads on blisk_flat and step_ball.
+
+### Reading
+
+- **O4b** keeps measure C, the measure the owner accepted (decision 0729, Q2; Q-011 of 5 Dec 2026). It costs a small fraction of tier B's check. It is the candidate to build for one default for all tool shapes (the owner's answer to Q-013).
+- **Q-MEASURE (OI-2311) answered (a)** by the project owner on 5 Dec 2026, relayed (decision 0049): measure C, in the checker's version, which counts nothing deeper than the layer. That is what O4b implements, so its 764 extra proofs stand as proofs in the chosen measure, and tier B's deep-layer reading is not kept.
+- **Not reproduced by the spike:** the product's SIDE_MARGIN and the layer floor's margin.
+- **blisk_flat is still about 2.2×** with O4b. Further speed is possible, by caching each triangle's last separating plane (the review's idea 3.x), but it was not measured.
+
+### Not verified
+
+- the bull nose;
+- the exact STEP faces;
+- a product build: these are replay estimates of the check alone, and a build that splits moves differently changes them;
+- `face_gap` at 64 poses on every class.
+
+Nothing here verifies generated G-code (NFR-12).
