@@ -320,7 +320,11 @@ jobs:
   calibration-drift:
     name: Calibration drift
     needs: long-tests
-    if: always() && needs.long-tests.result != 'skipped' && needs.long-tests.result != 'cancelled' && needs.long-tests.outputs.drift != 'unmeasured'
+    # Runs only on a measured night: the output must be exactly `true` or `false`. It is
+    # `unmeasured` when the tests failed, and empty when the long-tests job ended before its
+    # drift step (a failed checkout or tool install, a timeout, a lost runner); neither may
+    # read as "No drift" and close the issue (issue #1145).
+    if: always() && needs.long-tests.result != 'skipped' && needs.long-tests.result != 'cancelled' && (needs.long-tests.outputs.drift == 'true' || needs.long-tests.outputs.drift == 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -332,6 +336,10 @@ jobs:
         run: |
           if [ "$DRIFT" = "true" ]; then
             echo "::error title=Calibration drift::A work unit took more than twice its recorded time; see the long-tests job's summary and decision record 0725"
+            exit 1
+          fi
+          if [ "$DRIFT" != "false" ]; then
+            echo "::error title=Calibration drift::Unexpected drift value '$DRIFT'; the job's condition should have skipped it"
             exit 1
           fi
           echo "No drift."
