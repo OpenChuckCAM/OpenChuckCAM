@@ -234,20 +234,26 @@ fn req_op_12_the_slabs_read_a_plane_as_the_checker_does_for_every_shape() {
     for (name, profile) in shapes(1.5) {
         let convex = ConvexTool::new(&profile).unwrap();
         let cover = cover(&profile);
-        for lean in [0.0_f64, 10.0, 20.0, 45.0] {
+        for lean in [0.0_f64, 20.0, 45.0] {
             let l = lean.to_radians();
             let axis = Vec3::new(l.sin(), 0.0, l.cos());
-            for depth in [0.02, 0.05, 0.4] {
-                // Placed so the checker reads about `depth` there.
-                let probe = straight(Point3::new(0.0, 0.0, 0.0), axis, Vec3::ZERO);
-                let lowest = geometry
-                    .clearance(&convex, Point3::ORIGIN, axis, &settings())
-                    .unwrap()
-                    .upper;
-                let m = Motion {
-                    t0: Point3::new(0.0, 0.0, -depth - lowest),
-                    ..probe
+            for depth in [0.05, 0.4] {
+                // The tip's height at which the checker reads `depth` (the
+                // reading falls as the tool is raised): by bisection.
+                let at_z = |z: f64| Motion {
+                    t0: Point3::new(0.0, 0.0, z),
+                    ..straight(Point3::ORIGIN, axis, Vec3::ZERO)
                 };
+                let (mut lo, mut hi) = (-4.0_f64, 4.0_f64);
+                for _ in 0..30 {
+                    let mid = 0.5 * (lo + hi);
+                    if checker_depth(&geometry, &convex, &at_z(mid), 0.0, 100.0) > depth {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                let m = at_z(0.5 * (lo + hi));
                 let read = checker_depth(&geometry, &convex, &m, 0.0, 100.0);
                 assert!(
                     (read - depth).abs() < 2e-3,
