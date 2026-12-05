@@ -485,6 +485,45 @@ fn req_nfr_07_req_gc_07_an_operation_over_the_memory_a_job_may_use_is_stopped_an
 }
 
 #[test]
+fn req_nfr_07_a_memory_stop_recorded_on_the_operation_says_where_the_limit_is_set() {
+    // Issue #1138: the failure recorded on the operation, which its status
+    // shows, says where the limit is set, as the job's error does.
+    use openchuck_app::memory::{JobMemory, MemoryOrigin};
+    use openchuck_app::overview::{ItemRef, ItemState};
+    let (dir, mut app, op) = project("memory-stop-recorded");
+    let mut operation = app.project().operation(op).unwrap().clone();
+    operation.strategy = "helical_finishing".into();
+    operation
+        .parameters
+        .insert("face_free_ends".to_owned(), ParameterValue::Flag(false));
+    operation
+        .parameters
+        .insert("adaptive_spacing".to_owned(), ParameterValue::Flag(true));
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    for (origin, said) in [
+        (
+            MemoryOrigin::Settings,
+            "set in Settings, 'Memory a toolpath job may use'",
+        ),
+        (MemoryOrigin::CommandLine, "--job-memory"),
+    ] {
+        app.set_job_memory(Some(JobMemory {
+            percent: 50,
+            bytes: 1_000,
+            origin,
+        }));
+        let e = app.regenerate().unwrap_err();
+        assert!(e.to_string().contains(said), "{e}");
+        let overview = app.overview(None, &openchuck_app::JobLog::default());
+        let status = &overview.items[&ItemRef::Operation(op)];
+        assert_eq!(status.state, ItemState::Error, "{status:?}");
+        assert!(status.cause.contains(said), "{}", status.cause);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn req_op_04_req_nfr_07_the_form_says_when_a_raised_work_limit_could_need_more_memory_than_allowed()
 {
     // Issue #847: under Adaptive work limit, the form compares the most
