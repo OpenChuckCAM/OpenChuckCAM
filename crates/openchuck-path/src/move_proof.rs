@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Thorough gouge check's proof of a move (OP-12, NFR-04, NFR-06; decision
-//! record 0731, which amends the Layer term of record 0729 and builds on the
+//! record 0747, which amends the Layer term of record 0729 and builds on the
 //! spike of record 0730, option O4b).
 //!
 //! A move is proven when the tool, at every pose along it, has no point
@@ -808,65 +808,4 @@ impl MoveProof {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use openchuck_types::tool::{Tool, ToolShape};
-    use openchuck_types::units::Millimetres;
-
-    fn tool(shape: ToolShape, radius: f64) -> RevolvedProfile {
-        Tool {
-            shape,
-            diameter: Millimetres(2.0 * radius),
-            flute_length: Millimetres(16.0),
-            overall_length: Millimetres(30.0),
-            shank_diameter: Millimetres(2.0 * radius),
-            flute_count: 2,
-            material: None,
-            centre_cutting: None,
-            stick_out: None,
-        }
-        .profile()
-        .unwrap()
-    }
-
-    fn plane(half: f64) -> GapTriangles {
-        let p = |x, y| Point3::new(x, y, 0.0);
-        GapTriangles {
-            mesh: TriangleMesh {
-                vertices: vec![p(-half, -half), p(half, -half), p(half, half), p(-half, half)],
-                triangles: vec![[0, 1, 2], [0, 2, 3]],
-            },
-            errors: Vec::new(),
-        }
-    }
-
-    fn straight(tip: Point3, sweep: Vec3) -> Motion {
-        Motion {
-            t0: tip,
-            sweep,
-            axis: Vec3::new(0.0, 0.0, 1.0),
-            turn: None,
-            reach: 0.0,
-            travel: sweep.length(),
-        }
-    }
-
-    fn never() -> bool {
-        false
-    }
-
-    /// OP-12: a ball end 0.5 mm above a plane, moving across it, is
-    /// proven; one 0.05 mm below the plane, with a 0.01 mm allowance,
-    /// is not.
-    #[test]
-    fn req_op_12_ball_over_a_plane() {
-        let cover = tool(ToolShape::BallEnd, 1.5);
-        let proof = MoveProof::new(&plane(20.0), &cover, 0.01, 0.0125);
-        let on = |z: f64| straight(Point3::new(-5.0, 0.0, z), Vec3::new(10.0, 0.0, 0.0));
-        assert_eq!(proof.proves(&on(0.5), &never), Proven::Yes);
-        assert_eq!(proof.proves(&on(-0.05), &never), Proven::No);
-        assert_eq!(proof.proves(&on(0.0), &never), Proven::Yes);
-        assert_eq!(proof.proves(&on(-0.0099), &never), Proven::Yes);
-        assert_eq!(proof.proves(&on(-0.0101), &never), Proven::No);
-    }
-}
+mod tests;

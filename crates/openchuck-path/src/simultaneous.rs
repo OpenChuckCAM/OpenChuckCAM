@@ -901,7 +901,7 @@ struct Plan<'a> {
     /// coarsest first ([`CHECK_LEVELS`]); none with the check off.
     checks: &'a [(f64, RevolvedProfile)],
     /// The proof of a move by separation from the part's slabs (decision
-    /// record 0731), which settles most moves before the sampled check; none
+    /// record 0747), which settles most moves before the sampled check; none
     /// with the check off.
     proof: Option<&'a crate::move_proof::MoveProof>,
     /// The job's cancel, which the Thorough gouge check looks at before each
@@ -1203,7 +1203,7 @@ fn run(
         Vec::new()
     };
     // The move proof's slabs, built once from the triangles the gap queries
-    // answer on (decision record 0731).
+    // answer on (decision record 0747).
     let proof = if thorough {
         let cover = cutter::convex_cover(&grown).ok_or_else(|| {
             PathError::refused(
@@ -3809,7 +3809,7 @@ impl Plan<'_> {
             (off(t0).max(off(t0 + sweep)) + tool_reach).min(near)
         });
         let travel = sweep.length() + angle.abs() * furthest;
-        // The proof by separation first (decision record 0731): a move it
+        // The proof by separation first (decision record 0747): a move it
         // proves is within the allowance at every pose; one it does not is
         // examined by the sampled check, which gives the place and depth of
         // a failure, and may still prove it.
