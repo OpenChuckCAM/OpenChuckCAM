@@ -55,6 +55,8 @@ fn tool(name: &str, tool: Tool, feed_per_tooth: f64, rpm: f64, plunge: f64) -> T
             plunge_feed: FeedRate(plunge),
             stepover: Millimetres(1.0),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     ToolSnapshot {

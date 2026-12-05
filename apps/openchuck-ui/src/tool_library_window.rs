@@ -224,6 +224,8 @@ impl CuttingDraft {
             plunge_feed: FeedRate(plunge),
             stepover: Millimetres(over),
             stepdown: Millimetres(down),
+            // Not edited here: `edit_cutting_data` keeps the entry's own.
+            largest_cut_section: None,
         })
     }
 }
@@ -2517,6 +2519,8 @@ mod cutting_draft_tests {
                 plunge_feed: FeedRate(300.0),
                 stepover: Millimetres(0.25),
                 stepdown: Millimetres(0.8),
+
+                largest_cut_section: None,
             },
             feed: 1800.0,
         }

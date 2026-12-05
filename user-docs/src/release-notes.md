@@ -163,6 +163,7 @@ The *latest* version of this guide describes the nightly build, the [development
 
 - **Tool libraries shared with an older version.** A tool with a stick-out is saved in a newer format, so an older version that cannot read it says the tool needs a newer version of OpenChuckCAM and opens the other tools, instead of showing an error about `stick_out`. The released 0.55 versions do this for tools saved by this version; tools saved by a development build since 23 November show them the old error until you save them again. A tool file that holds a setting this version does not know is now named as written by a newer version (#864).
 - **Tool sizes.** A tool larger than any real cutter (a diameter above 2000 mm, a length above 1000 mm, or a custom profile point more than 1000 mm from the tip) is refused with a message naming the size, instead of being accepted.
+- **Largest cut section in tool files.** The cutting data of a tool for a material, in a tool library file or a project, may now hold a **Largest cut section** (mm², the most material the tool should remove per millimetre it travels), saved only when it is set. A file that holds it is read by this version or a newer one; an older version says the file needs a newer version of OpenChuckCAM. The tool library window does not show it yet, and tools without one are saved as before (#844).
 
 ### Operations and strategies
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.90.0 (TOOL-LOAD, TL-1b; issue #844; decision 0698, accepted)
+
+- **Added (breaking):** the optional `CuttingData::largest_cut_section` (mm²), the most material the tool should remove per millimetre it travels in a material. It is written only when set, must be finite and above zero (`CuttingData::validate` names `<field>.largest_cut_section`), and an entry without it takes the fallback rule of the record. The struct's fields are public, so a literal of `CuttingData` needs the new field.
+
 ## 0.89.0
 
 - **Family release (0.89.0; SE-PERF; issues #1014, #1043 and #1070):** `openchuck-path` splits a B-spline piece that closes on itself across, bounds a trim segment from the hull cells it crosses, and keeps a ray's crossing on a face's edge; `openchuck-gcode`'s replay check accepts poses one written unit of A apart when the words are held as binary32 floats; no change to this crate.

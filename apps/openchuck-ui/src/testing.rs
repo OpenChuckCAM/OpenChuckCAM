@@ -148,6 +148,8 @@ fn model_project(name: &str, stl: &str) -> (PathBuf, Application, OperationId, S
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(0.8),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     let snapshot = ToolSnapshot {
@@ -299,6 +301,8 @@ pub fn dovetail_project(name: &str) -> (PathBuf, Application, OperationId, Setup
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(0.5),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     )]);
     let snapshot = ToolSnapshot {

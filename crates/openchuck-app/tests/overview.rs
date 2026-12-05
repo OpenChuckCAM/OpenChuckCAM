@@ -220,6 +220,8 @@ fn fixture(name: &str, file: &str) -> Fixture {
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(0.8),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     let snapshot = ToolSnapshot {
@@ -386,6 +388,8 @@ fn req_ui_10_req_ui_11_req_ui_14_post_and_export_names_the_first_thing_missing()
                     plunge_feed: FeedRate(150.0),
                     stepover: Millimetres(0.8),
                     stepdown: Millimetres(1.0),
+
+                    largest_cut_section: None,
                 },
             )]),
         }),

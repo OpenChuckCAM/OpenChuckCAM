@@ -147,7 +147,10 @@ use openchuck_types::workholding::Workholding;
 ///   `thorough_check`, the Thorough gouge check; an older operation has
 ///   none, so the check is off and it machines as before (decision record
 ///   0729).
-pub const SCHEMA: i64 = 30;
+/// - 31: each cutting-data entry of a tool gains the optional
+///   `largest_cut_section` (mm²), written only when set; an entry without it
+///   takes the fallback rule of decision record 0698.
+pub const SCHEMA: i64 = 31;
 
 /// Name of the machine profile file in the project folder.
 pub const MACHINE_FILE: &str = "machine.toml";
@@ -191,6 +194,7 @@ const MIGRATIONS: &[Migration] = &[
     schema_27_to_28,
     schema_28_to_29,
     schema_29_to_30,
+    schema_30_to_31,
 ];
 
 /// The strategies whose operations gained `exact_contact` in schema 27 on,
@@ -279,6 +283,35 @@ fn schema_29_to_30(kind: FileKind, table: &mut toml::Table) -> Result<(), String
         return Err(
             "this schema 29 file has the parameter `thorough_check`, which schema 30 \
              introduced; remove it, or set `schema = 30` if the file was written for schema 30"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// Whether a tool file's cutting data has an entry that sets
+/// `largest_cut_section`.
+pub(crate) fn holds_largest_cut_section(table: &toml::Table) -> bool {
+    table
+        .get("cutting_data")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|t| {
+            t.values()
+                .filter_map(toml::Value::as_table)
+                .any(|e| e.contains_key("largest_cut_section"))
+        })
+}
+
+/// Schema 31 adds the optional `largest_cut_section` of a cutting-data
+/// entry, so a schema 30 file needs no change but its number: an entry
+/// without it uses the fallback rule (decision record 0698, Q3). A schema 30
+/// tool file whose entry already holds it was not written by any version that
+/// knew it, so it is refused rather than guessed at.
+fn schema_30_to_31(kind: FileKind, table: &mut toml::Table) -> Result<(), String> {
+    if kind == FileKind::Tool && holds_largest_cut_section(table) {
+        return Err(
+            "this schema 30 tool file has `largest_cut_section`, a field schema 31 \
+             introduced; remove it, or set `schema = 31` if the file was written for schema 31"
                 .to_owned(),
         );
     }

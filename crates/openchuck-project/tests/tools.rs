@@ -344,14 +344,14 @@ fn req_tl_01_req_prj_04_a_tool_file_declares_the_lowest_library_schema_that_hold
 #[test]
 fn req_tl_01_req_nfr_07_a_library_file_of_a_newer_schema_says_it_needs_a_newer_version() {
     let text = std::fs::read_to_string(corpus().join("library/6-mm-flat.toml")).unwrap();
-    let newer = text.replace("schema = 1", "schema = 3");
+    let newer = text.replace("schema = 1", "schema = 4");
     let err = parse_tool_file(Path::new("newer.toml"), &newer)
         .unwrap_err()
         .to_string();
     assert!(
         err.contains("'newer.toml'")
-            && err.contains("tool library schema 3")
-            && err.contains("reads up to 2")
+            && err.contains("tool library schema 4")
+            && err.contains("reads up to 3")
             && err.contains("newer OpenChuckCAM"),
         "{err}"
     );
@@ -360,11 +360,11 @@ fn req_tl_01_req_nfr_07_a_library_file_of_a_newer_schema_says_it_needs_a_newer_v
         std::fs::read_to_string(corpus().join("library/tool-sets/makera-z1.toml")).unwrap();
     let err = parse_tool_set(
         Path::new("set.toml"),
-        &set_text.replace("schema = 1", "schema = 3"),
+        &set_text.replace("schema = 1", "schema = 4"),
     )
     .unwrap_err()
     .to_string();
-    assert!(err.contains("tool library schema 3"), "{err}");
+    assert!(err.contains("tool library schema 4"), "{err}");
 
     let lib = library_copy("newer-in-folder");
     std::fs::write(lib.join("newer.toml"), &newer).unwrap();
@@ -374,7 +374,7 @@ fn req_tl_01_req_nfr_07_a_library_file_of_a_newer_schema_says_it_needs_a_newer_v
         opened
             .problems()
             .iter()
-            .any(|p| p.contains("tool library schema 3") && p.contains("newer OpenChuckCAM")),
+            .any(|p| p.contains("tool library schema 4") && p.contains("newer OpenChuckCAM")),
         "{:?}",
         opened.problems()
     );
@@ -432,4 +432,37 @@ fn req_tl_01_a_schema_1_tool_file_with_a_stick_out_reads_and_is_not_rewritten_on
     // Saved again, it declares schema 2.
     assert_eq!(declared_schema(&render_tool_file(&tool).unwrap()), 2);
     let _ = std::fs::remove_dir_all(lib.parent().unwrap());
+}
+
+/// Decision 0698, Q3 (library schema 3): a tool file whose cutting data sets
+/// a Largest cut section declares schema 3 and reads back unchanged; one that
+/// sets none keeps its lower number, so released builds still read it; a
+/// schema 2 file that already holds the field is refused naming the file.
+#[test]
+fn req_sim_16_req_tl_01_a_tool_file_with_a_largest_cut_section_declares_library_schema_3() {
+    let text = std::fs::read_to_string(corpus().join("library/6-mm-flat.toml")).unwrap();
+    let mut tool = parse_tool_file(Path::new("flat.toml"), &text).unwrap();
+    let (name, mut entry) = {
+        let (n, e) = tool.cutting_data.iter().next().expect("cutting data");
+        (n.clone(), *e)
+    };
+    let plain = render_tool_file(&tool).unwrap();
+    assert!(declared_schema(&plain) < 3, "{plain}");
+    assert!(!plain.contains("largest_cut_section"), "{plain}");
+
+    entry.largest_cut_section = Some(3.17);
+    tool.cutting_data.insert(name, entry);
+    let set = render_tool_file(&tool).unwrap();
+    assert_eq!(declared_schema(&set), 3, "{set}");
+    assert!(set.contains("largest_cut_section = 3.17"), "{set}");
+    assert_eq!(parse_tool_file(Path::new("a.toml"), &set).unwrap(), tool);
+
+    let early = set.replacen("schema = 3\n", "schema = 2\n", 1);
+    let err = parse_tool_file(Path::new("early.toml"), &early)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("early.toml") && err.contains("largest_cut_section"),
+        "{err}"
+    );
 }

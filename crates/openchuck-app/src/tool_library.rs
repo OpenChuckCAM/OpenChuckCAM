@@ -789,7 +789,10 @@ pub fn cutting_rows(tool: &LibraryTool) -> Vec<CuttingRow> {
 /// Sets `tool`'s cutting data for stock `material`, adding the material when
 /// it is new, and taking out `replacing` when the material was renamed
 /// (TL-05). Every value must be positive, the stepover no more than the
-/// diameter and the stepdown no more than the flute length.
+/// diameter and the stepdown no more than the flute length. The Largest cut
+/// section is not edited here (the window does not show it): when `data` has
+/// none, the entry being replaced, or the one of the same name, keeps its own
+/// (decision record 0698).
 pub fn edit_cutting_data(
     tool: &mut LibraryTool,
     material: &str,
@@ -820,10 +823,22 @@ pub fn edit_cutting_data(
                 ),
             )));
         }
+        let previous = replacing.unwrap_or(material);
+        let largest_cut_section = data.largest_cut_section.or_else(|| {
+            t.cutting_data
+                .get(previous)
+                .and_then(|d| d.largest_cut_section)
+        });
         if let Some(old) = replacing {
             t.cutting_data.remove(old);
         }
-        t.cutting_data.insert(material.to_owned(), data);
+        t.cutting_data.insert(
+            material.to_owned(),
+            CuttingData {
+                largest_cut_section,
+                ..data
+            },
+        );
         Ok(())
     })
 }

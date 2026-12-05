@@ -64,6 +64,8 @@ fn crankshaft_with(
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(1.0),
             stepdown: Millimetres(2.0),
+
+            largest_cut_section: None,
         },
     )]);
     let tool = ToolSnapshot {
