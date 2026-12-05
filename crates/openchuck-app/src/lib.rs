@@ -1701,6 +1701,9 @@ impl Application {
         let cache = self.cache.clone();
         let record = std::sync::Arc::clone(&self.record);
         let playback = self.playback_with_generation;
+        // The limit the job is given, so the failure recorded on the
+        // operation says where it is set, as the job's error does (#1138).
+        let memory = self.jobs.memory();
         self.jobs
             .submit(name, self.events_tx.clone(), move |context| {
                 let result = pipeline::regenerate(
@@ -1715,7 +1718,8 @@ impl Application {
                     until,
                     force,
                     context,
-                );
+                )
+                .map_err(|e| e.with_memory(memory));
                 match &result {
                     Ok(run) => record.succeeded(&document.project, simulate, run),
                     Err(e) if e.is_cancelled() => record.cancelled(),

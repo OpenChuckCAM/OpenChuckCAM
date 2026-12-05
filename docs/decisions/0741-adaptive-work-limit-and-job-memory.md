@@ -43,4 +43,6 @@ Tests were written from the owner's answers first, each seen failing before the 
 
 Found while testing: the pipeline's sub-contexts were made with `JobContext::new` and dropped the memory limit; they now use `JobContext::with_progress`, and a guard test checks every adaptive finish.
 
+Follow-up (#1138, review of #1098): the failure recorded on the operation, which its status shows, was made before the job's memory limit was added, so it did not say where the limit is set. The pipeline now adds the limit before the failure is recorded. Test written first and seen failing: `openchuck-app` `tests/operation.rs`, `operation::req_nfr_07_a_memory_stop_recorded_on_the_operation_says_where_the_limit_is_set` (Settings and `--job-memory`). The doc comment of `charge_memory` now says the charge comes before the points are kept, as item 4 says (before each pass is added). The help text and tooltip wording raised in #1138 waits for the owner.
+
 Not verified: no air or wood cut; the 1.7 kB charge on parts other than the Baluster. Generated G-code remains the user's to verify before it is run on a machine (NFR-12).

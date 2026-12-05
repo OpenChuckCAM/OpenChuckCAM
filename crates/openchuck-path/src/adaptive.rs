@@ -1026,7 +1026,7 @@ pub(crate) fn refine(
 }
 
 /// Stops the job with an error where `points` would need more memory than
-/// it may use (issue #847, the owner's answer to Q4), before they are made.
+/// it may use (issue #847, the owner's answer to Q4), before they are kept.
 /// Charged in the same one order as the limits, so where it stops does not
 /// depend on the thread count (NFR-06).
 fn charge_memory(points: u64, settings: &Settings, context: &JobContext<'_>) -> Result<()> {
