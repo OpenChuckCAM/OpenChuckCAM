@@ -38,6 +38,7 @@
 //!    (rapids, plunges, retracts) use the tool tip for the length.
 
 mod beside;
+mod cut_so_far;
 pub(crate) use beside::Allowance;
 mod entry;
 mod pass_shape;
@@ -715,6 +716,11 @@ pub(crate) fn assemble_limited(
         straight_plunges: Vec::new(),
     };
 
+    // A ramp starts above what this operation's earlier passes have left,
+    // not above the stock it was given (issue #1035 B, decision 0750).
+    let mut cut = (entry.style == crate::params::EntryStyle::Ramp)
+        .then(|| cut_so_far::CutSoFar::new(input.tool))
+        .flatten();
     let entry = entry::Entry::new(input, common, entry, beside)?;
     let entry_nub_radius = entry.nub_radius();
     if entry_nub_radius > 0.0 {
@@ -757,9 +763,17 @@ pub(crate) fn assemble_limited(
             continue;
         }
         let pass_rapids = rapids.get(i).map_or(&[][..], Vec::as_slice);
+        let less = cut
+            .as_ref()
+            .filter(|c| !c.is_empty())
+            .map(|c| cut_so_far::LessCut::new(stock.stock, c));
+        let entry_stock = less.as_ref().map_or(stock, |l| View {
+            stock: l,
+            wide: stock.wide,
+        });
         // Where the entry starts, when it is not over the first cut point
         // (a ramp round a ring, decision 0543): the link goes there.
-        let entry_start = entry.start(&b, input, stock, common, i, points, pass_rapids)?;
+        let entry_start = entry.start(&b, input, entry_stock, common, i, points, pass_rapids)?;
         let head = entry_start.as_ref().unwrap_or(head);
         if i > 0 {
             // A pass that tracks its stock may be linked at a height just
@@ -848,7 +862,7 @@ pub(crate) fn assemble_limited(
             }
             linked?;
         }
-        entry.enter(&mut b, input, stock, common, i, points, pass_rapids)?;
+        entry.enter(&mut b, input, entry_stock, common, i, points, pass_rapids)?;
         let doubling = rapids.get(i).filter(|r| !r.is_empty());
         let contacts = match doubling {
             Some(_) => points.iter().map(|p| p.contact).collect(),
@@ -879,6 +893,9 @@ pub(crate) fn assemble_limited(
             }
         }
         entry.exit(&mut b, common, input, stock, i, points, pass_rapids)?;
+        if let Some(cut) = cut.as_mut() {
+            cut.add_pass(&rotary, points, pass_rapids);
+        }
     }
 
     leave(
