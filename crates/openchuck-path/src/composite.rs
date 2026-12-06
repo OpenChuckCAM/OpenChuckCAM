@@ -173,6 +173,25 @@ impl SurfaceSource for CompositeSurface {
         }
     }
 
+    fn gap_triangles(&self, limit: f64) -> crate::GapTriangles {
+        // The model's triangles, then the solids', each with its error.
+        let mut all = self.model.gap_triangles(limit);
+        let first = u32::try_from(all.mesh.vertices.len()).unwrap_or(u32::MAX);
+        all.errors.resize(all.mesh.triangles.len(), 0.0);
+        all.mesh
+            .vertices
+            .extend(self.solid_mesh.vertices.iter().copied());
+        all.mesh.triangles.extend(
+            self.solid_mesh
+                .triangles
+                .iter()
+                .map(|t| t.map(|i| i + first)),
+        );
+        all.errors
+            .resize(all.mesh.triangles.len(), self.solid_accuracy);
+        all
+    }
+
     fn tool_gap_accuracy(&self) -> f64 {
         self.model.tool_gap_accuracy().max(self.solid_accuracy)
     }
