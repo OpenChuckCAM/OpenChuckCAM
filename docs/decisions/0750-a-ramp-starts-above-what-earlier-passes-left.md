@@ -65,7 +65,7 @@ Measured on the tutorial baluster before this change: helical Finish, adaptive s
   | Case | Ramp before | Ramp after | Plunge |
   | --- | --- | --- | --- |
   | Finish alone | 10,402 s | 4595 s, 53,198 moves | 4138 s |
-  | Rough first, then Finish | 6721 s | see *Verification* | 3834 s |
+  | Rough first, then Finish | 6721 s | 4361 s, 52,978 moves | 3834 s |
 
   Rough (rotary roughing, Ramp) goes from 2485.5 s to 2404.7 s, because a roughing pass's own stock is the stock at the start of its layer (decision 0033) and the layer's earlier passes are now counted.
 - **Generation time:** the baluster's ramped Finish takes about as long as before (30 s against 31 s, 4 cores). The lookup is bounded by the positions within a tool radius along X and within reach in angle.
