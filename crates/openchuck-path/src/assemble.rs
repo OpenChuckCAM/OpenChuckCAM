@@ -1593,7 +1593,11 @@ fn stay_down_link(
             - height
     };
     let tops: Vec<f64> = (0..=steps).map(top_at).collect();
-    let ends = tops[0].max(tops[steps]);
+    let ends = tops
+        .first()
+        .copied()
+        .unwrap_or(f64::NEG_INFINITY)
+        .max(tops.last().copied().unwrap_or(f64::NEG_INFINITY));
     if tops.iter().any(|&t| t > ends + tolerance) {
         return Ok(false);
     }
