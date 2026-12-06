@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Times a jump in stock playback: the stock replayed from the nearest
+//! checkpoint at evenly spaced points of the run (SIM-04, NFR-04; issue
+//! #1183). The points are asked for from the end back to the start, so the
+//! stock kept from one jump never shortens the next: each is replayed from a
+//! checkpoint, as a jump back or a first jump is. Only the replay is timed,
+//! not the mesh or the colours (`playback_times` times those).
+//!
+//! ```text
+//! cargo run --release -p openchuck-app --example seek_times -- PROJECT|carving [THREADS [MEMORY_MB [on [JUMPS]]]]
+//! ```
+//!
+//! `carving` builds the carving test piece of issue #382
+//! (`CarvedRelief::STANDARD`, meshed at 0.1 mm) in a temporary folder, with
+//! the project of `playback_times`. With `on`, playback information is made
+//! with toolpath generation (decision record 0333). JUMPS is 200 by default.
+//! Only counts, sizes and times are printed, never geometry.
+
+#![allow(clippy::print_stdout, clippy::print_stderr, clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+use openchuck_app::playback::{Cursor, Timeline};
+use openchuck_app::{Application, Threads};
+use openchuck_testkit::parts::{CarvedRelief, RadialPart};
+use openchuck_types::job::{CancelToken, JobContext, NoProgress};
+use openchuck_types::mesh::TriangleMesh;
+
+#[path = "support/carving.rs"]
+mod carving;
+
+use carving::{carving_project, peak_mb};
+
+/// Writes `mesh` as an ASCII STL file.
+fn write_stl(mesh: &TriangleMesh, path: &Path) -> std::io::Result<()> {
+    use std::fmt::Write as _;
+    let mut text = String::from("solid part\n");
+    for t in &mesh.triangles {
+        text.push_str("facet normal 0 0 0\n outer loop\n");
+        for i in t {
+            let p = mesh.vertices[*i as usize];
+            let _ = writeln!(text, "  vertex {:e} {:e} {:e}", p.x, p.y, p.z);
+        }
+        text.push_str(" endloop\nendfacet\n");
+    }
+    text.push_str("endsolid part\n");
+    std::fs::write(path, text)
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(1);
+    let usage = "usage: seek_times PROJECT|carving [THREADS [MEMORY_MB [on [JUMPS]]]]";
+    let input = args.next().ok_or(usage)?;
+    let threads = match args.next() {
+        Some(n) => Threads::Exactly(n.parse()?),
+        None => Threads::All,
+    };
+    let memory = match args.next() {
+        Some(mb) => mb.parse::<usize>()? * 1024 * 1024,
+        None => openchuck_app::stockplay::DEFAULT_PLAYBACK_MEMORY,
+    };
+    let with_generation = args.next().is_some_and(|a| a == "on");
+    let jumps: usize = match args.next() {
+        Some(n) => n.parse()?,
+        None => 200,
+    };
+    let temporary = std::env::temp_dir().join(format!("seek-times-{}", std::process::id()));
+    let mut app = if input == "carving" {
+        std::fs::create_dir_all(&temporary)?;
+        let part = CarvedRelief::STANDARD;
+        let spacing = 0.1;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let mesh = part.mesh(
+            (part.length / spacing).round() as u32 + 1,
+            (std::f64::consts::TAU * part.radius / spacing).round() as u32,
+        );
+        let stl = temporary.join("carving.stl");
+        write_stl(&mesh, &stl)?;
+        carving_project(&stl, &temporary.join("project"), threads)?
+    } else {
+        Application::open(&PathBuf::from(&input), threads)?
+    };
+    if with_generation {
+        app.set_playback_with_generation(Some(memory));
+    }
+    println!(
+        "{input}: threads {threads:?}, cell {} mm, memory {} MB, with generation {}",
+        app.project().simulation().cell.0,
+        memory / (1024 * 1024),
+        if with_generation { "on" } else { "off" }
+    );
+
+    let started = Instant::now();
+    let run = Arc::new(app.simulate()?);
+    println!(
+        "generate and simulate: {:.1} s",
+        started.elapsed().as_secs_f64()
+    );
+    let timeline = Arc::new(Timeline::new(app.project(), Arc::clone(&run))?);
+    let started = Instant::now();
+    let playback = Arc::new(
+        app.start_stock_playback(Arc::clone(&timeline), memory)
+            .wait()?,
+    );
+    println!(
+        "prepare playback: {:.1} s{}, {} checkpoints holding {:.0} MB, {} moves, peak {:.0} MB",
+        started.elapsed().as_secs_f64(),
+        if playback.from_the_run() {
+            " (from the run)"
+        } else {
+            ""
+        },
+        playback.checkpoints(),
+        playback.checkpoint_bytes() as f64 / 1e6,
+        timeline.move_count(),
+        peak_mb()
+    );
+
+    let (cancel, progress) = (CancelToken::new(), NoProgress);
+    let context = JobContext::new(&cancel, &progress);
+    let n = timeline.move_count();
+    let mut times = Vec::with_capacity(jumps);
+    for k in (0..jumps).rev() {
+        let cursor = Cursor {
+            done: n * k / jumps.max(1),
+            fraction: 0.5,
+        };
+        let started = Instant::now();
+        drop(playback.stock_at(cursor, &context)?);
+        times.push(started.elapsed().as_secs_f64());
+    }
+    times.sort_by(f64::total_cmp);
+    let at = |q: f64| {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss
+        )]
+        let i = ((times.len() as f64 - 1.0) * q).round() as usize;
+        times.get(i).copied().unwrap_or(f64::NAN)
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let mean = times.iter().sum::<f64>() / times.len().max(1) as f64;
+    println!(
+        "{jumps} jumps: median {:.3} s, mean {mean:.3} s, 90% {:.3} s, worst {:.3} s",
+        at(0.5),
+        at(0.9),
+        at(1.0)
+    );
+    let _ = std::fs::remove_dir_all(&temporary);
+    Ok(())
+}
