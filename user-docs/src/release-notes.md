@@ -236,6 +236,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Fixed: Add roughing opens the new operation.** Taking **Add roughing before this operation** while on the Simulate step now opens the **Operations** step on the new roughing, so its settings are shown.
 - **Fixed: Go to while playback is being prepared.** Choosing **Highest** or **Load** before playback is ready no longer does nothing; playback goes there as soon as it is ready.
 - **Tool load near the rotary axis.** The cut section is now measured along how far the cutting edge in the material travels, halfway up it, instead of how far the tool's tip travels. Where the part turns with the tool's tip close to the rotary axis, the old figure grew far larger than the cut, so such passes were warned of with sections of hundreds of mm²; they now read the cut's real cross-section. Passes along the part are unchanged.
+- **Fixed: Deviation colours when a setup's last operation has no moves.** A setup whose last operation makes no moves now gets its Deviation colours at the end of its program, and a jump to another point on Simulate no longer waits for the cut part's colours to finish first (#1113).
 
 ### G-code generation and posts
 

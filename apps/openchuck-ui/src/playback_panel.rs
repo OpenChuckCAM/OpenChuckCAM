@@ -1333,7 +1333,15 @@ impl PlaybackPanel {
         }
         if let Some((job, done)) = &stock.mesh {
             match job.try_result() {
-                None => busy = true,
+                None => {
+                    busy = true;
+                    // A seek while the final colours are being made does not
+                    // wait for them: the work stops, and the new plain frame
+                    // is asked for once it has ended (issue #1113).
+                    if stock.pending_colours == Some(true) && *done != pose.cursor {
+                        job.cancel();
+                    }
+                }
                 Some(result) => {
                     // The paint callback still holds the previous surface.
                     // Even at the end, publish this one in another frame.
@@ -2968,6 +2976,44 @@ mod tests {
         }
         assert!(panel.stock.surface.as_ref().unwrap().bands.is_none());
         assert!(panel.bands.is_none(), "the cut part stays on screen, plain");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A seek while the final cut part's colours are being made does not wait
+    /// for them (issue #1113): the colouring is cancelled and the new plain
+    /// frame is asked for at once. The held job ends only when cancelled, so
+    /// the test is neither slow nor timing-dependent.
+    #[test]
+    fn req_sim_05_req_ui_09_a_seek_while_colouring_does_not_wait_for_it() {
+        let (app, mut panel, mut viewport, dir) = simulating("seek-colouring");
+        let data = panel.data.clone().unwrap();
+        panel.bands_on = true;
+        panel.playback.seek(&data.timeline, 1.0);
+        let end = panel.playback.cursor();
+        let pool = openchuck_app::JobManager::new(openchuck_app::Threads::Exactly(1)).unwrap();
+        let (events, _) = std::sync::mpsc::channel();
+        panel.stock.mesh = Some((
+            pool.submit("endless colouring", events, move |context| {
+                loop {
+                    context.check_cancelled()?;
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }),
+            end,
+        ));
+        panel.stock.pending_colours = Some(true);
+        panel.playback.seek(&data.timeline, 0.5);
+        let target = panel.playback.cursor();
+        assert_ne!(target, end);
+        let started = Instant::now();
+        while panel.stock.shown != Some(target) {
+            panel.frame(&app, &mut viewport, 0.0);
+            assert!(
+                started.elapsed() < crate::testing::wait_limit(120),
+                "the seek waits for the colouring"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 
