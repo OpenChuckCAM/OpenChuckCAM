@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (PROJECT-UX-B, B2b; issue #704; decision 0737)
+
+- **Added:** `SheetUnits` (`Millimetres`, the default, or `Inches`), `SetupSheet::with_parts_in` and the `SetupSheet::units` field, `Application::set_sheet_units` and `sheet_units`. An inch sheet opens with a Units section, gives every length with its unit and the millimetres of the values entered at the machine in brackets. The unit is an input of the sheet's bytes: the same project, version and unit give the same bytes. The default sheet and its snapshots are unchanged. G-code is unchanged.
+
 ## Unreleased (TOOL-LOAD, TL-1c; issue #844; decision 0698)
 
 - **Changed:** the Tool load warning words the cut section as "the material removed per millimetre the cutting edge in the material travels", following the simulation's measure along the engaged flute.
