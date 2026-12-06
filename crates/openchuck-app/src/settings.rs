@@ -166,7 +166,15 @@ pub struct SimulateSettings {
     /// computer's default applies: on with 16 GB of memory or more, as for
     /// `playback_with_generation`.
     pub deviation_in_background: Option<bool>,
+    /// "Memory for deviation data", in MB of 2^20 bytes: what the deviation
+    /// points A and B may keep in all (decision 0747); [`DEVIATION_MEMORY_MB`]
+    /// steps. Past it they keep only their samples.
+    pub deviation_memory_mb: u32,
 }
+
+/// The memory for deviation data, MB of 2^20 bytes: the least, the default,
+/// the most and the step.
+pub const DEVIATION_MEMORY_MB: (u32, u32, u32, u32) = (128, 1024, 8192, 128);
 
 /// The memory for playback checkpoints, MB of 2^20 bytes: the least, the
 /// default, the most and the step.
@@ -185,6 +193,7 @@ impl Default for SimulateSettings {
             playback_memory_mb: PLAYBACK_MEMORY_MB.1,
             playback_with_generation: None,
             deviation_in_background: None,
+            deviation_memory_mb: DEVIATION_MEMORY_MB.1,
         }
     }
 }
@@ -201,6 +210,9 @@ impl SimulateSettings {
         let (least, _, most, step) = PLAYBACK_MEMORY_MB;
         let steps = (self.playback_memory_mb.saturating_add(step / 2) / step).max(1);
         self.playback_memory_mb = steps.saturating_mul(step).clamp(least, most);
+        let (least, _, most, step) = DEVIATION_MEMORY_MB;
+        let steps = (self.deviation_memory_mb.saturating_add(step / 2) / step).max(1);
+        self.deviation_memory_mb = steps.saturating_mul(step).clamp(least, most);
         self
     }
 }

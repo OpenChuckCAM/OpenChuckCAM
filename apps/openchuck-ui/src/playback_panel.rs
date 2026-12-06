@@ -24,7 +24,7 @@ use openchuck_app::playback::{
     tool_meshes, wrapped_a_text,
 };
 use openchuck_app::project::id::{ModelId, SetupId};
-use openchuck_app::stockplay::{StockPlayback, StockSurface};
+use openchuck_app::stockplay::{Mark, StockPlayback, StockSurface};
 use openchuck_app::{Application, JobHandle, Regeneration};
 use openchuck_viewport::camera::place;
 use openchuck_viewport::{Colour, Layer, LineStyle, Scene, Slot};
@@ -216,6 +216,16 @@ struct StockState {
     /// was prepared for this playback (issue #454).
     background: Option<JobHandle<()>>,
     background_done: bool,
+    /// A deviation point being generated, and where (decision 0747).
+    generating: Option<(JobHandle<Mark>, Cursor)>,
+    /// Whether the cut part job running is the refinement of a held point,
+    /// and which point the job running, and the cut part on screen, are of.
+    refining: bool,
+    pending_point: Option<Mark>,
+    shown_point: Option<Mark>,
+    /// The point last chosen (its chip, "[" or "]", or a new capture): it
+    /// names which of two points held at one cursor is shown there.
+    selected_point: Option<Mark>,
     /// The cursor of the cut part on screen. While playing the tool follows
     /// the clock and this may be behind it; when still they match.
     shown: Option<Cursor>,
@@ -273,7 +283,20 @@ enum PartShown {
 /// Under "Deviation colours" while the cut part on screen is plain because
 /// it is not the one at the end (the owner's decision of 26 Nov 2026, issue
 /// #454).
-pub(crate) const INTERIM_NOTE: &str = "Colours show the finished result at the end of the program.";
+pub(crate) const INTERIM_NOTE: &str = "No deviation data at this move. Use Generate current deviation data to measure it; points A and B and the end of the program have it.";
+
+/// A count with thousands separators: 9946 reads "9,946".
+fn group_digits(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
 
 /// A wait the user may be watching in the 3D view on Simulate, shown as a
 /// lozenge at the top of the view once it has lasted [`LOZENGE_DELAY`] (the
@@ -287,6 +310,10 @@ pub(crate) enum WaitKind {
     ColouringCutPart,
     /// Colouring the part model (Part ticked).
     ColouringPart,
+    /// Measuring the stock at the cursor afresh, for a deviation point.
+    GeneratingPoint,
+    /// Drawing the colours of a held point in full on screen.
+    RefiningColours,
 }
 
 /// How long a wait lasts before its lozenge shows, so a quick step never
@@ -411,6 +438,8 @@ pub struct PlaybackPanel {
     playback_memory: usize,
     /// "Prepare deviation data in the background" (issue #454).
     deviation_in_background: bool,
+    /// "Memory for deviation data", bytes (decision 0747).
+    deviation_memory: usize,
     /// The window as drawn last, to tell when the path must be made again.
     drawn_window: Option<MoveWindow>,
     /// The faint trace of the whole path, made once per path, visible
@@ -481,6 +510,7 @@ impl Default for PlaybackPanel {
             hide_outside: false,
             playback_memory: openchuck_app::stockplay::DEFAULT_PLAYBACK_MEMORY,
             deviation_in_background: false,
+            deviation_memory: openchuck_app::stockplay::DEFAULT_DEVIATION_MEMORY,
             drawn_window: None,
             trace_job: None,
             trace: None,
@@ -558,6 +588,12 @@ impl PlaybackPanel {
         if self.stock.show && self.stock.prepare.is_some() {
             return Some(WaitKind::PreparingPlayback);
         }
+        if self.stock.generating.is_some() {
+            return Some(WaitKind::GeneratingPoint);
+        }
+        if self.stock.show && self.stock.refining && self.stock.mesh.is_some() {
+            return Some(WaitKind::RefiningColours);
+        }
         if self.bands_on
             && self.stock.pending_colours == Some(true)
             && let (Some((_, cursor)), Some(playback)) = (&self.stock.mesh, &self.stock.playback)
@@ -600,9 +636,29 @@ impl PlaybackPanel {
                 false,
             ),
             WaitKind::ColouringCutPart => (
-                "Colouring the cut part…",
+                // The sample index is made first, when it is first needed.
+                if self
+                    .stock
+                    .playback
+                    .as_ref()
+                    .is_some_and(|p| p.index_built())
+                {
+                    "Colouring the cut part…"
+                } else {
+                    "Preparing deviation colours…"
+                },
                 self.stock.mesh.as_ref().map(|(job, _)| job.id()),
                 true,
+            ),
+            WaitKind::GeneratingPoint => (
+                "Generating deviation data at this point…",
+                self.stock.generating.as_ref().map(|(job, _)| job.id()),
+                true,
+            ),
+            WaitKind::RefiningColours => (
+                "Refining the colours…",
+                self.stock.mesh.as_ref().map(|(job, _)| job.id()),
+                false,
             ),
             WaitKind::ColouringPart => (
                 "Colouring the part…",
@@ -621,6 +677,15 @@ impl PlaybackPanel {
     /// start again on the next frame (the owner's Q1 B on issue #454). The
     /// cut part stays on screen, plain.
     pub(crate) fn stop_colouring(&mut self, viewport: &mut Viewport) {
+        // Stopping a point being generated ends that point only: colours
+        // stay as they are (decision 0747).
+        if matches!(self.stock.wait, Some((WaitKind::GeneratingPoint, _)))
+            && let Some((job, _)) = self.stock.generating.take()
+        {
+            job.cancel();
+            self.stock.wait = None;
+            return;
+        }
         if self.stock.pending_colours == Some(true)
             && let Some((job, _)) = self.stock.mesh.take()
         {
@@ -782,6 +847,9 @@ impl PlaybackPanel {
         if let Some(job) = &self.stock.background {
             job.cancel();
         }
+        if let Some((job, _)) = &self.stock.generating {
+            job.cancel();
+        }
     }
 
     /// Forgets everything: a project was closed or opened.
@@ -793,6 +861,7 @@ impl PlaybackPanel {
             hide_outside: self.hide_outside,
             playback_memory: self.playback_memory,
             deviation_in_background: self.deviation_in_background,
+            deviation_memory: self.deviation_memory,
             colour_by: self.colour_by,
             band_filter: self.band_filter.clone(),
             // The kinds of move shown are the user's setting, not the run's
@@ -813,6 +882,7 @@ impl PlaybackPanel {
             hide_outside: self.hide_outside,
             playback_memory: self.playback_memory,
             deviation_in_background: self.deviation_in_background,
+            deviation_memory: self.deviation_memory,
             budget: self.budget,
             colour_by: self.colour_by,
             band_filter: self.band_filter.clone(),
@@ -929,6 +999,77 @@ impl PlaybackPanel {
     #[cfg(test)]
     pub(crate) fn set_bands_on(&mut self, on: bool) {
         self.bands_on = on;
+    }
+
+    /// Sets "Memory for deviation data", in bytes: what the held points may
+    /// keep (decision 0747). It applies to the points held now as well.
+    pub fn set_deviation_memory(&mut self, bytes: usize) {
+        self.deviation_memory = bytes;
+        if let Some(playback) = &self.stock.playback {
+            playback.set_deviation_memory(bytes);
+        }
+    }
+
+    /// "Generate current deviation data": measures the stock at the cursor
+    /// afresh against the finished part and holds it as point A or B (the
+    /// owner's decisions of 26 Nov 2026, decision 0747). Nothing while the
+    /// cut part is not ready or a point is being generated.
+    pub fn generate_point(&mut self, app: &Application) {
+        let Some(playback) = self.stock.playback.clone() else {
+            return;
+        };
+        if self.stock.generating.is_some() {
+            return;
+        }
+        // The live cursor, a pause mid-move included: the stock is measured
+        // where the cut part on screen is, and the point is found there.
+        let cursor = self.playback.cursor();
+        self.stock.generating = Some((app.start_current_deviation(&playback, cursor), cursor));
+    }
+
+    /// Where the held points are, as moves done, for their chips and marks.
+    pub(crate) fn points(&self) -> Vec<(Mark, usize)> {
+        let Some(playback) = &self.stock.playback else {
+            return Vec::new();
+        };
+        Mark::BOTH
+            .into_iter()
+            .filter_map(|m| playback.held_cursor(m).map(|c| (m, c.done)))
+            .collect()
+    }
+
+    /// Lets go of a held point (the chip's ×), stopping what draws it.
+    pub(crate) fn release_point(&mut self, mark: Mark) {
+        let Some(playback) = self.stock.playback.clone() else {
+            return;
+        };
+        if self.stock.pending_point == Some(mark)
+            && let Some((job, _)) = self.stock.mesh.take()
+        {
+            job.cancel();
+            self.stock.pending_point = None;
+            self.stock.refining = false;
+        }
+        playback.release(mark);
+        if self.stock.shown_point == Some(mark) {
+            // What is on screen is no longer a point's: draw it again. The
+            // surface stays, with its cursor, until the new one comes, so the
+            // tool does not leave it.
+            self.stock.shown_point = None;
+            self.stock.shown_colours = None;
+        }
+    }
+
+    /// Moves the play head to a held point (its chip, or "[" and "]").
+    pub(crate) fn jump_to_point(&mut self, mark: Mark) {
+        let (Some(data), Some(playback)) = (self.data.clone(), self.stock.playback.clone()) else {
+            return;
+        };
+        let Some(cursor) = playback.held_cursor(mark) else {
+            return;
+        };
+        self.stock.selected_point = Some(mark);
+        self.playback.set_cursor(&data.timeline, cursor);
     }
 
     /// Sets "Prepare deviation data in the background" (issue #454).
@@ -1310,7 +1451,6 @@ impl PlaybackPanel {
         pose: &PoseSample,
     ) -> bool {
         let playing = self.playback.is_playing();
-        let colours = self.bands_on;
         let stock = &mut self.stock;
         let mut busy = false;
         if let Some(job) = &stock.prepare {
@@ -1322,7 +1462,10 @@ impl PlaybackPanel {
                     busy = true;
                     stock.prepare = None;
                     match result {
-                        Ok(playback) => stock.playback = Some(Arc::new(playback)),
+                        Ok(playback) => {
+                            playback.set_deviation_memory(self.deviation_memory);
+                            stock.playback = Some(Arc::new(playback));
+                        }
                         Err(e) => {
                             stock.error = Some(e.to_string());
                             stock.show = false;
@@ -1331,6 +1474,38 @@ impl PlaybackPanel {
                 }
             }
         }
+        if let Some((job, _)) = &stock.generating {
+            match job.try_result() {
+                None => busy = true,
+                Some(result) => {
+                    busy = true;
+                    stock.generating = None;
+                    match result {
+                        Ok(mark) => {
+                            // The point is held: show it, with colours on.
+                            self.bands_on = true;
+                            stock.selected_point = Some(mark);
+                            // A cut part asked for before the point existed
+                            // is plain: drop it, so it cannot be published
+                            // over the point's colours.
+                            if let Some((job, _)) = stock.mesh.take() {
+                                job.cancel();
+                                stock.pending_point = None;
+                                stock.refining = false;
+                            }
+                            // Only the colours are out of date: the cursor on
+                            // screen stays with the surface until the new one
+                            // comes, and the next frame asks for it.
+                            stock.shown_colours = None;
+                        }
+                        Err(e) if e.is_cancelled() => {}
+                        Err(e) => self.error = Some(e.to_string()),
+                    }
+                }
+            }
+        }
+        let colours = self.bands_on;
+        let stock = &mut self.stock;
         if let Some((job, done)) = &stock.mesh {
             match job.try_result() {
                 None => {
@@ -1349,11 +1524,37 @@ impl PlaybackPanel {
                     let done = *done;
                     stock.mesh = None;
                     match result {
+                        // A point replaced while its surface was made: the
+                        // surface is not the point's now, so it is dropped
+                        // and the next frame makes the right one.
+                        Ok(_)
+                            if stock.pending_point.is_some_and(|m| {
+                                stock.playback.as_ref().and_then(|p| p.held_cursor(m)) != Some(done)
+                            }) =>
+                        {
+                            // The surface on screen keeps its cursor until
+                            // the right one comes.
+                            stock.shown_colours = None;
+                            stock.pending_point = None;
+                        }
                         Ok(surface) => {
                             viewport.set_stock_surface(Some(Arc::clone(&surface)));
                             stock.surface = Some(surface);
                             stock.shown = Some(done);
                             stock.shown_colours = stock.pending_colours;
+                            stock.shown_point = stock.pending_point;
+                            let label = stock
+                                .shown_point
+                                .zip(stock.playback.as_ref())
+                                .and_then(|(m, p)| p.held_cursor(m).map(|c| (m, c)))
+                                .map(|(m, c)| {
+                                    format!(
+                                        "Point {} \u{b7} move {}",
+                                        m.letter(),
+                                        group_digits(c.done)
+                                    )
+                                });
+                            viewport.set_point_label(label);
                         }
                         Err(e) if e.is_cancelled() => {}
                         Err(e) => {
@@ -1361,15 +1562,20 @@ impl PlaybackPanel {
                             stock.surface = None;
                             stock.shown = None;
                             viewport.set_stock_surface(None);
+                            viewport.set_point_label(None);
                         }
                     }
                 }
             }
         }
         if !stock.show {
-            if stock.shown.take().is_some() {
-                stock.surface = None;
+            // Whatever is installed goes with the cut part, even when no
+            // cursor is noted for it.
+            let drawn = stock.shown.take().is_some() | stock.surface.take().is_some();
+            stock.shown_point = None;
+            if drawn {
                 viewport.set_stock_surface(None);
+                viewport.set_point_label(None);
             }
             return busy;
         }
@@ -1384,12 +1590,30 @@ impl PlaybackPanel {
         let moved = stock.shown != Some(done);
         let finished = stock.shown_colours == Some(colours)
             && stock.surface.as_ref().is_some_and(|s| s.can_pick());
+        // A held point shows its own colours: compact first, then refined
+        // once it is on screen and still (decision 0747). Of two points held
+        // at one cursor, the one last chosen.
+        let held = stock.playback.as_ref().and_then(|playback| {
+            let chosen = stock
+                .selected_point
+                .filter(|m| playback.held_cursor(*m) == Some(done));
+            chosen
+                .or_else(|| playback.mark_at(done))
+                .filter(|_| colours && !playing)
+        });
+        let other_point = !playing && stock.shown == Some(done) && stock.shown_point != held;
         if let Some(playback) = &stock.playback
             && stock.mesh.is_none()
             && stock.error.is_none()
-            && (moved || (!playing && !finished))
+            && (moved || (!playing && !finished) || other_point)
         {
-            let (job, made) = if playing || (moved && colours) {
+            let refine = held.is_some()
+                && stock.shown == Some(done)
+                && stock.shown_colours == Some(true)
+                && stock.shown_point == held;
+            let (job, made) = if let Some(mark) = held {
+                (app.start_held_surface(playback, mark, refine), Some(true))
+            } else if playing || (moved && colours) {
                 (app.start_playing_stock_surface(playback, done), None)
             } else {
                 (
@@ -1397,6 +1621,8 @@ impl PlaybackPanel {
                     Some(colours),
                 )
             };
+            stock.refining = held.is_some() && refine;
+            stock.pending_point = held;
             stock.mesh = Some((job, done));
             stock.pending_colours = made;
             busy = true;
@@ -1440,7 +1666,9 @@ impl PlaybackPanel {
     /// program, which is drawn plain (issue #454).
     fn shows_interim_cut_part(&self) -> bool {
         match (self.stock.show, self.stock.shown, &self.stock.playback) {
-            (true, Some(shown), Some(playback)) => !playback.is_final(shown),
+            (true, Some(shown), Some(playback)) => {
+                !playback.is_final(shown) && playback.mark_at(shown).is_none()
+            }
             _ => false,
         }
     }
@@ -1865,6 +2093,12 @@ impl PlaybackPanel {
         if key(egui::Key::Space, false) {
             self.toggle_play(timeline);
         }
+        // "[" goes to point A and "]" to point B (decision 0747).
+        if key(egui::Key::OpenBracket, false) {
+            self.jump_to_point(Mark::A);
+        } else if key(egui::Key::CloseBracket, false) {
+            self.jump_to_point(Mark::B);
+        }
         if key(egui::Key::ArrowLeft, true) {
             self.previous_operation(timeline);
         } else if key(egui::Key::ArrowRight, true) {
@@ -1976,6 +2210,18 @@ impl PlaybackPanel {
             rect.y_range().expand(3.0),
             egui::Stroke::new(2.0, DARK.text),
         );
+        // The held deviation points, as A and B marks on the bar.
+        for (mark, done) in self.points() {
+            let x = rect.left() + made_width * (done as f32 / moves as f32).clamp(0.0, 1.0);
+            painter.vline(x, rect.y_range(), egui::Stroke::new(1.5, DARK.warning));
+            painter.text(
+                egui::pos2(x + 2.0, rect.top()),
+                egui::Align2::LEFT_TOP,
+                mark.letter().to_string(),
+                egui::FontId::proportional(11.0),
+                DARK.warning,
+            );
+        }
         if (response.clicked() || response.dragged())
             && let Some(pos) = response.interact_pointer_pos()
         {
@@ -2267,6 +2513,7 @@ impl PlaybackPanel {
             }
             self.window_fields(ui, timeline);
         });
+        self.points_row(ui, app);
         // The readout keeps its line before there is a pose (issue 215).
         if self.pose().is_none() {
             ui.monospace(" ");
@@ -2323,6 +2570,66 @@ impl PlaybackPanel {
             ui.colored_label(PROBLEM, error);
         }
         let _ = DeviationBand::ALL;
+    }
+
+    /// "Deviation data:" with a chip for each held point and the button that
+    /// generates one at the cursor (decision 0747). A chip jumps to its point
+    /// and its × lets it go.
+    fn points_row(&mut self, ui: &mut egui::Ui, app: &Application) {
+        if self.stock.playback.is_none() {
+            return;
+        }
+        let points = self.points();
+        let mut jump = None;
+        let mut release = None;
+        let mut generate = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Deviation data:");
+            for (mark, done) in &points {
+                let shown = self.stock.shown_point == Some(*mark);
+                let chip = ui
+                    .selectable_label(
+                        shown,
+                        format!("{} \u{b7} move {}", mark.letter(), group_digits(*done)),
+                    )
+                    .tip(format!(
+                        "Go to point {}, where deviation data was generated",
+                        mark.letter()
+                    ));
+                if chip.clicked() {
+                    jump = Some(*mark);
+                }
+                if ui
+                    .small_button("\u{d7}")
+                    .tip(format!(
+                        "Let go of point {}, so the next point does not replace the other",
+                        mark.letter()
+                    ))
+                    .clicked()
+                {
+                    release = Some(*mark);
+                }
+            }
+            if ui
+                .add_enabled(
+                    self.stock.generating.is_none(),
+                    egui::Button::new("Generate current deviation data"),
+                )
+                .tip(GENERATE_TIP)
+                .clicked()
+            {
+                generate = true;
+            }
+        });
+        if let Some(mark) = jump {
+            self.jump_to_point(mark);
+        }
+        if let Some(mark) = release {
+            self.release_point(mark);
+        }
+        if generate {
+            self.generate_point(app);
+        }
     }
 
     /// What the cut part is doing: being prepared, or why there is none.
@@ -2400,6 +2707,11 @@ pub fn skip_box(ui: &mut egui::Ui, app: &Application) -> Option<bool> {
 
 /// Why the colours by deviation are unavailable: the run has no stock
 /// simulation.
+/// The tooltip of "Generate current deviation data" (decision 0747).
+const GENERATE_TIP: &str = "Measure the cut part at this move against the finished part, \
+     and keep it as point A or B. A third point replaces the older one; let go of a \
+     point with its \u{d7} to keep both. A new toolpath run discards the points";
+
 const NO_STOCK_SIMULATION: &str = "There is no stock simulation for this toolpath";
 
 /// The A readout's tooltip: the continuous angle the G-code gives (issue
@@ -2428,6 +2740,15 @@ mod tests {
     /// The colour of a class of move.
     fn class_colour(class: PathClass) -> Colour {
         class_look(class).0
+    }
+
+    /// The chips write a move number with thousands separators.
+    #[test]
+    fn req_sim_05_a_point_s_move_number_has_thousands_separators() {
+        assert_eq!(group_digits(0), "0");
+        assert_eq!(group_digits(999), "999");
+        assert_eq!(group_digits(9_946), "9,946");
+        assert_eq!(group_digits(1_234_567), "1,234,567");
     }
 
     #[test]
@@ -3014,6 +3335,305 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Frames until nothing is being made and the cut part is complete.
+    fn settle_points(app: &Application, panel: &mut PlaybackPanel, viewport: &mut Viewport) {
+        let started = Instant::now();
+        loop {
+            let busy = panel.frame(app, viewport, 0.0);
+            if !busy
+                && panel.stock.generating.is_none()
+                && panel.stock.mesh.is_none()
+                && panel.stock.surface.as_ref().is_some_and(|s| s.can_pick())
+            {
+                break;
+            }
+            assert!(started.elapsed() < crate::testing::wait_limit(240));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The owner's decisions of 26 Nov 2026 (decision 0747): "Generate
+    /// current deviation data" holds a point at the cursor, coloured and
+    /// named on the colour scale; a chip jumps to it, "[" and "]" too, and
+    /// its × lets it go; a third point replaces the older.
+    #[test]
+    fn req_sim_05_generate_current_deviation_data_holds_points_a_and_b() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-panel");
+        let data = panel.data.clone().unwrap();
+        let moves = data.timeline.move_count();
+        assert!(panel.points().is_empty());
+        panel.playback.jump_to_move(&data.timeline, moves / 3);
+        let a = panel.playback.cursor().done;
+        assert!(!panel.bands_on);
+        panel.generate_point(&app);
+        assert!(panel.stock.generating.is_some());
+        settle_points(&app, &mut panel, &mut viewport);
+        assert_eq!(panel.points(), vec![(Mark::A, a)]);
+        assert!(panel.bands_on, "generating shows the colours");
+        let surface = panel.stock.surface.clone().unwrap();
+        assert!(surface.bands.is_some(), "an interim cut part has colours");
+        assert!(surface.can_pick(), "refined on screen");
+        assert_eq!(
+            viewport.scale_title(),
+            format!(
+                "Point A \u{b7} move {} \u{b7} measured against the finished part",
+                group_digits(a)
+            )
+        );
+        assert!(!panel.shows_interim_cut_part());
+
+        panel.playback.jump_to_move(&data.timeline, 2 * moves / 3);
+        let b = panel.playback.cursor().done;
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert_eq!(panel.points(), vec![(Mark::A, a), (Mark::B, b)]);
+
+        // Away from both points the cut part is plain and says so.
+        panel.playback.jump_to_move(&data.timeline, moves / 2);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert!(panel.stock.surface.as_ref().unwrap().bands.is_none());
+        assert!(panel.shows_interim_cut_part());
+        assert!(INTERIM_NOTE.starts_with("No deviation data at this move."));
+
+        // "[" and "]" go to the points.
+        let ctx = egui::Context::default();
+        let press = |ctx: &egui::Context, key: egui::Key| {
+            let mut input = egui::RawInput::default();
+            input.events.push(egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            ctx.begin_pass(input);
+        };
+        press(&ctx, egui::Key::OpenBracket);
+        panel.handle_keys(&ctx);
+        ctx.end_pass().textures_delta.clear();
+        assert_eq!(panel.playback.cursor().done, a);
+        press(&ctx, egui::Key::CloseBracket);
+        panel.handle_keys(&ctx);
+        ctx.end_pass().textures_delta.clear();
+        assert_eq!(panel.playback.cursor().done, b);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert!(panel.stock.surface.as_ref().unwrap().bands.is_some());
+
+        // A third point replaces the older, A; letting B go first keeps A.
+        panel.release_point(Mark::B);
+        assert_eq!(panel.points(), vec![(Mark::A, a)]);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert!(panel.stock.surface.as_ref().unwrap().bands.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A pause mid-move: the point is measured at the live cursor, fraction
+    /// included, it is found there (so its colours show), and its chip
+    /// returns to exactly that cursor (decision 0747).
+    #[test]
+    fn req_sim_05_a_point_generated_mid_move_is_found_at_that_cursor() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-mid-move");
+        let data = panel.data.clone().unwrap();
+        let moves = data.timeline.move_count();
+        let at = Cursor {
+            done: moves / 2,
+            fraction: 0.5,
+        };
+        panel.playback.set_cursor(&data.timeline, at);
+        assert_eq!(panel.playback.cursor(), at);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        let playback = panel.stock.playback.clone().unwrap();
+        assert_eq!(playback.held_cursor(Mark::A), Some(at));
+        assert_eq!(playback.mark_at(at), Some(Mark::A));
+        assert!(panel.stock.surface.as_ref().unwrap().bands.is_some());
+        assert!(viewport.scale_title().starts_with("Point A"));
+        panel.playback.jump_to_move(&data.timeline, moves / 4);
+        panel.jump_to_point(Mark::A);
+        assert_eq!(panel.playback.cursor(), at, "back to exactly the point");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A cut part asked for before the point existed never overwrites the
+    /// point's colours, and the label is the point's (decision 0747).
+    #[test]
+    fn req_sim_05_a_plain_cut_part_asked_for_earlier_never_replaces_a_new_point() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-stale");
+        let data = panel.data.clone().unwrap();
+        panel.bands_on = true;
+        panel
+            .playback
+            .jump_to_move(&data.timeline, data.timeline.move_count() / 3);
+        // A plain cut part for the new place is under way ...
+        panel.frame(&app, &mut viewport, 0.0);
+        // ... when the point is generated there.
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert!(panel.stock.surface.as_ref().unwrap().bands.is_some());
+        let done = panel.playback.cursor().done;
+        assert_eq!(
+            viewport.scale_title(),
+            format!(
+                "Point A \u{b7} move {} \u{b7} measured against the finished part",
+                group_digits(done)
+            )
+        );
+        // Away from the point the label goes with the surface.
+        panel.release_point(Mark::A);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert!(viewport.scale_title().starts_with("Cut part at the end"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Stop on a point being generated cancels that point only: the colours
+    /// stay on (decision 0747; the owner's Q1 B).
+    #[test]
+    fn req_sim_05_req_ui_09_stopping_a_point_cancels_that_point_only() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-stop");
+        let data = panel.data.clone().unwrap();
+        let jobs = openchuck_app::JobLog::default();
+        panel.bands_on = true;
+        panel
+            .playback
+            .jump_to_move(&data.timeline, data.timeline.move_count() / 2);
+        // The worker waits at its commit until Stop has been pressed.
+        let playback = panel.stock.playback.clone().unwrap();
+        let pause = playback.pause_point_commits();
+        panel.generate_point(&app);
+        panel.follow_wait();
+        let (kind, _) = panel.stock.wait.unwrap();
+        assert_eq!(kind, WaitKind::GeneratingPoint);
+        panel.stock.wait = Some((kind, Instant::now() - LOZENGE_DELAY));
+        let lozenge = panel.lozenge(&jobs).unwrap();
+        assert!(
+            lozenge
+                .text
+                .starts_with("Generating deviation data at this point…")
+        );
+        assert!(lozenge.stop);
+        panel.stop_colouring(&mut viewport);
+        assert!(panel.bands_on, "the colours stay on");
+        assert!(panel.stock.generating.is_none());
+        drop(pause);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert!(panel.points().is_empty(), "nothing was held");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Two points generated at one cursor stay apart: the chip and "]" show
+    /// the one chosen, B included (decision 0747).
+    #[test]
+    fn req_sim_05_two_points_at_one_cursor_stay_selectable() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-same");
+        let data = panel.data.clone().unwrap();
+        panel
+            .playback
+            .jump_to_move(&data.timeline, data.timeline.move_count() / 2);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        let playback = panel.stock.playback.clone().unwrap();
+        assert_eq!(playback.held_cursor(Mark::A), playback.held_cursor(Mark::B));
+        assert!(playback.held_cursor(Mark::B).is_some());
+        // The newest capture is shown as it is made.
+        assert_eq!(panel.stock.shown_point, Some(Mark::B));
+        assert!(viewport.scale_title().starts_with("Point B"));
+        panel.jump_to_point(Mark::A);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert_eq!(panel.stock.shown_point, Some(Mark::A));
+        assert!(viewport.scale_title().starts_with("Point A"));
+        // "]" goes to B, at the same cursor.
+        let ctx = egui::Context::default();
+        let mut input = egui::RawInput::default();
+        input.events.push(egui::Event::Key {
+            key: egui::Key::CloseBracket,
+            physical_key: Some(egui::Key::CloseBracket),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        ctx.begin_pass(input);
+        panel.handle_keys(&ctx);
+        ctx.end_pass().textures_delta.clear();
+        settle_points(&app, &mut panel, &mut viewport);
+        assert_eq!(panel.stock.shown_point, Some(Mark::B));
+        assert!(viewport.scale_title().starts_with("Point B"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A capture finishing while the cursor has moved on keeps the cursor
+    /// of the surface on screen, and hiding the cut part clears that
+    /// surface and its label (decision 0747).
+    #[test]
+    fn req_sim_05_a_finished_capture_keeps_the_shown_cursor_and_hiding_clears_it() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-seek");
+        let data = panel.data.clone().unwrap();
+        let moves = data.timeline.move_count();
+        panel.playback.jump_to_move(&data.timeline, moves / 3);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        let shown = panel.stock.shown.unwrap();
+        // A second capture, with the cursor sought on before it ends.
+        panel.generate_point(&app);
+        panel.playback.jump_to_move(&data.timeline, 2 * moves / 3);
+        let started = Instant::now();
+        while panel.stock.generating.is_some() {
+            panel.frame(&app, &mut viewport, 0.0);
+            assert!(started.elapsed() < crate::testing::wait_limit(240));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            panel.stock.shown.is_some(),
+            "the cursor on screen stays with its surface (was {shown:?})"
+        );
+        assert!(panel.stock.surface.is_some());
+        // Hiding the cut part clears the surface and the label.
+        viewport.set_simulate_show(crate::viewport::SimulateShow {
+            model: true,
+            cut_part: false,
+            toolpath: false,
+        });
+        panel.frame(&app, &mut viewport, 0.0);
+        assert!(!panel.stock.show);
+        assert!(panel.stock.surface.is_none());
+        assert!(!viewport.scale_title().starts_with("Point"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Releasing the point on screen, with the cut part for the cursor sought
+    /// on still being made, keeps the surface with its cursor: the tool stays
+    /// where that surface was cut until the new one is published
+    /// (decision 0747).
+    #[test]
+    fn req_sim_05_releasing_the_shown_point_keeps_the_tool_with_its_surface() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-release-tool");
+        let data = panel.data.clone().unwrap();
+        let moves = data.timeline.move_count();
+        panel.show_tool = true;
+        panel.playback.jump_to_move(&data.timeline, moves / 3);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        let at = panel.stock.shown.unwrap();
+        let tool_at_a = viewport.transforms().1;
+        // Seek on; release A while the cut part there is being made.
+        panel.playback.jump_to_move(&data.timeline, 2 * moves / 3);
+        let target = panel.playback.cursor();
+        panel.release_point(Mark::A);
+        assert_eq!(panel.stock.shown, Some(at), "the surface keeps its cursor");
+        let started = Instant::now();
+        while panel.stock.shown != Some(target) {
+            panel.frame(&app, &mut viewport, 0.0);
+            if panel.stock.shown == Some(at) {
+                assert_eq!(viewport.transforms().1, tool_at_a, "the tool stays");
+            }
+            assert!(started.elapsed() < crate::testing::wait_limit(240));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_ne!(viewport.transforms().1, tool_at_a, "then it follows");
         let _ = std::fs::remove_dir_all(dir);
     }
 

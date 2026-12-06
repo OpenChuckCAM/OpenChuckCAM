@@ -720,6 +720,9 @@ pub struct Viewport {
     /// The part has changed since the simulation, so it is drawn plain and
     /// the colour scale says so (UI-11; decision 0492).
     part_changed: bool,
+    /// What the cut part's colours are of, when it is a deviation point
+    /// (decision 0747): "Point A · move 9,946".
+    point_label: Option<String>,
     /// Whose values the probe reads, to drop a kept value when it changes.
     probe_source: Option<ProbeSource>,
     stock_surface: Option<Arc<openchuck_app::stockplay::StockSurface>>,
@@ -864,6 +867,7 @@ impl Viewport {
             part_bands: None,
             scene_count: 0,
             part_changed: false,
+            point_label: None,
             probe_source: None,
             stock_surface: None,
             cut_part_solid: false,
@@ -1056,6 +1060,9 @@ impl Viewport {
             self.probe_pinned = None;
             self.probe_hover = None;
         }
+        if bands.is_none() {
+            self.point_label = None;
+        }
         self.bands = bands;
         self.rebuild();
     }
@@ -1111,31 +1118,56 @@ impl Viewport {
     }
 
     /// What the colour scale says it colours (NFR-15; decision 0492).
-    pub(crate) fn scale_title(&self) -> &'static str {
+    pub(crate) fn scale_title(&self) -> String {
         if self.part_coloured() {
-            "Part \u{b7} final result"
+            "Part \u{b7} final result".to_owned()
+        } else if let Some(point) = self
+            .point_label
+            .as_ref()
+            .filter(|_| self.step == Some(ViewStep::Simulate))
+        {
+            format!("{point} \u{b7} measured against the finished part")
         } else {
-            "Cut part at the end \u{b7} measured against the finished part"
+            "Cut part at the end \u{b7} measured against the finished part".to_owned()
         }
     }
 
+    /// What the rows of the scale mean, the first line under it (decision
+    /// 0747).
+    pub(crate) fn scale_rows_note(&self) -> Option<String> {
+        self.scale_bands().map(|bands| {
+            format!(
+                "0: on the finished surface (within \u{b1}{:.3} mm); above 0: material still to remove; below 0: cut under the finished surface",
+                bands.tolerance
+            )
+        })
+    }
+
+    /// Says the cut part's colours are of a deviation point, for the colour
+    /// scale's title ("Point A · move 9,946"), or of the end of the program
+    /// (`None`; decision 0747).
+    pub fn set_point_label(&mut self, label: Option<String>) {
+        self.point_label = label;
+    }
+
     /// The lines under the colour scale's own, in order (decision 0492).
-    pub(crate) fn scale_notes(&self) -> Vec<&'static str> {
+    pub(crate) fn scale_notes(&self) -> Vec<String> {
         let mut notes = Vec::new();
         if self.part_changed {
-            notes.push(PART_CHANGED_NOTE);
+            notes.push(PART_CHANGED_NOTE.to_owned());
         }
+
         // The pieces' budget ran out (decision 0514 item 3).
         if self
             .scale_bands()
             .and_then(|b| b.pieces.as_ref())
             .is_some_and(|p| p.capped)
         {
-            notes.push(PIECES_CAPPED_NOTE);
+            notes.push(PIECES_CAPPED_NOTE.to_owned());
         }
         // Only the cut part is coloured, and the part is not ticked.
         if self.bands.is_some() && !self.part_changed && !self.simulate_show.model {
-            notes.push(TICK_PART_NOTE);
+            notes.push(TICK_PART_NOTE.to_owned());
         }
         notes
     }
@@ -2900,8 +2932,8 @@ pub(crate) mod tests {
             toolpath: false,
         });
         viewport.set_part_bands(Some((model, overcut_bands())));
-        let middle = pos2(200.0, 200.0);
-        frame_at(&mut viewport, &ctx, pos2(190.0, 200.0), false, 0.0);
+        let middle = pos2(280.0, 200.0);
+        frame_at(&mut viewport, &ctx, pos2(270.0, 200.0), false, 0.0);
         frame_at(&mut viewport, &ctx, middle, false, 0.1);
         frame_at(&mut viewport, &ctx, middle, false, 0.2 + PROBE_PAUSE);
         let t = viewport.probe_hover.expect("the part is under the pointer");
@@ -2949,8 +2981,8 @@ pub(crate) mod tests {
         );
         assert!(texts.iter().any(|t| t == "Not measured"), "{texts:?}");
         // Clear of the colour scale's box, which its legend rows make taller.
-        let middle = pos2(230.0, 160.0);
-        frame_at(&mut viewport, &ctx, pos2(220.0, 160.0), false, 0.0);
+        let middle = pos2(280.0, 170.0);
+        frame_at(&mut viewport, &ctx, pos2(270.0, 170.0), false, 0.0);
         frame_at(&mut viewport, &ctx, middle, false, 0.1);
         frame_at(&mut viewport, &ctx, middle, false, 0.2 + PROBE_PAUSE);
         let t = viewport.probe_hover.expect("the part is under the pointer");
@@ -3057,9 +3089,19 @@ pub(crate) mod tests {
         let mut viewport = Viewport::new(true);
         viewport.set_step(Some(ViewStep::Simulate));
         viewport.set_bands(Some((ModelId::new(), bands)));
-        assert!(viewport.scale_notes().contains(&PIECES_CAPPED_NOTE));
+        assert!(
+            viewport
+                .scale_notes()
+                .iter()
+                .any(|n| n == PIECES_CAPPED_NOTE)
+        );
         viewport.set_bands(Some((ModelId::new(), pieced_bands())));
-        assert!(!viewport.scale_notes().contains(&PIECES_CAPPED_NOTE));
+        assert!(
+            !viewport
+                .scale_notes()
+                .iter()
+                .any(|n| n == PIECES_CAPPED_NOTE)
+        );
     }
 
     /// Decision 0492 item 3 and UI-11: the colour scale says what it colours.
@@ -3641,7 +3683,7 @@ pub(crate) mod tests {
         let mut viewport = Viewport::new(true);
         viewport.set_scene(view, true);
         viewport.set_view(StandardView::Top);
-        let middle = pos2(200.0, 170.0);
+        let middle = pos2(280.0, 170.0);
         // Inside the view, beside the cube and clear of the overlays.
         let off = pos2(20.0, 120.0);
         // Without the colours there is no probe.
@@ -3699,7 +3741,7 @@ pub(crate) mod tests {
             model,
             openchuck_app::pathview::deviation_bands(&values, 0.1),
         )));
-        let middle = pos2(200.0, 170.0);
+        let middle = pos2(280.0, 170.0);
         frame_at(&mut viewport, &ctx, pos2(190.0, 170.0), false, 0.0);
         frame_at(&mut viewport, &ctx, middle, false, 0.1);
         frame_at(&mut viewport, &ctx, middle, false, 0.2 + PROBE_PAUSE);
@@ -3729,7 +3771,7 @@ pub(crate) mod tests {
             model,
             openchuck_app::pathview::deviation_bands(&values, 0.1),
         )));
-        let middle = pos2(200.0, 170.0);
+        let middle = pos2(280.0, 170.0);
         frame_at(&mut viewport, &ctx, pos2(190.0, 170.0), false, 0.0);
         frame_at(&mut viewport, &ctx, middle, false, 0.1);
         frame_at(&mut viewport, &ctx, middle, false, 0.2 + PROBE_PAUSE);
