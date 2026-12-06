@@ -2588,10 +2588,10 @@ fn req_sim_05_req_nfr_07_past_the_memory_cap_points_keep_only_their_samples() {
 fn req_nfr_04_a_cancelled_generation_holds_nothing() {
     use openchuck_app::stockplay::Mark;
     let (dir, app, t, playback) = prepared_playback("points-cancel");
-    let job = app.start_current_deviation(&playback, at(t.move_count() / 2));
-    // The worker cannot commit while the points are paused: stopping it
-    // there, it must hold nothing.
+    // The worker cannot commit while the points are paused, whenever it
+    // gets there: stopping it meanwhile, it must hold nothing.
     let pause = playback.pause_point_commits();
+    let job = app.start_current_deviation(&playback, at(t.move_count() / 2));
     job.cancel();
     drop(pause);
     let error = job.wait().expect_err("a stopped generation gives no point");

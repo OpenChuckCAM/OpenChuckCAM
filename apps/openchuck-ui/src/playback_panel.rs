@@ -1052,9 +1052,10 @@ impl PlaybackPanel {
         }
         playback.release(mark);
         if self.stock.shown_point == Some(mark) {
-            // What is on screen is no longer a point's: draw it again.
+            // What is on screen is no longer a point's: draw it again. The
+            // surface stays, with its cursor, until the new one comes, so the
+            // tool does not leave it.
             self.stock.shown_point = None;
-            self.stock.shown = None;
             self.stock.shown_colours = None;
         }
     }
@@ -1531,7 +1532,8 @@ impl PlaybackPanel {
                                 stock.playback.as_ref().and_then(|p| p.held_cursor(m)) != Some(done)
                             }) =>
                         {
-                            stock.shown = None;
+                            // The surface on screen keeps its cursor until
+                            // the right one comes.
                             stock.shown_colours = None;
                             stock.pending_point = None;
                         }
@@ -3599,6 +3601,39 @@ mod tests {
         assert!(!panel.stock.show);
         assert!(panel.stock.surface.is_none());
         assert!(!viewport.scale_title().starts_with("Point"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Releasing the point on screen, with the cut part for the cursor sought
+    /// on still being made, keeps the surface with its cursor: the tool stays
+    /// where that surface was cut until the new one is published
+    /// (decision 0747).
+    #[test]
+    fn req_sim_05_releasing_the_shown_point_keeps_the_tool_with_its_surface() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-release-tool");
+        let data = panel.data.clone().unwrap();
+        let moves = data.timeline.move_count();
+        panel.show_tool = true;
+        panel.playback.jump_to_move(&data.timeline, moves / 3);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        let at = panel.stock.shown.unwrap();
+        let tool_at_a = viewport.transforms().1;
+        // Seek on; release A while the cut part there is being made.
+        panel.playback.jump_to_move(&data.timeline, 2 * moves / 3);
+        let target = panel.playback.cursor();
+        panel.release_point(Mark::A);
+        assert_eq!(panel.stock.shown, Some(at), "the surface keeps its cursor");
+        let started = Instant::now();
+        while panel.stock.shown != Some(target) {
+            panel.frame(&app, &mut viewport, 0.0);
+            if panel.stock.shown == Some(at) {
+                assert_eq!(viewport.transforms().1, tool_at_a, "the tool stays");
+            }
+            assert!(started.elapsed() < crate::testing::wait_limit(240));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_ne!(viewport.transforms().1, tool_at_a, "then it follows");
         let _ = std::fs::remove_dir_all(dir);
     }
 
