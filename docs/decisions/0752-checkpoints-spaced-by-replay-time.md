@@ -1,4 +1,4 @@
-# 0751: Playback checkpoints are spaced by replay time, about 0.25 s apart, within the playback memory (SIM-04, NFR-04, NFR-06; issue #1183)
+# 0752: Playback checkpoints are spaced by replay time, about 0.25 s apart, within the playback memory (SIM-04, NFR-04, NFR-06; issue #1183)
 
 - **Status:** Proposed on 6 Dec 2026. The project owner has not yet reviewed this record.
 - **Date:** 6 Dec 2026.
@@ -7,7 +7,7 @@
 - **Amends:** accepted [decision 0322](0322-simulate-playback-frame-cost.md) item 5 and accepted [decision 0333](0333-playback-information-with-generation.md) item 1: the checkpoints inside an operation are no longer spaced evenly in moves "never closer than 1,000 moves"; the even spacing that fills the memory is now the closest they may be, and replay time spaces them within it. The setting, its range and its default, the copies that must be kept, the refusal when they do not fit and the budget a checkpoint may not pass are unchanged.
 - **Open items:** none opened or closed.
 
-No project schema number, no setting and no library-family change (`openchuck-sim` and `openchuck-app` only). Record number 0751 taken as the next free one across `main` and the unmerged branches (0750 is on a branch).
+No project schema number, no setting and no library-family change (`openchuck-sim` and `openchuck-app` only). Record number 0752 taken as the next free one across `main` and the unmerged branches (0751 is on `main`).
 
 ## Context
 
@@ -36,7 +36,7 @@ A jump in playback replays the simulation from the nearest checkpoint before the
 
 ## Verification
 
-Measured on `main` at `2287ccc` (with the measurement example `0c48c005`) and on this change at `f61967fe`, release build, 4 threads, a 4-vCPU cloud container with 15 GB, nothing else running, the default 1,536 MB of "Memory for playback checkpoints". `cargo run --release -p openchuck-app --example seek_times -- PROJECT 4` prepares playback and times 200 jumps (the replay of the stock only, half-way through a move) at evenly spaced points, from the end back to the start, so each replays from a checkpoint. Raw output: [docs/archive/0751-checkpoints-by-replay-time/](../archive/0751-checkpoints-by-replay-time/).
+Measured on `main` at `2287ccc` (with the measurement example `d3c37de3`) and on this change at `d76de1ee`, release build, 4 threads, a 4-vCPU cloud container with 15 GB, nothing else running, the default 1,536 MB of "Memory for playback checkpoints". `cargo run --release -p openchuck-app --example seek_times -- PROJECT 4` prepares playback and times 200 jumps (the replay of the stock only, half-way through a move) at evenly spaced points, from the end back to the start, so each replays from a checkpoint. Raw output: [docs/archive/0752-checkpoints-by-replay-time/](../archive/0752-checkpoints-by-replay-time/).
 
 | Project (moves) | | Prepare playback | Checkpoints | Memory held | Jump median | 90% | Worst |
 | --- | --- | --- | --- | --- | --- | --- | --- |
