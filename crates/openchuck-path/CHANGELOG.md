@@ -4,6 +4,10 @@
 
 - **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.
 
+## Unreleased (issues #1171 and #1160; decision 0749, proposed; not breaking, output change)
+
+- **Changed output (low links and rotary roughing):** where the next pass starts within four tool radii of where the tool is, and a straight move is proven clear of the part and no deeper into the stock than its ends, the link is one `Linking` move at the cutting feed with no lift, and a note says how many. Retract links are unchanged.
+
 ## Unreleased (TOOL-LOAD, TL-2a; issue #844; decision 0698, accepted; not breaking, output unchanged with the new setting off)
 
 - **Added:** module `load_relief`: Limit tool load (OP-29). `load_relief::parameter::LIMIT_TOOL_LOAD` (`limit_tool_load`, a flag, off by default) and `TOOL_LOAD_LIMIT` (`tool_load_limit`, mm², the largest cut section, which the host fills in; required and more than 0 with the flag on, left out of the active schema with it off), in the schemas of helical, axial and indexed finishing and rotary roughing. With the flag on, finishing cuts layers over each heavy zone of a pass before the pass, and rotary roughing cuts two half layers there (decision record 0698, Q4 rules 1 to 8); with it on, `finishing_layers` and `finish_allowance` leave the active schema of the finishing strategies (the owner's answer A). With it off every path is unchanged.
