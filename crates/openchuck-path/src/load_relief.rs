@@ -933,9 +933,13 @@ fn stations(
 /// chord point lies inside the surface (CodeRabbit on #1169). A move with A
 /// fixed is the same either way.
 fn blend(rotary: &RotaryMapping, p: &CutPoint, q: &CutPoint, t: f64) -> CutPoint {
-    let a = Degrees(p.a.value() + (q.a.value() - p.a.value()) * t);
+    // `q`'s A may be any whole-turn equivalent: blend towards the one
+    // nearest `p`'s, or 5 and 365 degrees would meet at 185 (CodeRabbit on
+    // #1169).
+    let q_a = crate::rotary::nearest_turn(q.a, p.a);
+    let a = Degrees(p.a.value() + (q_a.value() - p.a.value()) * t);
     let at = |from: Point3, to: Point3| {
-        let (u, v) = (rotary.to_axis(from, p.a), rotary.to_axis(to, q.a));
+        let (u, v) = (rotary.to_axis(from, p.a), rotary.to_axis(to, q_a));
         rotary.to_model(
             AxisPosition {
                 along: u.along + (v.along - u.along) * t,
@@ -1210,6 +1214,14 @@ mod tests {
         let radius = middle.tip.y.hypot(middle.tip.z);
         assert!((radius - 100.0).abs() < 1e-9, "{radius}");
         assert!((middle.a.value() - 2.5).abs() < 1e-12);
+        // The same move with A written a turn on is the same blend.
+        let turned = CutPoint {
+            a: Degrees(365.0),
+            ..q
+        };
+        let around = blend(&rotary, &p, &turned, 0.5);
+        assert!((around.tip - middle.tip).length() < 1e-9);
+        assert!((around.a.value() - 2.5).abs() < 1e-9);
         // Fixed A is the straight line between the ends.
         let fixed = blend(
             &rotary,
