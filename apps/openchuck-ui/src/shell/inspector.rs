@@ -931,6 +931,14 @@ impl Shell {
         let strategy_text = app.strategy_description(&operation.strategy);
         let set_options = app.strategy_set_options(&operation.strategy);
         let refusals = app.set_refusals(id);
+        // The summary of the last generation and whether the operation has
+        // changed since (SIM-13), worked out before the header borrows self.
+        let result = self.run.last().and_then(|r| {
+            Some((
+                r.operation_summary(id)?,
+                app.operation_summary_is_outdated(r, id),
+            ))
+        });
         let mut delete = false;
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1019,13 +1027,9 @@ impl Shell {
         }
 
         // The result summary (SIM-13): from the last generation, dimmed and
-        // said so while the operation is stale; nothing before it has one.
-        if let Some(summary) = self.run.last().and_then(|r| r.operation_summary(id)) {
-            let stale = self
-                .overview
-                .status(ItemRef::Operation(id))
-                .is_some_and(|s| s.state == ItemState::Stale);
-            result_summary(ui, id, &summary, stale);
+        // said so while the operation has changed since; hidden before one.
+        if let Some((summary, outdated)) = result {
+            result_summary(ui, id, &summary, outdated);
         }
 
         // The Geometry section: the roles, with the selection warnings under
@@ -1278,11 +1282,10 @@ fn result_summary(
     ui: &mut egui::Ui,
     id: OperationId,
     summary: &openchuck_app::operation_summary::OperationSummary,
-    stale: bool,
+    outdated: bool,
 ) {
-    ui.add_space(4.0);
     ui.label(RichText::new("Result summary").small().color(DARK.muted));
-    if stale {
+    if outdated {
         ui.label(
             RichText::new("From the last generation; this operation has changed since")
                 .small()
@@ -1317,16 +1320,23 @@ fn result_summary(
         ),
     ];
     ui.scope(|ui| {
-        if stale {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if outdated {
             ui.multiply_opacity(super::out_of_date::STALE_OPACITY);
         }
         egui::Grid::new(("result summary", id))
             .num_columns(2)
-            .spacing([24.0, 2.0])
+            .spacing([24.0, 0.0])
             .show(ui, |ui| {
                 for (i, (label, value, tip)) in cells.iter().enumerate() {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(value).size(16.0).strong()).tip(*tip);
+                        // A Tab stop, so the tooltip opens on keyboard focus too (UI-14).
+                        let number = ui.add(
+                            egui::Label::new(RichText::new(value).size(14.0).strong())
+                                .sense(crate::focus::info_sense()),
+                        );
+                        crate::focus::focus_ring(ui, &number);
+                        number.tip(*tip);
                         ui.label(RichText::new(*label).small().color(DARK.muted));
                     });
                     if i % 2 == 1 {
@@ -1335,7 +1345,7 @@ fn result_summary(
                 }
             });
     });
-    ui.add_space(4.0);
+    ui.add_space(2.0);
 }
 
 /// A change the Geometry section asks for.
