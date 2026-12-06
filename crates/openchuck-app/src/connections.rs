@@ -73,6 +73,7 @@ pub(crate) fn connect(
     })
 }
 
+#[cfg(test)]
 thread_local! {
     /// How many files this thread has assembled (tests).
     static ASSEMBLES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -80,6 +81,7 @@ thread_local! {
 
 /// How many files [`assemble`] has assembled on this thread: lets a test show that planning
 /// the files does not assemble them again.
+#[cfg(test)]
 pub(crate) fn assembles_on_this_thread() -> usize {
     ASSEMBLES.with(std::cell::Cell::get)
 }
@@ -92,6 +94,7 @@ pub(crate) fn assemble(
     info: &[GroupInfo],
     context: &JobContext<'_>,
 ) -> Result<Toolpath, AppError> {
+    #[cfg(test)]
     ASSEMBLES.with(|n| n.set(n.get() + 1));
     let mut result = Toolpath::default();
     for group in groups {
