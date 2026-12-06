@@ -21,8 +21,11 @@
 //!   profile's top), not the shank. Inside it, a stack of cylinders round
 //!   the axis: the one of radius `r` starts at the profile's height at `r`.
 //!   For a convex profile, whose height never falls as the radius grows,
-//!   every cylinder lies within the tool. A profile that is not convex is
-//!   not counted at all.
+//!   every cylinder lies within the tool. Neighbouring cylinders differ by
+//!   at most a 48th of the tool radius in radius and in height. Against a
+//!   line, only the few narrowest cylinders the line comes within and the
+//!   widest are tried (leaving one out only counts less as cut). A profile
+//!   that is not convex is not counted at all.
 //! - **Rapids** inside a pass (`Pass::rapids`) are not counted.
 //!
 //! Where a probe line leaves the counted space, the material is taken to
@@ -42,6 +45,9 @@ use crate::strategy::CutPoint;
 /// in radius, and in the profile's height between them.
 const RING_STEP: f64 = 1.0 / 48.0;
 
+/// The narrowest cylinders tested against a line, beside the widest.
+const NARROWEST: usize = 3;
+
 /// Samples of the profile, per tool radius, from which the stack is chosen.
 const PROFILE_SAMPLES: u32 = 4096;
 
@@ -51,6 +57,9 @@ const PER_RADIUS: f64 = 4.0;
 /// The most positions sampled along one move.
 const MOST_PER_MOVE: usize = 10_000;
 
+/// The most steps along one probe line.
+const MOST_STEPS: usize = 4096;
+
 /// One tool position: its tip and the unit direction from the tip up its
 /// axis.
 #[derive(Debug, Clone, Copy)]
@@ -59,10 +68,35 @@ struct Position {
     up: Vec3,
 }
 
-/// The tool positions of the passes an operation has cut so far, by slices
-/// one tool radius wide along the rotary axis (model X): the tool's axis is
-/// always across the rotary axis, so a position reaches material only within
-/// its radius of its own X.
+/// An arc of angles about the rotary axis, in turns: from `from`, `span`
+/// on the way angles grow.
+#[derive(Debug, Clone, Copy)]
+struct Arc {
+    from: f64,
+    span: f64,
+}
+
+impl Arc {
+    /// How far, in turns, `angle` is from the arc; 0 on it.
+    fn distance(self, angle: f64) -> f64 {
+        let x = (angle - self.from).rem_euclid(1.0);
+        if x <= self.span {
+            0.0
+        } else {
+            (x - self.span).min(1.0 - x)
+        }
+    }
+}
+
+/// The tool positions of the passes an operation has cut so far.
+///
+/// They are found by slices one tool radius wide along the rotary axis
+/// (model X): the tool's axis is always across the rotary axis, so a
+/// position reaches material only within its radius of its own X. Within a
+/// slice, by sectors of angle about the rotary axis: a point within the
+/// tool's radius `R` of its axis, where that axis is `ρ` from the rotary
+/// axis, is within `asin(R / ρ)` of the axis's own angle. A position whose
+/// axis comes within `R` of the rotary axis is in every sector.
 #[derive(Debug)]
 pub(crate) struct CutSoFar {
     /// `(radius, floor)` of each cylinder, widest last.
@@ -70,7 +104,63 @@ pub(crate) struct CutSoFar {
     /// The height of the cutting part, the top of every cylinder.
     top: f64,
     radius: f64,
-    slices: BTreeMap<i64, Vec<Position>>,
+    positions: Vec<Position>,
+    /// Indices into `positions`, with the angle of the middle of the
+    /// tool's axis and how far from it, in turns, its reach goes, by
+    /// `(slice, sector)` of that middle; sector [`EVERY`] holds those that
+    /// reach a quarter turn or more.
+    index: BTreeMap<(i64, u16), Vec<Filed>>,
+    /// The farthest reach of any position in a sector of each slice.
+    reach: BTreeMap<i64, f64>,
+}
+
+/// A position as filed: its index, the angle of the middle of its axis
+/// and its reach either side, in turns.
+type Filed = (u32, f64, f64);
+
+/// Sectors in a turn.
+const SECTORS: u16 = 72;
+
+/// The sector that stands for all of them.
+const EVERY: u16 = u16::MAX;
+
+/// The angle of a point about the rotary axis (model X), in turns from 0
+/// to 1.
+fn turns(p: Point3) -> f64 {
+    p.z.atan2(p.y).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU
+}
+
+/// The distance of the segment from `a` to `b` from the rotary axis, at
+/// its nearest.
+fn nearest_to_axis(a: Point3, b: Point3) -> f64 {
+    let (dy, dz) = (b.y - a.y, b.z - a.z);
+    let len = dy * dy + dz * dz;
+    let f = if len < 1e-18 {
+        0.0
+    } else {
+        (-(a.y * dy + a.z * dz) / len).clamp(0.0, 1.0)
+    };
+    (a.y + f * dy).hypot(a.z + f * dz)
+}
+
+/// The arc of angles the segment from `a` to `b` spans, the shorter way
+/// round (a segment that keeps off the rotary axis turns less than a half
+/// turn about it).
+fn arc(a: Point3, b: Point3) -> Arc {
+    let (ta, tb) = (turns(a), turns(b));
+    let span = (tb - ta).rem_euclid(1.0);
+    if span > 0.5 {
+        Arc {
+            from: tb,
+            span: 1.0 - span,
+        }
+    } else {
+        Arc { from: ta, span }
+    }
+}
+
+fn wrap(sector: i64) -> u16 {
+    sector.rem_euclid(i64::from(SECTORS)) as u16
 }
 
 impl CutSoFar {
@@ -80,7 +170,11 @@ impl CutSoFar {
     pub(crate) fn new(profile: &RevolvedProfile) -> Option<Self> {
         let radius = profile.cutting_radius();
         let top = profile.top();
-        if !profile.is_convex() || !(radius.is_finite() && radius > 0.0) || !(top > 0.0) {
+        if !profile.is_convex()
+            || !(radius.is_finite() && radius > 0.0)
+            || top.is_nan()
+            || top <= 0.0
+        {
             return None;
         }
         // Each cylinder's floor is the profile's height at its radius, so a
@@ -120,7 +214,9 @@ impl CutSoFar {
             rings,
             top,
             radius,
-            slices: BTreeMap::new(),
+            positions: Vec::new(),
+            index: BTreeMap::new(),
+            reach: BTreeMap::new(),
         })
     }
 
@@ -130,7 +226,7 @@ impl CutSoFar {
 
     /// True when nothing has been recorded yet.
     pub(crate) fn is_empty(&self) -> bool {
-        self.slices.is_empty()
+        self.positions.is_empty()
     }
 
     /// Records the cutting moves of a pass, `points` as placed, the moves
@@ -180,35 +276,124 @@ impl CutSoFar {
         if !(tip.is_finite() && up.x.is_finite()) {
             return;
         }
-        let key = self.slice(tip.x);
-        self.slices
-            .entry(key)
-            .or_default()
-            .push(Position { tip, up });
+        self.insert(Position { tip, up });
+    }
+
+    fn insert(&mut self, p: Position) {
+        let Ok(i) = u32::try_from(self.positions.len()) else {
+            return;
+        };
+        let key = self.slice(p.tip.x);
+        let end = p.tip + p.up * self.top;
+        let rho = nearest_to_axis(p.tip, end);
+        let along = arc(p.tip, end);
+        let middle = (along.from + 0.5 * along.span).rem_euclid(1.0);
+        let reach = if rho > self.radius * (1.0 + 1e-9) {
+            0.5 * along.span + (self.radius / rho).asin() / std::f64::consts::TAU
+        } else {
+            1.0
+        };
+        if reach < 0.25 {
+            let sector = wrap((middle * f64::from(SECTORS)).floor() as i64);
+            self.index
+                .entry((key, sector))
+                .or_default()
+                .push((i, middle, reach));
+            let most = self.reach.entry(key).or_insert(0.0);
+            *most = most.max(reach);
+        } else {
+            self.index
+                .entry((key, EVERY))
+                .or_default()
+                .push((i, middle, reach));
+        }
+        self.positions.push(p);
     }
 
     /// The stretches `(enter, leave)` of the ray `origin + t direction`
-    /// that lie inside a recorded position's counted cutting part.
-    fn covered(&self, origin: Point3, direction: Vec3, out: &mut Vec<(f64, f64)>) {
+    /// that lie inside a recorded position's counted cutting part, found
+    /// among the positions that can reach the ray between `t0` and `t1`.
+    /// A stretch may run on beyond them; it is whole.
+    fn covered(
+        &self,
+        origin: Point3,
+        direction: Vec3,
+        (t0, t1): (f64, f64),
+        out: &mut Vec<(f64, f64)>,
+    ) {
         out.clear();
         let key = self.slice(origin.x);
         let reach = self.radius + 1e-9;
+        let (a, b) = (origin + direction * t0, origin + direction * t1);
+        // A ray across the rotary axis stays at one X: it is found by
+        // angle. Any other ray, or one near the axis, looks at every sector.
+        let across = direction.x.abs() < 1e-12;
+        let ray = (across && nearest_to_axis(a, b) > 1e-9).then(|| arc(a, b));
+        let n = f64::from(SECTORS);
         for k in key - 1..=key + 1 {
-            let Some(positions) = self.slices.get(&k) else {
-                continue;
+            let lists: Vec<&Vec<Filed>> = match ray {
+                Some(ray) => {
+                    let most = self.reach.get(&k).copied().unwrap_or(0.0);
+                    let lo = ((ray.from - most) * n).floor() as i64;
+                    let hi = ((ray.from + ray.span + most) * n).floor() as i64;
+                    let every = self.index.get(&(k, EVERY));
+                    if hi - lo + 1 >= i64::from(SECTORS) {
+                        self.index
+                            .range((k, 0)..=(k, EVERY))
+                            .map(|(_, v)| v)
+                            .collect()
+                    } else {
+                        (lo..=hi)
+                            .filter_map(|s| self.index.get(&(k, wrap(s))))
+                            .chain(every)
+                            .collect()
+                    }
+                }
+                None => self
+                    .index
+                    .range((k, 0)..=(k, EVERY))
+                    .map(|(_, v)| v)
+                    .collect(),
             };
-            for p in positions {
-                // A ray across the rotary axis stays at one X.
-                if (p.tip.x - origin.x).abs() > reach && direction.x.abs() < 1e-12 {
+            for &(i, middle, spread) in lists.into_iter().flatten() {
+                if let Some(ray) = ray
+                    && ray.distance(middle) > spread + 1e-12
+                {
+                    continue;
+                }
+                let Some(p) = self.positions.get(i as usize) else {
+                    continue;
+                };
+                if across && (p.tip.x - origin.x).abs() > reach {
                     continue;
                 }
                 let w = origin - p.tip;
-                // The widest cylinder first: missing it misses them all.
-                for &(r, floor) in self.rings.iter().rev() {
-                    match cylinder(w, direction, p.up, r, floor, self.top) {
-                        Some(s) => out.push(s),
-                        None if r >= self.radius => break,
-                        None => {}
+                // The cylinders the ray comes within in the window: those no
+                // narrower than its nearest distance to the tool's axis there.
+                // Of those, the few narrowest, where the floor is lowest,
+                // and the widest, which reaches highest up the tool, are
+                // tested: leaving one out only counts less as cut.
+                // Its distance from the tool's axis at its nearest within
+                // the window looked at, `|a t + b|`.
+                let ax = direction - p.up * direction.dot(p.up);
+                let bx = w - p.up * w.dot(p.up);
+                let aa = ax.dot(ax);
+                let at = if aa < 1e-18 {
+                    t0
+                } else {
+                    (-ax.dot(bx) / aa).clamp(t0, t1)
+                };
+                let nearest = (ax * at + bx).length();
+                let first = self.rings.partition_point(|&(r, _)| r < nearest);
+                let last = self.rings.len().saturating_sub(1);
+                let tested = (first..(first + NARROWEST).min(self.rings.len()))
+                    .chain((first + NARROWEST <= last).then_some(last));
+                for k in tested {
+                    let Some(&(r, floor)) = self.rings.get(k) else {
+                        continue;
+                    };
+                    if let Some(s) = cylinder(w, direction, p.up, r, floor, self.top) {
+                        out.push(s);
                     }
                 }
             }
@@ -253,8 +438,14 @@ fn cylinder(w: Vec3, d: Vec3, u: Vec3, r: f64, floor: f64, top: f64) -> Option<(
 /// A stock with what [`CutSoFar`] holds taken away.
 #[derive(Debug)]
 pub(crate) struct LessCut<'a> {
-    pub(crate) stock: &'a dyn StockModel,
-    pub(crate) cut: &'a CutSoFar,
+    stock: &'a dyn StockModel,
+    cut: &'a CutSoFar,
+}
+
+impl<'a> LessCut<'a> {
+    pub(crate) fn new(stock: &'a dyn StockModel, cut: &'a CutSoFar) -> Self {
+        Self { stock, cut }
+    }
 }
 
 impl StockModel for LessCut<'_> {
@@ -265,21 +456,55 @@ impl StockModel for LessCut<'_> {
         // A point is cut when a ray through it is covered there.
         let mut spans = Vec::new();
         self.cut
-            .covered(point, Vec3::new(0.0, 0.0, 1.0), &mut spans);
+            .covered(point, Vec3::new(0.0, 0.0, 1.0), (0.0, 0.0), &mut spans);
         !spans.iter().any(|&(lo, hi)| lo <= 0.0 && hi >= 0.0)
     }
 
     fn ray_entry(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<f64> {
-        let mut t = self.stock.ray_entry(origin, direction, max_distance)?;
         if self.cut.is_empty() {
-            return Some(t);
+            return self.stock.ray_entry(origin, direction, max_distance);
         }
+        self.entry(origin, direction, max_distance)
+    }
+
+    fn max_radius(&self) -> Option<f64> {
+        self.stock.max_radius()
+    }
+
+    fn x_extent(&self) -> Option<(f64, f64)> {
+        self.stock.x_extent()
+    }
+
+    fn left_by_earlier_operations(&self) -> bool {
+        self.stock.left_by_earlier_operations()
+    }
+
+    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
+        // The stock's own answer is never below what is left.
+        self.stock.top_over_disc(centre, axis, radius)
+    }
+
+    fn reach_profile(&self) -> Option<ReachProfile> {
+        self.stock.reach_profile()
+    }
+}
+
+impl LessCut<'_> {
+    /// [`StockModel::ray_entry`] past what the record holds.
+    fn entry(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<f64> {
+        let mut t = self.stock.ray_entry(origin, direction, max_distance)?;
         let d = direction.get();
+        let window = self.cut.radius;
         let mut spans = Vec::new();
-        self.cut.covered(origin, d, &mut spans);
+        let mut until = f64::NEG_INFINITY;
         // Every step moves on to the end of a covered stretch or to the next
-        // entry into the stock, both strictly further along the ray.
-        for _ in 0..=spans.len() + 64 {
+        // entry into the stock, both strictly further along the ray; the
+        // stretches are looked up a window of one tool radius at a time.
+        for _ in 0..MOST_STEPS {
+            if t >= until {
+                until = (t + window).min(max_distance);
+                self.cut.covered(origin, d, (t, until), &mut spans);
+            }
             let through = spans
                 .iter()
                 .filter(|&&(lo, hi)| lo <= t && hi > t)
@@ -303,28 +528,9 @@ impl StockModel for LessCut<'_> {
             }
             t += again;
         }
+        // Material is taken to begin where the count stopped: never below
+        // where it does.
         Some(t)
-    }
-
-    fn max_radius(&self) -> Option<f64> {
-        self.stock.max_radius()
-    }
-
-    fn x_extent(&self) -> Option<(f64, f64)> {
-        self.stock.x_extent()
-    }
-
-    fn left_by_earlier_operations(&self) -> bool {
-        self.stock.left_by_earlier_operations()
-    }
-
-    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
-        // The stock's own answer is never below what is left.
-        self.stock.top_over_disc(centre, axis, radius)
-    }
-
-    fn reach_profile(&self) -> Option<ReachProfile> {
-        self.stock.reach_profile()
     }
 }
 
@@ -363,8 +569,7 @@ mod tests {
         // Positions straight up model Z at (x, 0, z).
         let mut cut = CutSoFar::new(profile).unwrap();
         for &(x, z) in tips {
-            let key = cut.slice(x);
-            cut.slices.entry(key).or_default().push(Position {
+            cut.insert(Position {
                 tip: Point3::new(x, 0.0, z),
                 up: Vec3::new(0.0, 0.0, 1.0),
             });
@@ -383,10 +588,8 @@ mod tests {
         // above, at the innermost cylinder's floor).
         let profile = ball(6.0);
         let cut = record(&profile, &[(0.0, 10.0)]);
-        let less = LessCut {
-            stock: &stock(),
-            cut: &cut,
-        };
+        let stock = stock();
+        let less = LessCut::new(&stock, &cut);
         let t = less
             .ray_entry(Point3::new(0.0, 0.0, 30.0), down(), 60.0)
             .unwrap();
@@ -409,10 +612,8 @@ mod tests {
         // is above the cutting part, so material begins at the stock's top.
         let profile = ball(6.0);
         let cut = record(&profile, &[(0.0, 5.0)]);
-        let less = LessCut {
-            stock: &stock(),
-            cut: &cut,
-        };
+        let stock = stock();
+        let less = LessCut::new(&stock, &cut);
         let t = less
             .ray_entry(Point3::new(0.0, 0.0, 30.0), down(), 60.0)
             .unwrap();
@@ -430,10 +631,8 @@ mod tests {
         // material left is the cusp, 3 - sqrt(9 - 0.25) = 0.042 mm high.
         let profile = ball(6.0);
         let cut = record(&profile, &[(0.0, 10.0), (1.0, 10.0)]);
-        let less = LessCut {
-            stock: &stock(),
-            cut: &cut,
-        };
+        let stock = stock();
+        let less = LessCut::new(&stock, &cut);
         let begins = 30.0
             - less
                 .ray_entry(Point3::new(0.5, 0.0, 30.0), down(), 60.0)
@@ -442,5 +641,81 @@ mod tests {
         assert!(begins >= cusp - 1e-9 && begins < cusp + 0.1, "{begins}");
         assert!(!less.contains(Point3::new(0.5, 0.0, 12.0)));
         assert!(less.contains(Point3::new(0.5, 0.0, 9.0)));
+    }
+
+    /// A small deterministic generator for the test below.
+    fn next(seed: &mut u64) -> f64 {
+        *seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (*seed >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    #[test]
+    fn req_op_12_material_is_never_found_below_where_it_begins() {
+        // Random ball positions round the rotary axis, tool axes radial as
+        // the machine holds them, and random lines down across the axis:
+        // where the record says material begins is never below where it
+        // truly begins, found by stepping each line through the true balls.
+        let r = 1.5;
+        let tool = Tool {
+            shape: ToolShape::BallEnd,
+            diameter: Millimetres(2.0 * r),
+            flute_length: Millimetres(8.0),
+            overall_length: Millimetres(50.0),
+            shank_diameter: Millimetres(2.0 * r),
+            flute_count: 2,
+            material: None,
+            centre_cutting: None,
+            stick_out: None,
+        };
+        let profile = tool.profile().unwrap();
+        let radial = |a: f64| Vec3::new(0.0, a.cos(), a.sin());
+        let mut seed = 7_u64;
+        let mut cut = CutSoFar::new(&profile).unwrap();
+        let mut tips = Vec::new();
+        for _ in 0..400 {
+            let a = next(&mut seed) * 0.6;
+            let rho = 5.0 + 4.0 * next(&mut seed);
+            let x = -4.0 + 8.0 * next(&mut seed);
+            let up = radial(a);
+            let tip = Point3::new(x, 0.0, 0.0) + up * rho;
+            cut.insert(Position { tip, up });
+            tips.push((tip, up));
+        }
+        let stock = AnalyticStock::Cylinder {
+            radius: 12.0,
+            x_start: -20.0,
+            x_end: 20.0,
+        };
+        let less = LessCut::new(&stock, &cut);
+        let inside = |q: Point3| {
+            tips.iter().any(|&(tip, up)| {
+                let w = q - tip;
+                let h = w.dot(up);
+                let d = (w - up * h).length();
+                d <= r && h <= 8.0 && h >= r - (r * r - d * d).max(0.0).sqrt()
+            })
+        };
+        let mut lowered = 0;
+        for _ in 0..300 {
+            let b = next(&mut seed) * 0.6;
+            let across = -2.0 + 4.0 * next(&mut seed);
+            let x = -4.0 + 8.0 * next(&mut seed);
+            let out = radial(b);
+            let side = Vec3::new(0.0, -b.sin(), b.cos());
+            let origin = Point3::new(x, 0.0, 0.0) + out * 20.0 + side * across;
+            let down = UnitVec3::new(-out).unwrap();
+            let found = less.ray_entry(origin, down, 40.0).unwrap();
+            let mut truth = stock.ray_entry(origin, down, 40.0).unwrap();
+            while truth < 40.0 && inside(origin + down.get() * truth) {
+                truth += 0.001;
+            }
+            assert!(found <= truth + 1e-6, "found {found}, truly {truth}");
+            if found > stock.ray_entry(origin, down, 40.0).unwrap() + 0.5 {
+                lowered += 1;
+            }
+        }
+        assert!(lowered > 30, "only {lowered} lines found cut material");
     }
 }

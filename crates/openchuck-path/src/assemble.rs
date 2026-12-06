@@ -766,10 +766,7 @@ pub(crate) fn assemble_limited(
         let less = cut
             .as_ref()
             .filter(|c| !c.is_empty())
-            .map(|c| cut_so_far::LessCut {
-                stock: stock.stock,
-                cut: c,
-            });
+            .map(|c| cut_so_far::LessCut::new(stock.stock, c));
         let entry_stock = less.as_ref().map_or(stock, |l| View {
             stock: l,
             wide: stock.wide,
