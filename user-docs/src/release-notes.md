@@ -235,6 +235,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Fixed: Add roughing opens the new operation.** Taking **Add roughing before this operation** while on the Simulate step now opens the **Operations** step on the new roughing, so its settings are shown.
 - **Fixed: Go to while playback is being prepared.** Choosing **Highest** or **Load** before playback is ready no longer does nothing; playback goes there as soon as it is ready.
 - **Tool load near the rotary axis.** The cut section is now measured along how far the cutting edge in the material travels, halfway up it, instead of how far the tool's tip travels. Where the part turns with the tool's tip close to the rotary axis, the old figure grew far larger than the cut, so such passes were warned of with sections of hundreds of mm²; they now read the cut's real cross-section. Passes along the part are unchanged.
+- **Summary of each operation.** Select a generated operation and the Inspector shows a **Result summary**: its moves, cut length, A travel, A unwinds and programmed time. The numbers are dimmed, and say so, while the operation has changed since it was generated. Programmed time is the moves at their programmed feeds, not the machine's real time.
 
 ### G-code generation and posts
 
@@ -258,6 +259,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Changed: X typed in `setup --stock` and `setup --tab` is from the work zero.** `X_START` in `--stock cylinder=...` and `--tab`, and `X0` and `X1` in `--stock box=...`, are now measured from the work zero (**Zero at X**), converted with the zero the command ends with (the `--work-x` of the same command, if you give one, else the setup's), and stored from the rotary reference point as before, so the project file does not change. A script that types these numbers as the rotary reference point reads them and also sets a `--work-x` other than 0 now gets a stock or tab that many millimetres further along: subtract the work zero from those numbers, so they are as the work zero reads them. `--work-x` keeps its meaning (where the work zero is, from the rotary reference point), and `setup` prints the stock and the tabs from the work zero. With `--work-x` 0, or no `--work-x`, nothing changes.
 - **Bug-report file.** `openchuck-cli bug-report --out FILE` writes the same file as the Help menu, with `--log-folder`, `--project`, `--models` and `--program` to choose what goes in (#754). See [Command line](reference/command-line.md#a-bug-report-file).
 - **Memory for a job.** `--job-memory PERCENT` gives the share of the computer's memory one toolpath job may use, 50 by default; a job that would need more is stopped with an error and nothing is made for that operation (#847).
+- **Summary of each operation.** `openchuck-cli regenerate` prints a `summary:` line for each generated operation with its moves, cut length, A travel, A unwinds and programmed time.
 
 ### User guide and examples
 
