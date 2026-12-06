@@ -265,9 +265,9 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
     // flat-bottomed tool (decision record 0729, Q-THOROUGH-FLAT; the
     // project owner's answer B of 29 Nov 2026, relayed).
     for words in [
-        "1.6 to 1.8 times with a ball end",
-        "2.5 to 19 times with a flat end",
-        "no bull nose was measured",
+        "1.2 times with a ball end",
+        "1.1 to 1.8 times with a flat end",
+        "no other tool was measured",
     ] {
         assert!(
             spec.description.contains(words),

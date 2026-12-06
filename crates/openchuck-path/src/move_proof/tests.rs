@@ -193,7 +193,7 @@ fn req_op_12_ball_over_a_plane() {
 /// 0.01 sqrt 2 = 0.014142 mm. The proof passes the move just inside that
 /// depth and fails it just outside.
 #[test]
-fn req_op_12_decision_0211_counterexample_inside_and_outside() {
+fn req_op_12_the_counterexample_inside_and_outside() {
     let n = 0.5_f64.sqrt();
     let g = mesh(
         &[

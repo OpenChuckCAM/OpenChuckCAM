@@ -32,7 +32,7 @@ OI-2331: the default move check of simultaneous finishing tests each move at its
 
 - OI-2331 is closed: a new operation's default check is the proof, for every tool shape.
 - Generation with the check on takes the times of *Verification*: far less than tier B's, close to the check-off times where tier B's was largest (a flat end on an STL part).
-- Programs with the check on are the same as tier B's except where the proof proves a move tier B failed (decision 0730) or fails one tier B proved (the margins); see *Verification*.
+- Programs with the check on are the same as tier B's except where the proof proves a move tier B failed (decision 0730) or, where it differs, a few moves in the margins; see *Verification*.
 - A saved operation is unchanged until the user turns the check on.
 
 ## Open items
@@ -41,4 +41,24 @@ None added. OI-2331 closes; OI-2311's last sentence ("the next build; it is not 
 
 ## Verification
 
-*(To be completed from the run below before the pull request is released.)*
+Environment: release build, 4 threads, 4-core container; base commit 4f7df78. Evidence: [docs/archive/0747-thorough-check-by-separation](../archive/0747-thorough-check-by-separation/README.md).
+
+**Tests (by requirement ID).** `move_proof::tests`: `req_op_12_ball_over_a_plane`; the decision 0211 counterexample inside and outside; the slabs read a plane as the checker does for every shape (five shapes, leans 0, 20 and 45 degrees); nothing deeper than the layer counts; a convex edge clips each face's slab; proptests of soundness against the checker's `face_gap`; cancel; no loop; determinism at 1, 2 and N threads; closed-form support functions against a dense point cloud. Integration: `simultaneous_thorough`. App: `req_op_12_req_gc_07_a_new_simultaneous_operation_has_the_thorough_check_on_and_a_saved_one_keeps_it_off`.
+
+**Generation, check off / on (new proof) / on (sampled check of `main`), seconds:**
+
+| Case | Off | New | Sampled | New vs off |
+| --- | --- | --- | --- | --- |
+| crank (STL, flat) | 1.5 | 1.7 | 5.1 | 1.1x |
+| blisk, ball (STL) | 36.1 | 42.6 | 67.7 | 1.2x |
+| blisk, flat (STL) | 7.7 | about 13.3 | 150.3 | 1.7 to 1.8x |
+| STEP, flat | 150.7 | 192.1 | 372.7 | 1.3x |
+| STEP, ball | 175.3 | 213.9 | 291.9 | 1.2x |
+
+The six-case brief listed a lobed part; its model was not generated here, so it was not run. The 2x target for the blisk with a flat end is met (1.7 to 1.8x); the further steps (a cached last separating plane, a move-level broad phase, back-face culling) were not needed and are not built.
+
+**Programs.** New and sampled programs are byte-identical on the crank and the blisk with a ball end. On the blisk with a flat end they differ by 5 lines, the moves the proof proves and the sampled check failed (decision 0730); on the two STEP parts they differ at moves in those margins, with the same count of areas listed as not shown (3 and 6). A program made with the check on is byte-identical at 1, 2 and 4 threads (crank).
+
+**Simulation at 0.05 mm cell.** Blisk, ball: deepest overcut 0.0299 mm with the check off, new and sampled alike. Blisk, flat: 0.0387 mm off, 0.0313 mm new and sampled alike. Times: ball 465 s off, 323 s new, 355 s sampled; flat 72, 77, 209 s. The 0.094 mm tip cut quoted in the Context was not reproduced on these case files; the differences between the check off and on shown here are small.
+
+**Not verified.** The lobed part; checker samples of proven moves on the blisk (not run); memory on a very large refined STEP mesh (a slab costs about 600 bytes, so a mesh of several million triangles would need a few GB); a bull nose, tapered ball, V-bit and custom profile on a real part (covered by the unit tests only).

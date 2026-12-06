@@ -523,7 +523,8 @@ fn thorough_check_spec() -> ParameterSpec {
                       than the tolerance measured another way. A new operation has it on; an \
                       operation saved before it existed keeps it off, and its program does not \
                       change. Generation takes longer than without the check: on test parts, \
-                      TIMES; no bull nose was measured. Exact \
+                      1.2 times with a ball end and 1.1 to 1.8 times with a flat end; no \
+                      other tool was measured. Exact \
                       STEP surface contact says where the tool rests; this check says how the \
                       moves between rests are checked. With it on, on a STEP part, a tool that \
                       Exact STEP surface contact does not place rests within a third of the \
