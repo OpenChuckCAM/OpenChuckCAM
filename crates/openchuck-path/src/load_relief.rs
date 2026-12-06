@@ -23,6 +23,7 @@ use crate::params::{
     DEFAULT_RAMP_ANGLE, ParameterKind, ParameterSchema, ParameterSpec, ParameterValue, Parameters,
     Unit, names,
 };
+use crate::rotary::{AxisPosition, RotaryMapping};
 use crate::stock::StockModel;
 use crate::strategy::{CutPoint, Pass, StrategyInput};
 
@@ -889,14 +890,7 @@ fn stations(
         for k in 1..=parts {
             checks.tick(context)?;
             let t = k as f64 / parts as f64;
-            points.push((
-                s + t * length,
-                CutPoint {
-                    tip: p.tip + (q.tip - p.tip) * t,
-                    a: Degrees(p.a.value() + (q.a.value() - p.a.value()) * t),
-                    contact: p.contact + (q.contact - p.contact) * t,
-                },
-            ));
+            points.push((s + t * length, blend(&input.rotary, p, q, t)));
         }
         s += length;
     }
@@ -931,6 +925,35 @@ fn stations(
         near.add(st.point.tip);
     }
     Ok(out)
+}
+
+/// The point a fraction `t` of the way along the straight move from `p` to
+/// `q`. The move is straight in the machine's axes, so its points are
+/// blended there, not along the chord in the part: on a large radius a
+/// chord point lies inside the surface (CodeRabbit on #1169). A move with A
+/// fixed is the same either way.
+fn blend(rotary: &RotaryMapping, p: &CutPoint, q: &CutPoint, t: f64) -> CutPoint {
+    // `q`'s A may be any whole-turn equivalent: blend towards the one
+    // nearest `p`'s, or 5 and 365 degrees would meet at 185 (CodeRabbit on
+    // #1169).
+    let q_a = crate::rotary::nearest_turn(q.a, p.a);
+    let a = Degrees(p.a.value() + (q_a.value() - p.a.value()) * t);
+    let at = |from: Point3, to: Point3| {
+        let (u, v) = (rotary.to_axis(from, p.a), rotary.to_axis(to, q_a));
+        rotary.to_model(
+            AxisPosition {
+                along: u.along + (v.along - u.along) * t,
+                across: u.across + (v.across - u.across) * t,
+                height: u.height + (v.height - u.height) * t,
+            },
+            a,
+        )
+    };
+    CutPoint {
+        tip: at(p.tip, q.tip),
+        a,
+        contact: at(p.contact, q.contact),
+    }
 }
 
 /// How deep the stock stands over the tool's end at `point`, along the tool
@@ -1155,6 +1178,62 @@ mod tests {
     #![allow(clippy::float_cmp)]
 
     use super::*;
+
+    #[test]
+    fn req_op_29_a_point_between_the_ends_of_a_turning_move_stays_on_the_surface() {
+        // CodeRabbit on #1169: a 5 degree move over a 100 mm radius. The
+        // chord's middle lies 0.095 mm inside the surface; blended in the
+        // machine's axes, the middle is on the radius.
+        let rotary = RotaryMapping::of_profile(
+            &openchuck_types::machine::MachineProfile::example_x_rotary(),
+        );
+        let on = |angle: f64| {
+            let a = Degrees(angle);
+            rotary.to_model(
+                AxisPosition {
+                    along: 5.0,
+                    across: 0.0,
+                    height: 100.0,
+                },
+                a,
+            )
+        };
+        let (p, q) = (
+            CutPoint {
+                tip: on(0.0),
+                a: Degrees(0.0),
+                contact: on(0.0),
+            },
+            CutPoint {
+                tip: on(5.0),
+                a: Degrees(5.0),
+                contact: on(5.0),
+            },
+        );
+        let middle = blend(&rotary, &p, &q, 0.5);
+        let radius = middle.tip.y.hypot(middle.tip.z);
+        assert!((radius - 100.0).abs() < 1e-9, "{radius}");
+        assert!((middle.a.value() - 2.5).abs() < 1e-12);
+        // The same move with A written a turn on is the same blend.
+        let turned = CutPoint {
+            a: Degrees(365.0),
+            ..q
+        };
+        let around = blend(&rotary, &p, &turned, 0.5);
+        assert!((around.tip - middle.tip).length() < 1e-9);
+        assert!((around.a.value() - 2.5).abs() < 1e-9);
+        // Fixed A is the straight line between the ends.
+        let fixed = blend(
+            &rotary,
+            &p,
+            &CutPoint {
+                a: Degrees(0.0),
+                ..p
+            },
+            0.5,
+        );
+        assert!((fixed.tip - p.tip).length() < 1e-12);
+    }
 
     #[test]
     fn req_op_29_a_zone_is_not_cut_short_where_the_width_it_cuts_changes() {
