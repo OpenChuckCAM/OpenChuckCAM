@@ -501,7 +501,7 @@ Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decisi
 
 ## As built (TL-2a)
 
-Built by lane TOOL-LOAD on branch `claude/lane-tool-load-tl2a` (pull request to come), from `main` `f62e8f2` (0.86.0). It builds OP-29 in rotary roughing and helical, axial and indexed finishing; simultaneous finishing is TL-2b, held until lane SE-PERF's work merges or is dropped (OI-2265 stays open for it). OP-29 (P1) is in `docs/requirements.md` with the owner's text, with its row in `docs/verification-plan.md` and in slice 12 of the work breakdown's traceability table.
+Built by lane TOOL-LOAD on branch `claude/lane-tool-load-tl2a` (pull request to come), from `main` `f62e8f2` (0.86.0). It builds OP-29 in rotary roughing and helical, axial and indexed finishing; simultaneous finishing is TL-2b, built after it (*As built (TL-2b)*). OP-29 (P1) is in `docs/requirements.md` with the owner's text, with its row in `docs/verification-plan.md` and in slice 12 of the work breakdown's traceability table.
 
 - **The stock query** (Q4, option C). `DexelStock` answers `StockModel::top_over_disc`: the highest simulated material over the tool's disc along the tool axis, never below it and within a cell. Limit tool load reads its depths from it on the stock earlier operations left, and from the analytic stock otherwise. The flute check reads it too, so it is exact on carried stock: its warning says "stands up to" with the measured depth. The user guide's worked example *The flute-length warning* was recaptured with `capture_example.py flutes` on this branch's release build, and its click positions changed for the inspector's rows (OI-2267, closed).
 - **The setting.** `limit_tool_load` (Limit tool load, off by default) is in the schemas of helical, axial and indexed finishing and rotary roughing. `tool_load_limit` is the limit each layer is held to. The application fills it from the operation's tool-load limit (its Largest cut section, else the tool's, as TL-1 measures against), and the form shows no second field for it. With Limit tool load on, Finishing layers and its Finish allowance leave the finishing strategies' form and schema, as the owner answered (A). Off, every path is unchanged (tested).
@@ -573,6 +573,21 @@ Accepted by the project owner on 3 Dec 2026 (relayed by the coordinator, decisio
   - simultaneous finishing (TL-2b).
 
   Nothing was cut or air-cut. Only the public crankshaft STL and synthetic parts were used.
+
+## As built (TL-2b)
+
+Built by lane TOOL-LOAD on branch `claude/simultaneous-finishing-1k3gm0`, from `main` `26cffad` (0.90.0), after lane SE-PERF's work merged (#1066, #1134), which lifted the hold.
+
+- **The setting.** Simultaneous finishing's schema has `limit_tool_load`, `tool_load_limit` and `relief_points` as the other finishing strategies have them (`load_relief::specs` and `schema_for`); the application fills the limit from the operation's tool-load limit as before. Simultaneous finishing has no Finishing layers, so nothing is hidden beside it. Off, every path is unchanged (tested).
+- **The relief.** The finish's passes, hidden-surface passes included, go through `load_relief::relieve` at the end of generation, after links are marked and before the flute check. The stations, rules 1 to 8, the Ramp angle, Most points for layers and the warnings are as in TL-2a. The layers are offset along each point's own tool axis (`tool_axis(a)`), so on a leaned tool they stand above the pass along that axis. The depth is read over the tool's disc along that axis. Its note and warnings join the operation's.
+- **With the Thorough gouge check on, no layers are made** (CodeRabbit on #1169; the maintainer's ruling). Every cutting move the check keeps is proven clear within the tolerance; layers raised along the tool axis would be moves it never proved. The operation is made without layers and a Tool load warning says why and names the setting. With the check off, the layers are made.
+- **Stations on a turning move** are blended in the machine's axes, as the move is cut, not along the chord in the part (CodeRabbit on #1169): on a 100 mm radius a 5° chord's middle is 0.095 mm inside the surface. A move with A fixed is unchanged; for the other strategies, the stations of a move that turns now lie on the surface.
+- **No breaking change, no schema change.** A saved operation without the setting keeps its program.
+
+## Verification (TL-2b)
+
+- **Tests, by name:** simultaneous finishing joins the strategies of `load_relief.rs`: `req_op_29_off_the_path_is_as_before`, `..._deep_stock_is_cut_in_equal_layers_then_the_final_pass`, `..._within_the_limit_nothing_changes`, `..._req_nfr_07_on_without_a_limit_is_refused`, `..._req_nfr_06_relief_is_identical_at_1_2_and_n_threads`, `..._layers_step_down_by_a_ramp_no_steeper_than_the_ramp_angle`; and `req_op_29_simultaneous_finishing_offers_the_limit_only_with_it_on`, `req_op_29_req_op_26_simultaneous_layers_are_not_made_where_the_thorough_check_proves_the_moves`, and the unit test `req_op_29_a_point_between_the_ends_of_a_turning_move_stays_on_the_surface`.
+- **Not verified:** a leaned tool's layers against the gouge, shank and holder checks beyond what generation already runs on the finished path; the Load criterion on the public crankshaft with simultaneous finishing; nothing was cut.
 
 ## As built (TL-1c)
 
