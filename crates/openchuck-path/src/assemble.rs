@@ -3075,5 +3075,7 @@ mod tests {
         // as before.
         let own = swept_entry(&spike(false), &profile, tip, down, 30.0).unwrap();
         assert!((own - 20.0).abs() < 1e-9, "entry {own:.4}");
+        // No further than the travel asked: 5 mm down meets nothing.
+        assert_eq!(swept_entry(&spike(true), &profile, tip, down, 5.0), None);
     }
 }
