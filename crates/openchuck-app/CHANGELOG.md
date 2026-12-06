@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (posting speed; issue #698)
+
+- **Changed:** `Application::planned_files` takes each file's time from the posting and no longer assembles every file again.
+
 ## Unreleased (TOOL-LOAD, TL-1c; issue #844; decision 0698)
 
 - **Changed:** the Tool load warning words the cut section as "the material removed per millimetre the cutting edge in the material travels", following the simulation's measure along the engaged flute.
