@@ -1,11 +1,11 @@
 # 0747: The Thorough gouge check proves each move by separation, and is on by default for new simultaneous finishing operations (OP-12, NFR-04, NFR-06)
 
-- **Status:** Proposed on 5 Dec 2026, built to the project owner's approval of 5 Dec 2026 (relayed, decision 0049). Awaiting the owner's acceptance of this record; its pull request stays a draft until then.
-- **Number:** 0747, the next free number across `main` and the unmerged branches (0746 the highest, on `lane/lane-simul-edge`), provisional until release. No project schema number: the project file is unchanged (see item 4).
+- **Status:** Accepted by the project owner on 6 Dec 2026 (relayed, decision 0049).
+- **Number:** 0747, the next free number across `main` and the unmerged branches (0746 the highest, on an unmerged branch), provisional until release. No project schema number: the project file is unchanged (see item 4).
 - **Date:** 5 Dec 2026.
 - **Requirements:** OP-12 (never cut into the model beyond the tolerance for the tool), NFR-04 (the time it may cost), NFR-06 and GC-07 (determinism), NFR-07 (no crash on input), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
 - **Amends:** [decision 0729](0729-continuous-seed-and-whole-tool-clearance.md), its *Layer* term (item 3) and the default of the Thorough gouge check (item 4).
-- **Supersedes:** decision 0746 (the check on by default for a ball end only; PR #1152, closed, never merged, branch `lane/lane-simul-edge` kept for reference only). Nothing of 0746 was released.
+- **Supersedes:** decision 0746 (the check on by default for a ball end only; PR #1152, closed, never merged, its branch kept for reference only). Nothing of 0746 was released.
 - **Builds on:** [decision 0730](0730-cheaper-move-proof.md) (spike SP-16, candidate O4b) and the owner's answer Q-MEASURE (a) of 5 Dec 2026, relayed: measure C in the checker's version, which counts nothing deeper than the layer; and [decision 0255](0255-bounded-tool-contact-checker.md) (the independent checker).
 - **Open items:** closes OI-2331 and OI-2311's build (the default for every tool shape, for new operations only); OI-2303's condition on #1107 is met by it (see *Verification*).
 
@@ -55,7 +55,7 @@ Environment: release build, 4 threads, 4-core container; base commit 4f7df78. Ev
 | STEP, flat | 150.7 | 192.1 | 372.7 | 1.3x |
 | STEP, ball | 175.3 | 213.9 | 291.9 | 1.2x |
 
-The six-case brief listed a lobed part; its model was not generated here, so it was not run. The 2x target for the blisk with a flat end is met (1.7 to 1.8x); the further steps (a cached last separating plane, a move-level broad phase, back-face culling) were not needed and are not built.
+The planned cases listed a lobed part; its model was not generated here, so it was not run. The 2x target for the blisk with a flat end is met (1.7 to 1.8x); the further steps (a cached last separating plane, a move-level broad phase, back-face culling) were not needed and are not built.
 
 **Programs.** New and sampled programs are byte-identical on the crank and the blisk with a ball end. On the blisk with a flat end they differ by 5 lines, the moves the proof proves and the sampled check failed (decision 0730); on the two STEP parts they differ at moves in those margins, with the same count of areas listed as not shown (3 and 6). A program made with the check on is byte-identical at 1, 2 and 4 threads (crank).
 
