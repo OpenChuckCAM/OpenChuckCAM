@@ -180,6 +180,11 @@ impl SurfaceSource for CompositeSurface {
         // the solids' triangles are a second surface (no convex neighbours
         // across the two).
         let inner_split = all.second_from;
+        // A model that already has two surfaces cannot take a third: the
+        // proof knows two groups only, so the sampled check answers.
+        if inner_split < all.mesh.triangles.len() && !self.solid_mesh.triangles.is_empty() {
+            return None;
+        }
         all.second_from = all.mesh.triangles.len();
         let first = u32::try_from(all.mesh.vertices.len()).unwrap_or(u32::MAX);
         all.errors.resize(all.mesh.triangles.len(), 0.0);
