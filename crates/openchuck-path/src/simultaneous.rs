@@ -3391,7 +3391,10 @@ impl Plan<'_> {
     /// [`refine`](Self::refine) with the drop at the middle already known
     /// (`Some(middle)`), as it is for each half of a move that was split: the
     /// quarter points of the move are the middles of its halves, so each
-    /// drop is made once (decision record 0133).
+    /// drop is made once (decision record 0133). A middle comes as
+    /// [`Self::node_or_lost`] gives it: where it is lost, whether the
+    /// shank broke it is known from the same drop, and the cutting part is
+    /// not dropped on its line again (OI-2286).
     #[allow(clippy::too_many_arguments)]
     fn refine_from(
         &self,
@@ -3400,7 +3403,7 @@ impl Plan<'_> {
         a: &Node,
         b: &Node,
         depth: u32,
-        middle: Option<Option<Node>>,
+        middle: Option<(Option<Node>, Option<crate::assemble::ShankBreak>)>,
         out: &mut Refined,
     ) -> Result<()> {
         let t = 0.5 * (a.t + b.t);
@@ -3408,11 +3411,7 @@ impl Plan<'_> {
         // fails too (OP-20).
         // A middle lost because the shank would meet the part breaks the
         // pass, as on a hidden surface (decision record 0368).
-        let (middle, shank_mid) = match middle {
-            Some(None) => (None, self.shank_at(track, axis, t)),
-            Some(given) => (given, None),
-            None => self.node_or_lost(track, axis, t),
-        };
+        let (middle, shank_mid) = middle.unwrap_or_else(|| self.node_or_lost(track, axis, t));
         // Set where the pass breaks on this move: the move is then a link,
         // not a cut, and the gouge check has nothing to prove on it (the
         // review of 2 Dec 2026, the broken-move finding).
@@ -3435,7 +3434,7 @@ impl Plan<'_> {
                     // blisk) all three can miss while the tool sweeps through
                     // a wall between them, so the move is split (decision
                     // record 0363 item 2).
-                    let quarter = |n: &Option<Node>| match n {
+                    let quarter = |(n, _): &(Option<Node>, _)| match n {
                         Some(q) => {
                             let (line, drop) = self.straight_drop(a, b, q);
                             self.deviation_of(track, q, &line, drop)
@@ -3444,8 +3443,8 @@ impl Plan<'_> {
                         }
                         None => self.gappy(track),
                     };
-                    let first = self.node(track, axis, 0.5 * (a.t + mid.t));
-                    let second = self.node(track, axis, 0.5 * (mid.t + b.t));
+                    let first = self.node_or_lost(track, axis, 0.5 * (a.t + mid.t));
+                    let second = self.node_or_lost(track, axis, 0.5 * (mid.t + b.t));
                     if over.is_none_or(|e| e.abs() > self.chord)
                         || clash_mid()
                         || self.long_move_cuts(track, axis, a, b)
