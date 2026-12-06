@@ -1344,14 +1344,20 @@ const SWEPT_RINGS: u32 = 4;
 /// material by at most `radius * (1 - cos(pi / SWEPT_RAYS))` between two
 /// lines, 0.007 mm for a 1.5 mm radius.
 ///
-/// **Resolution.** Material is found only if one of these lines meets it, so a
-/// stock whose overlap with the cutter's footprint is thinner than the spacing
-/// of the lines (about 0.2 times the cutting radius, 0.3 mm for a 1.5 mm
-/// radius) can be missed. The stock models are convex solids that contain the
-/// part (a cylinder, or the part's bounding box), so such a sliver is only the
-/// rim of the footprint, where the miss is the 0.007 mm above. `None` means no
-/// line met material, and the caller then descends to the approach distance
-/// above the goal; it is not a measured clearance.
+/// **Resolution.** Lines alone find material only where one of them meets
+/// it, so a stock whose overlap with the cutter's footprint is thinner than the
+/// spacing of the lines (about 0.2 times the cutting radius, 0.3 mm for a 1.5
+/// mm radius) can be missed. The setup's own stock is a convex solid that
+/// contains the part (a cylinder, or the part's bounding box), so there such a
+/// sliver is only the rim of the footprint, where the miss is the 0.007 mm
+/// above. The stock earlier operations left (SIM-06) is not convex: roughing
+/// can leave a column of one cell standing anywhere under the cutter (issue
+/// #801). On that stock, where the model gives
+/// [`StockModel::top_over_disc`], the entry is also bounded from the highest
+/// material over discs of the cutter ([`banded_entry`]), which cannot miss
+/// material between lines. `None` means no line met material and no disc
+/// holds any within reach, and the caller then descends to the approach
+/// distance above the goal; it is not a measured clearance.
 pub(crate) fn swept_entry(
     stock: &dyn crate::stock::StockModel,
     profile: &openchuck_types::tool::profile::RevolvedProfile,
@@ -1384,6 +1390,97 @@ pub(crate) fn swept_entry(
             if let Some(e) = stock.ray_entry(origin, direction, max_distance) {
                 best = Some(best.map_or(e, |b| b.min(e)));
             }
+        }
+    }
+    if stock.left_by_earlier_operations() {
+        // The lines give an entry the cutter reaches no later than; the
+        // discs one it reaches no earlier than. The earlier counts.
+        if let Some(e) = banded_entry(stock, profile, tip, up, max_distance, best) {
+            best = Some(best.map_or(e, |b| b.min(e)));
+        }
+    }
+    best
+}
+
+/// The most the profile's height may rise across one band of
+/// [`banded_entry`], mm: the simulation's default cell (SIM-07), so the bound
+/// is at most about a cell early.
+const BAND_RISE: f64 = 0.1;
+
+/// The most bands [`banded_entry`] reads; a profile that rises more (a long
+/// taper) is read in bands that each rise more than [`BAND_RISE`], earlier
+/// still, never later.
+const MAX_BANDS: usize = 128;
+
+/// How many points of the profile [`banded_entry`] reads to place its bands.
+const BAND_SAMPLES: usize = 1024;
+
+/// An entry, no further than `max_distance`, that the cutter at `tip`
+/// moving against `up` cannot reach material before, from the highest
+/// material over discs about its axis ([`StockModel::top_over_disc`]): the
+/// cutter is split into bands out from its axis, and the material over the
+/// disc out to a band's outer radius is taken to meet the lowest point of
+/// the profile in that band. Each piece of material lies over the disc of
+/// its own band, so none is missed, whatever its shape; the bound is at
+/// most a band's rise (about [`BAND_RISE`]) and a model's cell early.
+/// `None` when the model gives no tops or no disc holds material within
+/// reach, or nothing found here comes before `known`, an entry already
+/// found.
+fn banded_entry(
+    stock: &dyn crate::stock::StockModel,
+    profile: &openchuck_types::tool::profile::RevolvedProfile,
+    tip: Point3,
+    up: openchuck_types::geometry::Vec3,
+    max_distance: f64,
+    known: Option<f64>,
+) -> Option<f64> {
+    let axis = openchuck_types::geometry::UnitVec3::new(up).ok()?;
+    let radius = profile.cutting_radius();
+    // The tool's lowest point anywhere is the start of its profile.
+    let lowest = profile.height_at(0.0)?;
+    let whole = stock.top_over_disc(tip, axis, radius)?;
+    if !whole.is_finite() {
+        return None;
+    }
+    let limit = known.unwrap_or(max_distance).min(max_distance);
+    if lowest - whole > limit {
+        return None;
+    }
+    // Bands out from the axis, each holding the lowest height in it.
+    let mut bands: Vec<(f64, f64)> = Vec::new();
+    let mut start = lowest;
+    let mut low = lowest;
+    let step = (profile.height_at(radius).unwrap_or(lowest) - lowest).max(0.0) / MAX_BANDS as f64;
+    let rise = BAND_RISE.max(step);
+    for k in 1..=BAND_SAMPLES {
+        let r = radius * k as f64 / BAND_SAMPLES as f64;
+        let h = profile.height_at(r).unwrap_or(low);
+        if h - start > rise {
+            bands.push((r, low));
+            start = h;
+            low = h;
+        } else {
+            low = low.min(h);
+        }
+    }
+    bands.push((radius, low));
+    let mut best: Option<f64> = None;
+    for (outer, low) in bands {
+        let bound = best.unwrap_or(limit);
+        // The lowest the band reaches, against the highest material over the
+        // whole cutter: no material in it can be met earlier than this.
+        if low - whole > bound {
+            break;
+        }
+        let Some(top) = stock.top_over_disc(tip, axis, outer) else {
+            continue;
+        };
+        if !top.is_finite() {
+            continue;
+        }
+        let e = (low - top).max(0.0);
+        if e <= bound {
+            best = Some(e);
         }
     }
     best
@@ -2850,5 +2947,133 @@ mod tests {
             "3 entries start higher than the links before them end, so the move to each \
              entry's start stays clear of the stock beside the first cut point"
         );
+    }
+
+    /// Stock an earlier operation left, as the simulation carries it: a
+    /// floor at Z 0 and one column of a single 0.1 mm cell standing to
+    /// `top`, its centre at (`x`, `y`). Not convex, like what roughing leaves
+    /// on a thin feature (issue #801).
+    #[derive(Debug)]
+    struct Spike {
+        x: f64,
+        y: f64,
+        top: f64,
+        left: bool,
+    }
+
+    impl Spike {
+        const HALF: f64 = 0.05;
+
+        fn in_column(&self, x: f64, y: f64) -> bool {
+            (x - self.x).abs() <= Self::HALF && (y - self.y).abs() <= Self::HALF
+        }
+
+        /// The distance from (`x`, `y`) to the column's cell across Z.
+        fn off(&self, x: f64, y: f64) -> f64 {
+            let dx = ((x - self.x).abs() - Self::HALF).max(0.0);
+            let dy = ((y - self.y).abs() - Self::HALF).max(0.0);
+            dx.hypot(dy)
+        }
+    }
+
+    impl StockModel for Spike {
+        fn contains(&self, p: Point3) -> bool {
+            p.z <= 0.0 || (self.in_column(p.x, p.y) && p.z <= self.top)
+        }
+
+        /// Straight down only, which is all a descent at A 0 casts.
+        fn ray_entry(
+            &self,
+            origin: Point3,
+            direction: openchuck_types::geometry::UnitVec3,
+            max_distance: f64,
+        ) -> Option<f64> {
+            assert!(direction.get().z < -0.999_999);
+            let top = if self.in_column(origin.x, origin.y) {
+                self.top
+            } else {
+                0.0
+            };
+            let d = (origin.z - top).max(0.0);
+            (d <= max_distance).then_some(d)
+        }
+
+        fn max_radius(&self) -> Option<f64> {
+            Some(self.top + 1.0)
+        }
+
+        fn left_by_earlier_operations(&self) -> bool {
+            self.left
+        }
+
+        /// Exact, about a vertical axis.
+        fn top_over_disc(
+            &self,
+            centre: Point3,
+            axis: openchuck_types::geometry::UnitVec3,
+            radius: f64,
+        ) -> Option<f64> {
+            assert!(axis.get().z > 0.999_999);
+            let top = if self.off(centre.x, centre.y) <= radius {
+                self.top
+            } else {
+                0.0
+            };
+            Some(top - centre.z)
+        }
+    }
+
+    /// Issue #801: a rapid approach stops the approach distance above the
+    /// stock under the whole cutter. Stock that earlier operations left is
+    /// not convex, so a sliver of it can stand between the lines cast from
+    /// the cutter; the descent must still find it. Here a tapered ball (r0.5,
+    /// 5 degrees, the Periscope's tool) comes down at A 0 with a one-cell
+    /// column 0.6 mm from its axis, between the first and second rings of
+    /// lines and between two of their angles. The flank first meets the
+    /// column's top when the tip is h(0.55) below it, so the entry is at
+    /// most 20 - (10 - h(0.55)) mm down, and within 0.15 mm of it (the
+    /// band's rise and a cell).
+    #[test]
+    fn req_op_11_req_op_14_req_sim_06_a_descent_finds_a_sliver_between_the_lines() {
+        let profile = Tool {
+            shape: ToolShape::TaperedBall {
+                tip_radius: Millimetres(0.5),
+                taper_half_angle: Degrees(5.0),
+            },
+            diameter: Millimetres(3.175),
+            flute_length: Millimetres(20.0),
+            overall_length: Millimetres(50.0),
+            shank_diameter: Millimetres(3.175),
+            flute_count: 2,
+            material: None,
+            centre_cutting: None,
+            stick_out: None,
+        }
+        .profile()
+        .unwrap();
+        // Between the rays at 0 and 11.25 degrees round the axis.
+        let angle = 5.625_f64.to_radians();
+        let spike = |left| Spike {
+            x: 0.6 * angle.cos(),
+            y: 0.6 * angle.sin(),
+            top: 10.0,
+            left,
+        };
+        let tip = Point3::new(0.0, 0.0, 20.0);
+        let down = openchuck_types::geometry::UnitVec3::new(openchuck_types::geometry::Vec3::new(
+            0.0, 0.0, -1.0,
+        ))
+        .unwrap();
+        let reach = profile.height_at(0.55).unwrap();
+        let exact = 20.0 - (10.0 - reach);
+        let found = swept_entry(&spike(true), &profile, tip, down, 30.0).unwrap();
+        assert!(
+            found <= exact + 1e-9 && found >= exact - 0.15,
+            "entry {found:.4}, the flank meets the column at {exact:.4}"
+        );
+        // The setup's own stock is convex and answered by the lines alone,
+        // as before.
+        let own = swept_entry(&spike(false), &profile, tip, down, 30.0).unwrap();
+        assert!((own - 20.0).abs() < 1e-9, "entry {own:.4}");
     }
 }
