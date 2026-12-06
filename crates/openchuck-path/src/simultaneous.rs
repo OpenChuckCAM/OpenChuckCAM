@@ -1219,10 +1219,11 @@ fn run(
             )
         })?;
         let layer = LAYER * tolerance;
-        let triangles = input.surface.gap_triangles(layer);
-        Some(crate::move_proof::MoveProof::new(
-            &triangles, &cover, tolerance, layer,
-        ))
+        // A source with no triangles to give is checked by the sampled
+        // check alone.
+        input.surface.gap_triangles(layer).map(|triangles| {
+            crate::move_proof::MoveProof::new(&triangles, &cover, tolerance, layer)
+        })
     } else {
         None
     };

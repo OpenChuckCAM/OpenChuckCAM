@@ -173,9 +173,9 @@ impl SurfaceSource for CompositeSurface {
         }
     }
 
-    fn gap_triangles(&self, limit: f64) -> crate::GapTriangles {
+    fn gap_triangles(&self, limit: f64) -> Option<crate::GapTriangles> {
         // The model's triangles, then the solids', each with its error.
-        let mut all = self.model.gap_triangles(limit);
+        let mut all = self.model.gap_triangles(limit)?;
         // The model and the solids are searched apart by the gap queries, so
         // the solids' triangles are a second surface (no convex neighbours
         // across the two).
@@ -193,7 +193,7 @@ impl SurfaceSource for CompositeSurface {
         );
         all.errors
             .resize(all.mesh.triangles.len(), self.solid_accuracy);
-        all
+        Some(all)
     }
 
     fn tool_gap_accuracy(&self) -> f64 {

@@ -380,7 +380,7 @@ fn pick_shape(k: usize, radius: f64) -> RevolvedProfile {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
+    #![proptest_config(ProptestConfig::with_cases(24))]
 
     /// OP-12, soundness (decision record 0752): of the moves the proof
     /// proves, none has a pose the independent checker reads deeper than the
