@@ -73,6 +73,17 @@ pub(crate) fn connect(
     })
 }
 
+thread_local! {
+    /// How many files this thread has assembled (tests).
+    static ASSEMBLES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many files [`assemble`] has assembled on this thread: lets a test show that planning
+/// the files does not assemble them again.
+pub(crate) fn assembles_on_this_thread() -> usize {
+    ASSEMBLES.with(std::cell::Cell::get)
+}
+
 /// Assemble one file from canonical operation groups. Metadata comes from
 /// the same regeneration, never a fresh model read or a different project.
 pub(crate) fn assemble(
@@ -81,6 +92,7 @@ pub(crate) fn assemble(
     info: &[GroupInfo],
     context: &JobContext<'_>,
 ) -> Result<Toolpath, AppError> {
+    ASSEMBLES.with(|n| n.set(n.get() + 1));
     let mut result = Toolpath::default();
     for group in groups {
         context.check_cancelled()?;
@@ -130,5 +142,32 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.is_cancelled(), "{error}");
+    }
+
+    /// GC-05, NFR-04: planning the files of a run that was posted with the same post and grouping
+    /// reads the posted times and assembles nothing; with another post the times come from posting
+    /// it, which assembles each file once and the plan not again.
+    #[test]
+    fn req_gc_05_req_nfr_04_planning_files_does_not_assemble_them_again() {
+        let mut p = crate::test_project::TestProject::new("plan-no-assemble");
+        p.add_operation("Finish", "helical_finishing");
+        let selection = crate::PostSelection::Builtin("makera-z1".into());
+        let grouping = crate::OutputGrouping::Setup;
+        let run = p
+            .app
+            .start_regenerate_with_post(selection.clone(), grouping)
+            .wait()
+            .unwrap();
+        let before = assembles_on_this_thread();
+        let same = p.app.planned_files(&run, &selection, grouping).unwrap();
+        assert_eq!(assembles_on_this_thread(), before, "same post: no assembly");
+        let other = crate::PostSelection::Builtin("linuxcnc".into());
+        let planned = p.app.planned_files(&run, &other, grouping).unwrap();
+        assert_eq!(
+            assembles_on_this_thread(),
+            before + planned.len(),
+            "another post: one assembly per file, made by posting"
+        );
+        assert!(same.iter().all(|f| f.programmed_seconds > 0.0));
     }
 }
