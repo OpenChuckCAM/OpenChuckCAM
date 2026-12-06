@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (posting speed; issue #698)
+
+- **Changed:** the built-in posts (`makera-z1`, `linuxcnc`) write a move with fewer template operations, so rendering a large program takes about 40 % less time; the G-code is byte-identical. No API change.
+
 ## 0.90.0
 
 - **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.
