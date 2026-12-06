@@ -547,6 +547,11 @@ fn run_lines(
             .into_iter()
             .map(|g| format!("note: {}", g.text)),
     );
+    // One line per generated operation with its five values (SIM-13).
+    lines.extend(project.operations().iter().filter_map(|o| {
+        run.operation_summary(o.id)
+            .map(|s| format!("summary: operation '{}': {}", o.name, s.line()))
+    }));
     lines
 }
 

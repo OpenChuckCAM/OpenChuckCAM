@@ -1018,6 +1018,16 @@ impl Shell {
             );
         }
 
+        // The result summary (SIM-13): from the last generation, dimmed and
+        // said so while the operation is stale; nothing before it has one.
+        if let Some(summary) = self.run.last().and_then(|r| r.operation_summary(id)) {
+            let stale = self
+                .overview
+                .status(ItemRef::Operation(id))
+                .is_some_and(|s| s.state == ItemState::Stale);
+            result_summary(ui, id, &summary, stale);
+        }
+
         // The Geometry section: the roles, with the selection warnings under
         // the role that holds the set (11.7).
         let reach: Vec<String> = self
@@ -1259,6 +1269,73 @@ fn members(
         SelectionRole::Check => operation.check.clone(),
         _ => Vec::new(),
     }
+}
+
+/// The "Result summary" grid of an operation (SIM-13): the five values in
+/// large numbers, two by three, as the last generation made them. While the
+/// operation has changed since, it is dimmed under a line saying so (UI-11).
+fn result_summary(
+    ui: &mut egui::Ui,
+    id: OperationId,
+    summary: &openchuck_app::operation_summary::OperationSummary,
+    stale: bool,
+) {
+    ui.add_space(4.0);
+    ui.label(RichText::new("Result summary").small().color(DARK.muted));
+    if stale {
+        ui.label(
+            RichText::new("From the last generation; this operation has changed since")
+                .small()
+                .color(DARK.warning),
+        );
+    }
+    let cells: [(&str, String, &str); 5] = [
+        (
+            "Moves",
+            summary.moves.to_string(),
+            "Every move of the operation",
+        ),
+        (
+            "Cut length",
+            format!("{:.1} mm", summary.cut_length_mm),
+            "The path the cutter contact travels while cutting",
+        ),
+        (
+            "A travel",
+            format!("{:.0}\u{b0}", summary.a_travel_deg),
+            "The total turning of the A axis",
+        ),
+        (
+            "A unwinds",
+            summary.a_unwinds.to_string(),
+            "Places where the post may remove whole A turns without motion",
+        ),
+        (
+            "Programmed time",
+            summary.programmed_time_text(),
+            "The moves at their programmed feeds; not the machine's real time",
+        ),
+    ];
+    ui.scope(|ui| {
+        if stale {
+            ui.multiply_opacity(super::out_of_date::STALE_OPACITY);
+        }
+        egui::Grid::new(("result summary", id))
+            .num_columns(2)
+            .spacing([16.0, 6.0])
+            .show(ui, |ui| {
+                for (i, (label, value, tip)) in cells.iter().enumerate() {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(value).size(18.0).strong()).tip(*tip);
+                        ui.label(RichText::new(*label).small().color(DARK.muted));
+                    });
+                    if i % 2 == 1 {
+                        ui.end_row();
+                    }
+                }
+            });
+    });
+    ui.add_space(4.0);
 }
 
 /// A change the Geometry section asks for.
