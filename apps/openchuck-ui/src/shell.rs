@@ -127,9 +127,10 @@ const GENERATE_SELECTED_F5: KeyboardShortcut = KeyboardShortcut::new(Modifiers::
 /// The tooltip of "Memory a toolpath job may use" (issue #847, approved by
 /// the owner).
 const JOB_MEMORY_TOOLTIP: &str = "The share of this computer's memory one toolpath job may \
-     hold while it is made. If a job would need more (most often an operation whose Adaptive \
-     work limit is raised), it is stopped with an error, nothing is made for that operation, \
-     and the project is unchanged. This is a limit OpenChuckCAM keeps itself. It does not \
+     hold while it is made. If adaptive spacing would need more (most often an operation whose \
+     Adaptive work limit is raised), it is stopped with an error, nothing is made for that \
+     operation, and the project is unchanged. Other strategies, and other memory a job uses, \
+     are not limited by it. This is a limit OpenChuckCAM keeps itself. It does not \
      guarantee that the system will not stop the program when the computer runs short of \
      memory, for example because other programs are using it. Half of the computer's memory \
      is the default. Playback's checkpoints have their own limit.";
