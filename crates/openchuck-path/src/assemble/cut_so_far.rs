@@ -641,6 +641,21 @@ mod tests {
         assert!(begins >= cusp - 1e-9 && begins < cusp + 0.1, "{begins}");
         assert!(!less.contains(Point3::new(0.5, 0.0, 12.0)));
         assert!(less.contains(Point3::new(0.5, 0.0, 9.0)));
+        assert!(
+            !less.contains(Point3::new(0.5, 0.0, 25.0)),
+            "outside the stock"
+        );
+        // What bounds the stock from outside is the stock's own: what is
+        // left is never more.
+        assert_eq!(less.max_radius(), stock.max_radius());
+        assert_eq!(less.x_extent(), stock.x_extent());
+        assert_eq!(less.reach_profile(), stock.reach_profile());
+        assert!(!less.left_by_earlier_operations());
+        let up = UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap();
+        assert_eq!(
+            less.top_over_disc(Point3::new(0.5, 0.0, 0.0), up, 1.0),
+            stock.top_over_disc(Point3::new(0.5, 0.0, 0.0), up, 1.0)
+        );
     }
 
     /// A small deterministic generator for the test below.
@@ -654,9 +669,11 @@ mod tests {
     #[test]
     fn req_op_12_material_is_never_found_below_where_it_begins() {
         // Random ball positions round the rotary axis, tool axes radial as
-        // the machine holds them, and random lines down across the axis:
-        // where the record says material begins is never below where it
-        // truly begins, found by stepping each line through the true balls.
+        // the machine holds them, some with the tip nearer the axis than the
+        // tool's radius, and random lines down across the axis, some leaning
+        // along it: where the record says material begins is never below
+        // where it truly begins, found by stepping each line through the
+        // true balls.
         let r = 1.5;
         let tool = Tool {
             shape: ToolShape::BallEnd,
@@ -676,7 +693,7 @@ mod tests {
         let mut tips = Vec::new();
         for _ in 0..400 {
             let a = next(&mut seed) * 0.6;
-            let rho = 5.0 + 4.0 * next(&mut seed);
+            let rho = 0.5 + 8.5 * next(&mut seed);
             let x = -4.0 + 8.0 * next(&mut seed);
             let up = radial(a);
             let tip = Point3::new(x, 0.0, 0.0) + up * rho;
@@ -698,14 +715,15 @@ mod tests {
             })
         };
         let mut lowered = 0;
-        for _ in 0..300 {
+        for k in 0..300 {
             let b = next(&mut seed) * 0.6;
             let across = -2.0 + 4.0 * next(&mut seed);
             let x = -4.0 + 8.0 * next(&mut seed);
             let out = radial(b);
             let side = Vec3::new(0.0, -b.sin(), b.cos());
             let origin = Point3::new(x, 0.0, 0.0) + out * 20.0 + side * across;
-            let down = UnitVec3::new(-out).unwrap();
+            let lean = if k % 5 == 0 { 0.2 } else { 0.0 };
+            let down = UnitVec3::new(Vec3::new(lean, 0.0, 0.0) - out).unwrap();
             let found = less.ray_entry(origin, down, 40.0).unwrap();
             let mut truth = stock.ray_entry(origin, down, 40.0).unwrap();
             while truth < 40.0 && inside(origin + down.get() * truth) {
