@@ -504,6 +504,8 @@ struct Slab {
     planes: Vec<(Vec3, f64)>,
     lo: Vec3,
     hi: Vec3,
+    /// A triangle thinner than a thousandth of its length: its slab is its prism.
+    thin: bool,
 }
 
 fn support_of(corners: &[Vec3], d: Vec3) -> Vec3 {
@@ -578,6 +580,7 @@ impl Slab {
             planes,
             lo,
             hi,
+            thin,
         })
     }
 
@@ -863,7 +866,12 @@ impl MoveProof {
             Overlap::Meet => false,
             Overlap::Unknown => {
                 // A long sliver GJK cannot decide: clip it to the body's
-                // box (nothing left means apart) and decide the piece.
+                // box (nothing left means apart) and decide the piece. The
+                // corners of a thin triangle's clipped piece are not found
+                // for certain, so it is not proven apart.
+                if slab.thin {
+                    return false;
+                }
                 let mut planes = slab.planes.clone();
                 for (e, hi, lo) in [
                     (Vec3::new(1.0, 0.0, 0.0), bhi.x, blo.x),
