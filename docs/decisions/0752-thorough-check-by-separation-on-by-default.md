@@ -1,7 +1,7 @@
-# 0747: The Thorough gouge check proves each move by separation, and is on by default for new simultaneous finishing operations (OP-12, NFR-04, NFR-06)
+# 0752: The Thorough gouge check proves each move by separation, and is on by default for new simultaneous finishing operations (OP-12, NFR-04, NFR-06)
 
 - **Status:** Accepted by the project owner on 6 Dec 2026 (relayed, decision 0049).
-- **Number:** 0747, the next free number across `main` and the unmerged branches (0746 the highest, on an unmerged branch), provisional until release. No project schema number: the project file is unchanged (see item 4).
+- **Number:** 0752, the next free number across `main` and the unmerged branches (0751 the highest), renumbered from 0747 when `main` took that number. No project schema number: the project file is unchanged (see item 4).
 - **Date:** 5 Dec 2026.
 - **Requirements:** OP-12 (never cut into the model beyond the tolerance for the tool), NFR-04 (the time it may cost), NFR-06 and GC-07 (determinism), NFR-07 (no crash on input), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
 - **Amends:** [decision 0729](0729-continuous-seed-and-whole-tool-clearance.md), its *Layer* term (item 3) and the default of the Thorough gouge check (item 4).
@@ -41,7 +41,7 @@ None added. OI-2331 closes; OI-2311's last sentence ("the next build; it is not 
 
 ## Verification
 
-Environment: release build, 4 threads, 4-core container; base commit 4f7df78. Evidence: [docs/archive/0747-thorough-check-by-separation](../archive/0747-thorough-check-by-separation/README.md).
+Environment: release build, 4 threads, 4-core container; base commit 4f7df78. Evidence: [docs/archive/0752-thorough-check-by-separation](../archive/0752-thorough-check-by-separation/README.md).
 
 **Tests (by requirement ID).** `move_proof::tests`: `req_op_12_ball_over_a_plane`; the decision 0211 counterexample inside and outside; the slabs read a plane as the checker does for every shape (five shapes, leans 0, 20 and 45 degrees); nothing deeper than the layer counts; a convex edge clips each face's slab; proptests of soundness against the checker's `face_gap`; cancel; no loop; determinism at 1, 2 and N threads; closed-form support functions against a dense point cloud. Integration: `simultaneous_thorough`. App: `req_op_12_req_gc_07_a_new_simultaneous_operation_has_the_thorough_check_on_and_a_saved_one_keeps_it_off`.
 

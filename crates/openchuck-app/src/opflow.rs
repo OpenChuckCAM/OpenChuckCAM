@@ -430,7 +430,7 @@ impl Application {
         // written into the operation, so every move of a new operation is
         // proven within the tolerance for the whole cutting part; one saved
         // without it keeps its program, and the schema's default stays off
-        // (decision 0747, the owner's approval of 5 Dec 2026, in decision
+        // (decision 0752, the owner's approval of 5 Dec 2026, in decision
         // 0545 D3's pattern).
         if self.strategies.get(strategy).is_ok_and(|s| {
             s.schema()

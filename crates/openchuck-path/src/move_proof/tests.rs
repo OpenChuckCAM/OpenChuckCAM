@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Tests of the move proof (decision record 0747), each from the requirement
+//! Tests of the move proof (decision record 0752), each from the requirement
 //! or the record it names: soundness against the independent checker of
 //! decision 0255 (`face_gap`, measure C), decision 0211's flat-cutter
 //! counterexample, the closed forms of 0255, the slabs' own reading of a
@@ -274,7 +274,7 @@ fn req_op_12_the_slabs_read_a_plane_as_the_checker_does_for_every_shape() {
 }
 
 /// A tool whose tip lies below the layer under a face counts nothing
-/// there (decision record 0747: the layer's floor reads as the checker's
+/// there (decision record 0752: the layer's floor reads as the checker's
 /// does): a move that cuts the plane by far more than the layer, over the
 /// plane's whole extent, is not proven (the tool is cutting the layer), but
 /// a tool wholly below the layer is, as the checker counts nothing there.
@@ -361,7 +361,7 @@ fn pick_shape(k: usize, radius: f64) -> RevolvedProfile {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
-    /// OP-12, soundness (decision record 0747): of the moves the proof
+    /// OP-12, soundness (decision record 0752): of the moves the proof
     /// proves, none has a pose the independent checker reads deeper than the
     /// allowance in measure C (decision 0255's `face_gap`), within the
     /// checker's interval. A shaft with a shoulder, tools of every shape, a

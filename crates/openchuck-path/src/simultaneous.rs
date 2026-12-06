@@ -510,7 +510,7 @@ fn with_thorough_check(mut schema: ParameterSchema) -> ParameterSchema {
 
 /// The Thorough gouge check, an Advanced setting. The schema's default is off,
 /// so an operation saved without it keeps its program (decision record 0729);
-/// a new operation is written with it on (decision record 0747).
+/// a new operation is written with it on (decision record 0752).
 fn thorough_check_spec() -> ParameterSpec {
     ParameterSpec {
         name: parameter::THOROUGH_CHECK.to_owned(),
@@ -906,7 +906,7 @@ struct Plan<'a> {
     /// coarsest first ([`CHECK_LEVELS`]); none with the check off.
     checks: &'a [(f64, RevolvedProfile)],
     /// The proof of a move by separation from the part's slabs (decision
-    /// record 0747), which settles most moves before the sampled check; none
+    /// record 0752), which settles most moves before the sampled check; none
     /// with the check off.
     proof: Option<&'a crate::move_proof::MoveProof>,
     /// The job's cancel, which the Thorough gouge check looks at before each
@@ -1208,7 +1208,7 @@ fn run(
         Vec::new()
     };
     // The move proof's slabs, built once from the triangles the gap queries
-    // answer on (decision record 0747).
+    // answer on (decision record 0752).
     let proof = if thorough {
         let cover = cutter::convex_cover(&grown).ok_or_else(|| {
             PathError::refused(
@@ -3842,7 +3842,7 @@ impl<'a> Plan<'a> {
             (off(t0).max(off(t0 + sweep)) + tool_reach).min(near)
         });
         let travel = sweep.length() + angle.abs() * furthest;
-        // The proof by separation first (decision record 0747): a move it
+        // The proof by separation first (decision record 0752): a move it
         // proves is within the allowance at every pose. For one it does not,
         // the pose where it first fails is asked at the finest growth of the
         // sampled check, which gives the place and depth of a failure there;
@@ -3914,7 +3914,7 @@ impl<'a> Plan<'a> {
     /// The sampled check's finest answer at the tool's pose `line`: the
     /// answer, the grown tool's line and its profile when the tool grown by
     /// the finest growth cuts deeper than allowed there, `None` when it does
-    /// not (decision record 0747). Where the finest sample fails, so does
+    /// not (decision record 0752). Where the finest sample fails, so does
     /// the sampled check of the move, at that pose or before.
     fn failing_pose(&self, line: &ToolLine) -> Option<Failed<'a>> {
         let (grow, profile) = self.checks.last()?;

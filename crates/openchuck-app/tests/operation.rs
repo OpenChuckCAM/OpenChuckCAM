@@ -2129,7 +2129,7 @@ fn req_op_28_a_new_face_flow_operation_stays_down_blends_its_ring_steps_and_sets
 #[test]
 fn req_op_12_req_gc_07_a_new_simultaneous_operation_has_the_thorough_check_on_and_a_saved_one_keeps_it_off()
  {
-    // Decision 0747 (the owner's approval of 5 Dec 2026, OI-2331): a new
+    // Decision 0752 (the owner's approval of 5 Dec 2026, OI-2331): a new
     // simultaneous finishing operation is written with the Thorough gouge
     // check on, for every tool; one saved without the setting keeps it off
     // (the schema's default stays off, decision 0545 D3's pattern), so its

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Thorough gouge check's proof of a move (OP-12, NFR-04, NFR-06; decision
-//! record 0747, which amends the Layer term of record 0729 and builds on the
+//! record 0752, which amends the Layer term of record 0729 and builds on the
 //! spike of record 0730, option O4b).
 //!
 //! A move is proven when the tool, at every pose along it, has no point

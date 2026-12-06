@@ -262,7 +262,7 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
     /// The triangles [`tool_gap`](Self::tool_gap) answers on for queries
     /// with the limit `limit`, each with its error against the part's own
     /// surface, for the Thorough gouge check's proof of a move (decision
-    /// record 0747), which separates the tool from them. The default is the
+    /// record 0752), which separates the tool from them. The default is the
     /// tessellation with no errors, a mesh being its own surface; an exact
     /// source gives the (refined) triangles its gap queries use.
     fn gap_triangles(&self, limit: f64) -> crate::GapTriangles {

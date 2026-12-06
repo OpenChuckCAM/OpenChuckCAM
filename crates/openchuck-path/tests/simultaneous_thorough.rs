@@ -808,7 +808,7 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_on_the_axis_is_proven() {
         let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
         assert!(!path.group.segments.is_empty(), "{pattern}");
         // The proof of a move separates the tool from the part's slabs and
-        // asks the surface nothing (decision record 0747), so the turn's
+        // asks the surface nothing (decision record 0752), so the turn's
         // proof is read from what it keeps: below.
         // And the proven turn is kept: the cutting moves at the shoulder's
         // X, links left out, go at least half way round (the review of 2 Dec
