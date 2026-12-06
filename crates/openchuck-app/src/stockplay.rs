@@ -172,6 +172,17 @@ impl HeldPoints {
     }
 }
 
+/// Keeps generated points from being held while it lives (see
+/// [`StockPlayback::pause_point_commits`]).
+#[doc(hidden)]
+pub struct PointCommitPause<'a>(#[allow(dead_code)] std::sync::MutexGuard<'a, HeldPoints>);
+
+impl std::fmt::Debug for PointCommitPause<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PointCommitPause")
+    }
+}
+
 /// The simulation of every setup with its checkpoints, to give the stock at a
 /// point of the playback.
 pub struct StockPlayback {
@@ -491,6 +502,14 @@ impl StockPlayback {
 
     fn points(&self) -> std::sync::MutexGuard<'_, HeldPoints> {
         self.points.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Holds the points' lock until the returned guard is dropped, so that a
+    /// generation reaching its commit waits there: a test stops the job while
+    /// it waits, with no dependence on scheduling (decision 0747).
+    #[doc(hidden)]
+    pub fn pause_point_commits(&self) -> PointCommitPause<'_> {
+        PointCommitPause(self.points())
     }
 
     /// Where the point `mark` is, when it is held.

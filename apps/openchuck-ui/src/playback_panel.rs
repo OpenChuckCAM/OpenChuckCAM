@@ -223,6 +223,9 @@ struct StockState {
     refining: bool,
     pending_point: Option<Mark>,
     shown_point: Option<Mark>,
+    /// The point last chosen (its chip, "[" or "]", or a new capture): it
+    /// names which of two points held at one cursor is shown there.
+    selected_point: Option<Mark>,
     /// The cursor of the cut part on screen. While playing the tool follows
     /// the clock and this may be behind it; when still they match.
     shown: Option<Cursor>,
@@ -1064,6 +1067,7 @@ impl PlaybackPanel {
         let Some(cursor) = playback.held_cursor(mark) else {
             return;
         };
+        self.stock.selected_point = Some(mark);
         self.playback.set_cursor(&data.timeline, cursor);
     }
 
@@ -1469,17 +1473,17 @@ impl PlaybackPanel {
                 }
             }
         }
-        if let Some((job, at)) = &stock.generating {
+        if let Some((job, _)) = &stock.generating {
             match job.try_result() {
                 None => busy = true,
                 Some(result) => {
                     busy = true;
-                    let at = *at;
                     stock.generating = None;
                     match result {
-                        Ok(_) => {
+                        Ok(mark) => {
                             // The point is held: show it, with colours on.
                             self.bands_on = true;
+                            stock.selected_point = Some(mark);
                             // A cut part asked for before the point existed
                             // is plain: drop it, so it cannot be published
                             // over the point's colours.
@@ -1488,10 +1492,10 @@ impl PlaybackPanel {
                                 stock.pending_point = None;
                                 stock.refining = false;
                             }
+                            // Only the colours are out of date: the cursor on
+                            // screen stays with the surface until the new one
+                            // comes, and the next frame asks for it.
                             stock.shown_colours = None;
-                            if stock.shown != Some(at) {
-                                stock.shown = None;
-                            }
                         }
                         Err(e) if e.is_cancelled() => {}
                         Err(e) => self.error = Some(e.to_string()),
@@ -1563,8 +1567,11 @@ impl PlaybackPanel {
             }
         }
         if !stock.show {
-            if stock.shown.take().is_some() {
-                stock.surface = None;
+            // Whatever is installed goes with the cut part, even when no
+            // cursor is noted for it.
+            let drawn = stock.shown.take().is_some() | stock.surface.take().is_some();
+            stock.shown_point = None;
+            if drawn {
                 viewport.set_stock_surface(None);
                 viewport.set_point_label(None);
             }
@@ -1581,16 +1588,27 @@ impl PlaybackPanel {
         let moved = stock.shown != Some(done);
         let finished = stock.shown_colours == Some(colours)
             && stock.surface.as_ref().is_some_and(|s| s.can_pick());
+        // A held point shows its own colours: compact first, then refined
+        // once it is on screen and still (decision 0747). Of two points held
+        // at one cursor, the one last chosen.
+        let held = stock.playback.as_ref().and_then(|playback| {
+            let chosen = stock
+                .selected_point
+                .filter(|m| playback.held_cursor(*m) == Some(done));
+            chosen
+                .or_else(|| playback.mark_at(done))
+                .filter(|_| colours && !playing)
+        });
+        let other_point = !playing && stock.shown == Some(done) && stock.shown_point != held;
         if let Some(playback) = &stock.playback
             && stock.mesh.is_none()
             && stock.error.is_none()
-            && (moved || (!playing && !finished))
+            && (moved || (!playing && !finished) || other_point)
         {
-            // A held point shows its own colours: compact first, then
-            // refined once it is on screen and still (decision 0747).
-            let held = playback.mark_at(done).filter(|_| colours && !playing);
-            let refine =
-                held.is_some() && stock.shown == Some(done) && stock.shown_colours == Some(true);
+            let refine = held.is_some()
+                && stock.shown == Some(done)
+                && stock.shown_colours == Some(true)
+                && stock.shown_point == held;
             let (job, made) = if let Some(mark) = held {
                 (app.start_held_surface(playback, mark, refine), Some(true))
             } else if playing || (moved && colours) {
@@ -3479,6 +3497,9 @@ mod tests {
         panel
             .playback
             .jump_to_move(&data.timeline, data.timeline.move_count() / 2);
+        // The worker waits at its commit until Stop has been pressed.
+        let playback = panel.stock.playback.clone().unwrap();
+        let pause = playback.pause_point_commits();
         panel.generate_point(&app);
         panel.follow_wait();
         let (kind, _) = panel.stock.wait.unwrap();
@@ -3494,8 +3515,90 @@ mod tests {
         panel.stop_colouring(&mut viewport);
         assert!(panel.bands_on, "the colours stay on");
         assert!(panel.stock.generating.is_none());
+        drop(pause);
         settle_points(&app, &mut panel, &mut viewport);
         assert!(panel.points().is_empty(), "nothing was held");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Two points generated at one cursor stay apart: the chip and "]" show
+    /// the one chosen, B included (decision 0747).
+    #[test]
+    fn req_sim_05_two_points_at_one_cursor_stay_selectable() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-same");
+        let data = panel.data.clone().unwrap();
+        panel
+            .playback
+            .jump_to_move(&data.timeline, data.timeline.move_count() / 2);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        let playback = panel.stock.playback.clone().unwrap();
+        assert_eq!(playback.held_cursor(Mark::A), playback.held_cursor(Mark::B));
+        assert!(playback.held_cursor(Mark::B).is_some());
+        // The newest capture is shown as it is made.
+        assert_eq!(panel.stock.shown_point, Some(Mark::B));
+        assert!(viewport.scale_title().starts_with("Point B"));
+        panel.jump_to_point(Mark::A);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert_eq!(panel.stock.shown_point, Some(Mark::A));
+        assert!(viewport.scale_title().starts_with("Point A"));
+        // "]" goes to B, at the same cursor.
+        let ctx = egui::Context::default();
+        let mut input = egui::RawInput::default();
+        input.events.push(egui::Event::Key {
+            key: egui::Key::CloseBracket,
+            physical_key: Some(egui::Key::CloseBracket),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        ctx.begin_pass(input);
+        panel.handle_keys(&ctx);
+        ctx.end_pass().textures_delta.clear();
+        settle_points(&app, &mut panel, &mut viewport);
+        assert_eq!(panel.stock.shown_point, Some(Mark::B));
+        assert!(viewport.scale_title().starts_with("Point B"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A capture finishing while the cursor has moved on keeps the cursor
+    /// of the surface on screen, and hiding the cut part clears that
+    /// surface and its label (decision 0747).
+    #[test]
+    fn req_sim_05_a_finished_capture_keeps_the_shown_cursor_and_hiding_clears_it() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-seek");
+        let data = panel.data.clone().unwrap();
+        let moves = data.timeline.move_count();
+        panel.playback.jump_to_move(&data.timeline, moves / 3);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        let shown = panel.stock.shown.unwrap();
+        // A second capture, with the cursor sought on before it ends.
+        panel.generate_point(&app);
+        panel.playback.jump_to_move(&data.timeline, 2 * moves / 3);
+        let started = Instant::now();
+        while panel.stock.generating.is_some() {
+            panel.frame(&app, &mut viewport, 0.0);
+            assert!(started.elapsed() < crate::testing::wait_limit(240));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            panel.stock.shown.is_some(),
+            "the cursor on screen stays with its surface (was {shown:?})"
+        );
+        assert!(panel.stock.surface.is_some());
+        // Hiding the cut part clears the surface and the label.
+        viewport.set_simulate_show(crate::viewport::SimulateShow {
+            model: true,
+            cut_part: false,
+            toolpath: false,
+        });
+        panel.frame(&app, &mut viewport, 0.0);
+        assert!(!panel.stock.show);
+        assert!(panel.stock.surface.is_none());
+        assert!(!viewport.scale_title().starts_with("Point"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

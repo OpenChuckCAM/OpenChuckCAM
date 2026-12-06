@@ -2589,11 +2589,15 @@ fn req_nfr_04_a_cancelled_generation_holds_nothing() {
     use openchuck_app::stockplay::Mark;
     let (dir, app, t, playback) = prepared_playback("points-cancel");
     let job = app.start_current_deviation(&playback, at(t.move_count() / 2));
+    // The worker cannot commit while the points are paused: stopping it
+    // there, it must hold nothing.
+    let pause = playback.pause_point_commits();
     job.cancel();
-    if job.wait().is_err() {
-        assert_eq!(playback.held_cursor(Mark::A), None);
-        assert_eq!(playback.held_cursor(Mark::B), None);
-        assert_eq!(playback.deviation_bytes(), 0);
-    }
+    drop(pause);
+    let error = job.wait().expect_err("a stopped generation gives no point");
+    assert!(error.is_cancelled(), "stopped, not failed: {error}");
+    assert_eq!(playback.held_cursor(Mark::A), None);
+    assert_eq!(playback.held_cursor(Mark::B), None);
+    assert_eq!(playback.deviation_bytes(), 0);
     let _ = std::fs::remove_dir_all(dir);
 }
