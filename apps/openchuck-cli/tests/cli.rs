@@ -1079,6 +1079,53 @@ fn req_gc_05_req_gc_12_cli_takes_a_grouping_and_writes_the_setup_sheet() {
     std::fs::remove_dir_all(&out_dir).ok();
 }
 
+/// GC-12, UI-18, decision 0737 item 7: `--sheet-units in` writes the sheet in
+/// inches, millimetres are the default, and another unit is refused.
+#[test]
+fn req_gc_12_req_ui_18_cli_writes_the_setup_sheet_in_the_unit_asked_for() {
+    let project = empty_project("sheet-units");
+    let p = project.as_os_str();
+    let sheet = |units: Option<&str>| {
+        let out_dir = std::env::temp_dir().join(format!(
+            "openchuck-cli-units-{}-{}",
+            std::process::id(),
+            units.unwrap_or("default")
+        ));
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "regenerate".as_ref(),
+            p,
+            "--setup-sheet".as_ref(),
+            "--out".as_ref(),
+            out_dir.as_os_str(),
+        ];
+        if let Some(units) = units {
+            args.push("--sheet-units".as_ref());
+            args.push(std::ffi::OsStr::new(units));
+        }
+        let out = run(&args);
+        let html = std::fs::read_dir(&out_dir).ok().and_then(|dir| {
+            dir.map(|e| e.unwrap().path())
+                .find(|path| path.extension().is_some_and(|e| e == "html"))
+                .map(|path| std::fs::read_to_string(path).unwrap())
+        });
+        std::fs::remove_dir_all(&out_dir).ok();
+        (out, html)
+    };
+    let banner = "Lengths on this sheet are in inches.";
+    let (out, html) = sheet(Some("in"));
+    assert_eq!(out.code, Some(0), "{}", out.stderr);
+    assert!(html.unwrap().contains(banner));
+    for units in [None, Some("mm")] {
+        let (out, html) = sheet(units);
+        assert_eq!(out.code, Some(0), "{}", out.stderr);
+        assert!(!html.unwrap().contains(banner), "{units:?}");
+    }
+    let (out, _) = sheet(Some("cm"));
+    assert_ne!(out.code, Some(0));
+    assert!(out.stderr.contains("use mm or in"), "{}", out.stderr);
+}
+
 #[test]
 fn req_sim_07_cli_sets_the_simulation_cell_and_refuses_one_out_of_range() {
     let project = empty_project("simulate");
