@@ -546,6 +546,11 @@ fn vertices(planes: &[(Vec3, f64)]) -> (Vec<Vec3>, bool) {
     (out, near)
 }
 
+/// The planes of a triangle's prism: its top, floor and three sides.
+fn planes_of_prism(planes: &[(Vec3, f64)]) -> &[(Vec3, f64)] {
+    planes.get(..5).unwrap_or(planes)
+}
+
 fn extent(points: &[Vec3]) -> (Vec3, Vec3) {
     let mut lo = Vec3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY);
     let mut hi = -lo;
@@ -563,7 +568,9 @@ impl Slab {
     /// never taken smaller than it is.
     fn new(planes: Vec<(Vec3, f64)>, fallback: &[Vec3]) -> Option<Self> {
         let (mut corners, near) = vertices(&planes);
-        if near {
+        // A prism no more than a sliver's slab is never empty: when its own
+        // corners cannot be found, the prism stands for them.
+        if near || (corners.len() < 4 && vertices(planes_of_prism(&planes)).0.len() < 4) {
             corners = fallback.to_vec();
         }
         if corners.len() < 4 {
@@ -867,9 +874,9 @@ impl MoveProof {
                     planes.push((-e, -lo));
                 }
                 let (clipped, near) = vertices(&planes);
-                // Too few corners is empty only when none was left out.
+                // Too few corners may be corners missed: not read as apart.
                 if clipped.len() < 4 {
-                    return !near;
+                    return false;
                 }
                 !near && run(&clipped) == Overlap::Apart
             }

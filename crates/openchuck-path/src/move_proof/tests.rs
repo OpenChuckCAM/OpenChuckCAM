@@ -240,6 +240,35 @@ fn req_op_12_a_sliver_whose_slab_cannot_be_built_is_not_proven_clear() {
     assert_eq!(proof.proves(&cut, &never), Proven::No);
 }
 
+/// OP-12, NFR-07: a thin triangle of a real model (nearly a line, 21 mm
+/// long) whose slab the corner search misses is not read as empty.
+#[test]
+fn req_op_12_a_thin_real_triangle_is_not_read_as_empty() {
+    let g = mesh(
+        &[
+            [67.0, 96.0, 40.0],
+            [51.0, 111.0, 34.0],
+            [57.399_699_999_999_996, 105.0004, 36.399_899_999_999_995],
+        ],
+        &[[0, 1, 2]],
+    );
+    let proof = MoveProof::new(&g, &cover(&tool(ToolShape::BallEnd, 1.5)), 0.01, 0.0125);
+    // The triangle faces down; the tip 0.011 mm inside it from its centroid,
+    // against its outward normal.
+    let n = Vec3::new(0.426_162_35, 0.094_702_74, -0.899_676_08);
+    let tip = Point3::new(58.466_566_67, 104.000_133_33, 36.799_966_67);
+    let cut = straight(
+        Point3::new(
+            tip.x - n.x * 0.011,
+            tip.y - n.y * 0.011,
+            tip.z - n.z * 0.011,
+        ),
+        Vec3::new(0.0, 0.0, 1.0),
+        Vec3::new(0.5, 0.0, 0.0),
+    );
+    assert_eq!(proof.proves(&cut, &never), Proven::No);
+}
+
 /// OP-12, decision 0211's counterexample: a 2 mm flat end on the plane
 /// z = x - 0.98 over 0.95 <= x <= 1.05, tip at the origin. The sampled
 /// readings of 0211 missed the 0.01 mm the tool reaches inside the
