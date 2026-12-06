@@ -1,0 +1,9 @@
+schema = 31
+name = "v"
+
+[[models]]
+id = "4dce5970-ad2a-45f8-b85e-cf730bc7dcc8"
+path = "models/c44ffd904c842d0cdb59362ce6f096ce.stl"
+hash = "blake3:c44ffd904c842d0cdb59362ce6f096cec8bf3473d06a5b3f417e9b617761e099"
+name = "pin.stl"
+units = "mm"

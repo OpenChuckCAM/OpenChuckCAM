@@ -1,0 +1,16 @@
+schema = 31
+id = "0c0c0801-0000-4000-8000-000000000401"
+order = "V"
+name = "Rough"
+setup = "ffea9631-1754-4494-8f3a-7ec0dc9001fb"
+strategy = "rotary_roughing"
+tool = "0d6b8a5e-3c1f-4e2a-9b7d-000000000001"
+selections = []
+spindle_speed = 12000.0
+
+[parameters]
+feed = 1000.0
+plunge_feed = 300.0
+stepdown = 1.0
+stepover = 2.4
+stock_to_leave = 0.3

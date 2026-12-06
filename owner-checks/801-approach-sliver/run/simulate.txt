@@ -1,0 +1,18 @@
+proj: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+warning: Free ends (operation 'Periscope'): the end face at X 0.000 has nothing beyond it and is not faced: it keeps what earlier operations left. Set Stepdown to the depth of each layer, or add cutting data for this tool and material in the tool library and then choose Update from library in the operation's tool section: the project keeps its own copy of the tool, so a change in the library reaches it only then.
+warning: Free ends (operation 'Periscope'): the end face at X 40.000 has nothing beyond it and is not faced: it keeps what earlier operations left. Set Stepdown to the depth of each layer, or add cutting data for this tool and material in the tool library and then choose Update from library in the operation's tool section: the project keeps its own copy of the tool, so a change in the library reaches it only then.
+note: Feed limit (operation 'Rough'): 5895 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 253.3 mm/min to stay within the machine's capabilities.
+note: Feed limit (operation 'Periscope'): 474 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 53.8 mm/min to stay within the machine's capabilities.
+note: Tool load (operation 'Rough', tool '6 mm flat'): the heaviest cut section is 3.92 mm² (limit 36.00), with up to 2.89 mm of flute in the material; removal rate 670 mm³/min on average over the cutting time, 1295 mm³/min at most.
+note: Adaptive spacing (operation 'Periscope'): 34 passes added where more than the allowed excess of 0.010 mm was left or could not be ruled out, the closest 0.037 mm from its neighbour; measuring and fitting them made 109958 geometry queries.
+note: Tool load (operation 'Periscope', tool 'Tapered ball r0.5 5 deg'): the heaviest cut section is 0.54 mm² (limit 10.08), with up to 3.32 mm of flute in the material; removal rate 27 mm³/min on average over the cutting time, 312 mm³/min at most.
+note: Tool load: the removal rate over the job is 635 mm³/min on average over the cutting time, 1295 mm³/min at most (operation 'Rough').
+  setup 'S1': 440 x 240 columns, 3.7 MB; material 19906.8 -> 9534.4 mm3
+    operation 'Rough': 5978 moves, 68463 poses, removed 10348.7 mm3
+      tool load: heaviest cut section 3.92 mm2 (limit 36.00, 0 stretches past it); removal rate 670 mm3/min on average over the cutting time, 1295 at most
+    operation 'Periscope': 842 moves, 40239 poses, removed 23.7 mm3
+      tool load: heaviest cut section 0.54 mm2 (limit 10.08, 0 stretches past it); removal rate 27 mm3/min on average over the cutting time, 312 at most
+    against the part: 1681198 surface samples, 1681198 counted
+      most material left: 2.0000 mm at (0.000, -0.359, -6.040)
+      deepest overcut: 0.0498 mm at (19.347, -1.350, 9.455)
+simulated in 8.0 s

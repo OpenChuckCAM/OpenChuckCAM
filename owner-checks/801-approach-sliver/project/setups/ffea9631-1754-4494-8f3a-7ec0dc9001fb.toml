@@ -1,0 +1,17 @@
+schema = 31
+id = "ffea9631-1754-4494-8f3a-7ec0dc9001fb"
+order = "V"
+name = "S1"
+part = "4dce5970-ad2a-45f8-b85e-cf730bc7dcc8"
+material = "Hardwood"
+part_offset = 0.0
+
+[work_offset]
+register = "g54"
+x = 0.0
+
+[stock]
+type = "cylinder"
+diameter = 24.0
+length = 44.0
+x_start = -2.0
