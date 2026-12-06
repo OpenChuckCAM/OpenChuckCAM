@@ -1060,6 +1060,9 @@ impl Viewport {
             self.probe_pinned = None;
             self.probe_hover = None;
         }
+        if bands.is_none() {
+            self.point_label = None;
+        }
         self.bands = bands;
         self.rebuild();
     }
@@ -1118,7 +1121,11 @@ impl Viewport {
     pub(crate) fn scale_title(&self) -> String {
         if self.part_coloured() {
             "Part \u{b7} final result".to_owned()
-        } else if let Some(point) = &self.point_label {
+        } else if let Some(point) = self
+            .point_label
+            .as_ref()
+            .filter(|_| self.step == Some(ViewStep::Simulate))
+        {
             format!("{point} \u{b7} measured against the finished part")
         } else {
             "Cut part at the end \u{b7} measured against the finished part".to_owned()

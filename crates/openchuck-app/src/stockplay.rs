@@ -130,6 +130,29 @@ impl HeldPoints {
         self.a.iter().chain(self.b.iter()).map(Held::bytes).sum()
     }
 
+    /// Holds `held` in the free place, else in the older point's (a third
+    /// replaces the older). A job stopped by now holds nothing: the check is
+    /// made here, before any place changes (decision 0747).
+    fn hold(&mut self, held: Held, context: &JobContext<'_>) -> Result<Mark, AppError> {
+        context.check_cancelled()?;
+        let mark = Mark::BOTH
+            .into_iter()
+            .find(|m| self.slot(*m).is_none())
+            .unwrap_or_else(|| {
+                let order = |m: Mark| self.slot(m).as_ref().map(|h| h.order);
+                if order(Mark::A) <= order(Mark::B) {
+                    Mark::A
+                } else {
+                    Mark::B
+                }
+            });
+        let order = self.next_order;
+        self.next_order += 1;
+        *self.slot_mut(mark) = Some(Held { order, ..held });
+        self.enforce();
+        Ok(mark)
+    }
+
     /// Lets go of compact forms, the older point's first, until the points
     /// hold no more than the cap or only samples are left.
     fn enforce(&mut self) {
@@ -510,26 +533,10 @@ impl StockPlayback {
         points.enforce();
     }
 
-    /// Holds a generated point: in the free place, else in the older point's
-    /// (a third replaces the older). Returns the place taken.
-    fn hold(&self, held: Held) -> Mark {
-        let mut points = self.points();
-        let mark = Mark::BOTH
-            .into_iter()
-            .find(|m| points.slot(*m).is_none())
-            .unwrap_or_else(|| {
-                let order = |m: Mark| points.slot(m).as_ref().map(|h| h.order);
-                if order(Mark::A) <= order(Mark::B) {
-                    Mark::A
-                } else {
-                    Mark::B
-                }
-            });
-        let order = points.next_order;
-        points.next_order += 1;
-        *points.slot_mut(mark) = Some(Held { order, ..held });
-        points.enforce();
-        mark
+    /// Holds a generated point (see [`HeldPoints::hold`]). Returns the place
+    /// taken.
+    fn hold(&self, held: Held, context: &JobContext<'_>) -> Result<Mark, AppError> {
+        self.points().hold(held, context)
     }
 
     /// How many checkpoints are kept in all.
@@ -867,13 +874,16 @@ impl Application {
                 let compact =
                     StockSurface::new(mesh, setup.id, setup.model, Some(&samples), false, context)?;
                 context.check_cancelled()?;
-                Ok(playback.hold(Held {
-                    cursor,
-                    setup: setup.id,
-                    samples,
-                    compact: Some(Arc::new(compact)),
-                    order: 0,
-                }))
+                playback.hold(
+                    Held {
+                        cursor,
+                        setup: setup.id,
+                        samples,
+                        compact: Some(Arc::new(compact)),
+                        order: 0,
+                    },
+                    context,
+                )
             },
         )
     }
@@ -1341,6 +1351,43 @@ mod tests {
     use super::*;
 
     const MIB: usize = 1024 * 1024;
+
+    fn point(done: usize) -> Held {
+        Held {
+            cursor: Cursor {
+                done,
+                fraction: 0.0,
+            },
+            setup: SetupId::new(),
+            samples: Arc::new(SurfaceSamples::new(&[], 0.1)),
+            compact: None,
+            order: 0,
+        }
+    }
+
+    /// A generation stopped before it holds changes no place, even with both
+    /// held: the check is under the points lock (decision 0747).
+    #[test]
+    fn req_nfr_04_a_stopped_generation_replaces_no_held_point() {
+        use openchuck_types::job::{CancelToken, NoProgress};
+        let mut points = HeldPoints {
+            a: None,
+            b: None,
+            next_order: 0,
+            limit: DEFAULT_DEVIATION_MEMORY,
+        };
+        let live = CancelToken::new();
+        let context = JobContext::new(&live, &NoProgress);
+        assert_eq!(points.hold(point(1), &context).unwrap(), Mark::A);
+        assert_eq!(points.hold(point(2), &context).unwrap(), Mark::B);
+        let stopped = CancelToken::new();
+        stopped.cancel();
+        let context = JobContext::new(&stopped, &NoProgress);
+        assert!(points.hold(point(3), &context).unwrap_err().is_cancelled());
+        let done = |m| points.slot(m).as_ref().map(|h| h.cursor.done);
+        assert_eq!((done(Mark::A), done(Mark::B)), (Some(1), Some(2)));
+        assert_eq!(points.next_order, 2);
+    }
 
     #[test]
     fn req_nfr_04_the_checkpoint_limit_counts_every_setup_together() {

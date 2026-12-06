@@ -1018,10 +1018,9 @@ impl PlaybackPanel {
         if self.stock.generating.is_some() {
             return;
         }
-        let cursor = Cursor {
-            done: self.playback.cursor().done,
-            fraction: 0.0,
-        };
+        // The live cursor, a pause mid-move included: the stock is measured
+        // where the cut part on screen is, and the point is found there.
+        let cursor = self.playback.cursor();
         self.stock.generating = Some((app.start_current_deviation(&playback, cursor), cursor));
     }
 
@@ -1065,10 +1064,7 @@ impl PlaybackPanel {
         let Some(cursor) = playback.held_cursor(mark) else {
             return;
         };
-        match cursor.done.checked_sub(1) {
-            Some(flat) => self.playback.jump_to_move(&data.timeline, flat),
-            None => self.playback.seek(&data.timeline, 0.0),
-        }
+        self.playback.set_cursor(&data.timeline, cursor);
     }
 
     /// Sets "Prepare deviation data in the background" (issue #454).
@@ -1484,6 +1480,14 @@ impl PlaybackPanel {
                         Ok(_) => {
                             // The point is held: show it, with colours on.
                             self.bands_on = true;
+                            // A cut part asked for before the point existed
+                            // is plain: drop it, so it cannot be published
+                            // over the point's colours.
+                            if let Some((job, _)) = stock.mesh.take() {
+                                job.cancel();
+                                stock.pending_point = None;
+                                stock.refining = false;
+                            }
                             stock.shown_colours = None;
                             if stock.shown != Some(at) {
                                 stock.shown = None;
@@ -1515,6 +1519,18 @@ impl PlaybackPanel {
                     let done = *done;
                     stock.mesh = None;
                     match result {
+                        // A point replaced while its surface was made: the
+                        // surface is not the point's now, so it is dropped
+                        // and the next frame makes the right one.
+                        Ok(_)
+                            if stock.pending_point.is_some_and(|m| {
+                                stock.playback.as_ref().and_then(|p| p.held_cursor(m)) != Some(done)
+                            }) =>
+                        {
+                            stock.shown = None;
+                            stock.shown_colours = None;
+                            stock.pending_point = None;
+                        }
                         Ok(surface) => {
                             viewport.set_stock_surface(Some(Arc::clone(&surface)));
                             stock.surface = Some(surface);
@@ -1540,6 +1556,7 @@ impl PlaybackPanel {
                             stock.surface = None;
                             stock.shown = None;
                             viewport.set_stock_surface(None);
+                            viewport.set_point_label(None);
                         }
                     }
                 }
@@ -1549,6 +1566,7 @@ impl PlaybackPanel {
             if stock.shown.take().is_some() {
                 stock.surface = None;
                 viewport.set_stock_surface(None);
+                viewport.set_point_label(None);
             }
             return busy;
         }
@@ -3389,6 +3407,64 @@ mod tests {
         assert_eq!(panel.points(), vec![(Mark::A, a)]);
         settle_points(&app, &mut panel, &mut viewport);
         assert!(panel.stock.surface.as_ref().unwrap().bands.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A pause mid-move: the point is measured at the live cursor, fraction
+    /// included, it is found there (so its colours show), and its chip
+    /// returns to exactly that cursor (decision 0747).
+    #[test]
+    fn req_sim_05_a_point_generated_mid_move_is_found_at_that_cursor() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-mid-move");
+        let data = panel.data.clone().unwrap();
+        let moves = data.timeline.move_count();
+        let at = Cursor {
+            done: moves / 2,
+            fraction: 0.5,
+        };
+        panel.playback.set_cursor(&data.timeline, at);
+        assert_eq!(panel.playback.cursor(), at);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        let playback = panel.stock.playback.clone().unwrap();
+        assert_eq!(playback.held_cursor(Mark::A), Some(at));
+        assert_eq!(playback.mark_at(at), Some(Mark::A));
+        assert!(panel.stock.surface.as_ref().unwrap().bands.is_some());
+        assert!(viewport.scale_title().starts_with("Point A"));
+        panel.playback.jump_to_move(&data.timeline, moves / 4);
+        panel.jump_to_point(Mark::A);
+        assert_eq!(panel.playback.cursor(), at, "back to exactly the point");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A cut part asked for before the point existed never overwrites the
+    /// point's colours, and the label is the point's (decision 0747).
+    #[test]
+    fn req_sim_05_a_plain_cut_part_asked_for_earlier_never_replaces_a_new_point() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-stale");
+        let data = panel.data.clone().unwrap();
+        panel.bands_on = true;
+        panel
+            .playback
+            .jump_to_move(&data.timeline, data.timeline.move_count() / 3);
+        // A plain cut part for the new place is under way ...
+        panel.frame(&app, &mut viewport, 0.0);
+        // ... when the point is generated there.
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert!(panel.stock.surface.as_ref().unwrap().bands.is_some());
+        let done = panel.playback.cursor().done;
+        assert_eq!(
+            viewport.scale_title(),
+            format!(
+                "Point A \u{b7} move {} \u{b7} measured against the finished part",
+                group_digits(done)
+            )
+        );
+        // Away from the point the label goes with the surface.
+        panel.release_point(Mark::A);
+        settle_points(&app, &mut panel, &mut viewport);
+        assert!(viewport.scale_title().starts_with("Cut part at the end"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
