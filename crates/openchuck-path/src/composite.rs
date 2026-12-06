@@ -179,6 +179,7 @@ impl SurfaceSource for CompositeSurface {
         // The model and the solids are searched apart by the gap queries, so
         // the solids' triangles are a second surface (no convex neighbours
         // across the two).
+        let inner_split = all.second_from;
         all.second_from = all.mesh.triangles.len();
         let first = u32::try_from(all.mesh.vertices.len()).unwrap_or(u32::MAX);
         all.errors.resize(all.mesh.triangles.len(), 0.0);
@@ -193,6 +194,11 @@ impl SurfaceSource for CompositeSurface {
         );
         all.errors
             .resize(all.mesh.triangles.len(), self.solid_accuracy);
+        // With no solids of its own it answers as the model does, groups
+        // and all.
+        if self.solid_mesh.triangles.is_empty() {
+            all.second_from = inner_split;
+        }
         Some(all)
     }
 

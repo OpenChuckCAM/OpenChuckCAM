@@ -222,6 +222,24 @@ fn req_op_12_surfaces_searched_apart_do_not_clip_each_other() {
     assert_eq!(apart.proves(&cut, &never), Proven::No);
 }
 
+/// OP-12, NFR-07: a sliver whose slab's corners cannot all be found is not
+/// read as empty: a tool that may meet it is not proven.
+#[test]
+fn req_op_12_a_sliver_whose_slab_cannot_be_built_is_not_proven_clear() {
+    // A triangle a million times longer than it is wide, facing up.
+    let g = mesh(
+        &[[0.0, 0.0, 0.0], [1.0e6, -2e-7, 0.0], [1.0e6, 2e-7, 0.0]],
+        &[[0, 1, 2]],
+    );
+    let proof = MoveProof::new(&g, &cover(&tool(ToolShape::BallEnd, 1.5)), 0.01, 0.0125);
+    let cut = straight(
+        Point3::new(750_000.0, -1.0, -0.011),
+        Vec3::new(0.0, 0.0, 1.0),
+        Vec3::new(0.0, 2.0, 0.0),
+    );
+    assert_eq!(proof.proves(&cut, &never), Proven::No);
+}
+
 /// OP-12, decision 0211's counterexample: a 2 mm flat end on the plane
 /// z = x - 0.98 over 0.95 <= x <= 1.05, tip at the origin. The sampled
 /// readings of 0211 missed the 0.01 mm the tool reaches inside the

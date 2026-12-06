@@ -33,6 +33,7 @@ use crate::parallel;
 use openchuck_types::geometry::{Point3, Vec3};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::profile::{ProfilePiece, RevolvedProfile};
+use std::collections::BTreeMap;
 
 /// The rounding margin added to a stretch's growth, mm: far under the gap
 /// queries' own accuracy, over the error of the support functions.
@@ -518,14 +519,18 @@ fn support_of(corners: &[Vec3], d: Vec3) -> Vec3 {
     best
 }
 
-/// The corners of the polytope of the half-spaces `n . p <= q`.
-fn vertices(planes: &[(Vec3, f64)]) -> Vec<Vec3> {
+/// The corners of the polytope of the half-spaces `n . p <= q`, and
+/// whether a triple of planes was left out for being nearly, but not
+/// exactly, parallel (a sliver): the corners are then not all found.
+fn vertices(planes: &[(Vec3, f64)]) -> (Vec<Vec3>, bool) {
     let mut out: Vec<Vec3> = Vec::new();
+    let mut near = false;
     for (i, a) in planes.iter().enumerate() {
         for (j, b) in planes.iter().enumerate().skip(i + 1) {
             for c in planes.iter().skip(j + 1) {
                 let det = a.0.dot(b.0.cross(c.0));
                 if det.abs() < 1e-12 {
+                    near |= det.abs() > 1e-15;
                     continue;
                 }
                 let x = (b.0.cross(c.0) * a.1 + c.0.cross(a.0) * b.1 + a.0.cross(b.0) * c.1)
@@ -538,7 +543,7 @@ fn vertices(planes: &[(Vec3, f64)]) -> Vec<Vec3> {
             }
         }
     }
-    out
+    (out, near)
 }
 
 fn extent(points: &[Vec3]) -> (Vec3, Vec3) {
@@ -552,8 +557,15 @@ fn extent(points: &[Vec3]) -> (Vec3, Vec3) {
 }
 
 impl Slab {
-    fn new(planes: Vec<(Vec3, f64)>) -> Option<Self> {
-        let corners = vertices(&planes);
+    /// The slab of the half-spaces: `None` when it is empty. When corners
+    /// were left out for being those of a sliver, `fallback` (a convex
+    /// hull that holds the slab) stands for its corners, so the slab is
+    /// never taken smaller than it is.
+    fn new(planes: Vec<(Vec3, f64)>, fallback: &[Vec3]) -> Option<Self> {
+        let (mut corners, near) = vertices(&planes);
+        if near {
+            corners = fallback.to_vec();
+        }
         if corners.len() < 4 {
             return None;
         }
@@ -610,7 +622,10 @@ impl Slab {
                 .take(MOST_CLIPS)
                 .map(|(_, m, q)| (m, q)),
         );
-        Self::new(planes)
+        // The triangle's whole prism holds the slab, whatever the clips.
+        let top = [a, b, c].map(|p| p - n * (allowed - e));
+        let prism: Vec<Vec3> = top.iter().chain(floor.iter()).copied().collect();
+        Self::new(planes, &prism)
     }
 }
 
@@ -700,10 +715,17 @@ fn overlap(alo: Vec3, ahi: Vec3, blo: Vec3, bhi: Vec3) -> bool {
 pub(crate) struct MoveProof {
     tool: SupportTool,
     tree: Tree,
+    /// The largest triangle error: a slab's floor lies that much deeper.
+    largest_error: f64,
     allowed: f64,
 }
 
 impl MoveProof {
+    /// How much deeper than the layer a slab's floor can lie.
+    pub(crate) fn largest_error(&self) -> f64 {
+        self.largest_error
+    }
+
     /// The proof for the triangles `gap` with the tool `cover`, a move
     /// being within `allowed` of the surface, counting down to `layer`.
     /// Built in parallel, each triangle alone, in order (NFR-06).
@@ -732,6 +754,7 @@ impl MoveProof {
         Self {
             tool: SupportTool::new(cover),
             tree: Tree::build(made.into_iter().flatten().collect()),
+            largest_error: gap.errors.iter().copied().fold(0.0, f64::max),
             allowed,
         }
     }
@@ -743,14 +766,29 @@ impl MoveProof {
         if split == count {
             return crate::gap::convex_neighbours(&gap.mesh);
         }
-        let part = |range: std::ops::Range<usize>| TriangleMesh {
-            vertices: gap.mesh.vertices.clone(),
-            triangles: gap
-                .mesh
-                .triangles
-                .get(range)
-                .map(<[_]>::to_vec)
-                .unwrap_or_default(),
+        // Each group keeps only its own vertices, as the gap queries'
+        // tolerance for a convex edge is taken from them alone.
+        let part = |range: std::ops::Range<usize>| {
+            let mut map: BTreeMap<u32, u32> = BTreeMap::new();
+            let mut vertices = Vec::new();
+            let mut triangles = Vec::new();
+            for t in gap.mesh.triangles.get(range).unwrap_or_default() {
+                let mut out = [0_u32; 3];
+                for (o, i) in out.iter_mut().zip(t) {
+                    *o = *map.entry(*i).or_insert_with(|| {
+                        vertices.push(gap.mesh.vertices.get(*i as usize).copied());
+                        u32::try_from(vertices.len() - 1).unwrap_or(u32::MAX)
+                    });
+                }
+                triangles.push(out);
+            }
+            TriangleMesh {
+                vertices: vertices
+                    .into_iter()
+                    .map(|p| p.unwrap_or(Point3::ORIGIN))
+                    .collect(),
+                triangles,
+            }
         };
         let mut all = crate::gap::convex_neighbours(&part(0..split));
         all.extend(crate::gap::convex_neighbours(&part(split..count)));
@@ -828,8 +866,12 @@ impl MoveProof {
                     planes.push((e, hi));
                     planes.push((-e, -lo));
                 }
-                let clipped = vertices(&planes);
-                clipped.len() < 4 || run(&clipped) == Overlap::Apart
+                let (clipped, near) = vertices(&planes);
+                // Too few corners is empty only when none was left out.
+                if clipped.len() < 4 {
+                    return !near;
+                }
+                !near && run(&clipped) == Overlap::Apart
             }
         }
     }

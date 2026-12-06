@@ -3838,6 +3838,9 @@ impl<'a> Plan<'a> {
             let near = part
                 + LAYER * self.allowed
                 + self.checks.first().map_or(0.0, |c| c.0)
+                + self
+                    .proof
+                    .map_or(0.0, crate::move_proof::MoveProof::largest_error)
                 + sweep.length();
             reach = near;
             (off(t0).max(off(t0 + sweep)) + tool_reach).min(near)
