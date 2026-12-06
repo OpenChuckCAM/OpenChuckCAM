@@ -19,7 +19,12 @@
 //! with its second. Nothing is saved.
 //! Only counts, sizes and times are printed, never geometry.
 
-#![allow(clippy::print_stdout, clippy::print_stderr, clippy::unwrap_used)]
+#![allow(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    clippy::unwrap_used,
+    clippy::indexing_slicing
+)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -170,15 +175,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (cancel, progress) = (CancelToken::new(), NoProgress);
     let context = JobContext::new(&cancel, &progress);
     let n = timeline.move_count();
+    // Where in its move each jump lands: half-way by default, as a drag of
+    // the position bar does; SEEK_FRACTION=0 times the whole moves alone.
+    let fraction: f64 = std::env::var("SEEK_FRACTION")
+        .ok()
+        .and_then(|f| f.parse().ok())
+        .unwrap_or(0.5);
     let mut times = Vec::with_capacity(jumps);
+    let mut slowest = Vec::with_capacity(jumps);
     for k in (0..jumps).rev() {
         let cursor = Cursor {
             done: n * k / jumps.max(1),
-            fraction: 0.5,
+            fraction,
         };
         let started = Instant::now();
         drop(playback.stock_at(cursor, &context)?);
-        times.push(started.elapsed().as_secs_f64());
+        let took = started.elapsed().as_secs_f64();
+        times.push(took);
+        slowest.push((took, cursor.done));
+    }
+    slowest.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if std::env::var_os("SEEK_SLOWEST").is_some() {
+        for (took, done) in slowest.iter().take(8) {
+            println!("  slow jump: move {done}, {took:.3} s");
+        }
     }
     times.sort_by(f64::total_cmp);
     let at = |q: f64| {
