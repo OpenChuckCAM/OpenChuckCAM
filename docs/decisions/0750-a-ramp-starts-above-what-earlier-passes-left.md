@@ -1,6 +1,6 @@
 # 0750: A ramp starts above the material the operation's own earlier passes left (OP-11, OP-12, NFR-04, NFR-06, NFR-07, NFR-12, GC-07; issue #1035 B; lane PATH-QUALITY)
 
-- **Status:** Proposed by lane PATH-QUALITY on 6 Dec 2026. Built on the project owner's answers on issue #1035, relayed by the coordinator (decision 0049):
+- **Status:** Accepted by the project owner on 6 Dec 2026, relayed by the coordinator (decision 0049; Q-032, answer A). Proposed by lane PATH-QUALITY on 6 Dec 2026. Built on the project owner's answers on issue #1035, relayed by the coordinator (decision 0049):
   - "D, then B and C" (29 Nov 2026). D is [decision 0736](0736-new-roughing-and-facing-operations-start-with-a-ramp.md).
   - Q-031, "B now, C after" (6 Dec 2026): build B in this change, and hold C until B is measured.
 - **Date:** 6 Dec 2026.
