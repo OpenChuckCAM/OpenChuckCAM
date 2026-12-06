@@ -613,6 +613,87 @@ fn req_sim_04_req_nfr_06_checkpoints_kept_while_simulating_replay_any_move() {
     assert!(Simulator::from_checkpoints(&m, Vec::new(), 2).is_none());
 }
 
+/// Checkpoints inside a group are spaced by replay time as well as by moves
+/// (issue #1183): one is kept only once simulating the moves since the last
+/// has taken the replay time asked for, and never sooner than the spacing
+/// in moves. Where they fall never changes the stock, and a jump from them
+/// gives the stock at any move as running up to it does.
+#[test]
+fn req_sim_04_req_nfr_06_checkpoints_spaced_by_replay_time_replay_any_move() {
+    use std::time::Duration;
+    let m = machine();
+    let profile = ball(4.0);
+    let rough = turning_poses(&m, &Cyl(11.0), 2.0, (-4.0, 4.0), 1.0, 10.0);
+    let finish = turning_poses(&m, &Cyl(10.0), 2.0, (-4.0, 4.0), 1.0, 10.0);
+    let g1 = group("rough", &rough, MoveKind::Cutting);
+    let g2 = group("finish", &finish, MoveKind::Cutting);
+    let make = || DexelStock::from_stock(&cylinder_stock(30.0, -12.0, 24.0), None, 0.2).unwrap();
+    let cancel = CancelToken::new();
+    let ctx = JobContext::new(&cancel, &NoProgress);
+    let groups = [(&g1, &profile), (&g2, &profile)];
+    let run_both = |sim: &mut Simulator| {
+        for g in [&g1, &g2] {
+            sim.run_group(g, &profile, &ctx).unwrap();
+        }
+    };
+    let mut plain = Simulator::without_checkpoints(make(), &m);
+    run_both(&mut plain);
+    let mut by_moves = Simulator::new(make(), &m, Some(30));
+    run_both(&mut by_moves);
+    // No wait: spaced by moves alone, exactly as without a replay time.
+    let mut no_wait = Simulator::new(make(), &m, Some(30)).with_checkpoint_replay(Duration::ZERO);
+    run_both(&mut no_wait);
+    assert_eq!(no_wait.checkpoints(), by_moves.checkpoints());
+    // A replay time longer than the whole run: only the start and the end
+    // of each group, whatever the spacing in moves.
+    let mut long =
+        Simulator::new(make(), &m, Some(1)).with_checkpoint_replay(Duration::from_secs(3_600));
+    run_both(&mut long);
+    let places: Vec<_> = long
+        .checkpoints()
+        .iter()
+        .map(|c| (c.group, c.moves))
+        .collect();
+    assert_eq!(places, [(0, 0), (1, 0), (2, 0)]);
+    // A replay time set on a simulator in use, measured as it runs: every
+    // gap between checkpoints inside a group is at least the spacing in
+    // moves, and there are no more than the run's time allows.
+    let mut timed = Simulator::new(make(), &m, Some(5));
+    timed.set_checkpoint_replay(Some(Duration::from_millis(2)));
+    let started = std::time::Instant::now();
+    run_both(&mut timed);
+    let took = started.elapsed();
+    let inside: Vec<_> = timed.checkpoints().iter().filter(|c| c.moves > 0).collect();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let most = (took.as_secs_f64() / 0.002).ceil() as usize + 2;
+    assert!(inside.len() <= most, "{} > {most}", inside.len());
+    for pair in timed.checkpoints().windows(2) {
+        if pair[1].moves > 0 && pair[0].group == pair[1].group {
+            assert!(pair[1].moves - pair[0].moves >= 5, "{pair:?}");
+        }
+    }
+    // The same stock with any of them, and the same stock at any move.
+    for sim in [&by_moves, &no_wait, &long, &timed] {
+        assert_eq!(sim.stock().state_hash(), plain.stock().state_hash());
+    }
+    for (g, moves) in [(0, 0), (0, 33), (0, 77), (1, 0), (1, 1), (1, 120), (1, 211)] {
+        let expected = by_moves
+            .stock_at(g, moves, &groups, &ctx)
+            .unwrap()
+            .state_hash();
+        for sim in [&long, &timed] {
+            let got = sim.stock_at(g, moves, &groups, &ctx).unwrap();
+            assert_eq!(got.state_hash(), expected, "group {g}, move {moves}");
+        }
+    }
+    // Back to moves alone.
+    let mut again =
+        Simulator::new(make(), &m, Some(30)).with_checkpoint_replay(Duration::from_secs(3_600));
+    again.set_checkpoint_replay(None);
+    run_both(&mut again);
+    assert_eq!(again.checkpoints(), by_moves.checkpoints());
+}
+
 #[test]
 fn req_nfr_07_req_sim_04_checkpoints_never_pass_their_memory_budget() {
     let m = machine();
