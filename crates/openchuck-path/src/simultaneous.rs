@@ -1655,7 +1655,7 @@ const BREAK_NEAR: f64 = 1.0;
 /// from angle `a0` to `a1` with the machine at the fixed position `at`: the
 /// axis line from two of its points, and the signed angle that carries the
 /// tool's place at `a0` to its place at `a1`. `None` without a turn.
-fn axis_turn(
+pub(crate) fn axis_turn(
     rotary: &crate::rotary::RotaryMapping,
     a0: Degrees,
     a1: Degrees,
