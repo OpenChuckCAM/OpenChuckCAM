@@ -1575,10 +1575,31 @@ fn run(
     // Limit tool load's layers over the heavy stretches, when on (OP-29):
     // the whole finish is one set of passes, hidden-surface passes
     // included, each relieved along its own tool axis.
-    let relief = crate::load_relief::relieve(input, passes, parameters, context)?;
-    let passes = relief.passes;
-    notes.extend(relief.note);
-    warnings.extend(relief.warnings);
+    // With the Thorough gouge check on, every kept cutting move is proven
+    // clear of the part within the tolerance; layers raised along the tool
+    // axis would be moves that proof never covered (CodeRabbit on #1169), so
+    // they are not made and the operation says so.
+    let limited = parameters
+        .flag(crate::load_relief::parameter::LIMIT_TOOL_LOAD)
+        .unwrap_or(false);
+    let passes = if limited && thorough {
+        warnings.push(
+            Notice::warning(
+                "Limit tool load did not cut any layers, because the Thorough gouge check is \
+                 on and the layers would be moves that check has not proved clear of the part. \
+                 Turn off the Thorough gouge check to use Limit tool load here, or rough the \
+                 part first and take a smaller stepover",
+            )
+            .about(topic::TOOL_LOAD)
+            .with_setting(parameter::THOROUGH_CHECK),
+        );
+        passes
+    } else {
+        let relief = crate::load_relief::relieve(input, passes, parameters, context)?;
+        notes.extend(relief.note);
+        warnings.extend(relief.warnings);
+        relief.passes
+    };
     Ok(StrategyOutput {
         passes,
         notices: crate::strategy::notices(warnings, notes),
