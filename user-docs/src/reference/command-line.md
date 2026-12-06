@@ -142,6 +142,8 @@ The command line does not install the ready-made tools: the program window insta
 | `--thorough-gouge-check` | off | Turns on the **Thorough gouge check** of every simultaneous finishing operation for this run only, without saving it (see [Simultaneous 4-axis finishing](operations.md#simultaneous-4-axis-finishing)). Generation takes longer: on test parts, 1.6 to 1.8 times with a ball end and 2.5 to 19 times with a flat end. |
 | `--acknowledge-unheld-tabs` | off | Writes the files even though a retaining tab does not meet the part and so holds nothing there (the warning says which tab), for this run only: the part may drop or shift when it is cut free. Without it, nothing is written while there is one. Read each warning first. |
 
+`regenerate` also prints a `summary:` line for each generated operation: its moves, cut length, A travel, A unwinds and programmed time (the moves at their programmed feeds, not the machine's real time).
+
 With `--out`, `regenerate` checks before it writes anything, as the export in the program window does. It makes each program in memory, reads it back and replays it, and runs the export's checks, then prints them under `checks before writing the G-code:`:
 
 - an `error:` line for each check that stops the export, such as a program whose replay does not match its toolpath; then `error: 1 check(s) above stop the G-code from being written; nothing was written`, and the command ends with exit code 1. No file is written.
