@@ -3002,12 +3002,11 @@ impl Plan<'_> {
         self.node_or_lost(track, axis, t).0
     }
 
-    /// [`Self::node`], and where it is `None`, what [`Self::shank_at`]
-    /// says at `t`: the place, when the tool would be lost there because
-    /// its shank would meet the part. Both come from the one drop of the
-    /// cutting part on the seed's line, which `shank_at` would make again
-    /// on the same line (OI-2286; lane SE-PERF's profile of #1014: on the
-    /// Subby tips every such drop repeated one just made).
+    /// [`Self::node`], and where it is `None`, the place, when the tool
+    /// would be lost there because its shank would meet the part. Both
+    /// come from the one drop of the cutting part on the seed's line, so
+    /// the shank check never drops it on the same line again (OI-2286;
+    /// the profile of #1014: every such drop repeated one just made).
     fn node_or_lost(
         &self,
         track: &Track,
@@ -3090,32 +3089,6 @@ impl Plan<'_> {
             }),
             None,
         )
-    }
-
-    /// Where the tool at `t` on `track` is lost because its shank would meet
-    /// the part: its X and A. `None` when there is no wider shank, or the
-    /// tool is lost for another reason or not at all.
-    fn shank_at(
-        &self,
-        track: &Track,
-        axis: &AxisPlan,
-        t: f64,
-    ) -> Option<crate::assemble::ShankBreak> {
-        self.body?;
-        let drive = self.drive_at(track, t)?;
-        let phi = axis.phi_at(t)?;
-        let a = Degrees(self.sense * (90.0 - phi));
-        let axis_dir = self.input.rotary.tool_axis(a);
-        let line = ToolLine {
-            origin: self.seed_tip(drive.point, drive.normal, axis_dir),
-            axis: axis_dir,
-        };
-        let floor = track.contour.map(|_| 0.0);
-        self.shank_clashes(&line, floor)
-            .then_some(crate::assemble::ShankBreak {
-                x: drive.point.x,
-                a: a.0,
-            })
     }
 
     /// Where the tip goes for the tool's point with outward normal `-n` to
