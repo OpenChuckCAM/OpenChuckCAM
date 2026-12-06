@@ -1322,11 +1322,11 @@ fn result_summary(
         }
         egui::Grid::new(("result summary", id))
             .num_columns(2)
-            .spacing([16.0, 6.0])
+            .spacing([24.0, 2.0])
             .show(ui, |ui| {
                 for (i, (label, value, tip)) in cells.iter().enumerate() {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(value).size(18.0).strong()).tip(*tip);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(value).size(16.0).strong()).tip(*tip);
                         ui.label(RichText::new(*label).small().color(DARK.muted));
                     });
                     if i % 2 == 1 {
