@@ -1,0 +1,19 @@
+The program will use these tool numbers, in order of first use:
+  T204 Z1 ball 3.175x22
+warning: Free ends (operation 'Finish'): the end face at X 61.000 is faced from 12.000 mm, the top of the setup's own stock with no earlier operation in this setup: the real blank must match it.
+note: Feed limit (operation 'Finish'): 47608 moves were limited by the machine's feed limits. In the worst case the target was 500.0 mm/min, but the move was reduced to 0.5 mm/min to stay within the machine's capabilities.
+note: Adaptive spacing (operation 'Finish'): 73 passes added where more than the allowed excess of 0.010 mm was left or could not be ruled out, the closest 0.028 mm from its neighbour; measuring and fitting them made 461871 geometry queries.
+note: Free ends (operation 'Finish'): the end face at X 61.000 has nothing beyond it: the tool goes down beside it in 13 layers of 1 mm to the rotary axis, turning once round the axis in each.
+note: Held region (operation 'Finish'): no part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear.
+note: Ramp entry (operation 'Finish'): passes 32, 33, 47, 51 and 57 drop more steeply than the ramp angle just before their first point, so their ramps follow that drop there, as the passes themselves do.
+note: Ramp entry (operation 'Finish'): pass 87 starts on the rotary axis, where a ramp has no path to follow, so the tool descends there while the part turns 5.04 turns.
+note: Ramp entry (operation 'Finish'): 28 passes, from pass 1 to pass 74 (1, 3, 4 ... 65, 71, 74): their ramps go back and forth over each pass's own path, reversing A 60 times in all during the entries.
+note: Ramp entry (operation 'Finish'): 32 passes are ramped at 3.00 degrees along the tip's path, back and forth in up to 14 legs, and turning up to 6.1 times round a ring or on the axis; the deepest depth per traverse is 1.587 mm, at pass 1, within the tool radius (1.587 mm).
+note: Rotary axis (operation 'Finish'): moves 54045 to 54116 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed set is 500.0 mm/min.
+short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
+  01-setup-1-finish.nc: 53198 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 4594.9 s, toolpath 4594.2 s)
+checks before writing the G-code:
+warning: Free ends (operation 'Finish'): the end face at X 61.000 is faced from 12.000 mm, the top of the setup's own stock with no earlier operation in this setup: the real blank must match it.
+warning: Operation 'Finish' has not been simulated. Run the simulation to see what it removes.
+bal-alone-ramp: 1 toolpath groups, 1 G-code files
+Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.

@@ -1,0 +1,29 @@
+bal-rough-ramp: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+note: Feed limit (operation 'Rough'): 9536 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 11.0 mm/min to stay within the machine's capabilities.
+note: Feed limit (operation 'Finish'): 47032 moves were limited by the machine's feed limits. In the worst case the target was 500.0 mm/min, but the move was reduced to 0.5 mm/min to stay within the machine's capabilities.
+note: Shoulders (operation 'Rough'): the part has a step across the rotary axis (a shoulder facing along X): the tool makes one extra turn round the axis, without moving along it, at X 49.889, so the shoulder keeps only the stock to leave.
+note: Ramp entry (operation 'Rough'): passes 58, 61, 68 and 69 drop more steeply than the ramp angle just before their first point, so their ramps follow that drop there, as the passes themselves do.
+note: Ramp entry (operation 'Rough'): pass 85 turns round the part near the rotary axis, where a ramp at the Ramp angle would take more than 10 turns, so its ramp is steeper, up to 5.57 degrees, as Steeper ramp near the axis asks.
+note: Ramp entry (operation 'Rough'): 61 passes, from pass 1 to pass 85 (1, 2, 3 ... 83, 84, 85): their ramps go back and forth over each pass's own path, reversing A 795 times in all during the entries.
+note: Ramp entry (operation 'Rough'): 62 passes are ramped at 3.00 to 5.57 degrees along the tip's path, back and forth in up to 276 legs, and turning up to 2.9 times round a ring or on the axis; the deepest depth per traverse is 1.587 mm, at pass 1, within the tool radius (1.587 mm).
+note: Ramp entry (operation 'Rough'): 23 passes, from pass 33 to pass 76 (33, 34, 35 ... 53, 67, 76) are single points with no path for a ramp to follow, so they are entered by a straight plunge, as Plunge where no ramp fits asks; a plunge takes the whole descent in one move, a depth per traverse of up to 0.426 mm.
+note: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): the heaviest cut section is 3.32 mm² (limit 6.35), with up to 3.95 mm of flute in the material; removal rate 474 mm³/min on average over the cutting time, 1158 mm³/min at most.
+note: Adaptive spacing (operation 'Finish'): 73 passes added where more than the allowed excess of 0.010 mm was left or could not be ruled out, the closest 0.028 mm from its neighbour; measuring and fitting them made 461871 geometry queries.
+note: Free ends (operation 'Finish'): the end face at X 61.000 has nothing beyond it: the tool goes down beside it in 5 layers of 1 mm to the rotary axis, turning once round the axis in each.
+note: Held region (operation 'Finish'): no part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear.
+note: Ramp entry (operation 'Finish'): passes 32, 33, 47, 51 and 57 drop more steeply than the ramp angle just before their first point, so their ramps follow that drop there, as the passes themselves do.
+note: Ramp entry (operation 'Finish'): pass 79 starts on the rotary axis, where a ramp has no path to follow, so the tool descends there while the part turns 5.04 turns.
+note: Ramp entry (operation 'Finish'): 28 passes, from pass 1 to pass 74 (1, 3, 4 ... 65, 71, 74): their ramps go back and forth over each pass's own path, reversing A 56 times in all during the entries.
+note: Ramp entry (operation 'Finish'): 32 passes are ramped at 3.00 degrees along the tip's path, back and forth in up to 10 legs, and turning up to 6.1 times round a ring or on the axis; the deepest depth per traverse is 1.587 mm, at pass 1, within the tool radius (1.587 mm).
+note: Rotary axis (operation 'Finish'): moves 53257 to 53328 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed set is 500.0 mm/min.
+note: Tool load (operation 'Finish', tool 'Z1 ball 3.175x22'): the heaviest cut section is 4.34 mm² (limit 6.35), with up to 3.82 mm of flute in the material; removal rate 38 mm³/min on average over the cutting time, 898 mm³/min at most.
+note: Tool load: the removal rate over the job is 173 mm³/min on average over the cutting time, 1158 mm³/min at most (operation 'Rough').
+  setup 'Setup 1': 630 x 241 columns, 5.3 MB; material 28502.9 -> 14249.3 mm3
+    operation 'Rough': 20871 moves, 173193 poses, removed 12099.6 mm3
+      tool load: heaviest cut section 3.32 mm2 (limit 6.35, 0 stretches past it); removal rate 474 mm3/min on average over the cutting time, 1158 at most
+    operation 'Finish': 53332 moves, 388283 poses, removed 2153.9 mm3
+      tool load: heaviest cut section 4.34 mm2 (limit 6.35, 0 stretches past it); removal rate 38 mm3/min on average over the cutting time, 898 at most
+    against the part: 1578540 surface samples, 1381167 counted
+      most material left: 0.9239 mm at (27.990, 0.348, 7.001)
+      deepest overcut: 0.0502 mm at (33.970, 10.955, 0.630)
+simulated in 38.2 s
