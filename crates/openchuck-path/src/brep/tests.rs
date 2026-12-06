@@ -693,3 +693,95 @@ fn req_op_12_the_outline_bound_is_never_below_a_lift_in_its_box() {
         assert!(close > 40, "{close}");
     }
 }
+
+/// A trim segment from `a` to `b`; only (u, v) matters to the loop tests.
+fn seg(a: (f64, f64), b: (f64, f64)) -> super::trim::Segment {
+    super::trim::Segment {
+        a,
+        b,
+        centre: Point3::ORIGIN,
+        radius: 0.0,
+        ends: (Point3::ORIGIN, Point3::ORIGIN),
+        bend: 0.0,
+    }
+}
+
+/// A thin loop: the rectangle u 0 to 1, v 0 to `h`, its long sides one
+/// segment each and its short sides `n` segments each, so the v strips are
+/// far thinner than the tolerance the edge test may use.
+fn thin_loop(h: f64, n: usize) -> Vec<super::trim::Segment> {
+    let mut out = vec![seg((0.0, 0.0), (1.0, 0.0))];
+    out.extend((0..n).map(|k| {
+        let (v0, v1) = (h * k as f64 / n as f64, h * (k + 1) as f64 / n as f64);
+        seg((1.0, v0), (1.0, v1))
+    }));
+    out.push(seg((1.0, h), (0.0, h)));
+    out.extend((0..n).map(|k| {
+        let (v0, v1) = (
+            h * (n - k) as f64 / n as f64,
+            h * (n - k - 1) as f64 / n as f64,
+        );
+        seg((0.0, v0), (0.0, v1))
+    }));
+    out
+}
+
+/// The edge test over every segment, with no index.
+fn on_a_loop_by_every_segment(
+    segments: &[super::trim::Segment],
+    (u, v): (f64, f64),
+    (tu, tv): (f64, f64),
+) -> bool {
+    segments.iter().any(|s| {
+        let (x, y) = ((u - s.a.0) / tu, (v - s.a.1) / tv);
+        let (ex, ey) = ((s.b.0 - s.a.0) / tu, (s.b.1 - s.a.1) / tv);
+        let l2 = ex * ex + ey * ey;
+        let t = if l2 > 0.0 {
+            ((x * ex + y * ey) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (x - t * ex).hypot(y - t * ey) <= 1.0
+    })
+}
+
+/// IMP-02 (issue #1139): a point within the tolerance band of a loop's edge
+/// is on the loop when that band spans several v strips, as on a thin loop
+/// whose strips are thinner than the tolerance. Only the point's own strip
+/// was searched, so the long edge a few strips away was missed.
+#[test]
+fn req_imp_02_a_thin_loop_s_edge_is_found_across_the_whole_tolerance_band() {
+    let (h, n) = (1e-3, 200);
+    let index = super::trim::TrimIndex::new(thin_loop(h, n));
+    // 402 segments make 100 strips, each h / 100 high.
+    let dv = h / 100.0;
+    // Three strips above the long edge at v 0, with a tolerance of five.
+    assert!(index.on_a_loop(0.5, 3.0 * dv, 1e-3, 5.0 * dv));
+    // And three strips below the long edge at v h.
+    assert!(index.on_a_loop(0.5, h - 3.0 * dv, 1e-3, 5.0 * dv));
+    // Beyond the band it is not on the loop.
+    assert!(!index.on_a_loop(0.5, 6.0 * dv, 1e-3, 5.0 * dv));
+}
+
+/// IMP-02 (issue #1139): the indexed edge test gives the answer that
+/// testing every segment gives, whatever the tolerance's size against the
+/// strips, inside the loops' v range and beyond it.
+#[test]
+fn req_imp_02_the_edge_test_matches_every_segment_whatever_the_tolerance() {
+    let mut seed = 1139;
+    for &(h, n) in &[(1e-3, 200), (1.0, 40), (1e-6, 1000)] {
+        let segments = thin_loop(h, n);
+        let index = super::trim::TrimIndex::new(segments.clone());
+        for _ in 0..2000 {
+            let u = -0.2 + 1.4 * lcg(&mut seed);
+            let v = h * (-0.5 + 2.0 * lcg(&mut seed));
+            let tu = 1e-4 + 0.1 * lcg(&mut seed);
+            let tv = h * (1e-4 + 0.5 * lcg(&mut seed));
+            assert_eq!(
+                index.on_a_loop(u, v, tu, tv),
+                on_a_loop_by_every_segment(&segments, (u, v), (tu, tv)),
+                "at ({u}, {v}) with tolerances ({tu}, {tv}), h {h}"
+            );
+        }
+    }
+}
