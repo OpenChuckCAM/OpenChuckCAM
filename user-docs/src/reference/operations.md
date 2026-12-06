@@ -42,6 +42,7 @@ Select an operation to show its settings in the Inspector, from the top:
 - **Strategy**: the strategy's name and description, which cannot be changed here;
 - a line such as "2 values are missing", with **Show first**, when a required value is empty;
 - a red banner when the operation cannot be generated: export is blocked while an operation is in error, and turning it off lets the others export;
+- **Result summary**, once the operation has been generated: its moves, cut length, A travel, A unwinds and programmed time, as large numbers. Programmed time is the moves at their programmed feeds, not the time the machine takes, and leaves out tool changes. While the operation has changed since it was generated, the numbers are dimmed under "From the last generation; this operation has changed since";
 - **Geometry**: the selection sets the operation uses (below);
 - the **Tool** section: the tool, its **Tool number**, **Material preset** and **Spindle speed**, and **Update from library**, **Edit tool...** and **Save to library...**;
 - the settings, in the sections **Tool and feeds**, **Pattern and tolerance**, **Tool axis and A**, **Entry, links and retract** and **Advanced**;

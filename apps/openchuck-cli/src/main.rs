@@ -99,10 +99,11 @@ struct Cli {
     #[arg(long, global = true)]
     threads: Option<usize>,
     /// The share of this computer's memory one toolpath job may use, in
-    /// percent: 10 to 90 in steps of 5 (default 50). A job that would need
-    /// more is stopped with an error and nothing is made for its operation.
-    /// It is not a guarantee that the system will not stop the program when
-    /// the computer runs short of memory.
+    /// percent: 10 to 90 in steps of 5 (default 50). Adaptive spacing that
+    /// would need more is stopped with an error and nothing is made for its
+    /// operation; other strategies and other memory a job uses are not
+    /// limited by it. It is not a guarantee that the system will not stop the
+    /// program when the computer runs short of memory.
     #[arg(long, global = true, value_parser = job_memory_percent)]
     job_memory: Option<u8>,
     /// Create a project in a folder that has none, instead of asking.
@@ -546,6 +547,11 @@ fn run_lines(
             .into_iter()
             .map(|g| format!("note: {}", g.text)),
     );
+    // One line per generated operation with its five values (SIM-13).
+    lines.extend(project.operations().iter().filter_map(|o| {
+        run.operation_summary(o.id)
+            .map(|s| format!("summary: operation '{}': {}", o.name, s.line()))
+    }));
     lines
 }
 

@@ -153,32 +153,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stock.memory_bytes() as f64 / 1e6,
         );
     }
-    // The final cut part's colours (issue #454): made once, then kept; and
-    // the same prepared in the background on one thread.
-    let end = Cursor {
-        done: n,
-        fraction: 0.0,
-    };
-    let fresh = Arc::new(
-        app.start_stock_playback(Arc::clone(&timeline), memory)
-            .wait()?,
-    );
-    let started = Instant::now();
-    drop(app.start_stock_surface(&fresh, end, true).wait()?);
-    let first = started.elapsed().as_secs_f64();
-    let started = Instant::now();
-    drop(app.start_stock_surface(&fresh, end, true).wait()?);
-    let again = started.elapsed().as_secs_f64();
-    let other = Arc::new(
-        app.start_stock_playback(Arc::clone(&timeline), memory)
-            .wait()?,
-    );
-    let started = Instant::now();
-    app.start_preparing_deviation(&other).wait()?;
-    let background = started.elapsed().as_secs_f64();
-    println!(
-        "final colours: first {first:.2} s (index and colours), again {again:.2} s; in the background on one thread {background:.1} s"
-    );
     // Playing forward as the viewport does: a new surface is asked for at
     // the clock's cursor when the last one is finished, so the tool moves
     // once per surface. Frames made while playing have no picker (the
@@ -201,7 +175,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!("{speed:.0} | {} | {}", times.join(" "), steps.join(" "));
     }
+    // The final cut part's colours (issue #454): made once, then kept; and
+    // the same prepared in the background on one thread.
+    // The measurements above are done, so the peak is printed first and the
+    // main playback is let go before these two more are made: each holds a
+    // full set of checkpoints, and kept alive together they would inflate
+    // the figure (issue #1113).
     println!("peak {:.0} MB", peak_mb());
+    drop(playback);
+    let end = Cursor {
+        done: n,
+        fraction: 0.0,
+    };
+    let fresh = Arc::new(
+        app.start_stock_playback(Arc::clone(&timeline), memory)
+            .wait()?,
+    );
+    let started = Instant::now();
+    drop(app.start_stock_surface(&fresh, end, true).wait()?);
+    let first = started.elapsed().as_secs_f64();
+    let started = Instant::now();
+    drop(app.start_stock_surface(&fresh, end, true).wait()?);
+    let again = started.elapsed().as_secs_f64();
+    drop(fresh);
+    let other = Arc::new(
+        app.start_stock_playback(Arc::clone(&timeline), memory)
+            .wait()?,
+    );
+    let started = Instant::now();
+    app.start_preparing_deviation(&other).wait()?;
+    let background = started.elapsed().as_secs_f64();
+    println!(
+        "final colours: first {first:.2} s (index and colours), again {again:.2} s; in the background on one thread {background:.1} s"
+    );
     let _ = std::fs::remove_dir_all(&temporary);
     Ok(())
 }

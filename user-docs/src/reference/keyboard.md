@@ -47,6 +47,7 @@ A disabled button is not in the <kbd>Tab</kbd> order. Hold the mouse over it to 
 | <kbd>Q</kbd>, <kbd>W</kbd>, <kbd>E</kbd>, <kbd>R</kbd> | While picking: select one, flood fill, by angle, same direction. On an edge, <kbd>Q</kbd>, <kbd>W</kbd> and <kbd>E</kbd> are select one, chain and smooth chain |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Apply the workholding draft |
 | <kbd>Space</kbd> | Play or pause the simulation |
+| <kbd>[</kbd>, <kbd>]</kbd> | On Simulate, go to deviation point A or B |
 | <kbd>←</kbd>, <kbd>→</kbd> | Step the simulation back or on |
 | <kbd>Shift</kbd>+<kbd>←</kbd>, <kbd>Shift</kbd>+<kbd>→</kbd> | Go to the previous or next operation in the simulation |
 | <kbd>Esc</kbd> | Cancel the running job, leave picking, close a list, or close a window as its **Close** does; on Simulate, with no job running, stop colouring the cut part, as the box at the top of the view's **Stop** does |
