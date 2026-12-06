@@ -80,6 +80,7 @@ fn mesh(vertices: &[[f64; 3]], triangles: &[[u32; 3]]) -> GapTriangles {
             triangles: triangles.to_vec(),
         },
         errors: Vec::new(),
+        second_from: usize::MAX,
     }
 }
 
@@ -184,6 +185,25 @@ fn req_op_12_ball_over_a_plane() {
     assert_eq!(proof.proves(&on(0.0), &never), Proven::Yes);
     assert_eq!(proof.proves(&on(-0.0099), &never), Proven::Yes);
     assert_eq!(proof.proves(&on(-0.0101), &never), Proven::No);
+}
+
+/// OP-12: two separate surfaces (a model and its solids, which the gap
+/// queries search apart) do not clip one another: the plane beside a
+/// convex edge of the other surface keeps its whole slab, so a cut of it
+/// beyond the allowance is not proven.
+#[test]
+fn req_op_12_surfaces_searched_apart_do_not_clip_each_other() {
+    let mut g = plane();
+    // The first two triangles are the facet z = 0; the rest the wall at
+    // x = 0 below it, a convex edge with the facet when one surface.
+    g.second_from = 2;
+    let proof = MoveProof::new(&g, &cover(&tool(ToolShape::BallEnd, 1.5)), 0.01, 0.0125);
+    let cut = straight(
+        Point3::new(-5.0, 0.0, -0.05),
+        Vec3::new(0.0, 0.0, 1.0),
+        Vec3::new(1.0, 0.0, 0.0),
+    );
+    assert_eq!(proof.proves(&cut, &never), Proven::No);
 }
 
 /// OP-12, decision 0211's counterexample: a 2 mm flat end on the plane
@@ -335,6 +355,7 @@ fn shaft() -> GapTriangles {
             90,
         ),
         errors: Vec::new(),
+        second_from: usize::MAX,
     }
 }
 

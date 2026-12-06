@@ -3917,6 +3917,9 @@ impl<'a> Plan<'a> {
     /// not (decision record 0752). Where the finest sample fails, so does
     /// the sampled check of the move, at that pose or before.
     fn failing_pose(&self, line: &ToolLine) -> Option<Failed<'a>> {
+        if self.cancel.is_cancelled() {
+            return None;
+        }
         let (grow, profile) = self.checks.last()?;
         let line = grown(line, *grow);
         let g =

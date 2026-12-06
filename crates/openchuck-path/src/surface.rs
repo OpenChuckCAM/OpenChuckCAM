@@ -267,8 +267,10 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
     /// source gives the (refined) triangles its gap queries use.
     fn gap_triangles(&self, limit: f64) -> crate::GapTriangles {
         let _ = limit;
+        let mesh = self.tessellation().clone();
         crate::GapTriangles {
-            mesh: self.tessellation().clone(),
+            second_from: mesh.triangles.len(),
+            mesh,
             errors: Vec::new(),
         }
     }

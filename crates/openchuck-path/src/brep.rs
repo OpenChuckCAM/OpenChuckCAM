@@ -3294,6 +3294,7 @@ impl SurfaceSource for BrepSurface {
                 errors: (0..r.mesh.triangles.len())
                     .map(|i| r.errors.get(i).copied().unwrap_or(self.deflection))
                     .collect(),
+                second_from: r.mesh.triangles.len(),
             };
         }
         crate::GapTriangles {
@@ -3301,6 +3302,7 @@ impl SurfaceSource for BrepSurface {
             errors: (0..gap.mesh.triangles.len())
                 .map(|i| gap.errors.get(i).copied().unwrap_or(self.deflection))
                 .collect(),
+            second_from: gap.mesh.triangles.len(),
         }
     }
 

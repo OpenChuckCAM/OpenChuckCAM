@@ -65,6 +65,12 @@ pub struct GapTriangles {
     /// Each triangle's error, in triangle order; a triangle with no entry
     /// has none.
     pub errors: Vec<f64>,
+    /// The index of the first triangle of a second, separate surface whose
+    /// triangles follow the first's (a composite's solids after its model),
+    /// or the triangle count when there is none. A face is a convex
+    /// neighbour of another only within one surface, as in the gap queries,
+    /// which search them apart.
+    pub second_from: usize,
 }
 
 /// A turn about a line.
@@ -707,7 +713,7 @@ impl MoveProof {
         allowed: f64,
         layer: f64,
     ) -> Self {
-        let neighbours = crate::gap::convex_neighbours(&gap.mesh);
+        let neighbours = Self::neighbours(gap);
         let ids: Vec<usize> = (0..gap.mesh.triangles.len()).collect();
         let made = parallel::map_in_order(&ids, |&i| {
             let t = gap.mesh.triangle(i)?;
@@ -728,6 +734,27 @@ impl MoveProof {
             tree: Tree::build(made.into_iter().flatten().collect()),
             allowed,
         }
+    }
+
+    /// Each triangle's convex neighbours, found within its own surface.
+    fn neighbours(gap: &GapTriangles) -> Vec<Vec<(Vec3, f64, bool)>> {
+        let count = gap.mesh.triangles.len();
+        let split = gap.second_from.min(count);
+        if split == count {
+            return crate::gap::convex_neighbours(&gap.mesh);
+        }
+        let part = |range: std::ops::Range<usize>| TriangleMesh {
+            vertices: gap.mesh.vertices.clone(),
+            triangles: gap
+                .mesh
+                .triangles
+                .get(range)
+                .map(<[_]>::to_vec)
+                .unwrap_or_default(),
+        };
+        let mut all = crate::gap::convex_neighbours(&part(0..split));
+        all.extend(crate::gap::convex_neighbours(&part(split..count)));
+        all
     }
 
     /// Whether `body` is clear of every slab it may meet.
