@@ -14,6 +14,9 @@
 //! (`CarvedRelief::STANDARD`, meshed at 0.1 mm) in a temporary folder, with
 //! the project of `playback_times`. With `on`, playback information is made
 //! with toolpath generation (decision record 0333). JUMPS is 200 by default.
+//! A project with no operations (the blisk's starting project) gets the
+//! baluster's: rotary roughing with its first tool, then helical finishing
+//! with its second. Nothing is saved.
 //! Only counts, sizes and times are printed, never geometry.
 
 #![allow(clippy::print_stdout, clippy::print_stderr, clippy::unwrap_used)]
@@ -49,6 +52,50 @@ fn write_stl(mesh: &TriangleMesh, path: &Path) -> std::io::Result<()> {
     std::fs::write(path, text)
 }
 
+/// Adds rotary roughing with the first tool and helical finishing with the
+/// second to the first setup, when the project has no operations.
+fn add_operations(app: &mut Application) -> Result<(), Box<dyn std::error::Error>> {
+    use openchuck_app::Command;
+    use openchuck_project::id::OperationId;
+    use openchuck_project::{Item, Operation, OrderKey, Placement};
+    let project = app.project();
+    if !project.operations().is_empty() {
+        return Ok(());
+    }
+    let setup = project.setups().first().ok_or("no setup")?.id;
+    let tools: Vec<_> = project.tools().iter().map(|t| t.id).collect();
+    let (rough, finish) = (
+        *tools.first().ok_or("no tool")?,
+        *tools.get(1).ok_or("one tool only")?,
+    );
+    for (name, strategy, tool) in [
+        ("Rough", "rotary_roughing", rough),
+        ("Finish", "helical_finishing", finish),
+    ] {
+        app.execute(Command::Add {
+            item: Item::Operation(Operation {
+                enabled: true,
+                id: OperationId::new(),
+                order: OrderKey::default(),
+                name: name.into(),
+                setup,
+                strategy: strategy.into(),
+                tool: Some(tool),
+                selections: Vec::new(),
+                boundary: None,
+                avoid: Vec::new(),
+                check: Vec::new(),
+                restriction_options: Default::default(),
+                spindle_speed: None,
+                material: None,
+                parameters: std::collections::BTreeMap::new(),
+            }),
+            placement: Placement::End,
+        })?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let usage = "usage: seek_times PROJECT|carving [THREADS [MEMORY_MB [on [JUMPS]]]]";
@@ -80,7 +127,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         write_stl(&mesh, &stl)?;
         carving_project(&stl, &temporary.join("project"), threads)?
     } else {
-        Application::open(&PathBuf::from(&input), threads)?
+        let mut app = Application::open(&PathBuf::from(&input), threads)?;
+        add_operations(&mut app)?;
+        app
     };
     if with_generation {
         app.set_playback_with_generation(Some(memory));
