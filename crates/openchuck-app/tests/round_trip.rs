@@ -282,7 +282,7 @@ fn req_op_13_req_gc_10_a_small_feed_is_written_to_keep_its_moves_time_within_gat
         std::fs::read_to_string(repo("crates/openchuck-post/posts/linuxcnc/post.toml")).unwrap();
     let template =
         std::fs::read_to_string(repo("crates/openchuck-post/posts/linuxcnc/main.post")).unwrap();
-    let one_decimal = template.replace("|feed(opt.decimals.f)", "|fixed(opt.decimals.f)");
+    let one_decimal = template.replace("|feed(df)", "|fixed(df)");
     assert_ne!(one_decimal, template);
     let post = TemplatePost::new(
         PostDefinition::from_parts("one decimal", &manifest, &one_decimal).unwrap(),
