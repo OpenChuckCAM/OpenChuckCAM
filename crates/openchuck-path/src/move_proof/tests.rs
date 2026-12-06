@@ -269,6 +269,49 @@ fn req_op_12_a_thin_real_triangle_is_not_read_as_empty() {
     assert_eq!(proof.proves(&cut, &never), Proven::No);
 }
 
+/// OP-12, NFR-07: the slab of a thin triangle is never taken smaller than
+/// it is: a tool inside it, anywhere along the triangle, is not proven.
+#[test]
+fn req_op_12_a_thin_triangle_slab_holds_every_point_under_it() {
+    let a = Vec3::new(
+        -356.618_141_029_881,
+        453.449_852_097_853_4,
+        -383.704_840_471_713_06,
+    );
+    let b = Vec3::new(
+        -319.040_002_760_055_5,
+        453.110_433_049_451_96,
+        -374.897_072_838_032_95,
+    );
+    let c = Vec3::new(
+        -328.963_929_720_236_65,
+        453.200_040_460_293_7,
+        -377.222_978_325_532_04,
+    );
+    let g = mesh(
+        &[[a.x, a.y, a.z], [b.x, b.y, b.z], [c.x, c.y, c.z]],
+        &[[0, 1, 2]],
+    );
+    let proof = MoveProof::new(&g, &cover(&tool(ToolShape::BallEnd, 1.5)), 0.01, 0.0125);
+    let n = (b - a).cross(c - a);
+    let n = n * (1.0 / n.length());
+    for (u, w) in [
+        (0.05, 0.05),
+        (0.3, 0.3),
+        (0.5, 0.45),
+        (0.9, 0.05),
+        (0.02, 0.9),
+    ] {
+        let p = a + (b - a) * u + (c - a) * w - n * 0.011;
+        let cut = straight(
+            Point3::new(p.x, p.y, p.z),
+            Vec3::new(0.0, 0.0, 1.0),
+            Vec3::new(0.001, 0.0, 0.0),
+        );
+        assert_eq!(proof.proves(&cut, &never), Proven::No, "u {u}, w {w}");
+    }
+}
+
 /// OP-12, decision 0211's counterexample: a 2 mm flat end on the plane
 /// z = x - 0.98 over 0.95 <= x <= 1.05, tip at the origin. The sampled
 /// readings of 0211 missed the 0.01 mm the tool reaches inside the

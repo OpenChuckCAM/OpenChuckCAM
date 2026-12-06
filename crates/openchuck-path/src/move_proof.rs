@@ -561,12 +561,12 @@ impl Slab {
     /// were left out for being those of a sliver, `fallback` (a convex
     /// hull that holds the slab) stands for its corners, so the slab is
     /// never taken smaller than it is.
-    fn new(planes: Vec<(Vec3, f64)>, fallback: &[Vec3]) -> Option<Self> {
+    fn new(planes: Vec<(Vec3, f64)>, fallback: &[Vec3], thin: bool) -> Option<Self> {
         let (mut corners, near) = vertices(&planes);
         // Corners that cannot be found are not an empty slab: the triangle's
         // prism, which holds it, stands for them, so it is never taken
         // smaller than it is.
-        if near || corners.len() < 4 {
+        if thin || near || corners.len() < 4 {
             corners = fallback.to_vec();
         }
         if corners.len() < 4 {
@@ -628,7 +628,11 @@ impl Slab {
         // The triangle's whole prism holds the slab, whatever the clips.
         let top = [a, b, c].map(|p| p - n * (allowed - e));
         let prism: Vec<Vec3> = top.iter().chain(floor.iter()).copied().collect();
-        Self::new(planes, &prism)
+        // A triangle thinner than a thousandth of its length has corners
+        // that plane arithmetic finds only roughly: its prism is the slab.
+        let longest = (b - a).length().max((c - b).length()).max((a - c).length());
+        let thin = (b - a).cross(c - a).length() < 1e-3 * longest * longest;
+        Self::new(planes, &prism, thin)
     }
 }
 
