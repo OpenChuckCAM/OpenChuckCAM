@@ -2385,6 +2385,10 @@ impl StockModel for LeftByEarlier<'_> {
         self.0.top_over_disc(centre, axis, radius)
     }
 
+    fn top_over_disc_margin(&self) -> f64 {
+        self.0.top_over_disc_margin()
+    }
+
     fn reach_profile(&self) -> Option<openchuck_path::ReachProfile> {
         self.0.reach_profile()
     }

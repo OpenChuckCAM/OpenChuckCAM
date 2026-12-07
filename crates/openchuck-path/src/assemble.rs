@@ -1438,7 +1438,12 @@ fn banded_entry(
     let radius = profile.cutting_radius();
     // The tool's lowest point anywhere is the start of its profile.
     let lowest = profile.height_at(0.0)?;
-    let whole = stock.top_over_disc(tip, axis, radius)?;
+    // A model read in cells counts cells beside the disc; the simulation
+    // cuts a column only where the cutter meets its centre line, so the
+    // discs are read that much narrower (issue #801).
+    let margin = stock.top_over_disc_margin().max(0.0);
+    let disc = |r: f64| stock.top_over_disc(tip, axis, (r - margin).max(0.0));
+    let whole = disc(radius)?;
     if !whole.is_finite() {
         return None;
     }
@@ -1472,7 +1477,7 @@ fn banded_entry(
         if low - whole > bound {
             break;
         }
-        let Some(top) = stock.top_over_disc(tip, axis, outer) else {
+        let Some(top) = disc(outer) else {
             continue;
         };
         if !top.is_finite() {
@@ -2968,11 +2973,14 @@ mod tests {
             (x - self.x).abs() <= Self::HALF && (y - self.y).abs() <= Self::HALF
         }
 
-        /// The distance from (`x`, `y`) to the column's cell across Z.
+        /// The distance from (`x`, `y`) to the column's centre line.
         fn off(&self, x: f64, y: f64) -> f64 {
-            let dx = ((x - self.x).abs() - Self::HALF).max(0.0);
-            let dy = ((y - self.y).abs() - Self::HALF).max(0.0);
-            dx.hypot(dy)
+            (x - self.x).hypot(y - self.y)
+        }
+
+        /// Half the cell's diagonal, as the simulation's stock reads.
+        fn margin() -> f64 {
+            Self::HALF * std::f64::consts::SQRT_2
         }
     }
 
@@ -3006,7 +3014,13 @@ mod tests {
             self.left
         }
 
-        /// Exact, about a vertical axis.
+        /// As the simulation's stock reads it, about a vertical axis: a
+        /// column counts when its centre is within the radius and the
+        /// margin.
+        fn top_over_disc_margin(&self) -> f64 {
+            Self::margin()
+        }
+
         fn top_over_disc(
             &self,
             centre: Point3,
@@ -3014,7 +3028,7 @@ mod tests {
             radius: f64,
         ) -> Option<f64> {
             assert!(axis.get().z > 0.999_999);
-            let top = if self.off(centre.x, centre.y) <= radius {
+            let top = if self.off(centre.x, centre.y) <= radius + Self::margin() {
                 self.top
             } else {
                 0.0
@@ -3029,10 +3043,12 @@ mod tests {
     /// the cutter; the descent must still find it. Here a tapered ball (r0.5,
     /// 5 degrees, the Periscope's tool) comes down at A 0 with a one-cell
     /// column 0.6 mm from its axis, between the first and second rings of
-    /// lines and between two of their angles. The flank first meets the
-    /// column's top when the tip is h(0.55) below it, so the entry is at
-    /// most 20 - (10 - h(0.55)) mm down, and within 0.15 mm of it (the
-    /// band's rise and a cell).
+    /// lines and between two of their angles. The simulation cuts a column
+    /// where the cutter meets its centre line, so the flank first cuts it
+    /// when the tip is h(0.6) below its top: the entry is at most
+    /// 20 - (10 - h(0.6)) mm down, and within 0.15 mm of it (a band's rise).
+    /// The disc is read no wider than the cutter, so a column whose centre
+    /// stands just beside the cutter is not taken for one under it.
     #[test]
     fn req_op_11_req_op_14_req_sim_06_a_descent_finds_a_sliver_between_the_lines() {
         let profile = Tool {
@@ -3064,7 +3080,7 @@ mod tests {
             0.0, 0.0, -1.0,
         ))
         .unwrap();
-        let reach = profile.height_at(0.55).unwrap();
+        let reach = profile.height_at(0.6).unwrap();
         let exact = 20.0 - (10.0 - reach);
         let found = swept_entry(&spike(true), &profile, tip, down, 30.0).unwrap();
         assert!(
@@ -3075,6 +3091,17 @@ mod tests {
         // as before.
         let own = swept_entry(&spike(false), &profile, tip, down, 30.0).unwrap();
         assert!((own - 20.0).abs() < 1e-9, "entry {own:.4}");
+        // A column whose centre is 0.03 mm beyond the cutter's radius, its
+        // cell overlapping the cutter, is beside it: the descent goes on to
+        // the floor (the lines miss it too).
+        let beside = Spike {
+            x: profile.cutting_radius() + 0.03,
+            y: 0.0,
+            top: 10.0,
+            left: true,
+        };
+        let floor = swept_entry(&beside, &profile, tip, down, 30.0).unwrap();
+        assert!((floor - 20.0).abs() < 1e-9, "entry {floor:.4}");
         // No further than the travel asked: 5 mm down meets nothing.
         assert_eq!(swept_entry(&spike(true), &profile, tip, down, 5.0), None);
     }
