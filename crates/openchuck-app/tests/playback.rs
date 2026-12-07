@@ -2417,3 +2417,187 @@ fn req_sim_05_a_last_operation_without_moves_does_not_hide_the_final_colours() {
     assert!(shown.bands.is_some(), "the colours are made at the end");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+fn prepared_playback(
+    name: &str,
+) -> (
+    PathBuf,
+    Application,
+    Arc<Timeline>,
+    Arc<openchuck_app::stockplay::StockPlayback>,
+) {
+    let (dir, app, _) = project(name);
+    let run = Arc::new(app.simulate().unwrap());
+    let t = Arc::new(Timeline::new(app.project(), Arc::clone(&run)).unwrap());
+    let playback = Arc::new(
+        app.start_stock_playback(Arc::clone(&t), DEFAULT_PLAYBACK_MEMORY)
+            .wait()
+            .unwrap(),
+    );
+    (dir, app, t, playback)
+}
+
+fn at(done: usize) -> Cursor {
+    Cursor {
+        done,
+        fraction: 0.0,
+    }
+}
+
+/// "Generate current deviation data" (the owner's decisions of 26 Nov 2026,
+/// decision 0747): a fresh comparison of the stock at the cursor with the
+/// finished part, held as point A, then B; a third replaces the older.
+#[test]
+fn req_sim_05_a_fresh_comparison_at_the_cursor_is_held_as_point_a_then_b() {
+    use openchuck_app::stockplay::Mark;
+    let (dir, app, t, playback) = prepared_playback("points-ab");
+    let n = t.move_count();
+    assert_eq!(playback.held_cursor(Mark::A), None);
+    let first = app
+        .start_current_deviation(&playback, at(n / 3))
+        .wait()
+        .unwrap();
+    assert_eq!(first, Mark::A);
+    let second = app
+        .start_current_deviation(&playback, at(n / 2))
+        .wait()
+        .unwrap();
+    assert_eq!(second, Mark::B);
+    assert_eq!(playback.held_cursor(Mark::A), Some(at(n / 3)));
+    assert_eq!(playback.held_cursor(Mark::B), Some(at(n / 2)));
+    assert_eq!(playback.mark_at(at(n / 3)), Some(Mark::A));
+    assert_eq!(playback.mark_at(at(n / 2 + 1)), None);
+
+    // A third point replaces the older, A.
+    let third = app
+        .start_current_deviation(&playback, at(2 * n / 3))
+        .wait()
+        .unwrap();
+    assert_eq!(third, Mark::A);
+    assert_eq!(playback.held_cursor(Mark::A), Some(at(2 * n / 3)));
+    assert_eq!(playback.held_cursor(Mark::B), Some(at(n / 2)));
+
+    // Removing a point first keeps the other and takes the free place.
+    playback.release(Mark::A);
+    assert_eq!(playback.held_cursor(Mark::A), None);
+    let fourth = app
+        .start_current_deviation(&playback, at(n / 4))
+        .wait()
+        .unwrap();
+    assert_eq!(fourth, Mark::A);
+    assert_eq!(playback.held_cursor(Mark::B), Some(at(n / 2)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A held point is coloured at an interim move (a fresh measurement of that
+/// stock), compact (whole triangles, no picker) first and refined (pieces and
+/// the picker) on request; the colours are the same every time (NFR-06).
+#[test]
+fn req_sim_05_req_nfr_06_a_held_point_is_coloured_compact_and_refined() {
+    use openchuck_app::stockplay::Mark;
+    let (dir, app, t, playback) = prepared_playback("points-colours");
+    let middle = at(t.move_count() / 2);
+    let plain = app
+        .start_stock_surface(&playback, middle, true)
+        .wait()
+        .unwrap();
+    assert!(plain.bands.is_none(), "an interim cut part is plain");
+    let mark = app
+        .start_current_deviation(&playback, middle)
+        .wait()
+        .unwrap();
+    let compact = app
+        .start_held_surface(&playback, mark, false)
+        .wait()
+        .unwrap();
+    assert_eq!(compact.mesh, plain.mesh, "the same stock");
+    let bands = compact.bands.as_ref().expect("a held point is coloured");
+    assert!(
+        bands.pieces.is_none(),
+        "the compact form is whole triangles"
+    );
+    assert!(!compact.can_pick(), "the compact form has no picker");
+    assert!(
+        bands.values.iter().any(Option::is_some),
+        "some triangles have a value"
+    );
+    let full = app
+        .start_held_surface(&playback, mark, true)
+        .wait()
+        .unwrap();
+    assert!(full.can_pick(), "the refined form has its picker");
+    assert_eq!(full.mesh, compact.mesh);
+    assert_eq!(
+        full.bands.as_ref().unwrap().values,
+        bands.values,
+        "refining changes the drawing, not the values"
+    );
+    // The same again gives the same.
+    let again = app
+        .start_held_surface(&playback, mark, false)
+        .wait()
+        .unwrap();
+    assert_eq!(again.bands, compact.bands);
+    assert_eq!(playback.held_cursor(Mark::A), Some(middle));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// "Memory for deviation data": past the cap a point keeps only its
+/// samples and is coloured again when shown.
+#[test]
+fn req_sim_05_req_nfr_07_past_the_memory_cap_points_keep_only_their_samples() {
+    use openchuck_app::stockplay::Mark;
+    let (dir, app, t, playback) = prepared_playback("points-cap");
+    let n = t.move_count();
+    let mark = app
+        .start_current_deviation(&playback, at(n / 2))
+        .wait()
+        .unwrap();
+    assert!(playback.compact_kept(mark), "within the cap it is kept");
+    let held = playback.deviation_bytes();
+    assert!(held > 0);
+    let coloured = app
+        .start_held_surface(&playback, mark, false)
+        .wait()
+        .unwrap();
+
+    playback.set_deviation_memory(0);
+    assert!(
+        !playback.compact_kept(mark),
+        "past the cap only samples stay"
+    );
+    assert!(playback.deviation_bytes() < held);
+    assert_eq!(playback.held_cursor(mark), Some(at(n / 2)));
+    let again = app
+        .start_held_surface(&playback, mark, false)
+        .wait()
+        .unwrap();
+    assert_eq!(again.bands, coloured.bands, "coloured again, the same");
+    assert!(!playback.compact_kept(mark), "and not kept past the cap");
+
+    // Two points past the cap: still both held, by their samples.
+    app.start_current_deviation(&playback, at(n / 3))
+        .wait()
+        .unwrap();
+    assert!(playback.held_cursor(Mark::A).is_some() && playback.held_cursor(Mark::B).is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A generation stopped holds nothing.
+#[test]
+fn req_nfr_04_a_cancelled_generation_holds_nothing() {
+    use openchuck_app::stockplay::Mark;
+    let (dir, app, t, playback) = prepared_playback("points-cancel");
+    // The worker cannot commit while the points are paused, whenever it
+    // gets there: stopping it meanwhile, it must hold nothing.
+    let pause = playback.pause_point_commits();
+    let job = app.start_current_deviation(&playback, at(t.move_count() / 2));
+    job.cancel();
+    drop(pause);
+    let error = job.wait().expect_err("a stopped generation gives no point");
+    assert!(error.is_cancelled(), "stopped, not failed: {error}");
+    assert_eq!(playback.held_cursor(Mark::A), None);
+    assert_eq!(playback.held_cursor(Mark::B), None);
+    assert_eq!(playback.deviation_bytes(), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}

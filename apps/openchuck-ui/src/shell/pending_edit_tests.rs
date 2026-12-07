@@ -17,7 +17,7 @@ pub(super) fn generated(name: &str) -> Rig {
     crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
     rig.ctx
         .style_mut_of(egui::Theme::Dark, |style| style.animation_time = 0.0);
-    rig.size = egui::vec2(1920.0, 1080.0);
+    rig.size = egui::vec2(1920.0, 1200.0);
     let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
     rig.shell
         .app
@@ -678,7 +678,7 @@ fn req_ui_07_req_ui_08_setup_form_keep_uses_the_existing_undoable_edit() {
     crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
     rig.ctx
         .style_mut_of(egui::Theme::Dark, |style| style.animation_time = 0.0);
-    rig.size = egui::vec2(1920.0, 1080.0);
+    rig.size = egui::vec2(1920.0, 1200.0);
     let before = rig.shell.app.as_ref().unwrap().project().clone();
     rig.shell.choose_setup(before.setups()[0].id, None);
     rig.shell.open_step(Step::Setup);
@@ -710,7 +710,7 @@ fn req_ui_07_req_ui_08_req_tl_07_project_tool_close_keeps_through_a_command() {
     crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
     rig.ctx
         .style_mut_of(egui::Theme::Dark, |style| style.animation_time = 0.0);
-    rig.size = egui::vec2(1920.0, 1080.0);
+    rig.size = egui::vec2(1920.0, 1200.0);
     let before = rig.shell.app.as_ref().unwrap().project().clone();
     let tool = before.tools()[0].id;
     rig.shell.tool_library = ToolLibraryWindow::new(Some(rig.dirs[0].join("library")));
@@ -744,7 +744,7 @@ fn req_ui_07_req_tl_07_keep_a_library_field_does_not_silently_save_the_draft() {
     crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
     rig.ctx
         .style_mut_of(egui::Theme::Dark, |style| style.animation_time = 0.0);
-    rig.size = egui::vec2(1920.0, 1080.0);
+    rig.size = egui::vec2(1920.0, 1200.0);
     let folder = rig.dirs[0].join("library");
     let mut library = ToolLibrary::open(&folder).unwrap();
     let mut draft = tool_library::new_draft(&library, ToolType::FlatEnd).unwrap();
@@ -827,7 +827,7 @@ fn req_ui_07_req_nfr_07_keep_checks_tool_constraints_before_applying_any_field()
     crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
     rig.ctx
         .style_mut_of(egui::Theme::Dark, |style| style.animation_time = 0.0);
-    rig.size = egui::vec2(1920.0, 1080.0);
+    rig.size = egui::vec2(1920.0, 1200.0);
     let before = rig.shell.app.as_ref().unwrap().project().clone();
     let tool = before.tools()[0].id;
     rig.shell.tool_library = ToolLibraryWindow::new(Some(rig.dirs[0].join("library")));
@@ -944,7 +944,7 @@ fn req_ui_07_req_ui_08_same_frame_field_and_choice_both_apply() {
     crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
     rig.ctx
         .style_mut_of(egui::Theme::Dark, |style| style.animation_time = 0.0);
-    rig.size = egui::vec2(1920.0, 1080.0);
+    rig.size = egui::vec2(1920.0, 1200.0);
     let before = rig.shell.app.as_ref().unwrap().project().clone();
     let tool = before.tools()[0].id;
     rig.shell.tool_library = ToolLibraryWindow::new(Some(rig.dirs[0].join("library")));
@@ -1141,7 +1141,7 @@ fn req_ui_07_req_tl_01_library_save_resolves_the_active_field_first() {
     use openchuck_app::tools::ToolLibrary;
     let mut rig = Rig::cube("pending-library-save", None);
     crate::theme::install_style(&rig.ctx, crate::theme::Theme::Dark);
-    rig.size = egui::vec2(1920.0, 1080.0);
+    rig.size = egui::vec2(1920.0, 1200.0);
     let folder = rig.dirs[0].join("library");
     let mut library = ToolLibrary::open(&folder).unwrap();
     let mut draft = tool_library::new_draft(&library, ToolType::FlatEnd).unwrap();
