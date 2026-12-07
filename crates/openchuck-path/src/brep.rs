@@ -861,10 +861,6 @@ thread_local! {
     pub(crate) static RAY_SOLVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many times a leaf cell the ray passes through is halved to look for a
-/// crossing its middle's solve did not end in.
-const RAY_SPLITS: usize = 3;
-
 /// The stored cells of a B-spline face are split until no larger than the
 /// face's size over this, at most [`LEAF_DEPTH`] times a Bezier piece.
 const LEAF_CELLS: f64 = 32.0;
@@ -2204,14 +2200,15 @@ impl ExactFace {
     }
 
     /// Where the ray from `o` along `d`, up to `max`, crosses the untrimmed
-    /// B-spline surface: `(distance, u, v, point)` for each crossing found.
+    /// B-spline surface: `(distance, u, v, point)` for each crossing found,
+    /// by a solve from every point of the face's grid near the ray.
     ///
-    /// The face's hull cells are walked with the ray: a cell whose boxes the
-    /// ray misses holds no crossing and is passed over, and a solve is
-    /// started only from the middle of a leaf cell the ray passes through
-    /// (issue #1014). Before, a solve was started from every point of the
-    /// face's grid near the ray, dozens for each crossing and as many for a
-    /// ray that only passed near the face.
+    /// A ray that misses the boxes of every hull cell of the face crosses no
+    /// part of it, so no solve is started (issue #1014): each cell's surface
+    /// lies in its boxes, and the cells cover the search box the solves are
+    /// held in. The boxes are widened by more than a solve's tolerance, so a
+    /// crossing the grid would find is never in a cell the ray is found to
+    /// miss, and the result is the grid's, unchanged.
     fn nurbs_ray(
         &self,
         n: &Nurbs,
@@ -2220,75 +2217,16 @@ impl ExactFace {
         d: Vec3,
         max: f64,
     ) -> Vec<(f64, f64, f64, Point3)> {
-        let Some(tree) = &self.hull else {
-            return self.nurbs_ray_from_grid(n, g, o, d, max);
-        };
-        let tol = 1e-10 + 1e-12 * self.scale;
-        let mut hits: Vec<(f64, f64, f64, Point3)> = Vec::new();
-        let mut stack = vec![tree.root];
-        while let Some(i) = stack.pop() {
-            let Some(node) = tree.nodes.get(i as usize) else {
-                continue;
-            };
-            let Some(span) = node.bound.ray_span(o, d, max) else {
-                continue;
-            };
-            if let Some((a, b)) = node.children {
-                stack.push(b);
-                stack.push(a);
-            } else if let Some(net) = node.net.and_then(|k| tree.nets.get(k as usize)) {
-                self.ray_in_cell(n, net, span, (o, d, max), tol, RAY_SPLITS, &mut hits);
-            }
-        }
-        hits
-    }
-
-    /// The crossings of the ray with one cell the ray passes through: a
-    /// solve from the cell's middle, and, where that does not end in the
-    /// cell, from the halves the ray still passes through, `depth` times.
-    #[allow(clippy::too_many_arguments)]
-    fn ray_in_cell(
-        &self,
-        n: &Nurbs,
-        net: &hull::Net,
-        span: (f64, f64),
-        (o, d, max): (Point3, Vec3, f64),
-        tol: f64,
-        depth: usize,
-        hits: &mut Vec<(f64, f64, f64, Point3)>,
-    ) {
-        let [u0, u1, v0, v1] = net.uv;
-        let start = (0.5 * (u0 + u1), 0.5 * (v0 + v1), 0.5 * (span.0 + span.1));
-        let mut ended_here = false;
-        if let Some((u, v, _)) = self.lm_ray(n, o, d, start, tol)
-            && let Some((p, _, _)) = n.d1(u, v)
+        if let Some(tree) = &self.hull
+            && !tree.meets_ray(o, d, max)
         {
-            let t = (p - o).dot(d);
-            if (-1e-9..=max + 1e-9).contains(&t) {
-                let hair = 1e-9 * (1.0 + (u1 - u0).abs() + (v1 - v0).abs());
-                ended_here = u >= u0 - hair && u <= u1 + hair && v >= v0 - hair && v <= v1 + hair;
-                let t = t.max(0.0);
-                if !hits
-                    .iter()
-                    .any(|h| (h.0 - t).abs() < 1e-7 && h.3.distance(p) < 1e-7)
-                {
-                    hits.push((t, u, v, p));
-                }
-            }
+            return Vec::new();
         }
-        if ended_here || depth == 0 {
-            return;
-        }
-        let (a, b) = net.split(net.longer_in_u());
-        for half in [a, b] {
-            if let Some(span) = half.bound().ray_span(o, d, max) {
-                self.ray_in_cell(n, &half, span, (o, d, max), tol, depth - 1, hits);
-            }
-        }
+        self.nurbs_ray_from_grid(n, g, o, d, max)
     }
 
-    /// The crossings found from the face's grid: a solve from every grid
-    /// point near the ray. For a face without cells.
+    /// [`Self::nurbs_ray`]'s solves: one from every point of the face's grid
+    /// near the ray, each crossing kept once.
     fn nurbs_ray_from_grid(
         &self,
         n: &Nurbs,

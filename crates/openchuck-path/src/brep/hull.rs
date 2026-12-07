@@ -740,6 +740,33 @@ impl HullTree {
         Some(tree)
     }
 
+    /// Whether the ray from `o` along the unit vector `d`, up to `max`,
+    /// passes through the boxes of a leaf cell: false only when it crosses
+    /// no part of the surface the tree covers. The ray is taken a micrometre
+    /// longer at both ends, so a crossing found a little before its start
+    /// or past its end (within a solve's tolerance) still counts.
+    pub fn meets_ray(&self, o: Point3, d: Vec3, max: f64) -> bool {
+        const MORE: f64 = 1e-3;
+        let (o, max) = (o + d * -MORE, max + 2.0 * MORE);
+        let mut stack = vec![self.root];
+        while let Some(i) = stack.pop() {
+            let Some(node) = self.nodes.get(i as usize) else {
+                continue;
+            };
+            if node.bound.ray_span(o, d, max).is_none() {
+                continue;
+            }
+            match node.children {
+                Some((a, b)) => {
+                    stack.push(b);
+                    stack.push(a);
+                }
+                None => return true,
+            }
+        }
+        false
+    }
+
     /// The nets of the leaf cells whose parameter boxes meet the box `b`
     /// (touching counts), in the tree's order, added to `out`.
     pub fn leaves_meeting(&self, b: [f64; 4], out: &mut Vec<u32>) {

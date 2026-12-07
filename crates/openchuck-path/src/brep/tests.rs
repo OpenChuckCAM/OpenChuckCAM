@@ -436,34 +436,20 @@ fn crosses(o: Point3, d: openchuck_types::geometry::Vec3, t: [Point3; 3]) -> Opt
     (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then(|| e2.dot(q) / det)
 }
 
-/// IMP-02 (issue #1014): a ray cast on a B-spline face finds every place
-/// the ray crosses the surface squarely, reports only points of the surface
-/// on the ray, and starts few solves: only where the ray passes through the
-/// face's cells, not from every point of a grid near it.
-#[test]
-fn req_imp_02_a_ray_finds_every_crossing_of_a_b_spline_face_with_few_solves() {
+/// Rays at the B-spline faces of the ray tests: 60 a face, aimed within the
+/// middle of its box from all round, and as many again aimed beside it, at
+/// a ring face closed in one piece and eight random rational patches.
+/// Calls `each` with the face, the ray and its length.
+fn rays_at_faces(
+    mut each: impl FnMut(&super::ExactFace, Point3, openchuck_types::geometry::Vec3, f64),
+) {
     use openchuck_types::geometry::Vec3;
     let mut seed = 71;
     let mut faces = vec![trimmed(ring(), 90)];
     for _ in 0..8 {
         faces.push(trimmed(patch(&mut seed), 60));
     }
-    let (mut rays, mut found, mut solves) = (0usize, 0usize, 0usize);
     for f in &faces {
-        let super::Geometry::Nurbs(n, g) = &f.geometry else {
-            panic!("a B-spline face");
-        };
-        // The surface as a fine mesh, to find the crossings independently.
-        let m = 96;
-        let at = |i: usize, j: usize| f.eval(i as f64 / m as f64, j as f64 / m as f64).unwrap();
-        let mut mesh = Vec::new();
-        for i in 0..m {
-            for j in 0..m {
-                let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
-                mesh.push([a, b, c]);
-                mesh.push([a, c, d]);
-            }
-        }
         let b = f.bounding_box();
         let centre = Point3::new(
             0.5 * (b.min.x + b.max.x),
@@ -471,56 +457,109 @@ fn req_imp_02_a_ray_finds_every_crossing_of_a_b_spline_face_with_few_solves() {
             0.5 * (b.min.z + b.max.z),
         );
         let size = (b.max - b.min).length();
-        for _ in 0..60 {
+        for k in 0..120 {
             let dir = Vec3::new(
                 lcg(&mut seed) - 0.5,
                 lcg(&mut seed) - 0.5,
                 lcg(&mut seed) - 0.5,
             );
             let dir = dir * (1.0 / dir.length());
+            let spread = if k < 60 { 0.4 } else { 1.4 };
             let aim = centre
                 + Vec3::new(
                     lcg(&mut seed) - 0.5,
                     lcg(&mut seed) - 0.5,
                     lcg(&mut seed) - 0.5,
-                ) * (0.4 * size);
-            let o = aim + dir * (-1.5 * size);
-            rays += 1;
-            let before = super::RAY_SOLVES.with(std::cell::Cell::get);
-            let hits = f.nurbs_ray(n, g, o, dir, 3.0 * size);
-            solves += super::RAY_SOLVES.with(std::cell::Cell::get) - before;
-            for &(t, u, v, p) in &hits {
-                assert!(p.distance(o + dir * t) < 1e-7, "a hit off the ray");
-                assert!(
-                    f.eval(u, v).unwrap().distance(p) < 1e-9,
-                    "a hit off the surface"
-                );
-            }
-            for tri in &mesh {
-                let Some(t) = crosses(o, dir, *tri) else {
-                    continue;
-                };
-                let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]);
-                let square = normal.dot(dir).abs() / normal.length().max(1e-300);
-                // A grazing crossing of the mesh need not be one of the
-                // surface: only the square ones are asked for.
-                if !(0.0..=3.0 * size).contains(&t) || square < 0.3 {
-                    continue;
-                }
-                found += 1;
-                assert!(
-                    hits.iter().any(|h| (h.0 - t).abs() < 0.02 * size),
-                    "no hit near the crossing at {t:.4} (hits at {:?})",
-                    hits.iter().map(|h| h.0).collect::<Vec<_>>()
-                );
-            }
+                ) * (spread * size);
+            each(f, aim + dir * (-1.5 * size), dir, 3.0 * size);
         }
     }
-    assert!(found > 150, "only {found} crossings in {rays} rays");
-    assert!(
-        solves <= 4 * rays,
-        "{solves} solves for {rays} rays and {found} crossings"
+}
+
+/// IMP-02, GC-07 (issue #1014): a ray cast on a B-spline face gives the
+/// crossings the solves from the face's grid give, bit for bit, whether or
+/// not it was found to miss the face's cells.
+#[test]
+fn req_imp_02_a_ray_cast_on_a_b_spline_face_gives_the_grids_crossings() {
+    let (mut rays, mut crossed, mut missed) = (0usize, 0usize, 0usize);
+    rays_at_faces(|f, o, dir, max| {
+        let super::Geometry::Nurbs(n, g) = &f.geometry else {
+            panic!("a B-spline face");
+        };
+        let got = f.nurbs_ray(n, g, o, dir, max);
+        let grid = f.nurbs_ray_from_grid(n, g, o, dir, max);
+        let bits = |v: &[(f64, f64, f64, Point3)]| {
+            v.iter()
+                .map(|h| [h.0, h.1, h.2, h.3.x, h.3.y, h.3.z].map(f64::to_bits))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(&got), bits(&grid), "a ray from {o:?} along {dir:?}");
+        rays += 1;
+        crossed += usize::from(!grid.is_empty());
+        let tree = f.hull.as_ref().expect("a B-spline face has cells");
+        missed += usize::from(!tree.meets_ray(o, dir, max));
+    });
+    // Both kinds of ray are asked about.
+    assert!(crossed > 150, "only {crossed} of {rays} rays cross a face");
+    assert!(missed > 150, "only {missed} of {rays} rays miss the cells");
+}
+
+/// IMP-02 (issue #1014): a ray that passes beside a B-spline face without
+/// crossing it starts no solve. On the STEP blisk 12 ray casts in 13 crossed
+/// nothing, each having started a solve from every grid point near the ray.
+#[test]
+fn req_imp_02_a_ray_beside_a_b_spline_face_starts_no_solve() {
+    let (mut rays, mut wasted) = (0usize, 0usize);
+    rays_at_faces(|f, o, dir, max| {
+        let super::Geometry::Nurbs(n, g) = &f.geometry else {
+            panic!("a B-spline face");
+        };
+        let tree = f.hull.as_ref().expect("a B-spline face has cells");
+        if tree.meets_ray(o, dir, max) {
+            return;
+        }
+        rays += 1;
+        let before = super::RAY_SOLVES.with(std::cell::Cell::get);
+        assert!(f.nurbs_ray(n, g, o, dir, max).is_empty());
+        wasted += super::RAY_SOLVES.with(std::cell::Cell::get) - before;
+    });
+    assert!(rays > 150, "only {rays} rays beside the faces");
+    assert_eq!(
+        wasted, 0,
+        "{wasted} solves for {rays} rays that cross nothing"
     );
+}
+
+/// IMP-02 (issue #1014): a ray found to miss a face's cells crosses no part
+/// of the surface: checked against an independent fine mesh of it, built
+/// from the surface's own evaluation, every crossing of which lies on a ray
+/// found to meet the cells.
+#[test]
+fn req_imp_02_a_ray_that_misses_the_cells_misses_the_surface() {
+    let mut checked = 0usize;
+    rays_at_faces(|f, o, dir, max| {
+        let tree = f.hull.as_ref().expect("a B-spline face has cells");
+        if tree.meets_ray(o, dir, max) {
+            return;
+        }
+        let m = 64;
+        let at = |i: usize, j: usize| f.eval(i as f64 / m as f64, j as f64 / m as f64).unwrap();
+        for i in 0..m {
+            for j in 0..m {
+                let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+                for tri in [[a, b, c], [a, c, d]] {
+                    if let Some(t) = crosses(o, dir, tri) {
+                        assert!(
+                            !(0.0..=max).contains(&t),
+                            "a ray found to miss the cells crosses the surface at {t}"
+                        );
+                    }
+                }
+            }
+        }
+        checked += 1;
+    });
+    assert!(checked > 150, "only {checked} rays checked");
 }
 
 #[test]
