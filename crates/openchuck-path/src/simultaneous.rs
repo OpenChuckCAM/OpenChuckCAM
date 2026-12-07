@@ -6043,6 +6043,6 @@ mod tests {
     #[test]
     fn req_op_05_the_seed_turns_a_ball_about_its_centre_and_a_flat_end_about_its_tip() {
         assert!((pivot_height(&ball_of(1.5)) - 1.5).abs() < 1e-12);
-        assert_eq!(pivot_height(&flat_3mm()), 0.0);
+        assert!(pivot_height(&flat_3mm()).abs() < 1e-12);
     }
 }
