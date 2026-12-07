@@ -37,6 +37,7 @@ This lane's second pull request (B2) builds items 1 to 6. A third (B2b) builds i
 
    This text carries its unit ("mm") everywhere, so a number is never read in the wrong unit.
 7. **The setup sheet in inches (Q2a C and Q2c A, A, A; pull request B2b).** The export dialog has "Setup sheet units: mm | in", defaulting to the display unit. `openchuck-cli` has `--sheet-units mm|in`, defaulting to mm. The sheet's unit is an input of the export (as the file name templates are, decision 0267): the same project, post, version and sheet unit give the same bytes (GC-07). The existing millimetre goldens are unchanged, and inch goldens are added. An inch sheet opens with "Lengths on this sheet are in inches. The program is in millimetres (G21)." Every value carries its unit, and the values entered at the machine also carry their millimetres in brackets: "0.7500 in (19.050 mm)" for the work zero, part offset, safe Z, clearance radius, tool lengths and stock size. The G-code gets no units comment.
+   *Built in B2b (details the record left open).* The export dialog's choice is for the dialog only and is not kept in the user's settings; until it is made the sheet follows the display unit. A table column that gave a bare millimetre number under a heading such as "Dia mm" gives, in inches, a heading without the unit ("Dia") and values that carry it with their millimetres: "0.2362 in (6.000 mm)". The stock, the held regions and the tab positions give X from the work zero as the millimetre sheet does ("X -0.2756 in (X -7.000 mm)" for the stock, which is entered at the machine). The tolerance reads to five places in inches, with the value as set in brackets: "0.00039 in (0.01 mm)". A feed on the sheet gives its inches per minute with its millimetres per minute in brackets. The sentence of the Minimum block time section, which the post library writes, stays in millimetres with its unit. The millimetre sheet is byte for byte as before.
 8. **Switching units with text typed in a box** resolves that text first, as leaving a form does (decision 0233): Keep stores it in the unit it was typed in, and then the switch goes ahead. A number typed in millimetres is never read in inches.
 
 Not chosen:
@@ -93,6 +94,16 @@ Environment: managed Linux x86_64 container, Rust 1.97.0, debug builds, branch `
 
 Not verified here: native drawing and keys, which are the owner's check (OI-2318).
 
+### Results for B2b (the setup sheet in inches), 5 Dec 2026
+
+Tests written first from the item 7 text, named by requirement:
+- `openchuck-app`, `setup_sheet` unit tests: `req_gc_12_req_ui_18_an_inch_sheet_gives_entered_values_with_their_millimetres`, `req_gc_12_req_ui_18_the_sheet_unit_reads_mm_or_in`, `req_gc_12_req_ui_18_stock_tabs_and_tolerance_read_in_inches`.
+- `openchuck-app`, `tests/output_options.rs`: `req_gc_12_req_ui_18_the_sheet_can_be_written_in_inches`, `req_gc_07_req_gc_12_the_sheet_unit_is_an_input_of_the_bytes` (the same project and unit give the same bytes, the other unit gives other bytes, and back), and `req_gc_12_req_ui_18_req_nfr_08_the_inch_sheets_match_their_snapshots` (new goldens `small_project_in` and `held_project_in`, HTML and PDF; the millimetre goldens did not change).
+- `openchuck-cli`: `req_gc_12_req_ui_18_cli_writes_the_setup_sheet_in_the_unit_asked_for` (`--sheet-units in`, the default `mm`, and `cm` refused).
+- `openchuck-ui`, the export dialog: `req_gc_12_req_ui_18_the_setup_sheet_unit_defaults_to_the_display_unit`.
+
+Not verified here: how the HTML and the PDF look on screen and on paper, which is the owner's check below (OI-2318).
+
 ## Owner check
 
 What to check, and the result expected:
@@ -111,3 +122,11 @@ Steps, on a nightly build of the pull request (Windows):
 6. Type `2 ft` and press Enter (check 5).
 
 A pass is all five as expected. A fail is anything else: report the step, what was shown (a screenshot helps) and the version from Help > About.
+
+Owner check of the setup sheet in inches (B2b):
+1. In **Post and export**, set **Setup sheet units** to **in**, write the files, and open the `.html` and the `.pdf`.
+2. The sheet opens with "Lengths on this sheet are in inches. The program is in millimetres (G21)."
+3. Every length carries its unit. The work zero, the part offset, the safe Z and clearance radius, the stock size and the tool diameter and lengths also give millimetres in brackets, such as "0.7500 in (19.050 mm)".
+4. The columns of the Tools and Tabs tables fit on the page and do not run into each other, in the HTML and in the PDF.
+5. Set **mm** and write again: the sheet is as it was before this change.
+6. `openchuck-cli regenerate PROJECT --setup-sheet --out FOLDER --sheet-units in` writes the same inch sheet.
