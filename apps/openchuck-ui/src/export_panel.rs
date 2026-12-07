@@ -204,6 +204,10 @@ pub struct ExportPanel {
     ticked: bool,
     /// The user's file name templates (issues 308 and 310).
     file_names: openchuck_app::FileNameTemplates,
+    /// The unit the user chose for the setup sheet's lengths in this dialog;
+    /// until they choose, the sheet follows the display unit (decision 0737
+    /// item 7).
+    sheet_units: Option<openchuck_app::SheetUnits>,
     /// The names they give the current files.
     named: Option<file_names::Named>,
     split: Option<file_names::Split>,
@@ -276,6 +280,7 @@ impl ExportPanel {
             },
             ticked: false,
             file_names: openchuck_app::FileNameTemplates::default(),
+            sheet_units: None,
             named: None,
             split: None,
             #[cfg(test)]
@@ -313,8 +318,10 @@ impl ExportPanel {
             job.cancel();
         }
         let names = std::mem::take(&mut self.file_names);
+        let sheet_units = self.sheet_units;
         *self = Self::new(self.ack.take());
         self.file_names = names;
+        self.sheet_units = sheet_units;
     }
 
     /// Opens the dialog for `app`'s project (Ctrl E).
@@ -724,6 +731,15 @@ impl ExportPanel {
         // The names previewed are the names written: both come from the
         // application with these templates.
         app.set_file_name_templates(self.file_names.clone());
+        // The sheet's unit is an input of the files written, like the names:
+        // the user's choice here, else the unit the interface shows.
+        app.set_sheet_units(
+            self.sheet_units
+                .unwrap_or(match crate::units::display(ctx) {
+                    crate::units::Display::Millimetres => openchuck_app::SheetUnits::Millimetres,
+                    crate::units::Display::Inches => openchuck_app::SheetUnits::Inches,
+                }),
+        );
         let posted = self.files_current(app).map(|f| Arc::clone(&f.run));
         let checks = app.export_checks(run.map(AsRef::as_ref), posted.as_deref(), run_error);
         let acknowledged = self.ack_lookup.acknowledged || self.ticked;
@@ -1114,11 +1130,37 @@ impl ExportPanel {
             }
         });
         self.file_names_section(ui, app);
+        self.sheet_units_section(ui, app);
 
         ui.separator();
         self.numbers(ui, app, acts);
         ui.separator();
         self.checks(ui, checks);
+    }
+
+    /// "Setup sheet units: mm | in" (decision 0737 item 7). The program is in
+    /// millimetres whichever is chosen.
+    fn sheet_units_section(&mut self, ui: &mut egui::Ui, app: &Application) {
+        use openchuck_app::SheetUnits;
+        let shown = app.sheet_units();
+        ui.horizontal(|ui| {
+            ui.label("Setup sheet units");
+            for (units, tip) in [
+                (SheetUnits::Millimetres, "Write the setup sheet's lengths in millimetres."),
+                (
+                    SheetUnits::Inches,
+                    "Write the setup sheet's lengths in inches, with the millimetres of the values entered at the machine in brackets. The program stays in millimetres (G21).",
+                ),
+            ] {
+                if ui
+                    .radio(shown == units, units.as_str())
+                    .tip(tip)
+                    .clicked()
+                {
+                    self.sheet_units = Some(units);
+                }
+            }
+        });
     }
 
     fn numbers(&mut self, ui: &mut egui::Ui, app: &Application, acts: &mut Vec<Act>) {

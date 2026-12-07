@@ -24,6 +24,158 @@ use openchuck_types::workholding::{HeldRegion, Tab, TabLayout, TabShape, Workhol
 
 use crate::output_names::{ProgramFile, file_hash};
 
+/// The unit the sheet's lengths are written in (GC-12, UI-18; decision 0737
+/// item 7). The program is in millimetres whatever this says (G21), and the
+/// project stores millimetres (NFR-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SheetUnits {
+    /// Millimetres, as the sheet has always been written.
+    #[default]
+    Millimetres,
+    /// Inches. The values the operator enters at the machine also give their
+    /// millimetres in brackets.
+    Inches,
+}
+
+const MM_PER_INCH: f64 = 25.4;
+
+/// The rotary axis's letter. The positions written with it are always
+/// converted by [`WorkFrame::to_work`] first, so they read from the work zero
+/// like every other position (decision 0699); `WorkFrame` itself writes only
+/// millimetres, to three places.
+const AXIS: &str = "X";
+
+impl std::str::FromStr for SheetUnits {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, String> {
+        Self::from_text(value).ok_or_else(|| format!("unknown sheet unit '{value}' (use mm or in)"))
+    }
+}
+
+impl SheetUnits {
+    /// The unit as the command line and the user's settings spell it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Millimetres => "mm",
+            Self::Inches => "in",
+        }
+    }
+
+    /// The unit a spelling names: `mm` or `in`, letter case ignored.
+    pub fn from_text(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "mm" => Some(Self::Millimetres),
+            "in" => Some(Self::Inches),
+            _ => None,
+        }
+    }
+
+    /// The sentence an inch sheet opens with, so a reader knows which unit
+    /// the page uses and which the program uses.
+    pub const BANNER: &'static str =
+        "Lengths on this sheet are in inches. The program is in millimetres (G21).";
+
+    /// `mm` as inches to four places, "0.0394".
+    fn inches(mm: f64) -> String {
+        let text = format!("{:.4}", mm / MM_PER_INCH);
+        if text == "-0.0000" {
+            "0.0000".to_owned()
+        } else {
+            text
+        }
+    }
+
+    /// A length with its unit: "4 mm" or "0.1575 in".
+    fn len(self, mm_value: f64) -> String {
+        match self {
+            Self::Millimetres => format!("{} mm", mm(mm_value)),
+            Self::Inches => format!("{} in", Self::inches(mm_value)),
+        }
+    }
+
+    /// A value entered at the machine: in inches it also gives its
+    /// millimetres, "0.7500 in (19.050 mm)".
+    fn entered(self, mm_value: f64) -> String {
+        match self {
+            Self::Millimetres => self.len(mm_value),
+            Self::Inches => format!("{} ({:.3} mm)", self.len(mm_value), mm_value),
+        }
+    }
+
+    /// A column heading: "Dia mm" in millimetres, "Dia" in inches, where
+    /// each value carries its own unit.
+    fn heading(self, name: &str) -> String {
+        match self {
+            Self::Millimetres => format!("{name} mm"),
+            Self::Inches => name.to_owned(),
+        }
+    }
+
+    /// A value of a table column: bare in millimetres, with its unit and its
+    /// millimetres in inches.
+    fn cell(self, mm_value: f64) -> String {
+        match self {
+            Self::Millimetres => mm(mm_value),
+            Self::Inches => self.entered(mm_value),
+        }
+    }
+
+    /// A work-frame X with its unit, "X 21.203 mm" or "X 0.8348 in"; with
+    /// `entered` an inch value also gives its millimetres.
+    fn x(self, frame: WorkFrame, setup_x: f64, entered: bool) -> String {
+        match self {
+            Self::Millimetres => format!("{} mm", frame.x(setup_x)),
+            Self::Inches => {
+                let inches = format!("{AXIS} {} in", Self::inches(frame.to_work(setup_x)));
+                if entered {
+                    format!("{inches} ({} mm)", frame.x(setup_x))
+                } else {
+                    inches
+                }
+            }
+        }
+    }
+
+    /// A span of work-frame X with its unit: "X 1.000 to 2.500 mm".
+    fn x_span(self, frame: WorkFrame, low: f64, high: f64) -> String {
+        match self {
+            Self::Millimetres => format!("{} mm", frame.x_span(low, high)),
+            Self::Inches => {
+                let (a, b) = (
+                    Self::inches(frame.to_work(low)),
+                    Self::inches(frame.to_work(high)),
+                );
+                if a == b {
+                    format!("{AXIS} {a} in")
+                } else {
+                    format!("{AXIS} {a} to {b} in")
+                }
+            }
+        }
+    }
+
+    /// A work-frame X as a bare table cell: "21.203", or "0.8348 in".
+    fn x_cell(self, frame: WorkFrame, setup_x: f64) -> String {
+        match self {
+            Self::Millimetres => frame.number(setup_x),
+            Self::Inches => format!("{} in", Self::inches(frame.to_work(setup_x))),
+        }
+    }
+
+    /// A feed with its unit, "1500 mm/min" or "59.06 in/min (1500 mm/min)".
+    fn feed(self, mm_per_min: f64) -> String {
+        match self {
+            Self::Millimetres => format!("{} mm/min", plain(mm_per_min, 3)),
+            Self::Inches => format!(
+                "{} in/min ({} mm/min)",
+                plain(mm_per_min / MM_PER_INCH, 2),
+                plain(mm_per_min, 3)
+            ),
+        }
+    }
+}
+
 /// What a section holds.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SheetBody {
@@ -56,6 +208,8 @@ pub struct SetupSheet {
     pub title: String,
     /// The sections, in reading order.
     pub sections: Vec<SheetSection>,
+    /// The unit the lengths are written in.
+    pub units: SheetUnits,
 }
 
 /// Where the sheet reads the time it was generated from (decision 0110 item
@@ -188,38 +342,55 @@ pub(crate) fn clock(seconds: f64) -> String {
 fn work_offset_text(
     register: openchuck_types::setup::WorkOffsetRegister,
     zero_at_x: f64,
+    units: SheetUnits,
 ) -> String {
     format!(
-        "{register:?}, work zero {} mm from the rotary reference point, on the rotary axis",
-        mm(zero_at_x)
+        "{register:?}, work zero {} from the rotary reference point, on the rotary axis",
+        units.entered(zero_at_x)
     )
 }
 
 /// The stock in words, its X from the setup's work zero (decision 0699).
-fn describe_stock(stock: &Stock, frame: WorkFrame) -> String {
+fn describe_stock(stock: &Stock, frame: WorkFrame, units: SheetUnits) -> String {
     match stock {
         Stock::Cylinder {
             diameter,
             length,
             x_start,
         } => format!(
-            "cylinder, diameter {} mm, length {} mm, from {} mm",
-            mm(diameter.0),
-            mm(length.0),
-            frame.x(x_start.0)
+            "cylinder, diameter {}, length {}, from {}",
+            units.entered(diameter.0),
+            units.entered(length.0),
+            units.x(frame, x_start.0, true)
         ),
-        Stock::Box { bounds } => format!(
-            "box, {} mm, Y {} to {}, Z {} to {} mm",
-            frame.x_span(bounds.min.x, bounds.max.x),
-            mm(bounds.min.y),
-            mm(bounds.max.y),
-            mm(bounds.min.z),
-            mm(bounds.max.z)
-        ),
+        Stock::Box { bounds } => match units {
+            SheetUnits::Millimetres => format!(
+                "box, {} mm, Y {} to {}, Z {} to {} mm",
+                frame.x_span(bounds.min.x, bounds.max.x),
+                mm(bounds.min.y),
+                mm(bounds.max.y),
+                mm(bounds.min.z),
+                mm(bounds.max.z)
+            ),
+            SheetUnits::Inches => format!(
+                "box, {}, Y {} to {} in, Z {} to {} in ({AXIS} {} to {}, Y {} to {}, Z {} to {} mm)",
+                units.x_span(frame, bounds.min.x, bounds.max.x),
+                SheetUnits::inches(bounds.min.y),
+                SheetUnits::inches(bounds.max.y),
+                SheetUnits::inches(bounds.min.z),
+                SheetUnits::inches(bounds.max.z),
+                format_args!("{:.3}", frame.to_work(bounds.min.x)),
+                format_args!("{:.3}", frame.to_work(bounds.max.x)),
+                mm(bounds.min.y),
+                mm(bounds.max.y),
+                mm(bounds.min.z),
+                mm(bounds.max.z)
+            ),
+        },
         Stock::OffsetBoundingBox { offset } => {
             format!(
-                "the part's bounding box grown by {} mm all round",
-                mm(offset.0)
+                "the part's bounding box grown by {} all round",
+                units.entered(offset.0)
             )
         }
         Stock::Imported { mesh } => format!("imported solid, {} triangles", mesh.triangles.len()),
@@ -227,17 +398,24 @@ fn describe_stock(stock: &Stock, frame: WorkFrame) -> String {
     }
 }
 
-fn describe_shape(tool: &ToolSnapshot) -> String {
+fn describe_shape(tool: &ToolSnapshot, units: SheetUnits) -> String {
     use openchuck_types::tool::ToolShape;
     let name = tool.tool.shape.type_name().replace('_', " ");
+    // The radii read without a unit in millimetres, as they always have.
+    let radius = |value: f64| match units {
+        SheetUnits::Millimetres => mm(value),
+        SheetUnits::Inches => units.entered(value),
+    };
     match &tool.tool.shape {
-        ToolShape::BullNose { corner_radius } => format!("{name}, corner R{}", mm(corner_radius.0)),
+        ToolShape::BullNose { corner_radius } => {
+            format!("{name}, corner R{}", radius(corner_radius.0))
+        }
         ToolShape::TaperedBall {
             tip_radius,
             taper_half_angle,
         } => format!(
             "{name}, tip R{}, half angle {} deg",
-            mm(tip_radius.0),
+            radius(tip_radius.0),
             plain(taper_half_angle.0, 2)
         ),
         ToolShape::VBit {
@@ -248,9 +426,9 @@ fn describe_shape(tool: &ToolSnapshot) -> String {
             included_angle,
             tip_diameter,
         } => format!(
-            "{name}, {} deg, tip {} mm",
+            "{name}, {} deg, tip {}",
             plain(included_angle.0, 2),
-            mm(tip_diameter.0)
+            units.entered(tip_diameter.0)
         ),
         _ => name,
     }
@@ -372,7 +550,7 @@ impl SetupSheet {
                 ),
                 (
                     "Effective feed".into(),
-                    format!("{} mm/min", plain(report.effective_feed, 3)),
+                    self.units.feed(report.effective_feed),
                 ),
                 (
                     "Added time".into(),
@@ -628,6 +806,21 @@ impl SetupSheet {
         toolpath: Option<&Toolpath>,
         part: &dyn Fn(&Setup) -> Option<PartExtent>,
     ) -> Self {
+        Self::with_parts_in(project, registry, toolpath, part, SheetUnits::Millimetres)
+    }
+
+    /// [`SetupSheet::with_parts`], with the lengths written in `units`. The
+    /// unit is an input of the sheet: the same project, version and unit
+    /// give the same bytes (GC-07). An inch sheet opens with a section that
+    /// says so, and its values give their millimetres where they are entered
+    /// at the machine (decision 0737 item 7).
+    pub fn with_parts_in(
+        project: &Project,
+        registry: &Registry,
+        toolpath: Option<&Toolpath>,
+        part: &dyn Fn(&Setup) -> Option<PartExtent>,
+        units: SheetUnits,
+    ) -> Self {
         let mut times: BTreeMap<String, f64> = BTreeMap::new();
         if let Some(toolpath) = toolpath {
             for group in &toolpath.groups {
@@ -636,6 +829,12 @@ impl SetupSheet {
             }
         }
         let mut sections = Vec::new();
+        if units == SheetUnits::Inches {
+            sections.push(SheetSection {
+                heading: "Units".into(),
+                body: SheetBody::Text(SheetUnits::BANNER.into()),
+            });
+        }
 
         let used: Vec<&ToolSnapshot> = used_tools(project);
         let mut job = vec![
@@ -688,8 +887,13 @@ impl SetupSheet {
             let workholding = setup
                 .workholding
                 .resolved(setup.stock.as_ref(), extent.as_ref());
-            let mut facts = setup_facts(project, setup, extent.as_ref());
-            facts.extend(workholding_facts(setup, &workholding, extent.as_ref()));
+            let mut facts = setup_facts(project, setup, extent.as_ref(), units);
+            facts.extend(workholding_facts(
+                setup,
+                &workholding,
+                extent.as_ref(),
+                units,
+            ));
             sections.push(SheetSection {
                 heading: format!("Setup: {}", setup.name),
                 body: SheetBody::Facts(facts),
@@ -699,15 +903,22 @@ impl SetupSheet {
                     heading: tabs_heading(setup),
                     body: SheetBody::Table {
                         headers: [
-                            "Tab", "X from", "X to", "Shape", "Dia mm", "Layout", "Placed",
+                            "Tab".to_owned(),
+                            "X from".to_owned(),
+                            "X to".to_owned(),
+                            "Shape".to_owned(),
+                            units.heading("Dia"),
+                            "Layout".to_owned(),
+                            "Placed".to_owned(),
                         ]
-                        .map(String::from)
                         .to_vec(),
                         rows: workholding
                             .tabs
                             .iter()
                             .enumerate()
-                            .map(|(i, tab)| tab_row(i, tab, WorkFrame::of_setup(&setup.frame)))
+                            .map(|(i, tab)| {
+                                tab_row(i, tab, WorkFrame::of_setup(&setup.frame), units)
+                            })
                             .collect(),
                     },
                 });
@@ -717,19 +928,17 @@ impl SetupSheet {
         sections.push(SheetSection {
             heading: "Tools".into(),
             body: SheetBody::Table {
-                headers: [
-                    "Tool",
-                    "Name",
-                    "Type",
-                    "Dia mm",
-                    "Flutes",
-                    "Flute mm",
-                    "Overall mm",
-                    "Shank mm",
-                    "Used in",
-                ]
-                .map(String::from)
-                .to_vec(),
+                headers: vec![
+                    "Tool".to_owned(),
+                    "Name".to_owned(),
+                    "Type".to_owned(),
+                    units.heading("Dia"),
+                    "Flutes".to_owned(),
+                    units.heading("Flute"),
+                    units.heading("Overall"),
+                    units.heading("Shank"),
+                    "Used in".to_owned(),
+                ],
                 rows: used
                     .iter()
                     .map(|t| {
@@ -748,12 +957,12 @@ impl SetupSheet {
                         vec![
                             format!("T{}", t.controller.number),
                             t.name.clone(),
-                            describe_shape(t),
-                            mm(t.tool.diameter.0),
+                            describe_shape(t, units),
+                            units.cell(t.tool.diameter.0),
                             t.tool.flute_count.to_string(),
-                            mm(t.tool.flute_length.0),
-                            mm(t.tool.overall_length.0),
-                            mm(t.tool.shank_diameter.0),
+                            units.cell(t.tool.flute_length.0),
+                            units.cell(t.tool.overall_length.0),
+                            units.cell(t.tool.shank_diameter.0),
                             setups.join(", "),
                         ]
                     })
@@ -783,7 +992,7 @@ impl SetupSheet {
                     .filter(|o| o.enabled)
                     .enumerate()
                     .map(|(i, o)| {
-                        operation_row(project, registry, i, o, &times, toolpath.is_some())
+                        operation_row(project, registry, i, o, &times, toolpath.is_some(), units)
                     })
                     .collect(),
             },
@@ -801,6 +1010,7 @@ impl SetupSheet {
         Self {
             title: format!("Setup sheet: {}", project.name()),
             sections,
+            units,
         }
     }
 
@@ -914,6 +1124,7 @@ fn setup_facts(
     project: &Project,
     setup: &Setup,
     extent: Option<&PartExtent>,
+    units: SheetUnits,
 ) -> Vec<(String, String)> {
     let part = setup
         .part
@@ -921,7 +1132,7 @@ fn setup_facts(
         .map_or_else(|| "none chosen".to_string(), ModelRef::label);
     let stock = setup.stock.as_ref().map_or_else(
         || "none chosen".to_string(),
-        |stock| describe_stock(stock, WorkFrame::of_setup(&setup.frame)),
+        |stock| describe_stock(stock, WorkFrame::of_setup(&setup.frame), units),
     );
     let mut facts = vec![
         ("Part".to_string(), part),
@@ -938,20 +1149,25 @@ fn setup_facts(
             work_offset_text(
                 setup.frame.work_offset.register,
                 setup.frame.work_offset.x.0,
+                units,
             ),
         ),
         (
             "Part offset".to_string(),
             format!(
-                "part moved {} mm along the rotary axis from where its placement puts it",
-                mm(setup.frame.part_offset.0)
+                "part moved {} along the rotary axis from where its placement puts it",
+                units.entered(setup.frame.part_offset.0)
             ),
         ),
     ];
     if let Some(c) = setup.clearance {
         facts.push((
             "Clearance".to_string(),
-            format!("radius {} mm, safe Z {} mm", mm(c.radius.0), mm(c.safe_z.0)),
+            format!(
+                "radius {}, safe Z {}",
+                units.entered(c.radius.0),
+                units.entered(c.safe_z.0)
+            ),
         ));
     }
     // The clearance the program uses and the minimum it is checked against,
@@ -964,7 +1180,7 @@ fn setup_facts(
         if let Some((minimum, source)) = e.minimum {
             facts.push((
                 "Minimum clearance".to_string(),
-                format!("radius {} mm ({})", mm(minimum.0), source.name()),
+                format!("radius {} ({})", units.entered(minimum.0), source.name()),
             ));
         }
         if e.from_stock {
@@ -973,9 +1189,9 @@ fn setup_facts(
             // one in use (CodeRabbit on #458).
             let in_use = |note: &str| {
                 format!(
-                    "radius {} mm, safe Z {} mm (Clearance from stock{note})",
-                    mm(e.clearance.radius.0),
-                    mm(e.clearance.safe_z.0)
+                    "radius {}, safe Z {} (Clearance from stock{note})",
+                    units.entered(e.clearance.radius.0),
+                    units.entered(e.clearance.safe_z.0)
                 )
             };
             let value = match &setup.stock {
@@ -1002,6 +1218,7 @@ fn workholding_facts(
     setup: &Setup,
     workholding: &Workholding,
     part: Option<&PartExtent>,
+    units: SheetUnits,
 ) -> Vec<(String, String)> {
     let stock_x = setup
         .stock
@@ -1012,17 +1229,17 @@ fn workholding_facts(
     let held = |region: Option<HeldRegion>, span: Option<(f64, f64)>| match region {
         None => "none".to_string(),
         Some(region) => {
-            let mut text = format!("{} mm of the stock", mm(region.length.0));
+            let mut text = format!("{} of the stock", units.len(region.length.0));
             if let Some((lo, hi)) = span {
                 let _ = write!(
                     text,
-                    ", {} mm",
-                    WorkFrame::of_setup(&setup.frame).x_span(lo, hi)
+                    ", {}",
+                    units.x_span(WorkFrame::of_setup(&setup.frame), lo, hi)
                 );
             }
             match region.diameter {
                 Some(d) => {
-                    let _ = write!(text, ", at diameter {} mm", mm(d.0));
+                    let _ = write!(text, ", at diameter {}", units.len(d.0));
                 }
                 None => text.push_str(", at the stock's own section"),
             }
@@ -1044,15 +1261,19 @@ fn workholding_facts(
 }
 
 /// One row of a setup's tab table.
-fn tab_row(index: usize, tab: &Tab, frame: WorkFrame) -> Vec<String> {
+fn tab_row(index: usize, tab: &Tab, frame: WorkFrame, units: SheetUnits) -> Vec<String> {
     let (shape, diameter) = match tab.shape {
-        TabShape::Cylinder { diameter } => ("cylinder", mm(diameter.0)),
+        TabShape::Cylinder { diameter } => ("cylinder", units.cell(diameter.0)),
         TabShape::Frustum {
             start_diameter,
             end_diameter,
         } => (
             "frustum",
-            format!("{} to {}", mm(start_diameter.0), mm(end_diameter.0)),
+            format!(
+                "{} to {}",
+                units.cell(start_diameter.0),
+                units.cell(end_diameter.0)
+            ),
         ),
         _ => ("of a kind this sheet does not describe", "-".to_string()),
     };
@@ -1063,8 +1284,8 @@ fn tab_row(index: usize, tab: &Tab, frame: WorkFrame) -> Vec<String> {
             start_angle,
             radial_offset,
         } => format!(
-            "{count} around the axis, {} mm from it, the first at {} deg",
-            mm(radial_offset.0),
+            "{count} around the axis, {} from it, the first at {} deg",
+            units.len(radial_offset.0),
             plain(start_angle.0, 3)
         ),
         _ => "of a kind this sheet does not describe".to_string(),
@@ -1075,8 +1296,8 @@ fn tab_row(index: usize, tab: &Tab, frame: WorkFrame) -> Vec<String> {
     };
     vec![
         (index + 1).to_string(),
-        frame.number(tab.x_start.0),
-        frame.number(tab.x_start.0 + tab.length.0),
+        units.x_cell(frame, tab.x_start.0),
+        units.x_cell(frame, tab.x_start.0 + tab.length.0),
         shape.to_string(),
         diameter,
         layout,
@@ -1091,6 +1312,7 @@ fn operation_row(
     operation: &Operation,
     times: &BTreeMap<String, f64>,
     with_times: bool,
+    units: SheetUnits,
 ) -> Vec<String> {
     let setup = project
         .setup(operation.setup)
@@ -1122,9 +1344,11 @@ fn operation_row(
         })
         .and_then(|f| match f.value {
             // As set, not rounded: the sheet records the tolerance used.
-            Some(openchuck_project::ParameterValue::Number(n)) => Some(format!("{n} mm")),
+            Some(openchuck_project::ParameterValue::Number(n)) => Some(tolerance_text(n, units)),
             // A whole number is stored without a decimal point (decision 0008).
-            Some(openchuck_project::ParameterValue::Integer(i)) => Some(format!("{i} mm")),
+            Some(openchuck_project::ParameterValue::Integer(i)) => {
+                Some(tolerance_text(i as f64, units))
+            }
             _ => None,
         })
         .unwrap_or_else(|| "-".to_string());
@@ -1141,6 +1365,18 @@ fn operation_row(
         tolerance,
         time,
     ]
+}
+
+/// A tolerance as set, not rounded. In inches it reads to five places, since
+/// a tolerance of a few thousandths of a millimetre is a few hundred
+/// thousandths of an inch, and it gives its millimetres as set.
+fn tolerance_text(mm_value: f64, units: SheetUnits) -> String {
+    match units {
+        SheetUnits::Millimetres => format!("{mm_value} mm"),
+        SheetUnits::Inches => {
+            format!("{} in ({mm_value} mm)", plain(mm_value / MM_PER_INCH, 5))
+        }
+    }
 }
 
 /// Where a spindle speed came from, in plain words (decision 0196, OI-755).
@@ -1492,7 +1728,7 @@ mod tests {
             auto: None,
         };
         assert_eq!(
-            tab_row(1, &tab, WorkFrame::default()),
+            tab_row(1, &tab, WorkFrame::default(), SheetUnits::Millimetres),
             [
                 "2",
                 "2.000",
@@ -1517,7 +1753,7 @@ mod tests {
             x_start: openchuck_types::units::Millimetres(4.0),
         };
         assert_eq!(
-            describe_stock(&cylinder, frame),
+            describe_stock(&cylinder, frame, SheetUnits::Millimetres),
             "cylinder, diameter 20 mm, length 50 mm, from X -6.000 mm"
         );
         let tab = Tab {
@@ -1529,10 +1765,14 @@ mod tests {
             layout: TabLayout::OnAxis,
             auto: None,
         };
-        let row = tab_row(0, &tab, frame);
+        let row = tab_row(0, &tab, frame, SheetUnits::Millimetres);
         assert_eq!(&row[1..3], ["2.000", "5.000"]);
         assert_eq!(
-            work_offset_text(openchuck_types::setup::WorkOffsetRegister::G54, 10.0),
+            work_offset_text(
+                openchuck_types::setup::WorkOffsetRegister::G54,
+                10.0,
+                SheetUnits::Millimetres
+            ),
             "G54, work zero 10 mm from the rotary reference point, on the rotary axis"
         );
     }
@@ -1608,6 +1848,7 @@ mod tests {
             ],
         };
         let sheet = SetupSheet {
+            units: SheetUnits::Millimetres,
             title: "t".into(),
             sections: vec![SheetSection {
                 heading: "Notes".into(),
@@ -1667,13 +1908,13 @@ mod tests {
         let names = |facts: Vec<(String, String)>| -> Vec<String> {
             facts.into_iter().map(|(name, _)| name).collect()
         };
-        let plain = names(setup_facts(&project, &setup, None));
+        let plain = names(setup_facts(&project, &setup, None, SheetUnits::Millimetres));
         assert!(!plain.iter().any(|n| n.contains("lear")), "{plain:?}");
         setup.clearance_rules = ClearanceRules {
             min_radius: None,
             from_stock: Some(Millimetres(5.0)),
         };
-        let facts = setup_facts(&project, &setup, None);
+        let facts = setup_facts(&project, &setup, None, SheetUnits::Millimetres);
         let get = |name: &str| {
             facts
                 .iter()
@@ -1691,7 +1932,7 @@ mod tests {
         setup.stock = Some(openchuck_types::stock::Stock::OffsetBoundingBox {
             offset: Millimetres(1.0),
         });
-        let facts = setup_facts(&project, &setup, None);
+        let facts = setup_facts(&project, &setup, None, SheetUnits::Millimetres);
         let in_use = &facts
             .iter()
             .find(|(n, _)| n == "Clearance in use")
@@ -1701,7 +1942,7 @@ mod tests {
         // No stock: the base clearance and the minimum are known and given,
         // saying that no stock is set.
         setup.stock = None;
-        let facts = setup_facts(&project, &setup, None);
+        let facts = setup_facts(&project, &setup, None, SheetUnits::Millimetres);
         let in_use = &facts
             .iter()
             .find(|(n, _)| n == "Clearance in use")
@@ -1710,6 +1951,97 @@ mod tests {
         assert_eq!(
             in_use,
             "radius 45 mm, safe Z 50 mm (Clearance from stock; no stock is set)"
+        );
+    }
+
+    /// GC-12, UI-18, decision 0737 item 7: a value entered at the machine
+    /// gives its millimetres in brackets on an inch sheet, and a length that
+    /// is not entered there gives only inches. A millimetre sheet is as it
+    /// always was.
+    #[test]
+    fn req_gc_12_req_ui_18_an_inch_sheet_gives_entered_values_with_their_millimetres() {
+        let inches = SheetUnits::Inches;
+        assert_eq!(inches.entered(19.05), "0.7500 in (19.050 mm)");
+        assert_eq!(inches.len(19.05), "0.7500 in");
+        assert_eq!(inches.len(-0.0001), "0.0000 in", "never -0.0000");
+        let millimetres = SheetUnits::Millimetres;
+        assert_eq!(millimetres.entered(19.05), "19.05 mm");
+        assert_eq!(millimetres.len(4.0), "4 mm");
+        assert_eq!(inches.heading("Dia"), "Dia");
+        assert_eq!(millimetres.heading("Dia"), "Dia mm");
+        assert_eq!(inches.feed(1500.0), "59.06 in/min (1500 mm/min)");
+        assert_eq!(millimetres.feed(1500.0), "1500 mm/min");
+        assert_eq!(
+            work_offset_text(
+                openchuck_types::setup::WorkOffsetRegister::G54,
+                19.05,
+                inches
+            ),
+            "G54, work zero 0.7500 in (19.050 mm) from the rotary reference point, \
+             on the rotary axis"
+        );
+    }
+
+    /// GC-12, UI-18: the unit is read from the command line's and the
+    /// settings' spelling.
+    #[test]
+    fn req_gc_12_req_ui_18_the_sheet_unit_reads_mm_or_in() {
+        assert_eq!(SheetUnits::from_text("mm"), Some(SheetUnits::Millimetres));
+        assert_eq!(SheetUnits::from_text(" IN "), Some(SheetUnits::Inches));
+        assert_eq!(SheetUnits::from_text("cm"), None);
+        for units in [SheetUnits::Millimetres, SheetUnits::Inches] {
+            assert_eq!(SheetUnits::from_text(units.as_str()), Some(units));
+        }
+    }
+
+    /// GC-12, UI-18: stock, tabs and tolerance in inches.
+    #[test]
+    fn req_gc_12_req_ui_18_stock_tabs_and_tolerance_read_in_inches() {
+        use openchuck_types::units::Millimetres;
+        let inches = SheetUnits::Inches;
+        let frame = WorkFrame::new(10.0);
+        let cylinder = Stock::Cylinder {
+            diameter: Millimetres(25.4),
+            length: Millimetres(50.8),
+            x_start: Millimetres(12.7),
+        };
+        assert_eq!(
+            describe_stock(&cylinder, frame, inches),
+            "cylinder, diameter 1.0000 in (25.400 mm), length 2.0000 in (50.800 mm), \
+             from X 0.1063 in (X 2.700 mm)"
+        );
+        assert_eq!(
+            describe_stock(
+                &Stock::OffsetBoundingBox {
+                    offset: Millimetres(2.54)
+                },
+                frame,
+                inches
+            ),
+            "the part's bounding box grown by 0.1000 in (2.540 mm) all round"
+        );
+        assert_eq!(tolerance_text(0.01, inches), "0.00039 in (0.01 mm)");
+        assert_eq!(tolerance_text(0.01, SheetUnits::Millimetres), "0.01 mm");
+        let tab = Tab {
+            x_start: Millimetres(12.7),
+            length: Millimetres(2.54),
+            shape: TabShape::Cylinder {
+                diameter: Millimetres(6.35),
+            },
+            layout: TabLayout::AroundAxis {
+                count: 2,
+                start_angle: openchuck_types::units::Degrees(0.0),
+                radial_offset: Millimetres(1.27),
+            },
+            auto: None,
+        };
+        let row = tab_row(0, &tab, frame, inches);
+        assert_eq!(row[1], "0.1063 in");
+        assert_eq!(row[2], "0.2063 in");
+        assert_eq!(row[4], "0.2500 in (6.350 mm)");
+        assert_eq!(
+            row[5],
+            "2 around the axis, 0.0500 in from it, the first at 0 deg"
         );
     }
 }
