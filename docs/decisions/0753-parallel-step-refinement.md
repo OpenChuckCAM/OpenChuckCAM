@@ -1,6 +1,6 @@
 # 0753: a STEP part's refinement places its split points in parallel (issue #990)
 
-- **Status:** Proposed on 7 Dec 2026.
+- **Status:** Accepted by the project owner on 7 Dec 2026, relayed by the coordinator (decision 0049). Proposed on 7 Dec 2026.
 - **Number:** 0753, the next free number across `main` (fafe76b) and the unmerged branches (0752 the highest). No schema number, no spike.
 - **Open items:** OI-2337 (the error measure is now nearly all of refinement's time; raised here). OI-2315 (cancel during refinement) is unchanged.
 - **Date:** 7 Dec 2026.
