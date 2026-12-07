@@ -140,8 +140,10 @@ pub const NORMAL_SPAN: f64 = 0.5;
 
 /// The lean of a flat-bottomed tool's axis from the normal, as the sine of
 /// the angle (about 5.7 degrees), at and beyond which the tool is seeded
-/// with its corner on the drive point; nearer the normal the seed moves
-/// towards the tool's centre in step with the lean (OI-337).
+/// with its corner on the drive point on a hidden surface; nearer the
+/// normal the seed moves towards the tool's centre in step with the lean
+/// (OI-337). The passes the drive's rays reach use the continuous seed,
+/// [`rolling_seed`], instead.
 const FLAT_BLEND: f64 = 0.1;
 
 /// How many times a move may be halved.
@@ -179,6 +181,47 @@ pub const PLACE_ON_CHECKED_SURFACE_ALWAYS: bool = false;
 /// [`LAYER`] times the tolerance (OI-2307).
 fn placement_target(tolerance: f64) -> f64 {
     0.25 * LAYER * tolerance
+}
+
+/// How far above the tip, along the axis, the continuous seed turns the
+/// tool: the centre of a round tip (a ball, a tapered ball), or the tip
+/// itself (a flat end's or bull nose's bottom centre, a point).
+fn pivot_height(profile: &RevolvedProfile) -> f64 {
+    match profile.pieces().first() {
+        Some(openchuck_types::tool::profile::ProfilePiece::Arc { start, centre, .. })
+            if start.radius.0.abs() <= 1e-9 && centre.radius.0.abs() <= 1e-9 =>
+        {
+            centre.height.0
+        }
+        _ => 0.0,
+    }
+}
+
+/// The continuous seed (decision record 0729, Q1 A; OI-337 item 1): the
+/// line on which the tool with the planned `axis` is dropped. The tool is
+/// first dropped along `ray`, the drive's ray (its axis pointing out of the
+/// part), which places its centre ([`pivot_height`] above its tip); it is
+/// then turned about that centre to `axis`, and the line through the
+/// turned tip along `axis` is returned. A drop moves no further than its
+/// line, and both lines move continuously with the track, so the placed
+/// tool does too: at a sharp convex edge its contact stays on the edge
+/// while its lean turns from one face's to the other's, and it rolls round
+/// the edge instead of jumping across it. Nothing detects an edge, so a
+/// mesh's facet boundaries and an exact part's face boundaries are treated
+/// alike. `None` when the tool on the ray touches nothing.
+fn rolling_seed(
+    surface: &dyn crate::surface::SurfaceSource,
+    profile: &RevolvedProfile,
+    ray: &ToolLine,
+    axis: UnitVec3,
+) -> Option<ToolLine> {
+    let first = surface.drop_tool(profile, ray)?;
+    let h = pivot_height(profile);
+    let centre = first.tip + ray.axis.get() * h;
+    Some(ToolLine {
+        origin: centre + (-(axis.get() * h)),
+        axis,
+    })
 }
 
 /// The motion of a move from one fraction of it to another, for the move
@@ -887,7 +930,8 @@ struct Plan<'a> {
     /// through the raised tool (decision record 0363 item 2).
     reach: f64,
     /// Whether the tool has a flat bottom, whose normal is the axis over a
-    /// width (a flat end or bull-nose), seeded by [`FLAT_BLEND`].
+    /// width (a flat end or bull-nose), seeded by [`FLAT_BLEND`] on a hidden
+    /// surface.
     flat_bottom: bool,
     leave: f64,
     tolerance: f64,
@@ -2280,17 +2324,21 @@ impl Family for Stations<'_> {
     }
 
     fn probe(&self, x: f64, a: Degrees) -> Option<(Point3, f64)> {
-        // The drive point and the tool along its facet's normal, dropped as
-        // the pattern drops it: one ray and one drop.
+        // The drive point and the tool along its facet's normal, seeded as
+        // the pattern seeds it (decision record 0729, Q1 A): one ray and
+        // two drops.
         let th = 90.0 - a.0 / self.plan.sense;
-        let hit = self.plan.ray(self.zone_of(x), x, th)?;
+        let zone = self.zone_of(x);
+        let hit = self.plan.ray(zone, x, th)?;
         let phi = polar(hit.normal.get())?;
         let a = Degrees(self.plan.sense * (90.0 - phi));
         let axis = self.plan.input.rotary.tool_axis(a);
-        let line = ToolLine {
-            origin: self.plan.seed_tip(hit.point, hit.normal, axis),
+        let line = rolling_seed(
+            self.plan.input.surface,
+            self.plan.drop_profile,
+            &self.plan.ray_line(zone, x, th)?,
             axis,
-        };
+        )?;
         let contact = self
             .plan
             .input
@@ -2305,7 +2353,8 @@ impl Family for Stations<'_> {
     }
 
     fn probe_cost(&self) -> u64 {
-        2
+        // One ray and the continuous seed's two drops.
+        3
     }
 
     fn fit(&self, c: f64, (from, to): (f64, f64), context: &JobContext<'_>) -> Result<Vec<Pass>> {
@@ -3053,9 +3102,24 @@ impl<'a> Plan<'a> {
         };
         let a = Degrees(self.sense * (90.0 - phi));
         let axis_dir = self.input.rotary.tool_axis(a);
-        let line = ToolLine {
-            origin: self.seed_tip(drive.point, drive.normal, axis_dir),
-            axis: axis_dir,
+        // Where the drive's rays reach, the continuous seed: dropped along
+        // the ray, turned about its centre to the planned axis (decision
+        // record 0729, Q1 A). On a hidden surface the tool is placed touching
+        // its drive point, as its reach was found (OP-20).
+        let line = match track.contour {
+            None => {
+                let (x, th) = track.at(t);
+                let Some(line) = self.ray_line(track.zone, x, th).and_then(|ray| {
+                    rolling_seed(self.input.surface, self.drop_profile, &ray, axis_dir)
+                }) else {
+                    return (None, None);
+                };
+                line
+            }
+            Some(_) => ToolLine {
+                origin: self.seed_tip(drive.point, drive.normal, axis_dir),
+                axis: axis_dir,
+            },
         };
         // On a hidden surface the tool is placed touching its drive point,
         // and rests there or higher (OP-20).
@@ -3121,8 +3185,28 @@ impl<'a> Plan<'a> {
         )
     }
 
+    /// The line of the drive's ray at (`x`, `th`) in `zone`, as a tool line:
+    /// through the ray's origin outside the part, its axis pointing out of
+    /// the part. It moves continuously with the track, wherever the ray's
+    /// first surface point jumps, so a tool dropped on it does too
+    /// (decision record 0729, Q1 A).
+    fn ray_line(&self, zone: usize, x: f64, th: f64) -> Option<ToolLine> {
+        let (s, c) = th.to_radians().sin_cos();
+        let centre = match self.zones.get(zone) {
+            Some(z) if z.centres.is_some() => z.centre_at(x),
+            _ => (0.0, 0.0),
+        };
+        let outside = self.outside + centre.0.hypot(centre.1);
+        Some(ToolLine {
+            origin: Point3::new(x, centre.0 + outside * c, centre.1 + outside * s),
+            axis: UnitVec3::new(Vec3::new(0.0, c, s)).ok()?,
+        })
+    }
+
     /// Where the tip goes for the tool's point with outward normal `-n` to
-    /// sit on `p` (convex profiles), or on the axis through `p` otherwise.
+    /// sit on `p` (convex profiles), or on the axis through `p` otherwise:
+    /// the seed on a hidden surface, where the tool is placed touching its
+    /// drive point (OP-20).
     fn seed_tip(&self, p: Point3, n: UnitVec3, axis: UnitVec3) -> Point3 {
         if !self.convex {
             return p;
@@ -5680,5 +5764,180 @@ mod tests {
         // Over 0 to 20 the sine turns six times (at pi/2, 3 pi/2, ... 11 pi/2);
         // the band is too narrow to skip any, and the string adds none.
         assert_eq!(crate::rotary::reversals(&ys, 0.0), 6);
+    }
+
+    /// The continuous seed's walk along a track of rays at `xs` and `ths`
+    /// (degrees), each tool on the planned axis `tilt` degrees across the
+    /// ray: the placed tools, dropped on the seed's lines.
+    fn seed_walk(
+        surface: &dyn crate::surface::SurfaceSource,
+        profile: &RevolvedProfile,
+        track: &[(f64, f64)],
+        tilt: f64,
+    ) -> Vec<Contact> {
+        track
+            .iter()
+            .map(|&(x, th)| {
+                let (s, c) = th.to_radians().sin_cos();
+                let ray = ToolLine {
+                    origin: Point3::new(x, 40.0 * c, 40.0 * s),
+                    axis: UnitVec3::new(Vec3::new(0.0, c, s)).unwrap(),
+                };
+                let (s, c) = (th + tilt).to_radians().sin_cos();
+                let axis = UnitVec3::new(Vec3::new(0.0, c, s)).unwrap();
+                let line = rolling_seed(surface, profile, &ray, axis).unwrap();
+                surface.drop_tool(profile, &line).unwrap()
+            })
+            .collect()
+    }
+
+    /// The largest distance the tip moves between neighbouring tools.
+    fn largest_step(tools: &[Contact]) -> f64 {
+        tools
+            .windows(2)
+            .map(|w| w[0].tip.distance(w[1].tip))
+            .fold(0.0, f64::max)
+    }
+
+    /// Decision record 0729, Q1 A (OI-337 item 1): along a track over a
+    /// sharp convex edge of a mesh (a square bar's corner, where the drive
+    /// normal turns 90 degrees), the continuous seed moves the tool's tip
+    /// no further than a bound proportional to the track's step, for a ball
+    /// and a flat end, at tilt 0 and 10 degrees; at tilt 0 the tool's
+    /// contact stays on the edge while its lean turns from one face's to the
+    /// other's. The seed from the drive normal, which the rays' passes used
+    /// before, jumps across the edge by more than the ball's radius.
+    #[test]
+    fn req_op_05_seed_is_continuous_over_a_sharp_edge_of_a_mesh() {
+        let square = [(-5.0, -5.0), (5.0, -5.0), (5.0, 5.0), (-5.0, 5.0)];
+        let mesh = openchuck_testkit::parts::prism(&square, 0.0, 20.0, 4);
+        let surface = crate::MeshSurface::new(&mesh).unwrap();
+        // 0.01 degree steps from one face, over the corner at 45 degrees, to
+        // the other: about 0.0017 mm of track at the corner.
+        let track: Vec<(f64, f64)> = (0..=3000)
+            .map(|i| (10.0, 30.0 + 0.01 * f64::from(i)))
+            .collect();
+        for (name, profile) in [("ball", ball_of(1.5)), ("flat end", flat_3mm())] {
+            for tilt in [0.0, 10.0] {
+                let tools = seed_walk(&surface, &profile, &track, tilt);
+                let step = largest_step(&tools);
+                assert!(
+                    step < 0.02,
+                    "{name} at tilt {tilt}: the tip moved {step:.4} mm in one step"
+                );
+                // The tool rolls round the edge: every tool rests on the bar.
+                for t in &tools {
+                    assert!(t.contact.y.abs().max(t.contact.z.abs()) - 5.0 < 1e-9);
+                }
+                if tilt == 0.0 {
+                    for (t, (_, th)) in tools.iter().zip(&track) {
+                        if (40.0..=50.0).contains(th) {
+                            assert!(
+                                (t.contact.y - 5.0).abs() < 1e-6
+                                    && (t.contact.z - 5.0).abs() < 1e-6,
+                                "{name} at {th}: contact {:?} is off the edge",
+                                t.contact
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // The seed it replaces: the ball's point with the drive normal on
+        // the drive point. Across the corner the normal turns 90 degrees in
+        // one step, and the ball with it.
+        let r = 1.5;
+        let profile = ball_of(r);
+        let old: Vec<Contact> = track
+            .iter()
+            .map(|&(x, th)| {
+                let (s, c) = th.to_radians().sin_cos();
+                let outward = Vec3::new(0.0, c, s);
+                let hit = surface
+                    .cast_ray(
+                        Point3::new(x, 40.0 * c, 40.0 * s),
+                        UnitVec3::new(-outward).unwrap(),
+                        40.0,
+                    )
+                    .unwrap();
+                let axis = UnitVec3::new(outward).unwrap();
+                let line = ToolLine {
+                    origin: hit.point + (hit.normal.get() * r - outward * r),
+                    axis,
+                };
+                surface.drop_tool(&profile, &line).unwrap()
+            })
+            .collect();
+        assert!(largest_step(&old) > r, "{}", largest_step(&old));
+    }
+
+    /// As [`req_op_05_seed_is_continuous_over_a_sharp_edge_of_a_mesh`], on an
+    /// exact part with its exact drops on: an axial track over a shoulder's
+    /// sharp outside edge (radius 12 at X 24), where the drive's ray drops
+    /// from the large cylinder to the fillet below it. The ball rolls over
+    /// the edge, its contact on it, instead of jumping down. As it rolls off
+    /// the edge's side its centre falls as the square root of the track's
+    /// step (a ball over a corner), so no bound proportional to the step
+    /// holds there; continuity is shown instead by refining: the largest
+    /// step of the tip shrinks with the track's step, as a jump would not.
+    #[test]
+    fn req_op_05_seed_is_continuous_over_a_sharp_edge_of_an_exact_part() {
+        let model = openchuck_testkit::brep::shouldered_shaft(4);
+        let surface = crate::BrepSurface::new(&model)
+            .unwrap()
+            .with_exact_drops(true);
+        let axial = |x0: f64, dx: f64, n: u32| -> Vec<(f64, f64)> {
+            (0..=n).map(|i| (x0 + dx * f64::from(i), 30.0)).collect()
+        };
+        for (name, profile) in [("ball", ball_of(1.5)), ("flat end", flat_3mm())] {
+            for tilt in [0.0, 10.0] {
+                let track = axial(22.5, 0.001, 3000);
+                let tools = seed_walk(&surface, &profile, &track, tilt);
+                let (worst, step) = tools
+                    .windows(2)
+                    .enumerate()
+                    .map(|(i, w)| (i, w[0].tip.distance(w[1].tip)))
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .unwrap();
+                assert!(
+                    step < 0.1,
+                    "{name} at tilt {tilt}: the tip moved {step:.4} mm in one step"
+                );
+                // The worst step, walked a hundred times finer.
+                let fine = seed_walk(
+                    &surface,
+                    &profile,
+                    &axial(track[worst].0, 0.00001, 100),
+                    tilt,
+                );
+                let finer = largest_step(&fine);
+                assert!(
+                    finer <= 0.5 * step,
+                    "{name} at tilt {tilt}: at X {:.4} the tip moved {step:.5} mm in a step of \
+                     0.001 mm and {finer:.5} mm in a step a hundred times finer",
+                    track[worst].0
+                );
+            }
+        }
+        let track = axial(22.5, 0.001, 3000);
+        let tools = seed_walk(&surface, &ball_of(1.5), &track, 0.0);
+        for (t, (x, _)) in tools.iter().zip(&track) {
+            if (24.1..=25.4).contains(x) {
+                let radius = t.contact.y.hypot(t.contact.z);
+                assert!(
+                    (t.contact.x - 24.0).abs() < 1e-3 && (radius - 12.0).abs() < 1e-3,
+                    "at X {x}: contact {:?} is off the edge",
+                    t.contact
+                );
+            }
+        }
+    }
+
+    /// The continuous seed turns a round tip about its centre and a flat
+    /// bottom about its tip.
+    #[test]
+    fn req_op_05_the_seed_turns_a_ball_about_its_centre_and_a_flat_end_about_its_tip() {
+        assert!((pivot_height(&ball_of(1.5)) - 1.5).abs() < 1e-12);
+        assert_eq!(pivot_height(&flat_3mm()), 0.0);
     }
 }
