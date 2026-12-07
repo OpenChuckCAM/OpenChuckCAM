@@ -676,7 +676,9 @@ mod tests {
 
     /// Every bit of a refinement: its vertices, triangles, faces, errors
     /// and largest error.
-    fn bits(r: &Refined) -> (Vec<[u64; 3]>, Vec<[u32; 3]>, Vec<u32>, Vec<u64>, u64) {
+    type Bits = (Vec<[u64; 3]>, Vec<[u32; 3]>, Vec<u32>, Vec<u64>, u64);
+
+    fn bits(r: &Refined) -> Bits {
         (
             r.mesh
                 .vertices
@@ -720,7 +722,7 @@ mod tests {
     }
 
     #[test]
-    fn req_nfr_06_most_split_points_are_placed_in_parallel_ahead_of_their_splits() {
+    fn req_nfr_04_most_split_points_are_placed_in_parallel_ahead_of_their_splits() {
         // Placing a split point on its face is most of refinement's work
         // (issue #990: 78 s on the public blisk on one thread). Each batch
         // of splits has its points placed in parallel first, so few are
