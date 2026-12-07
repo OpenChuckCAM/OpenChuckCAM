@@ -915,3 +915,17 @@ fn req_gc_07_a_solid_below_the_part_is_skipped_with_the_same_answer() {
         "{on_solid} on solids, {on_model} on the model"
     );
 }
+
+#[test]
+fn req_op_12_a_composite_over_a_composite_with_solids_answers_by_the_sampled_check() {
+    // The inner composite has two surfaces already (model, solids); a third
+    // cannot be told apart by the move proof's two groups, so the outer
+    // composite gives no triangles for it.
+    let inner = Arc::new(CompositeSurface::new(model(), solids()));
+    assert!(inner.gap_triangles(0.05).is_some());
+    let outer = CompositeSurface::new(inner.clone(), solids());
+    assert!(outer.gap_triangles(0.05).is_none());
+    // With no solids of its own it answers as the inner one does.
+    let plain = CompositeSurface::new(inner, Vec::new());
+    assert!(plain.gap_triangles(0.05).is_some());
+}
