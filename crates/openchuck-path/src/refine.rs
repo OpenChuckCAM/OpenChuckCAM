@@ -21,9 +21,17 @@
 //! boundary edge is split once for both faces, at a point on both faces'
 //! surfaces (found by projecting onto each in turn).
 //!
-//! **Determinism (NFR-06).** Triangles are split one at a time in index
-//! order; only the measuring of new triangles runs in parallel, each alone
-//! and in order ([`crate::parallel::map_in_order`]).
+//! **Determinism (NFR-06, GC-07).** Triangles are split one at a time in
+//! index order. The costly parts run in parallel, each item alone and in
+//! order ([`crate::parallel::map_in_order`]): the measuring of new
+//! triangles, and the placing of split points on their faces (issue #990).
+//! Before each batch of [`BATCH`] splits, the side each will split first is
+//! found on the mesh as it stands and its point placed; a split then takes
+//! the point placed for its side, or places it itself where the mesh has
+//! changed since (a side made by an earlier split of the batch). A point is
+//! a function of its side's ends and faces alone ([`place`]), so where it
+//! was placed never changes it: the mesh is the same to the bit at any
+//! thread count, and as if every point were placed at its split.
 
 use std::collections::BTreeMap;
 
@@ -32,6 +40,14 @@ use openchuck_types::geometry::Point3;
 use openchuck_types::mesh::TriangleMesh;
 
 use crate::brep::ExactFace;
+
+/// Splits whose points are placed together, in parallel, before they are
+/// made. A fixed number, though it could not change the mesh if it varied.
+const BATCH: usize = 2048;
+
+/// The most steps of the walk that finds the side a split will split first
+/// ([`Work::walk_sides`]); a longer walk is left to the split itself.
+const WALK_STEPS: u32 = 64;
 
 /// The most rounds of splitting: each round at least halves the longest
 /// side of every triangle it splits, and an error shrinks with its side's
@@ -77,6 +93,31 @@ pub(crate) fn refine(
     target: f64,
     fallback: f64,
 ) -> Refined {
+    refine_with(faces, mesh, face_of, errors, target, fallback, true).0
+}
+
+/// Where a refinement's split points were placed: ahead of their splits,
+/// in parallel, or at the split, one at a time.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Placed {
+    // Read by the tests, which check that most are placed ahead.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) ahead: usize,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) inline: usize,
+}
+
+/// [`refine`], placing the split points ahead of their splits in parallel
+/// (`ahead`) or each at its split (the tests' reference).
+fn refine_with(
+    faces: &[ExactFace],
+    mesh: &TriangleMesh,
+    face_of: &[FaceId],
+    errors: &[f64],
+    target: f64,
+    fallback: f64,
+    ahead: bool,
+) -> (Refined, Placed) {
     let index: BTreeMap<u32, usize> = faces
         .iter()
         .enumerate()
@@ -90,19 +131,29 @@ pub(crate) fn refine(
         if todo.is_empty() {
             break;
         }
-        for t in todo {
+        for batch in todo.chunks(BATCH) {
             if work.tri.len() >= MAX_TRIANGLES {
                 break;
             }
-            // An earlier split this round may have made it a new triangle,
-            // measured next round.
-            if work.err.get(t).is_some_and(|&e| e > target) {
-                work.refine(t, faces);
+            if ahead {
+                work.place_ahead(batch, target, faces);
             }
+            for &t in batch {
+                if work.tri.len() >= MAX_TRIANGLES {
+                    break;
+                }
+                // An earlier split this round may have made it a new
+                // triangle, measured next round.
+                if work.over(t, target) {
+                    work.refine(t, faces);
+                }
+            }
+            work.ahead.clear();
         }
         work.measure(faces, fallback);
     }
-    work.finish()
+    let placed = work.placed;
+    (work.finish(), placed)
 }
 
 /// The mesh being refined.
@@ -116,6 +167,10 @@ struct Work<'a> {
     /// The triangles on each side, by its two vertices in order.
     sides: BTreeMap<(u32, u32), Vec<usize>>,
     index: &'a BTreeMap<u32, usize>,
+    /// The points placed ahead of this batch's splits ([`Self::place_ahead`]),
+    /// by side, with the faces each was placed on.
+    ahead: BTreeMap<(u32, u32), (Vec<usize>, Point3)>,
+    placed: Placed,
 }
 
 impl<'a> Work<'a> {
@@ -148,6 +203,8 @@ impl<'a> Work<'a> {
             err: Vec::new(),
             sides: BTreeMap::new(),
             index,
+            ahead: BTreeMap::new(),
+            placed: Placed::default(),
         };
         for (i, t) in mesh.triangles.iter().enumerate() {
             let Some(t) = t
@@ -169,6 +226,107 @@ impl<'a> Work<'a> {
             work.add(t, face, err);
         }
         work
+    }
+
+    /// Whether triangle `t` is over the target (an unmeasured one is not).
+    fn over(&self, t: usize, target: f64) -> bool {
+        self.err.get(t).is_some_and(|&e| e > target)
+    }
+
+    /// Places, in parallel, the points of the sides the triangles of
+    /// `batch` over the target will split, as far as the mesh as it stands
+    /// tells ([`Self::walk_sides`]).
+    fn place_ahead(&mut self, batch: &[usize], target: f64, faces: &[ExactFace]) {
+        let this = &*self;
+        let walks = crate::parallel::map_in_order(batch, |&t| {
+            if this.over(t, target) {
+                this.walk_sides(t)
+            } else {
+                Vec::new()
+            }
+        });
+        let sides: Vec<(u32, u32)> = walks
+            .into_iter()
+            .flatten()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let placed = crate::parallel::map_in_order(&sides, |&(a, b)| {
+            let (Some(&pa), Some(&pb)) = (this.pos.get(a as usize), this.pos.get(b as usize))
+            else {
+                return None;
+            };
+            let on = this.side_faces((a, b), faces);
+            let p = place(faces, pa, pb, &on);
+            Some((on, p))
+        });
+        self.ahead = sides
+            .into_iter()
+            .zip(placed)
+            .filter_map(|(side, placed)| Some((side, placed?)))
+            .collect();
+    }
+
+    /// The sides, as keys, that [`Self::refine`] of `t0` will split, as far
+    /// as the mesh as it stands tells: the same walk without splitting, to
+    /// the side it splits first, and the longest side of each triangle on
+    /// the way, split as the walk returns. Empty when the walk is longer
+    /// than [`WALK_STEPS`].
+    fn walk_sides(&self, t0: usize) -> Vec<(u32, u32)> {
+        let mut stack = vec![t0];
+        let mut steps = 0_u32;
+        while let Some(&t) = stack.last() {
+            steps += 1;
+            if steps > WALK_STEPS {
+                return Vec::new();
+            }
+            let ((a, b), len) = self.longest(t);
+            if len < MIN_SIDE {
+                stack.pop();
+                continue;
+            }
+            match self.across(t, a, b) {
+                Some(n) => stack.push(n),
+                None => {
+                    return stack
+                        .iter()
+                        .rev()
+                        .map(|&t| {
+                            let ((a, b), _) = self.longest(t);
+                            Self::key(a, b)
+                        })
+                        .collect();
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    /// A triangle other than `t` on the side `a b` whose longest side is
+    /// another, the first in the side's list: the next step of the walk.
+    fn across(&self, t: usize, a: u32, b: u32) -> Option<usize> {
+        let key = Self::key(a, b);
+        self.sides.get(&key)?.iter().copied().find(|&n| {
+            n != t && {
+                let ((p, q), _) = self.longest(n);
+                Self::key(p, q) != key
+            }
+        })
+    }
+
+    /// The faces of the triangles on the side `key`, in face-number order,
+    /// each once.
+    fn side_faces(&self, key: (u32, u32), faces: &[ExactFace]) -> Vec<usize> {
+        let mut on: Vec<usize> = self
+            .sides
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .filter_map(|&t| self.face.get(t).copied().flatten())
+            .collect();
+        on.sort_by_key(|&k| faces.get(k).map(ExactFace::number));
+        on.dedup();
+        on
     }
 
     fn key(a: u32, b: u32) -> (u32, u32) {
@@ -255,15 +413,7 @@ impl<'a> Work<'a> {
                 stack.pop();
                 continue;
             }
-            let others: Vec<usize> = self
-                .sides
-                .get(&Self::key(a, b))
-                .map(|l| l.iter().copied().filter(|&x| x != t).collect())
-                .unwrap_or_default();
-            if let Some(&n) = others.iter().find(|&&n| {
-                let ((p, q), _) = self.longest(n);
-                Self::key(p, q) != Self::key(a, b)
-            }) {
+            if let Some(n) = self.across(t, a, b) {
                 stack.push(n);
                 continue;
             }
@@ -273,51 +423,26 @@ impl<'a> Work<'a> {
     }
 
     /// Splits every triangle on the side `a b` at its midpoint, placed on
-    /// the exact face of the lowest-numbered of their faces.
+    /// the triangles' faces ([`place`]): the point placed ahead for the side
+    /// if it was placed on the same faces, else placed here.
     fn split(&mut self, a: u32, b: u32, faces: &[ExactFace]) {
-        let users: Vec<usize> = self
-            .sides
-            .get(&Self::key(a, b))
-            .cloned()
-            .unwrap_or_default();
-        let (Some(&pa), Some(&pb)) = (self.pos.get(a as usize), self.pos.get(b as usize)) else {
+        let key = Self::key(a, b);
+        let users: Vec<usize> = self.sides.get(&key).cloned().unwrap_or_default();
+        let (Some(&pa), Some(&pb)) = (self.pos.get(key.0 as usize), self.pos.get(key.1 as usize))
+        else {
             return;
         };
-        let mid = Point3::new(
-            0.5 * (pa.x + pb.x),
-            0.5 * (pa.y + pb.y),
-            0.5 * (pa.z + pb.z),
-        );
-        // On the face of each triangle using the side: one face, its closest
-        // point; two or more (a boundary edge), the point on all of them by
-        // projecting onto each in turn (alternating projections converge to
-        // the faces' meeting curve where they cross; a midpoint on one face
-        // only would stay on the chord, off the other).
-        let mut on_faces: Vec<usize> = users
-            .iter()
-            .filter_map(|&t| self.face.get(t).copied().flatten())
-            .collect();
-        on_faces.sort_by_key(|&k| faces.get(k).map(ExactFace::number));
-        on_faces.dedup();
-        let mut on = mid;
-        for _ in 0..if on_faces.len() > 1 {
-            BOUNDARY_STEPS
-        } else {
-            1
-        } {
-            let before = on;
-            for &k in &on_faces {
-                if let Some(p) = faces.get(k).and_then(|f| f.on_surface(on))
-                    && p.is_finite()
-                    && p.distance(mid) <= pa.distance(pb)
-                {
-                    on = p;
-                }
+        let on_faces = self.side_faces(key, faces);
+        let on = match self.ahead.remove(&key) {
+            Some((placed_on, p)) if placed_on == on_faces => {
+                self.placed.ahead += 1;
+                p
             }
-            if on.distance(before) < 1e-12 {
-                break;
+            _ => {
+                self.placed.inline += 1;
+                place(faces, pa, pb, &on_faces)
             }
-        }
+        };
         self.pos.push(on);
         let m = u32::try_from(self.pos.len() - 1).unwrap_or(u32::MAX);
         for t in users {
@@ -391,6 +516,43 @@ impl<'a> Work<'a> {
             largest,
         }
     }
+}
+
+/// The point at which the side from `pa` to `pb` is split: its midpoint
+/// placed on the faces `on` (indices into `faces`, in face-number order).
+/// On one face, its closest point; on two or more (a boundary edge), the
+/// point on all of them, by projecting onto each in turn (alternating
+/// projections converge to the faces' meeting curve where they cross; a
+/// midpoint on one face only would stay on the chord, off the other). A
+/// projection further from the midpoint than the side is long is not taken.
+///
+/// A function of its arguments alone, and the same to the bit with `pa`
+/// and `pb` swapped (the sum, difference and length it takes of them are),
+/// so a point placed ahead of its split is the one the split would place.
+fn place(faces: &[ExactFace], pa: Point3, pb: Point3, on: &[usize]) -> Point3 {
+    let mid = Point3::new(
+        0.5 * (pa.x + pb.x),
+        0.5 * (pa.y + pb.y),
+        0.5 * (pa.z + pb.z),
+    );
+    let reach = pa.distance(pb);
+    let rounds = if on.len() > 1 { BOUNDARY_STEPS } else { 1 };
+    let mut at = mid;
+    for _ in 0..rounds {
+        let before = at;
+        for &k in on {
+            if let Some(p) = faces.get(k).and_then(|f| f.on_surface(at))
+                && p.is_finite()
+                && p.distance(mid) <= reach
+            {
+                at = p;
+            }
+        }
+        if at.distance(before) < 1e-12 {
+            break;
+        }
+    }
+    at
 }
 
 #[cfg(test)]
@@ -510,6 +672,73 @@ mod tests {
                 "triangle {i} turned over"
             );
         }
+    }
+
+    /// Every bit of a refinement: its vertices, triangles, faces, errors
+    /// and largest error.
+    fn bits(r: &Refined) -> (Vec<[u64; 3]>, Vec<[u32; 3]>, Vec<u32>, Vec<u64>, u64) {
+        (
+            r.mesh
+                .vertices
+                .iter()
+                .map(|p| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()])
+                .collect(),
+            r.mesh.triangles.clone(),
+            r.faces.iter().map(|f| f.0).collect(),
+            r.errors.iter().map(|e| e.to_bits()).collect(),
+            r.largest.to_bits(),
+        )
+    }
+
+    fn in_pool<T: Send>(threads: usize, f: impl FnOnce() -> T + Send) -> T {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap()
+            .install(f)
+    }
+
+    #[test]
+    fn req_gc_07_req_nfr_06_refinement_is_byte_identical_at_1_2_and_n_threads() {
+        // The split points are placed in parallel as well as the errors
+        // measured (issue #990): the refined mesh is the same to the bit
+        // whatever the thread count, and the same as placing every point
+        // where its side is split, one at a time.
+        let model = openchuck_testkit::brep::shouldered_shaft(4);
+        let (faces, mesh, face_of, errors) = setup(&model);
+        let one_at_a_time = in_pool(1, || {
+            refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, false)
+        });
+        let want = bits(&one_at_a_time.0);
+        assert!(one_at_a_time.0.mesh.triangles.len() > mesh.triangles.len());
+        for threads in [1, 2, 3, 8] {
+            let (r, _) = in_pool(threads, || {
+                refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, true)
+            });
+            assert!(bits(&r) == want, "{threads} threads differ");
+        }
+    }
+
+    #[test]
+    fn req_nfr_06_most_split_points_are_placed_in_parallel_ahead_of_their_splits() {
+        // Placing a split point on its face is most of refinement's work
+        // (issue #990: 78 s on the public blisk on one thread). Each batch
+        // of splits has its points placed in parallel first, so few are
+        // left to place one at a time.
+        let model = openchuck_testkit::brep::shouldered_shaft(4);
+        let (faces, mesh, face_of, errors) = setup(&model);
+        let (_, placed) = refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, true);
+        assert!(placed.ahead + placed.inline > 0);
+        assert!(
+            placed.inline * 5 <= placed.ahead + placed.inline,
+            "{} of {} placed one at a time",
+            placed.inline,
+            placed.ahead + placed.inline
+        );
+        // With no placing ahead, every one is placed at its split.
+        let (_, serial) = refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, false);
+        assert_eq!(serial.ahead, 0);
+        assert_eq!(serial.inline, placed.ahead + placed.inline);
     }
 
     #[test]
