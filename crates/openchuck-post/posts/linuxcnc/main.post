@@ -2,7 +2,9 @@
     Rotary (XYZA) post template (decision record 0019). Every controller difference is in `opt`;
     A direction, unwinding and the feed word are settled before the template runs, so it only
     writes what it is given. -#}
-{% set st = namespace(motion="", have=false, coolant=false, x="", y="", z="", a="", f="", n=opt.line_numbers.start) %}
+{% set st = namespace(motion="", coolant=false, x="", y="", z="", a="", f="", n=opt.line_numbers.start) %}
+{% set ls = opt.line_numbers %}{% set ln = ls.enabled %}{% set g93 = opt.feed_mode == "g93" %}
+{% set dp = opt.decimals.pos %}{% set da = opt.decimals.a %}{% set df = opt.decimals.f %}
 {% macro line(text) %}{% if opt.line_numbers.enabled %}N{{ st.n }} {% set st.n = st.n + opt.line_numbers.step %}{% endif %}{{ text }}{% endmacro %}
 {% if opt.comments %}
 {{ line("(" ~ title ~ ")") }}
@@ -52,34 +54,39 @@
 {% elif it.step == "rotary_boundary" %}
 {# The controller drops whole turns with no motion and keeps the remainder in `it.at.a`. #}
 {{ line(opt.unwind_command) }}
-{% set st.a = it.at.a|fixed(opt.decimals.a) %}
+{# Before the first move the last A stays empty, so that move writes it. #}
+{% if st.x != "" %}{% set st.a = it.at.a|fixed(da) %}{% endif %}
 {% else %}
+{# Words are joined onto one string; an axis is written when it differs from the last one written,
+   and the first move writes all four because the last values start empty. #}
 {% set t = it.target %}
-{% set want = "G1" if it.step == "feed" else "G0" %}
-{% set x = t.x|fixed(opt.decimals.pos) %}
-{% set y = t.y|fixed(opt.decimals.pos) %}
-{% set z = t.z|fixed(opt.decimals.pos) %}
-{% set a = t.a|fixed(opt.decimals.a) %}
-{% set w = [] %}
-{% if not st.have or x != st.x %}{% set w = w + ["X" ~ x] %}{% endif %}
-{% if not st.have or y != st.y %}{% set w = w + ["Y" ~ y] %}{% endif %}
-{% if not st.have or z != st.z %}{% set w = w + ["Z" ~ z] %}{% endif %}
-{% if not st.have or a != st.a %}{% set w = w + [opt.a_letter ~ a] %}{% endif %}
-{% if it.step == "feed" %}
-{% set fs = it.feed.value|feed(opt.decimals.f) %}
-{% if opt.feed_mode == "g93" or fs != st.f %}
-{% set w = w + ["F" ~ fs] %}
+{% set x = t.x|fixed(dp) %}
+{% set y = t.y|fixed(dp) %}
+{% set z = t.z|fixed(dp) %}
+{% set a = t.a|fixed(da) %}
+{% set w = "" %}
+{% if x != st.x %}{% set w = w ~ " X" ~ x %}{% set st.x = x %}{% endif %}
+{% if y != st.y %}{% set w = w ~ " Y" ~ y %}{% set st.y = y %}{% endif %}
+{% if z != st.z %}{% set w = w ~ " Z" ~ z %}{% set st.z = z %}{% endif %}
+{% if a != st.a %}{% set w = w ~ " " ~ opt.a_letter ~ a %}{% set st.a = a %}{% endif %}
+{% set feeding = it.step == "feed" %}
+{% if feeding %}
+{% set fs = it.feed.value|feed(df) %}
+{% if g93 or fs != st.f %}
+{% set w = w ~ " F" ~ fs %}
 {% set st.f = fs %}
 {% endif %}
 {% endif %}
-{% set st.x = x %}{% set st.y = y %}{% set st.z = z %}{% set st.a = a %}{% set st.have = true %}
 {% if w %}
 {# The motion code is written only when it changes, and never alone. #}
+{% set want = "G1" if feeding else "G0" %}
 {% if want != st.motion %}
-{% set w = [want] + w %}
+{% set w = want ~ w %}
 {% set st.motion = want %}
+{% else %}
+{% set w = w|trim %}
 {% endif %}
-{{ line(w|join(" ")) }}
+{% if ln %}N{{ st.n }} {% set st.n = st.n + ls.step %}{% endif %}{{ w }}
 {% endif %}
 {% endif %}
 {% endfor %}

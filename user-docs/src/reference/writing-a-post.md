@@ -92,26 +92,26 @@ Besides the usual filters, the template can use `fixed(d)` (a number with `d` de
 
 G-code is modal: a controller keeps the last G code, the last position of each axis and the last F word until a line changes them. A program that repeats `G1` and every axis on every line is longer and slower to read, and a controller that cuts long lines short may lose the end of it. The built-in posts write a word only when its value changes.
 
-The template does this with a `namespace`, which keeps values from one step to the next. Before the loop over `steps`, it is set up with the last value written of each word, and a flag that says whether anything has been written yet:
+The template does this with a `namespace`, which keeps values from one step to the next. Before the loop over `steps`, it is set up with the last value written of each word, empty at the start:
 
 ```jinja
-{% set st = namespace(motion="", have=false, x="", y="", z="", a="", f="") %}
+{% set st = namespace(motion="", x="", y="", z="", a="", f="") %}
 ```
 
 For each move, format the new values first, then compare them with the kept ones. Compare the formatted text, not the numbers: two positions that round to the same text are the same word, so no line is written for a move that does not change the output.
 
 ```jinja
 {% set x = t.x|fixed(opt.decimals.pos) %}
-{% set w = [] %}
-{% if not st.have or x != st.x %}{% set w = w + ["X" ~ x] %}{% endif %}
+{% set w = "" %}
+{% if x != st.x %}{% set w = w ~ " X" ~ x %}{% set st.x = x %}{% endif %}
 ```
 
-After the words of a move are chosen, store the new values (`{% set st.x = x %}`) and write the line only if the list is not empty. The G code is handled the same way: write `G0` or `G1` only when it differs from `st.motion`, and never on a line of its own.
+The new value is stored when its word is chosen (`{% set st.x = x %}`), and the line is written only if some word was chosen. Building the line as one text, with each word after a space, is faster than building a list for a program of many thousands of moves; remove the leading space from the line when no G code goes in front of it. The G code is handled the same way: write `G0` or `G1` only when it differs from `st.motion`, and never on a line of its own.
 
 Two cases need care:
 
-- **The first move.** Nothing has been written yet, so every axis word is written: the flag `have` is false until the first move.
-- **A step that changes a position without a move.** The turn dropping between operations (below) changes the controller's A, so the template stores the new A as the kept value. If it did not, the next move would compare against a stale value and could leave A out when the controller needs it.
+- **The first move.** Nothing has been written yet, so every axis word is written: the kept values start empty, so the first value always differs.
+- **A step that changes a position without a move.** The turn dropping between operations (below) changes the controller's A, so the template stores the new A as the kept value, once a move has been written (before the first move the kept A stays empty, so that move writes A). If it did not, the next move would compare against a stale value and could leave A out when the controller needs it.
 
 Coolant is kept the same way: a flag says whether it is on, so `M9` is written before the next tool change and before the footer, and never when it is already off.
 
