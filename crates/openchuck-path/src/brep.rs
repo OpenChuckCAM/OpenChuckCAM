@@ -502,6 +502,32 @@ struct Nurbs {
     creases_v: Vec<f64>,
 }
 
+/// The non-zero basis functions at `u` (degree `deg`, at most
+/// `MAX_ORDER - 1`), and those of degree `deg - 1` the same pass leaves one
+/// step before the end: [`basis`] without the derivatives.
+fn basis_values(k: &[f64], deg: usize, sp: usize, u: f64) -> ([f64; MAX_ORDER], [f64; MAX_ORDER]) {
+    let mut n = [0.0; MAX_ORDER];
+    let mut lower = [0.0; MAX_ORDER];
+    let mut left = [0.0; MAX_ORDER];
+    let mut right = [0.0; MAX_ORDER];
+    put(&mut n, 0, 1.0);
+    for j in 1..=deg {
+        if j == deg {
+            lower = n;
+        }
+        put(&mut left, j, u - at(k, sp + 1 - j));
+        put(&mut right, j, at(k, sp + j) - u);
+        let mut saved = 0.0;
+        for r in 0..j {
+            let t = at(&n, r) / (at(&right, r + 1) + at(&left, j - r));
+            put(&mut n, r, saved + at(&right, r + 1) * t);
+            saved = at(&left, j - r) * t;
+        }
+        put(&mut n, j, saved);
+    }
+    (n, lower)
+}
+
 impl Nurbs {
     /// The interior knots of `k` (degree `deg`, `n` poles) repeated at
     /// least `deg` times: where the patch may have a crease (it is only
@@ -562,25 +588,7 @@ const MAX_ORDER: usize = 25;
 /// same pass leaves one step before the end), on the stack.
 fn basis(k: &[f64], deg: usize, sp: usize, u: f64) -> ([f64; MAX_ORDER], [f64; MAX_ORDER]) {
     let deg = deg.min(MAX_ORDER - 1);
-    let mut n = [0.0; MAX_ORDER];
-    let mut lower = [0.0; MAX_ORDER];
-    let mut left = [0.0; MAX_ORDER];
-    let mut right = [0.0; MAX_ORDER];
-    put(&mut n, 0, 1.0);
-    for j in 1..=deg {
-        if j == deg {
-            lower = n;
-        }
-        put(&mut left, j, u - at(k, sp + 1 - j));
-        put(&mut right, j, at(k, sp + j) - u);
-        let mut saved = 0.0;
-        for r in 0..j {
-            let t = at(&n, r) / (at(&right, r + 1) + at(&left, j - r));
-            put(&mut n, r, saved + at(&right, r + 1) * t);
-            saved = at(&left, j - r) * t;
-        }
-        put(&mut n, j, saved);
-    }
+    let (n, lower) = basis_values(k, deg, sp, u);
     let mut d1 = [0.0; MAX_ORDER];
     if deg > 0 {
         for r in 0..=deg {
@@ -670,6 +678,43 @@ impl Nurbs {
 
     fn v_domain(&self) -> (f64, f64) {
         (at(&self.vk, self.pv), at(&self.vk, self.nv))
+    }
+
+    /// The point at (u, v) (parameters clamped to the domain): [`Self::d1`]'s
+    /// point, bit for bit, without its derivatives (issue #1014): the same
+    /// basis functions, and the same sums of the weighted poles and of the
+    /// weights in the same order. `None` where the weights sum to no
+    /// positive number, or the point is not finite.
+    fn point(&self, u: f64, v: f64) -> Option<Point3> {
+        let (u0, u1) = self.u_domain();
+        let (v0, v1) = self.v_domain();
+        let (u, v) = (u.clamp(u0, u1), v.clamp(v0, v1));
+        if !u.is_finite() || !v.is_finite() {
+            return None;
+        }
+        let su = span(&self.uk, self.pu, self.nu, u);
+        let sv = span(&self.vk, self.pv, self.nv, v);
+        let (bu, _) = basis_values(&self.uk, self.pu.min(MAX_ORDER - 1), su, u);
+        let (bv, _) = basis_values(&self.vk, self.pv.min(MAX_ORDER - 1), sv, v);
+        let mut a = Vec3::ZERO;
+        let mut w = 0.0;
+        let (bu0, bv0) = (su.checked_sub(self.pu)?, sv.checked_sub(self.pv)?);
+        for i in 0..=self.pu {
+            for j in 0..=self.pv {
+                let idx = (bu0 + i) * self.nv + (bv0 + j);
+                let p = self.poles.get(idx)?.to_vec();
+                let wt = *self.w.get(idx)?;
+                let n = at(&bu, i) * at(&bv, j) * wt;
+                a = a + p * n;
+                w += n;
+            }
+        }
+        if !(w.is_finite() && w > 0.0) {
+            return None;
+        }
+        let s = a * (1.0 / w);
+        let p = Point3::new(s.x, s.y, s.z);
+        p.is_finite().then_some(p)
     }
 
     /// Point and first partial derivatives (parameters clamped to the domain).
@@ -1462,7 +1507,7 @@ impl ExactFace {
     fn eval(&self, u: f64, v: f64) -> Option<Point3> {
         match &self.geometry {
             Geometry::Quad(a) => Some(a.d1(u, v).0),
-            Geometry::Nurbs(n, _) => n.d1(u, v).map(|d| d.0),
+            Geometry::Nurbs(n, _) => n.point(u, v),
         }
     }
 

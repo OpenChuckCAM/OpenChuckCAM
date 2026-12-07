@@ -65,6 +65,52 @@ fn patch(seed: &mut u64) -> BSplinePatch {
     }
 }
 
+/// IMP-02, GC-07 (issue #1014): a B-spline point evaluated alone is the
+/// point evaluated with the derivatives, bit for bit, on rational patches
+/// with uneven and doubled knots, a ring closed in one piece and a patch of
+/// degree 14, at the knots, the domain's ends and beyond them (clamped).
+#[test]
+fn req_imp_02_a_b_spline_point_alone_is_the_point_with_its_derivatives() {
+    let mut seed = 29;
+    let mut patches: Vec<BSplinePatch> = (0..60).map(|_| patch(&mut seed)).collect();
+    patches.push(ring());
+    let mut high = patch(&mut seed);
+    high.degree_u = 14;
+    high.poles_u = 15;
+    high.knots_u = knots(15, 14, &mut seed);
+    high.poles = (0..15 * high.poles_v as usize)
+        .map(|i| Point3::new(i as f64, (i * i % 7) as f64, lcg(&mut seed)))
+        .collect();
+    high.weights = (0..high.poles.len())
+        .map(|_| 0.5 + lcg(&mut seed))
+        .collect();
+    patches.push(high);
+    let mut checked = 0;
+    for p in &patches {
+        let n = Nurbs::new(0, p).unwrap();
+        let mut us: Vec<f64> = p.knots_u.clone();
+        let mut vs: Vec<f64> = p.knots_v.clone();
+        us.extend([-0.5, 1.5, f64::MIN_POSITIVE, 1.0 - f64::EPSILON]);
+        vs.extend([-0.5, 1.5, f64::MIN_POSITIVE, 1.0 - f64::EPSILON]);
+        for _ in 0..40 {
+            us.push(lcg(&mut seed));
+            vs.push(lcg(&mut seed));
+        }
+        for &u in &us {
+            for &v in &vs {
+                let alone = n.point(u, v).map(|q| [q.x, q.y, q.z].map(f64::to_bits));
+                let with = n.d1(u, v).map(|d| [d.0.x, d.0.y, d.0.z].map(f64::to_bits));
+                assert_eq!(alone, with, "at ({u}, {v})");
+                checked += 1;
+            }
+        }
+    }
+    // Neither evaluates where the parameters are not numbers.
+    let n = Nurbs::new(0, &patches[0]).unwrap();
+    assert!(n.point(f64::NAN, 0.5).is_none() && n.d1(f64::NAN, 0.5).is_none());
+    assert!(checked > 100_000, "{checked}");
+}
+
 #[test]
 fn req_imp_02_derivative_bounds_hold_over_the_patch() {
     let mut seed = 3;
