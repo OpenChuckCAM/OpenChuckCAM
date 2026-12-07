@@ -1136,12 +1136,14 @@ Issue #1095; lane SIMUL-EDGE; 7 Dec 2026. What was built is described under Q1, 
   | step_flat | 0.0814 → 0.0522 mm | 2.5255 → 2.5234 mm | 34,694.4 → 34,544.4 mm³ |
   | step_ball | 0.0940 → 0.0498 mm | 2.5626 → 2.5626 mm | 34,518.6 → 34,593.1 mm³ |
 
+  The STEP ball again at a 0.05 mm cell (SE-3 only, 764 s): deepest overcut 0.0275 mm, most material left 2.5900 mm at the root corner; OI-2331 measured 0.094 mm there on `main`.
+
   No overcut is deeper than one cell on any case; the STEP ball's blade-tip cut (0.094 mm, OI-2331) and the STEP flat end's 0.081 mm are gone. The most material left is at the blade root corner on every case, as before (X 10 or X 38, the limit the record states). On the blisk ball, `main`'s warning "some moves leave up to 1.4744 mm of material" no longer appears. The programs are shorter and their cut length is less (blisk ball 28,029 → 12,822 mm).
-- **Coverage:** see the pull request; `cargo llvm-cov nextest --profile coverage -p openchuck-path` on the tests above.
+- **Coverage:** `cargo llvm-cov nextest --profile coverage -p openchuck-path` on the seed, OP-06, adaptive, twin-pin, crankshaft, short-move and repeated-drop tests (58 tests; one long adaptive test stopped after 22 minutes instrumented), then cleaned. Of the 230 changed lines of `simultaneous.rs` that are instrumented, 4 are not run: the probe's return where the seed finds nothing, the drive's branch with no ray line (both defensive, NFR-07), and `raised`, which is now reached only from the Thorough check's split (not among these tests).
 - **Checks:** `cargo fmt --all`; `cargo clippy --workspace --all-targets` with no warnings; `cargo xtask deps`, `licences`, `records` and `trace`.
 - **Environment:** a Linux cloud container, 4 cores, Intel Xeon @ 2.30 GHz.
 - **Not verified:**
-  - the material left at the blade tips themselves: `simulate` reports only the largest left, which is the root corner. Three of the four cases remove a little less material than `main` (up to 190 mm³, 0.5%), which these figures do not place; the verification sweep (SE-4, item 5 of the plan) measures the tips at 0.05 and 0.025 mm cells;
+  - the material left at the blade tips themselves: `simulate` reports only the largest left, which is the root corner. Three of the four cases remove a little less material than `main` (up to 190 mm³, 0.5%), which these figures do not place; the verification sweep (SE-4, item 5 of the plan) measures the tips at 0.05 and 0.025 mm cells (here only the STEP ball was run at 0.05 mm);
   - the property test over generated parts (item 4, SE-4);
   - the guide's figures of the crankshaft example (move counts and times on them may be out of date);
   - an air cut or a cut in wood (optional, through the owner checks).

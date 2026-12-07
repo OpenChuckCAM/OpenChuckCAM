@@ -71,3 +71,12 @@ summary: operation 'Simultaneous': 78869 moves, cut length 14732.3 mm, A travel 
       most material left: 2.5626 mm at (37.990, -14.961, -1.019)
       deepest overcut: 0.0498 mm at (44.040, -2.952, 17.426)
 simulated in 202.1 s
+## branch step_ball --cell 0.05
+summary: operation 'Simultaneous': 78869 moves, cut length 14732.3 mm, A travel 142585.1 deg, 0 A unwinds, programmed time 2:41:54
+  setup 'Setup 1': 1040 x 840 columns, 36.4 MB; material 72043.9 -> 37451.4 mm3
+    operation 'Simultaneous': 78869 moves, 1661721 poses, removed 34592.6 mm3
+      tool load: heaviest cut section 28.19 mm2 (limit 6.00, 12172 stretches past it); removal rate 346 mm3/min on average over the cutting time, 14141 at most
+    against the part: 15351076 surface samples, 15351076 counted
+      most material left: 2.5900 mm at (37.990, 11.472, 9.658)
+      deepest overcut: 0.0275 mm at (67.012, 0.477, 14.331)
+simulated in 763.8 s
