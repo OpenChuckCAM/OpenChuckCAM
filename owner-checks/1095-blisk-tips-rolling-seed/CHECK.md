@@ -37,7 +37,7 @@ From the command line, steps 3 and 5 can be run instead as `openchuck-cli simula
 | Old build, blade tips | some tips show a thin overcut (the 0.094 mm above) |
 | New build, blade tips | the tips are on size along their length; no overcut deeper than one cell; no band of material left along the tip |
 | Both builds, the root corner where the blades meet the hub | material left (about 2.5 mm), as before: a limit of the 3 mm tool there |
-| New build, the warning list | no "Material left … up to 1.47 mm" warning (the old build may show one on the STL blisk) |
+| The warning list | the old build warns "Material left … some moves leave up to 0.5732 mm"; the new build has no Material left warning |
 
 **Pass:** the new build's tips look finished and nothing is cut into them. **Fail:** a tip with a band of material left, or an overcut colour along it, in the new build.
 
