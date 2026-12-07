@@ -450,6 +450,8 @@ pub fn job_label(name: &str) -> Option<(&'static str, bool)> {
         "unreachable areas" => ("Finding the unreachable areas on the part", false),
         "prepare playback" => ("Simulating the cut part for playback", false),
         "prepare deviation colours" => ("Preparing deviation colours", false),
+        "generate deviation data" => ("Generating deviation data at the cursor", false),
+        "stock at deviation point" => ("Showing a deviation point", false),
         "save selection" => ("Saving the selection set", true),
         "edit selection" => ("Changing the selection set", true),
         _ => return None,

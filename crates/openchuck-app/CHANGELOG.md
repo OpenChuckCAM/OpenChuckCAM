@@ -4,6 +4,14 @@
 
 - **Added:** `SheetUnits` (`Millimetres`, the default, or `Inches`), `SetupSheet::with_parts_in` and the `SetupSheet::units` field, `Application::set_sheet_units` and `sheet_units`. An inch sheet opens with a Units section, gives every length with its unit and the millimetres of the values entered at the machine in brackets. The unit is an input of the sheet's bytes: the same project, version and unit give the same bytes. The default sheet and its snapshots are unchanged. G-code is unchanged.
 
+## Unreleased (SIM-UX, A1b; issue #454; decision 0747)
+
+- **Added:** deviation points A and B. `Application::start_current_deviation` measures the stock at a cursor afresh against the finished part and holds it as `stockplay::Mark::A` or `B` in the `StockPlayback` (a third replaces the older); `start_held_surface` gives its cut part, compact or refined; `StockPlayback::held_cursor`, `mark_at`, `release`, `compact_kept`, `deviation_bytes`, `set_deviation_memory` and `index_built`; `DEFAULT_DEVIATION_MEMORY` (1 GB). `SimulateSettings::deviation_memory_mb` and `DEVIATION_MEMORY_MB` ("Memory for deviation data").
+
+## Unreleased (posting speed; issue #698)
+
+- **Changed:** `Application::planned_files` takes each file's time from the posting and no longer assembles every file again.
+
 ## Unreleased (TOOL-LOAD, TL-1c; issue #844; decision 0698)
 
 - **Changed:** the Tool load warning words the cut section as "the material removed per millimetre the cutting edge in the material travels", following the simulation's measure along the engaged flute.

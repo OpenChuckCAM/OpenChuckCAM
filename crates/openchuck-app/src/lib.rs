@@ -54,6 +54,7 @@ pub mod memory;
 pub mod model;
 pub mod note_groups;
 pub mod operation;
+pub mod operation_summary;
 pub mod opflow;
 pub mod output_names;
 pub mod output_preview;

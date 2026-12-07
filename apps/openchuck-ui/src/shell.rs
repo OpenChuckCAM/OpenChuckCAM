@@ -127,9 +127,10 @@ const GENERATE_SELECTED_F5: KeyboardShortcut = KeyboardShortcut::new(Modifiers::
 /// The tooltip of "Memory a toolpath job may use" (issue #847, approved by
 /// the owner).
 const JOB_MEMORY_TOOLTIP: &str = "The share of this computer's memory one toolpath job may \
-     hold while it is made. If a job would need more (most often an operation whose Adaptive \
-     work limit is raised), it is stopped with an error, nothing is made for that operation, \
-     and the project is unchanged. This is a limit OpenChuckCAM keeps itself. It does not \
+     hold while it is made. If adaptive spacing would need more (most often an operation whose \
+     Adaptive work limit is raised), it is stopped with an error, nothing is made for that \
+     operation, and the project is unchanged. Other strategies, and other memory a job uses, \
+     are not limited by it. This is a limit OpenChuckCAM keeps itself. It does not \
      guarantee that the system will not stop the program when the computer runs short of \
      memory, for example because other programs are using it. Half of the computer's memory \
      is the default. Playback's checkpoints have their own limit.";
@@ -598,6 +599,8 @@ impl Shell {
         self.play.set_playback_memory(
             crate::memory::playback_memory(simulate.playback_memory_mb, self.physical_memory).0,
         );
+        self.play
+            .set_deviation_memory(simulate.deviation_memory_mb as usize * 1024 * 1024);
         self.apply_playback_with_generation();
         self.viewport
             .set_simulate_show(crate::viewport::SimulateShow {
@@ -1092,6 +1095,20 @@ impl Shell {
             crate::memory::playback_memory(simulate.playback_memory_mb, self.physical_memory).0,
         );
         self.apply_playback_with_generation();
+        self.settings_touched();
+    }
+
+    /// Sets "Memory for deviation data" in MB, brought into its range and
+    /// steps (decision 0747). Points held now keep within it at once.
+    fn set_deviation_memory_mb(&mut self, mb: u32) {
+        let simulate = openchuck_app::settings::SimulateSettings {
+            deviation_memory_mb: mb,
+            ..self.settings.simulate
+        }
+        .clamped();
+        self.settings.simulate.deviation_memory_mb = simulate.deviation_memory_mb;
+        self.play
+            .set_deviation_memory(simulate.deviation_memory_mb as usize * 1024 * 1024);
         self.settings_touched();
     }
 
@@ -2894,6 +2911,28 @@ impl Shell {
                      waits after a jump; less gives longer waits. The cut part shown is the same \
                      either way. The copies are never allowed to use more than this. A change \
                      applies the next time the cut part is prepared.",
+                );
+                let (least, _, most, step) = openchuck_app::settings::DEVIATION_MEMORY_MB;
+                let mut deviation_memory = self.settings.simulate.deviation_memory_mb;
+                ui.horizontal(|ui| {
+                    ui.label("Memory for deviation data (MB)");
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut deviation_memory)
+                                .range(least..=most)
+                                .speed(f64::from(step) / 8.0),
+                        )
+                        .changed()
+                    {
+                        action = Some(Box::new(move |s: &mut Self| {
+                            s.set_deviation_memory_mb(deviation_memory);
+                        }));
+                    }
+                });
+                ui.label(
+                    "Deviation points A and B each keep their cut part coloured in a compact \
+                     form. Past this memory they keep only what they need to colour it again, \
+                     and it is coloured again when you go to the point.",
                 );
                 let (least, _, most, step) = openchuck_app::memory::JOB_MEMORY_PERCENT;
                 let mut percent = self.settings.job_memory_percent;

@@ -327,7 +327,7 @@ fn plain(value: f64, decimals: usize) -> String {
 }
 
 /// Seconds as `h:mm:ss` or `m:ss`.
-fn clock(seconds: f64) -> String {
+pub(crate) fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0).round() as u64;
     let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
     if h > 0 {
