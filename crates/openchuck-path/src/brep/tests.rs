@@ -483,8 +483,9 @@ fn crosses(o: Point3, d: openchuck_types::geometry::Vec3, t: [Point3; 3]) -> Opt
 }
 
 /// Rays at the B-spline faces of the ray tests: 60 a face, aimed within the
-/// middle of its box from all round, and as many again aimed beside it, at
-/// a ring face closed in one piece and eight random rational patches.
+/// middle of its box from all round, as many again aimed beside it, and 24
+/// along the axes (a ray parallel to a box's sides), at a ring face closed
+/// in one piece and eight random rational patches.
 /// Calls `each` with the face, the ray and its length.
 fn rays_at_faces(
     mut each: impl FnMut(&super::ExactFace, Point3, openchuck_types::geometry::Vec3, f64),
@@ -503,14 +504,23 @@ fn rays_at_faces(
             0.5 * (b.min.z + b.max.z),
         );
         let size = (b.max - b.min).length();
-        for k in 0..120 {
-            let dir = Vec3::new(
-                lcg(&mut seed) - 0.5,
-                lcg(&mut seed) - 0.5,
-                lcg(&mut seed) - 0.5,
-            );
+        for k in 0..144 {
+            let dir = if k < 120 {
+                Vec3::new(
+                    lcg(&mut seed) - 0.5,
+                    lcg(&mut seed) - 0.5,
+                    lcg(&mut seed) - 0.5,
+                )
+            } else {
+                let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+                match (k / 2) % 3 {
+                    0 => Vec3::new(sign, 0.0, 0.0),
+                    1 => Vec3::new(0.0, sign, 0.0),
+                    _ => Vec3::new(0.0, 0.0, sign),
+                }
+            };
             let dir = dir * (1.0 / dir.length());
-            let spread = if k < 60 { 0.4 } else { 1.4 };
+            let spread = if (60..120).contains(&k) { 1.4 } else { 0.4 };
             let aim = centre
                 + Vec3::new(
                     lcg(&mut seed) - 0.5,

@@ -263,7 +263,7 @@ Not changed: a normal cone for rational patches (OI-1111) and any change to the 
 **Verification.**
 
 - Tests, written first (`openchuck-path`, library):
-  - `brep::tests::req_imp_02_a_ray_beside_a_b_spline_face_starts_no_solve`: 1,080 rays at a ring closed in one piece and eight random rational patches; for those the cells show to miss, no solve. Without the skip: "4882 solves for 710 rays that cross nothing".
+  - `brep::tests::req_imp_02_a_ray_beside_a_b_spline_face_starts_no_solve`: 1,296 rays (216 of them along the axes) at a ring closed in one piece and eight random rational patches; for those the cells show to miss, no solve. Without the skip: "7545 solves for 834 rays that cross nothing".
   - `brep::tests::req_imp_02_a_ray_cast_on_a_b_spline_face_gives_the_grids_crossings`: every ray's crossings equal the grid's alone, bit for bit (both kinds of ray, over 150 of each).
   - `brep::tests::req_imp_02_a_ray_that_misses_the_cells_misses_the_surface`: no ray the cells show to miss crosses a triangle of an independent 64 by 64 mesh of the surface.
   - `brep::tests::req_imp_02_a_b_spline_point_alone_is_the_point_with_its_derivatives`: the point alone equals `d1`'s point bit for bit at the knots, the domain's ends, beyond them and at random parameters of 62 patches (rational, uneven and doubled knots, a closed ring, degree 14): over 100,000 pairs.
