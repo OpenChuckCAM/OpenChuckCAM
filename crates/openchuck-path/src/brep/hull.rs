@@ -379,6 +379,41 @@ impl Bound {
         }
     }
 
+    /// The stretch of the ray from `o` along the unit vector `d`, up to
+    /// `max`, that lies in both boxes: its entry and exit distances, or
+    /// `None` when the ray misses them. The cell's surface lies in both
+    /// boxes, so a ray that misses them crosses no part of the cell.
+    pub fn ray_span(&self, o: Point3, d: Vec3, max: f64) -> Option<(f64, f64)> {
+        let size = (self.aabb.max - self.aabb.min).length() + o.to_vec().length();
+        let hair = 1e-9 * (1.0 + size);
+        let (mut t0, mut t1) = (0.0_f64, max);
+        let mut slab = |at: f64, rate: f64, lo: f64, hi: f64| -> bool {
+            if rate.abs() < 1e-300 {
+                return at >= lo - hair && at <= hi + hair;
+            }
+            let (a, b) = ((lo - hair - at) / rate, (hi + hair - at) / rate);
+            t0 = t0.max(a.min(b));
+            t1 = t1.min(a.max(b));
+            t0 <= t1
+        };
+        let b = &self.aabb;
+        if !(slab(o.x, d.x, b.min.x, b.max.x)
+            && slab(o.y, d.y, b.min.y, b.max.y)
+            && slab(o.z, d.z, b.min.z, b.max.z))
+        {
+            return None;
+        }
+        if let Some(f) = &self.oriented {
+            let w = o - f.origin;
+            for (axis, r) in f.axes.iter().zip(f.range) {
+                if !slab(w.dot(*axis), d.dot(*axis), r.0, r.1) {
+                    return None;
+                }
+            }
+        }
+        Some((t0, t1))
+    }
+
     /// A lower bound on the distance from `q` to any point of the cell.
     pub fn lower(&self, q: Point3) -> f64 {
         let b = &self.aabb;
