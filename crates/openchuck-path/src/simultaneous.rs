@@ -3638,8 +3638,16 @@ impl<'a> Plan<'a> {
                     // jumps further than its radius between two points as
                     // good as equal on the track (where the drive passes
                     // from one surface to another): the move is kept only as
-                    // moves through the raised tool at its middle.
-                    if (error > self.tolerance || jumps)
+                    // moves through the raised tool at its middle. A cut in
+                    // past the chord is raised too, not only one past the
+                    // tolerance: after every halving the move is read at its
+                    // middle alone (the track's middle can be on another
+                    // surface, so there are no quarter points), and the chord
+                    // is the margin for what one reading does not see
+                    // between its ends (issue #1095: a move 0.86 mm long
+                    // along a crank web's edge read 0.0093 mm at its middle
+                    // and cut 0.0107 mm).
+                    if (error > self.chord || jumps)
                         && depth < MAX_DEPTH + RAISES
                         && let Some(raised) = self.raised(a, b, &mid)
                     {
