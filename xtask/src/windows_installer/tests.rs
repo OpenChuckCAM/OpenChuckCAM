@@ -426,3 +426,107 @@ fn req_nfr_02_the_update_test_work_folder_is_an_ordinary_path_without_a_space() 
         assert!(rel.is_absolute(), "{}", rel.display());
     }
 }
+
+/// NFR-10: the licence and notice files an installer must carry are the stage's notices, not its
+/// programs or README.
+#[test]
+fn req_nfr_10_the_notice_files_are_the_licences_and_notices_of_the_stage() {
+    assert_eq!(
+        NOTICE_FILES,
+        [
+            "LICENSE.txt",
+            "OPENCASCADE-NOTICE.txt",
+            "LICENSE_LGPL_21.txt",
+            "OCCT_LGPL_EXCEPTION.txt",
+            "TOOL-DATA-CREDITS.txt",
+        ]
+    );
+    for name in NOTICE_FILES {
+        assert!(REQUIRED.contains(&name), "{name}");
+    }
+}
+
+/// NFR-10: a list of files that lacks a notice is reported, whatever its separators or case.
+#[test]
+fn req_nfr_10_a_file_list_without_a_notice_is_refused() {
+    let full: Vec<String> = REQUIRED.iter().map(|s| s.to_string()).collect();
+    assert!(notice_findings(&full).is_empty());
+    let nested: Vec<String> = NOTICE_FILES
+        .iter()
+        .map(|s| format!("$INSTDIR\\{}", s.to_lowercase()))
+        .collect();
+    assert!(notice_findings(&nested).is_empty());
+    for name in NOTICE_FILES {
+        let without: Vec<String> = full.iter().filter(|f| *f != name).cloned().collect();
+        let findings = notice_findings(&without);
+        assert_eq!(findings.len(), 1, "{name}: {findings:?}");
+        assert!(findings[0].contains(name));
+    }
+    // A name that only ends like a notice (`NOT-LICENSE.txt`) is not that notice.
+    let fake = vec!["NOT-LICENSE.txt".to_string()];
+    assert_eq!(notice_findings(&fake).len(), NOTICE_FILES.len());
+}
+
+/// NFR-10: the file list the installer is built from is held to the notices before `makensis` runs.
+#[test]
+fn req_nfr_10_a_manifest_without_a_notice_is_a_finding() {
+    let scratch = Scratch::new("manifest-notice");
+    let stage = stage(&scratch.0);
+    assert!(notice_findings(&manifest(&stage).unwrap()).is_empty());
+    std::fs::remove_file(stage.join("TOOL-DATA-CREDITS.txt")).unwrap();
+    let findings = notice_findings(&manifest(&stage).unwrap());
+    assert_eq!(findings.len(), 1);
+    assert!(findings[0].contains("TOOL-DATA-CREDITS.txt"));
+}
+
+/// The names `7z l -slt` prints, one `Path = ` line each; the first block is the archive itself.
+#[test]
+fn req_nfr_10_the_listing_of_an_installer_is_read_from_7z_output() {
+    let out = "7-Zip 23.01\n\n--\nPath = setup.exe\nType = Nsis\n\n----------\nPath = LICENSE.txt\nSize = 3\n\nPath = sub\\a.txt\nSize = 1\n\n";
+    assert_eq!(
+        parse_listing(out),
+        vec!["LICENSE.txt".to_string(), "sub\\a.txt".to_string()]
+    );
+    assert!(parse_listing("nothing here").is_empty());
+}
+
+/// NFR-10: the finished installer is listed and a missing notice fails the check. The lister is a
+/// stand-in script here; the release workflow uses 7-Zip.
+#[cfg(unix)]
+#[test]
+fn req_nfr_10_check_lists_the_installer_and_reports_a_missing_notice() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("listing");
+    let stage = stage(&scratch.0);
+    let installer = scratch.0.join("setup.exe");
+    let mut bytes = b"MZ".to_vec();
+    bytes.resize(20_000, 0);
+    std::fs::write(&installer, bytes).unwrap();
+    let lister = |name: &str, files: &[&str]| {
+        let path = scratch.0.join(name);
+        let mut body =
+            String::from("#!/bin/sh\nprintf -- '--\\nPath = setup.exe\\n\\n----------\\n'\n");
+        for f in files {
+            body.push_str(&format!("printf 'Path = {f}\\n\\n'\n"));
+        }
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    let all = lister("all.sh", &REQUIRED);
+    assert!(installer_findings(all.to_str().unwrap(), &installer).is_empty());
+    let short: Vec<&str> = REQUIRED
+        .iter()
+        .copied()
+        .filter(|n| *n != "OCCT_LGPL_EXCEPTION.txt")
+        .collect();
+    let some = lister("some.sh", &short);
+    let findings = installer_findings(some.to_str().unwrap(), &installer);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(findings[0].contains("OCCT_LGPL_EXCEPTION.txt"));
+    // A lister that is not there is a finding too: the check never passes without looking.
+    let findings = installer_findings("/nonexistent/7z", &installer);
+    assert_eq!(findings.len(), 1);
+    assert!(findings[0].contains("cannot list"));
+    let _ = stage;
+}
