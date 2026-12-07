@@ -670,12 +670,21 @@ jobs:
           name: traceability-report
           path: target/traceability.md
           if-no-files-found: ignore
+      # The cargo-deny container ships an older default toolchain, not the one rust-toolchain.toml
+      # pins; without `rust-version`, `rustup show` there fails with "override toolchain ... is not
+      # installed" before the action falls back to installing it. Read the pinned channel so the
+      # container installs and selects it first, and no version is written twice.
+      - name: Pinned toolchain for cargo deny
+        id: toolchain
+        if: always() && needs.changes.outputs.rust == 'true'
+        run: echo "channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
       - name: cargo deny (licences, advisories, sources)
         id: deny
         if: always() && needs.changes.outputs.rust == 'true'
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
+          rust-version: ${{ steps.toolchain.outputs.channel }}
       - name: cargo audit
         id: audit
         if: always() && needs.changes.outputs.rust == 'true'
