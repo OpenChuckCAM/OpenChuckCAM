@@ -153,6 +153,11 @@ fn req_ui_07_req_ui_12_req_gc_15_export_writes_and_history_use_the_departure_gua
             },
         ]);
     }
+    // Let the wheel's smooth scrolling finish, so the label is where it is
+    // clicked and not still moving.
+    for _ in 0..8 {
+        rig.frame(Vec::new());
+    }
     // The tick box is one of the dialog's own controls: it takes the typed
     // folder, as moving to another field does, so Write G-code writes where
     // the box says, with no question (issue #871, the owner's answer A).

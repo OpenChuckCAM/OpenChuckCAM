@@ -159,6 +159,10 @@ enum Action {
         /// Also write the setup sheet as HTML and PDF into the `--out` folder.
         #[arg(long)]
         setup_sheet: bool,
+        /// The unit the setup sheet's lengths are written in: `mm` (the
+        /// default) or `in`. The program is in millimetres either way.
+        #[arg(long, default_value = "mm")]
+        sheet_units: openchuck_app::SheetUnits,
         /// Write the files of this run even though an operation's path is
         /// partial (adaptive spacing met a limit or could not confirm a
         /// place; the warning says where). It acknowledges this run only.
@@ -774,6 +778,7 @@ fn run(cli: Cli) -> Result<()> {
             tool_numbers,
             grouping,
             setup_sheet,
+            sheet_units,
             acknowledge_partial_path,
             acknowledge_collision_warnings,
             thorough_gouge_check,
@@ -787,6 +792,7 @@ fn run(cli: Cli) -> Result<()> {
                 anyhow::bail!("--out needs --post: say which post to write the G-code with");
             }
             app.set_output_grouping(grouping);
+            app.set_sheet_units(sheet_units);
             if post.is_some() {
                 confirm_tool_numbers(&mut app, tool_numbers)?;
             }

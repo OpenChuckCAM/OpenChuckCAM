@@ -3032,12 +3032,11 @@ impl<'a> Plan<'a> {
         self.node_or_lost(track, axis, t).0
     }
 
-    /// [`Self::node`], and where it is `None`, what [`Self::shank_at`]
-    /// says at `t`: the place, when the tool would be lost there because
-    /// its shank would meet the part. Both come from the one drop of the
-    /// cutting part on the seed's line, which `shank_at` would make again
-    /// on the same line (OI-2286; lane SE-PERF's profile of #1014: on the
-    /// Subby tips every such drop repeated one just made).
+    /// [`Self::node`], and where it is `None`, the place, when the tool
+    /// would be lost there because its shank would meet the part. Both
+    /// come from the one drop of the cutting part on the seed's line, so
+    /// the shank check never drops it on the same line again (OI-2286;
+    /// the profile of #1014: every such drop repeated one just made).
     fn node_or_lost(
         &self,
         track: &Track,
@@ -3120,32 +3119,6 @@ impl<'a> Plan<'a> {
             }),
             None,
         )
-    }
-
-    /// Where the tool at `t` on `track` is lost because its shank would meet
-    /// the part: its X and A. `None` when there is no wider shank, or the
-    /// tool is lost for another reason or not at all.
-    fn shank_at(
-        &self,
-        track: &Track,
-        axis: &AxisPlan,
-        t: f64,
-    ) -> Option<crate::assemble::ShankBreak> {
-        self.body?;
-        let drive = self.drive_at(track, t)?;
-        let phi = axis.phi_at(t)?;
-        let a = Degrees(self.sense * (90.0 - phi));
-        let axis_dir = self.input.rotary.tool_axis(a);
-        let line = ToolLine {
-            origin: self.seed_tip(drive.point, drive.normal, axis_dir),
-            axis: axis_dir,
-        };
-        let floor = track.contour.map(|_| 0.0);
-        self.shank_clashes(&line, floor)
-            .then_some(crate::assemble::ShankBreak {
-                x: drive.point.x,
-                a: a.0,
-            })
     }
 
     /// Where the tip goes for the tool's point with outward normal `-n` to
@@ -3421,7 +3394,10 @@ impl<'a> Plan<'a> {
     /// [`refine`](Self::refine) with the drop at the middle already known
     /// (`Some(middle)`), as it is for each half of a move that was split: the
     /// quarter points of the move are the middles of its halves, so each
-    /// drop is made once (decision record 0133).
+    /// drop is made once (decision record 0133). A middle comes as
+    /// [`Self::node_or_lost`] gives it: where it is lost, whether the
+    /// shank broke it is known from the same drop, and the cutting part is
+    /// not dropped on its line again (OI-2286).
     #[allow(clippy::too_many_arguments)]
     fn refine_from(
         &self,
@@ -3430,7 +3406,7 @@ impl<'a> Plan<'a> {
         a: &Node,
         b: &Node,
         depth: u32,
-        middle: Option<Option<Node>>,
+        middle: Option<(Option<Node>, Option<crate::assemble::ShankBreak>)>,
         out: &mut Refined,
     ) -> Result<()> {
         let t = 0.5 * (a.t + b.t);
@@ -3438,11 +3414,7 @@ impl<'a> Plan<'a> {
         // fails too (OP-20).
         // A middle lost because the shank would meet the part breaks the
         // pass, as on a hidden surface (decision record 0368).
-        let (middle, shank_mid) = match middle {
-            Some(None) => (None, self.shank_at(track, axis, t)),
-            Some(given) => (given, None),
-            None => self.node_or_lost(track, axis, t),
-        };
+        let (middle, shank_mid) = middle.unwrap_or_else(|| self.node_or_lost(track, axis, t));
         // Set where the pass breaks on this move: the move is then a link,
         // not a cut, and the gouge check has nothing to prove on it (the
         // review of 2 Dec 2026, the broken-move finding).
@@ -3465,7 +3437,7 @@ impl<'a> Plan<'a> {
                     // blisk) all three can miss while the tool sweeps through
                     // a wall between them, so the move is split (decision
                     // record 0363 item 2).
-                    let quarter = |n: &Option<Node>| match n {
+                    let quarter = |(n, _): &(Option<Node>, _)| match n {
                         Some(q) => {
                             let (line, drop) = self.straight_drop(a, b, q);
                             self.deviation_of(track, q, &line, drop)
@@ -3474,8 +3446,8 @@ impl<'a> Plan<'a> {
                         }
                         None => self.gappy(track),
                     };
-                    let first = self.node(track, axis, 0.5 * (a.t + mid.t));
-                    let second = self.node(track, axis, 0.5 * (mid.t + b.t));
+                    let first = self.node_or_lost(track, axis, 0.5 * (a.t + mid.t));
+                    let second = self.node_or_lost(track, axis, 0.5 * (mid.t + b.t));
                     if over.is_none_or(|e| e.abs() > self.chord)
                         || clash_mid()
                         || self.long_move_cuts(track, axis, a, b)
