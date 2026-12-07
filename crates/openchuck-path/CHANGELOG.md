@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (issue #1014; the follow-up of 7 Dec 2026 to decision 0277, proposed; not breaking, output unchanged)
+
+- **Changed, faster; output unchanged:** a ray cast on a B-spline face (`BrepSurface::cast_ray`, `ExactFace::ray_hits`) that misses the boxes of every hull cell of the face starts no solve; otherwise the solves from the face's grid run as before, so the crossings are the same bits.
+- **Changed, faster; output unchanged:** a B-spline face's point is evaluated without its partial derivatives (in the exact drop's trim-edge search and wherever else a point alone is asked for); the point is the same bits.
+- **Changed text:** the ball-end tooltip of `exact_contact` adds "and about 3 times for simultaneous finishing on a part with many curved faces".
+
 ## 0.90.0
 
 - **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.
