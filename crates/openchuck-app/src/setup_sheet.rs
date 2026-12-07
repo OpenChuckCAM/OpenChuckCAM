@@ -404,7 +404,7 @@ fn describe_shape(tool: &ToolSnapshot, units: SheetUnits) -> String {
     // The radii read without a unit in millimetres, as they always have.
     let radius = |value: f64| match units {
         SheetUnits::Millimetres => mm(value),
-        SheetUnits::Inches => units.len(value),
+        SheetUnits::Inches => units.entered(value),
     };
     match &tool.tool.shape {
         ToolShape::BullNose { corner_radius } => {
@@ -428,7 +428,7 @@ fn describe_shape(tool: &ToolSnapshot, units: SheetUnits) -> String {
         } => format!(
             "{name}, {} deg, tip {}",
             plain(included_angle.0, 2),
-            units.len(tip_diameter.0)
+            units.entered(tip_diameter.0)
         ),
         _ => name,
     }

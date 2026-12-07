@@ -1701,3 +1701,21 @@ fn req_gc_12_req_ui_18_req_nfr_08_the_inch_sheets_match_their_snapshots() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// GC-12, UI-18: a tool's shape dimensions on an inch sheet give their
+/// millimetres in brackets, as its other dimensions do, and the millimetre
+/// sheet reads as before.
+#[test]
+fn req_gc_12_req_ui_18_tool_shape_dimensions_give_their_millimetres_in_inches() {
+    let (dir, mut app) = sheet_project();
+    let mut tool = app.project().tools()[0].clone();
+    tool.tool.shape = ToolShape::BullNose {
+        corner_radius: Millimetres(1.27),
+    };
+    app.execute(Command::Replace(Item::Tool(tool))).unwrap();
+    let type_cell = |app: &Application| cell_rows(&plain_sheet(app, None), "Tools")[0][2].clone();
+    assert_eq!(type_cell(&app), "bull nose, corner R1.27");
+    app.set_sheet_units(openchuck_app::SheetUnits::Inches);
+    assert_eq!(type_cell(&app), "bull nose, corner R0.0500 in (1.270 mm)");
+    std::fs::remove_dir_all(dir).unwrap();
+}
