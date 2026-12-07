@@ -6,6 +6,10 @@
 - **Changed, faster; output unchanged:** a B-spline face's point is evaluated without its partial derivatives (in the exact drop's trim-edge search and wherever else a point alone is asked for); the point is the same bits.
 - **Changed text:** the ball-end tooltip of `exact_contact` adds "and about 3 times for simultaneous finishing on a part with many curved faces".
 
+## Unreleased (issue #1095; decision 0729, Q1 A; not breaking, output change)
+
+- **Changed output (simultaneous finishing, every operation, saved or new):** on every pass the drive's rays reach (spiral, rings, axial, held steps between rings, and the axial pattern's probes for adaptive spacing), each tool position is placed by the continuous seed: the tool is dropped along the drive's ray, turned about its centre (a round tip's centre, or a flat bottom's tip) to the planned axis, and dropped again. The placed tool moves continuously along a pass, so at a sharp convex edge it rolls round the edge instead of jumping across it. For a ball or tapered ball the drive point and its normal are read where the ray-dropped tool touches the surface, so the axis follows the normal where the tool cuts. The flat-bottom blend of the old seed is kept only on hidden-surface passes, whose tools are still placed touching their drive points. The axial pattern's probe now makes up to three geometry queries (`probe_cost` 3), so adaptive spacing's work limit is met a little sooner. No API change.
+
 ## 0.90.0
 
 - **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.

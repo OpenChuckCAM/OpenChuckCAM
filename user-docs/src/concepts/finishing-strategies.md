@@ -38,6 +38,8 @@ Watch for
 
 The part turns while the cutter moves, so the tool meets each point of the surface close to straight on, along the surface normal. This is true 4-axis machining.
 
+At a sharp edge, such as a blade's tip, the tool rolls round the edge, turning from one face's normal to the other's, so the edge is finished rather than jumped across.
+
 Good for
 : Curved shapes where the cutting angle has to change along a pass, undercuts and the walls of slots that a straight approach cannot see, and sections that are off the rotary axis, such as the pin of a crank, which it drives round their own centre.
 

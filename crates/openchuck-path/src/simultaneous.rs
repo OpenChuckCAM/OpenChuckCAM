@@ -2890,6 +2890,23 @@ impl<'a> Plan<'a> {
             && let Some(first) = self.input.surface.drop_tool(self.drop_profile, &line)
             && let Ok(to_centre) = UnitVec3::new(first.tip + line.axis.get() * h - first.contact)
         {
+            let centre = first.tip + line.axis.get() * h;
+            // On an exact face, the exact surface point nearest the
+            // centre: where an exact drop touches, and where a drop on the
+            // triangles would touch the exact face.
+            if exact
+                && let Some(q) = self.input.surface.project(centre)
+                && q.position.is_some()
+            {
+                let phi = polar(q.normal.get())?;
+                return Some(Drive {
+                    point: q.point,
+                    normal: q.normal,
+                    phi,
+                    exact,
+                    first: Some(first),
+                });
+            }
             let normal = if exact {
                 to_centre
             } else {

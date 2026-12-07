@@ -724,8 +724,28 @@ impl Plan<'_> {
             return false;
         }
         let th = (p.z - cz).atan2(p.y - cy).to_degrees();
-        self.ray(zone, x, th)
+        if !self
+            .ray(zone, x, th)
             .is_some_and(|h| (h.point - p).length() <= VISIBLE_GAP)
+        {
+            return false;
+        }
+        // A round tip is placed by the continuous seed, dropped along the
+        // ray through its centre (decision record 0729, Q1 A): the drive's
+        // passes finish `p` only where the tool dropped along the ray through
+        // the centre it would have resting on `p` comes to rest there.
+        let h = super::pivot_height(self.drop_profile);
+        if h <= 0.0 {
+            return true;
+        }
+        let Ok(n) = UnitVec3::new(facet) else {
+            return true;
+        };
+        let centre = p + n.get() * h;
+        let at = (centre.z - cz).atan2(centre.y - cy).to_degrees();
+        self.ray_line(zone, x, at)
+            .and_then(|line| self.input.surface.drop_tool(self.drop_profile, &line))
+            .is_some_and(|c| (c.contact - p).length() <= VISIBLE_GAP)
     }
 
     /// The runs of points on `chains` at `x` the drive's rays do not meet,
