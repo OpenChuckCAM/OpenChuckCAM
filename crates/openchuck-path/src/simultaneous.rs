@@ -2886,9 +2886,15 @@ impl<'a> Plan<'a> {
         // slips past (beside a pin, through a gap narrower than the tool's
         // reach) still drives the tool where the tool rests on the part.
         let h = pivot_height(self.drop_profile);
-        if h > 0.0 {
-            return self.drive_of_round_tip(track, x, th, h);
+        if h > 0.0
+            && let Some(drive) = self.drive_of_round_tip(track, x, th, h)
+        {
+            return Some(drive);
         }
+        // Elsewhere, and where that tool finds nothing to rest on though the
+        // ray meets the part (an exact part's drop with no answer between two
+        // faces, issue #1009), the ray's own point: the axis plan runs on,
+        // and the tool's own drop there decides whether a tool is placed.
         let hit = self.ray(track.zone, x, th)?;
         let exact = hit.position.is_some();
         let normal = if exact {
