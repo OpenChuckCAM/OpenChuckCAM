@@ -542,7 +542,7 @@ proptest! {
             // time is left out, not waited for.
             let (tx, rx) = std::sync::mpsc::channel();
             let worker_profile = profile.clone();
-            std::thread::spawn(move || {
+            let worker = std::thread::spawn(move || {
                 let convex = ConvexTool::new(&worker_profile).unwrap();
                 let geometry = Geometry::of_mesh(&shaft().mesh).unwrap();
                 for k in 0..=24 {
@@ -553,11 +553,22 @@ proptest! {
                     }
                 }
             });
-            while let Ok((k, depth)) = rx.recv_timeout(std::time::Duration::from_secs(10)) {
-                prop_assert!(
-                    depth <= allowed + 2e-3,
-                    "shape {shape} pose {k}/24: the checker reads {depth}"
-                );
+            loop {
+                match rx.recv_timeout(std::time::Duration::from_secs(10)) {
+                    Ok((k, depth)) => {
+                        prop_assert!(
+                            depth <= allowed + 2e-3,
+                            "shape {shape} pose {k}/24: the checker reads {depth}"
+                        );
+                    }
+                    // A pose not read in time is left out, as above.
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+                    // The worker has ended: all poses read, or it panicked.
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                        prop_assert!(worker.join().is_ok(), "the checker's worker panicked");
+                        break;
+                    }
+                }
             }
         }
     }
