@@ -208,14 +208,19 @@ fn pivot_height(profile: &RevolvedProfile) -> f64 {
 /// while its lean turns from one face's to the other's, and it rolls round
 /// the edge instead of jumping across it. Nothing detects an edge, so a
 /// mesh's facet boundaries and an exact part's face boundaries are treated
-/// alike. `None` when the tool on the ray touches nothing.
+/// alike. `first` is that drop along `ray` where it has been made already.
+/// `None` when the tool on the ray touches nothing.
 fn rolling_seed(
     surface: &dyn crate::surface::SurfaceSource,
     profile: &RevolvedProfile,
     ray: &ToolLine,
+    first: Option<Contact>,
     axis: UnitVec3,
 ) -> Option<ToolLine> {
-    let first = surface.drop_tool(profile, ray)?;
+    let first = match first {
+        Some(first) => first,
+        None => surface.drop_tool(profile, ray)?,
+    };
     let h = pivot_height(profile);
     let centre = first.tip + ray.axis.get() * h;
     Some(ToolLine {
@@ -864,6 +869,9 @@ struct Drive {
     phi: f64,
     /// Whether the answer came from an exact face.
     exact: bool,
+    /// The continuous seed's first drop, along the drive's ray, where the
+    /// drive was read from it (a round tip).
+    first: Option<Contact>,
 }
 
 /// The tool axis angle along a track: the taut string through the band, as
@@ -2337,6 +2345,7 @@ impl Family for Stations<'_> {
             self.plan.input.surface,
             self.plan.drop_profile,
             &self.plan.ray_line(zone, x, th)?,
+            None,
             axis,
         )?;
         let contact = self
@@ -2871,6 +2880,36 @@ impl<'a> Plan<'a> {
     fn drive(&self, track: &Track, x: f64, th: f64) -> Option<Drive> {
         let hit = self.ray(track.zone, x, th)?;
         let exact = hit.position.is_some();
+        // A round tip (a ball, a tapered ball) touches where the tool the
+        // continuous seed drops along this ray touches, whatever its lean,
+        // so the drive is read there: the axis then follows the normal
+        // where the tool cuts (OP-06), and that drop is the seed's first.
+        let h = pivot_height(self.drop_profile);
+        if h > 0.0
+            && let Some(line) = self.ray_line(track.zone, x, th)
+            && let Some(first) = self.input.surface.drop_tool(self.drop_profile, &line)
+            && let Ok(to_centre) = UnitVec3::new(first.tip + line.axis.get() * h - first.contact)
+        {
+            let normal = if exact {
+                to_centre
+            } else {
+                let (cy, cz) = self
+                    .zones
+                    .get(track.zone)
+                    .map_or((0.0, 0.0), |z| z.centre_at(x));
+                let at =
+                    polar(Vec3::new(0.0, first.contact.y - cy, first.contact.z - cz)).unwrap_or(th);
+                self.smoothed_normal(track.zone, first.contact.x, at, first.contact, to_centre)
+            };
+            let phi = polar(normal.get())?;
+            return Some(Drive {
+                point: first.contact,
+                normal,
+                phi,
+                exact,
+                first: Some(first),
+            });
+        }
         let normal = if exact {
             hit.normal
         } else {
@@ -2882,6 +2921,7 @@ impl<'a> Plan<'a> {
             normal,
             phi,
             exact,
+            first: None,
         })
     }
 
@@ -2898,6 +2938,7 @@ impl<'a> Plan<'a> {
             normal,
             phi: polar(normal.get()).unwrap_or(0.0),
             exact,
+            first: None,
         })
     }
 
@@ -3110,7 +3151,13 @@ impl<'a> Plan<'a> {
             None => {
                 let (x, th) = track.at(t);
                 let Some(line) = self.ray_line(track.zone, x, th).and_then(|ray| {
-                    rolling_seed(self.input.surface, self.drop_profile, &ray, axis_dir)
+                    rolling_seed(
+                        self.input.surface,
+                        self.drop_profile,
+                        &ray,
+                        drive.first,
+                        axis_dir,
+                    )
                 }) else {
                     return (None, None);
                 };
@@ -5785,7 +5832,7 @@ mod tests {
                 };
                 let (s, c) = (th + tilt).to_radians().sin_cos();
                 let axis = UnitVec3::new(Vec3::new(0.0, c, s)).unwrap();
-                let line = rolling_seed(surface, profile, &ray, axis).unwrap();
+                let line = rolling_seed(surface, profile, &ray, None, axis).unwrap();
                 surface.drop_tool(profile, &line).unwrap()
             })
             .collect()
