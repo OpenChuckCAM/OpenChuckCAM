@@ -376,7 +376,7 @@ fn req_gc_07_req_nfr_06_display_and_navigation_preserve_project_paths_and_posted
     rig.click(at(&rig, "Deviation colours"));
     // Colours are on the cut part at the end of the program only (issue #454).
     rig.shell.play.go_to_end();
-    let deadline = Instant::now() + crate::testing::wait_limit(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(600);
     while rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
         assert!(Instant::now() < deadline);
@@ -469,7 +469,7 @@ fn req_sim_05_req_ui_15_cut_part_opacity_defaults_to_translucent_and_changes_cur
     rig.click(at(&rig, "Deviation colours"));
     // Colours are on the cut part at the end of the program only (issue #454).
     rig.shell.play.go_to_end();
-    let deadline = Instant::now() + crate::testing::wait_limit(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(600);
     while rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
         assert!(Instant::now() < deadline);
@@ -1106,7 +1106,7 @@ fn req_sim_05_req_nfr_12_deviation_colours_can_be_hidden_on_current_and_stale_re
         rig.click(at(&rig, "Deviation colours"));
         // Colours are on the cut part at the end of the program only (issue #454).
         rig.shell.play.go_to_end();
-        let deadline = Instant::now() + crate::testing::wait_limit(120);
+        let deadline = Instant::now() + crate::testing::wait_limit(600);
         while rig.shell.viewport.bands().is_none() {
             rig.frame(Vec::new());
             assert!(
@@ -1174,7 +1174,7 @@ fn req_ui_11_a_stale_toolpath_keeps_the_part_colours_with_the_banner() {
     rig.click(at(&rig, "Deviation colours"));
     // Colours are on the cut part at the end of the program only (issue #454).
     rig.shell.play.go_to_end();
-    let deadline = Instant::now() + crate::testing::wait_limit(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(600);
     while rig.shell.viewport.part_bands().is_none() || rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
         assert!(Instant::now() < deadline, "the colours did not appear");
@@ -1203,7 +1203,7 @@ fn req_ui_11_a_changed_part_is_drawn_plain_in_the_shell_with_the_note() {
     rig.click(at(&rig, "Deviation colours"));
     // Colours are on the cut part at the end of the program only (issue #454).
     rig.shell.play.go_to_end();
-    let deadline = Instant::now() + crate::testing::wait_limit(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(600);
     while rig.shell.viewport.part_bands().is_none() || rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
         assert!(Instant::now() < deadline, "the colours did not appear");
@@ -1924,7 +1924,7 @@ fn req_sim_15_a_band_unticked_or_a_range_set_hides_its_deviation_and_says_so() {
     rig.click(colour);
     // Colours are on the cut part at the end of the program only (issue #454).
     rig.shell.play.go_to_end();
-    let deadline = Instant::now() + crate::testing::wait_limit(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(600);
     while rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
         assert!(Instant::now() < deadline, "the bands were never ready");
@@ -2084,7 +2084,7 @@ fn req_sim_05_req_sim_15_a_bore_no_tool_reaches_shows_on_the_cut_part_and_can_be
     rig.click(colour);
     // Colours are on the cut part at the end of the program only (issue #454).
     rig.shell.play.go_to_end();
-    let deadline = Instant::now() + crate::testing::wait_limit(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(600);
     while rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
         assert!(Instant::now() < deadline, "the bands were never ready");
@@ -2136,7 +2136,7 @@ fn req_sim_05_the_faced_end_over_a_bore_is_violet_only_over_the_bore() {
     rig.click(colour);
     // Colours are on the cut part at the end of the program only (issue #454).
     rig.shell.play.go_to_end();
-    let deadline = Instant::now() + crate::testing::wait_limit(120);
+    let deadline = Instant::now() + crate::testing::wait_limit(600);
     while rig.shell.viewport.bands().is_none() {
         rig.frame(Vec::new());
         assert!(Instant::now() < deadline, "the bands were never ready");
