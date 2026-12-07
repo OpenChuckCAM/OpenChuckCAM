@@ -259,6 +259,24 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
         crate::gap::on_mesh(self.tessellation(), profile, line, query, &|_| 0.0, 0.0)
     }
 
+    /// The triangles [`tool_gap`](Self::tool_gap) answers on for queries
+    /// with the limit `limit`, each with its error against the part's own
+    /// surface, for the Thorough gouge check's proof of a move (decision
+    /// record 0752), which separates the tool from them. The default is the
+    /// tessellation with no errors, a mesh being its own surface; an exact
+    /// source gives the (refined) triangles its gap queries use. A source
+    /// whose `tool_gap` answers on other geometry gives `None`, and its
+    /// moves are checked by the sampled check alone.
+    fn gap_triangles(&self, limit: f64) -> Option<crate::GapTriangles> {
+        let _ = limit;
+        let mesh = self.tessellation().clone();
+        Some(crate::GapTriangles {
+            second_from: mesh.triangles.len(),
+            mesh,
+            errors: Vec::new(),
+        })
+    }
+
     /// The largest distance, in millimetres, of a triangle
     /// [`tool_gap`](Self::tool_gap) answers on from the part's own surface:
     /// 0 for a mesh, which is its own surface; for an exact (B-rep) source,

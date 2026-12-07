@@ -54,6 +54,7 @@ pub mod memory;
 pub mod model;
 pub mod note_groups;
 pub mod operation;
+pub mod operation_summary;
 pub mod opflow;
 pub mod output_names;
 pub mod output_preview;
@@ -144,7 +145,8 @@ pub use selection::{
     SelectionUse, TriangleSet,
 };
 pub use setup_sheet::{
-    Clock, FixedClock, SetupSheet, SheetBody, SheetSection, SystemClock, Traceability, iso8601_utc,
+    Clock, FixedClock, SetupSheet, SheetBody, SheetSection, SheetUnits, SystemClock, Traceability,
+    iso8601_utc,
 };
 pub use simulation::{OperationSimulation, SetupSimulation, SimulationReport};
 
@@ -272,6 +274,8 @@ pub struct Application {
     /// The user's file name templates (issues 308 and 310); the defaults
     /// give the names written before templates existed.
     file_names: output_names::FileNameTemplates,
+    /// The unit the setup sheet's lengths are written in (decision 0737).
+    sheet_units: SheetUnits,
     /// Playback's checkpoints kept while simulating, within this many bytes
     /// ("Generate playback information with toolpath generation", decision
     /// record 0333); `None` keeps none, and playback simulates again.
@@ -379,6 +383,7 @@ impl Application {
             actions: Vec::new(),
             clock: Box::new(SystemClock),
             file_names: output_names::FileNameTemplates::default(),
+            sheet_units: SheetUnits::default(),
             playback_with_generation: None,
             part_colours: std::sync::Arc::default(),
         })
@@ -1966,6 +1971,19 @@ impl Application {
         self.file_names = templates;
     }
 
+    /// Writes the setup sheet's lengths in `units` from now on (GC-12; decision
+    /// 0737 item 7). Like the file name templates it is the user's choice and
+    /// an input of the sheet's bytes, not stored in the project. Millimetres
+    /// until set.
+    pub fn set_sheet_units(&mut self, units: SheetUnits) {
+        self.sheet_units = units;
+    }
+
+    /// The unit the setup sheet's lengths are written in.
+    pub fn sheet_units(&self) -> SheetUnits {
+        self.sheet_units
+    }
+
     /// The file name templates in use.
     pub fn file_name_templates(&self) -> &output_names::FileNameTemplates {
         &self.file_names
@@ -2296,10 +2314,16 @@ impl Application {
             .transpose()
             .map(|post| post.map(|post| post.options))
             .map_err(|error| error.to_string());
-        SetupSheet::with_parts(&self.document.project, &self.strategies, toolpath, &part)
-            .with_block_time(&self.document.project, toolpath, options)
-            .with_program_files(&[])
-            .with_traceability(&self.traceability())
+        SetupSheet::with_parts_in(
+            &self.document.project,
+            &self.strategies,
+            toolpath,
+            &part,
+            self.sheet_units,
+        )
+        .with_block_time(&self.document.project, toolpath, options)
+        .with_program_files(&[])
+        .with_traceability(&self.traceability())
     }
 
     /// The selected post's same-run setup sheet, including its adjusted
@@ -2371,11 +2395,12 @@ impl Application {
                 .extent?;
             Some(extent.in_setup(&setup.frame))
         };
-        let mut sheet = SetupSheet::with_parts(
+        let mut sheet = SetupSheet::with_parts_in(
             &run.project,
             &self.strategies,
             Some(run.posted_toolpath.as_ref().unwrap_or(&run.toolpath)),
             &part,
+            self.sheet_units,
         )
         .with_short_blocks(&run.project, &run.short_blocks);
         if let Some((settings, sources)) = run.effective_short_blocks {

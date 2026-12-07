@@ -23,6 +23,9 @@ Output folder
 File names
 : **Program files** and **Setup sheet** name patterns. The defaults are `{n}-{contents}` (for example `01-setup-1.nc`; the post adds the extension) and `{project}-setup-sheet` (written as `.html` and `.pdf`). Open **Fields** for the list, such as `{project}`, `{setup}`, `{operation}`, `{tool}` and `{date}`. **Reset** returns to the default. The patterns are kept for every project on this computer.
 
+Setup sheet units
+: **mm** or **in**, for the lengths on the setup sheet. It starts as the unit the **mm | in** switch shows, and your choice here is for this dialog only. An inch sheet opens with a line saying that its lengths are in inches and that the program is in millimetres (`G21`). Every length carries its unit, and the values you enter at the machine (the work zero, the part offset, the safe Z and clearance radius, the stock size and the tool's diameter and lengths) also give their millimetres in brackets, for example `0.7500 in (19.050 mm)`. The G-code is the same either way.
+
 Tool numbers
 : The T numbers the program will use. **Keep as saved**, **Renumber in order of use**, or **By hand**, then **Confirm numbers** or **Use these numbers**. The numbers are saved in the project, so the next export gives the same G-code; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the change.
 
