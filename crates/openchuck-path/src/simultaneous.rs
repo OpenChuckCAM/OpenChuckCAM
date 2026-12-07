@@ -208,17 +208,18 @@ fn pivot_height(profile: &RevolvedProfile) -> f64 {
 /// while its lean turns from one face's to the other's, and it rolls round
 /// the edge instead of jumping across it. Nothing detects an edge, so a
 /// mesh's facet boundaries and an exact part's face boundaries are treated
-/// alike. `first` is that drop along `ray` where it has been made already.
+/// alike. `first` is that drop along `ray` where it has been made already
+/// (`Some(None)` where it found nothing).
 /// `None` when the tool on the ray touches nothing.
 fn rolling_seed(
     surface: &dyn crate::surface::SurfaceSource,
     profile: &RevolvedProfile,
     ray: &ToolLine,
-    first: Option<Contact>,
+    first: Option<Option<Contact>>,
     axis: UnitVec3,
 ) -> Option<ToolLine> {
     let first = match first {
-        Some(first) => first,
+        Some(first) => first?,
         None => surface.drop_tool(profile, ray)?,
     };
     let h = pivot_height(profile);
@@ -869,9 +870,10 @@ struct Drive {
     phi: f64,
     /// Whether the answer came from an exact face.
     exact: bool,
-    /// The continuous seed's first drop, along the drive's ray, where the
-    /// drive was read from it (a round tip).
-    first: Option<Contact>,
+    /// The continuous seed's first drop, along the drive's ray, where it
+    /// has been made (a round tip): `Some(None)` where it found nothing, so
+    /// the seed does not drop on the same line again (OI-2286).
+    first: Option<Option<Contact>>,
 }
 
 /// The tool axis angle along a track: the taut string through the band, as
@@ -2886,10 +2888,17 @@ impl<'a> Plan<'a> {
         // slips past (beside a pin, through a gap narrower than the tool's
         // reach) still drives the tool where the tool rests on the part.
         let h = pivot_height(self.drop_profile);
+        let mut first = None;
         if h > 0.0
-            && let Some(drive) = self.drive_of_round_tip(track, x, th, h)
+            && let Some(line) = self.ray_line(track.zone, x, th)
         {
-            return Some(drive);
+            let dropped = self.input.surface.drop_tool(self.drop_profile, &line);
+            if let Some(contact) = dropped
+                && let Some(drive) = self.drive_of_round_tip(track, x, th, &line, contact)
+            {
+                return Some(drive);
+            }
+            first = Some(dropped);
         }
         // Elsewhere, and where that tool finds nothing to rest on though the
         // ray meets the part (an exact part's drop with no answer between two
@@ -2908,16 +2917,21 @@ impl<'a> Plan<'a> {
             normal,
             phi,
             exact,
-            first: None,
+            first,
         })
     }
 
-    /// [`Self::drive`] for a tool whose tip is round, its centre `h` above
-    /// the tip.
-    fn drive_of_round_tip(&self, track: &Track, x: f64, th: f64, h: f64) -> Option<Drive> {
-        let line = self.ray_line(track.zone, x, th)?;
-        let first = self.input.surface.drop_tool(self.drop_profile, &line)?;
-        let centre = first.tip + line.axis.get() * h;
+    /// [`Self::drive`] for a tool whose tip is round, from its drop `first`
+    /// along the ray's `line`.
+    fn drive_of_round_tip(
+        &self,
+        track: &Track,
+        x: f64,
+        th: f64,
+        line: &ToolLine,
+        first: Contact,
+    ) -> Option<Drive> {
+        let centre = first.tip + line.axis.get() * pivot_height(self.drop_profile);
         // On an exact face, the exact surface point nearest the centre:
         // where an exact drop touches, and where a drop on the triangles
         // would touch the exact face.
@@ -2930,7 +2944,7 @@ impl<'a> Plan<'a> {
                 normal: q.normal,
                 phi,
                 exact: true,
-                first: Some(first),
+                first: Some(Some(first)),
             });
         }
         // On triangles, the smoothed normal, read with the drive's rays
@@ -2949,7 +2963,7 @@ impl<'a> Plan<'a> {
             normal,
             phi,
             exact: false,
-            first: Some(first),
+            first: Some(Some(first)),
         })
     }
 
@@ -3447,8 +3461,16 @@ impl<'a> Plan<'a> {
     /// move between them would dip into the corner. This pose touches both,
     /// so the move is kept as two moves through it.
     fn raised(&self, a: &Node, b: &Node, at: &Node) -> Option<Node> {
-        let (line, a_lin) = self.straight_pose(a, b, at);
-        let contact = self.input.surface.drop_tool(self.drop_profile, &line)?;
+        let (_, contact) = self.straight_drop(a, b, at);
+        self.raised_on(a, b, at, contact)
+    }
+
+    /// [`Self::raised`] with the drop on the straight move's line at `at`
+    /// already made (`contact`), as the move test makes it: the tool is not
+    /// dropped on the same line again (OI-2286).
+    fn raised_on(&self, a: &Node, b: &Node, at: &Node, contact: Option<Contact>) -> Option<Node> {
+        let (_, a_lin) = self.straight_pose(a, b, at);
+        let contact = contact?;
         Some(Node {
             t: at.t,
             a: a_lin,
@@ -3649,7 +3671,7 @@ impl<'a> Plan<'a> {
                     // and cut 0.0107 mm).
                     if (error > self.chord || jumps)
                         && depth < MAX_DEPTH + RAISES
-                        && let Some(raised) = self.raised(a, b, &mid)
+                        && let Some(raised) = self.raised_on(a, b, &mid, mid_drop)
                     {
                         self.refine_from(track, axis, a, &raised, depth + 1, None, out)?;
                         return self.refine_from(track, axis, &raised, b, depth + 1, None, out);
