@@ -2878,55 +2878,19 @@ impl<'a> Plan<'a> {
     /// The drive point at (`x`, polar angle `th`): the first surface point on
     /// the ray from outside the part towards the axis.
     fn drive(&self, track: &Track, x: f64, th: f64) -> Option<Drive> {
+        // A round tip (a ball, a tapered ball) touches where the tool the
+        // continuous seed drops along this ray's line touches, whatever its
+        // lean, so the drive is read there (decision record 0729, as built in
+        // SE-3): the axis then follows the normal where the tool cuts
+        // (OP-06), that drop is the seed's first, and a line the bare ray
+        // slips past (beside a pin, through a gap narrower than the tool's
+        // reach) still drives the tool where the tool rests on the part.
+        let h = pivot_height(self.drop_profile);
+        if h > 0.0 {
+            return self.drive_of_round_tip(track, x, th, h);
+        }
         let hit = self.ray(track.zone, x, th)?;
         let exact = hit.position.is_some();
-        // A round tip (a ball, a tapered ball) touches where the tool the
-        // continuous seed drops along this ray touches, whatever its lean,
-        // so the drive is read there: the axis then follows the normal
-        // where the tool cuts (OP-06), and that drop is the seed's first.
-        let h = pivot_height(self.drop_profile);
-        if h > 0.0
-            && let Some(line) = self.ray_line(track.zone, x, th)
-            && let Some(first) = self.input.surface.drop_tool(self.drop_profile, &line)
-            && let Ok(to_centre) = UnitVec3::new(first.tip + line.axis.get() * h - first.contact)
-        {
-            let centre = first.tip + line.axis.get() * h;
-            // On an exact face, the exact surface point nearest the
-            // centre: where an exact drop touches, and where a drop on the
-            // triangles would touch the exact face.
-            if exact
-                && let Some(q) = self.input.surface.project(centre)
-                && q.position.is_some()
-            {
-                let phi = polar(q.normal.get())?;
-                return Some(Drive {
-                    point: q.point,
-                    normal: q.normal,
-                    phi,
-                    exact,
-                    first: Some(first),
-                });
-            }
-            let normal = if exact {
-                to_centre
-            } else {
-                let (cy, cz) = self
-                    .zones
-                    .get(track.zone)
-                    .map_or((0.0, 0.0), |z| z.centre_at(x));
-                let at =
-                    polar(Vec3::new(0.0, first.contact.y - cy, first.contact.z - cz)).unwrap_or(th);
-                self.smoothed_normal(track.zone, first.contact.x, at, first.contact, to_centre)
-            };
-            let phi = polar(normal.get())?;
-            return Some(Drive {
-                point: first.contact,
-                normal,
-                phi,
-                exact,
-                first: Some(first),
-            });
-        }
         let normal = if exact {
             hit.normal
         } else {
@@ -2939,6 +2903,47 @@ impl<'a> Plan<'a> {
             phi,
             exact,
             first: None,
+        })
+    }
+
+    /// [`Self::drive`] for a tool whose tip is round, its centre `h` above
+    /// the tip.
+    fn drive_of_round_tip(&self, track: &Track, x: f64, th: f64, h: f64) -> Option<Drive> {
+        let line = self.ray_line(track.zone, x, th)?;
+        let first = self.input.surface.drop_tool(self.drop_profile, &line)?;
+        let centre = first.tip + line.axis.get() * h;
+        // On an exact face, the exact surface point nearest the centre:
+        // where an exact drop touches, and where a drop on the triangles
+        // would touch the exact face.
+        if let Some(q) = self.input.surface.project(centre)
+            && q.position.is_some()
+        {
+            let phi = polar(q.normal.get())?;
+            return Some(Drive {
+                point: q.point,
+                normal: q.normal,
+                phi,
+                exact: true,
+                first: Some(first),
+            });
+        }
+        // On triangles, the smoothed normal, read with the drive's rays
+        // about the contact as at a ray's own point.
+        let to_centre = UnitVec3::new(centre - first.contact).ok()?;
+        let (cy, cz) = self
+            .zones
+            .get(track.zone)
+            .map_or((0.0, 0.0), |z| z.centre_at(x));
+        let at = polar(Vec3::new(0.0, first.contact.y - cy, first.contact.z - cz)).unwrap_or(th);
+        let normal =
+            self.smoothed_normal(track.zone, first.contact.x, at, first.contact, to_centre);
+        let phi = polar(normal.get())?;
+        Some(Drive {
+            point: first.contact,
+            normal,
+            phi,
+            exact: false,
+            first: Some(first),
         })
     }
 
