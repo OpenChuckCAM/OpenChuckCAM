@@ -50,3 +50,4 @@ Each pack folder holds:
 - `run/`: the command-line output behind the pack's figures, with a short `README.md`.
 
 Figures were measured on `main` at `6b039e5` (0.62.0), 24 Nov 2026, except #791's (`main` at `361613e`, 0.63.0, against 0.62.0 as the before) #789's (PR #898 at `4664c82`) and #705's (PR #904 at `5d377f54`), each against `main` at `361613e` as the before, 25 Nov 2026. All runs used Linux x86_64 and a release build with the STEP reader.
+| #1161 how long the spiral tree project takes to check, generate and post (PR #1228) | [1161-tree-project-speed/CHECK.md](1161-tree-project-speed/CHECK.md) | Command line or application, own project (build of PR #1228 until it merges) | 10 min + 2 runs | **Numbers only**: the two times and whether the two programs are byte-identical |
