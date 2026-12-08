@@ -778,7 +778,15 @@ pub(crate) fn assemble_limited(
                     Some(_) => stock.stock,
                     None => input.stock,
                 };
-                stay_down_link(&mut b, input, against, common, head)?
+                stay_down_link(
+                    &mut b,
+                    input,
+                    against,
+                    common,
+                    head,
+                    link_height,
+                    descent_limit,
+                )?
             };
         stayed_down += usize::from(stay);
         if i > 0 && !stay {
@@ -1487,6 +1495,8 @@ fn stay_down_link(
     stock: &dyn StockModel,
     common: &CommonParameters,
     head: &CutPoint,
+    link_height: f64,
+    descent_limit: Option<FeedRate>,
 ) -> Result<bool> {
     let tolerance = common.tolerance.get().0;
     let rotary = b.rotary;
@@ -1577,7 +1587,9 @@ fn stay_down_link(
         .hypot(to.across - from.across)
         .hypot(to.height - from.height);
     let steps = (((reach + turn) / (0.5 * radius)).ceil() as usize).clamp(1, MAX_LINK_SAMPLES);
-    let probe = from.height.max(to.height) + 2.0 * radius;
+    // The probes start at the retract height, above all the stock (the
+    // assembly refuses stock beyond it), never inside it.
+    let probe = link_height.max(from.height).max(to.height) + 2.0 * radius;
     let wide = View { stock, wide: true };
     let top_at = |k: usize| {
         let f = k as f64 / steps as f64;
@@ -1604,6 +1616,7 @@ fn stay_down_link(
     // One move at the cutting feed; the oracle may refuse it.
     let mark = (b.segments.len(), b.notes.len(), b.pose, b.contact);
     let end = b.pose(t1, a1);
+    let before = b.segments.len();
     if b.push(MoveKind::Linking, end, None, Some(common.feed))
         .is_err()
     {
@@ -1612,6 +1625,13 @@ fn stay_down_link(
         b.pose = mark.2;
         b.contact = mark.3;
         return Ok(false);
+    }
+    // A roughing pass limits how fast the tool goes down (decision 0548); a
+    // link that goes down is held to it as the cuts are.
+    if let Some(limit) = descent_limit
+        && b.segments.len() > before
+    {
+        limit_descent(b, before, from.height - to.height, limit);
     }
     Ok(true)
 }
