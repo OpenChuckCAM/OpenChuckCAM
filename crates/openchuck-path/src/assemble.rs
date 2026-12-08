@@ -766,6 +766,7 @@ pub(crate) fn assemble_limited(
         // replaces the lift and the drop (OP-14, issues #1171 and #1160).
         let eligible = low_links.get(i).copied().unwrap_or(false)
             || stocks.get(i).is_some_and(Option::is_some);
+        let seg_before = b.segments.len();
         let stay = i > 0
             && eligible
             && entry.is_plunge()
@@ -788,7 +789,7 @@ pub(crate) fn assemble_limited(
                     descent_limit,
                 )?
             };
-        stayed_down += usize::from(stay);
+        stayed_down += usize::from(stay && b.segments.len() > seg_before);
         if i > 0 && !stay {
             // A pass that tracks its stock may be linked at a height just
             // above that stock, where the whole link is clear of it, instead
@@ -1622,7 +1623,9 @@ fn stay_down_link(
             .tool_gap(b.profile, &line(tip, a), &crate::gap::GapQuery::pose(limit))
             .map_or(limit, |g| g.lower.min(limit))
     };
-    // Both ends stand the same height off the part (to within the tolerance);
+    // Both ends stand the same height off the part (to within the tolerance;
+    // two ends both farther than the query's limit, over a tool diameter off
+    // the part, are alike in that the move is then held to that clearance);
     // ends that differ, as at the join of two regions that leave different
     // stock, are not linked straight, for the nearer would be left short of
     // the farther's allowance.
@@ -1696,31 +1699,47 @@ fn stay_down_link(
     let reach = (to.along - from.along)
         .hypot(to.across - from.across)
         .hypot(to.height - from.height);
-    let steps = (((reach + turn) / (0.5 * radius)).ceil() as usize).clamp(1, MAX_LINK_SAMPLES);
+    let steps = (((reach + turn) / (0.5 * radius)).ceil() as usize).max(1);
+    if steps > MAX_LINK_SAMPLES {
+        // Too long to sample finely enough: linked as before.
+        return Ok(false);
+    }
     // The probes start at the retract height, above all the stock (the
     // assembly refuses stock beyond it), never inside it.
     let probe = link_height.max(from.height).max(to.height) + 2.0 * radius;
     let wide = View { stock, wide: true };
-    let top_at = |k: usize| {
+    // The footprint is probed at a few rays; a thin column of stock between
+    // them is caught by also probing beside the line of the move, a quarter
+    // of the radius either side.
+    let (dx, dy) = (to.along - from.along, to.across - from.across);
+    let len = dx.hypot(dy);
+    let (nx, ny) = if len > EPS {
+        (-dy / len, dx / len)
+    } else {
+        (0.0, 1.0)
+    };
+    let top_at = |k: usize, side: f64| {
         let f = k as f64 / steps as f64;
         let a = Degrees(a0.0 + f * (a1.0 - a0.0));
         let height = from.height + f * (to.height - from.height);
         let at = AxisPosition {
-            along: from.along + f * (to.along - from.along),
-            across: from.across + f * (to.across - from.across),
+            along: from.along + f * (to.along - from.along) + side * 0.25 * radius * nx,
+            across: from.across + f * (to.across - from.across) + side * 0.25 * radius * ny,
             height: probe,
         };
         footprint_entry(b, wide, at, a, probe, probe.abs() + 2.0 * radius + 1.0)
             .map_or(f64::NEG_INFINITY, |d| probe - d)
             - height
     };
-    let tops: Vec<f64> = (0..=steps).map(top_at).collect();
+    let tops: Vec<f64> = (0..=steps).map(|k| top_at(k, 0.0)).collect();
     let ends = tops
         .first()
         .copied()
         .unwrap_or(f64::NEG_INFINITY)
         .max(tops.last().copied().unwrap_or(f64::NEG_INFINITY));
-    if tops.iter().any(|&t| t > ends + tolerance) {
+    if tops.iter().any(|&t| t > ends + tolerance)
+        || (0..=steps).any(|k| [-1.0, 1.0].iter().any(|&s| top_at(k, s) > ends + tolerance))
+    {
         return Ok(false);
     }
     // One move at the cutting feed; the oracle may refuse it.

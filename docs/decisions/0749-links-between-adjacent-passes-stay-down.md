@@ -37,4 +37,9 @@ Both issues are one fault seen in two strategies. Between two passes the assembl
 
 ## Verification
 
-See the section below once the run is complete.
+Verified on the branch with `cargo test -p openchuck-path --test integration` (the `stay_down_links`, `axial_links`, `descent_feed` and `finishing_links` modules) and, with the STEP worker built (`--features kernel`) and `--features kernel-tests`, the `step_pipeline`, `step_strategies`, `step_drilling` and `step_selection` tests.
+
+- The face-flow golden programs (`face_flow_makera-z1.nc`, `face_flow_linuxcnc.ngc`) changed as intended: each lift, rapid turn and plunge between two adjacent passes on the surface became one `A` move at the cutting feed (8 links per program). They were blessed with `OPENCHUCK_BLESS=1` and the diff read.
+- The `selection` test caught an earlier rule that joined regions leaving different stock; the rule now requires the end gaps to agree within the tolerance.
+- Review findings applied: a link whose sample count would exceed the cap is declined; the stock is also probed a quarter radius either side of the line of the move; links are counted only when a move was written.
+- Not verified: stock between the footprint's probe rays narrower than a quarter radius; no fixture produces a descending roughing stay-down link, so the descent cap is covered by the code and the guard test only.
