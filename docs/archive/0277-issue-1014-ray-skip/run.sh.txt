@@ -1,0 +1,23 @@
+#!/bin/bash
+# run.sh <name> <bin dir> [limit s]: regenerate the propeller project with the
+# binaries in <bin dir>; logs time, peak RSS, program lines and hash.
+S=$WORK
+name=$1; bin=$2; limit=${3:-7200}
+export OPENCHUCK_STEP_WORKER=$bin/openchuck-step-worker
+rm -rf $S/proj-$name $S/out-$name; cp -r $S/proj $S/proj-$name
+start=$(date +%s.%N)
+timeout $limit $bin/openchuck-cli --threads 4 regenerate $S/proj-$name --post linuxcnc --out $S/out-$name --tool-numbers keep --acknowledge-collision-warnings > $S/run-$name.log 2>&1 &
+pid=$!
+sleep 1
+cpid=$(pgrep -P $pid | head -1)
+echo "cli pid $cpid" >> $S/run-$name.log
+if [ -n "$SAMPLE" ]; then bash $S/sample.sh $cpid 400 ${SAMPLE} $S/samples-$name.txt & fi
+peak=0
+while kill -0 $pid 2>/dev/null; do
+  r=$(awk '/VmHWM/{print $2}' /proc/$cpid/status 2>/dev/null); [ -n "$r" ] && peak=$r
+  sleep 2
+done
+wait $pid; rc=$?
+end=$(date +%s.%N)
+f=$(ls $S/out-$name/*.ngc 2>/dev/null | head -1)
+echo "RESULT $name rc=$rc time=$(echo "$end - $start" | bc) s peakRSS=${peak} kB lines=$( [ -n "$f" ] && wc -l < "$f") sha=$( [ -n "$f" ] && sha256sum "$f" | cut -c1-12)" | tee -a $S/results.txt

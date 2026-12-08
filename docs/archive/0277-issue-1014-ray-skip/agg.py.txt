@@ -1,0 +1,33 @@
+import re, sys, collections
+# Aggregate gdb 'thread apply all bt' samples: per busy thread stack, count
+# inclusive function names (once per stack) and leaf names.
+text = open(sys.argv[1]).read()
+stacks = []
+cur = None
+for line in text.splitlines():
+    if line.startswith('Thread'):
+        if cur: stacks.append(cur)
+        cur = []
+    elif line.startswith('#') and cur is not None:
+        m = re.search(r' in (.+?) \(', line) or re.search(r'^#\d+\s+(\S+) \(', line)
+        name = m.group(1) if m else line
+        name = re.sub(r'<.*', '', name)
+        cur.append(name.split('::')[-1] if '::' in name else name)
+    elif line.startswith('==='):
+        if cur: stacks.append(cur)
+        cur = None
+if cur: stacks.append(cur)
+idle = ('futex_wait', 'wait_until', 'recv', 'syscall', 'epoll_wait', 'wait', 'poll', 'clock_nanosleep', 'read', 'sleep')
+busy = [s for s in stacks if s and not any(i == s[0] or s[0].startswith(i) for i in idle) and not any('futex' in f or 'sleep' in f for f in s[:3])]
+print(f"stacks {len(stacks)} busy {len(busy)}")
+inc = collections.Counter()
+for s in busy:
+    for f in set(s): inc[f] += 1
+leaf = collections.Counter(s[0] for s in busy)
+want = sys.argv[2].split(',') if len(sys.argv) > 2 else None
+print("-- inclusive")
+for f, c in inc.most_common(int(sys.argv[3]) if len(sys.argv) > 3 else 45):
+    print(f"{c:5d} {100*c/len(busy):5.1f}% {f}")
+print("-- leaf")
+for f, c in leaf.most_common(15):
+    print(f"{c:5d} {100*c/len(busy):5.1f}% {f}")

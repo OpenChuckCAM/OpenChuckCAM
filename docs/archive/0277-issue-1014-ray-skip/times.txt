@@ -1,0 +1,18 @@
+# run.sh results (wall time, peak RSS of openchuck-cli, lines and SHA-256 prefix of the LinuxCNC program), 4 threads, release builds, 7 Dec 2026, cloud container (4 cores).
+# base: main at 4590a2f1. walk: base + the hull walk of bff513c0. skip: base + the ray skip. pt: base + the ray skip + the point-only evaluation (this branch).
+# Each run alone on the machine, except: skip was sampled every 30 s by gdb and ran beside a cargo build for part of its time.
+# Propeller = Subby Full 'Propeller tips' (public OpenChuckCAM/subby, models/subby_full.step), exact contact on unless 'off-'.
+# step_ball / step_flat = docs/archive/0729-se2-handover/cases with testdata/step/valid/blisk.step.
+RESULT walk rc=0 time=619.495865367 s peakRSS=1006208 kB lines=39885 sha=40fb1386c2d9
+RESULT base rc=0 time=1688.287470690 s peakRSS=1005904 kB lines=52571 sha=7880feeb7b31
+RESULT skip rc=0 time=762.479583737 s peakRSS=1005084 kB lines=52571 sha=7880feeb7b31
+RESULT pt rc=0 time=695.573216125 s peakRSS=1006592 kB lines=52571 sha=7880feeb7b31
+RESULT step_ball-base rc=0 time=216.114639229 s peakRSS=159236 kB lines=97039 sha=e9f2fc795746
+RESULT step_ball-pt rc=0 time=81.403989376 s peakRSS=160672 kB lines=97039 sha=e9f2fc795746
+step_ball IDENTICAL
+RESULT step_flat-base rc=0 time=182.044427979 s peakRSS=158480 kB lines=99628 sha=7892eab0829d
+RESULT step_flat-pt rc=0 time=69.349834140 s peakRSS=161100 kB lines=99628 sha=7892eab0829d
+step_flat IDENTICAL
+RESULT off-base rc=0 time=452.524287309 s peakRSS=612976 kB lines=8231 sha=28f372194ba1
+RESULT off-pt rc=0 time=249.795221148 s peakRSS=612756 kB lines=8231 sha=28f372194ba1
+off IDENTICAL

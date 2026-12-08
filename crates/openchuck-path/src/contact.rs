@@ -82,13 +82,15 @@ impl ExactContact {
             // examples, and that a mesh part is not affected (decision record
             // 0684 item 4, the owner's answer of 23 Nov 2026, which
             // asked for the cost to be stated). The measurements are those of
-            // decision records 0277, 0338 and 0684: examples, not
-            // promises.
+            // decision records 0277, 0338 and 0684 (the many curved faces:
+            // the propeller of issue #1014, 0277's follow-up of 7 Dec 2026):
+            // examples, not promises.
             Self::Ball => {
                 "On a STEP part, drop a ball-end tool on the part's exact surfaces instead of \
                  the triangles made from them. The tool then sits closer to the true surface: \
                  on a test part, the deepest cut into it fell from about 0.04 to under 0.005 \
-                 mm. Generation can be slower: up to about 1.8 times on the parts measured. No \
+                 mm. Generation can be slower: up to about 1.8 times on the parts measured, and \
+                 about 3 times for simultaneous finishing on a part with many curved faces. No \
                  effect on a mesh part."
             }
             Self::Outline => {
