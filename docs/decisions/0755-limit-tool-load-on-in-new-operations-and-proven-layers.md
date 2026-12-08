@@ -41,4 +41,23 @@ Put to the owner on 8 Dec 2026 and not chosen now:
 
 ## Verification
 
-To be completed with the pull request (tests by name, results, the crankshaft figures and the generation time).
+On `main` `f6aa06c` (0.90.0) and this branch, in a Linux cloud container (4 cores), with `cargo nextest run` (the dev profile: `openchuck-path` at opt-level 3, the application at 0). Only the public crankshaft STL and synthetic parts were used; nothing was cut or air-cut.
+
+- **Tests, by name** (each written before the code it tests):
+  - `openchuck-path`, `load_relief::req_op_29_req_op_26_simultaneous_layers_with_the_thorough_check_are_proven_and_kept` (replaces `..._simultaneous_layers_are_not_made_where_the_thorough_check_proves_the_moves`). A radius 10 cylinder in radius 12 stock, limit 1.5 mm², Thorough check on: the layer at 11 mm and the final pass at 10 mm are cut, with the same levels as with the check off, no cutting move ends inside the part, and there is neither the old warning nor a "left out" one. Against the old code it fails: no layers were made. It takes 41.6 s.
+  - `openchuck-path`, unit `simultaneous::tests::req_op_29_req_op_26_a_layer_move_the_check_cannot_prove_is_left_out`. A layer whose move from X 2 to X 3 the check refuses is cut in two pieces, both marked proven. The second piece is neither low-linked nor a new start. The strategy's own pass is left as it was. The warning names one move and A 5.0°.
+  - `openchuck-app`, `operation::req_op_29_req_gc_07_a_new_operation_has_limit_tool_load_on_and_a_saved_one_keeps_it_off`. A new rotary roughing, helical, axial, indexed or simultaneous finishing operation has `limit_tool_load = true` written in, and the schema's default stays off. The user's own choice is kept. Pencil finishing gets no such value, and the fixture's saved operation has none stored.
+  - `openchuck-app`, `flute_check::req_op_29_req_sim_16_a_new_simultaneous_finish_on_the_crankshaft_blank_is_relieved`. It uses `flute_check`'s crankshaft blank (the public `crankshaft.stl` in a 35 × 35 mm oak box, a 3.175 mm flat end with 25 mm of flute, simulated at 1 mm cells). A simultaneous finishing operation is added as the user adds it (both defaults on, checked), at stepover 2.5 and tolerance 0.1, with links set to Retract. It is generated and simulated with Limit tool load off, then on. Off: 907 of 2,210 stretches are past the 12.70 mm² limit, the heaviest 92.81 mm² (as decision 0698's TL-1c found). On: 66 of 62,823, the heaviest 26.06 mm², all in 11 short stretches the relief leaves and warns of ("shorter than three tool diameters"). No layer move was left out. It takes 7.6 s.
+- **Generation time, and a finding outside this change.** With the new operation's default links (Low, decision 0749, #1185), generating the unrelieved finish on that blank took 627 s in the debug test build. Stack samples with `gdb` showed it in `assemble::stay_down_link`'s gap queries, run on one thread. It takes that long on `main` too, without this change. The test sets links to Retract so it stays short; the cost is reported for decision 0749's follow-up. The proof of the layer moves is in the 7.6 s above.
+- **Test runs:** see the pull request for the full run of `openchuck-path`, `openchuck-app`, `openchuck-cli` and `openchuck-ui`.
+- **Not verified:**
+  - the STEP example in its round bar with the ball end (no STEP reader in the container);
+  - the layers' look in the simulation;
+  - a leaned tool's layers against the shank and holder beyond what generation checks;
+  - generation time in a release build.
+
+  These are the owner's check (OI-2340; the pack `owner-checks/844-heavy-cut-layers/CHECK.md` on branch `owner-checks/packs`). The user guide's worked examples that add rotary roughing or finishing operations (*Simultaneous finishing*, the tutorial) were not re-captured. Their figures and counts were taken before new operations started with Limit tool load on, as with decision 0736's default.
+
+## Open items
+
+- **OI-2340** (added): the owner's check of #844 with this record, from the pack above.
