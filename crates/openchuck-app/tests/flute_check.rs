@@ -748,3 +748,67 @@ fn req_op_29_req_sim_16_limit_tool_load_relieves_the_finish_on_the_blank() {
         "{warnings:?}"
     );
 }
+
+/// A new simultaneous finishing operation on the crankshaft blank, as the
+/// user adds it (the new operation's defaults: the Thorough gouge check
+/// and Limit tool load on), with Limit tool load then set `on`; and what
+/// the simulation measures of its load.
+/// The stretches past the limit, all the stretches, the heaviest cut
+/// section (mm²) and the Tool load warnings.
+fn new_simultaneous_on_the_blank(name: &str, on: bool) -> (usize, usize, f64, Vec<String>) {
+    let mut app = crankshaft(name, 25.0, &[]);
+    let setup = app.project().setups()[0].id;
+    let tool = app.project().tools()[0].id;
+    let id = app
+        .add_operation("Finish", "simultaneous_finishing", setup, Some(tool))
+        .unwrap();
+    let defaults = &app.project().operation(id).unwrap().parameters;
+    assert_eq!(
+        defaults.get(openchuck_path::simultaneous::parameter::THOROUGH_CHECK),
+        Some(&ParameterValue::Flag(true))
+    );
+    assert_eq!(
+        defaults.get(openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD),
+        Some(&ParameterValue::Flag(true))
+    );
+    for (k, v) in [
+        ("stepover", ParameterValue::Number(2.5)),
+        ("tolerance", ParameterValue::Number(0.1)),
+        ("adaptive_spacing", ParameterValue::Flag(false)),
+        (
+            openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD,
+            ParameterValue::Flag(on),
+        ),
+    ] {
+        app.set_parameter(id, k, Some(v)).unwrap();
+    }
+    let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
+    let load = run.simulation.as_ref().unwrap().setups[0].operations[0]
+        .load
+        .as_ref()
+        .unwrap();
+    let heaviest = load.heaviest.as_ref().map_or(0.0, |h| h.section);
+    (load.over, load.stretches, heaviest, tool_load_warnings(&run))
+}
+
+#[test]
+fn req_op_29_req_sim_16_a_new_simultaneous_finish_on_the_crankshaft_blank_is_relieved() {
+    // Issue #844's case: simultaneous finishing run first on the public
+    // crankshaft's blank buries the tool along its flute. A new operation
+    // has Limit tool load and the Thorough gouge check on (decision records
+    // 0698, Q7 A, and 0752), and its layers are proven by that check
+    // (decision record 0755), so the heavy stretches are cut first in
+    // layers: the simulation finds far fewer stretches past the limit than
+    // with Limit tool load off.
+    let (off, off_all, off_heaviest, _) = new_simultaneous_on_the_blank("sim-relief-off", false);
+    let (on, on_all, on_heaviest, warnings) = new_simultaneous_on_the_blank("sim-relief-on", true);
+    eprintln!(
+        "off: {off} of {off_all} past, heaviest {off_heaviest:.2}; \
+         on: {on} of {on_all} past, heaviest {on_heaviest:.2}; {warnings:?}"
+    );
+    assert!(3 * on < 2 * off, "off {off}, on {on}");
+    assert!(
+        !warnings.iter().any(|w| w.contains("did not cut any layers")),
+        "{warnings:?}"
+    );
+}

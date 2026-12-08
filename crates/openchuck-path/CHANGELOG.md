@@ -10,6 +10,10 @@
 
 - **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.
 
+## Unreleased (issue #844; decision 0755, proposed; not breaking, output change with Limit tool load and the Thorough gouge check both on)
+
+- **Changed output (simultaneous finishing, Limit tool load and Thorough gouge check both on):** the layers are made, and each of their moves is proven by the Thorough gouge check as the passes' are; a move it cannot prove is left out, the layer breaking there, with a Tool load warning naming how many and where the first is. Before, no layers were made with the check on. The layers' pieces are marked proven, so assembly keeps their points.
+
 ## Unreleased (issues #1171 and #1160; decision 0749, proposed; not breaking, output change)
 
 - **Changed output (low links and rotary roughing):** where the next pass starts within four tool radii of where the tool is, and a straight move is proven clear of the part and no deeper into the stock than its ends, the link is one `Linking` move at the cutting feed with no lift, and a note says how many. Retract links are unchanged.

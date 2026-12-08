@@ -2187,6 +2187,61 @@ fn req_op_12_req_gc_07_a_new_simultaneous_operation_has_the_thorough_check_on_an
 }
 
 #[test]
+fn req_op_29_req_gc_07_a_new_operation_has_limit_tool_load_on_and_a_saved_one_keeps_it_off() {
+    // Decision 0698, Q7 A (the owner's answer of 25 Nov 2026): Limit tool
+    // load is on for a new operation of every strategy that offers it,
+    // written into the operation; one saved without the setting keeps it
+    // off (the schema's default stays off, decision 0545 D3's pattern), so
+    // its program is what it was; a strategy without it gets none.
+    use openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD;
+    let (dir, mut app, op) = project("limit-tool-load-new");
+    let setup = app.project().operation(op).unwrap().setup;
+    let tool = app.project().operation(op).unwrap().tool;
+    let value = |app: &Application, id| {
+        app.project()
+            .operation(id)
+            .unwrap()
+            .parameters
+            .get(LIMIT_TOOL_LOAD)
+            .cloned()
+    };
+    let on = Some(ParameterValue::Flag(true));
+    for strategy in [
+        "rotary_roughing",
+        "helical_finishing",
+        "axial_finishing",
+        "indexed_finishing",
+        "simultaneous_finishing",
+    ] {
+        let added = app.add_operation(strategy, strategy, setup, tool).unwrap();
+        assert_eq!(value(&app, added), on, "{strategy}");
+        let schema = app.strategies().get(strategy).unwrap().schema();
+        assert!(
+            matches!(
+                schema.get(LIMIT_TOOL_LOAD).map(|p| &p.kind),
+                Some(openchuck_path::ParameterKind::Flag { default: false })
+            ),
+            "{strategy}"
+        );
+    }
+    let last = app
+        .add_operation("helical_finishing", "helical_finishing", setup, tool)
+        .unwrap();
+    // The user's own choice is kept: off, once set.
+    app.set_parameter(last, LIMIT_TOOL_LOAD, Some(ParameterValue::Flag(false)))
+        .unwrap();
+    assert_eq!(value(&app, last), Some(ParameterValue::Flag(false)));
+    // A strategy without the setting has none, and the saved operation (the
+    // fixture's, written without it) has none stored.
+    let pencil = app
+        .add_operation("pencil_finishing", "pencil_finishing", setup, tool)
+        .unwrap();
+    assert_eq!(value(&app, pencil), None);
+    assert_eq!(value(&app, op), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn req_gc_07_a_saved_ring_operation_keeps_sharp_steps() {
     // Decision 0545 item 1: a ring operation saved before the setting has
     // no `ring_step`, so when its project is opened again its steps are

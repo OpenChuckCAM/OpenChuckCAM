@@ -442,6 +442,22 @@ impl Application {
                 openchuck_project::ParameterValue::Flag(true),
             );
         }
+        // A strategy that offers Limit tool load starts with it on, written
+        // into the operation, so a new operation cuts deep stock in layers
+        // within the tool's largest cut section; one saved without it keeps
+        // it off and keeps its program, and the schema's default stays off
+        // (decision record 0698, Q7 A, the owner's answer of 25 Nov 2026, in
+        // decision 0545 D3's pattern).
+        if self.strategies.get(strategy).is_ok_and(|s| {
+            s.schema()
+                .get(openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD)
+                .is_some()
+        }) {
+            parameters.insert(
+                openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD.to_owned(),
+                openchuck_project::ParameterValue::Flag(true),
+            );
+        }
         // Face flow starts with Pattern Automatic; one saved without it
         // keeps its passes along the guide (the owner's decision of 23 Nov
         // 2026, decision 0545 D3's pattern).
