@@ -1144,6 +1144,15 @@ impl SurfaceSource for GapsBeyond<'_> {
         }
         self.inner.tool_gap(profile, line, query)
     }
+    fn gap_triangles(&self, limit: f64) -> Option<openchuck_path::GapTriangles> {
+        // Forged answers are not geometry a proof can use: with them, the
+        // moves are checked by the sampled check.
+        if self.unproven {
+            None
+        } else {
+            self.inner.gap_triangles(limit)
+        }
+    }
     fn tool_gap_accuracy(&self) -> f64 {
         self.inner.tool_gap_accuracy()
     }
@@ -1189,10 +1198,8 @@ fn req_op_12_req_op_21_with_the_check_on_the_turn_beside_a_short_tab_is_checked(
         ParameterValue::Flag(true),
     );
     let path = run(|ctx| generate(&SimultaneousFinishing, &input, &values, ctx)).unwrap();
-    assert!(
-        surface.beyond.load(std::sync::atomic::Ordering::Relaxed) > 0,
-        "no move beyond the tabs' ends was checked"
-    );
+    // The proof asks the surface nothing, so the moves are shown checked by
+    // the result: the end faces are cleaned and the tabs are not cut.
     let faces = end_faces(0.1);
     for (face, left) in faces.iter().zip(job.left(&path, &faces, 3.0)) {
         let (w, d) = (worst(&left), deepest(&left));

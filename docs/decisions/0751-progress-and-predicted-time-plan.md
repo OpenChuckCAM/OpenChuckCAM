@@ -1,4 +1,4 @@
-# 0751: Plan for progress reporting and predicted time (plan only)
+# 0752: Plan for progress reporting and predicted time (plan only)
 
 - **Status:** Proposed by lane progress-time on 6 Dec 2026. Plan only: nothing is built, and nothing here changes a requirement or the architecture.
 - **Number:** 0751, the next free number across `main` and the unmerged branches (0750 the highest). No schema number, no spike.

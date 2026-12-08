@@ -1,0 +1,18 @@
+blisk_ball main-off rc=0 36.1 s lines=132508
+blisk_ball new-on rc=0 42.6 s lines=136273
+blisk_ball main-on rc=0 67.7 s lines=136273
+blisk_flat main-off rc=0 7.7 s lines=118316
+blisk_flat new-on rc=0 20.3 s lines=123017
+blisk_flat main-on rc=0 150.3 s lines=123022
+step_flat main-off rc=0 150.7 s lines=99628
+step_flat new-on rc=0 192.1 s lines=99570
+step_flat main-on rc=0 372.7 s lines=100041
+step_ball main-off rc=0 175.3 s lines=97039
+step_ball new-on rc=0 213.9 s lines=100893
+step_ball main-on rc=0 291.9 s lines=101182
+blisk_ball main rc=0 465 s
+blisk_ball new rc=0 323 s
+blisk_ball mainon rc=0 355 s
+blisk_flat main rc=0 72 s
+blisk_flat new rc=0 77 s
+blisk_flat mainon rc=0 209 s

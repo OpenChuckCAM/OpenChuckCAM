@@ -563,11 +563,14 @@ impl SetupState {
             .map_or_else(|| self.stock().memory_bytes(), |c| c.stock.memory_bytes())
     }
 
-    /// Spaces the next operation's checkpoints `every` moves apart, kept
-    /// while they hold no more than `budget` bytes in all (decision record
-    /// 0333). Nothing for a state that keeps no checkpoints.
+    /// Spaces the next operation's checkpoints at least `every` moves and
+    /// about [`crate::stockplay::CHECKPOINT_REPLAY`] of replay apart (issue
+    /// #1183), kept while they hold no more than `budget` bytes in all
+    /// (decision record 0333). Nothing for a state that keeps no checkpoints.
     pub(crate) fn space_checkpoints(&mut self, every: Option<usize>, budget: usize) {
         self.simulator.set_checkpoint_every(every);
+        self.simulator
+            .set_checkpoint_replay(Some(crate::stockplay::CHECKPOINT_REPLAY));
         self.simulator.set_checkpoint_budget(Some(budget));
     }
 
