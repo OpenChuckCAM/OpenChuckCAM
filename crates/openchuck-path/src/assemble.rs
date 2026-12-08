@@ -1622,7 +1622,15 @@ fn stay_down_link(
             .tool_gap(b.profile, &line(tip, a), &crate::gap::GapQuery::pose(limit))
             .map_or(limit, |g| g.lower.min(limit))
     };
-    let allowed = at_end(t0, a0).min(at_end(t1, a1)) - tolerance;
+    // Both ends stand the same height off the part (to within the tolerance);
+    // ends that differ, as at the join of two regions that leave different
+    // stock, are not linked straight, for the nearer would be left short of
+    // the farther's allowance.
+    let (e0, e1) = (at_end(t0, a0), at_end(t1, a1));
+    if (e0 - e1).abs() > tolerance {
+        return Ok(false);
+    }
+    let allowed = e0.min(e1) - tolerance;
     let sweep = rotary.to_model(to, a0) - t0;
     let rotation = if a1 == a0 {
         None
