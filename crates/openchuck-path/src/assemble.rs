@@ -1735,10 +1735,27 @@ fn stay_down_link(
     // The probes start at the retract height, above all the stock (the
     // assembly refuses stock beyond it), never inside it.
     let probe = link_height.max(from.height).max(to.height) + 2.0 * radius;
-    let wide = View { stock, wide: true };
-    // The footprint is probed at a few rays; a thin column of stock between
-    // them is caught by also probing beside the line of the move, a quarter
-    // of the radius either side.
+    // Stock that earlier operations left is not convex: a column of one cell
+    // can stand anywhere under the cutter, between any rays. It is bounded
+    // from the model's tops over discs of the cutter, with the cutter's own
+    // profile ([`swept_entry`], as a rapid is), and a model that gives none
+    // leaves the link as it was. The setup's own stock and a pass's own stock
+    // are convex or tracked cell by cell, and are probed by rays across the
+    // footprint, and also beside the line of the move, a quarter of the radius
+    // either side; a column thinner than the rays and that spacing can still
+    // be missed there (decision 0749, Verification).
+    let earlier = stock.left_by_earlier_operations();
+    if earlier
+        && stock
+            .top_over_disc(t0, rotary.tool_axis(a0), radius)
+            .is_none()
+    {
+        return Ok(StayDown::Declined);
+    }
+    let wide = View {
+        stock,
+        wide: !earlier,
+    };
     let (dx, dy) = (to.along - from.along, to.across - from.across);
     let len = dx.hypot(dy);
     let (nx, ny) = if len > EPS {
@@ -1766,7 +1783,8 @@ fn stay_down_link(
         .unwrap_or(f64::NEG_INFINITY)
         .max(tops.last().copied().unwrap_or(f64::NEG_INFINITY));
     if tops.iter().any(|&t| t > ends + tolerance)
-        || (0..=steps).any(|k| [-1.0, 1.0].iter().any(|&s| top_at(k, s) > ends + tolerance))
+        || (!earlier
+            && (0..=steps).any(|k| [-1.0, 1.0].iter().any(|&s| top_at(k, s) > ends + tolerance)))
     {
         return Ok(StayDown::Declined);
     }

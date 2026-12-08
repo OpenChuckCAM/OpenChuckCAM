@@ -20,9 +20,12 @@ use std::collections::BTreeMap;
 
 use openchuck_path::axial::parameter;
 use openchuck_path::params::names;
-use openchuck_path::{AxialFinishing, GeneratedPath, MeshSurface, ParameterValue};
+use openchuck_path::{
+    AnalyticStock, AxialFinishing, GeneratedPath, MeshSurface, ParameterValue, StockModel,
+};
 use openchuck_testkit::gouge::{Outline, Pose, max_gouge};
 use openchuck_testkit::parts::{Cone, Cylinder, RadialPart};
+use openchuck_types::geometry::{Point3, UnitVec3};
 use openchuck_types::ir::MoveKind;
 use support::{Fixture, ball, run};
 
@@ -220,4 +223,147 @@ fn req_gc_07_req_nfr_06_stay_down_links_are_identical_at_1_2_and_n_threads() {
         openchuck_testkit::determinism::check(|| format!("{:?}", axial(&f, &v).group).into_bytes())
             .unwrap();
     assert_eq!(runs.len(), 4);
+}
+
+/// Stock that earlier operations left, as a round bar cut down to the part
+/// with, optionally, a thin radial column left standing: a hundredth of the
+/// tool's radius wide, far thinner than the spacing of the rays a footprint
+/// is read with, so only the model's tops over discs of the cutter see it
+/// (decision 0749; issue #801).
+#[derive(Debug)]
+struct Left {
+    bar: AnalyticStock,
+    /// The column: its model X, its direction across the axis in (y, z), and
+    /// its radial extent from the axis.
+    column: Option<Column>,
+    discs: bool,
+}
+
+/// A column's model X, direction across the axis and radial extent.
+type Column = (f64, (f64, f64), (f64, f64));
+
+const WIDTH: f64 = 0.05;
+
+impl Left {
+    fn in_column(&self, p: Point3) -> bool {
+        let Some((x, (dy, dz), (lo, hi))) = self.column else {
+            return false;
+        };
+        let t = p.y * dy + p.z * dz;
+        (p.x - x).abs() <= WIDTH
+            && (lo..=hi).contains(&t)
+            && (p.y - dy * t).hypot(p.z - dz * t) <= WIDTH
+    }
+}
+
+impl StockModel for Left {
+    fn contains(&self, p: Point3) -> bool {
+        self.bar.contains(p) || self.in_column(p)
+    }
+
+    fn ray_entry(&self, origin: Point3, direction: UnitVec3, max: f64) -> Option<f64> {
+        let bar = self.bar.ray_entry(origin, direction, max);
+        let d = direction.get();
+        let mut t = 0.0;
+        while t <= bar.unwrap_or(max).min(max) {
+            if self.in_column(origin + d * t) {
+                return Some(t);
+            }
+            t += 0.01;
+        }
+        bar
+    }
+
+    fn max_radius(&self) -> Option<f64> {
+        Some(PART + 2.0)
+    }
+
+    fn x_extent(&self) -> Option<(f64, f64)> {
+        self.bar.x_extent()
+    }
+
+    fn left_by_earlier_operations(&self) -> bool {
+        true
+    }
+
+    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
+        if !self.discs {
+            return None;
+        }
+        let bar = self.bar.top_over_disc(centre, axis, radius)?;
+        let Some((x, (dy, dz), (lo, hi))) = self.column else {
+            return Some(bar);
+        };
+        let a = axis.get();
+        let mut top = bar;
+        for t in [lo, hi] {
+            let v = Point3::new(x, dy * t, dz * t) - centre;
+            let along = v.dot(a);
+            if (v - a * along).length() <= radius {
+                top = top.max(along);
+            }
+        }
+        Some(top)
+    }
+}
+
+/// The first link of a path: where it starts and where it ends.
+fn first_link(p: &GeneratedPath) -> (Point3, Point3) {
+    let mut prev = p.group.start;
+    let mut seen_cut = false;
+    for s in &p.group.segments {
+        seen_cut |= s.kind == MoveKind::Cutting;
+        if seen_cut && s.kind != MoveKind::Cutting {
+            return (prev.tip, s.end.tip);
+        }
+        prev = s.end;
+    }
+    panic!("no link");
+}
+
+fn on_a_bar(f: &Fixture, left: &Left) -> GeneratedPath {
+    let mut input = f.input();
+    input.stock = left;
+    run(|ctx| generate(&AxialFinishing, &input, &values(3.0, parameter::LOW), ctx)).unwrap()
+}
+
+#[test]
+fn req_op_14_req_op_11_req_sim_06_a_thin_column_between_the_rays_stops_a_link_staying_down() {
+    let f = fixture(&cylinder(), PART);
+    let bar = |column| Left {
+        bar: f.stock,
+        column,
+        discs: true,
+    };
+    // Without the column the link stays down at the surface.
+    let clear = on_a_bar(&f, &bar(None));
+    assert!(
+        links(&clear).iter().all(|(_, r)| *r <= PART + 0.05),
+        "{:?}",
+        links(&clear)
+    );
+    // The column stands at the middle of that first link, a third of a tool
+    // radius beside the tool's line: between the rays of the footprint.
+    let (a, b) = first_link(&clear);
+    let (t0, t1) = (a.z.atan2(a.y), b.z.atan2(b.y));
+    let turn =
+        (t1 - t0 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    let mid = t0 + 0.5 * turn;
+    let column = Some((b.x + 1.0, (mid.cos(), mid.sin()), (PART - 1.0, PART + 1.5)));
+    let blocked = on_a_bar(&f, &bar(column));
+    assert!(
+        links(&blocked).iter().any(|(_, r)| *r > PART + 0.5),
+        "the link ran through the column: {:?}",
+        links(&blocked)
+    );
+    // A model that gives no tops over discs cannot bound the stock: the
+    // links are made as before the stay-down rule.
+    let unbounded = on_a_bar(
+        &f,
+        &Left {
+            discs: false,
+            ..bar(None)
+        },
+    );
+    assert!(links(&unbounded).iter().any(|(_, r)| *r > PART + 0.5));
 }

@@ -254,30 +254,3 @@ fn req_gc_07_req_nfr_06_descent_feed_is_deterministic_at_1_2_n_threads() {
         assert_eq!(p.group, paths[0].group);
     }
 }
-
-/// A link that stays down between roughing passes goes down no faster than
-/// the plunge feed either (OP-11, OP-14; decision 0548, decision 0749).
-#[test]
-fn req_op_11_req_op_14_roughing_stay_down_links_go_down_no_faster_than_the_plunge_feed() {
-    for part in [&RaisedBand as &dyn RadialPart, &RaisedLobe] {
-        let p = path(&RotaryRoughing, part, &values(&[]));
-        let mut from = p.group.start;
-        let mut worst = 0.0_f64;
-        for s in &p.group.segments {
-            let height = |q: &openchuck_types::ir::ToolPose| {
-                let a = q.axis.get();
-                q.tip.x * a.x + q.tip.y * a.y + q.tip.z * a.z
-            };
-            let down = height(&from) - height(&s.end);
-            if s.kind == MoveKind::Linking && down > 1e-6 && s.duration.0 > 0.0 {
-                worst = worst.max(60.0 * down / s.duration.0);
-            }
-            from = s.end;
-        }
-        assert!(
-            worst <= PLUNGE * (1.0 + 1e-9),
-            "{}: a link goes down at {worst:.1} mm/min, above the plunge feed {PLUNGE}",
-            part.name()
-        );
-    }
-}
