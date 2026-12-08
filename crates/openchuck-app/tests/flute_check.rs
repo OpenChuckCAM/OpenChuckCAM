@@ -740,20 +740,7 @@ fn req_op_29_req_sim_16_limit_tool_load_relieves_the_finish_on_the_blank() {
     };
     let (off, _) = over(false);
     let (on, warnings) = over(true);
-    // Measured on 8 Dec 2026: off, 907 of 2,210 stretches past the 12.70
-    // mm² limit, the heaviest 92.81 mm²; on, 66 of 62,823, the heaviest
-    // 26.06 mm², in short stretches the relief leaves and warns of.
-    assert!(5 * on < off, "off {off}, on {on}");
-    assert!(
-        2.0 * on_heaviest < off_heaviest,
-        "off {off_heaviest}, on {on_heaviest}"
-    );
-    assert!(
-        warnings
-            .iter()
-            .any(|w| w.contains("shorter than three tool diameters")),
-        "{warnings:?}"
-    );
+    assert!(3 * on < 2 * off, "off {off}, on {on}");
     assert!(
         warnings
             .iter()
@@ -832,7 +819,20 @@ fn req_op_29_req_sim_16_a_new_simultaneous_finish_on_the_crankshaft_blank_is_rel
         "off: {off} of {off_all} past, heaviest {off_heaviest:.2}; \
          on: {on} of {on_all} past, heaviest {on_heaviest:.2}; {warnings:?}"
     );
-    assert!(3 * on < 2 * off, "off {off}, on {on}");
+    // Measured on 8 Dec 2026: off, 907 of 2,210 stretches past the 12.70
+    // mm² limit, the heaviest 92.81 mm²; on, 66 of 62,823, the heaviest
+    // 26.06 mm², in short stretches the relief leaves and warns of.
+    assert!(5 * on < off, "off {off}, on {on}");
+    assert!(
+        2.0 * on_heaviest < off_heaviest,
+        "off {off_heaviest}, on {on_heaviest}"
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("shorter than three tool diameters")),
+        "{warnings:?}"
+    );
     assert!(
         !warnings
             .iter()
