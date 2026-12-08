@@ -1054,6 +1054,12 @@ impl StockModel for DexelStock {
     /// of the stock over a pass (decision record 0698, Q4 rule 1; OI-2267).
     /// `None` for a centre, axis or radius that is not a finite number, or a
     /// negative radius (NFR-07).
+    /// Half a cell's diagonal: [`StockModel::top_over_disc`] counts a column
+    /// whose centre is that much beyond the disc.
+    fn top_over_disc_margin(&self) -> f64 {
+        0.5 * self.cx.hypot(self.cy)
+    }
+
     fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
         let a = axis.get();
         if !centre.is_finite() || !a.is_finite() || !radius.is_finite() || radius < 0.0 {

@@ -159,6 +159,10 @@ enum Action {
         /// Also write the setup sheet as HTML and PDF into the `--out` folder.
         #[arg(long)]
         setup_sheet: bool,
+        /// The unit the setup sheet's lengths are written in: `mm` (the
+        /// default) or `in`. The program is in millimetres either way.
+        #[arg(long, default_value = "mm")]
+        sheet_units: openchuck_app::SheetUnits,
         /// Write the files of this run even though an operation's path is
         /// partial (adaptive spacing met a limit or could not confirm a
         /// place; the warning says where). It acknowledges this run only.
@@ -172,12 +176,12 @@ enum Action {
         #[arg(long)]
         acknowledge_collision_warnings: bool,
         /// Turn on the Thorough gouge check of every simultaneous finishing
-        /// operation for this run (not saved): every move is checked along
-        /// its whole length for the whole cutting part; a wider shank is
-        /// checked at the tested points. Places that could not be shown to
-        /// stay within the tolerance are left out and listed.
-        /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
-        /// ball end and 2.5 to 19 times with a flat end.
+        /// operation for this run (not saved), including operations saved
+        /// with it off: every move is checked along its whole length for the
+        /// whole cutting part; a wider shank is checked at the tested points.
+        /// Places that could not be shown to stay within the tolerance are
+        /// left out and listed. A new operation has the check on already.
+        /// Generation takes longer: on test parts, 1.2 times with a ball end and 1.1 to 1.8 times with a flat end.
         #[arg(long)]
         thorough_gouge_check: bool,
         /// Write the files of this run even though a retaining tab does not
@@ -199,12 +203,12 @@ enum Action {
         #[arg(long)]
         cell: Option<f64>,
         /// Turn on the Thorough gouge check of every simultaneous finishing
-        /// operation for this run (not saved): every move is checked along
-        /// its whole length for the whole cutting part; a wider shank is
-        /// checked at the tested points. Places that could not be shown to
-        /// stay within the tolerance are left out and listed.
-        /// Generation takes longer: on test parts, 1.6 to 1.8 times with a
-        /// ball end and 2.5 to 19 times with a flat end.
+        /// operation for this run (not saved), including operations saved
+        /// with it off: every move is checked along its whole length for the
+        /// whole cutting part; a wider shank is checked at the tested points.
+        /// Places that could not be shown to stay within the tolerance are
+        /// left out and listed. A new operation has the check on already.
+        /// Generation takes longer: on test parts, 1.2 times with a ball end and 1.1 to 1.8 times with a flat end.
         #[arg(long)]
         thorough_gouge_check: bool,
     },
@@ -547,6 +551,11 @@ fn run_lines(
             .into_iter()
             .map(|g| format!("note: {}", g.text)),
     );
+    // One line per generated operation with its five values (SIM-13).
+    lines.extend(project.operations().iter().filter_map(|o| {
+        run.operation_summary(o.id)
+            .map(|s| format!("summary: operation '{}': {}", o.name, s.line()))
+    }));
     lines
 }
 
@@ -769,6 +778,7 @@ fn run(cli: Cli) -> Result<()> {
             tool_numbers,
             grouping,
             setup_sheet,
+            sheet_units,
             acknowledge_partial_path,
             acknowledge_collision_warnings,
             thorough_gouge_check,
@@ -782,6 +792,7 @@ fn run(cli: Cli) -> Result<()> {
                 anyhow::bail!("--out needs --post: say which post to write the G-code with");
             }
             app.set_output_grouping(grouping);
+            app.set_sheet_units(sheet_units);
             if post.is_some() {
                 confirm_tool_numbers(&mut app, tool_numbers)?;
             }

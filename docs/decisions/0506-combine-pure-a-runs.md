@@ -100,3 +100,22 @@ Found by the review of the follow-up above, and reproduced. The test that the ne
 - Generated G-code remains the user's to verify (NFR-12).
 
 Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049).
+
+## Follow-up, 6 Dec 2026: the blisk's refused simultaneous finish was the same defect (issue #916, OI-2233)
+
+- **Status:** proposed on 6 Dec 2026, for the project owner's review. It records a cause and adds a test; it changes no rule of this decision and no product code.
+
+**What was reported.** On `main` at `d1674b7` (0.63.0) the Makera Z1 program of the STL blisk's simultaneous finish in the axial pattern was refused by gate 2 with "line 180683: rotary counter reset is not at a reached declared boundary or does not match the controller", while the LinuxCNC program of the same toolpath was written and its replay matched ([decision 0695](0695-finishing-edges-points-and-ramps.md), Context; OI-2233).
+
+**The cause.** Not the post's counter reset, and not the toolpath: the defect of the follow-up of 29 Nov 2026 above (issue #1023). At X 18.616 the toolpath turns A by single written units (A 581.971, 581.972, 581.973, segments 158239 to 158241 of 181,240). The Z1 post writes feeds in units a minute and wrote both turns with the same F word (F4.22, three significant figures then), so it combined them into one block `A581.973 F4.22`, as item 2 allows. Gate 2 took the pose at A 581.972, one written unit and so within the A tolerance of the block's end, for the end; every later pose was matched one move late, and the walk met the only counter reset, after the final retract (line 180683), while the toolpath still expected a pose, with no reached boundary before it. The LinuxCNC post writes these moves in inverse time (G93), which it never combines, so its file was never affected. The post was right in both files.
+
+**On `main` now.** The comparison's correction of 29 Nov 2026 accepts such a block. Separately, feeds are now written to four significant figures, so these two turns get different F words (F4.215 and F4.221) and are no longer combined. Either change alone lets the blisk's program be written. No code changes here.
+
+**Verification.**
+
+- Reproduced at `d1674b7` with a release build of `openchuck-cli` in a Linux container (4 cores): a project made with the command line from `testdata/stl/blisk.stl` (`setup --stock cylinder=42,52,-1 --material oak`, the Makera Z1), the 3 mm ball of `testdata/examples/blisk-start`, and an operation file with strategy `simultaneous_finishing` and `pattern = "axial"`, all else at its defaults; `openchuck-cli regenerate P --post makera-z1 --tool-numbers keep --out P/out --acknowledge-partial-path --acknowledge-collision-warnings` refused the file with the message above (2 min 34 s). A throwaway instrumented copy of `compare.rs` at that commit, outside the repository and since deleted, showed the reset met with no reached boundary and the first mismatched pose at A 581.972 against the block `A581.973`.
+- The same project on `main` at `1798595` (0.90.0), release: the Makera Z1 file is written, "183410 moves; replay matches the toolpath (tip 0.0009 mm, A 0.0005 deg; cut 12761.1 s, toolpath 12759.1 s)", with one counter reset, after the final retract.
+- Tests, in `crates/openchuck-app/tests/blisk_rotary_reset.rs`, on the blisk's own moves copied at full precision from the refused toolpath (segments 158231 to 158325: down from the clearance, along the pass through the run of single units, and out to the clearance, where the Z1 post drops the whole turns):
+  - `blisk_rotary_reset::req_gc_09_req_gc_10_the_blisk_axial_finish_replays_with_both_posts`: both built-in posts write the moves and each replay matches them, with the toolpath's A travel; the Z1 file has its one counter reset.
+  - `blisk_rotary_reset::req_gc_09_the_blisk_combined_run_of_single_units_replays`: today's Z1 file with the two turns combined as the post wrote them at `d1674b7` (`A581.973 F4.22`) is accepted, with the same poses and A travel as the file with them separate. Seen failing with `compare.rs` as it was at `d1674b7`, with the issue's message ("line 108: rotary counter reset is not at a reached declared boundary or does not match the controller"), and passing on `main`. Each test takes under 0.1 s.
+- Not verified: a whole-blisk test in the suite (one regeneration takes over 2 minutes in a release build, so the two tests take the blisk's moves at the place that failed instead); a machine run. Generated G-code remains the user's to verify (NFR-12).

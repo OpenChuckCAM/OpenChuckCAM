@@ -1593,11 +1593,11 @@ fn shifted_post(folder: &Path) -> PathBuf {
     std::fs::create_dir_all(&post).unwrap();
     std::fs::copy(builtin.join("post.toml"), post.join("post.toml")).unwrap();
     let template = std::fs::read_to_string(builtin.join("main.post")).unwrap();
-    let exact = "{% set x = t.x|fixed(opt.decimals.pos) %}";
+    let exact = "{% set x = t.x|fixed(dp) %}";
     assert!(template.contains(exact), "the template's X line changed");
     std::fs::write(
         post.join("main.post"),
-        template.replace(exact, "{% set x = (t.x + 1.0)|fixed(opt.decimals.pos) %}"),
+        template.replace(exact, "{% set x = (t.x + 1.0)|fixed(dp) %}"),
     )
     .unwrap();
     post

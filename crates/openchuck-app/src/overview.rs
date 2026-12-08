@@ -2065,6 +2065,27 @@ impl Application {
             .unwrap_or(false)
     }
 
+    /// Whether what `run` holds for `operation` (its summary, SIM-13) is out
+    /// of date: the operation or something before it is not as it was when
+    /// the run made it. The same comparison as [`Self::operation_unreached`],
+    /// and independent of the operation's state: after a generation that
+    /// failed the operation is in error, yet the last run's figures are still
+    /// the old ones and must read so.
+    pub fn operation_summary_is_outdated(
+        &self,
+        run: &crate::Regeneration,
+        operation: OperationId,
+    ) -> bool {
+        let chained = |project: &Project| {
+            status_keys(project)
+                .into_iter()
+                .find(|(id, _)| *id == operation)
+                .map(|(_, key)| key.chained)
+        };
+        let now = chained(self.project());
+        now.is_none() || now != chained(&run.project)
+    }
+
     /// The areas `operation`'s strategy could not reach in `run`, while the
     /// path `run` made for it is the one the project would make now: the
     /// operation and everything before it are as they were (OP-20; decision
@@ -3600,6 +3621,36 @@ mod tests {
     fn state_of(app: &Application, op: OperationId) -> ItemStatus {
         let overview = app.overview(None, &JobLog::default());
         overview.items[&ItemRef::Operation(op)].clone()
+    }
+
+    /// SIM-13, UI-11: a run's summary of an operation is outdated once the
+    /// operation has changed, whatever state the change leaves it in (an
+    /// operation in error after a failed generation keeps its old figures);
+    /// an unchanged operation is current.
+    #[test]
+    fn req_sim_13_req_ui_11_a_summary_is_outdated_when_the_operation_changed_since_the_run() {
+        let (mut app, op, dir) = one_operation_app("summary-outdated");
+        let run = crate::Regeneration {
+            project: std::sync::Arc::new(app.project().clone()),
+            ..crate::Regeneration::default()
+        };
+        assert!(!app.operation_summary_is_outdated(&run, op));
+        app.set_parameter(
+            op,
+            "feed",
+            Some(openchuck_project::ParameterValue::Number(321.0)),
+        )
+        .unwrap();
+        assert!(app.operation_summary_is_outdated(&run, op));
+        assert!(!app.operation_summary_is_outdated(
+            &crate::Regeneration {
+                project: std::sync::Arc::new(app.project().clone()),
+                ..crate::Regeneration::default()
+            },
+            op
+        ));
+        assert!(app.operation_summary_is_outdated(&run, OperationId::new()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

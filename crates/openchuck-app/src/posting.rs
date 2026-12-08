@@ -326,8 +326,6 @@ pub(crate) fn plan_files(
                         unit.setup
                     ))
                 })?;
-            let assembled =
-                crate::connections::assemble(project, unit.groups, &run.groups, &context)?;
             let name = file_name(
                 project,
                 &setup.name,
@@ -340,10 +338,16 @@ pub(crate) fn plan_files(
                 name: name.clone(),
                 setup: setup.name.clone(),
                 label: unit.label.as_ref().map(|(title, _)| title.clone()),
-                programmed_seconds: seconds
-                    .get(&name)
-                    .copied()
-                    .unwrap_or_else(|| assembled.total_duration().0),
+                // The posted times cover every file; assembling the unit again costs
+                // as much as posting its connections, so it is only the fallback.
+                programmed_seconds: match seconds.get(&name) {
+                    Some(seconds) => *seconds,
+                    None => {
+                        crate::connections::assemble(project, unit.groups, &run.groups, &context)?
+                            .total_duration()
+                            .0
+                    }
+                },
             })
         })
         .collect()

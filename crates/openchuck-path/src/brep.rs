@@ -3277,6 +3277,35 @@ impl SurfaceSource for BrepSurface {
         )
     }
 
+    fn gap_triangles(&self, limit: f64) -> Option<crate::GapTriangles> {
+        // The surface `tool_gap` answers on: the refined triangles where
+        // the tessellation is further from its faces than a quarter of the
+        // limit, else the oriented tessellation.
+        let target = 0.25 * limit;
+        let gap = self.gap_data();
+        if target.is_finite()
+            && target > 0.0
+            && gap.largest > target
+            && let Some(refined) = self.refined_for(target)
+        {
+            let (r, _) = &*refined;
+            return Some(crate::GapTriangles {
+                mesh: r.mesh.clone(),
+                errors: (0..r.mesh.triangles.len())
+                    .map(|i| r.errors.get(i).copied().unwrap_or(self.deflection))
+                    .collect(),
+                second_from: r.mesh.triangles.len(),
+            });
+        }
+        Some(crate::GapTriangles {
+            mesh: gap.mesh.clone(),
+            errors: (0..gap.mesh.triangles.len())
+                .map(|i| gap.errors.get(i).copied().unwrap_or(self.deflection))
+                .collect(),
+            second_from: gap.mesh.triangles.len(),
+        })
+    }
+
     fn tool_gap_accuracy(&self) -> f64 {
         self.gap_data().largest
     }
