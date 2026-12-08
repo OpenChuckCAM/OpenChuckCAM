@@ -1,0 +1,10 @@
+# Owner's project, 4 cores (container), release build, STEP worker built with the kernel
+# before: main 8cfae47a (a8fae8e1 code), regenerate --post makera-z1 --tool-numbers keep
+
+real	0m0.009s
+user	0m0.002s
+sys	0m0.007s
+before: real 31m29.441s user 67m13.152s sys 0m26.190s (validate alone: real 27m48.325s user 66m2.660s)
+after (this change): real 19m48.551s user 36m22.518s sys 0m43.355s
+G-code: cmp of 01-setup-1.nc before/after: identical (8632721 bytes)
+gap_errors (the error data alone, 17 faces, 175062 triangles, 4 threads): 146.05 s before and 157.99 s with trim segments pruned (no gain), largest error bits 4583143099359516446 in both

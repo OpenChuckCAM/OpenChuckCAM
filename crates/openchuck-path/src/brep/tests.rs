@@ -983,3 +983,31 @@ fn req_imp_02_the_edge_test_matches_every_segment_whatever_the_tolerance() {
         }
     }
 }
+
+/// The exact-face error of a part's triangles is the one long cost of a STEP
+/// part's Thorough gouge check (issue #1161: about three minutes on the
+/// owner's tree, built again for each operation). Surfaces made over one
+/// base share it, whatever each one's own drop settings.
+#[test]
+fn req_nfr_04_surfaces_over_one_base_build_the_gap_data_once() {
+    use super::BrepSurface;
+    use crate::surface::SurfaceSource;
+    let model = openchuck_testkit::brep::shouldered_shaft(4);
+    let first = BrepSurface::new(&model).unwrap();
+    let second = BrepSurface::from_base(first.base())
+        .with_exact_drops(true)
+        .with_refined_placement(Some(0.05));
+    assert!(!first.exact_drops());
+    assert!(second.exact_drops());
+    assert_eq!(first.refined_placement(), None);
+    assert_eq!(second.refined_placement(), Some(0.05));
+    let one = first.tool_gap_accuracy();
+    assert_eq!(first.gap_data_builds(), 1);
+    let two = second.tool_gap_accuracy();
+    assert_eq!(one.to_bits(), two.to_bits());
+    assert_eq!(second.gap_data_builds(), 1, "the second reused the first's");
+    // A surface built alone has its own.
+    let alone = BrepSurface::new(&model).unwrap();
+    assert_eq!(alone.gap_data_builds(), 0);
+    assert_eq!(alone.tool_gap_accuracy().to_bits(), one.to_bits());
+}

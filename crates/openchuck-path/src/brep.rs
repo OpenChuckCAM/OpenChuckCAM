@@ -2561,14 +2561,26 @@ fn oriented(faces: &[ExactFace], mut mesh: TriangleMesh, face_of: &[FaceId]) -> 
 /// tool drops fall back to it (OI-81 stays open).
 #[derive(Debug)]
 pub struct BrepSurface {
+    /// What the faces fix, shared by every surface made over the same base.
+    shared: std::sync::Arc<Shared>,
+    /// Whether ball drops use the exact faces (decision 0277).
+    exact_drops: bool,
+    /// The target error of the refined tessellation that drops are placed
+    /// on, when the host asked for it ([`Self::with_refined_placement`]).
+    placement: Option<f64>,
+}
+
+/// The faces of a [`BrepSurface`], their tessellation and what is built from
+/// them on demand: the same for every surface over the same faces, whatever
+/// the surface's own drop settings.
+#[derive(Debug)]
+struct Shared {
     faces: Vec<ExactFace>,
     mesh: TriangleMesh,
     face_of_triangle: Vec<FaceId>,
     fallback: Option<MeshSurface>,
     bounds: Aabb,
     holes: Vec<Hole>,
-    /// Whether ball drops use the exact faces (decision 0277).
-    exact_drops: bool,
     /// The tessellation's stated largest deviation from the faces, mm (the
     /// import's linear deflection).
     deflection: f64,
@@ -2577,12 +2589,25 @@ pub struct BrepSurface {
     /// none loads and drops as before the check (decision record
     /// 0729; the project owner's answer of 29 Nov 2026).
     gap: std::sync::OnceLock<GapData>,
+    /// How many times the gap data was built (one, once asked).
+    gap_builds: std::sync::atomic::AtomicUsize,
     /// The tessellation refined for a target error, kept per target (the
     /// bits of the target): built on the first gap query that needs it.
     refined: std::sync::Mutex<Vec<(u64, RefinedSurface)>>,
-    /// The target error of the refined tessellation that drops are placed
-    /// on, when the host asked for it ([`Self::with_refined_placement`]).
-    placement: Option<f64>,
+}
+
+/// The faces of a [`BrepSurface`] and what is built from them, for another
+/// surface over the same faces ([`BrepSurface::from_base`]): a host that
+/// makes a surface for each of several operations on one part shares the
+/// part's exact-face error data (issue #1161).
+#[derive(Debug, Clone)]
+pub struct BrepBase(std::sync::Arc<Shared>);
+
+impl BrepBase {
+    /// Whether both are the same base, so surfaces over them share their data.
+    pub fn is_same_as(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// A refined tessellation and the mesh surface built on it, shared by the
@@ -2641,12 +2666,40 @@ impl BrepSurface {
     /// This source with the tessellation's stated deviation; a value that
     /// is not a positive finite number counts as none.
     fn with_deflection(mut self, linear: f64) -> Self {
-        self.deflection = if linear.is_finite() && linear > 0.0 {
-            linear
-        } else {
-            0.0
-        };
+        // Only before the base is shared: the surface is its sole owner.
+        if let Some(shared) = std::sync::Arc::get_mut(&mut self.shared) {
+            shared.deflection = if linear.is_finite() && linear > 0.0 {
+                linear
+            } else {
+                0.0
+            };
+        }
         self
+    }
+
+    /// What this surface's faces fix, to make another surface over the same
+    /// faces ([`Self::from_base`]) that shares its exact-face error data.
+    pub fn base(&self) -> BrepBase {
+        BrepBase(std::sync::Arc::clone(&self.shared))
+    }
+
+    /// A surface over `base`'s faces with the defaults of [`Self::new`]
+    /// (drops on the tessellation, no refined placement): its own settings,
+    /// the base's data.
+    pub fn from_base(base: BrepBase) -> Self {
+        Self {
+            shared: base.0,
+            exact_drops: false,
+            placement: None,
+        }
+    }
+
+    /// How many times the gap data was built for this surface's base.
+    #[cfg(test)]
+    pub(crate) fn gap_data_builds(&self) -> usize {
+        self.shared
+            .gap_builds
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn assemble(
@@ -2677,16 +2730,19 @@ impl BrepSurface {
             Some(MeshSurface::new(&mesh)?)
         };
         Ok(Self {
-            faces,
-            mesh,
-            face_of_triangle,
-            fallback,
-            bounds,
-            holes,
+            shared: std::sync::Arc::new(Shared {
+                faces,
+                mesh,
+                face_of_triangle,
+                fallback,
+                bounds,
+                holes,
+                deflection: 0.0,
+                gap: std::sync::OnceLock::new(),
+                gap_builds: std::sync::atomic::AtomicUsize::new(0),
+                refined: std::sync::Mutex::new(Vec::new()),
+            }),
             exact_drops: false,
-            deflection: 0.0,
-            gap: std::sync::OnceLock::new(),
-            refined: std::sync::Mutex::new(Vec::new()),
             placement: None,
         })
     }
@@ -2699,18 +2755,18 @@ impl BrepSurface {
         target: f64,
     ) -> Option<std::sync::Arc<(crate::refine::Refined, MeshSurface)>> {
         let key = target.to_bits();
-        let mut kept = self.refined.lock().ok()?;
+        let mut kept = self.shared.refined.lock().ok()?;
         if let Some((_, r)) = kept.iter().find(|(k, _)| *k == key) {
             return Some(std::sync::Arc::clone(r));
         }
         let gap = self.gap_data();
         let r = crate::refine::refine(
-            &self.faces,
+            &self.shared.faces,
             &gap.mesh,
-            &self.face_of_triangle,
+            &self.shared.face_of_triangle,
             &gap.errors,
             target,
-            self.deflection,
+            self.shared.deflection,
         );
         let surface = MeshSurface::new(&r.mesh).ok()?;
         let made = std::sync::Arc::new((r, surface));
@@ -2722,9 +2778,17 @@ impl BrepSurface {
     /// tessellation wound outwards, the mesh surface over it, and each of
     /// its triangles' error against its face.
     fn gap_data(&self) -> &GapData {
-        self.gap.get_or_init(|| {
-            let mesh = oriented(&self.faces, self.mesh.clone(), &self.face_of_triangle);
+        self.shared.gap.get_or_init(|| {
+            self.shared
+                .gap_builds
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let mesh = oriented(
+                &self.shared.faces,
+                self.shared.mesh.clone(),
+                &self.shared.face_of_triangle,
+            );
             let by_number: std::collections::BTreeMap<u32, usize> = self
+                .shared
                 .faces
                 .iter()
                 .enumerate()
@@ -2734,13 +2798,14 @@ impl BrepSurface {
             let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
             let errors = crate::parallel::map_in_order(&indices, |&i| {
                 let face = self
+                    .shared
                     .face_of_triangle
                     .get(i)
                     .and_then(|id| by_number.get(&id.0))
-                    .and_then(|&k| self.faces.get(k));
+                    .and_then(|&k| self.shared.faces.get(k));
                 match (face, mesh.triangle(i)) {
                     (Some(f), Some(t)) => f.triangle_error(&t),
-                    _ => self.deflection,
+                    _ => self.shared.deflection,
                 }
             });
             let largest = errors.iter().copied().fold(0.0, f64::max);
@@ -2813,12 +2878,12 @@ impl BrepSurface {
 
     /// The faces, in model order.
     pub fn faces(&self) -> &[ExactFace] {
-        &self.faces
+        &self.shared.faces
     }
 
     /// The face of each triangle of [`SurfaceSource::tessellation`].
     pub fn face_of_triangle(&self) -> &[FaceId] {
-        &self.face_of_triangle
+        &self.shared.face_of_triangle
     }
 
     /// The closest surface point to `point` when it is no further than
@@ -2852,7 +2917,8 @@ impl BrepSurface {
         if !point.is_finite() || reach.is_nan() {
             return Vec::new();
         }
-        self.faces
+        self.shared
+            .faces
             .iter()
             .enumerate()
             .filter(|(_, f)| box_distance(&f.bounding_box(), point) <= reach)
@@ -2870,7 +2936,8 @@ impl BrepSurface {
         if !line.origin.is_finite() || !reach.is_finite() {
             return Vec::new();
         }
-        self.faces
+        self.shared
+            .faces
             .iter()
             .enumerate()
             .filter(|(_, f)| {
@@ -2896,6 +2963,7 @@ impl BrepSurface {
         }
         let ball = drop::Ball::new(line, r);
         let mut order: Vec<(f64, usize)> = self
+            .shared
             .faces
             .iter()
             .enumerate()
@@ -2907,7 +2975,7 @@ impl BrepSurface {
             if top <= search.floor() {
                 break;
             }
-            if let Some(f) = self.faces.get(i) {
+            if let Some(f) = self.shared.faces.get(i) {
                 f.drop_ball(&mut search);
             }
             if search.unsupported {
@@ -2957,6 +3025,7 @@ impl BrepSurface {
         }
         let mut search = outline::Search::new(tool, line);
         let mut order: Vec<(f64, usize)> = self
+            .shared
             .faces
             .iter()
             .enumerate()
@@ -2967,7 +3036,7 @@ impl BrepSurface {
             if top <= search.floor() {
                 break;
             }
-            if let Some(f) = self.faces.get(i) {
+            if let Some(f) = self.shared.faces.get(i) {
                 f.drop_outline(&mut search);
             }
             if search.unsupported {
@@ -3003,15 +3072,17 @@ impl BrepSurface {
         let mut best: Option<FaceClosest> = None;
         let mut first = None;
         if let Some(h) = hint
-            && let Some(i) = self.faces.iter().position(|f| f.number() == h.face)
+            && let Some(i) = self.shared.faces.iter().position(|f| f.number() == h.face)
         {
             first = Some(i);
             best = self
+                .shared
                 .faces
                 .get(i)
                 .and_then(|f| f.closest_from(point, h.uv, limit));
         }
         let mut order: Vec<(f64, usize)> = self
+            .shared
             .faces
             .iter()
             .enumerate()
@@ -3032,7 +3103,7 @@ impl BrepSurface {
             }
             // Never below the face's own box distance, so the face whose
             // boundary gave the bound is searched and can answer it.
-            if let Some(f) = self.faces.get(i) {
+            if let Some(f) = self.shared.faces.get(i) {
                 tight = tight.min(f.boundary_bound(point).max(lower));
             }
         }
@@ -3045,6 +3116,7 @@ impl BrepSurface {
                     break;
                 }
                 if let Some(c) = self
+                    .shared
                     .faces
                     .get(i)
                     .and_then(|f| f.closest_within(point, bound))
@@ -3242,15 +3314,16 @@ fn box_entry(b: &Aabb, o: Point3, d: Vec3, max: f64) -> Option<f64> {
 
 impl SurfaceSource for BrepSurface {
     fn bounds(&self) -> Aabb {
-        self.bounds
+        self.shared.bounds
     }
 
     fn holes(&self) -> &[Hole] {
-        &self.holes
+        &self.shared.holes
     }
 
     fn exact_faces(&self) -> Vec<FaceRef<'_>> {
-        self.faces
+        self.shared
+            .faces
             .iter()
             .map(|f| FaceRef {
                 number: f.number(),
@@ -3270,6 +3343,7 @@ impl SurfaceSource for BrepSurface {
     fn cast_ray(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<RayHit> {
         let d = direction.get();
         let mut order: Vec<(f64, usize)> = self
+            .shared
             .faces
             .iter()
             .enumerate()
@@ -3283,7 +3357,7 @@ impl SurfaceSource for BrepSurface {
             if best.as_ref().is_some_and(|b| entry > b.distance) {
                 break;
             }
-            let hit = self.faces.get(i).and_then(|f| {
+            let hit = self.shared.faces.get(i).and_then(|f| {
                 f.ray_hits(origin, direction, max_distance)
                     .into_iter()
                     .next()
@@ -3298,7 +3372,7 @@ impl SurfaceSource for BrepSurface {
     }
 
     fn tessellation(&self) -> &TriangleMesh {
-        &self.mesh
+        &self.shared.mesh
     }
 
     fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
@@ -3320,7 +3394,7 @@ impl SurfaceSource for BrepSurface {
         }
         match &self.placement_mesh() {
             Some(r) => r.1.drop_tool(profile, line),
-            None => self.fallback.as_ref()?.drop_tool(profile, line),
+            None => self.shared.fallback.as_ref()?.drop_tool(profile, line),
         }
     }
 
@@ -3345,7 +3419,12 @@ impl SurfaceSource for BrepSurface {
                 profile,
                 line,
                 query,
-                &|i| r.errors.get(i as usize).copied().unwrap_or(self.deflection),
+                &|i| {
+                    r.errors
+                        .get(i as usize)
+                        .copied()
+                        .unwrap_or(self.shared.deflection)
+                },
                 r.largest,
             );
         }
@@ -3354,7 +3433,12 @@ impl SurfaceSource for BrepSurface {
             profile,
             line,
             query,
-            &|i| errors.get(i as usize).copied().unwrap_or(self.deflection),
+            &|i| {
+                errors
+                    .get(i as usize)
+                    .copied()
+                    .unwrap_or(self.shared.deflection)
+            },
             gap.largest,
         )
     }
@@ -3374,7 +3458,7 @@ impl SurfaceSource for BrepSurface {
             return Some(crate::GapTriangles {
                 mesh: r.mesh.clone(),
                 errors: (0..r.mesh.triangles.len())
-                    .map(|i| r.errors.get(i).copied().unwrap_or(self.deflection))
+                    .map(|i| r.errors.get(i).copied().unwrap_or(self.shared.deflection))
                     .collect(),
                 second_from: r.mesh.triangles.len(),
             });
@@ -3382,7 +3466,7 @@ impl SurfaceSource for BrepSurface {
         Some(crate::GapTriangles {
             mesh: gap.mesh.clone(),
             errors: (0..gap.mesh.triangles.len())
-                .map(|i| gap.errors.get(i).copied().unwrap_or(self.deflection))
+                .map(|i| gap.errors.get(i).copied().unwrap_or(self.shared.deflection))
                 .collect(),
             second_from: gap.mesh.triangles.len(),
         })
@@ -3403,7 +3487,7 @@ impl SurfaceSource for BrepSurface {
         let refined = self.placement_mesh();
         let mesh = match &refined {
             Some(r) => &r.1,
-            None => self.fallback.as_ref()?,
+            None => self.shared.fallback.as_ref()?,
         };
         match at_least {
             Some(floor) => mesh.drop_tool_above(profile, line, floor),
