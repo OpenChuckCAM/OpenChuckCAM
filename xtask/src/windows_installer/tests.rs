@@ -222,12 +222,18 @@ fn req_nfr_07_a_label_with_a_special_character_is_refused() {
     assert!(defs.iter().any(|d| d.starts_with("-DICON_FILE=")));
 }
 
-/// The script compiles for both channels with `makensis` (skipped where NSIS is not installed),
+/// The script compiles for both channels with `makensis` (skipped where NSIS or the 7-Zip lister
+/// that `check` reads the installer with is not installed),
 /// and the same inputs give the same installer, byte for byte (NFR-06).
 #[test]
 fn req_nfr_06_the_installer_builds_for_both_channels_and_the_same_inputs_give_the_same_bytes() {
     if Command::new("makensis").arg("-VERSION").output().is_err() {
         eprintln!("makensis is not installed: the compile test is skipped");
+        return;
+    }
+    let lister = std::env::var("SEVENZIP").unwrap_or_else(|_| "7z".to_owned());
+    if Command::new(&lister).output().is_err() {
+        eprintln!("{lister} is not installed: the compile test is skipped");
         return;
     }
     let scratch = Scratch::new("build");
