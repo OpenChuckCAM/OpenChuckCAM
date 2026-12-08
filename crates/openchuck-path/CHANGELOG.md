@@ -1,8 +1,24 @@
 # Changelog
 
+## Unreleased (issue #1014; the follow-up of 7 Dec 2026 to decision 0277, proposed; not breaking, output unchanged)
+
+- **Changed, faster; output unchanged:** a ray cast on a B-spline face (`BrepSurface::cast_ray`, `ExactFace::ray_hits`) that misses the boxes of every hull cell of the face starts no solve; otherwise the solves from the face's grid run as before, so the crossings are the same bits.
+- **Changed, faster; output unchanged:** a B-spline face's point is evaluated without its partial derivatives (in the exact drop's trim-edge search and wherever else a point alone is asked for); the point is the same bits.
+- **Changed text:** the ball-end tooltip of `exact_contact` adds "and about 3 times for simultaneous finishing on a part with many curved faces".
+
 ## 0.90.0
 
 - **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.
+
+## Unreleased (issues #1171 and #1160; decision 0749, proposed; not breaking, output change)
+
+- **Changed output (low links and rotary roughing):** where the next pass starts within four tool radii of where the tool is, and a straight move is proven clear of the part and no deeper into the stock than its ends, the link is one `Linking` move at the cutting feed with no lift, and a note says how many. Retract links are unchanged.
+
+## Unreleased (THOROUGH-DEFAULT; decision 0752; OI-2331; not breaking, output change with the Thorough gouge check on)
+
+- **Changed output (Thorough gouge check on):** the check proves each move by separation (decision 0730, O4b) instead of sampling it: a move is cut into stretches by the sagitta of its turn, and each stretch's swept tool is separated from the slab each triangle has (a convex shape measure C reads as a cut) by a plane of the slab, else by GJK. A tool point deeper than the layer counts nothing, as in the independent checker (decision 0752 amends the Layer term of decision 0729). A move the proof does not prove goes to the sampled check, which keeps its failure handling. Generation takes a small part of the sampled check's time; programs equal the sampled check's except for moves it failed and the proof proves.
+- **Added:** `SurfaceSource::gap_triangles` (a default method: the tessellation, no errors; `None` from a source whose `tool_gap` answers on other geometry, which is then checked by the sampled check alone) and `GapTriangles`, the triangles the proof measures with the error of each against its exact face. `BrepSurface` and `CompositeSurface` override it. Closed-form support functions for every cutter shape; a custom profile uses its convex hull.
+- The setting's schema default stays off, so a saved operation keeps its program; the host writes `thorough_check = true` into a new operation.
 
 ## Unreleased (TOOL-LOAD, TL-2a; issue #844; decision 0698, accepted; not breaking, output unchanged with the new setting off)
 
@@ -16,6 +32,8 @@
 - **Fixed, reported witness only (#1133):** a gap search's `ToolGap::at` for a point found below a face's plane (the clipped region) now comes with the pose it was found at, not the pose of the open region's nearest point. The reported point could be at a pose it was never measured at. Whether a move is kept depends on `lower` alone and is unchanged. `ToolGap::at` is documented as the face point under the real value, or the tool's tip when `upper` is infinite.
 - **Fixed, changed output on stock that earlier operations left (#801):** the descent of an entry, a lead or a ramp's start, and the checks of a traverse, now find stock between the lines cast from the cutter. On a `StockModel` that is `left_by_earlier_operations` and gives `top_over_disc`, the entry is also bounded from the highest material over discs of the cutter, band by band out from its axis, at most about 0.1 mm of the profile's rise early. Such stock is not convex, and a column of one cell standing between the lines was missed, so the rapid stopped inside it. The setup's own stock is answered by the lines alone, as before.
 - **Added:** `StockModel::top_over_disc_margin` (default 0): how much wider than asked a model read in cells answers `top_over_disc`. The descent reads its discs that much narrower, so a column whose centre stands beside the cutter is not taken for one under it. Not breaking: the method has a default.
+- **Fixed, changed output only on very thin trim loops (#1139):** the edge test that keeps a ray's crossing on a face's trim loop (`BrepSurface::cast_ray`, `ExactFace::ray_hits`; #1043) searches every v strip of the loop index that the tolerance band about the point meets, not only the point's own strip. Where the strips were thinner than the tolerance, as on a loop very thin in v with many segments, an edge a few strips away was missed and the crossing could be dropped. The answer is now the one testing every segment gives. No API change.
+- **Changed, faster; no output change (#990):** a STEP part's tessellation refinement (`BrepSurface`, with the Thorough gouge check or refined placement) places its split points on the exact faces in parallel on the caller's rayon pool, a batch at a time ahead of the splits, where it placed them one at a time. The refined mesh is bit-identical to before at any thread count. No API change.
 
 ## 0.89.0 (SE-PERF; issues #1014 and #1043; the follow-ups of 29 and 30 Nov 2026 to decision 0277, accepted; not breaking, output change)
 

@@ -1,0 +1,10 @@
+#!/bin/bash
+# Poor man's profiler: sample all thread stacks of PID every INTERVAL seconds.
+pid=$1; n=${2:-40}; interval=${3:-15}; out=${4:-samples.txt}
+for i in $(seq 1 $n); do
+  kill -0 $pid 2>/dev/null || break
+  gdb -p $pid -batch -ex "set pagination off" -ex "thread apply all bt 40" 2>/dev/null \
+    | grep -E '^(#|Thread)' >> "$out"
+  echo "=== sample $i rss=$(awk '/VmRSS/{print $2}' /proc/$pid/status) kB" >> "$out"
+  sleep $interval
+done
