@@ -53,14 +53,27 @@ pub trait StockModel: Send + Sync + std::fmt::Debug {
     /// The highest any material stands along `axis` above `centre`, within
     /// `radius` of the line through `centre` along `axis`, as
     /// `dot(p - centre, axis)` at its largest; negative infinity where there
-    /// is no material there. Exact where it is given: the flute check of
-    /// decision record 0509 then cannot miss material between readings.
+    /// is no material there. Never below the material where it is given: the
+    /// flute check of decision record 0509 then cannot miss material between
+    /// readings. A model read in cells, as the simulation's stock is, may
+    /// answer up to one cell above it, counting a cell the disc only nears
+    /// (CodeRabbit on #1136); an analytic model answers exactly.
     /// `None`, the default, when the model does not compute it; the check
     /// then holds the stock to a conservative bound from
     /// [`StockModel::max_radius`] (OI-2025).
     fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
         let _ = (centre, axis, radius);
         None
+    }
+
+    /// How much wider than asked [`StockModel::top_over_disc`] reads, mm: a
+    /// model read in cells counts a cell whose centre is up to this much
+    /// beyond the disc. The material of such a model is its cells' centre
+    /// lines, as the simulation cuts it, so a reading of `radius - margin`
+    /// holds exactly the lines within `radius` (issue #801). 0, the default,
+    /// for a model that reads the disc as asked.
+    fn top_over_disc_margin(&self) -> f64 {
+        0.0
     }
 
     /// True when the material is the same at every angle of A: it is

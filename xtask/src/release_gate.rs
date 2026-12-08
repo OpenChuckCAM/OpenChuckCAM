@@ -21,8 +21,9 @@
 //! that finds a problem. There is no option to skip or soften a check; the release workflow's
 //! build and publish jobs need this gate's job.
 //!
-//! With `--tag`, the gate also checks that the tag is a release tag (`lib-v<version>` or
-//! `app-v<version>`, decision 0031 item 2) whose version is the workspace version.
+//! With `--tag`, the gate also checks that the tag is a release tag (`lib-v<version>`,
+//! `app-v<version>` or, for a release candidate, `app-v<version>-rc<N>`; decisions 0031 and 0717)
+//! whose version is the workspace version.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -218,15 +219,41 @@ fn tag_check(root: &Path, tag: &str) -> Result<Findings> {
     Ok(tag_findings(tag, &manifest.workspace.package.version))
 }
 
+/// The version a release tag names, or why it is not a release tag (decisions 0031 and 0717):
+/// `lib-v<version>`, `app-v<version>`, or for a release candidate `app-v<version>-rc<N>`, N a
+/// positive whole number in lower case with no leading zero. The candidate suffix is for an
+/// `app-v` tag only.
+fn tag_version(tag: &str) -> Result<&str, String> {
+    let (app, rest) = if let Some(rest) = tag.strip_prefix("app-v") {
+        (true, rest)
+    } else if let Some(rest) = tag.strip_prefix("lib-v") {
+        (false, rest)
+    } else {
+        return Err(format!(
+            "'{tag}' is not a release tag: use lib-v<version> or app-v<version> (decision 0031)"
+        ));
+    };
+    if app && let Some((version, number)) = rest.split_once("-rc") {
+        let valid = !number.is_empty()
+            && number.bytes().all(|b| b.is_ascii_digit())
+            && !number.starts_with('0')
+            && number.parse::<u32>().is_ok();
+        return if valid {
+            Ok(version)
+        } else {
+            Err(format!(
+                "'{tag}': a release candidate suffix is -rc<N>, N a positive whole number with no leading zero (decision 0717)"
+            ))
+        };
+    }
+    Ok(rest)
+}
+
 /// Checks `tag` against the workspace `version`.
 fn tag_findings(tag: &str, version: &str) -> Findings {
-    let Some(tagged) = tag
-        .strip_prefix("lib-v")
-        .or_else(|| tag.strip_prefix("app-v"))
-    else {
-        return vec![format!(
-            "'{tag}' is not a release tag: use lib-v<version> or app-v<version> (decision 0031)"
-        )];
+    let tagged = match tag_version(tag) {
+        Ok(tagged) => tagged,
+        Err(finding) => return vec![finding],
     };
     if tagged == version {
         Vec::new()
@@ -347,5 +374,43 @@ mod tests {
                 "'{bad}' was accepted"
             );
         }
+    }
+
+    /// Forms of a release-candidate tag that no choice of the rc spelling (decision 0717, options
+    /// A and B) accepts: a library tag never takes a candidate suffix, a candidate number is a
+    /// positive integer with no leading zero in lower case, and the version before it is still
+    /// the workspace version.
+    #[test]
+    fn release_candidate_tags_that_are_always_refused() {
+        for bad in [
+            "app-v0.8.0-rc0",
+            "app-v0.8.0-rc01",
+            "app-v0.8.0-RC1",
+            "app-v0.8.0-rc",
+            "app-v0.8.0-rc-1",
+            "app-v0.8.0-rc1-x",
+            "app-v0.8.0-rc1.5",
+            "lib-v0.8.0-rc1",
+            "lib-v0.8.0-rc.1",
+            "app-v0.8.1-rc1",
+            "app-v0.9.0-rc1",
+        ] {
+            assert!(
+                !tag_findings(bad, "0.8.0").is_empty(),
+                "'{bad}' was accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn release_candidate_tags_are_accepted_for_the_application_only() {
+        assert!(tag_findings("app-v0.8.0-rc1", "0.8.0").is_empty());
+        assert!(tag_findings("app-v0.8.0-rc12", "0.8.0").is_empty());
+        assert_eq!(tag_version("app-v0.8.0-rc3"), Ok("0.8.0"));
+        assert_eq!(tag_version("app-v0.8.0"), Ok("0.8.0"));
+        assert_eq!(tag_version("lib-v0.8.0"), Ok("0.8.0"));
+        // A number too large for the type is refused, not wrapped.
+        assert!(tag_version("app-v0.8.0-rc99999999999").is_err());
+        assert!(tag_version("nightly").is_err());
     }
 }

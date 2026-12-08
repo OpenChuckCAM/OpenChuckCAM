@@ -931,6 +931,14 @@ impl Shell {
         let strategy_text = app.strategy_description(&operation.strategy);
         let set_options = app.strategy_set_options(&operation.strategy);
         let refusals = app.set_refusals(id);
+        // The summary of the last generation and whether the operation has
+        // changed since (SIM-13), worked out before the header borrows self.
+        let result = self.run.last().and_then(|r| {
+            Some((
+                r.operation_summary(id)?,
+                app.operation_summary_is_outdated(r, id),
+            ))
+        });
         let mut delete = false;
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1016,6 +1024,12 @@ impl Shell {
                 )
                 .color(DARK.muted),
             );
+        }
+
+        // The result summary (SIM-13): from the last generation, dimmed and
+        // said so while the operation has changed since; hidden before one.
+        if let Some((summary, outdated)) = result {
+            result_summary(ui, id, &summary, outdated);
         }
 
         // The Geometry section: the roles, with the selection warnings under
@@ -1259,6 +1273,79 @@ fn members(
         SelectionRole::Check => operation.check.clone(),
         _ => Vec::new(),
     }
+}
+
+/// The "Result summary" grid of an operation (SIM-13): the five values in
+/// large numbers, two by three, as the last generation made them. While the
+/// operation has changed since, it is dimmed under a line saying so (UI-11).
+fn result_summary(
+    ui: &mut egui::Ui,
+    id: OperationId,
+    summary: &openchuck_app::operation_summary::OperationSummary,
+    outdated: bool,
+) {
+    ui.label(RichText::new("Result summary").small().color(DARK.muted));
+    if outdated {
+        ui.label(
+            RichText::new("From the last generation; this operation has changed since")
+                .small()
+                .color(DARK.warning),
+        );
+    }
+    let cells: [(&str, String, &str); 5] = [
+        (
+            "Moves",
+            summary.moves.to_string(),
+            "Every move of the operation",
+        ),
+        (
+            "Cut length",
+            format!("{:.1} mm", summary.cut_length_mm),
+            "The path the cutter contact travels while cutting",
+        ),
+        (
+            "A travel",
+            format!("{:.0}\u{b0}", summary.a_travel_deg),
+            "The total turning of the A axis",
+        ),
+        (
+            "A unwinds",
+            summary.a_unwinds.to_string(),
+            "Places where the post may remove whole A turns without motion",
+        ),
+        (
+            "Programmed time",
+            summary.programmed_time_text(),
+            "The moves at their programmed feeds; not the machine's real time",
+        ),
+    ];
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if outdated {
+            ui.multiply_opacity(super::out_of_date::STALE_OPACITY);
+        }
+        egui::Grid::new(("result summary", id))
+            .num_columns(2)
+            .spacing([24.0, 0.0])
+            .show(ui, |ui| {
+                for (i, (label, value, tip)) in cells.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        // A Tab stop, so the tooltip opens on keyboard focus too (UI-14).
+                        let number = ui.add(
+                            egui::Label::new(RichText::new(value).size(14.0).strong())
+                                .sense(crate::focus::info_sense()),
+                        );
+                        crate::focus::focus_ring(ui, &number);
+                        number.tip(*tip);
+                        ui.label(RichText::new(*label).small().color(DARK.muted));
+                    });
+                    if i % 2 == 1 {
+                        ui.end_row();
+                    }
+                }
+            });
+    });
+    ui.add_space(2.0);
 }
 
 /// A change the Geometry section asks for.

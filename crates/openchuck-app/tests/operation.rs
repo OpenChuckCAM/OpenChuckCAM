@@ -137,6 +137,8 @@ fn project(name: &str) -> (PathBuf, Application, OperationId) {
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(0.8),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     let snapshot = ToolSnapshot {
@@ -344,6 +346,8 @@ fn req_op_11_req_tl_05_each_material_gives_its_own_feed_and_a_missing_one_is_nam
             plunge_feed: FeedRate(60.0),
             stepover: Millimetres(0.3),
             stepdown: Millimetres(0.5),
+
+            largest_cut_section: None,
         },
     );
     app.execute(Command::Replace(Item::Tool(snapshot))).unwrap();
@@ -440,6 +444,150 @@ fn req_op_05_req_op_01_simultaneous_finishing_runs_from_a_project_with_the_built
         result.notes
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn req_nfr_07_req_gc_07_an_operation_over_the_memory_a_job_may_use_is_stopped_and_named() {
+    // Issue #847: with the memory a toolpath job may use set far below what
+    // the helical finish's points need, regenerating stops it with an error
+    // that names it and where the limit is set; nothing is made, so the
+    // same project regenerates once the limit is lifted.
+    use openchuck_app::memory::{JobMemory, MemoryOrigin};
+    let (dir, mut app, op) = project("memory-stop");
+    let mut operation = app.project().operation(op).unwrap().clone();
+    operation.strategy = "helical_finishing".into();
+    operation
+        .parameters
+        .insert("face_free_ends".to_owned(), ParameterValue::Flag(false));
+    operation
+        .parameters
+        .insert("adaptive_spacing".to_owned(), ParameterValue::Flag(true));
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    // Before the first regenerate: a regenerate of an unchanged project
+    // keeps the toolpaths it made.
+    app.set_job_memory(Some(JobMemory {
+        percent: 50,
+        bytes: 1_000,
+        origin: MemoryOrigin::Settings,
+    }));
+    assert_eq!(app.job_memory().map(|m| m.bytes), Some(1_000));
+    let e = app.regenerate().unwrap_err();
+    assert!(
+        matches!(&e, AppError::MemoryStop { memory: Some(m), .. } if m.bytes == 1_000),
+        "{e:?}"
+    );
+    let text = e.to_string();
+    assert!(
+        text.starts_with("Operation 'Ring' was stopped: it would need more memory")
+            && text.contains("set in Settings, 'Memory a toolpath job may use'"),
+        "{text}"
+    );
+    app.set_job_memory(None);
+    assert!(app.regenerate().is_ok());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn req_nfr_07_a_memory_stop_recorded_on_the_operation_says_where_the_limit_is_set() {
+    // Issue #1138: the failure recorded on the operation, which its status
+    // shows, says where the limit is set, as the job's error does.
+    use openchuck_app::memory::{JobMemory, MemoryOrigin};
+    use openchuck_app::overview::{ItemRef, ItemState};
+    let (dir, mut app, op) = project("memory-stop-recorded");
+    let mut operation = app.project().operation(op).unwrap().clone();
+    operation.strategy = "helical_finishing".into();
+    operation
+        .parameters
+        .insert("face_free_ends".to_owned(), ParameterValue::Flag(false));
+    operation
+        .parameters
+        .insert("adaptive_spacing".to_owned(), ParameterValue::Flag(true));
+    app.execute(Command::Replace(Item::Operation(operation)))
+        .unwrap();
+    for (origin, said) in [
+        (
+            MemoryOrigin::Settings,
+            "set in Settings, 'Memory a toolpath job may use'",
+        ),
+        (MemoryOrigin::CommandLine, "--job-memory"),
+    ] {
+        app.set_job_memory(Some(JobMemory {
+            percent: 50,
+            bytes: 1_000,
+            origin,
+        }));
+        let e = app.regenerate().unwrap_err();
+        assert!(e.to_string().contains(said), "{e}");
+        let overview = app.overview(None, &openchuck_app::JobLog::default());
+        let status = &overview.items[&ItemRef::Operation(op)];
+        assert_eq!(status.state, ItemState::Error, "{status:?}");
+        assert!(status.cause.contains(said), "{}", status.cause);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn req_op_04_req_nfr_07_the_form_says_when_a_raised_work_limit_could_need_more_memory_than_allowed()
+{
+    // Issue #847: under Adaptive work limit, the form compares the most
+    // memory the operation could need at that limit with what a toolpath
+    // job may use, and says so only where it is more. It is a note, not a
+    // refusal, and says nothing where the limit is unknown.
+    use openchuck_app::memory::{JobMemory, MemoryOrigin};
+    let (dir, mut app, op) = project("memory-note");
+    let mut operation = app.project().operation(op).unwrap().clone();
+    operation.strategy = "helical_finishing".into();
+    operation
+        .parameters
+        .insert("adaptive_spacing".to_owned(), ParameterValue::Flag(true));
+    app.execute(Command::Replace(Item::Operation(operation.clone())))
+        .unwrap();
+    let note = |app: &Application| {
+        app.parameter_form(op)
+            .unwrap()
+            .fields
+            .into_iter()
+            .find(|f| f.name == "adaptive_work_limit")
+            .expect("the field is shown with adaptive spacing on")
+            .note
+    };
+    const GIB: u64 = 1 << 30;
+    app.set_job_memory(Some(JobMemory {
+        percent: 50,
+        bytes: 32 * GIB,
+        origin: MemoryOrigin::Settings,
+    }));
+    // The default needs at most 1,000,000 points at 1.7 kB: 1.6 GB.
+    assert_eq!(note(&app), None);
+    operation.parameters.insert(
+        "adaptive_work_limit".to_owned(),
+        ParameterValue::Integer(30_000_000),
+    );
+    app.execute(Command::Replace(Item::Operation(operation.clone())))
+        .unwrap();
+    // 30,000,000 points at 1.7 kB: 47 GB, over the 32 GB allowed.
+    assert_eq!(
+        note(&app).as_deref(),
+        Some(
+            "At this limit the operation could need up to 47 GB; toolpath jobs may use 32 GB \
+             on this computer (Settings). If it needs more, it is stopped with an error."
+        )
+    );
+    app.set_job_memory(Some(JobMemory {
+        percent: 50,
+        bytes: 32 * GIB,
+        origin: MemoryOrigin::CommandLine,
+    }));
+    assert!(
+        note(&app).is_some_and(|n| n.contains("on this computer (--job-memory)")),
+        "{:?}",
+        note(&app)
+    );
+    // No limit where the computer's memory cannot be read: nothing to say.
+    app.set_job_memory(None);
+    assert_eq!(note(&app), None);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -1975,6 +2123,66 @@ fn req_op_28_a_new_face_flow_operation_stays_down_blends_its_ring_steps_and_sets
     assert_eq!(value(&app, helical, SHORTEST_CUT), None);
     assert_eq!(value(&app, helical, PATTERN), None);
     assert_eq!(value(&app, op, STAY_DOWN), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn req_op_12_req_gc_07_a_new_simultaneous_operation_has_the_thorough_check_on_and_a_saved_one_keeps_it_off()
+ {
+    // Decision 0752 (the owner's approval of 5 Dec 2026, OI-2331): a new
+    // simultaneous finishing operation is written with the Thorough gouge
+    // check on, for every tool; one saved without the setting keeps it off
+    // (the schema's default stays off, decision 0545 D3's pattern), so its
+    // program is what it was; other strategies get no such setting.
+    use openchuck_path::simultaneous::parameter::THOROUGH_CHECK;
+    let (dir, mut app, op) = project("thorough-new");
+    let setup = app.project().operation(op).unwrap().setup;
+    let tool = app.project().operation(op).unwrap().tool;
+    let value = |app: &Application, id| {
+        app.project()
+            .operation(id)
+            .unwrap()
+            .parameters
+            .get(THOROUGH_CHECK)
+            .cloned()
+    };
+    let added = app
+        .add_operation(
+            "simultaneous_finishing",
+            "simultaneous_finishing",
+            setup,
+            tool,
+        )
+        .unwrap();
+    assert_eq!(
+        value(&app, added),
+        Some(openchuck_app::project::ParameterValue::Flag(true))
+    );
+    // The user's own choice is kept: off, once set.
+    app.set_parameter(
+        added,
+        THOROUGH_CHECK,
+        Some(openchuck_app::project::ParameterValue::Flag(false)),
+    )
+    .unwrap();
+    assert_eq!(
+        value(&app, added),
+        Some(openchuck_app::project::ParameterValue::Flag(false))
+    );
+    // Another strategy has no such setting, and the saved operation (the
+    // fixture's, written without it) has none stored.
+    let helical = app
+        .add_operation("helical_finishing", "helical_finishing", setup, tool)
+        .unwrap();
+    assert_eq!(value(&app, helical), None);
+    assert_eq!(value(&app, op), None);
+    // The schema's own default stays off: an operation without the value
+    // is generated with the check off.
+    let schema = openchuck_path::SimultaneousFinishing.schema();
+    assert!(matches!(
+        schema.get(THOROUGH_CHECK).map(|p| &p.kind),
+        Some(openchuck_path::ParameterKind::Flag { default: false })
+    ));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

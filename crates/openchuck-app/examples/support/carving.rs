@@ -39,6 +39,8 @@ fn tool(name: &str, shape: ToolShape, diameter: f64, stepover: f64) -> ToolSnaps
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(stepover),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     ToolSnapshot {

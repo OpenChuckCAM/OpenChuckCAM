@@ -32,13 +32,12 @@ def run(cap, work):
     cap.click(300, 54, 3)
     cap.click(148, 578, 2)                     # 2 Finish
     cap.scroll(1740, 600, 25)                  # the Inspector down to Face free ends
-    cap.click(1622, 344, 1)                    # fold TOOL AND FEEDS: its feed-limit note is under review (#600)
-    # Each setting the last path warned about now carries a note under it, so the rows sit lower.
-    cap.fill(1820, 795, "2")                   # Stepdown, required with layers
-    cap.click(1762, 712, 1.5)                  # Finishing layers
+    # Each setting the last path warned about carries a note under it, so the rows sit lower.
+    cap.fill(1820, 697, "2")                   # Stepdown, required with layers
+    cap.click(1763, 612, 1.5)                  # Finishing layers
     cap.generate()
     cap.shot("05-finishing-layers")
-    cap.click(1763, 760, 1.5)                  # untick Face free ends (Tool and feeds is open again here)
+    cap.click(1763, 633, 1.5)                  # untick Face free ends (the Inspector has moved after generating)
     cap.generate()
     cap.click(452, 789, 2)                     # Results
     cap.click(813, 831, 1)                     # Information off: warnings only (the feed-limit lines, #600)

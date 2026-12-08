@@ -24,19 +24,43 @@ use crate::model::ToolSnapshot;
 /// - 1: slice 4 (decision record 0014); `centre_cutting` (decision 0033),
 ///   which every release reads.
 /// - 2: a tool's `stick_out` (decision 0673).
-pub const LIBRARY_SCHEMA: i64 = 2;
+/// - 3: a cutting-data entry's `largest_cut_section` (decision 0698).
+pub const LIBRARY_SCHEMA: i64 = 3;
 
 /// The schema a tool set file declares: no tool set field is newer than
 /// schema 1.
 const TOOL_SET_SCHEMA: i64 = 1;
 
 /// The steps from each older tool library schema to the next, oldest first.
-/// Schema 2 only adds an optional field, so the step changes nothing.
-const LIBRARY_MIGRATIONS: [Migration; 1] = [|_, _| Ok(())];
+/// Schemas 2 and 3 only add an optional field, so the steps change nothing.
+/// A schema 2 file that already holds `largest_cut_section` was not written
+/// by any version that knew it, so it is refused.
+const LIBRARY_MIGRATIONS: [Migration; 2] = [|_, _| Ok(()), library_2_to_3];
+
+fn library_2_to_3(kind: FileKind, table: &mut toml::Table) -> Result<(), String> {
+    if kind == FileKind::Tool && crate::file::holds_largest_cut_section(table) {
+        return Err(
+            "this schema 2 tool file has `largest_cut_section`, a field schema 3 introduced; \
+             remove it, or set `schema = 3` if the file was written for schema 3"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
 
 /// The lowest tool library schema that holds `tool`.
 fn tool_file_schema(tool: &LibraryTool) -> i64 {
-    if tool.tool.stick_out.is_some() { 2 } else { 1 }
+    if tool
+        .cutting_data
+        .values()
+        .any(|d| d.largest_cut_section.is_some())
+    {
+        3
+    } else if tool.tool.stick_out.is_some() {
+        2
+    } else {
+        1
+    }
 }
 
 /// Checks and reads one tool library file's text, saying when it was written

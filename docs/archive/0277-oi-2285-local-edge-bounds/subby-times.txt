@@ -1,0 +1,9 @@
+tips_off rc=1 0.5 s peakMB=0 workerMB=0 lines=0
+tips_main rc=124 3600.4 s peakMB=2067 workerMB=277 lines=0
+tips_off rc=0 904.2 s peakMB=1165 workerMB=284 lines=8477
+tips_fix rc=124 3600.2 s peakMB=2068 workerMB=275 lines=0
+tips_off_sim (fix build, exact off) rc=0 1046 s
+tips_b_off rc=124 3600.6 s peakMB=1054 workerMB=278 lines=0
+tips_a (main f6b9a5b + change A, exact on) rc=0 3261 s lines=20017
+tips_a_sim rc=0 3579 s
+tips_e85 (main f6b9a5b + change A + local edge bounds, exact on) rc=1 1587 s lines=0

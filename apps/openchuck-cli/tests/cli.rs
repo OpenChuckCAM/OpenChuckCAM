@@ -1079,6 +1079,53 @@ fn req_gc_05_req_gc_12_cli_takes_a_grouping_and_writes_the_setup_sheet() {
     std::fs::remove_dir_all(&out_dir).ok();
 }
 
+/// GC-12, UI-18, decision 0737 item 7: `--sheet-units in` writes the sheet in
+/// inches, millimetres are the default, and another unit is refused.
+#[test]
+fn req_gc_12_req_ui_18_cli_writes_the_setup_sheet_in_the_unit_asked_for() {
+    let project = empty_project("sheet-units");
+    let p = project.as_os_str();
+    let sheet = |units: Option<&str>| {
+        let out_dir = std::env::temp_dir().join(format!(
+            "openchuck-cli-units-{}-{}",
+            std::process::id(),
+            units.unwrap_or("default")
+        ));
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "regenerate".as_ref(),
+            p,
+            "--setup-sheet".as_ref(),
+            "--out".as_ref(),
+            out_dir.as_os_str(),
+        ];
+        if let Some(units) = units {
+            args.push("--sheet-units".as_ref());
+            args.push(std::ffi::OsStr::new(units));
+        }
+        let out = run(&args);
+        let html = std::fs::read_dir(&out_dir).ok().and_then(|dir| {
+            dir.map(|e| e.unwrap().path())
+                .find(|path| path.extension().is_some_and(|e| e == "html"))
+                .map(|path| std::fs::read_to_string(path).unwrap())
+        });
+        std::fs::remove_dir_all(&out_dir).ok();
+        (out, html)
+    };
+    let banner = "Lengths on this sheet are in inches.";
+    let (out, html) = sheet(Some("in"));
+    assert_eq!(out.code, Some(0), "{}", out.stderr);
+    assert!(html.unwrap().contains(banner));
+    for units in [None, Some("mm")] {
+        let (out, html) = sheet(units);
+        assert_eq!(out.code, Some(0), "{}", out.stderr);
+        assert!(!html.unwrap().contains(banner), "{units:?}");
+    }
+    let (out, _) = sheet(Some("cm"));
+    assert_ne!(out.code, Some(0));
+    assert!(out.stderr.contains("use mm or in"), "{}", out.stderr);
+}
+
 #[test]
 fn req_sim_07_cli_sets_the_simulation_cell_and_refuses_one_out_of_range() {
     let project = empty_project("simulate");
@@ -1454,7 +1501,9 @@ fn req_op_21_cli_default_tabs_add_the_ends_that_have_one() {
         out.stderr
     );
     assert!(!out.stdout.contains("tab 2:"), "{}", out.stdout);
-    // With neither end possible, the command refuses, naming both, and stores nothing.
+    // With neither end possible, the command refuses, naming both, and stores nothing:
+    // not the cleared tabs, not the held start (issue #924: the setup file is unchanged).
+    let before = setup_files(&project);
     let out = run(&args(&[
         "setup",
         p,
@@ -1471,6 +1520,22 @@ fn req_op_21_cli_default_tabs_add_the_ends_that_have_one() {
         out.stderr
     );
     assert!(!out.stderr.contains("panicked"), "{}", out.stderr);
+    assert!(!before.is_empty());
+    assert_eq!(setup_files(&project), before);
+}
+
+/// Every file of the project's `setups` folder, by name, with its bytes.
+fn setup_files(project: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(project.join("setups"))
+        .unwrap()
+        .map(|e| {
+            let path = e.unwrap().path();
+            (
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+                std::fs::read(&path).unwrap(),
+            )
+        })
+        .collect()
 }
 
 #[test]
@@ -2101,6 +2166,38 @@ fn req_op_21_cli_says_a_set_on_ignore_as_a_note() {
     assert_eq!(lines.len(), 1, "{all}");
     assert!(lines[0].starts_with("note: "), "{all}");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn req_nfr_07_cli_takes_the_memory_a_toolpath_job_may_use_and_refuses_nonsense() {
+    // Issue #847: --job-memory is a share of this computer's memory, 10 to
+    // 90 % in steps of 5 (default 50); anything else is refused with what to
+    // give, before any project is opened.
+    let project = empty_project("job-memory");
+    for good in ["10", "50", "90", "75%"] {
+        let out = run(&[
+            "--job-memory".as_ref(),
+            good.as_ref(),
+            "regenerate".as_ref(),
+            project.as_os_str(),
+        ]);
+        assert_eq!(out.code, Some(0), "{good}: {}", out.stderr);
+    }
+    for bad in ["0", "5", "52", "95", "lots"] {
+        let out = run(&[
+            "--job-memory".as_ref(),
+            bad.as_ref(),
+            "regenerate".as_ref(),
+            project.as_os_str(),
+        ]);
+        assert_ne!(out.code, Some(0), "{bad}");
+        assert!(
+            out.stderr
+                .contains("give a whole percentage from 10 to 90, in steps of 5"),
+            "{bad}: {}",
+            out.stderr
+        );
+    }
 }
 
 #[test]

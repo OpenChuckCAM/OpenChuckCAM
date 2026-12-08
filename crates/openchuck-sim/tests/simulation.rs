@@ -613,6 +613,87 @@ fn req_sim_04_req_nfr_06_checkpoints_kept_while_simulating_replay_any_move() {
     assert!(Simulator::from_checkpoints(&m, Vec::new(), 2).is_none());
 }
 
+/// Checkpoints inside a group are spaced by replay time as well as by moves
+/// (issue #1183): one is kept only once simulating the moves since the last
+/// has taken the replay time asked for, and never sooner than the spacing
+/// in moves. Where they fall never changes the stock, and a jump from them
+/// gives the stock at any move as running up to it does.
+#[test]
+fn req_sim_04_req_nfr_06_checkpoints_spaced_by_replay_time_replay_any_move() {
+    use std::time::Duration;
+    let m = machine();
+    let profile = ball(4.0);
+    let rough = turning_poses(&m, &Cyl(11.0), 2.0, (-4.0, 4.0), 1.0, 10.0);
+    let finish = turning_poses(&m, &Cyl(10.0), 2.0, (-4.0, 4.0), 1.0, 10.0);
+    let g1 = group("rough", &rough, MoveKind::Cutting);
+    let g2 = group("finish", &finish, MoveKind::Cutting);
+    let make = || DexelStock::from_stock(&cylinder_stock(30.0, -12.0, 24.0), None, 0.2).unwrap();
+    let cancel = CancelToken::new();
+    let ctx = JobContext::new(&cancel, &NoProgress);
+    let groups = [(&g1, &profile), (&g2, &profile)];
+    let run_both = |sim: &mut Simulator| {
+        for g in [&g1, &g2] {
+            sim.run_group(g, &profile, &ctx).unwrap();
+        }
+    };
+    let mut plain = Simulator::without_checkpoints(make(), &m);
+    run_both(&mut plain);
+    let mut by_moves = Simulator::new(make(), &m, Some(30));
+    run_both(&mut by_moves);
+    // No wait: spaced by moves alone, exactly as without a replay time.
+    let mut no_wait = Simulator::new(make(), &m, Some(30)).with_checkpoint_replay(Duration::ZERO);
+    run_both(&mut no_wait);
+    assert_eq!(no_wait.checkpoints(), by_moves.checkpoints());
+    // A replay time longer than the whole run: only the start and the end
+    // of each group, whatever the spacing in moves.
+    let mut long =
+        Simulator::new(make(), &m, Some(1)).with_checkpoint_replay(Duration::from_secs(3_600));
+    run_both(&mut long);
+    let places: Vec<_> = long
+        .checkpoints()
+        .iter()
+        .map(|c| (c.group, c.moves))
+        .collect();
+    assert_eq!(places, [(0, 0), (1, 0), (2, 0)]);
+    // A replay time set on a simulator in use, measured as it runs: every
+    // gap between checkpoints inside a group is at least the spacing in
+    // moves, and there are no more than the run's time allows.
+    let mut timed = Simulator::new(make(), &m, Some(5));
+    timed.set_checkpoint_replay(Some(Duration::from_millis(2)));
+    let started = std::time::Instant::now();
+    run_both(&mut timed);
+    let took = started.elapsed();
+    let inside: Vec<_> = timed.checkpoints().iter().filter(|c| c.moves > 0).collect();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let most = (took.as_secs_f64() / 0.002).ceil() as usize + 2;
+    assert!(inside.len() <= most, "{} > {most}", inside.len());
+    for pair in timed.checkpoints().windows(2) {
+        if pair[1].moves > 0 && pair[0].group == pair[1].group {
+            assert!(pair[1].moves - pair[0].moves >= 5, "{pair:?}");
+        }
+    }
+    // The same stock with any of them, and the same stock at any move.
+    for sim in [&by_moves, &no_wait, &long, &timed] {
+        assert_eq!(sim.stock().state_hash(), plain.stock().state_hash());
+    }
+    for (g, moves) in [(0, 0), (0, 33), (0, 77), (1, 0), (1, 1), (1, 120), (1, 211)] {
+        let expected = by_moves
+            .stock_at(g, moves, &groups, &ctx)
+            .unwrap()
+            .state_hash();
+        for sim in [&long, &timed] {
+            let got = sim.stock_at(g, moves, &groups, &ctx).unwrap();
+            assert_eq!(got.state_hash(), expected, "group {g}, move {moves}");
+        }
+    }
+    // Back to moves alone.
+    let mut again =
+        Simulator::new(make(), &m, Some(30)).with_checkpoint_replay(Duration::from_secs(3_600));
+    again.set_checkpoint_replay(None);
+    run_both(&mut again);
+    assert_eq!(again.checkpoints(), by_moves.checkpoints());
+}
+
 #[test]
 fn req_nfr_07_req_sim_04_checkpoints_never_pass_their_memory_budget() {
     let m = machine();
@@ -1277,6 +1358,132 @@ fn req_sim_16_a_slot_gives_its_cut_section_engaged_length_and_rate() {
     );
     // The material removed by the moves is the material the stock lost.
     assert!((summary.removed - results[0].removed_volume).abs() < 1e-6 * summary.removed);
+}
+
+#[test]
+fn req_sim_16_a_groove_turned_near_the_axis_measures_its_width_times_depth() {
+    // Decision record 0698, the owner's ruling B on Q-TL2A-2 (TL-1c): a
+    // 3 mm flat end held with its tip 2 mm from the rotary axis cuts a
+    // groove 10 mm deep as the part turns. The cut section is measured at
+    // the middle of the engaged flute, so it is the groove's cross-section,
+    // 3 x 10 = 30 mm², not the 105 mm² per millimetre of the tip's travel
+    // that the material 2 to 12 mm from the axis gives.
+    let m = machine();
+    let profile = tool(ToolShape::FlatEnd, 3.0).profile().unwrap();
+    let stock = DexelStock::from_stock(&cylinder_stock(24.0, 0.0, 30.0), None, 0.1).unwrap();
+    let poses: Vec<_> = (0..=180)
+        .map(|k| turned_pose(&m, 15.0, 2.0, 2.0 * f64::from(k)))
+        .collect();
+    let g = group("groove", &poses, MoveKind::Cutting);
+    let (_, results) = run(stock, &[(&g, &profile)]);
+    // Away from the start, where the first move also takes the tool's own
+    // footprint: the middle half of the turn.
+    let moves = &results[0].load.moves[45..135];
+    let volume: f64 = moves.iter().map(|m| m.volume).sum();
+    let swept: f64 = moves.iter().map(|m| m.swept).sum();
+    let tip: f64 = moves.iter().map(|m| m.travel).sum();
+    let section = volume / swept;
+    println!(
+        "groove: {section:.3} mm2 per mm swept, {:.3} per mm of the tip",
+        volume / tip
+    );
+    assert!((section - 30.0).abs() <= 1.5, "{section}");
+    assert!(
+        volume / tip > 90.0,
+        "the tip's measure is the one without bound"
+    );
+    // A stretch of the summary, past the start, is the same.
+    let summary = results[0].load.summarise(&g, 31.5);
+    assert!(summary.stretches > 100);
+    assert!(
+        summary.over < 20,
+        "only the stretches at the start: {}",
+        summary.over
+    );
+}
+
+#[test]
+fn req_sim_16_the_travel_swept_does_not_depend_on_where_the_poses_are_cut_in_batches() {
+    // CodeRabbit on #1143: the middle of the flute's travel is carried from
+    // one batch of poses to the next, so the same groove cut with a flush
+    // every few moves sweeps the same travel, move by move.
+    let m = machine();
+    let profile = tool(ToolShape::FlatEnd, 3.0).profile().unwrap();
+    let poses: Vec<_> = (0..=90)
+        .map(|k| turned_pose(&m, 15.0, 2.0, 2.0 * f64::from(k)))
+        .collect();
+    let g = group("groove", &poses, MoveKind::Cutting);
+    let swept = |every: Option<usize>| {
+        let cancel = CancelToken::new();
+        let ctx = JobContext::new(&cancel, &NoProgress);
+        let stock = DexelStock::from_stock(&cylinder_stock(24.0, 0.0, 30.0), None, 0.1).unwrap();
+        let mut sim = Simulator::new(stock, &m, None);
+        sim.set_checkpoint_every(every);
+        let result = sim.run_group(&g, &profile, &ctx).unwrap();
+        result
+            .load
+            .moves
+            .iter()
+            .map(|m| m.swept)
+            .collect::<Vec<f64>>()
+    };
+    let whole = swept(None);
+    let flushed = swept(Some(7));
+    assert_eq!(whole.len(), flushed.len());
+    for (k, (a, b)) in whole.iter().zip(&flushed).enumerate() {
+        assert!(
+            (a - b).abs() <= 1e-9 * a.max(1.0),
+            "move {k}: {a} against {b}"
+        );
+    }
+}
+
+#[test]
+fn req_sim_16_a_rapid_between_cuts_adds_nothing_to_the_travel_swept() {
+    // CodeRabbit on #1143: after a move that must not cut, the next cut
+    // starts its travel afresh, so the rapids' distance is not counted as
+    // the flute's travel in the material.
+    let m = machine();
+    let profile = tool(ToolShape::FlatEnd, 3.0).profile().unwrap();
+    let stock = DexelStock::from_stock(&cylinder_stock(24.0, 0.0, 30.0), None, 0.1).unwrap();
+    // A turn at X 10, then up out of the stock, across to X 20 and down
+    // into it again, and a turn there.
+    let start = turned_pose(&m, 10.0, 2.0, 0.0);
+    let mut segments: Vec<_> = (1..=45)
+        .map(|k| {
+            segment(
+                MoveKind::Cutting,
+                turned_pose(&m, 10.0, 2.0, 2.0 * f64::from(k)),
+            )
+        })
+        .collect();
+    segments.push(segment(MoveKind::Rapid, turned_pose(&m, 10.0, 15.0, 90.0)));
+    segments.push(segment(MoveKind::Rapid, turned_pose(&m, 20.0, 15.0, 90.0)));
+    let down = segments.len();
+    segments.push(segment(MoveKind::Cutting, turned_pose(&m, 20.0, 2.0, 90.0)));
+    segments.extend((46..=90).map(|k| {
+        segment(
+            MoveKind::Cutting,
+            turned_pose(&m, 20.0, 2.0, 2.0 * f64::from(k)),
+        )
+    }));
+    let g = ToolpathGroup {
+        segments,
+        ..group("groove", &[start, start], MoveKind::Cutting)
+    };
+    let (_, results) = run(stock, &[(&g, &profile)]);
+    let moves = &results[0].load.moves;
+    assert_eq!(moves.len(), g.segments.len());
+    let plunge = moves[down];
+    assert!(plunge.volume > 0.0, "the plunge cuts");
+    // The plunge goes straight down the tool axis: the middle of what it
+    // cuts travels no further than the tip, never the 10 mm across.
+    assert!(
+        plunge.swept <= plunge.travel + 1e-6,
+        "{} swept against {} of the tip",
+        plunge.swept,
+        plunge.travel
+    );
 }
 
 #[test]

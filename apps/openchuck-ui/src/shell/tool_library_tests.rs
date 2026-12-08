@@ -60,6 +60,8 @@ fn library_with_cutting_data(folder: &std::path::Path, materials: &[&str]) -> To
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(0.8),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         };
         tool_library::edit_cutting_data(&mut draft, material, data, None).unwrap();
     }

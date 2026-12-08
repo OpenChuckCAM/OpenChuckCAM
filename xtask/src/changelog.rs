@@ -76,10 +76,12 @@ struct Section {
 }
 
 fn sections(lines: &[&str]) -> Vec<Section> {
+    // A `## ` line inside an HTML comment is no heading.
+    let commented = comment_mask(lines);
     let starts: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.starts_with("## "))
+        .filter(|(i, l)| !commented.get(*i).copied().unwrap_or(false) && l.starts_with("## "))
         .map(|(i, _)| i)
         .collect();
     starts
@@ -137,6 +139,13 @@ fn entry_spans(lines: &[&str], start: usize, end: usize) -> Vec<(usize, usize)> 
             // ends it too, even with no blank line before it.
             if is_bullet(line(i)) || line(i).starts_with("<!--") || line(i).starts_with('#') {
                 break;
+            }
+            // An indented comment is part of the entry to its closing line, whatever it holds
+            // (issue #912: a blank line then unindented text inside it must not end the entry).
+            if opens_comment(line(i)) {
+                i = comment_end(lines, i, end) + 1;
+                last = i;
+                continue;
             }
             if is_blank(line(i)) {
                 let mut j = i;
@@ -499,6 +508,7 @@ fn chars(s: &str) -> usize {
 }
 
 /// The body of the rolling `nightly` pre-release, at most `limit` characters.
+#[cfg(test)]
 pub fn nightly_notes(
     text: &str,
     notice: &str,
@@ -507,6 +517,38 @@ pub fn nightly_notes(
     repo: &str,
     guide: &str,
     limit: usize,
+) -> Result<String> {
+    nightly_notes_preparing(text, notice, sha, date, repo, guide, limit, None)
+}
+
+/// The version before `latest` that has a `## X.Y.Z` section: the last release while `latest` is
+/// being prepared.
+fn release_before(text: &str, latest: &str) -> Option<String> {
+    let limit = version_key(latest)?;
+    let lines: Vec<&str> = text.lines().collect();
+    sections(&lines)
+        .iter()
+        .filter_map(|s| heading_version(&s.heading))
+        .filter_map(|v| version_key(v).map(|k| (k, v.to_string())))
+        .filter(|(k, _)| *k < limit)
+        .max()
+        .map(|(_, v)| v)
+}
+
+/// [`nightly_notes`], told which version is not released yet. `preparing` is the workspace
+/// version when no release of it is out (decision 0717 item 8): when it is also the newest section
+/// of the release notes, the notes say that version is being prepared and name the release before
+/// it, and never call the unreleased version "the last release".
+#[allow(clippy::too_many_arguments)]
+pub fn nightly_notes_preparing(
+    text: &str,
+    notice: &str,
+    sha: &str,
+    date: &str,
+    repo: &str,
+    guide: &str,
+    limit: usize,
+    preparing: Option<&str>,
 ) -> Result<String> {
     let latest = latest_release(text);
     // Each entry with the section it is in, in page order, a section's fixes last.
@@ -532,7 +574,32 @@ pub fn nightly_notes(
         "## What has changed".to_string(),
         String::new(),
     ];
-    match (&latest, entries.is_empty()) {
+    let prepared = latest
+        .as_deref()
+        .filter(|v| preparing == Some(*v))
+        .map(|v| (v.to_string(), release_before(text, v)));
+    if let Some((v, before)) = &prepared {
+        head.push(format!(
+            "Version {v} is being prepared and is not released yet; its changes so far are in the [release notes of the latest user guide]({notes_link})."
+        ));
+        head.push(String::new());
+        let since = match (before, entries.is_empty()) {
+            (Some(p), false) => format!(
+                "Changes since the last release, {p}: those in the section for {v}, and these since it was prepared:"
+            ),
+            (Some(p), true) => format!(
+                "Nothing has been added since version {v} was prepared. Changes since the last release, {p}, are in the section for {v}."
+            ),
+            (None, false) => format!(
+                "There has been no release yet. The changes since version {v} was prepared:"
+            ),
+            (None, true) => format!(
+                "There has been no release yet. Nothing has been added since version {v} was prepared."
+            ),
+        };
+        head.push(since);
+    } else {
+        match (&latest, entries.is_empty()) {
         (Some(v), false) => head.push(format!(
             "Changes since the last release, {v}, as listed in the [release notes of the latest user guide]({notes_link}):"
         )),
@@ -543,6 +610,7 @@ pub fn nightly_notes(
         (None, _) => head.push(format!(
             "There has been no release yet. The changes listed so far in the [release notes of the latest user guide]({notes_link}):"
         )),
+        }
     }
     head.push(String::new());
     let crates: Vec<String> = FAMILY
@@ -556,7 +624,9 @@ pub fn nightly_notes(
         "## Downloads".to_string(),
         String::new(),
         "Each archive holds `openchuck-cli`, `openchuck-ui`, the licence, the third-party notices and a README. \
-         `openchuckcam-nightly-*-examples.zip` holds the example projects. The binaries are not signed: macOS \
+         `openchuckcam-nightly-*-examples.zip` holds the example projects. \
+         `openchuckcam-nightly-*-x86_64-pc-windows-msvc-setup.exe` is the Windows installer for the Pre-release channel: it \
+         installs beside a release without sharing its settings. The binaries and the installer are not signed: macOS \
          quarantines them and Windows SmartScreen may warn (see the README in each archive)."
             .to_string(),
         String::new(),
@@ -649,11 +719,17 @@ pub fn write_nightly_notes(
     date: &str,
     repo: &str,
     out: Option<&Path>,
+    preparing: bool,
 ) -> Result<String> {
     let path = root.join(NOTES_PATH);
     let text =
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    let notes = nightly_notes(
+    let version = if preparing {
+        Some(workspace_version(root)?)
+    } else {
+        None
+    };
+    let notes = nightly_notes_preparing(
         &text,
         &read_notice(root)?,
         sha,
@@ -661,11 +737,28 @@ pub fn write_nightly_notes(
         repo,
         GUIDE,
         NOTES_LIMIT,
+        version.as_deref(),
     )?;
     if let Some(out) = out {
         std::fs::write(out, &notes).with_context(|| format!("writing {}", out.display()))?;
     }
     Ok(notes)
+}
+
+/// The workspace version in `Cargo.toml` at `root`.
+fn workspace_version(root: &Path) -> Result<String> {
+    let path = root.join("Cargo.toml");
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let table: toml::Table =
+        toml::from_str(&text).with_context(|| format!("reading {}", path.display()))?;
+    table
+        .get("workspace")
+        .and_then(|w| w.get("package"))
+        .and_then(|p| p.get("version"))
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
+        .with_context(|| format!("no workspace version in {}", path.display()))
 }
 
 // ---------------------------------------------------------------------------- pull request check
@@ -1101,9 +1194,18 @@ pub fn release_problems(text: &str, version: &str) -> Findings {
     }
     let left = development_entries(text).len();
     if left > 0 {
+        // Once the version has a section (a release candidate was prepared, decision 0717 item 8),
+        // `start-release` would refuse it: the command that adds to the section is the flag.
+        let has_section = sections(&lines)
+            .iter()
+            .any(|s| heading_version(&s.heading) == Some(version));
+        let command = if has_section {
+            format!("cargo xtask changelog start-release {version} --into-existing")
+        } else {
+            "cargo xtask changelog start-release".to_string()
+        };
         problems.push(format!(
-            "the {DEV_HEADING} section still has {}: move them into the section for {version} (cargo xtask \
-             changelog start-release does it)",
+            "the {DEV_HEADING} section still has {}: move them into the section for {version} ({command} does it)",
             plural_entries(left)
         ));
     }
@@ -1119,6 +1221,12 @@ pub fn start_release(text: &str, version: &str) -> Result<String> {
     if let Some(latest) = latest_release(text)
         && version_key(&latest).is_some_and(|l| key <= l)
     {
+        if latest == version {
+            bail!(
+                "{version} is not newer than the last release, {latest}: it has a section already; to add the \
+                 {DEV_HEADING}'s entries to it, run start-release {version} --into-existing"
+            );
+        }
         bail!("{version} is not newer than the last release, {latest}");
     }
     let lines: Vec<&str> = text.lines().collect();
@@ -1221,15 +1329,225 @@ pub fn start_release(text: &str, version: &str) -> Result<String> {
     Ok(format!("{}\n", result.trim_end_matches('\n')))
 }
 
+/// The `### ` headings of the `## <version>` section `[start, end)` that name one of the
+/// [`SECTIONS`], with their line and their place in the order.
+fn known_headings(
+    lines: &[&str],
+    commented: &[bool],
+    start: usize,
+    end: usize,
+) -> Vec<(usize, usize)> {
+    (start..end)
+        .filter(|&i| !commented.get(i).copied().unwrap_or(false))
+        .filter_map(|i| {
+            let name = lines.get(i)?.strip_prefix("### ")?.trim();
+            SECTIONS.iter().position(|s| *s == name).map(|k| (i, k))
+        })
+        .collect()
+}
+
+/// For each line, whether it is part of an HTML comment (the opening line, the lines between and the
+/// closing line): a line there that starts with `#` is no heading.
+fn comment_mask(lines: &[&str]) -> Vec<bool> {
+    let mut mask = vec![false; lines.len()];
+    let mut i = 0;
+    while i < lines.len() {
+        if opens_comment(lines.get(i).copied().unwrap_or("")) {
+            let end = comment_end(lines, i, lines.len());
+            for flag in mask.iter_mut().take(end + 1).skip(i) {
+                *flag = true;
+            }
+            i = end + 1;
+        } else {
+            i += 1;
+        }
+    }
+    mask
+}
+
+/// The generated line of a version section that has no entries (see [`start_release`]).
+const NOTHING_LINE: &str = "- Nothing user-visible has changed since the last release.";
+
+/// The lines of the section `from..to` to drop once entries are merged into it: the generated
+/// "Nothing user-visible" line, which is untrue then, and the `### What has changed` heading it
+/// stood alone under.
+fn placeholder_lines(lines: &[&str], commented: &[bool], from: usize, to: usize) -> Vec<usize> {
+    let Some(at) = (from..to).find(|&i| {
+        !commented.get(i).copied().unwrap_or(false)
+            && lines.get(i).is_some_and(|l| l.trim() == NOTHING_LINE)
+    }) else {
+        return Vec::new();
+    };
+    let mut drop = vec![at];
+    let heading = (from..at)
+        .rev()
+        .find(|&i| lines.get(i).is_some_and(|l| l.starts_with('#')));
+    let next = (at + 1..to).find(|&i| lines.get(i).is_some_and(|l| l.starts_with('#')));
+    if let Some(h) = heading
+        && lines
+            .get(h)
+            .is_some_and(|l| l.trim() == "### What has changed")
+        && (h + 1..at).all(|i| lines.get(i).is_some_and(|l| is_blank(l)))
+        && (at + 1..next.unwrap_or(to)).all(|i| {
+            lines
+                .get(i)
+                .is_some_and(|l| is_blank(l) || l.starts_with("Generated G-code"))
+        })
+    {
+        drop.push(h);
+    }
+    drop
+}
+
+/// The line after the last written line of the part that starts at `from` and ends before `to`.
+fn after_last_written(lines: &[&str], from: usize, to: usize) -> usize {
+    (from..to)
+        .rev()
+        .find(|&i| lines.get(i).is_some_and(|l| !is_blank(l)))
+        .map_or(from, |i| i + 1)
+}
+
+/// Adds the Development version entries to the section that already stands for `version` (made
+/// by [`start_release`] for a release candidate, decision 0717 item 8) and empties the
+/// Development version, so the writer runs it again before the final tag.
+///
+/// An entry goes under the section of the same name, after the entries already there, in the
+/// order it stands in the Development version (a section's fixes are not moved to its end again:
+/// the writer, and the guide's build, put them last). A section the version has not got yet is
+/// added in the order of [`SECTIONS`], among the sections the version has. The writer's own text,
+/// and every other section, is not touched. The version must be the newest section; a version
+/// without a section is for [`start_release`].
+pub fn start_release_into(text: &str, version: &str) -> Result<String> {
+    let Some(key) = version_key(version) else {
+        bail!("'{version}' is not a version (X.Y.Z)");
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(dev) = dev_section(&lines) else {
+        bail!("the release notes have no '## {DEV_HEADING}' section");
+    };
+    match latest_release(text) {
+        Some(latest) if latest == version => {}
+        Some(latest) if version_key(&latest).is_some_and(|l| key < l) => bail!(
+            "{version} is not the newest section of the release notes, {latest}: only the newest can be added to"
+        ),
+        _ => bail!(
+            "the release notes have no section for {version} yet: run start-release {version} without --into-existing"
+        ),
+    }
+    let Some(target) = sections(&lines)
+        .into_iter()
+        .find(|s| heading_version(&s.heading) == Some(version))
+    else {
+        bail!("the release notes have no section for {version}");
+    };
+    let groups = raw_groups(&lines, &dev);
+    let with_entries: Vec<&RawGroup> = groups.iter().filter(|g| !g.spans.is_empty()).collect();
+    if with_entries.is_empty() {
+        return Ok(format!("{}\n", text.trim_end_matches('\n')));
+    }
+    let spans: Vec<(usize, usize)> = groups.iter().flat_map(|g| g.spans.clone()).collect();
+    let headings: Vec<usize> = groups
+        .iter()
+        .filter_map(|g| g.heading.as_ref().map(|(_, at)| *at))
+        .collect();
+    let commented = comment_mask(&lines);
+    let placeholder = placeholder_lines(&lines, &commented, target.start + 1, target.end);
+    let dropped = |i: usize| {
+        headings.contains(&i)
+            || placeholder.contains(&i)
+            || spans.iter().any(|&(a, b)| (a..b).contains(&i))
+    };
+    let heading_at = |i: usize| {
+        !commented.get(i).copied().unwrap_or(false)
+            && lines.get(i).is_some_and(|l| l.starts_with('#'))
+    };
+
+    // What to insert before which line of the page.
+    let mut inserts: Vec<(usize, Vec<String>)> = Vec::new();
+    // The reminder line closing the section, which new sections go before.
+    let closing = (target.start..target.end).find(|&i| {
+        !commented.get(i).copied().unwrap_or(false)
+            && lines
+                .get(i)
+                .is_some_and(|l| l.starts_with("Generated G-code"))
+    });
+    for g in with_entries {
+        let name = g
+            .heading
+            .as_ref()
+            .map_or("What has changed", |(h, _)| section_name(h))
+            .to_string();
+        let entries: Vec<String> = g.spans.iter().map(|&(a, b)| join(&lines, a, b)).collect();
+        let heading_line = section_heading(&name);
+        // The version's own section of this name, if it has one.
+        let own = (target.start + 1..target.end).find(|&i| {
+            !commented.get(i).copied().unwrap_or(false)
+                && lines.get(i).is_some_and(|l| l.trim() == heading_line)
+        });
+        if let Some(h) = own {
+            let next = (h + 1..target.end)
+                .find(|&i| heading_at(i))
+                .unwrap_or_else(|| closing.unwrap_or(target.end));
+            inserts.push((after_last_written(&lines, h + 1, next), entries));
+            continue;
+        }
+        let place = SECTIONS.iter().position(|s| *s == name);
+        let known = known_headings(&lines, &commented, target.start + 1, target.end);
+        let mut block = vec![heading_line, String::new()];
+        block.extend(entries);
+        block.push(String::new());
+        let before =
+            place.and_then(|k| known.iter().find(|(_, other)| *other > k).map(|(i, _)| *i));
+        if let Some(at) = before {
+            inserts.push((at, block));
+        } else if let Some(&(last, _)) = known.last() {
+            // After the last known section: before the next heading of any kind, or the reminder.
+            let next = (last + 1..target.end)
+                .find(|&i| heading_at(i))
+                .unwrap_or_else(|| closing.unwrap_or(target.end));
+            let at = after_last_written(&lines, last + 1, next);
+            let mut lead = vec![String::new()];
+            lead.extend(block);
+            inserts.push((at, lead));
+        } else {
+            let at = closing.unwrap_or(target.end);
+            inserts.push((at, block));
+        }
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    for i in 0..=lines.len() {
+        for (at, block) in &inserts {
+            if *at == i {
+                out.extend(block.iter().cloned());
+            }
+        }
+        if let Some(line) = lines.get(i)
+            && !dropped(i)
+        {
+            out.push((*line).to_string());
+        }
+    }
+    let mut result = out.join("\n");
+    while result.contains("\n\n\n") {
+        result = result.replace("\n\n\n", "\n\n");
+    }
+    Ok(format!("{}\n", result.trim_end_matches('\n')))
+}
+
 fn read_notes(root: &Path) -> Result<String> {
     let path = root.join(NOTES_PATH);
     std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
 }
 
 /// `start-release` on the page at `root`; returns how many entries moved.
-pub fn start_release_file(root: &Path, version: &str) -> Result<usize> {
+pub fn start_release_file(root: &Path, version: &str, into_existing: bool) -> Result<usize> {
     let text = read_notes(root)?;
-    let new = start_release(&text, version)?;
+    let new = if into_existing {
+        start_release_into(&text, version)?
+    } else {
+        start_release(&text, version)?
+    };
     let path = root.join(NOTES_PATH);
     std::fs::write(&path, new).with_context(|| format!("writing {}", path.display()))?;
     Ok(development_entries(&text).len())

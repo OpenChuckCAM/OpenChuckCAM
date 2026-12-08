@@ -7,7 +7,7 @@
 //! what was found:
 //!
 //! - the **limit** is the largest cut section (material removed per
-//!   millimetre of travel, mm²) allowed before a warning: the operation's
+//!   millimetre the engaged cutting edge travels, mm²) allowed before a warning: the operation's
 //!   own Largest cut section where it sets one, else twice a full-width slot
 //!   at the stepdown of the tool's cutting data for the stock material, else,
 //!   with no cutting data, the tool's diameter squared (a stepdown of half
@@ -178,11 +178,12 @@ pub fn warning(
     let stretches = openchuck_path::counted(summary.over, "stretch", "stretches");
     let text = format!(
         "{stretches} of the path have a cut section (the material removed per \
-         millimetre of travel) above {:.2} mm², the limit from {}. The heaviest has a \
+         millimetre the cutting edge in the material travels) above {:.2} mm², the limit \
+         from {}. The heaviest has a \
          cut section of {:.2} mm²{}, with \
          {:.2} mm of the {:.2} mm flute in the material. A cut like this can be far \
          heavier than the tool and the machine are meant to take. Rough the setup \
-         first, use Finishing layers where the operation has them, take a smaller \
+         first, turn on Limit tool load where the operation has it, take a smaller \
          Stepdown or Stepover, or set this operation's Largest cut section if you \
          judge the load acceptable, and check the cut in the simulation. {}",
         limit.value,

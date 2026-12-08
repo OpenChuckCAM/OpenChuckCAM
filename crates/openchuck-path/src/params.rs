@@ -39,6 +39,8 @@ pub enum Unit {
     MillimetresPerMinute,
     /// A plain number.
     None,
+    /// Square millimetres: an area, such as a cut section.
+    SquareMillimetres,
 }
 
 impl Unit {
@@ -49,6 +51,7 @@ impl Unit {
             Self::Degrees => "deg",
             Self::MillimetresPerMinute => "mm/min",
             Self::None => "",
+            Self::SquareMillimetres => "mm²",
         }
     }
 }

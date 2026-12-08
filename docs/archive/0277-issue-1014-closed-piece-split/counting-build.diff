@@ -1,0 +1,602 @@
+diff --git a/crates/openchuck-path/src/brep.rs b/crates/openchuck-path/src/brep.rs
+index 5b631be..f3ac955 100644
+--- a/crates/openchuck-path/src/brep.rs
++++ b/crates/openchuck-path/src/brep.rs
+@@ -2310,10 +2310,65 @@ impl BrepSurface {
+     /// profile, or when a face has no exact drop; the caller then drops onto
+     /// the tessellation.
+     pub fn drop_ball(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<ExactDrop> {
++        use crate::dropstats as ds;
+         let r = ball_radius(profile)?;
+         if !line.origin.is_finite() {
+             return None;
+         }
++        let t0 = std::time::Instant::now();
++        let (out, best) = self.drop_ball_seeded(line, r, None);
++        let ns = t0.elapsed().as_nanos() as u64;
++        let ax = line.axis.get();
++        ds::seen([
++            line.origin.x.to_bits(), line.origin.y.to_bits(), line.origin.z.to_bits(),
++            ax.x.to_bits(), ax.y.to_bits(), ax.z.to_bits(), r.to_bits(),
++        ]);
++        match &out {
++            Some(d) => {
++                ds::record(ns, d.looked, d.raised > 0.0, false);
++                ds::FACE_BEST[(d.position.face as usize).min(ds::NF - 1)]
++                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            }
++            None => ds::record(ns, 0, false, true),
++        }
++        if let (Some(d), Some(hit)) = (&out, best)
++            && ds::sample()
++        {
++            use std::sync::atomic::Ordering::Relaxed;
++            ds::QUIET.with(|q| q.set(true));
++            let t = std::time::Instant::now();
++            let (w, _) = self.drop_ball_seeded(line, r, Some(hit));
++            let wn = t.elapsed().as_nanos() as u64;
++            let mut low = hit;
++            low.s -= 0.01;
++            let t = std::time::Instant::now();
++            let (n, _) = self.drop_ball_seeded(line, r, Some(low));
++            let nn = t.elapsed().as_nanos() as u64;
++            ds::QUIET.with(|q| q.set(false));
++            ds::W_N.fetch_add(1, Relaxed);
++            ds::W_COLD_LOOKED.fetch_add(d.looked as u64, Relaxed);
++            ds::W_COLD_NS.fetch_add(ns, Relaxed);
++            if let Some(w) = &w {
++                ds::W_WARM_LOOKED.fetch_add(w.looked as u64, Relaxed);
++                if (w.contact.offset - d.contact.offset).abs() > 1e-9 {
++                    ds::W_DIFF.fetch_add(1, Relaxed);
++                }
++            }
++            ds::W_WARM_NS.fetch_add(wn, Relaxed);
++            if let Some(n) = &n {
++                ds::W_NEAR_LOOKED.fetch_add(n.looked as u64, Relaxed);
++            }
++            ds::W_NEAR_NS.fetch_add(nn, Relaxed);
++        }
++        out
++    }
++
++    fn drop_ball_seeded(
++        &self,
++        line: &ToolLine,
++        r: f64,
++        seed: Option<drop::Hit>,
++    ) -> (Option<ExactDrop>, Option<drop::Hit>) {
+         let ball = drop::Ball::new(line, r);
+         let mut order: Vec<(f64, usize)> = self
+             .faces
+@@ -2323,6 +2378,7 @@ impl BrepSurface {
+             .collect();
+         order.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+         let mut search = drop::Search::new(ball);
++        search.best = seed;
+         for (top, i) in order {
+             if top <= search.floor() {
+                 break;
+@@ -2331,24 +2387,29 @@ impl BrepSurface {
+                 f.drop_ball(&mut search);
+             }
+             if search.unsupported {
+-                return None;
++                return (None, None);
+             }
+         }
+-        let best = search.best?;
++        let Some(best) = search.best else {
++            return (None, None);
++        };
+         let offset = best.s.max(search.unresolved);
+-        Some(ExactDrop {
+-            contact: Contact {
+-                tip: line.at(offset),
+-                contact: best.point,
+-                offset,
+-            },
+-            position: FacePosition {
+-                face: best.face,
+-                uv: best.uv,
+-            },
+-            raised: (search.unresolved - best.s).max(0.0),
+-            looked: search.looked,
+-        })
++        (
++            Some(ExactDrop {
++                contact: Contact {
++                    tip: line.at(offset),
++                    contact: best.point,
++                    offset,
++                },
++                position: FacePosition {
++                    face: best.face,
++                    uv: best.uv,
++                },
++                raised: (search.unresolved - best.s).max(0.0),
++                looked: search.looked,
++            }),
++            Some(best),
++        )
+     }
+ 
+     /// The tool dropped along `line` onto the exact faces, when the tool has
+diff --git a/crates/openchuck-path/src/brep/drop.rs b/crates/openchuck-path/src/brep/drop.rs
+index 3682155..4227e2b 100644
+--- a/crates/openchuck-path/src/brep/drop.rs
++++ b/crates/openchuck-path/src/brep/drop.rs
+@@ -244,10 +244,27 @@ impl ExactFace {
+ 
+     /// Drops the ball onto this face, improving `search`.
+     pub(super) fn drop_ball(&self, search: &mut Search) {
++        use crate::dropstats as ds;
++        ds::add(&ds::FACES_TRIED, 1);
++        let t0 = std::time::Instant::now();
+         self.boundary_drop(search);
++        ds::add(&ds::BOUNDARY_NS, t0.elapsed().as_nanos() as u64);
++        let t1 = std::time::Instant::now();
++        let fi = (self.number as usize).min(ds::NF - 1);
+         match (&self.geometry, &self.hull) {
+-            (Geometry::Quad(a), _) => self.quad_drop(a, search),
+-            (Geometry::Nurbs(n, _), Some(tree)) => self.nurbs_drop(n, tree, search),
++            (Geometry::Quad(a), _) => {
++                self.quad_drop(a, search);
++                ds::add(&ds::QUAD_NS, t1.elapsed().as_nanos() as u64);
++            }
++            (Geometry::Nurbs(n, _), Some(tree)) => {
++                let before = search.looked;
++                self.nurbs_drop(n, tree, search);
++                let e = t1.elapsed().as_nanos() as u64;
++                ds::add(&ds::NURBS_NS, e);
++                ds::add(&ds::NURBS_CALLS, 1);
++                ds::add(&ds::FACE_NS[fi], e);
++                ds::add(&ds::FACE_CELLS[fi], (search.looked - before) as u64);
++            }
+             (Geometry::Nurbs(..), None) => search.unsupported = true,
+         }
+     }
+@@ -294,6 +311,23 @@ impl ExactFace {
+                 Uv { u, v },
+             )
+         };
++        {
++            use crate::dropstats as ds;
++            let fi = (self.number as usize).min(ds::NF - 1);
++            ds::add(&ds::BSEG, 1);
++            ds::add(&ds::FACE_BSEG[fi], 1);
++            if !seg.bend.is_finite() { ds::add(&ds::BSEG_INF, 1); }
++            ds::add(&ds::BSPEED_UM, (speed * 1e3) as u64);
++            ds::add(&ds::BCHORD_UM, (seg.ends.0.distance(seg.ends.1) * 1e3) as u64);
++            if seg.bend.is_finite() {
++                ds::add(&ds::BBEND_UM, (seg.bend / 8.0 * 1e3) as u64);
++                let (pm, _) = at_t(0.5);
++                let mid = seg.ends.0 + (seg.ends.1 - seg.ends.0) * 0.5;
++                if pm.is_finite() { ds::add(&ds::BSAG_UM, (pm.distance(mid) * 1e3) as u64); }
++            }
++        }
++        let seg_t0 = std::time::Instant::now();
++        let looked_before = search.looked;
+         let number = self.number;
+         for (t, p) in [(0.0, seg.ends.0), (1.0, seg.ends.1)] {
+             let (u, v) = uv_at(t);
+@@ -327,6 +361,7 @@ impl ExactFace {
+                 }
+                 if speed * w <= DROP_TOLERANCE {
+                     search.leave(top);
++                    crate::dropstats::add(&crate::dropstats::BLEAVES, 1);
+                     continue;
+                 }
+                 order += 1;
+@@ -351,6 +386,7 @@ impl ExactFace {
+             }
+             if looked >= SEARCH_CELLS {
+                 search.leave(-lower);
++                crate::dropstats::add(&crate::dropstats::BCAP, 1);
+                 break;
+             }
+             looked += 1;
+@@ -358,6 +394,13 @@ impl ExactFace {
+             let m = 0.5 * (lo + hi);
+             fresh.extend([(lo, m, plo, pm), (m, hi, pm, phi)]);
+         }
++        {
++            use crate::dropstats as ds;
++            let fi = (self.number as usize).min(ds::NF - 1);
++            ds::add(&ds::FACE_BNS[fi], seg_t0.elapsed().as_nanos() as u64);
++            ds::add(&ds::FACE_BPIECES[fi], (search.looked - looked_before) as u64);
++            ds::add(&ds::BPIECES, (search.looked - looked_before) as u64);
++        }
+     }
+ 
+     /// The interior candidates of an analytic face (see the module).
+@@ -485,6 +528,8 @@ impl ExactFace {
+             }
+             if looked >= SEARCH_CELLS {
+                 search.leave(top);
++                crate::dropstats::add(&crate::dropstats::CAPHITS, 1);
++                crate::dropstats::add(&crate::dropstats::FACE_CAP[(self.number as usize).min(4095)], 1);
+                 break;
+             }
+             looked += 1;
+@@ -494,7 +539,9 @@ impl ExactFace {
+                     let Some(node) = tree.nodes.get(i as usize) else {
+                         continue;
+                     };
++                    crate::dropstats::add(&crate::dropstats::STORED, 1);
+                     if trimmed && self.trim.box_side(node.uv) == Some(false) {
++                        crate::dropstats::add(&crate::dropstats::TRIMREJ, 1);
+                         continue;
+                     }
+                     if let Some((a, b)) = node.children {
+@@ -524,6 +571,7 @@ impl ExactFace {
+                 }
+                 Cell::Split(net, depth, size) => {
+                     if trimmed && self.trim.box_side(net.uv) == Some(false) {
++                        crate::dropstats::add(&crate::dropstats::TRIMREJ, 1);
+                         continue;
+                     }
+                     (std::borrow::Cow::Owned(net), depth, size)
+@@ -534,7 +582,29 @@ impl ExactFace {
+             // at such a point or on its boundary, which the boundary search
+             // has settled, or on a crease of the patch (a knot where it is
+             // only continuous), so a cell along one is always searched.
++            let klass = {
++                use crate::dropstats as ds;
++                let fi = (self.number as usize).min(ds::NF - 1);
++                let crease = n.touches_crease(net.uv);
++                let strad = trimmed && self.trim.box_side(net.uv).is_none();
++                let nocone = net.normal_cone().is_none();
++                let k = usize::from(crease) + 2 * usize::from(strad) + 4 * usize::from(nocone);
++                ds::add(&ds::POPK[k], 1);
++                if !ds::quiet() {
++                    ds::FACE_DEG[fi].store((net.du * 100 + net.dv) as u64, std::sync::atomic::Ordering::Relaxed);
++                }
++                if crease { ds::add(&ds::FACE_CREASE[fi], 1); }
++                if nocone {
++                    ds::add(&ds::FACE_NOCONE[fi], 1);
++                    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
++                    for h in &net.pts { lo = lo.min(h[3]); hi = hi.max(h[3]); }
++                    if hi - lo > 1e-9 * lo { ds::add(&ds::NOCONE_W, 1); } else { ds::add(&ds::NOCONE_WIDE, 1); }
++                }
++                if strad { ds::add(&ds::FACE_STRAD[fi], 1); }
++                k
++            };
+             if !n.touches_crease(net.uv) && !self.may_rest_on(&net, &ball) {
++                crate::dropstats::add(&crate::dropstats::RESTREJ, 1);
+                 continue;
+             }
+             let [u0, u1, v0, v1] = net.uv;
+@@ -553,14 +623,53 @@ impl ExactFace {
+                     .iter()
+                     .any(|&(u, v)| u >= u0 && u <= u1 && v >= v0 && v <= v1);
+                 if gain && !tried && top > search.floor() {
++                    crate::dropstats::add(&crate::dropstats::CONTACTS, 1);
+                     let end = self.nurbs_contact(n, cu, cv, search);
+                     settled.push(end);
+                 }
+             }
+             if depth == 0 || size <= DROP_TOLERANCE {
+                 search.leave(top);
++                crate::dropstats::add(&crate::dropstats::LEAVES, 1);
++                {
++                    use crate::dropstats as ds;
++                    ds::add(&ds::LEAFK[klass], 1);
++                    ds::add(&ds::FACE_LEAF[(self.number as usize).min(ds::NF - 1)], 1);
++                    if depth == 0 {
++                        ds::add(&ds::LEAF_D0, 1);
++                        static SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++                        let k = SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                        if k < 40 && k % 4 == 0 || (k % 50000 == 0 && k < 600000) {
++                            let (lu, lv, pu, pv) = net.lengths();
++                            let b = net.bound().aabb;
++                            eprintln!(
++                                "DS LEAF0 face {} deg {}x{} uv=[{:.9},{:.9}]x[{:.9},{:.9}] corner_u={:.5} corner_v={:.5} polygon_u={:.5} polygon_v={:.5} size={:.5} box=({:.3},{:.3},{:.3})..({:.3},{:.3},{:.3}) top-best={:?}",
++                                self.number, net.du, net.dv, net.uv[0], net.uv[1], net.uv[2], net.uv[3], lu, lv, pu, pv, size,
++                                b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, search.best.map(|h| top - h.s)
++                            );
++                        }
++                    }
++                    if inside { ds::add(&ds::LEAF_CENTRE_IN, 1); }
++                    let g = match search.best.map(|b| top - b.s) {
++                        None => 5,
++                        Some(x) if x < 2e-4 => 0,
++                        Some(x) if x < 1e-3 => 1,
++                        Some(x) if x < 1e-2 => 2,
++                        Some(x) if x < 1e-1 => 3,
++                        Some(_) => 4,
++                    };
++                    ds::add(&ds::LEAFGAP[g], 1);
++                }
+                 continue;
+             }
++            {
++                let d = (SEARCH_DEPTH - depth) as u64;
++                crate::dropstats::add(&crate::dropstats::SPLITS, 1);
++                crate::dropstats::add(&crate::dropstats::DEPTHSUM, d);
++                if !crate::dropstats::quiet() {
++                    crate::dropstats::DEPTHMAX.fetch_max(d, std::sync::atomic::Ordering::Relaxed);
++                }
++            }
+             let (a, b) = net.split(net.longer_in_u());
+             for half in [a, b] {
+                 let bound = half.bound();
+diff --git a/crates/openchuck-path/src/brep/hull.rs b/crates/openchuck-path/src/brep/hull.rs
+index ff7a641..44b9562 100644
+--- a/crates/openchuck-path/src/brep/hull.rs
++++ b/crates/openchuck-path/src/brep/hull.rs
+@@ -102,6 +102,23 @@ impl Net {
+         (lo, hi)
+     }
+ 
++    /// (counting build) corner chords and longest control polygon lengths.
++    pub fn lengths(&self) -> (f64, f64, f64, f64) {
++        let (du, dv) = (self.du, self.dv);
++        let len = |a: Hom, b: Hom| project(a).distance(project(b));
++        let lu = len(self.at(0, 0), self.at(du, 0)) + len(self.at(0, dv), self.at(du, dv));
++        let lv = len(self.at(0, 0), self.at(0, dv)) + len(self.at(du, 0), self.at(du, dv));
++        let mut pu = 0.0f64;
++        for j in 0..=dv {
++            pu = pu.max((0..du).map(|i| len(self.at(i, j), self.at(i + 1, j))).sum());
++        }
++        let mut pv = 0.0f64;
++        for i in 0..=du {
++            pv = pv.max((0..dv).map(|j| len(self.at(i, j), self.at(i, j + 1))).sum());
++        }
++        (lu, lv, pu, pv)
++    }
++
+     /// Whether to split along u: the direction in which the control net is
+     /// longer.
+     pub fn longer_in_u(&self) -> bool {
+@@ -109,7 +126,26 @@ impl Net {
+         let len = |a: Hom, b: Hom| project(a).distance(project(b));
+         let lu = len(self.at(0, 0), self.at(du, 0)) + len(self.at(0, dv), self.at(du, dv));
+         let lv = len(self.at(0, 0), self.at(0, dv)) + len(self.at(du, 0), self.at(du, dv));
+-        lu >= lv
++        static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
++        let mode = *MODE.get_or_init(|| match std::env::var("OPENCHUCK_SPLIT").as_deref() {
++            Ok("poly") => 1,
++            Ok("hybrid") => 2,
++            _ => 0,
++        });
++        if mode == 0 {
++            return lu >= lv;
++        }
++        // The boundary rows' control polygon lengths.
++        let row = |j: usize| -> f64 { (0..du).map(|i| len(self.at(i, j), self.at(i + 1, j))).sum() };
++        let col = |i: usize| -> f64 { (0..dv).map(|j| len(self.at(i, j), self.at(i, j + 1))).sum() };
++        let pu = row(0) + row(dv);
++        let pv = col(0) + col(du);
++        if mode == 1 {
++            return pu >= pv;
++        }
++        let mu = if lu < 0.5 * pu { pu } else { lu };
++        let mv = if lv < 0.5 * pv { pv } else { lv };
++        mu >= mv
+     }
+ 
+     /// A cone that holds the patch's normals `S_u x S_v` (up to sign and
+diff --git a/crates/openchuck-path/src/dropstats.rs b/crates/openchuck-path/src/dropstats.rs
+new file mode 100644
+index 0000000..69de75e
+--- /dev/null
++++ b/crates/openchuck-path/src/dropstats.rs
+@@ -0,0 +1,194 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++//! Local counting build for issue #1014 (never pushed).
++#![allow(missing_docs, clippy::all, dead_code)]
++use std::cell::Cell;
++use std::collections::HashSet;
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
++use std::time::Instant;
++
++pub static PHASE: AtomicU8 = AtomicU8::new(0);
++thread_local! {
++    pub static SUB: Cell<u8> = const { Cell::new(0) };
++    pub static QUIET: Cell<bool> = const { Cell::new(false) };
++    static NTH: Cell<u64> = const { Cell::new(0) };
++}
++const Z: AtomicU64 = AtomicU64::new(0);
++pub const NB: usize = 12;
++pub static DROPS: [AtomicU64; NB] = [Z; NB];
++pub static NS: [AtomicU64; NB] = [Z; NB];
++pub static LOOKED: [AtomicU64; NB] = [Z; NB];
++pub static RAISED: [AtomicU64; NB] = [Z; NB];
++pub static NONE: [AtomicU64; NB] = [Z; NB];
++const ZH: [AtomicU64; 8] = [Z; 8];
++pub static HIST: [[AtomicU64; 8]; NB] = [ZH; NB];
++pub static REPEAT: [AtomicU64; NB] = [Z; NB];
++pub static FACES_TRIED: AtomicU64 = Z;
++pub static NURBS_CALLS: AtomicU64 = Z;
++pub static CAPHITS: AtomicU64 = Z;
++pub static STORED: AtomicU64 = Z;
++pub static SPLITS: AtomicU64 = Z;
++pub static RESTREJ: AtomicU64 = Z;
++pub static TRIMREJ: AtomicU64 = Z;
++pub static CONTACTS: AtomicU64 = Z;
++pub static LEAVES: AtomicU64 = Z;
++pub static CELLTOPS: AtomicU64 = Z;
++pub static BOUNDARY_NS: AtomicU64 = Z;
++pub static NURBS_NS: AtomicU64 = Z;
++pub static QUAD_NS: AtomicU64 = Z;
++pub static SEGLOOK: AtomicU64 = Z;
++pub const NF: usize = 4096;
++pub static FACE_CELLS: [AtomicU64; NF] = [Z; NF];
++pub static FACE_NS: [AtomicU64; NF] = [Z; NF];
++pub static FACE_CAP: [AtomicU64; NF] = [Z; NF];
++pub static FACE_BEST: [AtomicU64; NF] = [Z; NF];
++pub static DEPTHSUM: AtomicU64 = Z;
++pub static NOCONE_W: AtomicU64 = Z;
++pub static NOCONE_WIDE: AtomicU64 = Z;
++pub static BSEG: AtomicU64 = Z;
++pub static BSEG_INF: AtomicU64 = Z;
++pub static BPIECES: AtomicU64 = Z;
++pub static BLEAVES: AtomicU64 = Z;
++pub static BCAP: AtomicU64 = Z;
++pub static BSPEED_UM: AtomicU64 = Z;
++pub static BCHORD_UM: AtomicU64 = Z;
++pub static BBEND_UM: AtomicU64 = Z;
++pub static BSAG_UM: AtomicU64 = Z;
++pub static FACE_BNS: [AtomicU64; NF] = [Z; NF];
++pub static FACE_BPIECES: [AtomicU64; NF] = [Z; NF];
++pub static FACE_BSEG: [AtomicU64; NF] = [Z; NF];
++// [crease, straddle, inside, nocone] x pops / leaves
++pub static POPK: [AtomicU64; 8] = [Z; 8];
++pub static LEAFK: [AtomicU64; 8] = [Z; 8];
++pub static LEAF_D0: AtomicU64 = Z;
++pub static LEAF_CENTRE_IN: AtomicU64 = Z;
++// leaf top above the best: <2e-4, <1e-3, <1e-2, <1e-1, more, nobest
++pub static LEAFGAP: [AtomicU64; 6] = [Z; 6];
++pub static FACE_DEG: [AtomicU64; NF] = [Z; NF];
++pub static FACE_LEAF: [AtomicU64; NF] = [Z; NF];
++pub static FACE_CREASE: [AtomicU64; NF] = [Z; NF];
++pub static FACE_NOCONE: [AtomicU64; NF] = [Z; NF];
++pub static FACE_STRAD: [AtomicU64; NF] = [Z; NF];
++pub static DEPTHMAX: AtomicU64 = Z;
++// warm samples
++pub static W_N: AtomicU64 = Z;
++pub static W_COLD_LOOKED: AtomicU64 = Z;
++pub static W_COLD_NS: AtomicU64 = Z;
++pub static W_WARM_LOOKED: AtomicU64 = Z;
++pub static W_WARM_NS: AtomicU64 = Z;
++pub static W_NEAR_LOOKED: AtomicU64 = Z;
++pub static W_NEAR_NS: AtomicU64 = Z;
++pub static W_DIFF: AtomicU64 = Z;
++static LAST: AtomicU64 = Z;
++static SEEN: Mutex<Option<HashSet<[u64; 7]>>> = Mutex::new(None);
++static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
++
++pub fn quiet() -> bool {
++    QUIET.with(|q| q.get())
++}
++pub fn add(c: &AtomicU64, n: u64) {
++    if !quiet() {
++        c.fetch_add(n, Relaxed);
++    }
++}
++pub fn bucket() -> usize {
++    (PHASE.load(Relaxed) as usize).min(3) * 3 + (SUB.with(|s| s.get()) as usize).min(2)
++}
++pub fn sample() -> bool {
++    NTH.with(|n| {
++        let v = n.get() + 1;
++        n.set(v);
++        v % 16 == 0
++    })
++}
++pub fn seen(key: [u64; 7]) {
++    let mut g = SEEN.lock().unwrap();
++    let set = g.get_or_insert_with(HashSet::new);
++    if set.contains(&key) {
++        REPEAT[bucket()].fetch_add(1, Relaxed);
++    } else if set.len() < 3_000_000 {
++        set.insert(key);
++    }
++}
++pub fn record(ns: u64, looked: usize, raised: bool, none: bool) {
++    let b = bucket();
++    DROPS[b].fetch_add(1, Relaxed);
++    NS[b].fetch_add(ns, Relaxed);
++    LOOKED[b].fetch_add(looked as u64, Relaxed);
++    if raised {
++        RAISED[b].fetch_add(1, Relaxed);
++    }
++    if none {
++        NONE[b].fetch_add(1, Relaxed);
++    }
++    let h = match looked {
++        0 => 0,
++        1..=15 => 1,
++        16..=63 => 2,
++        64..=255 => 3,
++        256..=1023 => 4,
++        1024..=4095 => 5,
++        4096..=16383 => 6,
++        _ => 7,
++    };
++    HIST[b][h].fetch_add(1, Relaxed);
++    let t = START.get_or_init(Instant::now).elapsed().as_secs();
++    let last = LAST.load(Relaxed);
++    if t >= last + 60 && LAST.compare_exchange(last, t, Relaxed, Relaxed).is_ok() {
++        dump(t);
++    }
++}
++pub fn dump(t: u64) {
++    let g = |c: &AtomicU64| c.load(Relaxed);
++    eprintln!("DS t={t}s phase={}", PHASE.load(Relaxed));
++    for b in 0..NB {
++        let d = g(&DROPS[b]);
++        if d == 0 {
++            continue;
++        }
++        let h: Vec<u64> = HIST[b].iter().map(g).collect();
++        eprintln!(
++            "DS  bucket phase{} sub{}: drops={} cpu_s={:.1} us/drop={:.0} looked/drop={:.1} raised={} none={} repeats={} hist(0,<16,<64,<256,<1024,<4096,<16384,more)={:?}",
++            b / 3, b % 3, d, g(&NS[b]) as f64 / 1e9, g(&NS[b]) as f64 / 1e3 / d as f64,
++            g(&LOOKED[b]) as f64 / d as f64, g(&RAISED[b]), g(&NONE[b]), g(&REPEAT[b]), h
++        );
++    }
++    eprintln!(
++        "DS  faces_tried={} nurbs_calls={} caphits={} stored={} splits={} restrej={} trimrej={} contacts={} leaves={} celltops={} seglook={} depthsum={} depthmax={} boundary_s={:.1} nurbs_s={:.1} quad_s={:.1}",
++        g(&FACES_TRIED), g(&NURBS_CALLS), g(&CAPHITS), g(&STORED), g(&SPLITS), g(&RESTREJ), g(&TRIMREJ),
++        g(&CONTACTS), g(&LEAVES), g(&CELLTOPS), g(&SEGLOOK), g(&DEPTHSUM), g(&DEPTHMAX),
++        g(&BOUNDARY_NS) as f64 / 1e9, g(&NURBS_NS) as f64 / 1e9, g(&QUAD_NS) as f64 / 1e9
++    );
++    let v = |a: &[AtomicU64]| a.iter().map(g).collect::<Vec<u64>>();
++    eprintln!(
++        "DS  pops[class = crease*1 + straddle*2 + nocone*4]={:?} leaves[same]={:?} leaf_depth0={} leaf_centre_inside={} leafgap(<2e-4,<1e-3,<1e-2,<1e-1,more,nobest)={:?}",
++        v(&POPK), v(&LEAFK), g(&LEAF_D0), g(&LEAF_CENTRE_IN), v(&LEAFGAP)
++    );
++    eprintln!(
++        "DS  nocone: weights_differ={} wide_or_vanish={} | boundary: segment_searches={} with_no_bend_bound={} pieces={} leaves={} caphits={} sum_speed_bound_mm={:.1} sum_chord_mm={:.1} sum_bend_bound/8_mm={:.1} sum_actual_sag_mm={:.3}",
++        g(&NOCONE_W), g(&NOCONE_WIDE), g(&BSEG), g(&BSEG_INF), g(&BPIECES), g(&BLEAVES), g(&BCAP),
++        g(&BSPEED_UM) as f64 / 1e3, g(&BCHORD_UM) as f64 / 1e3, g(&BBEND_UM) as f64 / 1e3, g(&BSAG_UM) as f64 / 1e3
++    );
++    let mut fb: Vec<(u64, usize)> = (0..NF).map(|i| (g(&FACE_BNS[i]), i)).filter(|x| x.0 > 0).collect();
++    fb.sort_by(|a, b| b.cmp(a));
++    for (ns, i) in fb.iter().take(8) {
++        eprintln!("DS   boundary of face {}: s={:.1} pieces={} segment_searches={}", i, *ns as f64 / 1e9, g(&FACE_BPIECES[*i]), g(&FACE_BSEG[*i]));
++    }
++    let n = g(&W_N).max(1);
++    eprintln!(
++        "DS  warm samples={} cold looked/drop={:.1} us={:.0} | seeded with the answer: looked={:.1} us={:.0} | seeded 0.01 low: looked={:.1} us={:.0} | answers differing >1e-9: {}",
++        g(&W_N), g(&W_COLD_LOOKED) as f64 / n as f64, g(&W_COLD_NS) as f64 / 1e3 / n as f64,
++        g(&W_WARM_LOOKED) as f64 / n as f64, g(&W_WARM_NS) as f64 / 1e3 / n as f64,
++        g(&W_NEAR_LOOKED) as f64 / n as f64, g(&W_NEAR_NS) as f64 / 1e3 / n as f64, g(&W_DIFF)
++    );
++    let mut f: Vec<(u64, usize)> = (0..NF).map(|i| (g(&FACE_NS[i]), i)).filter(|x| x.0 > 0).collect();
++    f.sort_by(|a, b| b.cmp(a));
++    for (ns, i) in f.iter().take(14) {
++        eprintln!(
++            "DS   face {}: nurbs_s={:.1} cells={} caphits={} best_on_it={} deg={}x{} leaves={} crease_pops={} nocone_pops={} straddle_pops={}",
++            i, *ns as f64 / 1e9, g(&FACE_CELLS[*i]), g(&FACE_CAP[*i]), g(&FACE_BEST[*i]),
++            g(&FACE_DEG[*i]) / 100, g(&FACE_DEG[*i]) % 100, g(&FACE_LEAF[*i]), g(&FACE_CREASE[*i]), g(&FACE_NOCONE[*i]), g(&FACE_STRAD[*i])
++        );
++    }
++    eprintln!("DS   faces with time: {}", f.len());
++}
+diff --git a/crates/openchuck-path/src/faces.rs b/crates/openchuck-path/src/faces.rs
+index 55e7570..18e541e 100644
+--- a/crates/openchuck-path/src/faces.rs
++++ b/crates/openchuck-path/src/faces.rs
+@@ -215,6 +215,7 @@ fn find(
+     tolerance: f64,
+     context: &JobContext<'_>,
+ ) -> Result<Faces> {
++    crate::dropstats::PHASE.store(1, std::sync::atomic::Ordering::Relaxed);
+     let (x0, x1) = range;
+     let radius = profile.cutting_radius();
+     if !(x1 > x0 && radius > 0.0 && tolerance > 0.0) {
+diff --git a/crates/openchuck-path/src/lib.rs b/crates/openchuck-path/src/lib.rs
+index 64364e6..c7bdd0d 100644
+--- a/crates/openchuck-path/src/lib.rs
++++ b/crates/openchuck-path/src/lib.rs
+@@ -70,6 +70,7 @@
+ 
+ #![warn(missing_docs)]
+ 
++pub mod dropstats;
+ pub mod adaptive;
+ pub mod assemble;
+ pub mod axial;

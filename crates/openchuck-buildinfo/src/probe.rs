@@ -133,3 +133,38 @@ pub fn channel(value: Option<&str>) -> Result<&'static str, String> {
         )),
     }
 }
+
+/// The release candidate number a build's release tag names (decision 0717): `None` with no tag
+/// (a developer's or a nightly build) and for the release's own tag `app-v<version>`; `Some(N)`
+/// for `app-v<version>-rc<N>`, N a positive whole number with no leading zero. Anything else
+/// stops the build: another version, another form, or a tag in the wrong channel (a candidate
+/// builds in the `prerelease` channel, a release in `release`), so a program never says it is a
+/// candidate of a version it is not.
+pub fn release_tag(tag: Option<&str>, version: &str, channel: &str) -> Result<Option<u32>, String> {
+    let Some(tag) = tag.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    let refuse = |why: &str| {
+        Err(format!(
+            "OPENCHUCK_RELEASE_TAG is '{tag}': {why} (this build is version {version}, channel {channel})"
+        ))
+    };
+    if tag == format!("app-v{version}") {
+        return if channel == "release" {
+            Ok(None)
+        } else {
+            refuse("a release's own tag builds in the release channel")
+        };
+    }
+    let number = tag
+        .strip_prefix(&format!("app-v{version}-rc"))
+        .filter(|n| !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|n| n.parse::<u32>().ok());
+    match number {
+        Some(n) if channel == "prerelease" => Ok(Some(n)),
+        Some(_) => refuse("a release candidate's tag builds in the prerelease channel"),
+        None => {
+            refuse("it must be app-v<version> or app-v<version>-rc<N>, with this build's version")
+        }
+    }
+}

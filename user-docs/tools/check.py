@@ -219,8 +219,14 @@ def _meta_version(text):
     return m.group(1) if m else None
 
 
-def release_problems(site, version):
-    """Section R: the copy for a release names its version, and the release notes have a section for it."""
+def release_problems(site, version, tag=None):
+    """Section R: the copy for a release names its version, and the release notes have a section for it.
+
+    `tag` is the tag the copy was built for when it is not the release's own `app-v<version>`: a
+    release candidate's `app-v<version>-rc<N>` (decision 0717), which its footer stamp names and its
+    install page links.
+    """
+    tag = tag or f"app-v{version}"
     problems = []
     for root, _, files in os.walk(site):
         for name in files:
@@ -234,8 +240,8 @@ def release_problems(site, version):
             rel = os.path.relpath(path, site)
             if _meta_version(text) != version:
                 problems.append(f"{rel}: page version is {_meta_version(text)}, not {version}")
-            if f"app-v{version}" not in text:
-                problems.append(f"{rel}: the footer stamp does not name app-v{version}")
+            if tag not in text:
+                problems.append(f"{rel}: the footer stamp does not name {tag}")
     notes = os.path.join(site, "release-notes.html")
     if not os.path.exists(notes):
         problems.append("release-notes.html is missing")
@@ -245,7 +251,7 @@ def release_problems(site, version):
         heads = [re.sub(r"<[^>]+>", "", h).strip() for h in re.findall(r"<h2[^>]*>(.*?)</h2>", text, re.S)]
         if not any(re.match(re.escape(version) + r"(\s|$|\b)", h) for h in heads):
             problems.append(f"the release notes have no section headed {version}")
-    problems += release_download_problems(site, version)
+    problems += release_download_problems(site, version, tag)
     return problems
 
 
@@ -267,13 +273,14 @@ class _Anchors(html.parser.HTMLParser):
             self.hrefs.extend(v for k, v in attrs if k == "href" and v is not None)
 
 
-def _links_to_release(page, version):
-    """True when `page` has an anchor whose address is the release's own page, with or without a
-    fragment or a query (issue #1105): not a longer version, another host or text."""
+def _links_to_release(page, version, tag=None):
+    """True when `page` has an anchor whose address is the release's own page (or, for a release
+    candidate, the candidate's: `tag`), with or without a fragment or a query (issue #1105): not a
+    longer version, another host or text."""
     parser = _Anchors()
     parser.feed(page)
     parser.close()
-    own = f"{RELEASES}/tag/app-v{version}"
+    own = f"{RELEASES}/tag/{tag or f'app-v{version}'}"
     return any(h == own or h.startswith((own + "#", own + "?")) for h in parser.hrefs)
 
 
@@ -290,8 +297,10 @@ def _visible(text):
     return re.sub(r"<[^>]+>", " ", text)
 
 
-def release_download_problems(site, version):
-    """Issue 1004: a release's copy sends the reader to its own binaries, never to the nightly build."""
+def release_download_problems(site, version, tag=None):
+    """Issue 1004: a release's copy sends the reader to its own binaries, never to the nightly build.
+    A release candidate's copy (`tag`, decision 0717) sends the reader to the candidate's own page."""
+    tag = tag or f"app-v{version}"
     problems = []
     for root, _, files in os.walk(site):
         for name in files:
@@ -314,8 +323,8 @@ def release_download_problems(site, version):
     install = _page(site, "start/install.html")
     if install is None:
         problems.append("start/install.html is missing")
-    elif not _links_to_release(install, version):
-        problems.append(f"start/install.html does not link the release page releases/tag/app-v{version}")
+    elif not _links_to_release(install, version, tag):
+        problems.append(f"start/install.html does not link the release page releases/tag/{tag}")
     return problems
 
 
@@ -397,6 +406,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--site", required=True, help="a built site")
     ap.add_argument("--release", metavar="VERSION", help="also run the release checks for this version")
+    ap.add_argument("--tag", metavar="TAG",
+                    help="with --release: the tag the copy was built for when it is a release candidate's (app-v<version>-rc<N>)")
     ap.add_argument("--release-downloads", metavar="VERSION",
                     help="only the download-link checks of a release's copy for this version (a pull request's trial copy, issue 1004)")
     ap.add_argument("--screens", choices=["strict", "warn"], default="warn",
@@ -437,7 +448,7 @@ def main(argv=None):
     errors += unverified_pins(WORKFLOWS)
     errors += latest_problems(args.site)
     if args.release:
-        errors += release_problems(args.site, args.release)
+        errors += release_problems(args.site, args.release, args.tag)
     stale = stale_screens(REPO, IMAGES)
     if stale:
         (errors if args.screens == "strict" else warnings).append(f"tutorial screenshots: {stale}")

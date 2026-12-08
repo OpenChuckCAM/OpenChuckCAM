@@ -67,6 +67,9 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       name: ${{ steps.plan.outputs.name }}
       kind: ${{ steps.plan.outputs.kind }}
+      candidate: ${{ steps.plan.outputs.candidate }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      channel: ${{ steps.plan.outputs.channel }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -113,9 +116,23 @@ jobs:
             fi
             crates=true
           fi
+          # A release candidate (decision 0717): app-v<version>-rc<N>. It is a pre-release, built for
+          # the Pre-release channel (its own settings and libraries, decision 0732) and it names
+          # itself in the program. The release gate checks the tag's exact form and version before
+          # anything is built, so a malformed tag stops there.
+          candidate=""
+          if [ "$app" = "true" ] && [[ "$tag" =~ ^app-v.+-rc([1-9][0-9]*)$ ]]; then
+            candidate="${BASH_REMATCH[1]}"
+          fi
+          prerelease=false
+          channel=release
+          if [ -n "$candidate" ]; then
+            prerelease=true
+            channel=prerelease
+          fi
           if [ "$publish" = "true" ]; then
             kind=release
-            name="openchuckcam-$version"
+            name="openchuckcam-$version${candidate:+-rc$candidate}"
           else
             kind=dry-run
             name="openchuckcam-dry-run-${SHA:0:9}"
@@ -129,6 +146,9 @@ jobs:
             echo "version=$version"
             echo "name=$name"
             echo "kind=$kind"
+            echo "candidate=$candidate"
+            echo "prerelease=$prerelease"
+            echo "channel=$channel"
           } >> "$GITHUB_OUTPUT"
           {
             echo "Version $version at $SHA (${tag:-no tag}, $EVENT)."
@@ -136,6 +156,7 @@ jobs:
             echo "- Application archives: $app"
             echo "- Library publish dry run: $lib"
             echo "- Publishes: $publish"
+            echo "- Release candidate: ${candidate:-no} (channel $channel)"
             echo "- Publishes the library family to crates.io: $crates"
           } >> "$GITHUB_STEP_SUMMARY"
       # The release tags should be protected by a tag ruleset, so only the maintainer can create
@@ -247,6 +268,8 @@ jobs:
       name: ${{ needs.plan.outputs.name }}
       kind: ${{ needs.plan.outputs.kind }}
       version: ${{ needs.plan.outputs.version }}
+      channel: ${{ needs.plan.outputs.channel }}
+      tag: ${{ needs.plan.outputs.tag }}
 
   # Every archive is there and readable, and carries the STEP reader and the OpenCASCADE licence
   # notice and source offer (LGPL-2.1, statically linked; decision 0003, OI-29), on a dry run and
@@ -318,11 +341,16 @@ jobs:
           check aarch64-apple-darwin tar.gz ""
           check x86_64-pc-windows-msvc zip .exe
           count=$(find dist -maxdepth 1 -type f -name "$NAME-*" | wc -l)
-          [ "$count" -eq 4 ] || { echo "expected 4 files (3 archives and the examples zip), found $count"; exit 1; }
+          [ "$count" -eq 5 ] || { echo "expected 5 files (3 archives, the examples zip and the Windows installer), found $count"; exit 1; }
           unzip -tq "dist/$NAME-examples.zip"
-          echo "The three archives and the examples zip are complete, with the STEP reader and the OpenCASCADE notice (OCCT $occt)." >> "$GITHUB_STEP_SUMMARY"
+          # The Windows installer (decision 0718): there, and a Windows program (it starts with MZ).
+          setup="dist/$NAME-x86_64-pc-windows-msvc-setup.exe"
+          [ -s "$setup" ] || { echo "no Windows installer: $setup"; exit 1; }
+          [ "$(head -c 2 "$setup")" = "MZ" ] || { echo "$setup is not a Windows program"; exit 1; }
+          echo "The three archives, the examples zip and the Windows installer are complete, with the STEP reader and the OpenCASCADE notice (OCCT $occt)." >> "$GITHUB_STEP_SUMMARY"
 
-  # The application release: a GitHub release (not a pre-release) for the existing app-v tag.
+  # The application release for the existing app-v tag: a GitHub release, or for a release
+  # candidate (app-v<version>-rc<N>, decision 0717) a GitHub pre-release that says so.
   publish-app:
     name: Publish the application release
     # `docs`: a release whose user guide fails its checks is not published (decision 0400 section R).
@@ -349,6 +377,8 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           NAME: ${{ needs.plan.outputs.name }}
           SHA: ${{ github.sha }}
+          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
         run: |
           if gh release view "$TAG" -R "$REPO" > /dev/null 2>&1; then
             echo "::error::A release for $TAG exists already; nothing was changed."
@@ -356,26 +386,40 @@ jobs:
           fi
           notice=$(perl -0777 -ne 'if (/VERIFY_GCODE_NOTICE: &str = "(.*?)";/s) { $s = $1; $s =~ s/\\\n\s*//g; print $s }' crates/openchuck-types/src/notice.rs)
           [ -n "$notice" ] || { echo "could not read the G-code notice"; exit 1; }
+          title="OpenChuckCAM $VERSION"
+          what="OpenChuckCAM $VERSION"
+          if [ -n "$CANDIDATE" ]; then
+            title="OpenChuckCAM $VERSION release candidate $CANDIDATE"
+            what="OpenChuckCAM $VERSION release candidate $CANDIDATE"
+          fi
           {
-            echo "OpenChuckCAM $VERSION, built from $SHA."
+            echo "$what, built from $SHA."
             echo
+            if [ -n "$CANDIDATE" ]; then
+              echo "**This is a release candidate: a pre-release for testing, not the release.** It is the version $VERSION as it stands before release, and it keeps its settings, machine profiles, tool library and log in the Pre-release folders, separate from a release's. The program says \"release candidate $CANDIDATE\" in Help > About."
+              echo
+            fi
             echo "**$notice**"
             echo
             echo "This release passed the release gate: the dependency rules, cargo deny, the golden G-code comparison and the LinuxCNC replay."
             echo
             echo "Makera Z1 machine values that have not been confirmed on the machine are labelled unconfirmed in the application. The Z1 air cut is a manual release step, recorded in the project's decision records (decision 0106)."
             echo
-            echo "Each archive holds \`openchuck-cli\`, the desktop application (\`openchuck-ui\`; on macOS \`OpenChuckCAM.app\`), the STEP reader, the licences, the third-party notices, the tool data credits and a README. \`$NAME-examples.zip\` holds the example projects."
+            echo "Each archive holds \`openchuck-cli\`, the desktop application (\`openchuck-ui\`; on macOS \`OpenChuckCAM.app\`), the STEP reader, the licences, the third-party notices, the tool data credits and a README. \`$NAME-examples.zip\` holds the example projects. \`$NAME-x86_64-pc-windows-msvc-setup.exe\` is the Windows installer: it installs for you only, needs no administrator rights, updates an older install in place and leaves your projects, settings and libraries alone."
             echo
-            echo "**The programs are not signed or notarised.** macOS blocks them the first time and Windows SmartScreen may warn; the README in each archive says how to open them. The Linux archive's README names the oldest glibc it needs; the macOS archive is for Apple silicon only."
+            echo "**The programs are not signed or notarised.** macOS blocks them the first time and Windows SmartScreen may warn, for the installer too; the README in each archive says how to open them. The Linux archive's README names the oldest glibc it needs; the macOS archive is for Apple silicon only."
           } > notes.md
           # Upload to a draft first, so the release appears only once it holds all three archives.
           gh release create "$TAG" dist/"$NAME"-* -R "$REPO" --verify-tag --draft \
-            --title "OpenChuckCAM $VERSION" --notes-file notes.md
+            --title "$title" --notes-file notes.md
           assets=$(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets | length')
-          [ "$assets" -eq 4 ] || { echo "the draft holds $assets files, expected 4 (3 archives and the examples zip); it is left as a draft"; exit 1; }
-          gh release edit "$TAG" -R "$REPO" --draft=false --prerelease=false
-          echo "Published the release $TAG." >> "$GITHUB_STEP_SUMMARY"
+          [ "$assets" -eq 5 ] || { echo "the draft holds $assets files, expected 5 (3 archives, the examples zip and the Windows installer); it is left as a draft"; exit 1; }
+          gh release edit "$TAG" -R "$REPO" --draft=false --prerelease="$PRERELEASE"
+          if [ -n "$CANDIDATE" ]; then
+            echo "Published the pre-release $TAG (release candidate $CANDIDATE)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Published the release $TAG." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # The user guide for this release (decision 0400 sections R and V): built at the tag, stamped with
   # its version, and checked by .github/actions/user-docs as the pull request check does, plus the
@@ -402,6 +446,7 @@ jobs:
         with:
           mode: release
           version: ${{ needs.plan.outputs.version }}
+          tag: ${{ needs.plan.outputs.tag }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.guide.outcome == 'success'
         with:
@@ -420,7 +465,8 @@ jobs:
   publish-docs:
     name: Publish the release's user guide
     needs: [plan, docs, publish-app]
-    if: needs.plan.outputs.app == 'true' && needs.plan.outputs.publish == 'true'
+    # Not for a release candidate: only releases are added to the site's version list (decision 0717).
+    if: needs.plan.outputs.app == 'true' && needs.plan.outputs.publish == 'true' && needs.plan.outputs.prerelease != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: docs-release

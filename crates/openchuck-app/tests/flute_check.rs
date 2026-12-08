@@ -64,6 +64,8 @@ fn crankshaft_with(
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(1.0),
             stepdown: Millimetres(2.0),
+
+            largest_cut_section: None,
         },
     )]);
     let tool = ToolSnapshot {
@@ -264,10 +266,11 @@ fn held_and_roughed_with(name: &str, flute: f64) -> Application {
 #[test]
 fn req_tl_04_req_nfr_12_a_finish_past_the_flutes_after_roughing_is_made_with_a_warning() {
     // The owner's case (#547) on the public CrankShaft model: the stock
-    // roughing left is held to a bound (OI-2025) past the 8 mm of flute.
-    // Before, generation stopped there, with no operation named; now the
-    // finish is made and the warning names it and its tool, says the depth
-    // is a bound, and offers Finishing layers.
+    // roughing left stands past the 8 mm of flute. Before, generation
+    // stopped there, with no operation named; now the finish is made and
+    // the warning names it and its tool and offers Finishing layers. The
+    // simulated stock is read exactly over the tool's disc (OI-2267,
+    // decision record 0698), so the depth is no longer a bound.
     let app = held_and_roughed("held-roughed");
     let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(flute_warnings(&run).len(), 1, "{:?}", flute_warnings(&run));
@@ -276,11 +279,11 @@ fn req_tl_04_req_nfr_12_a_finish_past_the_flutes_after_roughing_is_made_with_a_w
     let text = &messages[0].text;
     assert!(
         text.starts_with(
-            "Flute length (operation 'Op 2', tool '3.175 mm flat'): the stock may stand up to "
+            "Flute length (operation 'Op 2', tool '3.175 mm flat'): the stock stands up to "
         ),
         "{text}"
     );
-    assert!(text.contains("(a bound, "), "{text}");
+    assert!(!text.contains("(a bound, "), "{text}");
     assert!(
         text.contains("what the earlier operations in this setup left"),
         "{text}"
@@ -371,7 +374,9 @@ fn req_sim_16_req_nfr_12_finishing_the_crankshaft_blank_is_warned_of_its_tool_lo
     let warnings = tool_load_warnings(&run);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(
-        warnings[0].contains("the material removed per millimetre of travel"),
+        warnings[0].contains(
+            "the material removed per millimetre the cutting edge in the material travels"
+        ),
         "{warnings:?}"
     );
     // Twice a full-width slot at the tool's 2 mm stepdown in oak.
@@ -642,4 +647,104 @@ fn req_sim_16_a_whole_number_stock_to_leave_is_carried_to_the_added_roughing() {
         .operation(rough)
         .and_then(|o| o.parameters.get("stock_to_leave").cloned());
     assert_eq!(leave, Some(ParameterValue::Number(1.0)));
+}
+
+/// Helical finishing on the crankshaft blank with Limit tool load `on`.
+fn helical_on_the_blank(name: &str, on: bool) -> Application {
+    let mut app = crankshaft(
+        name,
+        25.0,
+        &[(
+            "helical_finishing",
+            vec![("stepover", 1.0), ("tolerance", 0.1)],
+        )],
+    );
+    let id = app.project().operations().first().unwrap().id;
+    app.set_parameter(
+        id,
+        openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD,
+        Some(ParameterValue::Flag(on)),
+    )
+    .unwrap();
+    app
+}
+
+#[test]
+fn req_op_29_the_limit_is_the_operations_tool_load_limit_and_not_a_field() {
+    // The relief holds each layer to the limit the simulation measures
+    // against (decision record 0698, Q3 and Q4), so the form shows no second
+    // field for it, and with Limit tool load on it does not offer Finishing
+    // layers (the owner's answer A).
+    let mut app = helical_on_the_blank("relief-form", true);
+    let id = app.project().operations().first().unwrap().id;
+    let values = openchuck_app::operation::parameter_values(
+        app.project(),
+        app.project().operations().first().unwrap(),
+        app.strategies(),
+    )
+    .unwrap();
+    assert_eq!(
+        values
+            .values
+            .get(openchuck_path::load_relief::parameter::TOOL_LOAD_LIMIT),
+        Some(&openchuck_path::ParameterValue::Number(2.0 * 2.0 * 3.175))
+    );
+    let names: Vec<String> = app
+        .parameter_form(id)
+        .unwrap()
+        .fields
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert!(names.iter().any(|n| n == "limit_tool_load"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "tool_load_limit"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "finishing_layers"), "{names:?}");
+    app.set_parameter(
+        id,
+        openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD,
+        Some(ParameterValue::Flag(false)),
+    )
+    .unwrap();
+    let names: Vec<String> = app
+        .parameter_form(id)
+        .unwrap()
+        .fields
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert!(names.iter().any(|n| n == "finishing_layers"), "{names:?}");
+}
+
+#[test]
+fn req_op_29_req_sim_16_limit_tool_load_relieves_the_finish_on_the_blank() {
+    // The record's acceptance case: the crankshaft blank finished with no
+    // roughing. With Limit tool load on, the heavy stretches are cut first
+    // in layers, so the simulation finds far fewer stretches past the
+    // limit (fewer than two thirds), and the short ones left are warned by
+    // name.
+    let over = |on: bool| {
+        let app = helical_on_the_blank(if on { "relief-on" } else { "relief-off" }, on);
+        let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
+        let simulation = run.simulation.as_ref().unwrap();
+        let load = simulation
+            .setups
+            .first()
+            .unwrap()
+            .operations
+            .first()
+            .unwrap()
+            .load
+            .as_ref()
+            .unwrap();
+        (load.over, tool_load_warnings(&run))
+    };
+    let (off, _) = over(false);
+    let (on, warnings) = over(true);
+    assert!(3 * on < 2 * off, "off {off}, on {on}");
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("shorter than three tool diameters")),
+        "{warnings:?}"
+    );
 }

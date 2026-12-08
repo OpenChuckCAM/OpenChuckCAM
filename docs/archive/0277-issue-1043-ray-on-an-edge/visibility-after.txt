@@ -1,0 +1,14 @@
+walk rc=0 sha=d55d1825d82b
+grid rc=0 sha=d55d1825d82b
+points 81526 81526 both 81526
+flips 0
+walk
+     25 ray true
+12
+168
+grid
+     25 ray true
+12
+168
+
+[exited with code 0]

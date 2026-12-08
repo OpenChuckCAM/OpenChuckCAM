@@ -1,0 +1,17 @@
+MISS o Point3 { x: 95.44616854787981, y: -5.328770692029371, z: 23.334436892763627 } d Vec3 { x: 0.0, y: 0.27909370782297444, z: -0.9602638711591852 } max 24.535794137166313
+    loop 0: 243 points, u 0.0..6.283185307179586, v 0.0..10.0
+      segment 96: (6.283185307179586, 0.0) -> (6.283185307179586, 10.0)
+      segment 98: (4.1389114358025836e-13, 10.0) -> (0.0, 0.0)
+    loop 1: 98 points, u 0.380799109526..1.808795770249, v 1.0..9.0
+      segment 3: (0.4283993387993522, 1.3333328931718227) -> (0.4521995858312367, 1.4999992225106618)
+      segment 95: (0.7377989179753954, 1.4999992225101706) -> (0.7139986709436625, 1.3333328931714599)
+    loop 2: 98 points, u 2.475194211919..3.903190872642, v 1.0..9.0
+      segment 3: (2.5227944411923837, 1.333332893171812) -> (2.5465946882242734, 1.499999222510822)
+      segment 95: (2.832194020368677, 1.4999992225107968) -> (2.808393773336829, 1.333332893171842)
+    loop 3: 98 points, u 4.569589314312..5.997585975035, v 1.0..9.0
+      segment 3: (4.617189543585359, 1.3333328931718051) -> (4.640989790617306, 1.4999992225107337)
+      segment 95: (4.926589122762046, 1.4999992225108147) -> (4.902788875730188, 1.3333328931719435)
+  face 268 quad t 19.09312371674586 p (95.44616854787981, 1.7763568394002505e-15, 4.9999999999999964) raw uv -3.5527136788005036e-16 1.4461685478798074 wrapped 6.283185307179586 1.4461685478798074 bounds [0.0, 6.28318530718, 0.0, 10.0] periods Some(6.283185307179586) None loops 4 contains false uv distance to loop 0e0
+
+warning: Inside corners (operation 'Propeller tips'): at X 85.085 and 85.219 faces across the rotary axis meet a section that does not surround the axis in an inside corner: where a corner is sharper than the tool's radius, this tool's round end (radius 1.500 mm) leaves up to about 0.62 mm across it; a flat end can finish them.
+warning: Tool holder (operation 'Propeller tips'): the tool holder is not checked on the passes that finish the surfaces hidden from the drive between X 54.269 and 103.841, where the tool leans up to 87.5 degrees.

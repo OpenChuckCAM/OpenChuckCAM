@@ -481,8 +481,8 @@ fn load_tooltip(row: &LoadRow) -> String {
         String::new()
     };
     format!(
-        "The heaviest cut section: the material removed per millimetre of travel over a \
-         stretch of one tool diameter, in mm².{at}{over} A figure from the simulation, not a \
+        "The heaviest cut section: the material removed per millimetre the cutting edge in \
+         the material travels, over a stretch of one tool diameter, in mm².{at}{over} A figure from the simulation, not a \
          statement that the cut is acceptable for your tool and machine."
     )
 }

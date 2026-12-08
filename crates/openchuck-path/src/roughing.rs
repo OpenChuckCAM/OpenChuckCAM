@@ -358,6 +358,7 @@ impl Strategy for RotaryRoughing {
         .into_iter()
         .chain(crate::helical::ring_step_specs())
         .chain(crate::extend::specs(false))
+        .chain(crate::load_relief::specs())
         .chain(crate::adaptive::specs())
         .chain(std::iter::once(crate::adaptive::allowed_excess_spec()))
         .collect())
@@ -379,6 +380,8 @@ impl Strategy for RotaryRoughing {
                 .parameters
                 .retain(|p| p.name != parameter::PASS_SHAPE);
         }
+        // The limit only with Limit tool load on (OP-29).
+        let schema = crate::load_relief::schema_for(schema, values);
         crate::helical::ring_step_schema_for(schema, values)
     }
 
@@ -497,11 +500,28 @@ fn rough(
                 },
             ))
         } else {
-            let (notes, warnings) = report(job.spacing, tally);
-            Ok((
+            let (notes, mut warnings) = report(job.spacing, tally);
+            // Limit tool load's halves over the heavy zones, when on
+            // (OP-29; decision record 0698, Q4 option C).
+            let relief = crate::load_relief::relieve_roughing(
+                input,
                 passes,
+                parameters,
+                job.stepdown,
+                context,
+            )?;
+            warnings.extend(relief.warnings);
+            Ok((
+                relief.passes,
                 turns,
-                (ring_note.into_iter().chain(notes).collect(), warnings),
+                (
+                    ring_note
+                        .into_iter()
+                        .chain(notes)
+                        .chain(relief.note)
+                        .collect(),
+                    warnings,
+                ),
             ))
         }
     })
@@ -519,7 +539,7 @@ fn report(settings: Option<adaptive::Settings>, tally: Option<Tally>) -> Report 
             tally
                 .warning(
                     &settings,
-                    &adaptive::Limits::OWNER,
+                    &settings.limits(),
                     adaptive::parameter::ALLOWED_EXCESS,
                 )
                 .into_iter()
@@ -2084,9 +2104,10 @@ impl Job<'_> {
                     });
                 }
             }
+            let own = settings.limits();
             let limits = adaptive::Limits {
-                passes: adaptive::Limits::OWNER.passes.saturating_sub(tally.added),
-                ..adaptive::Limits::OWNER
+                passes: own.passes.saturating_sub(tally.added),
+                ..own
             };
             let outcome = adaptive::refine(
                 &family,

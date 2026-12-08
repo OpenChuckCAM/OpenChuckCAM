@@ -1,0 +1,41 @@
+    Finished `release` profile [optimized + debuginfo] target(s) in 2m 45s
+    Finished `release` profile [optimized + debuginfo] target(s) in 2m 07s
+bR_lobed rc=0 2 s lines=1818 sha=5484dd5f3141
+fR_lobed rc=0 2 s lines=1818 sha=a103883879d5
+bR_lobed fR_lobed lines 1819 1819
+lines differing 1 with different words 0
+bR_crank_stl rc=0 2 s lines=20506 sha=2b8ecce5c4fb
+fR_crank_stl rc=0 2 s lines=20506 sha=485dae2869a1
+bR_crank_stl fR_crank_stl lines 20507 20507
+lines differing 1 with different words 0
+bR_blisk_ball rc=0 45 s lines=132508 sha=ee355f77d01f
+fR_blisk_ball rc=0 45 s lines=132508 sha=f73a5bca26d0
+bR_blisk_ball fR_blisk_ball lines 132509 132509
+lines differing 1 with different words 0
+bR_blisk_flat rc=0 10 s lines=118316 sha=7d76bb333c60
+fR_blisk_flat rc=0 11 s lines=118316 sha=c1dad799d696
+bR_blisk_flat fR_blisk_flat lines 118317 118317
+lines differing 1 with different words 0
+bR_step_ball rc=0 228 s lines=97039 sha=2401d0774eb5
+fR_step_ball rc=0 227 s lines=97039 sha=e3c049d8e36b
+bR_step_ball fR_step_ball lines 97040 97040
+lines differing 383 with different words 2
+ max F 21.000000 line 39954 | Z19.860 A12376.807 F174.2 | Z19.860 A12376.807 F153.2
+ max Z 0.001000 line 2200 | Y-1.008 Z19.934 A3945.952 F515.9 | Y-1.008 Z19.933 A3945.952 F515.8
+ first structural: (54954, 'G1 Z10.853', 'G1 Z10.852 F150.0')
+bR_step_flat rc=0 187 s lines=99628 sha=3168f6e8a53e
+fR_step_flat rc=0 196 s lines=99628 sha=c17a72c0600e
+bR_step_flat fR_step_flat lines 99629 99629
+lines differing 1 with different words 0
+bR_step_ball_p7 rc=0 238 s lines=97142 sha=4c8c8946ffbd
+fR_step_ball_p7 rc=0 232 s lines=97142 sha=e36a86930e28
+bR_step_ball_p7 fR_step_ball_p7 lines 97143 97143
+lines differing 545 with different words 2
+ max F 20.700000 line 39954 | X44.8577596 Y0.0000684 Z19.8604768 A12376.8074958 F163.1 | X44.8577596 Y0.0000684 Z19.8604768 A12376.8074958 F142.4
+ max Z 0.000095 line 71702 | X53.6048809 Y-1.6285632 Z19.1095549 A18163.1754689 F670.7 | X53.6048809 Y-1.6285632 Z19.1094599 A18163.1754689 F670.8
+ first structural: (20535, 'X33.1664503 Y0.0000248 Z19.5387237 A8167.9363690 F307.4', 'X33.1664503 Y0.0000248 Z19.5387237 A8167.9363690')
+bR_suboff rc=0 713 s lines=8510 sha=1a9cc8ede015
+fR_suboff rc=0 497 s lines=8206 sha=27c50f452c67
+bR_suboff fR_suboff lines 8511 8207
+DIFFERENT LINE COUNTS
+DONE

@@ -371,6 +371,35 @@ fn req_ui_15_req_nfr_07_the_playback_checkpoint_memory_is_personal_and_bounded()
     let _ = std::fs::remove_dir_all(config);
 }
 
+/// "Memory for deviation data" (decision 0747) is personal, 1 GB by
+/// default, and brought to its steps.
+#[test]
+fn req_ui_15_req_nfr_07_the_deviation_data_memory_is_personal_and_bounded() {
+    let config = folder("deviation-memory");
+    let file = SettingsFile::in_folder(&config);
+    assert_eq!(UserSettings::default().simulate.deviation_memory_mb, 1024);
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(file.file(), "[interface.simulate]\nshow_cut_part = true\n").unwrap();
+    assert_eq!(file.load().settings.simulate.deviation_memory_mb, 1024);
+    let mut settings = UserSettings::default();
+    settings.simulate.deviation_memory_mb = 2048;
+    file.save(&settings).unwrap();
+    assert_eq!(file.load().settings.simulate.deviation_memory_mb, 2048);
+    for (written, read) in [(0, 128), (100, 128), (1000, 1024), (99_999, 8192)] {
+        std::fs::write(
+            file.file(),
+            format!("[interface.simulate]\ndeviation_memory_mb = {written}\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            file.load().settings.simulate.deviation_memory_mb,
+            read,
+            "{written}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(config);
+}
+
 /// "Generate playback information with toolpath generation" (decision
 /// record 0333) is the user's, kept on this computer: unset, the computer's
 /// default applies (the front end decides it from the computer's memory),
@@ -592,6 +621,37 @@ fn req_nfr_07_req_ui_15_the_settings_text_read_gives_defaults_and_a_message_neve
             .checkpoint_minutes,
         15
     );
+}
+
+/// Issue #847 (the owner's Q6 and Q7 answers): the memory a toolpath job may
+/// use is the user's, a share of this computer's memory, half by default,
+/// 10 to 90 % in steps of 5, kept on this computer and never in a project.
+#[test]
+fn req_ui_15_req_nfr_07_the_memory_a_toolpath_job_may_use_is_personal_and_bounded() {
+    let config = folder("job-memory");
+    let file = SettingsFile::in_folder(&config);
+    assert_eq!(UserSettings::default().job_memory_percent, 50);
+    // A file written before the setting existed reads half.
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(file.file(), "[interface]\nscale = 1.0\n").unwrap();
+    assert_eq!(file.load().settings.job_memory_percent, 50);
+    let settings = UserSettings {
+        job_memory_percent: 70,
+        ..UserSettings::default()
+    };
+    file.save(&settings).unwrap();
+    assert_eq!(file.load().settings.job_memory_percent, 70);
+    for (written, read) in [(0, 10), (7, 10), (52, 50), (53, 55), (95, 90), (255, 90)] {
+        std::fs::write(
+            file.file(),
+            format!("[interface]\njob_memory_percent = {written}\n"),
+        )
+        .unwrap();
+        let loaded = file.load();
+        assert!(loaded.problem.is_none(), "{written}");
+        assert_eq!(loaded.settings.job_memory_percent, read, "{written}");
+    }
+    let _ = std::fs::remove_dir_all(config);
 }
 
 /// The first start, with nothing kept, opens the window maximised (UI-16:

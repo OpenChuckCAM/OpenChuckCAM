@@ -52,7 +52,7 @@ However - it is still AI developed and you will encounter rough edges (as you wo
 
 ## Platforms
 
-Windows, Linux and macOS on Apple silicon. The programs are unsigned, so Windows and macOS warn the first time you start one: the [install page](https://openchuck.cam/latest/start/install.html#download-a-development-build) gives the first-run steps for each.
+Windows (a zip, or an installer), Linux and macOS on Apple silicon. The programs are unsigned, so Windows and macOS warn the first time you start one: the [install page](https://openchuck.cam/latest/start/install.html#download-a-development-build) gives the first-run steps for each.
 
 ## The user guide
 

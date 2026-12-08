@@ -1,0 +1,8 @@
+walk rc=0 sha=b112367db195 stages=403
+grid rc=0 sha=ff6c3d72df9b stages=401
+lines 404 402
+first differing stage line 1 zones [Zone { x0: 22.0875, x1: 70.984950 len 7086 7080 at char 167
+ walk: zones [Zone { x0: 22.0875, x1: 70.98495039107655, centres: None }, Zone { x0: 70.98495039107655, x1: 71.23480961637587, centres: Some([(71.00993631360649, -2.97513403424432e-5, 4.308757893965797), (71.1098800037262, 5.1420182082928534e-5, 3.6424666373109567), (71.20982369384595, -3.2648602256
+ grid: zones [Zone { x0: 22.0875, x1: 70.98495039107655, centres: None }, Zone { x0: 70.98495039107655, x1: 71.23480961637587, centres: Some([(71.00993631360649, -2.975134034155502e-5, 4.308757893965797), (71.1098800037262, 5.1420182082040355e-5, 3.6424666373109567), (71.20982369384595, -3.264860229
+[('zones', False), ('axis 0 AxisPlan', False), ('axis 1 AxisPlan', False), ('axis 2 AxisPlan', False), ('axis 3 AxisPlan', False), ('axis 4 AxisPlan', False), ('axis 5 AxisPlan', False), ('axis 6 AxisPlan', False), ('axis 7 AxisPlan', False), ('axis 8 AxisPlan', False), ('axis 9 AxisPlan', False), (
+

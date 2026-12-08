@@ -10,7 +10,7 @@
 //!
 //! - By hand, in release on a quiet machine (decision record 0025): the times
 //!   are asserted against the budget.
-//!   `cargo nextest run --release -p openchuck-sim --test budget --run-ignored all --no-capture`
+//!   `cargo nextest run --release -p openchuck-sim --test budget --ignore-default-filter --no-capture`
 //!   (or `cargo test --release -p openchuck-sim --test budget -- --nocapture`).
 //! - In the nightly `long` profile (an unoptimised build on the hosted
 //!   runner, about 70 s): the times are compared with the runner's recorded

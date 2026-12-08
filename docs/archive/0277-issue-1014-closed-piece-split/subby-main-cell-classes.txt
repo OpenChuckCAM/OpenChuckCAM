@@ -1,0 +1,24 @@
+DS   face 11: nurbs_s=0.2 cells=26604 caphits=0 best_on_it=625 deg=3x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=247
+DS   face 14: nurbs_s=0.1 cells=37466 caphits=0 best_on_it=63 deg=2x14 leaves=154 crease_pops=0 nocone_pops=22972 straddle_pops=22158
+DS   face 15: nurbs_s=0.1 cells=19967 caphits=0 best_on_it=29 deg=2x14 leaves=103 crease_pops=0 nocone_pops=12751 straddle_pops=12393
+DS   faces with time: 19
+DS t=180s phase=1
+DS  bucket phase1 sub0: drops=5157 cpu_s=159.3 us/drop=30899 looked/drop=3942.1 raised=1496 none=1217 repeats=0 hist(0,<16,<64,<256,<1024,<4096,<16384,more)=[1267, 159, 1197, 432, 92, 321, 1254, 435]
+DS  faces_tried=20042 nurbs_calls=17850 caphits=2969 stored=913022 splits=11429096 restrej=32133 trimrej=204237 contacts=2419 leaves=1007822 celltops=0 seglook=0 depthsum=151384908 depthmax=39 boundary_s=11.7 nurbs_s=147.5 quad_s=0.0
+DS  pops[class = crease*1 + straddle*2 + nocone*4]=[36235, 0, 37434, 0, 3367, 806, 12368971, 22238] leaves[same]=[0, 0, 0, 0, 0, 0, 1003669, 4153] leaf_depth0=1001983 leaf_centre_inside=205654 leafgap(<2e-4,<1e-3,<1e-2,<1e-1,more,nobest)=[5520, 319, 0, 1865, 425451, 574667]
+DS  warm samples=246 cold looked/drop=5236.3 us=45338 | seeded with the answer: looked=3738.0 us=40488 | seeded 0.01 low: looked=3767.6 us=41964 | answers differing >1e-9: 0
+DS   face 447: nurbs_s=98.2 cells=1316902 caphits=320 best_on_it=208 deg=14x5 leaves=197541 crease_pops=0 nocone_pops=1303420 straddle_pops=1303420
+DS   face 6: nurbs_s=14.8 cells=3472332 caphits=845 best_on_it=36 deg=6x11 leaves=351622 crease_pops=40 nocone_pops=3408628 straddle_pops=3408628
+DS   face 263: nurbs_s=11.9 cells=2906665 caphits=709 best_on_it=11 deg=6x11 leaves=253315 crease_pops=11307 nocone_pops=2841452 straddle_pops=2841452
+DS   face 5: nurbs_s=11.4 cells=2714542 caphits=661 best_on_it=10 deg=6x11 leaves=194209 crease_pops=71 nocone_pops=2654613 straddle_pops=2654613
+DS   face 264: nurbs_s=7.8 cells=1773958 caphits=433 best_on_it=0 deg=6x11 leaves=5296 crease_pops=324 nocone_pops=1710681 straddle_pops=1710681
+DS   face 262: nurbs_s=1.3 cells=383743 caphits=1 best_on_it=114 deg=6x11 leaves=2515 crease_pops=7566 nocone_pops=254701 straddle_pops=252698
+DS   face 267: nurbs_s=0.7 cells=297156 caphits=0 best_on_it=274 deg=3x7 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=21151
+DS   face 9: nurbs_s=0.4 cells=172852 caphits=0 best_on_it=207 deg=3x7 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=14086
+DS   face 519: nurbs_s=0.3 cells=137469 caphits=0 best_on_it=244 deg=6x5 leaves=2762 crease_pops=0 nocone_pops=128687 straddle_pops=128173
+DS   face 0: nurbs_s=0.2 cells=25209 caphits=0 best_on_it=905 deg=3x1 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=1295
+DS   face 11: nurbs_s=0.2 cells=36043 caphits=0 best_on_it=841 deg=3x8 leaves=0 crease_pops=0 nocone_pops=0 straddle_pops=338
+DS   face 446: nurbs_s=0.2 cells=57112 caphits=0 best_on_it=58 deg=6x11 leaves=305 crease_pops=3680 nocone_pops=35185 straddle_pops=34740
+DS   face 14: nurbs_s=0.1 cells=37466 caphits=0 best_on_it=63 deg=2x14 leaves=154 crease_pops=0 nocone_pops=22972 straddle_pops=22158
+DS   face 15: nurbs_s=0.1 cells=19967 caphits=0 best_on_it=29 deg=2x14 leaves=103 crease_pops=0 nocone_pops=12751 straddle_pops=12393
+DS   faces with time: 19

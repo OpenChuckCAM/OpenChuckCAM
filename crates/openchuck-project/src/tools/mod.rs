@@ -134,6 +134,8 @@ mod tests {
                     plunge_feed: FeedRate(300.0),
                     stepover: Millimetres(2.4),
                     stepdown: Millimetres(1.5),
+
+                    largest_cut_section: None,
                 },
             )]),
         }
@@ -427,7 +429,7 @@ mod tests {
     fn req_nfr_07_bad_tool_files_give_clear_errors() {
         let text = render_tool_file(&flat(1)).unwrap();
         let cases = [
-            ("schema = 3\n", "newer"),
+            ("schema = 4\n", "newer"),
             ("not toml [", "t.toml"),
             (
                 &text.replace("diameter = 6.0\nflute", "diameter = -6.0\nflute"),

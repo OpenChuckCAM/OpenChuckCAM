@@ -707,6 +707,311 @@ fn changelog_flow_start_release_refuses_a_page_with_no_development_section() {
     assert!(start_release("# Release notes\n\n## 0.55.0\n\n- a\n", "0.60.0").is_err());
 }
 
+// ------------------------------------------------- the candidate cycle (decision 0717 item 8)
+
+/// `after` (a page with a version section made by `start-release`) with `bullet` added under
+/// `section` of the Development version, as a pull request merged after the candidate adds it.
+fn add_dev(after: &str, section: &str, bullet: &str) -> String {
+    let at = format!("{INTRO}\n");
+    assert!(after.contains(&at));
+    after.replacen(&at, &format!("{at}\n### {section}\n\n{bullet}\n"), 1)
+}
+
+/// The lines of the `## <version>` section of `text`.
+fn version_section<'a>(text: &'a str, version: &str) -> &'a str {
+    let start = text.find(&format!("## {version}\n")).expect("section");
+    let end = text
+        .get(start + 3..)
+        .and_then(|rest| rest.find("\n## "))
+        .map_or(text.len(), |i| start + 3 + i);
+    text.get(start..end).expect("section text")
+}
+
+#[test]
+fn changelog_flow_start_release_into_existing_adds_the_entries_last_in_their_section() {
+    let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");
+    let later = add_dev(&first, SECTIONS[0], "- **B.** Two.");
+    let merged = start_release_into(&later, "0.60.0").expect("merged");
+    assert!(development_entries(&merged).is_empty());
+    let section = version_section(&merged, "0.60.0");
+    let a = section.find("- **A.** One.").expect("first entry");
+    let b = section.find("- **B.** Two.").expect("later entry");
+    assert!(a < b, "the later entry goes last in its section");
+    assert_eq!(section.matches(&format!("### {}", SECTIONS[0])).count(), 1);
+    // The Development version keeps its text, the old releases are untouched, nothing is lost.
+    assert!(merged.contains(INTRO));
+    assert!(merged.trim_end().ends_with(TAIL));
+    assert_eq!(latest_release(&merged).as_deref(), Some("0.60.0"));
+    assert_eq!(
+        version_section(&merged, "0.55.0"),
+        version_section(&later, "0.55.0")
+    );
+    assert_eq!(merged.matches("- **A.** One.").count(), 1);
+    assert_eq!(merged.matches("- **B.** Two.").count(), 1);
+}
+
+#[test]
+fn changelog_flow_start_release_into_existing_keeps_the_sections_order_and_the_writers_text() {
+    let first = start_release(
+        &notes_with(&["### Simulation", "", "- **S.** Sim."], &["0.55.0"]),
+        "0.60.0",
+    )
+    .expect("drafted");
+    // The writer has added a known-limitations section of their own and a line of summary.
+    let written = first.replacen(
+        &format!("{TAIL}\n"),
+        &format!("### Known limitations\n\n- **Mine.** A limitation I wrote.\n\n{TAIL}\n"),
+        1,
+    );
+    let later = add_dev(
+        &add_dev(&written, SECTIONS[0], "- **U.** Window."),
+        SECTIONS[6],
+        "- **C.** Command.",
+    );
+    let later = later.replace(
+        "### Command line\n\n- **C.** Command.\n\n### UI and workflow\n\n- **U.** Window.",
+        "### UI and workflow\n\n- **U.** Window.\n\n### Command line\n\n- **C.** Command.",
+    );
+    let merged = start_release_into(&later, "0.60.0").expect("merged");
+    let section = version_section(&merged, "0.60.0");
+    let ui = section.find("### UI and workflow").expect("ui");
+    let sim = section.find("### Simulation").expect("sim");
+    let cli = section.find("### Command line").expect("cli");
+    let known = section.find("### Known limitations").expect("known");
+    assert!(ui < sim && sim < cli && cli < known, "{section}");
+    assert!(section.contains("- **Mine.** A limitation I wrote."));
+    assert!(development_entries(&merged).is_empty());
+}
+
+/// Decision 0717 item 8 (CodeRabbit on #1093): the generated "Nothing user-visible" line is untrue
+/// once entries are merged into the version's section, so it goes, with its heading when nothing
+/// else stands under it.
+#[test]
+fn changelog_flow_start_release_into_existing_drops_the_generated_nothing_user_visible_line() {
+    let first = start_release(&notes(&[]), "0.60.0").expect("drafted");
+    assert!(
+        first.contains("Nothing user-visible has changed"),
+        "{first}"
+    );
+    let later = add_dev(&first, SECTIONS[0], "- **B.** Two.");
+    let merged = start_release_into(&later, "0.60.0").expect("merged");
+    let section = version_section(&merged, "0.60.0");
+    assert!(section.contains("- **B.** Two."), "{section}");
+    assert!(!section.contains("Nothing user-visible"), "{section}");
+    assert!(
+        !section.contains("### What has changed"),
+        "an empty heading is left: {section}"
+    );
+    // With nothing merged (an empty Development version) the draft is left as it is.
+    let untouched = start_release_into(&first, "0.60.0").expect("nothing to merge");
+    assert!(untouched.contains("Nothing user-visible has changed"));
+}
+
+/// A line that starts with `#` inside an HTML comment is no heading: a section merged in goes
+/// after the comment, never inside it (CodeRabbit on #1093).
+#[test]
+fn changelog_flow_start_release_into_existing_does_not_take_a_heading_inside_a_comment() {
+    for (note, new_entry) in [
+        // A line starting with `#` ends the search for the next heading too early.
+        ("<!-- writer note\n# not a heading\n-->", SECTIONS[6]),
+        // A commented-out heading of the section the entry belongs to is not that section.
+        ("<!-- was:\n### Command line\n-->", SECTIONS[6]),
+    ] {
+        let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");
+        let written = first.replacen(&format!("{TAIL}\n"), &format!("{note}\n\n{TAIL}\n"), 1);
+        assert!(written.contains(note), "the comment was not placed");
+        let later = add_dev(&written, new_entry, "- **C.** Command.");
+        let merged = start_release_into(&later, "0.60.0").expect("merged");
+        let section = version_section(&merged, "0.60.0");
+        assert!(
+            section.contains(note),
+            "the comment was broken up: {section}"
+        );
+        let end = section.find(note).unwrap() + note.len();
+        let entry = section.find("- **C.** Command.").expect("entry merged");
+        assert!(
+            entry >= end,
+            "the entry went into or before the comment: {section}"
+        );
+        // Its real heading stands once, outside the comment.
+        let real = section.rfind("### Command line").expect("real heading");
+        assert!(real >= end && real < entry, "{section}");
+    }
+}
+
+/// A reminder line inside an HTML comment is not the section's closing reminder: a section merged
+/// in goes before the real one, never into the comment (CodeRabbit on #1093).
+#[test]
+fn changelog_flow_start_release_into_existing_does_not_take_a_commented_reminder_for_the_closing_one()
+ {
+    let note = "<!-- old reminder:\nGenerated G-code was an old wording.\n-->";
+    let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");
+    let written = first.replacen(
+        "Generated G-code",
+        &format!("{note}\n\nGenerated G-code"),
+        1,
+    );
+    assert!(written.contains(note), "the comment was not placed");
+    let later = add_dev(&written, SECTIONS[6], "- **C.** Command.");
+    let merged = start_release_into(&later, "0.60.0").expect("merged");
+    let section = version_section(&merged, "0.60.0");
+    assert!(
+        section.contains(note),
+        "the comment was broken up: {section}"
+    );
+    let end = section.find(note).unwrap() + note.len();
+    let entry = section.find("- **C.** Command.").expect("entry merged");
+    assert!(entry >= end, "the entry went into the comment: {section}");
+}
+
+/// A version heading inside an HTML comment is no section of the page (CodeRabbit on #1093,
+/// outside the diff).
+#[test]
+fn changelog_flow_a_version_heading_inside_a_comment_is_no_section() {
+    let text = page(&["<!-- an old draft:", "## 0.99.0", "-->"], &["0.55.0"]);
+    assert_eq!(latest_release(&text).as_deref(), Some("0.55.0"), "{text}");
+    assert!(
+        sections(&text.lines().collect::<Vec<_>>())
+            .iter()
+            .all(|s| s.heading != "0.99.0"),
+        "the commented heading is a section"
+    );
+}
+
+#[test]
+fn changelog_flow_start_release_into_existing_refuses_what_it_cannot_merge() {
+    let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");
+    let later = add_dev(&first, SECTIONS[0], "- **B.** Two.");
+    // A version older than the newest section is still refused, as is a version with no section.
+    for v in ["0.55.0", "0.54.0"] {
+        let err = start_release_into(&later, v).unwrap_err().to_string();
+        assert!(err.contains("newest"), "{v}: {err}");
+    }
+    let err = start_release_into(&later, "0.61.0")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("no section") && err.contains("without --into-existing"),
+        "{err}"
+    );
+    for v in ["next", "1.2", "1.2.3.4"] {
+        assert!(start_release_into(&later, v).is_err(), "{v}");
+    }
+    assert!(start_release_into("# Release notes\n\n## 0.55.0\n\n- a\n", "0.55.0").is_err());
+    // Without the flag the same version is refused too, and the message names the flag.
+    let err = start_release(&later, "0.60.0").unwrap_err().to_string();
+    assert!(err.contains("--into-existing"), "{err}");
+    // Nothing to move: the page comes back as it was.
+    assert_eq!(
+        start_release_into(&first, "0.60.0").expect("nothing"),
+        first
+    );
+}
+
+#[test]
+fn changelog_flow_start_release_into_existing_is_repeatable() {
+    let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");
+    let second = start_release_into(&add_dev(&first, SECTIONS[0], "- **B.** Two."), "0.60.0")
+        .expect("merged");
+    let third = start_release_into(&add_dev(&second, SECTIONS[0], "- **C.** Three."), "0.60.0")
+        .expect("merged again");
+    let section = version_section(&third, "0.60.0");
+    let at = |t: &str| section.find(t).expect(t);
+    assert!(at("- **A.**") < at("- **B.**") && at("- **B.**") < at("- **C.**"));
+}
+
+#[test]
+fn changelog_flow_check_release_points_at_the_command_for_the_candidate_cycle() {
+    let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");
+    let written = first.replace(DRAFT_MARKER, "<!-- ");
+    let later = add_dev(&written, SECTIONS[0], "- **B.** Two.");
+    let problems = release_problems(&later, "0.60.0");
+    let text = problems.join("\n");
+    assert!(
+        text.contains("start-release 0.60.0 --into-existing"),
+        "{text}"
+    );
+    // Before the version has a section the first preparation is the command.
+    let none = release_problems(&notes(&["- **A.** One."]), "0.60.0").join("\n");
+    assert!(
+        none.contains("changelog start-release does it") || none.contains("start-release 0.60.0"),
+        "{none}"
+    );
+    assert!(!none.contains("--into-existing"), "{none}");
+}
+
+#[test]
+fn changelog_flow_the_command_merges_into_an_existing_section() {
+    let repo = Repo::new("into-existing");
+    start_release_file(repo.root(), "0.60.0", false).expect("first");
+    let text = std::fs::read_to_string(repo.root().join(NOTES_PATH)).expect("read");
+    repo.write(NOTES_PATH, &add_dev(&text, SECTIONS[0], "- **B.** Two."));
+    assert_eq!(
+        start_release_file(repo.root(), "0.60.0", true).expect("merged"),
+        1
+    );
+    let after = std::fs::read_to_string(repo.root().join(NOTES_PATH)).expect("read");
+    assert!(development_entries(&after).is_empty());
+    assert!(version_section(&after, "0.60.0").contains("- **B.** Two."));
+}
+
+#[test]
+fn changelog_flow_nightly_notes_say_a_version_is_being_prepared() {
+    let first = start_release(&notes(&["- **A.** One."]), "0.60.0").expect("drafted");
+    let later = add_dev(&first, SECTIONS[0], "- **B.** Two.");
+    let make_for = |text: &str, preparing: Option<&str>| {
+        nightly_notes_preparing(
+            text,
+            NOTICE,
+            SHA,
+            "20261123",
+            REPO,
+            GUIDE,
+            NOTES_LIMIT,
+            preparing,
+        )
+        .expect("notes")
+    };
+    let notes_text = make_for(&later, Some("0.60.0"));
+    assert!(
+        notes_text.contains("Version 0.60.0 is being prepared"),
+        "{notes_text}"
+    );
+    assert!(notes_text.contains("0.55.0"), "the last release is named");
+    assert!(
+        !notes_text.contains("since the last release, 0.60.0"),
+        "{notes_text}"
+    );
+    assert!(notes_text.contains("- **B.** Two."));
+    // Released (or no word about it): the older wording, with the newest section as the release.
+    let released = make_for(&later, None);
+    assert!(
+        released.contains("Changes since the last release, 0.60.0"),
+        "{released}"
+    );
+    // A version that is not the newest section is not being prepared.
+    let other = make_for(&later, Some("0.55.0"));
+    assert!(
+        other.contains("Changes since the last release, 0.60.0"),
+        "{other}"
+    );
+    // Nothing added since the preparation.
+    let quiet = make_for(&first, Some("0.60.0"));
+    assert!(
+        quiet.contains("Version 0.60.0 is being prepared"),
+        "{quiet}"
+    );
+    assert!(quiet.contains("Nothing has been added since"), "{quiet}");
+    // No earlier release at all.
+    let only = start_release(&notes_with(&["- **A.** One."], &[]), "0.60.0").expect("drafted");
+    let first_ever = make_for(&only, Some("0.60.0"));
+    assert!(
+        first_ever.contains("Version 0.60.0 is being prepared"),
+        "{first_ever}"
+    );
+    assert!(first_ever.contains("no release yet"), "{first_ever}");
+}
+
 // ---------------------------------------------------------- the commands, on a throwaway repository
 
 struct Repo {
@@ -835,7 +1140,7 @@ fn changelog_flow_check_pr_with_an_unknown_base_is_an_error() {
 fn changelog_flow_nightly_notes_command_writes_the_file() {
     let repo = Repo::new("nightly");
     let out = repo.root().join("notes.md");
-    write_nightly_notes(repo.root(), SHA, "20261123", REPO, Some(&out)).expect("notes");
+    write_nightly_notes(repo.root(), SHA, "20261123", REPO, Some(&out), false).expect("notes");
     let text = std::fs::read_to_string(&out).expect("read");
     assert!(text.contains("- **Old.** Already there."));
     assert!(text.contains(NOTICE));
@@ -852,10 +1157,13 @@ fn changelog_flow_the_notice_is_read_from_the_program() {
 #[test]
 fn changelog_flow_start_release_command_writes_and_check_release_reads() {
     let repo = Repo::new("release");
-    assert_eq!(start_release_file(repo.root(), "0.60.0").expect("moved"), 1);
+    assert_eq!(
+        start_release_file(repo.root(), "0.60.0", false).expect("moved"),
+        1
+    );
     let problems = check_release(repo.root(), "0.60.0").expect("check");
     assert!(problems.iter().any(|p| p.contains("draft")), "{problems:?}");
-    let again = start_release_file(repo.root(), "0.60.0");
+    let again = start_release_file(repo.root(), "0.60.0", false);
     assert!(again.is_err_and(|e| e.to_string().contains("0.60.0")));
 }
 
@@ -1128,6 +1436,49 @@ fn changelog_flow_start_release_takes_an_entry_with_an_indented_comment_whole() 
         .get(after.find("## 0.60.0").expect("new")..after.find("## 0.55.0").expect("old"))
         .expect("new");
     assert!(new.contains("  and its continuation."), "{new}");
+}
+
+/// Issue #912: an indented comment that holds a blank line followed by unindented text.
+const MULTI_LINE_COMMENT: [&str; 7] = [
+    "- **A.** One,",
+    "  <!-- a note for reviewers",
+    "",
+    "unindented text inside the comment",
+    "  -->",
+    "  and its continuation.",
+    "- **B.** Two.",
+];
+
+#[test]
+fn changelog_flow_an_indented_multi_line_comment_stays_inside_its_entry() {
+    let text = notes(&MULTI_LINE_COMMENT);
+    assert_eq!(
+        development_entries(&text),
+        vec![
+            "- **A.** One,\n  <!-- a note for reviewers\n\nunindented text inside the comment\n  -->\n  and its continuation.",
+            "- **B.** Two."
+        ]
+    );
+}
+
+#[test]
+fn changelog_flow_start_release_takes_an_entry_with_an_indented_multi_line_comment_whole() {
+    let text = notes(&MULTI_LINE_COMMENT);
+    let after = start_release(&text, "0.60.0").expect("drafted");
+    let dev = after
+        .get(after.find("## Development version").expect("dev")..)
+        .expect("dev");
+    assert!(
+        !dev.contains("-->") && !dev.contains("continuation") && !dev.contains("unindented text"),
+        "{dev}"
+    );
+    let new = after
+        .get(after.find("## 0.60.0").expect("new")..after.find("## 0.55.0").expect("old"))
+        .expect("new");
+    assert!(
+        new.contains("unindented text inside the comment\n  -->\n  and its continuation."),
+        "{new}"
+    );
 }
 
 #[test]

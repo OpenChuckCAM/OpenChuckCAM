@@ -50,9 +50,11 @@ pub mod machine_library;
 pub mod machine_view;
 pub mod materials;
 mod memo;
+pub mod memory;
 pub mod model;
 pub mod note_groups;
 pub mod operation;
+pub mod operation_summary;
 pub mod opflow;
 pub mod output_names;
 pub mod output_preview;
@@ -143,7 +145,8 @@ pub use selection::{
     SelectionUse, TriangleSet,
 };
 pub use setup_sheet::{
-    Clock, FixedClock, SetupSheet, SheetBody, SheetSection, SystemClock, Traceability, iso8601_utc,
+    Clock, FixedClock, SetupSheet, SheetBody, SheetSection, SheetUnits, SystemClock, Traceability,
+    iso8601_utc,
 };
 pub use simulation::{OperationSimulation, SetupSimulation, SimulationReport};
 
@@ -271,6 +274,8 @@ pub struct Application {
     /// The user's file name templates (issues 308 and 310); the defaults
     /// give the names written before templates existed.
     file_names: output_names::FileNameTemplates,
+    /// The unit the setup sheet's lengths are written in (decision 0737).
+    sheet_units: SheetUnits,
     /// Playback's checkpoints kept while simulating, within this many bytes
     /// ("Generate playback information with toolpath generation", decision
     /// record 0333); `None` keeps none, and playback simulates again.
@@ -378,6 +383,7 @@ impl Application {
             actions: Vec::new(),
             clock: Box::new(SystemClock),
             file_names: output_names::FileNameTemplates::default(),
+            sheet_units: SheetUnits::default(),
             playback_with_generation: None,
             part_colours: std::sync::Arc::default(),
         })
@@ -1312,7 +1318,18 @@ impl Application {
 
     /// The parameter form of an operation (UI-07).
     pub fn parameter_form(&self, operation: OperationId) -> Result<form::ParameterForm, AppError> {
-        form::parameter_form(&self.document.project, &self.strategies, operation)
+        let mut form = form::parameter_form(&self.document.project, &self.strategies, operation)?;
+        // What a raised Adaptive work limit could need, against the memory a
+        // job may use here (issue #847).
+        for field in &mut form.fields {
+            if field.name == openchuck_path::adaptive::parameter::WORK_LIMIT
+                && let Some(openchuck_project::ParameterValue::Integer(work)) = field.value
+            {
+                field.note =
+                    memory::work_limit_note(u64::try_from(work).unwrap_or(0), self.job_memory());
+            }
+        }
+        Ok(form)
     }
 
     /// Selects all four Box sides in one undoable command, preserving each
@@ -1689,6 +1706,9 @@ impl Application {
         let cache = self.cache.clone();
         let record = std::sync::Arc::clone(&self.record);
         let playback = self.playback_with_generation;
+        // The limit the job is given, so the failure recorded on the
+        // operation says where it is set, as the job's error does (#1138).
+        let memory = self.jobs.memory();
         self.jobs
             .submit(name, self.events_tx.clone(), move |context| {
                 let result = pipeline::regenerate(
@@ -1703,7 +1723,8 @@ impl Application {
                     until,
                     force,
                     context,
-                );
+                )
+                .map_err(|e| e.with_memory(memory));
                 match &result {
                     Ok(run) => record.succeeded(&document.project, simulate, run),
                     Err(e) if e.is_cancelled() => record.cancelled(),
@@ -1812,6 +1833,20 @@ impl Application {
     /// simulating, or `None` when they are not.
     pub fn playback_with_generation(&self) -> Option<usize> {
         self.playback_with_generation
+    }
+
+    /// Sets the memory a toolpath job may use, for the jobs started from now
+    /// on (issue #847): the app sets it from Settings, the command line from
+    /// `--job-memory`. `None`, no limit (the computer's memory cannot be
+    /// read). It never changes what a job that finishes makes, only whether
+    /// it finishes.
+    pub fn set_job_memory(&self, memory: Option<crate::memory::JobMemory>) {
+        self.jobs.set_memory(memory);
+    }
+
+    /// The memory a toolpath job may use, as set.
+    pub fn job_memory(&self) -> Option<crate::memory::JobMemory> {
+        self.jobs.memory()
     }
 
     /// Chooses the post that turns toolpaths into G-code (GC-02, OI-88).
@@ -1934,6 +1969,19 @@ impl Application {
     /// front end keeps them in the user's settings.
     pub fn set_file_name_templates(&mut self, templates: output_names::FileNameTemplates) {
         self.file_names = templates;
+    }
+
+    /// Writes the setup sheet's lengths in `units` from now on (GC-12; decision
+    /// 0737 item 7). Like the file name templates it is the user's choice and
+    /// an input of the sheet's bytes, not stored in the project. Millimetres
+    /// until set.
+    pub fn set_sheet_units(&mut self, units: SheetUnits) {
+        self.sheet_units = units;
+    }
+
+    /// The unit the setup sheet's lengths are written in.
+    pub fn sheet_units(&self) -> SheetUnits {
+        self.sheet_units
     }
 
     /// The file name templates in use.
@@ -2266,10 +2314,16 @@ impl Application {
             .transpose()
             .map(|post| post.map(|post| post.options))
             .map_err(|error| error.to_string());
-        SetupSheet::with_parts(&self.document.project, &self.strategies, toolpath, &part)
-            .with_block_time(&self.document.project, toolpath, options)
-            .with_program_files(&[])
-            .with_traceability(&self.traceability())
+        SetupSheet::with_parts_in(
+            &self.document.project,
+            &self.strategies,
+            toolpath,
+            &part,
+            self.sheet_units,
+        )
+        .with_block_time(&self.document.project, toolpath, options)
+        .with_program_files(&[])
+        .with_traceability(&self.traceability())
     }
 
     /// The selected post's same-run setup sheet, including its adjusted
@@ -2341,11 +2395,12 @@ impl Application {
                 .extent?;
             Some(extent.in_setup(&setup.frame))
         };
-        let mut sheet = SetupSheet::with_parts(
+        let mut sheet = SetupSheet::with_parts_in(
             &run.project,
             &self.strategies,
             Some(run.posted_toolpath.as_ref().unwrap_or(&run.toolpath)),
             &part,
+            self.sheet_units,
         )
         .with_short_blocks(&run.project, &run.short_blocks);
         if let Some((settings, sources)) = run.effective_short_blocks {

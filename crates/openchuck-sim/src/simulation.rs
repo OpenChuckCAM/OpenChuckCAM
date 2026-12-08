@@ -6,6 +6,7 @@
 //! (slice 7 item 8; NFR-04, NFR-06).
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use openchuck_types::geometry::Point3;
 use openchuck_types::ir::{PathTags, ToolpathGroup};
@@ -91,6 +92,14 @@ pub struct Checkpoint {
     pub stock: Arc<PackedStock>,
 }
 
+/// The poses of the first batch of a group whose checkpoints are spaced by
+/// replay time: enough to measure how fast its tool cuts, few enough to cut
+/// in a small share of the replay time.
+const PROBE_POSES: usize = 2_048;
+
+/// The fewest poses whose cut is timed to update how fast a tool cuts.
+const MIN_TIMED_POSES: usize = 256;
+
 /// Moves between two progress reports within a batch of poses.
 const PROGRESS_EVERY: usize = 256;
 
@@ -102,6 +111,13 @@ pub struct Simulator {
     spacing: f64,
     reach: f64,
     checkpoint_every: Option<usize>,
+    /// The replay time a checkpoint inside a group waits for, if any.
+    checkpoint_replay: Option<Duration>,
+    /// The time the last batch of this group took to cut, per pose, in
+    /// seconds: the cost of the poses sampled but not cut yet when a
+    /// checkpoint is due. `None` until a batch of the group is cut (another
+    /// group's tool cuts at another rate).
+    seconds_per_pose: Option<f64>,
     keep_checkpoints: bool,
     checkpoints: Vec<Checkpoint>,
     /// The most memory the checkpoints may hold, if limited.
@@ -136,6 +152,8 @@ impl Simulator {
             spacing: cx.min(cy),
             reach,
             checkpoint_every: checkpoint_every.filter(|&n| n > 0),
+            checkpoint_replay: None,
+            seconds_per_pose: None,
             keep_checkpoints: true,
             checkpoints,
             checkpoint_budget: None,
@@ -191,6 +209,61 @@ impl Simulator {
         self.checkpoint_every = every.filter(|&n| n > 0);
     }
 
+    /// Spaces the checkpoints inside a group by replay time as well (issue
+    /// #1183): one is kept only once simulating the moves since the last
+    /// one has taken about `replay`, measured as the simulation runs, and
+    /// no sooner than `checkpoint_every` moves after it. A jump then
+    /// replays about `replay` at most where the moves are slow, and cheap
+    /// moves do not fill the memory with copies a jump hardly needs. `None`
+    /// spaces them by moves alone. Where they fall never changes a stock,
+    /// only how far a jump replays: a checkpoint only ends a batch of poses.
+    pub fn set_checkpoint_replay(&mut self, replay: Option<Duration>) {
+        self.checkpoint_replay = replay;
+    }
+
+    /// As [`Simulator::set_checkpoint_replay`], for a new simulator.
+    #[must_use]
+    pub fn with_checkpoint_replay(mut self, replay: Duration) -> Self {
+        self.checkpoint_replay = Some(replay);
+        self
+    }
+
+    /// Whether a batch of `pending` poses is to be cut now, short of
+    /// [`BATCH_POSES`], when checkpoints are spaced by replay time: the
+    /// group's first batch is a short one, to learn how fast its tool cuts,
+    /// and each batch after it is cut by about an eighth of the replay time,
+    /// so that a change in how fast the tool cuts (three times within one
+    /// finishing) is learnt before a long batch runs past the time a
+    /// checkpoint was due.
+    fn batch_full(&self, keep: bool, pending: usize) -> bool {
+        let Some(replay) = self.checkpoint_replay.filter(|_| keep) else {
+            return false;
+        };
+        match self.seconds_per_pose {
+            None => pending >= PROBE_POSES,
+            #[allow(clippy::cast_precision_loss)]
+            Some(rate) => rate * pending as f64 >= replay.as_secs_f64() / 8.0,
+        }
+    }
+
+    /// Whether a checkpoint is due inside a group, `moves` moves and
+    /// `elapsed` after the last one, with `pending` poses sampled and not
+    /// cut yet.
+    fn checkpoint_due(&self, moves: usize, since: Instant, pending: usize) -> bool {
+        let Some(every) = self.checkpoint_every else {
+            return false;
+        };
+        if moves < every {
+            return false;
+        }
+        let Some(replay) = self.checkpoint_replay else {
+            return true;
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let ahead = self.seconds_per_pose.unwrap_or(0.0) * pending as f64;
+        since.elapsed().as_secs_f64() + ahead >= replay.as_secs_f64()
+    }
+
     /// A simulator that replays from `checkpoints`, kept by another one over
     /// `groups_done` groups on the machine kinematics of `frame` (playback
     /// from the pipeline's own simulation, decision record 0333), so that
@@ -217,6 +290,8 @@ impl Simulator {
             spacing: cx.min(cy),
             reach,
             checkpoint_every: None,
+            checkpoint_replay: None,
+            seconds_per_pose: None,
             keep_checkpoints: false,
             checkpoints,
             checkpoint_budget: None,
@@ -237,6 +312,8 @@ impl Simulator {
             spacing: cx.min(cy),
             reach,
             checkpoint_every: None,
+            checkpoint_replay: None,
+            seconds_per_pose: None,
             keep_checkpoints: false,
             checkpoints: Vec::new(),
             checkpoint_budget: None,
@@ -339,6 +416,8 @@ impl Simulator {
             spacing: self.spacing,
             reach: self.reach,
             checkpoint_every: None,
+            checkpoint_replay: None,
+            seconds_per_pose: None,
             keep_checkpoints: false,
             checkpoints: Vec::new(),
             checkpoint_budget: None,
@@ -418,12 +497,17 @@ impl Simulator {
         let mut tally = measure.then(|| Tally {
             owners: Vec::new(),
             loads: vec![MoveLoad::default(); group.segments.len()],
+            carry: None,
         });
         let mut prev = first
             .checked_sub(1)
             .and_then(|i| group.segments.get(i))
             .map_or(group.start, |s| s.end);
         let mut batch: Vec<Pose> = Vec::new();
+        // The last checkpoint inside this range: its move and when it was
+        // kept (the start of the range at first).
+        let (mut last_kept, mut since) = (first, Instant::now());
+        self.seconds_per_pose = None;
         for (i, segment) in group.segments.iter().enumerate().take(end).skip(first) {
             segment.validate(&format!("segments[{i}]"))?;
             if must_not_cut(segment.kind) {
@@ -435,6 +519,9 @@ impl Simulator {
                     context,
                     total,
                 )?;
+                if let Some(t) = tally.as_mut() {
+                    t.carry = None;
+                }
                 sample_move(&self.frame, &prev, &segment.end, &sampling, &mut batch);
                 let (removed, depth) = self.stock.cut_deepest(&tool, &batch, context.cancel)?;
                 result.poses += batch.len();
@@ -452,6 +539,15 @@ impl Simulator {
                 }
             } else {
                 let from = batch.len();
+                if let Some(t) = tally.as_mut()
+                    && t.carry.is_none()
+                    && batch.is_empty()
+                {
+                    t.carry = Some(Pose {
+                        tip: prev.tip,
+                        axis: prev.axis.get(),
+                    });
+                }
                 sample_move(&self.frame, &prev, &segment.end, &sampling, &mut batch);
                 if let Some(t) = tally.as_mut() {
                     // The tip's travel through the part, pose to pose, from
@@ -477,8 +573,8 @@ impl Simulator {
             }
             let done = i + 1;
             let at_checkpoint =
-                keep && done < end && self.checkpoint_every.is_some_and(|n| done % n == 0);
-            if batch.len() >= BATCH_POSES || at_checkpoint {
+                keep && done < end && self.checkpoint_due(done - last_kept, since, batch.len());
+            if batch.len() >= BATCH_POSES || at_checkpoint || self.batch_full(keep, batch.len()) {
                 self.flush(
                     &tool,
                     &mut batch,
@@ -490,6 +586,10 @@ impl Simulator {
             }
             if at_checkpoint {
                 self.keep_checkpoint(self.groups_done, done);
+                // Counted from here, kept or not (a checkpoint over the
+                // budget is not tried again at every move after it).
+                last_kept = done;
+                since = Instant::now();
             }
         }
         self.flush(
@@ -517,13 +617,32 @@ impl Simulator {
     ) -> Result<f64> {
         let removed = if let Some(t) = tally {
             let (removed, poses) = self.stock.cut_tallied(tool, batch, context.cancel)?;
-            for (pose, owner) in poses.iter().zip(&t.owners) {
-                if pose.removed()
-                    && let Some(load) = t.loads.get_mut(*owner)
-                {
+            for (k, (pose, owner)) in poses.iter().zip(&t.owners).enumerate() {
+                let Some(load) = t.loads.get_mut(*owner) else {
+                    continue;
+                };
+                if pose.removed() {
                     load.add(pose.volume, pose.low, pose.high);
                 }
+                // The middle of what this pose removed, along the axis, and
+                // how far that point of the tool moved from the pose before.
+                let mid = if pose.removed() {
+                    0.5 * (pose.low + pose.high)
+                } else {
+                    0.0
+                };
+                let before = k
+                    .checked_sub(1)
+                    .and_then(|j| batch.get(j))
+                    .copied()
+                    .or(t.carry);
+                if let (Some(before), Some(now)) = (before, batch.get(k)) {
+                    let a = before.tip + before.axis * mid;
+                    let b = now.tip + now.axis * mid;
+                    load.swept += a.distance(b);
+                }
             }
+            t.carry = batch.last().copied().or(t.carry);
             t.owners.clear();
             removed
         } else {
@@ -546,7 +665,15 @@ impl Simulator {
     ) -> Result<()> {
         context.check_cancelled()?;
         if !batch.is_empty() {
+            let (started, poses) = (Instant::now(), batch.len());
             self.cut_batch(tool, batch, result, tally, context)?;
+            // A batch of a few poses (the cut before a rapid) times too
+            // little to go by.
+            if poses >= MIN_TIMED_POSES || self.seconds_per_pose.is_none() {
+                #[allow(clippy::cast_precision_loss)]
+                let rate = started.elapsed().as_secs_f64() / poses as f64;
+                self.seconds_per_pose = Some(rate);
+            }
         }
         context.report("simulate", result.moves as u64, Some(total));
         Ok(())
@@ -559,6 +686,9 @@ impl Simulator {
 struct Tally {
     owners: Vec<usize>,
     loads: Vec<MoveLoad>,
+    /// The pose before the batch's first, for the engaged flute's travel
+    /// ([`MoveLoad::swept`]); `None` after a rapid.
+    carry: Option<Pose>,
 }
 
 /// The progress of one range of a longer replay, reported as a share of the

@@ -1,0 +1,24 @@
+== sim-main-blisk_ball.log
+      most material left: 2.6157 mm at (10.010, -14.958, -1.037)
+      deepest overcut: 0.0299 mm at (21.775, 19.930, 1.639)
+simulated in 465.1 s
+== sim-main-blisk_flat.log
+      most material left: 2.5639 mm at (10.000, 14.667, -9.252)
+      deepest overcut: 0.0387 mm at (10.000, -18.916, -6.481)
+simulated in 71.7 s
+== sim-mainon-blisk_ball.log
+      most material left: 2.7159 mm at (10.000, 11.623, 9.497)
+      deepest overcut: 0.0299 mm at (21.775, 19.930, 1.639)
+simulated in 354.9 s
+== sim-mainon-blisk_flat.log
+      most material left: 3.0000 mm at (10.000, -15.662, -0.350), at least
+      deepest overcut: 0.0313 mm at (46.604, 19.981, 0.861)
+simulated in 208.3 s
+== sim-new-blisk_ball.log
+      most material left: 2.7159 mm at (10.000, 11.623, 9.497)
+      deepest overcut: 0.0299 mm at (21.775, 19.930, 1.639)
+simulated in 322.5 s
+== sim-new-blisk_flat.log
+      most material left: 3.0000 mm at (10.000, -15.662, -0.350), at least
+      deepest overcut: 0.0313 mm at (46.604, 19.981, 0.861)
+simulated in 77.3 s

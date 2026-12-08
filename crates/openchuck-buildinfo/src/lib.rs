@@ -83,6 +83,9 @@ pub struct BuildInfo {
     pub version: String,
     /// The release channel (decision 0732).
     pub channel: Channel,
+    /// The release candidate number, for a build made from a release candidate's tag (decision
+    /// 0717). A release and a nightly have none.
+    pub candidate: Option<u32>,
     /// The full commit hash.
     pub commit: Option<String>,
     /// Whether the tree had uncommitted changes.
@@ -105,6 +108,7 @@ impl BuildInfo {
         Self {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             channel: Channel::current(),
+            candidate: env!("OPENCHUCK_BUILD_CANDIDATE").parse().ok(),
             commit: present(env!("OPENCHUCK_BUILD_COMMIT")),
             dirty: match env!("OPENCHUCK_BUILD_DIRTY") {
                 "yes" => Some(true),
@@ -128,7 +132,11 @@ impl BuildInfo {
             Some(false) => "no",
             None => UNKNOWN,
         };
-        let mut out = format!("{PRODUCT} {}\n", self.version);
+        let mut out = format!("{PRODUCT} {}", self.version);
+        if let Some(candidate) = self.candidate {
+            let _ = write!(out, " release candidate {candidate}");
+        }
+        out.push('\n');
         let _ = writeln!(out, "Channel: {}", self.channel.label());
         let _ = writeln!(out, "Commit: {}", unknown(&self.commit));
         let _ = writeln!(out, "Uncommitted changes: {dirty}");
@@ -177,6 +185,7 @@ mod tests {
         BuildInfo {
             version: "1.2.3".to_owned(),
             channel: Channel::Release,
+            candidate: None,
             commit: Some(HASH.to_owned()),
             dirty: Some(true),
             built: Some("2026-10-19T21:07:07Z".to_owned()),
@@ -255,6 +264,66 @@ mod tests {
                 "{err}"
             );
         }
+    }
+
+    /// Decision 0717, the owner's Q-RC-ABOUT A: a release candidate's build text says so on its
+    /// first line, after the plain version; a release's and a nightly's text has no such words.
+    #[test]
+    fn req_nfr_16_a_release_candidate_says_so_in_the_build_text() {
+        let rc = BuildInfo {
+            channel: Channel::Prerelease,
+            candidate: Some(2),
+            ..fixture()
+        };
+        assert!(
+            rc.text()
+                .starts_with("OpenChuckCAM 1.2.3 release candidate 2\nChannel: Pre-release\n"),
+            "{}",
+            rc.text()
+        );
+        assert!(!fixture().text().contains("candidate"));
+        let nightly = BuildInfo {
+            channel: Channel::Prerelease,
+            ..fixture()
+        };
+        assert!(!nightly.text().contains("candidate"));
+    }
+
+    /// Decision 0717: the build reads the tag. No tag (a developer's or a nightly build) and the
+    /// release's own tag give no candidate; a candidate's tag gives its number; a tag of another
+    /// version, a malformed tag, or a tag in the wrong channel stops the build.
+    #[test]
+    fn req_nfr_16_the_release_tag_gives_the_candidate_number() {
+        let rc = |tag: &str, channel: &str| probe::release_tag(Some(tag), "1.2.3", channel);
+        assert_eq!(probe::release_tag(None, "1.2.3", "release"), Ok(None));
+        assert_eq!(
+            probe::release_tag(Some(""), "1.2.3", "prerelease"),
+            Ok(None)
+        );
+        assert_eq!(rc("app-v1.2.3", "release"), Ok(None));
+        assert_eq!(rc("app-v1.2.3-rc1", "prerelease"), Ok(Some(1)));
+        assert_eq!(rc("app-v1.2.3-rc12", "prerelease"), Ok(Some(12)));
+        for (tag, channel) in [
+            ("app-v1.2.3-rc1", "release"),
+            ("app-v1.2.3", "prerelease"),
+            ("app-v1.2.4", "release"),
+            ("app-v1.2.4-rc1", "prerelease"),
+            ("lib-v1.2.3", "release"),
+            ("app-v1.2.3-rc0", "prerelease"),
+            ("app-v1.2.3-rc01", "prerelease"),
+            ("app-v1.2.3-RC1", "prerelease"),
+            ("app-v1.2.3-rc", "prerelease"),
+            ("app-v1.2.3-rc1-x", "prerelease"),
+            ("app-v1.2.3-rc99999999999", "prerelease"),
+            ("nightly", "prerelease"),
+        ] {
+            assert!(rc(tag, channel).is_err(), "{tag} in {channel}");
+        }
+        let message = rc("app-v1.2.4-rc1", "prerelease").unwrap_err();
+        assert!(
+            message.contains("1.2.3") && message.contains("app-v1.2.4-rc1"),
+            "{message}"
+        );
     }
 
     /// A normal test build names no channel, so it is the release channel.

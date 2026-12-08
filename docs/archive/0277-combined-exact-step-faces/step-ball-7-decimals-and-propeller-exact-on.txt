@@ -1,0 +1,17 @@
+fA_step_ball_p7 rc=0 383 s lines=93863 sha=1dd2b38b6bd8
+bA_step_ball_p7 rc=0 387 s lines=93863 sha=dd4de95f2e5b
+bA_step_ball_p7 fA_step_ball_p7 lines 93864 93864
+lines differing 535 with different words 1
+ max F 20.700000 line 37789 | X44.8577596 Y0.0000684 Z19.8604768 A12376.8074958 F163.1 | X44.8577596 Y0.0000684 Z19.8604768 A12376.8074958 F142.4
+ max Z 0.000095 line 68688 | X53.6048809 Y-1.6285632 Z19.1095549 A18163.1754689 F670.7 | X53.6048809 Y-1.6285632 Z19.1094599 A18163.1754689 F670.8
+ first structural: (19353, 'X33.1664503 Y0.0000248 Z19.5387237 A8167.9363690 F307.4', 'X33.1664503 Y0.0000248 Z19.5387237 A8167.9363690')
+fA_subon rc=0 1999 s lines=27612 sha=c6d1d2dfa6ae
+note: Tool load: the removal rate over the job is 24 mm³/min on average over the cutting time, 3779 mm³/min at most (operation 'Propeller tips').
+  setup 'Subby Full': 1060 x 440 columns, 19.4 MB; material 161114.8 -> 151752.5 mm3
+    operation 'Propeller tips': 32333 moves, 3692579 poses, removed 9362.3 mm3
+      tool load: heaviest cut section 51.65 mm2 (limit 9.00, 354 stretches past it); removal rate 24 mm3/min on average over the cutting time, 3779 at most
+    against the part: 4351520 surface samples, 3588727 counted
+      most material left: 3.0000 mm at (80.863, 8.685, 6.913), at least
+      deepest overcut: 0.0442 mm at (8.326, -21.944, 1.527)
+simulated in 2227.0 s
+DONE

@@ -4,14 +4,18 @@
 //!
 //! For each move the simulator adds up what its poses removed
 //! ([`MoveLoad`]): the volume, how far along the tool axis the material
-//! removed reached, and how far the tool's tip travelled through the part.
+//! removed reached, how far the tool's tip travelled through the part, and
+//! how far the middle of the flute in the material travelled.
 //! [`ToolLoad::summarise`] turns that into the figures the program shows:
 //!
 //! - the **engaged length**: how much of the cutting edge was in the
 //!   material, along the tool axis (the highest point removed less the
 //!   lowest), per move;
-//! - the **cut section**: the material removed per millimetre of travel, in
-//!   mm², over a stretch of at least one tool diameter of travel (a single
+//! - the **cut section**: the material removed per millimetre that the
+//!   middle of the engaged flute travels, in mm², over a stretch of at least
+//!   one tool diameter of that travel (decision record 0698, TL-1c: measured
+//!   at the tip, a turn of A near the axis gave a section without bound; a
+//!   single
 //!   short move's volume includes the tool's own footprint where it starts,
 //!   so a move alone would overstate it);
 //! - the **removal rate**: the volume removed over a stretch divided by its
@@ -43,6 +47,15 @@ pub struct MoveLoad {
     /// How far the tool's tip travelled through the part during the move
     /// (in the part's frame, so a turn of A counts), mm.
     pub travel: f64,
+    /// How far the middle of the flute in the material travelled through
+    /// the part during the move, mm: at each pose, the point on the tool
+    /// axis halfway up what that pose removed, or the tip where it removed
+    /// nothing. The cut section is the volume over this (decision record
+    /// 0698, TL-1c): where the part turns, material higher up the flute
+    /// sweeps further than the tip, so per millimetre of the tip's travel
+    /// the section would grow without bound as the tip nears the rotary
+    /// axis; along this travel it is the cut's cross-section.
+    pub swept: f64,
 }
 
 impl Default for MoveLoad {
@@ -52,6 +65,7 @@ impl Default for MoveLoad {
             low: f64::INFINITY,
             high: f64::NEG_INFINITY,
             travel: 0.0,
+            swept: 0.0,
         }
     }
 }
@@ -98,7 +112,8 @@ pub struct Stretch {
     pub first: usize,
     /// The last move of the stretch.
     pub last: usize,
-    /// Material removed per millimetre of travel over the stretch, mm².
+    /// Material removed per millimetre the middle of the engaged flute
+    /// travels over the stretch, mm² ([`MoveLoad::swept`]).
     pub section: f64,
     /// Material removed per minute over the stretch, mm³/min, from the
     /// programmed time of its moves; `None` when they take no time.
@@ -153,7 +168,8 @@ impl ToolLoad {
     /// mm². Stretches run over consecutive fed moves and start again after a
     /// rapid; each is the shortest run of moves ending at a move whose
     /// travel is at least one tool diameter, so every stretch is measured
-    /// once, at its end.
+    /// once, at its end. The travel is the middle of the engaged flute's
+    /// ([`MoveLoad::swept`]; decision record 0698, TL-1c).
     #[must_use]
     pub fn summarise(&self, group: &ToolpathGroup, limit: f64) -> LoadSummary {
         let diameter = self.diameter.max(1e-6);
@@ -173,6 +189,11 @@ impl ToolLoad {
         let mut volume = 0.0;
         let mut travel = 0.0;
         let mut time = 0.0;
+        // The run's moves by engaged length, longest first, each later in
+        // the run than the one before it: the front is the run's longest
+        // (a monotonic deque; issue #960, item 1).
+        let mut longest: std::collections::VecDeque<(usize, f64)> =
+            std::collections::VecDeque::new();
         for (i, segment) in group.segments.iter().enumerate() {
             let duration = segment.duration.0.max(0.0);
             out.total_time += duration;
@@ -182,6 +203,7 @@ impl ToolLoad {
                 volume = 0.0;
                 travel = 0.0;
                 time = 0.0;
+                longest.clear();
                 continue;
             }
             if load.cuts() {
@@ -193,8 +215,13 @@ impl ToolLoad {
                 }
             }
             volume += load.volume;
-            travel += load.travel;
+            travel += load.swept;
             time += duration;
+            let engaged = load.engaged();
+            while longest.back().is_some_and(|&(_, e)| e <= engaged) {
+                longest.pop_back();
+            }
+            longest.push_back((i, engaged));
             // Drop moves from the front while the run stays at least one
             // diameter long without them.
             while start < i {
@@ -203,11 +230,11 @@ impl ToolLoad {
                     .segments
                     .get(start)
                     .map_or(0.0, |s| s.duration.0.max(0.0));
-                if travel - front.travel < diameter {
+                if travel - front.swept < diameter {
                     break;
                 }
                 volume -= front.volume;
-                travel -= front.travel;
+                travel -= front.swept;
                 time -= front_time;
                 start += 1;
             }
@@ -217,10 +244,10 @@ impl ToolLoad {
             out.stretches += 1;
             let section = volume.max(0.0) / travel;
             let rate = (time > 0.0).then(|| volume.max(0.0) / time * 60.0);
-            let engaged = (start..=i)
-                .filter_map(|k| self.moves.get(k))
-                .map(MoveLoad::engaged)
-                .fold(0.0, f64::max);
+            while longest.front().is_some_and(|&(k, _)| k < start) {
+                longest.pop_front();
+            }
+            let engaged = longest.front().map_or(0.0, |&(_, e)| e.max(0.0));
             let stretch = Stretch {
                 first: start,
                 last: i,
@@ -282,6 +309,7 @@ mod tests {
 
     fn cut(volume: f64, low: f64, high: f64, travel: f64) -> MoveLoad {
         MoveLoad {
+            swept: travel,
             volume,
             low,
             high,
@@ -373,5 +401,46 @@ mod tests {
         let (length, at) = s.longest_engaged.unwrap();
         assert!((length - 11.5).abs() < 1e-12);
         assert_eq!(at, 1);
+    }
+
+    #[test]
+    fn req_sim_16_the_engaged_length_of_a_stretch_is_its_longest_move() {
+        // Issue #960, item 1: the longest engaged length over each stretch,
+        // kept as the run goes, is the one a scan of the stretch finds,
+        // through rapids, air moves and a window that slides.
+        let kinds: Vec<(MoveKind, f64)> = (0..60)
+            .map(|k| {
+                if k % 17 == 16 {
+                    (MoveKind::Rapid, 0.1)
+                } else {
+                    (MoveKind::Cutting, 0.1)
+                }
+            })
+            .collect();
+        let g = group(&kinds);
+        let moves: Vec<MoveLoad> = (0..60_u32)
+            .map(|k| {
+                let depth = f64::from((k * 7 + 3) % 11) * 0.5;
+                if k % 13 == 5 || k % 17 == 16 {
+                    MoveLoad::default()
+                } else {
+                    cut(f64::from(k % 5 + 1), 0.0, depth, 0.7)
+                }
+            })
+            .collect();
+        let load = ToolLoad {
+            moves: moves.clone(),
+            diameter: 3.0,
+        };
+        for limit in [0.0, 2.0, 4.0, 100.0] {
+            let s = load.summarise(&g, limit);
+            for stretch in [s.heaviest, s.fastest].into_iter().flatten() {
+                let scanned = moves[stretch.first..=stretch.last]
+                    .iter()
+                    .map(MoveLoad::engaged)
+                    .fold(0.0, f64::max);
+                assert_eq!(stretch.engaged.to_bits(), scanned.to_bits(), "{stretch:?}");
+            }
+        }
     }
 }

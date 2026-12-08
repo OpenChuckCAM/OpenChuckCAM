@@ -551,12 +551,13 @@ enum PickCheck {
 
 /// One box or segment tested by an edge pick on the rough scan, in
 /// nanoseconds: the calibration of 29 Nov 2026 (`pick_calibration`, release,
-/// the lane's 4-core container: 70.31 ns, 68.86 to 73.34 over five passes).
-/// The owner's reference value is pending; the record lists both.
-const NS_PER_EDGE_UNIT: f64 = 70.31;
+/// the owner's reference machine, Windows 11 Home on an Intel Core i5-8265U:
+/// 78.37 ns, 75.38 to 80.68 over five passes; the lane's 4-core container gave
+/// 70.31 ns). The record lists both.
+const NS_PER_EDGE_UNIT: f64 = 78.37;
 
 /// The rough scan's work limit: the 1 ms budget (decision record 0066 item 5)
-/// in units of [`NS_PER_EDGE_UNIT`], with the margin of 2: 7,110 boxes and
+/// in units of [`NS_PER_EDGE_UNIT`], with the margin of 2: 6,379 boxes and
 /// segments tested at the 95th percentile.
 fn rough_scan_work_limit() -> u64 {
     (1e6 / NS_PER_EDGE_UNIT / MARGIN) as u64

@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased (PROJECT-UX-B, B2b; issue #704; decision 0737)
+
+- **Added:** `SheetUnits` (`Millimetres`, the default, or `Inches`), `SetupSheet::with_parts_in` and the `SetupSheet::units` field, `Application::set_sheet_units` and `sheet_units`. An inch sheet opens with a Units section, gives every length with its unit and the millimetres of the values entered at the machine in brackets. The unit is an input of the sheet's bytes: the same project, version and unit give the same bytes. The default sheet and its snapshots are unchanged. G-code is unchanged.
+
+## Unreleased (SIM-UX, A1b; issue #454; decision 0747)
+
+- **Added:** deviation points A and B. `Application::start_current_deviation` measures the stock at a cursor afresh against the finished part and holds it as `stockplay::Mark::A` or `B` in the `StockPlayback` (a third replaces the older); `start_held_surface` gives its cut part, compact or refined; `StockPlayback::held_cursor`, `mark_at`, `release`, `compact_kept`, `deviation_bytes`, `set_deviation_memory` and `index_built`; `DEFAULT_DEVIATION_MEMORY` (1 GB). `SimulateSettings::deviation_memory_mb` and `DEVIATION_MEMORY_MB` ("Memory for deviation data").
+
+## Unreleased (posting speed; issue #698)
+
+- **Changed:** `Application::planned_files` takes each file's time from the posting and no longer assembles every file again.
+
+## Unreleased (TOOL-LOAD, TL-1c; issue #844; decision 0698)
+
+- **Changed:** the Tool load warning words the cut section as "the material removed per millimetre the cutting edge in the material travels", following the simulation's measure along the engaged flute.
+
+## Unreleased (TOOL-LOAD, TL-2a; issue #844; decision 0698, accepted)
+
+- **Added:** with Limit tool load on, `operation::parameter_values` fills the strategy's `tool_load_limit` from the operation's tool-load limit (`tool_load::limit`), and the parameter form does not show it as a field. The Tool load warning suggests turning on Limit tool load instead of Finishing layers.
+
 ## Unreleased (MOPUP-1, follow-up to B5; issue #1101)
 
 - **Fixed:** a bounding-box stock past the X travel opens the Part position section, as its words say to change Offset along X (`overview::setup_part_of`); before, only the stock inside the headstock did. A cylinder or box stock still opens the work offset.

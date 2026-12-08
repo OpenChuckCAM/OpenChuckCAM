@@ -52,6 +52,8 @@ fn snapshot(name: &str, diameter: f64, number: u32) -> ToolSnapshot {
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(0.8),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     ToolSnapshot {
@@ -1566,5 +1568,154 @@ fn req_gc_17_req_gc_12_req_nfr_07_the_sheet_uses_post_overrides_and_reports_an_u
             .to_html()
             .contains("Report unavailable")
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn fixed_trace(tag: &str) -> Traceability {
+    Traceability {
+        generated: "2026-12-05T09:30:05Z".into(),
+        saved: "2026-12-05T09:12:00Z".into(),
+        version: "0.0.0".into(),
+        fingerprint: format!("blake3:{}", tag.repeat(32)),
+        version_control: Traceability::NOT_TRACKED.into(),
+    }
+}
+
+/// The sheet in the application's sheet unit, without the application's own
+/// traceability block (its time and fingerprint change), so a test can fix it.
+fn plain_sheet(app: &Application, toolpath: Option<&openchuck_types::ir::Toolpath>) -> SetupSheet {
+    SetupSheet::with_parts_in(
+        app.project(),
+        app.strategies(),
+        toolpath,
+        &|setup| {
+            let extent = app.inspect_model(setup.part?).ok()?.extent?;
+            Some(extent.in_setup(&setup.frame))
+        },
+        app.sheet_units(),
+    )
+}
+
+/// GC-12, UI-18, decision 0737 item 7: an inch sheet opens by saying so, gives
+/// every length in inches and the values entered at the machine with their
+/// millimetres; the default sheet is unchanged.
+#[test]
+fn req_gc_12_req_ui_18_the_sheet_can_be_written_in_inches() {
+    let (dir, mut app) = held_sheet_project();
+    let millimetres = app.setup_sheet(None);
+    assert_eq!(millimetres.units, openchuck_app::SheetUnits::Millimetres);
+    assert_eq!(millimetres.sections[0].heading, "Job", "no banner in mm");
+
+    app.set_sheet_units(openchuck_app::SheetUnits::Inches);
+    let sheet = app.setup_sheet(None);
+    assert_eq!(sheet.sections[0].heading, "Units");
+    assert_eq!(
+        sheet.sections[0].body,
+        openchuck_app::SheetBody::Text(
+            "Lengths on this sheet are in inches. The program is in millimetres (G21).".into()
+        )
+    );
+    let first = facts(&sheet, "Setup: Setup 1");
+    assert_eq!(
+        fact(&first, "Held at the start"),
+        "0.0394 in of the stock, X -0.2756 to -0.2362 in, at the stock's own section"
+    );
+    let work_offset = fact(&first, "Work offset");
+    assert!(work_offset.contains(" in ("), "{work_offset}");
+    assert!(
+        work_offset.contains(" mm) from the rotary"),
+        "{work_offset}"
+    );
+    let tools = cell_rows(&sheet, "Tools");
+    assert_eq!(tools[0][3], "0.1575 in (4.000 mm)", "{:?}", tools[0]);
+    assert_eq!(tools[0][5], "0.3937 in (10.000 mm)");
+    assert_eq!(tools[0][6], "1.5748 in (40.000 mm)");
+    let Some(openchuck_app::SheetBody::Table { headers, .. }) = sheet
+        .sections
+        .iter()
+        .find(|s| s.heading == "Tools")
+        .map(|s| s.body.clone())
+    else {
+        panic!("a table")
+    };
+    assert_eq!(headers[3], "Dia", "the unit is in each value");
+    let tabs = cell_rows(&sheet, "Tabs: Setup 1");
+    assert_eq!(tabs[1][4], "0.2362 in (6.000 mm) to 0.3937 in (10.000 mm)");
+    let operations = cell_rows(&sheet, "Operations");
+    assert_eq!(operations[1][7], "0.00039 in (0.01 mm)");
+    // Both formats say the same, and say so in their text.
+    assert!(
+        sheet
+            .to_html()
+            .contains("Lengths on this sheet are in inches.")
+    );
+    let pdf = String::from_utf8_lossy(&sheet.to_pdf()).into_owned();
+    assert!(pdf.contains("Lengths on this sheet are in inches."));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// GC-07, GC-12: the unit is an input of the sheet. The same project and unit
+/// give the same bytes, whatever the thread count, and each unit gives its
+/// own.
+#[test]
+fn req_gc_07_req_gc_12_the_sheet_unit_is_an_input_of_the_bytes() {
+    let (dir, mut app) = held_sheet_project();
+    let make = |app: &Application| {
+        let sheet = plain_sheet(app, None).with_traceability(&fixed_trace("ef"));
+        (sheet.to_html(), sheet.to_pdf())
+    };
+    let millimetres = make(&app);
+    assert_eq!(make(&app), millimetres);
+    app.set_sheet_units(openchuck_app::SheetUnits::Inches);
+    let inches = make(&app);
+    assert_eq!(make(&app), inches);
+    assert_ne!(inches.0, millimetres.0);
+    assert_ne!(inches.1, millimetres.1);
+    app.set_sheet_units(openchuck_app::SheetUnits::Millimetres);
+    assert_eq!(make(&app), millimetres, "and back");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// GC-12, NFR-08: the inch sheets match their snapshots (the millimetre
+/// snapshots are unchanged).
+#[test]
+fn req_gc_12_req_ui_18_req_nfr_08_the_inch_sheets_match_their_snapshots() {
+    let (dir, mut app) = sheet_project();
+    app.set_post(None);
+    app.set_sheet_units(openchuck_app::SheetUnits::Inches);
+    let result = app.regenerate().unwrap();
+    let sheet = plain_sheet(&app, Some(&result.toolpath)).with_traceability(&fixed_trace("ab"));
+    sheet_golden("small_project_in.html", &sheet.to_html());
+    sheet_golden(
+        "small_project_in.pdf",
+        &String::from_utf8(sheet.to_pdf()).unwrap(),
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+    let (dir, mut app) = held_sheet_project();
+    app.set_sheet_units(openchuck_app::SheetUnits::Inches);
+    let sheet = plain_sheet(&app, None).with_traceability(&fixed_trace("cd"));
+    sheet_golden("held_project_in.html", &sheet.to_html());
+    sheet_golden(
+        "held_project_in.pdf",
+        &String::from_utf8(sheet.to_pdf()).unwrap(),
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// GC-12, UI-18: a tool's shape dimensions on an inch sheet give their
+/// millimetres in brackets, as its other dimensions do, and the millimetre
+/// sheet reads as before.
+#[test]
+fn req_gc_12_req_ui_18_tool_shape_dimensions_give_their_millimetres_in_inches() {
+    let (dir, mut app) = sheet_project();
+    let mut tool = app.project().tools()[0].clone();
+    tool.tool.shape = ToolShape::BullNose {
+        corner_radius: Millimetres(1.27),
+    };
+    app.execute(Command::Replace(Item::Tool(tool))).unwrap();
+    let type_cell = |app: &Application| cell_rows(&plain_sheet(app, None), "Tools")[0][2].clone();
+    assert_eq!(type_cell(&app), "bull nose, corner R1.27");
+    app.set_sheet_units(openchuck_app::SheetUnits::Inches);
+    assert_eq!(type_cell(&app), "bull nose, corner R0.0500 in (1.270 mm)");
     std::fs::remove_dir_all(dir).unwrap();
 }

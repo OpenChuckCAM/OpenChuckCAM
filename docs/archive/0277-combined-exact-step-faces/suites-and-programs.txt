@@ -1,0 +1,64 @@
+== clippy
+    Checking openchuck-path v0.85.0 (/tmp/claude-0/-home-user-OpenChuckCAM/8b9aa207-693e-5d76-9d97-4674adbe8ec4/scratchpad/zA/crates/openchuck-path)
+== tests gcode post path (debug)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 181 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.27s
+test result: ok. 980 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2174.33s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.13s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== tests app cli (release)
+test result: ok. 375 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 35.42s
+test result: ok. 695 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 905.60s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.36s
+test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 152.34s
+== xtask deps
+topics: ok
+== xtask licences
+licences: ok
+== xtask records
+records: ok
+== xtask trace
+trace: ok
+bA_lobed rc=0 3 s lines=1818 sha=0c4a95c7bf3e
+fA_lobed rc=0 3 s lines=1818 sha=0c4a95c7bf3e
+bA_lobed fA_lobed lines 1819 1819
+lines differing 0 with different words 0
+bA_crank_stl rc=0 3 s lines=20506 sha=8fd6b6707dc0
+fA_crank_stl rc=0 2 s lines=20506 sha=8fd6b6707dc0
+bA_crank_stl fA_crank_stl lines 20507 20507
+lines differing 0 with different words 0
+bA_blisk_ball rc=0 60 s lines=129862 sha=36967a0193df
+fA_blisk_ball rc=0 60 s lines=129862 sha=36967a0193df
+bA_blisk_ball fA_blisk_ball lines 129863 129863
+lines differing 0 with different words 0
+bA_blisk_flat rc=0 12 s lines=98644 sha=6dad1c32c299
+fA_blisk_flat rc=0 11 s lines=98644 sha=6dad1c32c299
+bA_blisk_flat fA_blisk_flat lines 98645 98645
+lines differing 0 with different words 0
+bA_step_ball rc=0 265 s lines=93760 sha=427e38b95192
+fA_step_ball rc=0 258 s lines=93760 sha=a4218f734e3c
+bA_step_ball fA_step_ball lines 93761 93761
+lines differing 373 with different words 1
+ max F 21.000000 line 37789 | Z19.860 A12376.807 F174.2 | Z19.860 A12376.807 F153.2
+ max Z 0.001000 line 1980 | Y-1.008 Z19.934 A3945.952 F515.9 | Y-1.008 Z19.933 A3945.952 F515.8
+ first structural: (91604, 'X46.905 Y-13.375 Z14.884 A18614.315 F1189.8', 'X46.905 Y-13.375 Z14.884 A18614.315')
+bA_step_flat rc=0 213 s lines=79825 sha=01b0a774ea28
+fA_step_flat rc=0 210 s lines=79825 sha=01b0a774ea28
+bA_step_flat fA_step_flat lines 79826 79826
+lines differing 0 with different words 0
+bA_suboff rc=0 890 s lines=8479 sha=51a2531bbb5f
+fA_suboff rc=0 657 s lines=8171 sha=f209998b535c
+bA_suboff fA_suboff lines 8480 8172
+DIFFERENT LINE COUNTS

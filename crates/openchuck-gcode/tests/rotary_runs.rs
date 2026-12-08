@@ -303,3 +303,27 @@ fn req_gc_08_replay_accepts_a_combined_rotation_in_single_written_units() {
         }
     }
 }
+
+/// GC-08 (issue #1023): the same combined rotations replayed as a binary32
+/// controller holds the words (A0.005 is held as 0.00499999989): the last
+/// pose lies a float's rounding beyond the block's end and is still on it.
+#[test]
+fn req_gc_08_float_replay_accepts_a_combined_rotation_in_single_written_units() {
+    for step in [0.001, 0.002, 0.003] {
+        for poses in [2, 3, 5] {
+            let ends: Vec<(f64, f64)> = (1..=poses).map(|k| (step * f64::from(k), 30.0)).collect();
+            let toolpath = path(&ends);
+            let end = step * f64::from(poses);
+            let text = format!("{HEAD}G1 A{end:.3} F{:.4}\nM2\n", step * 60.0);
+            let report = compare(
+                &float_replay(&text),
+                &toolpath,
+                &frame(),
+                TimingRule::Linuxcnc,
+                Tolerances::for_decimals(3, 3),
+            )
+            .unwrap_or_else(|e| panic!("{poses} poses {step} apart, one block: {e:?}"));
+            assert_eq!(report.poses, usize::try_from(poses).unwrap() + 1);
+        }
+    }
+}

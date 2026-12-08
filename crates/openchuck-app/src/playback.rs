@@ -641,6 +641,13 @@ impl Playback {
         );
     }
 
+    /// Moves to exactly `cursor`, held within the window, and pauses: back
+    /// to a point generated mid-move (decision 0747).
+    pub fn set_cursor(&mut self, timeline: &Timeline, cursor: Cursor) {
+        self.playing = false;
+        self.cursor = self.clamped(timeline, cursor);
+    }
+
     /// Jumps to the start of an operation's moves (SIM-04). Playback pauses.
     pub fn jump_to_group(&mut self, timeline: &Timeline, group: usize) {
         self.playing = false;

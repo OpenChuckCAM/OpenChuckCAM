@@ -79,6 +79,8 @@ fn project(name: &str) -> (PathBuf, Application, OperationId) {
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(0.8),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     let snapshot = ToolSnapshot {
@@ -1489,4 +1491,30 @@ fn req_gc_07_req_ui_09_regenerate_all_posts_again_and_keeps_what_it_posted() {
     assert_eq!(app.posts_made(), 2, "what it posted is reused");
     assert_eq!(again.gcode, first.gcode);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// SIM-13, SIM-08: on a project run the operation's programmed time is the
+/// sum of its moves' durations, the figure playback and the setup sheet use;
+/// an operation the run holds no moves of has no summary.
+#[test]
+fn req_sim_13_req_sim_08_programmed_time_is_the_playback_and_setup_sheet_figure() {
+    let (dir, app, op) = project("summary-run");
+    let run = app.regenerate().unwrap();
+    let summary = run
+        .operation_summary(op)
+        .expect("the operation was generated");
+    let seconds: f64 = run
+        .toolpath
+        .groups
+        .iter()
+        .flat_map(|g| &g.segments)
+        .map(|s| s.duration.0)
+        .sum();
+    assert!(seconds > 0.0);
+    assert!((summary.programmed_seconds - seconds).abs() < 1e-9);
+    let moves: usize = run.toolpath.groups.iter().map(|g| g.segments.len()).sum();
+    assert_eq!(summary.moves, moves);
+    assert!(summary.cut_length_mm > 0.0);
+    assert!(run.operation_summary(OperationId::new()).is_none());
+    std::fs::remove_dir_all(dir).unwrap();
 }

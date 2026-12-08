@@ -225,9 +225,10 @@ impl Regeneration {
 /// by the checkpoints so far (`own` of them by this setup's), and each of
 /// the `remaining` operations, this one included, must still keep the copy
 /// after it, as must a replay its two; this operation's `moves` share the
-/// rest equally with the operations after it, never closer than 1,000 moves
-/// apart. Gives the spacing (`None` for none inside) and this setup's
-/// budget, so the checkpoints of every setup together stay within `memory`.
+/// rest equally with the operations after it. Gives the closest spacing in
+/// moves the share allows (`None` for none inside; the checkpoints are also
+/// spaced by replay time, issue #1183) and this setup's budget, so the
+/// checkpoints of every setup together stay within `memory`.
 fn checkpoint_share(
     memory: usize,
     used: usize,
@@ -242,11 +243,7 @@ fn checkpoint_share(
     let reserve = stock_bytes.saturating_mul(remaining.saturating_add(2));
     let share = memory.saturating_sub(used.saturating_add(reserve)) / remaining.max(1);
     let copies = share / stock_bytes;
-    let every = (copies > 0).then(|| {
-        moves
-            .div_ceil(copies + 1)
-            .max(crate::stockplay::MIN_CHECKPOINT_SPACING)
-    });
+    let every = (copies > 0).then(|| moves.div_ceil(copies + 1).max(1));
     (every, budget)
 }
 
@@ -400,7 +397,7 @@ pub(crate) fn regenerate(
             (hit.path, stock)
         } else {
             let own = share(STAGE_GENERATE, i, 0.0, made_part);
-            let within = JobContext::new(context.cancel, &own);
+            let within = context.with_progress(&own);
             // Only an operation that is made, or simulated, shows as running.
             record.doing(crate::overview::PipelineActivity::Generating);
             let carried = setups
@@ -517,7 +514,7 @@ pub(crate) fn regenerate(
                 // A reused path leaves the whole share to the simulation.
                 let from = if cached_path { 0.0 } else { made_part };
                 let own = share(STAGE_GENERATE, i, from, 1.0);
-                let within = JobContext::new(context.cancel, &own);
+                let within = context.with_progress(&own);
                 if let Some(memory) = playback {
                     let used: usize = setups.iter().map(|s| s.checkpoint_bytes()).sum();
                     if let Some(state) = setups.get_mut(at) {
@@ -674,7 +671,7 @@ pub(crate) fn regenerate(
                 (operations.len() + k) as f64 / shares * WORK_END,
             );
             context.check_cancelled()?;
-            let within = JobContext::new(context.cancel, &own);
+            let within = context.with_progress(&own);
             let setup = project.setup(state.id);
             let part = setup
                 .and_then(|s| s.part)
@@ -865,19 +862,23 @@ mod tests {
     use openchuck_types::units::{Degrees, Millimetres};
 
     /// While simulating with the setting on (decision record 0333), each
-    /// operation gets an equal share of what is left of the memory, so a
-    /// short roughing at the 1,000-move floor leaves nearly all of it to the
-    /// long finishing after it, and every setup together stays within it.
-    /// The numbers are the owner's carving (lanes CARVEPERF and SIMPERF).
+    /// operation gets an equal share of what is left of the memory, and
+    /// every setup together stays within it. The spacing is the closest the
+    /// share allows, with no floor in moves: the checkpoints are also spaced
+    /// by replay time (issue #1183). The numbers are the owner's carving
+    /// (lanes CARVEPERF and SIMPERF).
     #[test]
     fn req_sim_04_req_nfr_07_each_operation_shares_the_checkpoint_memory() {
         const MIB: usize = 1024 * 1024;
         let (memory, stock) = (1_536 * MIB, 7_000_000);
         // The roughing, first of two: the start copy is held already.
         let (every, budget) = checkpoint_share(memory, stock, stock, stock, 2, 12_217);
-        assert_eq!(every, Some(1_000));
+        // Half of what is left after the four copies still to keep: 112
+        // copies, so 113 gaps.
+        assert_eq!(every, Some(12_217_usize.div_ceil(113)));
         assert_eq!(budget, stock + memory - 3 * stock);
-        // It keeps 12 inside and one after it; the finishing gets the rest.
+        // Say it kept 12 inside (by replay time) and one after it; the
+        // finishing gets the rest.
         let used = stock + 13 * stock;
         let (every, budget) = checkpoint_share(memory, used, used, stock, 1, 287_000);
         let every = every.unwrap();
@@ -894,7 +895,7 @@ mod tests {
             None
         );
         assert_eq!(checkpoint_share(0, usize::MAX, 0, stock, 0, 10).0, None);
-        assert_eq!(checkpoint_share(memory, 0, 0, 0, 1, 2_000).0, Some(1_000));
+        assert_eq!(checkpoint_share(memory, 0, 0, 0, 1, 2_000).0, Some(1));
     }
 
     use super::*;

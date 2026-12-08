@@ -39,6 +39,7 @@ fn oak() -> CuttingData {
         plunge_feed: FeedRate(150.0),
         stepover: Millimetres(2.0),
         stepdown: Millimetres(1.0),
+        largest_cut_section: None,
     }
 }
 
@@ -821,4 +822,36 @@ fn req_tl_07_cleanup_refuses_entire_changed_selection() {
     }
     assert!(remove_unused_tools(&project, &[], &[a]).is_err());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Largest cut section (decision record 0698) is not edited in the window, so
+/// an edit, a rename, or Add material over an existing name keeps the value
+/// the entry holds when it is applied (SIM-16, TL-05); an explicit value
+/// still replaces it, and a new material takes the data's own (none).
+#[test]
+fn req_sim_16_req_tl_05_editing_or_replacing_an_entry_keeps_its_largest_cut_section() {
+    let lib = ToolLibrary::open(&temp_dir("keep-lcs")).unwrap();
+    let mut tool = new_draft(&lib, ToolType::FlatEnd).unwrap();
+    let mut held = oak();
+    held.largest_cut_section = Some(3.17);
+    edit_cutting_data(&mut tool, "Oak", held, None).unwrap();
+    // Add material over the same name, the draft carrying none.
+    edit_cutting_data(&mut tool, "Oak", oak(), None).unwrap();
+    assert_eq!(tool.cutting_data["Oak"].largest_cut_section, Some(3.17));
+    // An edit that renames the entry.
+    edit_cutting_data(&mut tool, "Hardwood", oak(), Some("Oak")).unwrap();
+    assert_eq!(
+        tool.cutting_data["Hardwood"].largest_cut_section,
+        Some(3.17)
+    );
+    assert!(!tool.cutting_data.contains_key("Oak"));
+    // The value the entry holds at apply time wins over an older snapshot's
+    // absence, and an explicit value replaces it.
+    let mut set = oak();
+    set.largest_cut_section = Some(5.0);
+    edit_cutting_data(&mut tool, "Hardwood", set, Some("Hardwood")).unwrap();
+    assert_eq!(tool.cutting_data["Hardwood"].largest_cut_section, Some(5.0));
+    // A new material has none.
+    edit_cutting_data(&mut tool, "MDF", oak(), None).unwrap();
+    assert_eq!(tool.cutting_data["MDF"].largest_cut_section, None);
 }

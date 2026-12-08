@@ -160,19 +160,29 @@ pub(crate) fn specs(free_ends: bool, layers: bool) -> Vec<ParameterSpec> {
             },
         });
     }
+    // Limit tool load after them, so the rows before it keep their places
+    // (OP-29).
+    if layers {
+        out.extend(crate::load_relief::specs());
+    }
     out
 }
 
 /// `schema` as it applies to `values`: with Finishing layers on, the
-/// Stepdown is required (decision record 0344, C1).
+/// Stepdown is required (decision record 0344, C1). With Limit tool load
+/// on, it decides the layers, so Finishing layers and its Finish allowance
+/// are left out and the limit is required; off, the limit is left out
+/// (OP-29; the owner's answer A to decision record 0698, Q4).
 pub(crate) fn schema_for(
     mut schema: ParameterSchema,
     values: &BTreeMap<String, ParameterValue>,
 ) -> ParameterSchema {
-    let layers = matches!(
-        values.get(parameter::FINISHING_LAYERS),
-        Some(ParameterValue::Flag(true))
-    );
+    let limited = crate::load_relief::on_in(values);
+    let layers = !limited
+        && matches!(
+            values.get(parameter::FINISHING_LAYERS),
+            Some(ParameterValue::Flag(true))
+        );
     if layers {
         if let Some(spec) = schema
             .parameters
@@ -187,7 +197,12 @@ pub(crate) fn schema_for(
             .parameters
             .retain(|p| p.name != parameter::FINISH_ALLOWANCE);
     }
-    schema
+    if limited {
+        schema
+            .parameters
+            .retain(|p| p.name != parameter::FINISHING_LAYERS);
+    }
+    crate::load_relief::schema_for(schema, values)
 }
 
 /// The angles round the axis the stock is read at for a free end.
@@ -908,6 +923,42 @@ pub(crate) fn occupied(
         .collect()
 }
 
+/// A free-end sample's last layer (decision 0700): the first whole Stepdown
+/// at or below where the tool's side reaches the sample, `lift` above it.
+/// A sample the probe alone found is never faced to the axis, but at least
+/// one Stepdown above it (decision 0700 Addendum 2, the owner's answer B on
+/// #1083).
+fn last_layer((b, probe_only): (f64, bool), lift: f64, stepdown: f64) -> f64 {
+    let grid = ((b - lift).max(0.0) / stepdown + 1e-9).floor() * stepdown;
+    if probe_only { grid.max(stepdown) } else { grid }
+}
+
+/// A free-end sample: how near the axis, mm, and whether the probe alone
+/// found it.
+type Sample = (f64, bool);
+
+/// At one angle, from the samples of the planes it is read at: the sample
+/// that sets the angle's last layer, and the nearest sample to the axis,
+/// which the note names. `None` where no plane finds the end.
+fn angle_sample(found: &[Sample], lift: f64, stepdown: f64) -> Option<(Sample, Sample)> {
+    let nearer = |p: (f64, bool), q: (f64, bool)| if q.0 < p.0 { q } else { p };
+    let nearest = found.iter().copied().reduce(nearer)?;
+    // The lowest layer wins; on a tie, the nearer sample (issue #1099: a
+    // nearer sample the probe alone found must not hold up an angle a ray
+    // lets be faced deeper).
+    let layer = found.iter().copied().reduce(|p, q| {
+        let (lp, lq) = (last_layer(p, lift, stepdown), last_layer(q, lift, stepdown));
+        if lq < lp - 1e-9 {
+            q
+        } else if lp < lq - 1e-9 {
+            p
+        } else {
+            nearer(p, q)
+        }
+    })?;
+    Some((layer, nearest))
+}
+
 /// The arcs that face the free end `end`, which does not reach round the
 /// rotary axis (decision record 0700, the owner's improved B; issue #834).
 ///
@@ -984,10 +1035,12 @@ fn arcs(
     // without a ray to show it (issue #1011).
     // Each sample also says whether only the probe found it (no ray under
     // the drop).
-    let samples: Vec<Option<(f64, bool)>> = (0..n)
+    // At each angle: the sample that sets its last layer, and the nearest
+    // one, which the note names (issue #1099).
+    let chosen: Vec<Option<(Sample, Sample)>> = (0..n)
         .map(|k| {
             let a = start + da * k as f64;
-            planes
+            let found: Vec<Sample> = planes
                 .iter()
                 .filter_map(|&x| {
                     let near = drop(x, a).filter(|&h| h > 0.0)?;
@@ -997,29 +1050,20 @@ fn arcs(
                         .map(|(lo, _)| lo);
                     Some(inner.map_or((near, true), |lo| (lo.clamp(0.0, near), false)))
                 })
-                .reduce(|p, q| if q.0 < p.0 { q } else { p })
+                .collect();
+            angle_sample(&found, lift, stepdown)
         })
         .collect();
-    let Some((nearest, probed)) = samples
+    let samples: Vec<Option<Sample>> = chosen.iter().map(|c| c.map(|(s, _)| s)).collect();
+    let Some((nearest, probed)) = chosen
         .iter()
         .flatten()
-        .copied()
+        .map(|&(_, raw)| raw)
         .reduce(|p, q| if q.0 < p.0 { q } else { p })
     else {
         return Ok(None);
     };
-    // A sample's last layer: the first whole Stepdown at or below it, as
-    // decision 0700 sets; one the probe alone found is never faced to the
-    // axis, but at least one Stepdown above it (the owner's answer B on
-    // #1083, 30 Nov 2026, relayed).
-    let grid = |b: f64| ((b - lift).max(0.0) / stepdown + 1e-9).floor() * stepdown;
-    let layer_of = |(b, probe_only): (f64, bool)| {
-        if probe_only {
-            grid(b).max(stepdown)
-        } else {
-            grid(b)
-        }
-    };
+    let layer_of = |sample: (f64, bool)| last_layer(sample, lift, stepdown);
     let last = samples
         .iter()
         .flatten()
@@ -1580,4 +1624,37 @@ pub(crate) fn point_warnings(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{angle_sample, last_layer};
+
+    /// Issue #1099 (CodeRabbit on #1084), decision 0700 Addendum 2: at one
+    /// angle, a sample the probe alone found nearer the axis does not hide
+    /// a sample a ray measured further out that would let the angle be
+    /// faced deeper. The ray-measured 3 mm sets layer 0 at a Stepdown of 8;
+    /// the probe-only 2 mm alone would hold the angle a Stepdown up. The
+    /// note still names the nearest sample, the probe's 2 mm.
+    #[test]
+    fn req_op_04_req_nfr_07_a_nearer_probe_only_sample_does_not_hold_up_a_ray_measured_angle() {
+        let (layer, nearest) = angle_sample(&[(2.0, true), (3.0, false)], 0.0, 8.0).unwrap();
+        assert_eq!(layer, (3.0, false));
+        assert!(last_layer(layer, 0.0, 8.0).abs() < 1e-12);
+        assert_eq!(nearest, (2.0, true));
+    }
+
+    /// Decision 0700 and its Addendum 2: where the samples give the same
+    /// layer, or only the probe finds the end, the nearer sample is kept,
+    /// and an angle no plane finds has none.
+    #[test]
+    fn req_op_04_the_sample_of_an_angle_is_the_nearer_one_where_the_layers_agree() {
+        let (layer, nearest) = angle_sample(&[(19.0, false), (17.0, false)], 0.0, 8.0).unwrap();
+        assert_eq!((layer, nearest), ((17.0, false), (17.0, false)));
+        assert!((last_layer(layer, 0.0, 8.0) - 16.0).abs() < 1e-12);
+        let (layer, _) = angle_sample(&[(5.0, true), (2.0, true)], 0.0, 8.0).unwrap();
+        assert_eq!(layer, (2.0, true));
+        assert!((last_layer(layer, 0.0, 8.0) - 8.0).abs() < 1e-12);
+        assert_eq!(angle_sample(&[], 0.0, 8.0), None);
+    }
 }

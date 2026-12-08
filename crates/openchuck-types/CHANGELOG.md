@@ -1,8 +1,20 @@
 # Changelog
 
-## 0.90.0
+## 0.90.0 (TOOL-LOAD, TL-1b; issue #844; decision 0698, accepted)
 
-- **Family release (0.90.0; PATH-QUALITY; issues #917 and #862):** `openchuck-path`'s simultaneous finishing no longer takes a section that surrounds the rotary axis for one that does not because a ray grazes an edge, and face flow cuts a face across the rotary axis with the side of the tool's tip, with a note, and no longer gives an infinite unreached area; no change to this crate.
+- **Added (breaking):** the optional `CuttingData::largest_cut_section` (mm²), the most material the tool should remove per millimetre it travels in a material. It is written only when set, must be finite and above zero (`CuttingData::validate` names `<field>.largest_cut_section`), and an entry without it takes the fallback rule of the record. The struct's fields are public, so a literal of `CuttingData` needs the new field.
+
+## 0.89.0
+
+- **Family release (0.89.0; SE-PERF; issues #1014, #1043 and #1070):** `openchuck-path` splits a B-spline piece that closes on itself across, bounds a trim segment from the hull cells it crosses, and keeps a ray's crossing on a face's edge; `openchuck-gcode`'s replay check accepts poses one written unit of A apart when the words are held as binary32 floats; no change to this crate.
+
+## 0.88.0
+
+- **Added:** `MemoryLimit { bytes }` and the field `JobContext::memory`, the most memory a job may account for, as its host sets it; `JobContext::new` gives none. Not breaking: `JobContext` already has a private field, so it is built only through its constructors. `JobContext::with_memory` sets it, and `JobContext::with_progress` gives the same context reporting elsewhere, keeping its cancel token and memory limit (PATH-QUALITY; issue #847).
+
+## 0.87.0
+
+- **Family release (0.87.0; PATH-QUALITY; issue #1099):** `openchuck-path` faces a free end's angle to the layer a ray-measured sample allows, where a nearer sample only the probe found would have held it a Stepdown up; no change to this crate.
 
 ## 0.86.0
 

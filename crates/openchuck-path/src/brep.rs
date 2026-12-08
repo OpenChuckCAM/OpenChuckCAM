@@ -1032,7 +1032,6 @@ impl ExactFace {
         };
         out.bbox = out.compute_bbox(&face.tessellation)?;
         out.scale = (out.bbox.max - out.bbox.min).length().max(1e-12);
-        out.trim = out.index_loops()?;
         if let Geometry::Nurbs(n, _) = &out.geometry {
             out.hull = hull::HullTree::new(
                 (n.pu, n.pv),
@@ -1045,6 +1044,9 @@ impl ExactFace {
                 LEAF_DEPTH,
             );
         }
+        // After the cells: a B-spline segment's bounds are taken from the
+        // cells it crosses.
+        out.trim = out.index_loops()?;
         Ok(out)
     }
 
@@ -1075,7 +1077,8 @@ impl ExactFace {
     /// A bound on `|d2 S / dt2|` along the (u, v) segment from `a` to `b`
     /// (`t` from 0 to 1): closed forms for the analytic kinds, the patch-wide
     /// derivative bounds for a B-spline. Infinite for a B-spline segment that
-    /// leaves the search box, whose clamped image has corners.
+    /// leaves the search box, whose clamped image has corners, or that
+    /// reaches a crease, where the image itself has one.
     fn bend(&self, a: (f64, f64), b: (f64, f64)) -> f64 {
         let (du, dv) = ((b.0 - a.0).abs(), (b.1 - a.1).abs());
         let margin = 1.0 + 1e-5;
@@ -1084,7 +1087,7 @@ impl ExactFace {
                 let s = self.search;
                 let within =
                     |p: (f64, f64)| p.0 >= s[0] && p.0 <= s[1] && p.1 >= s[2] && p.1 <= s[3];
-                if !(within(a) && within(b)) {
+                if !(within(a) && within(b)) || self.crosses_crease(a, b) {
                     return f64::INFINITY;
                 }
                 let d = &n.bounds;
@@ -1109,10 +1112,85 @@ impl ExactFace {
         }
     }
 
+    /// Bounds on the derivatives of a B-spline face over the (u, v) segment
+    /// from `a` to `b`, taken from the hull cells the segment's box meets:
+    /// the largest of each over those cells, and never more than the whole
+    /// patch's (OI-2285). The cells tile the search box and each cell's
+    /// bounds hold on it, so the largest holds along the segment. `None`
+    /// for an analytic face, a face without cells, or a segment that leaves
+    /// the search box; `cells` keeps each cell's bounds once worked out.
+    fn local_derivatives(
+        &self,
+        a: (f64, f64),
+        b: (f64, f64),
+        cells: &mut std::collections::BTreeMap<u32, bound::Derivatives>,
+    ) -> Option<bound::Derivatives> {
+        let (Geometry::Nurbs(n, _), Some(tree)) = (&self.geometry, &self.hull) else {
+            return None;
+        };
+        let s = self.search;
+        let within = |p: (f64, f64)| p.0 >= s[0] && p.0 <= s[1] && p.1 >= s[2] && p.1 <= s[3];
+        if !(within(a) && within(b)) {
+            return None;
+        }
+        let mut leaves = Vec::new();
+        tree.leaves_meeting(
+            [a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1)],
+            &mut leaves,
+        );
+        if leaves.is_empty() {
+            return None;
+        }
+        let whole = n.bounds;
+        let mut out = bound::Derivatives::default();
+        for k in leaves {
+            let d = match cells.get(&k) {
+                Some(d) => *d,
+                None => {
+                    let d = tree.nets.get(k as usize)?.derivatives();
+                    cells.insert(k, d);
+                    d
+                }
+            };
+            out.u = out.u.max(d.u);
+            out.v = out.v.max(d.v);
+            out.uu = out.uu.max(d.uu);
+            out.uv = out.uv.max(d.uv);
+            out.vv = out.vv.max(d.vv);
+        }
+        let all = [out.u, out.v, out.uu, out.uv, out.vv];
+        if all.iter().any(|x| !x.is_finite()) {
+            return None;
+        }
+        Some(bound::Derivatives {
+            u: out.u.min(whole.u),
+            v: out.v.min(whole.v),
+            uu: out.uu.min(whole.uu),
+            uv: out.uv.min(whole.uv),
+            vv: out.vv.min(whole.vv),
+        })
+    }
+
+    /// Whether the (u, v) segment from `a` to `b` reaches a crease of a
+    /// B-spline face (a knot where the patch is only continuous).
+    fn crosses_crease(&self, a: (f64, f64), b: (f64, f64)) -> bool {
+        let Geometry::Nurbs(n, _) = &self.geometry else {
+            return false;
+        };
+        let reaches = |x: f64, y: f64, creases: &[f64]| {
+            let (lo, hi) = (x.min(y), x.max(y));
+            creases
+                .iter()
+                .any(|&c| (c >= lo && c <= hi) || same(c, lo) || same(c, hi))
+        };
+        reaches(a.0, b.0, &n.creases_u) || reaches(a.1, b.1, &n.creases_v)
+    }
+
     /// The boundary loops as indexed segments, each with the ball that holds
     /// its image on the surface (see the `trim` module).
     fn index_loops(&self) -> Result<trim::TrimIndex> {
         let mut segments = Vec::new();
+        let mut cells = std::collections::BTreeMap::new();
         for l in self.boundary_loops() {
             let Some(&last) = l.last() else { continue };
             let mut prev = last;
@@ -1124,7 +1202,8 @@ impl ExactFace {
                     .eval(mu, mv)
                     .filter(|p| p.is_finite())
                     .ok_or_else(|| bad(self.number, "a trim loop cannot be evaluated"))?;
-                let (su, sv) = self.speeds(a, b);
+                let local = self.local_derivatives(a, b, &mut cells);
+                let (su, sv) = local.map_or_else(|| self.speeds(a, b), |d| (d.u, d.v));
                 let reach = su * (b.0 - a.0).abs() + sv * (b.1 - a.1).abs();
                 let radius = 0.5 * reach * (1.0 + 1e-9) + 1e-12 * (1.0 + centre.to_vec().length());
                 if !radius.is_finite() {
@@ -1142,7 +1221,19 @@ impl ExactFace {
                     centre,
                     radius,
                     ends,
-                    bend: self.bend(a, b),
+                    bend: local.map_or_else(
+                        || self.bend(a, b),
+                        |d| {
+                            // Across a crease the image has a corner, and
+                            // no second derivative bounds how far it
+                            // strays from its chord.
+                            if self.crosses_crease(a, b) {
+                                return f64::INFINITY;
+                            }
+                            let (du, dv) = ((b.0 - a.0).abs(), (b.1 - a.1).abs());
+                            d.uu * du * du + 2.0 * d.uv * du * dv + d.vv * dv * dv
+                        },
+                    ),
                 });
             }
         }
@@ -2260,7 +2351,7 @@ impl ParametricFace for ExactFace {
                     let p = origin + d * t;
                     let (u, v) = a.uv_of(p);
                     let (u, v) = self.wrapped(Uv { u, v });
-                    if self.contains(Uv { u, v })
+                    if (self.contains(Uv { u, v }) || self.on_an_edge(Uv { u, v }))
                         && let Some(h) = self.make_hit(t, u, v, p, d)
                     {
                         out.push(h);
@@ -2271,7 +2362,7 @@ impl ParametricFace for ExactFace {
                 let mut hits = self.nurbs_ray(n, g, origin, d, max_distance);
                 hits.sort_by(|a, b| a.0.total_cmp(&b.0));
                 for (t, u, v, p) in hits {
-                    if self.contains(Uv { u, v })
+                    if (self.contains(Uv { u, v }) || self.on_an_edge(Uv { u, v }))
                         && let Some(h) = self.make_hit(t, u, v, p, d)
                     {
                         out.push(h);
@@ -2296,6 +2387,35 @@ impl ParametricFace for ExactFace {
         us.iter()
             .take(nu)
             .any(|&x| vs.iter().take(nv).any(|&y| self.inside_one(x, y)))
+    }
+}
+
+impl ExactFace {
+    /// Whether `uv` lies on one of the face's trim loops, within the
+    /// rounding of the parameters ([`TOL`] of each range, as the box of a
+    /// face with no loops allows). A ray that meets the surface there meets
+    /// the face's edge: the loop's points carry the kernel's rounding, so
+    /// the trim test alone can put such a point outside both of the faces
+    /// that share the edge, or outside a closed face on both sides of its
+    /// seam, and the ray would pass through the part (issue #1043).
+    fn on_an_edge(&self, uv: Uv) -> bool {
+        if self.loops.is_empty() || !uv.u.is_finite() || !uv.v.is_finite() {
+            return false;
+        }
+        let b = self.bounds;
+        let (tu, tv) = (TOL * (1.0 + b[1] - b[0]), TOL * (1.0 + b[3] - b[2]));
+        let (u, v) = self.wrapped(uv);
+        let shifts = |x: f64, period: Option<f64>| match period {
+            Some(p) => ([x, x - p, x + p], 3),
+            None => ([x, x, x], 1),
+        };
+        let (us, nu) = shifts(u, self.period_u);
+        let (vs, nv) = shifts(v, self.period_v);
+        us.iter().take(nu).any(|&x| {
+            vs.iter()
+                .take(nv)
+                .any(|&y| self.trim.on_a_loop(x, y, tu, tv))
+        })
     }
 }
 
@@ -3155,6 +3275,35 @@ impl SurfaceSource for BrepSurface {
             &|i| errors.get(i as usize).copied().unwrap_or(self.deflection),
             gap.largest,
         )
+    }
+
+    fn gap_triangles(&self, limit: f64) -> Option<crate::GapTriangles> {
+        // The surface `tool_gap` answers on: the refined triangles where
+        // the tessellation is further from its faces than a quarter of the
+        // limit, else the oriented tessellation.
+        let target = 0.25 * limit;
+        let gap = self.gap_data();
+        if target.is_finite()
+            && target > 0.0
+            && gap.largest > target
+            && let Some(refined) = self.refined_for(target)
+        {
+            let (r, _) = &*refined;
+            return Some(crate::GapTriangles {
+                mesh: r.mesh.clone(),
+                errors: (0..r.mesh.triangles.len())
+                    .map(|i| r.errors.get(i).copied().unwrap_or(self.deflection))
+                    .collect(),
+                second_from: r.mesh.triangles.len(),
+            });
+        }
+        Some(crate::GapTriangles {
+            mesh: gap.mesh.clone(),
+            errors: (0..gap.mesh.triangles.len())
+                .map(|i| gap.errors.get(i).copied().unwrap_or(self.deflection))
+                .collect(),
+            second_from: gap.mesh.triangles.len(),
+        })
     }
 
     fn tool_gap_accuracy(&self) -> f64 {

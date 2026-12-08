@@ -499,6 +499,122 @@ Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decisi
 - **Results:** see the pull request. Each new test was timed with `cargo nextest`, uninstrumented: the three crankshaft tests take 2.5 to 33 s and the UI tests under 2 s.
 - **Not verified:** nothing was cut or air-cut; only the public crankshaft STL and the synthetic cube were used.
 
+## As built (TL-2a)
+
+Built by lane TOOL-LOAD on branch `claude/lane-tool-load-tl2a` (pull request to come), from `main` `f62e8f2` (0.86.0). It builds OP-29 in rotary roughing and helical, axial and indexed finishing; simultaneous finishing is TL-2b, built after it (*As built (TL-2b)*). OP-29 (P1) is in `docs/requirements.md` with the owner's text, with its row in `docs/verification-plan.md` and in slice 12 of the work breakdown's traceability table.
+
+- **The stock query** (Q4, option C). `DexelStock` answers `StockModel::top_over_disc`: the highest simulated material over the tool's disc along the tool axis, never below it and within a cell. Limit tool load reads its depths from it on the stock earlier operations left, and from the analytic stock otherwise. The flute check reads it too, so it is exact on carried stock: its warning says "stands up to" with the measured depth. The user guide's worked example *The flute-length warning* was recaptured with `capture_example.py flutes` on this branch's release build, and its click positions changed for the inspector's rows (OI-2267, closed).
+- **The setting.** `limit_tool_load` (Limit tool load, off by default) is in the schemas of helical, axial and indexed finishing and rotary roughing. `tool_load_limit` is the limit each layer is held to. The application fills it from the operation's tool-load limit (its Largest cut section, else the tool's, as TL-1 measures against), and the form shows no second field for it. With Limit tool load on, Finishing layers and its Finish allowance leave the finishing strategies' form and schema, as the owner answered (A). Off, every path is unchanged (tested).
+- **Rules 1 to 3.** Stations a tenth of a diameter apart along each pass, with the depth of the stock over the tool's disc. The width a pass cuts is its distance to the operation's earlier cut beside it: the middle of those distances over a run (its stepover), or the whole diameter where nothing of the operation has cut within three quarters of a diameter (a first pass). Zones use the 80 % hysteresis, are merged under two diameters and are left and warned under three diameters, as written. The thresholds are fixed and are in the user guide.
+- **Rule 1 on a turning pass: the lane's reading, accepted by the owner on 3 Dec 2026 (Q-TL2A-1, A), relayed by the coordinator (decision 0049).** On a pass that turns about the rotary axis, the material higher up the tool sweeps further than the tip, so a cut `d` deep removes `w (d + t d² / 2r)` per millimetre of the tip's travel. Here `w` is the width, `r` the tip's distance from the axis and `t` the share of the motion that turns. The allowed depth is the `d` at which that equals the limit, which is the cut section the simulation measures. A pass along X (`t` = 0) keeps the record's limit over width.
+  - **Reversed by the project owner on 4 Dec 2026 (Q-TL2A-TURN, A), relayed by the coordinator (decision 0049).** The correction matched the measure of the tip's travel. Since TL-1c, SIM-16 measures the cut along the middle of the cutting edge in the material, so a cut's section is `w d` on any pass. Rule 1 is again the limit over the width on every pass, and the turning term is removed from `load_relief`. On the crankshaft blank (helical finishing, the `flute_check` case, under TL-1c's measure), with Limit tool load on, 628 stretches stay past the limit either way, but the relieved path has 18,954 stretches instead of 39,562: about half the layers near the axis, for the same load. Off, 943 of 3,866 are past it. The heaviest, 78.46 mm², is a short stretch that rule 3 leaves and warns of, in both. Rotary roughing's warning gives the allowed depth as the limit over the diameter (0.472 mm at 1.5 mm² with a 3.175 mm tool, against 0.464 mm with the correction).
+- **Rule 4.** A station joins the relief where relieved stations of other passes lie on both sides of it within a stepover and a half (a pass inside a run of relieved passes). A zone is widened along its pass over the stations next to it that have a neighbour's relieved station within that reach. A turn of the same spiral more than two diameters back counts as a neighbour. A zone that rule 4 brings in takes at least two layers, so its edges line up.
+- **Rules 5 to 8.** Over each zone, finishing cuts `n − 1` layers in equal shares of the zone's deepest stock above the pass, then the pass itself. `n` is the deepest over the least allowed depth in the zone, rounded up, and never more than the flutes allow. The layers go back and forth over the zone and one diameter beyond it, as one pass with no retract. Each traverse steps down to the next layer at no more than the Ramp angle, over as many traverses as that takes. The pass itself follows, linked as the strategy links its passes. Feeds do not change. A zone's layers are cut just before their pass.
+- **Rotary roughing** (Q4, option C). Each pass's depth is read from the stock as it is when the pass starts. Neighbours are passes within half the Stepdown of the same distance from the axis, so the layer above is not taken for a neighbour. A pass's zones are cut in two layers of half their depth, then the pass. The first of them takes the pass's stock, its link and its place at the start of the layer. Where half is still past the limit (a first pass that slots, for example), a warning names the worst place.
+- **Messages.** A note gives the stretches and layers cut first. A Tool load warning names the heavy stretches shorter than three diameters that were left, with the deepest place and depth. The TL-1 warning's advice now says to turn on Limit tool load instead of Finishing layers.
+- **Issue #960, item 1.** The engaged-length maximum of a stretch is kept in a monotonic deque (`openchuck-sim`), with the same results.
+- **No breaking change.** `openchuck-path` gains the `load_relief` module, `params::Unit::SquareMillimetres` (the enum is non-exhaustive) and `topic::TOOL_LOAD`, and there is no version bump. There is no project schema change. G-code changes only for operations that turn Limit tool load on.
+
+- **Review of #1136 (CodeRabbit, 4 Dec 2026).** All ten findings were confirmed and fixed with tests:
+  - Zones are found over the whole pass and then split by the width the pass cuts, only where each part is at least three diameters long. Before, a heavy stretch was cut short where it changed from a first cut to a cut beside an earlier one.
+  - A stock with no disc query (rotary roughing's carried stock) is read by rays across the tool's disc, not down its centre alone.
+  - On a closed pass (a ring), the layers end where the pass starts, and the pass is linked low there, so no retract is added inside the zone (rule 7).
+  - The relief is held to the operation's **Most points for layers** (`relief_points`; 4,000,000 by default, a whole number from 100,000 to 50,000,000, shown with Limit tool load on, with no unlimited value) and refused past it, naming the setting (NFR-07). The owner asked for the bound to be a user setting (4 Dec 2026, relayed by the coordinator). An operation without the value, as saved before the setting, takes the default, so its program is unchanged. The estimate checked before making the layers counts each layer's ramp and its traverse at height, and the relief stops when the job is cancelled, inside a long pass too.
+  - Face free ends' and Finish to a point's turns, which step down by the Stepdown, are warned of where they pass the limit with the whole tool cutting (OP-29: the operation says where it cannot keep within the limit).
+  - Roughing compares each station's half with its own allowance, and its note does not claim the limit was kept where it was not.
+  - The flute warning does not suggest Finishing layers while Limit tool load hides it.
+  - The disc query has analytic tests of a cell grazed off its centre and a cell more than one away.
+  - Three points from the review's summary were fixed too: the disc query allows for an axis that is all but along the columns drifting sideways over the stock's height; `StockModel::top_over_disc` says a cell model may answer up to one cell above the material and never below it; and rule 4's test checks that the smoothed zones cover the passes with no gaps.
+  - CodeRabbit's follow-ups were fixed in the same push: the warning of unrelieved turns names each end it is at, and the disc query's brute-force reference reads each cell's whole footprint, with a test that a taller cell the disc does not reach is not read.
+
+### The public crankshaft, finish alone (the Load criterion: not met as written; the owner ruled B, TL-1c)
+
+This is the setup of `flute_check`: a 35 × 35 mm box blank, a 3.175 mm flat end with 25 mm of flute, and helical finishing at a 1 mm stepover with tolerance 0.1, simulated at 1 mm cells against 12.70 mm².
+
+- With Limit tool load off, the simulation finds 929 stretches past the limit. With it on, it finds 494.
+- With it on, every stretch past the limit with the tip more than 4 mm from the rotary axis is gone, except 26 at about 13.5 mm from it, at 12.9 to 13.9 mm². Those 26 lie outside the zones the relief found: the stock is read to within a cell.
+- All the others have the tip within 4 mm of the axis. There the section per millimetre of the tip's travel grows without bound, because the tip hardly moves while the flutes sweep. No number of layers can meet the measure there.
+- The heaviest stretch, 242.93 mm² at X 0.64, is in the short helical pieces at the narrow end. Rule 3 leaves them, and they are warned.
+
+The lane's recommendation was (a) (Q-TL2A-2): for TL-2a, near-axis stretches are left and warned as rule 3's are, and the criterion is read outside the near-axis region and within a cell. OI-2332 held (b): measuring SIM-16's section near the axis differently, over the engaged flute's mean radius instead of the tip's travel. The owner ruled B on 3 Dec 2026 (relayed): TL-1c.
+
+Accepted by the project owner on 3 Dec 2026 (relayed by the coordinator, decision 0049), with Q-TL2A-1 answered A. On Q-TL2A-2 the owner ruled B: SIM-16's section is to be measured at the engaged flute's mid-height, built as TL-1c in its own pull request.
+
+## Verification (TL-2a)
+
+- **Tests, by name:**
+  - `openchuck-path`, in `tests/load_relief.rs`:
+    - `req_op_29_off_the_path_is_as_before` and `req_op_29_rotary_roughing_off_is_as_before`: identical paths with it off.
+    - `req_op_29_deep_stock_is_cut_in_equal_layers_then_the_final_pass`.
+    - `req_op_29_within_the_limit_nothing_changes`.
+    - `req_op_29_limit_tool_load_decides_the_layers_over_finishing_layers`: the owner's answer A.
+    - `req_op_29_req_nfr_07_on_without_a_limit_is_refused`.
+    - `req_op_29_req_nfr_06_relief_is_identical_at_1_2_and_n_threads`.
+    - `req_op_29_layers_step_down_by_a_ramp_no_steeper_than_the_ramp_angle`: 3° and 10°, within the path's tolerance.
+    - `req_op_29_a_narrow_rib_across_the_passes_is_warned_and_not_pecked`: axial and indexed.
+    - `req_op_29_a_rib_along_a_spiral_is_relieved`.
+    - `req_op_29_a_pass_between_relieved_passes_is_relieved_too`: rule 4. It failed before rule 4 was built.
+    - `req_op_29_rotary_roughing_cuts_a_heavy_zone_in_two_half_layers`.
+    - `req_op_29_req_nfr_12_rotary_roughing_says_where_half_a_layer_is_still_too_deep`.
+  - `openchuck-path`, the unit tests of `load_relief`: the zone rules on their own.
+  - `openchuck-sim`: `req_sim_16_the_top_over_a_disc_of_a_box_is_its_top`, `req_sim_16_req_tl_04_the_top_over_a_disc_is_within_a_cell_and_never_below` (against a brute-force reading), `req_sim_16_req_nfr_07_the_top_over_a_disc_of_nonsense_is_none` and `req_sim_16_the_engaged_length_of_a_stretch_is_its_longest_move` (the deque against a scan).
+  - `openchuck-app`: `flute_check::req_op_29_the_limit_is_the_operations_tool_load_limit_and_not_a_field`, `flute_check::req_op_29_req_sim_16_limit_tool_load_relieves_the_finish_on_the_blank` (fewer than two thirds of the stretches past the limit, the short ones warned), and `flute_check::req_tl_04_req_nfr_12_a_finish_past_the_flutes_after_roughing_is_made_with_a_warning`, now exact on carried stock.
+- **Results:** see the pull request. Each new test was timed with `cargo nextest`, uninstrumented: the path tests take 0.1 to 6 s and the crankshaft tests about 2 s.
+- **The flute check's time with the exact query (OI-2025), measured on 3 Dec 2026** at `95f67fc` in a Linux cloud container (4 cores), release build, uninstrumented, 5 runs each, medians. A throwaway example, not committed, ran the public crankshaft in the 35 × 35 mm box: rotary roughing (Stock to leave 0.3, Stepdown 4, Stepover 2.5), simulated at 0.1 mm cells, then simultaneous finishing (Stepover 2.5, tolerance 0.1) on the stock the roughing left, with a 3.175 mm flat end. It timed the program's own "flute check" stage with the exact query and with the old bound (the same stock without it).
+  - 25 mm of flute: 21.6 ms against 21.9 ms. The bound already clears the flutes, so the exact query is not asked.
+  - 12 mm of flute: 387 ms against 95 ms, and the finish's whole generation 642 ms against 348 ms. The warning gives 20.123 mm measured against a bound of 21.143 mm.
+  - 8 mm of flute: 412 ms against 94 ms, and the generation 661 ms against 344 ms.
+
+  Where the exact query is needed it is about four times slower than the bound: about 0.3 s more on this finish, about 1 to 2 % of the whole job with its simulation. The exact query runs only where the quick bound is past the flute length. The project owner accepted the cost on 3 Dec 2026 (Q-OI2025-PERF, A), relayed by the coordinator (decision 0049), and OI-2025 is closed; revisit only if a real case is slow. Ways to make it faster if needed: measure exactly only where the quick bound fails; stop once the depth found is past the flutes; keep the highest point per column strip.
+- **Not verified:**
+  - the Load criterion on the crankshaft, which is pending the owner (above);
+  - the short-block criterion against the Z1's 7 ms and 32 blocks;
+  - the smoothness criterion's turn and reversal counts, which are not measured by a test;
+  - simultaneous finishing (TL-2b).
+
+  Nothing was cut or air-cut. Only the public crankshaft STL and synthetic parts were used.
+
+## As built (TL-2b)
+
+Built by lane TOOL-LOAD on branch `claude/simultaneous-finishing-1k3gm0`, from `main` `26cffad` (0.90.0), after lane SE-PERF's work merged (#1066, #1134), which lifted the hold.
+
+- **The setting.** Simultaneous finishing's schema has `limit_tool_load`, `tool_load_limit` and `relief_points` as the other finishing strategies have them (`load_relief::specs` and `schema_for`); the application fills the limit from the operation's tool-load limit as before. Simultaneous finishing has no Finishing layers, so nothing is hidden beside it. Off, every path is unchanged (tested).
+- **The relief.** The finish's passes, hidden-surface passes included, go through `load_relief::relieve` at the end of generation, after links are marked and before the flute check. The stations, rules 1 to 8, the Ramp angle, Most points for layers and the warnings are as in TL-2a. The layers are offset along each point's own tool axis (`tool_axis(a)`), so on a leaned tool they stand above the pass along that axis. The depth is read over the tool's disc along that axis. Its note and warnings join the operation's.
+- **With the Thorough gouge check on, no layers are made** (CodeRabbit on #1169; the maintainer's ruling). Every cutting move the check keeps is proven clear within the tolerance; layers raised along the tool axis would be moves it never proved. The operation is made without layers and a Tool load warning says why and names the setting. With the check off, the layers are made.
+- **Stations on a turning move** are blended in the machine's axes, as the move is cut, not along the chord in the part (CodeRabbit on #1169): on a 100 mm radius a 5° chord's middle is 0.095 mm inside the surface. A move with A fixed is unchanged; for the other strategies, the stations of a move that turns now lie on the surface.
+- **No breaking change, no schema change.** A saved operation without the setting keeps its program.
+
+## Verification (TL-2b)
+
+- **Tests, by name:** simultaneous finishing joins the strategies of `load_relief.rs`: `req_op_29_off_the_path_is_as_before`, `..._deep_stock_is_cut_in_equal_layers_then_the_final_pass`, `..._within_the_limit_nothing_changes`, `..._req_nfr_07_on_without_a_limit_is_refused`, `..._req_nfr_06_relief_is_identical_at_1_2_and_n_threads`, `..._layers_step_down_by_a_ramp_no_steeper_than_the_ramp_angle`; and `req_op_29_simultaneous_finishing_offers_the_limit_only_with_it_on`, `req_op_29_req_op_26_simultaneous_layers_are_not_made_where_the_thorough_check_proves_the_moves`, and the unit test `req_op_29_a_point_between_the_ends_of_a_turning_move_stays_on_the_surface`.
+- **Not verified:** a leaned tool's layers against the gouge, shank and holder checks beyond what generation already runs on the finished path; the Load criterion on the public crankshaft with simultaneous finishing; nothing was cut.
+
+## As built (TL-1c)
+
+Built by lane TOOL-LOAD on branch `claude/lane-tool-load-tl1c` (pull request to come), from `main` `f62e8f2`, after the owner's ruling B on Q-TL2A-2 (3 Dec 2026, relayed by the coordinator, decision 0049): SIM-16's cut section is measured along the travel of the engaged flute's middle, not the tool tip's.
+
+- **Why.** The cut section was the volume removed over a stretch divided by how far the tool's tip travelled through the part. On a pass that turns the part, material higher up the flute sweeps further than the tip. A cut `d` deep and `w` wide, with the tip `r` from the rotary axis, measured `w (d + d² / 2r)` per millimetre of the tip's travel, which grows without bound as `r` goes to 0. On the crankshaft blank at X 0.64 (tip about 2 mm from the axis, 24.94 mm of flute in the material) it read 242.93 mm² for a cut whose cross-section is about 34 mm².
+- **The measure** (`openchuck-sim`). Each move also records `MoveLoad::swept`: summed pose to pose, how far the point on the tool axis halfway up what that pose removed travelled (the tip where it removed nothing). The stretches, at least one tool diameter of that travel, and their cut sections are taken along it. On a pass along X it equals the tip's travel, so the slot cases are unchanged. The removal rate (volume over time), the engaged length and the volume are unchanged.
+- **Wording.** The Tool load warning, the Results tooltip and the guide say "the material removed per millimetre the cutting edge in the material travels". The guide's definition says the travel is measured halfway up the cutting edge in the material.
+- **Not changed.** There is no library-family change (`openchuck-sim` and `openchuck-app` only), no project schema, and no toolpath or G-code. Results stay deterministic: each pose's contribution is added in pose order. Figures past the limit change wherever A turns: fewer and smaller near the axis.
+- **Requirement wording, accepted by the project owner on 4 Dec 2026 (Q-SIM16-WORDING, A), relayed by the coordinator (decision 0049).** SIM-16's clause "the material removed per millimetre of travel (the cut section)" now reads, in `docs/requirements.md`:
+
+  > the material removed per millimetre travelled by the middle of the cutting edge in the material (the cut section; where the part turns, it is the cut's cross-section however near the rotary axis the tool's tip is)
+
+  The verification-plan row of SIM-16 adds: "a groove turned with the tool's tip near the rotary axis measures its width times its depth within a tenth of it."
+
+  The owner approved the six wording changes as sent: the Tool load warning, the Results tooltip, the guide's Cut section definition and its Messages example, the SIM-16 clause and the verification-plan row.
+- **Follow-up, planned:** TL-2a's turning correction to rule 1 (the owner's answer A to Q-TL2A-1) matched the tip-travel measure. Under this measure a cut's section is about `w d` on any pass, so the allowed depth goes back to the record's limit over width. A small follow-up pull request after both merge removes `allowed_depth`'s turning term, re-runs the crankshaft relief against this measure, and records the figures in *As built (TL-2a)*.
+
+## Verification (TL-1c)
+
+- **Tests, by name:**
+  - `openchuck-sim`: `req_sim_16_a_groove_turned_near_the_axis_measures_its_width_times_depth`. A 3 mm flat end with its tip 2 mm from the axis turns a groove 10 mm deep in a 24 mm bar: 30.03 mm² per millimetre swept (width × depth = 30), against 105.0 per millimetre of the tip. It failed before the change (128 mm² for the heaviest stretch).
+  - The existing `req_sim_16_*` tests in `openchuck-sim`, the TL-1 and TL-3 tests in `openchuck-app` (`flute_check`) and the UI's removal-rate tests pass unchanged, apart from the warning's new wording.
+- **Results:** `cargo nextest run` of `openchuck-sim`, `-app`, `-ui` and `-cli`: 2,252 passed, 3 skipped (before the wording change; see the pull request for the final run).
+- **The crankshaft blank** (the `flute_check` setup: a 35 × 35 mm box, a 3.175 mm flat end with 25 mm of flute, simultaneous finishing, 12.70 mm²): 892 stretches past the limit, the heaviest 92.81 mm² at X 1.039, where the finish's first turn slots into the blank's end.
+- **Not verified:** nothing was cut. Only the public crankshaft STL and synthetic cases were used.
+
 ## Open items
 
 Added:
@@ -511,7 +627,8 @@ Added:
 - **OI-2268:** build TL-1b: Largest cut section in the tool library (Q3 C), with the nominal values, the migration and the library-family minor bump, after lane MOPUP-1's #864 fix.
 - **OI-2269:** the nominal Largest cut section values of Q3 are conservative defaults from public rules of thumb, not confirmed for the Makera Z1: the owner confirms or replaces them (for example from cuts on the reference machine), and decides whether the floor at the maker's slot stays.
 - **OI-2270 (issue #931, milestone 2027.1):** a machine-level limit on the removal rate (mm³/min) against the spindle's power, per stock material, in the machine profile, with a warning past it; suggested by the owner-supplied Z1 aluminium figures (150 W spindle, about 2 cm³/min claimed in aluminium; secondary, not confirmed). After TL-1's removal-rate statistic and TL-1b; about 4 to 5 days and a machine schema number.
-- **OI-2267:** the flute check reads the exact depth of the simulated stock once TL-2's `StockModel` query exists, narrowing the bound of OI-2025 (issue #540).
+- **OI-2267:** the flute check reads the exact depth of the simulated stock once TL-2's `StockModel` query exists, narrowing the bound of OI-2025 (issue #540). Closed in TL-2a: see *As built (TL-2a)*.
+- **OI-2332:** SIM-16's cut section near the rotary axis: per millimetre of the tip's travel it grows without bound where the tip passes close to the axis while the flutes sweep, so neither Limit tool load nor any layer count can keep within it there (TL-2a, *The public crankshaft, finish alone*). Whether to measure it there over the engaged flute's mean radius, or otherwise, is the owner's (Q-TL2A-2).
 
 Updated in place: OI-1373 (material-engagement limits off the centreline): this record proposes the measure (Q2), the limit (Q3) and the relief (Q4); it stays open until TL-2 is built.
 

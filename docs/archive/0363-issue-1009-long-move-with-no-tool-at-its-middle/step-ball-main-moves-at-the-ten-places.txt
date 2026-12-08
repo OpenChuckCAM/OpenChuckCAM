@@ -1,0 +1,21 @@
+Output of moves.py (DX=17.990234375, the setup's work offset) on main e24ea63's program for the STEP blisk case, at the ten places Simulate lists.
+ place (77.370, 6.806, 18.804): 1 moves cut over 0.2 mm there
+   depth 0.960 line 62114 at 0.06 of the move; XYZ length 21.812 mm, A change 89.551 deg; from X59.304 Y0.000 Z20.000 A17657.405 to X58.929 Y-10.640 Z0.963 A17746.956; rapids before it: 26
+ place (53.554, 11.532, 16.336): 1 moves cut over 0.2 mm there
+   depth 0.935 line 22854 at 0.07 of the move; XYZ length 25.761 mm, A change 86.352 deg; from X35.349 Y0.000 Z20.000 A9033.897 to X34.293 Y-17.423 Z1.054 A9120.249; rapids before it: 20
+ place (61.326, -19.920, 1.538): 1 moves cut over 0.2 mm there
+   depth 0.883 line 35069 at 0.07 of the move; XYZ length 26.543 mm, A change 86.478 deg; from X43.014 Y0.000 Z20.000 A11793.229 to X42.028 Y-18.477 Z0.969 A11879.707; rapids before it: 20
+ place (60.640, -15.608, 0.987): 1 moves cut over 0.2 mm there
+   depth 0.839 line 35069 at 0.76 of the move; XYZ length 26.543 mm, A change 86.478 deg; from X43.014 Y0.000 Z20.000 A11793.229 to X42.028 Y-18.477 Z0.969 A11879.707; rapids before it: 20
+ place (72.173, -17.457, 9.754): 1 moves cut over 0.2 mm there
+   depth 0.731 line 53316 at 0.31 of the move; XYZ length 9.067 mm, A change 28.924 deg; from X54.085 Y-18.239 Z9.884 A15836.894 to X53.290 Y-19.056 Z0.889 A15865.818; rapids before it: 26
+ place (48.040, -15.742, -12.288): 1 moves cut over 0.2 mm there
+   depth 0.729 line 14737 at 0.35 of the move; XYZ length 8.860 mm, A change 27.176 deg; from X29.898 Y-18.310 Z9.770 A7129.693 to X28.729 Y-19.285 Z1.042 A7156.869; rapids before it: 14
+ place (41.096, -19.865, 2.297): 1 moves cut over 0.2 mm there
+   depth 0.703 line 4551 at 0.37 of the move; XYZ length 8.844 mm, A change 26.654 deg; from X23.022 Y-14.406 Z14.460 A4638.238 to X21.790 Y-18.100 Z6.519 A4664.892; rapids before it: 2
+ place (37.990, 8.613, 18.045): 1 moves cut over 0.2 mm there
+   depth 0.685 line 970 at 0.24 of the move; XYZ length 5.559 mm, A change -1.617 deg; from X20.580 Y11.605 Z16.461 A3591.768 to X21.501 Y10.276 Z11.142 A3590.151; rapids before it: 2
+ place (77.116, -15.862, 12.180): 1 moves cut over 0.2 mm there
+   depth 0.646 line 61788 at 0.34 of the move; XYZ length 8.497 mm, A change 27.250 deg; from X59.109 Y-7.107 Z18.792 A17606.773 to X58.426 Y-13.250 Z12.961 A17634.023; rapids before it: 26
+ place (64.317, -2.046, 19.878): 1 moves cut over 0.2 mm there
+   depth 0.668 line 40385 at 0.36 of the move; XYZ length 8.639 mm, A change 27.015 deg; from X46.238 Y-4.994 Z19.412 A12967.261 to X45.271 Y-11.856 Z14.253 A12994.276; rapids before it: 20

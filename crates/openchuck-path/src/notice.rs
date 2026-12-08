@@ -85,6 +85,9 @@ pub mod topic {
     pub const RINGS: &str = "Rings";
     /// The finishing layers above the final pass.
     pub const FINISHING_LAYERS: &str = "Finishing layers";
+    /// The tool's load: Limit tool load's layers, and the heavy stretches
+    /// it leaves (OP-29).
+    pub const TOOL_LOAD: &str = "Tool load";
     /// Passes that run on past the ends of the part.
     pub const PAST_THE_ENDS: &str = "Past the ends";
     /// How the tool axis leans from the surface normal.

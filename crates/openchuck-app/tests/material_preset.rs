@@ -137,6 +137,8 @@ fn project(name: &str) -> (PathBuf, Application, OperationId) {
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(0.8),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     cutting_data.insert(
@@ -147,6 +149,8 @@ fn project(name: &str) -> (PathBuf, Application, OperationId) {
             plunge_feed: FeedRate(60.0),
             stepover: Millimetres(0.3),
             stepdown: Millimetres(0.5),
+
+            largest_cut_section: None,
         },
     );
     let snapshot = ToolSnapshot {

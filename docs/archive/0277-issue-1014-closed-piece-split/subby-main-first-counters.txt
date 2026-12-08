@@ -1,0 +1,22 @@
+DS   face 518: nurbs_s=0.2 cells=86921 caphits=0 best_on_it=137
+DS   face 4: nurbs_s=0.1 cells=48187 caphits=0 best_on_it=231
+DS   faces with time: 85
+DS t=300s phase=1
+DS  bucket phase1 sub0: drops=11767 cpu_s=269.7 us/drop=22923 looked/drop=4006.4 raised=3164 none=2893 repeats=0 hist(0,<16,<64,<256,<1024,<4096,<16384,more)=[2965, 235, 2874, 1012, 156, 677, 2773, 1075]
+DS  faces_tried=45806 nurbs_calls=40721 caphits=6934 stored=2271958 splits=26826032 restrej=90122 trimrej=484936 contacts=5502 leaves=2033987 celltops=0 seglook=0 depthsum=333921251 depthmax=39 boundary_s=26.7 nurbs_s=242.8 quad_s=0.0
+DS  warm samples=554 cold looked/drop=5310.8 us=31519 | seeded with the answer: looked=3488.2 us=25794 | seeded 0.01 low: looked=3506.8 us=26085 | answers differing >1e-9: 0
+DS   face 447: nurbs_s=141.5 cells=3639334 caphits=887 best_on_it=535
+DS   face 263: nurbs_s=29.5 cells=7654826 caphits=1863 best_on_it=60
+DS   face 5: nurbs_s=22.8 cells=5909714 caphits=1441 best_on_it=10
+DS   face 264: nurbs_s=22.0 cells=5574442 caphits=1358 best_on_it=26
+DS   face 6: nurbs_s=20.5 cells=5680440 caphits=1384 best_on_it=36
+DS   face 262: nurbs_s=2.0 cells=678896 caphits=1 best_on_it=275
+DS   face 9: nurbs_s=0.9 cells=628619 caphits=0 best_on_it=469
+DS   face 267: nurbs_s=0.8 cells=512806 caphits=0 best_on_it=309
+DS   face 446: nurbs_s=0.8 cells=272237 caphits=0 best_on_it=292
+DS   face 0: nurbs_s=0.6 cells=64843 caphits=0 best_on_it=2037
+DS   face 11: nurbs_s=0.3 cells=85495 caphits=0 best_on_it=2007
+DS   face 519: nurbs_s=0.3 cells=155448 caphits=0 best_on_it=279
+DS   face 518: nurbs_s=0.3 cells=137575 caphits=0 best_on_it=250
+DS   face 4: nurbs_s=0.2 cells=60376 caphits=0 best_on_it=274
+DS   faces with time: 97

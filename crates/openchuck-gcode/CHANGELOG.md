@@ -2,7 +2,20 @@
 
 ## 0.90.0
 
-- **Family release (0.90.0; PATH-QUALITY; issues #917 and #862):** `openchuck-path`'s simultaneous finishing no longer takes a section that surrounds the rotary axis for one that does not because a ray grazes an edge, and face flow cuts a face across the rotary axis with the side of the tool's tip, with a note, and no longer gives an infinite unreached area; no change to this crate.
+- **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.
+
+## 0.89.0 (SE-PERF; issue #1070; the follow-up of 30 Nov 2026 to decision 0506, accepted; not breaking)
+
+- **Family release (0.89.0; SE-PERF; issues #1014 and #1043):** `openchuck-path` splits a B-spline piece that closes on itself across, bounds a trim segment from the hull cells it crosses, and keeps a ray's crossing on a face's edge.
+- **Fixed:** `compare` and `compare_with_moves` accept the same run of poses a single written unit of A apart when the replay holds the words as binary32 floats (A0.005 held as 0.00499999989): the block's end and the next pose are compared at the written decimals of A. Such a replay was still refused with "the G-code ends before the IR does".
+
+## 0.88.0
+
+- **Family release (0.88.0; PATH-QUALITY; issue #847):** `openchuck-types` gives a job's context a memory limit, and `openchuck-path` adds the Adaptive work limit and stops a job that would pass the memory limit; no change to this crate.
+
+## 0.87.0
+
+- **Family release (0.87.0; PATH-QUALITY; issue #1099):** `openchuck-path` faces a free end's angle to the layer a ray-measured sample allows, where a nearer sample only the probe found would have held it a Stepdown up; no change to this crate.
 
 ## 0.86.0
 

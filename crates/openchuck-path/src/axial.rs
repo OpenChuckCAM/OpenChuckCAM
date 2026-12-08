@@ -721,7 +721,7 @@ impl<'a> AlongX<'a> {
         // The passes report nothing of their own: their counts, from many
         // threads at once, would replace each other in the progress shown.
         let diagnostics = QuietPassProgress(context.progress);
-        let quiet = JobContext::new(context.cancel, &diagnostics);
+        let quiet = context.with_progress(&diagnostics);
         let done = Mutex::new(0_u64);
         let indexed: Vec<(usize, f64)> = angles.iter().copied().enumerate().collect();
         let fitted = parallel::map_each_in_order(&indexed, |&(i, a)| {
@@ -942,7 +942,10 @@ fn passes(
     }
     // Finishing layers above the passes made so far, when on (decision
     // record 0345).
-    let (mut passes, layered) = crate::finishing::layers(input, passes, parameters)?;
+    let (passes, layered) = crate::finishing::layers(input, passes, parameters)?;
+    // Limit tool load's layers over the heavy stretches, when on (OP-29).
+    let relief = crate::load_relief::relieve(input, passes, parameters, context)?;
+    let mut passes = relief.passes;
     // The free ends, in layers down beside them (decision record 0344).
     let free = crate::finishing::free_ends(
         input,
@@ -951,6 +954,14 @@ fn passes(
         parameters,
         (start, 1.0, TURN_STEP),
     )?;
+    // Limit tool load leaves the free ends' turns as they are: it says
+    // where they pass its limit (OP-29).
+    let free_load = crate::load_relief::unrelieved(
+        input,
+        &free.passes,
+        parameters,
+        "Face free ends' turns beside the end faces",
+    );
     // With a point finished, the free ends' turns are cut first, so they
     // take the stock beside the end before the passes go down past it.
     let mut passes = if pointed.is_empty() {
@@ -960,11 +971,21 @@ fn passes(
         free.passes.into_iter().chain(passes).collect()
     };
     // Then whole turns take the tool to the rotary axis past each point.
+    let mut turns_down = Vec::new();
     for end in &pointed {
-        passes.extend(along.point_turns(end, parameters, (start, TURN_STEP), context)?);
+        turns_down.extend(along.point_turns(end, parameters, (start, TURN_STEP), context)?);
     }
+    let point_load = crate::load_relief::unrelieved(
+        input,
+        &turns_down,
+        parameters,
+        "Finish to a point's turns down to the rotary axis",
+    );
+    passes.extend(turns_down);
     along.mark_low_links(&mut passes);
     let mut warnings = free.warnings;
+    warnings.extend(free_load);
+    warnings.extend(point_load);
     warnings.extend(crate::finishing::point_warnings(
         input,
         &pointed,
@@ -973,17 +994,19 @@ fn passes(
     let mut spaced_note = None;
     if let Some((settings, outcome)) = &spaced {
         spaced_note = Some(outcome.note(settings));
-        warnings.extend(outcome.warning(settings, &adaptive::Limits::OWNER, parameter::SCALLOP));
+        warnings.extend(outcome.warning(settings, &settings.limits(), parameter::SCALLOP));
     }
     warnings.extend(faces::held_warning(&held));
     warnings.extend(crate::finishing::across_axis_warning(
         region,
         "Axial finishing",
     ));
+    warnings.extend(relief.warnings);
     let notes = faces::note(&turns)
         .into_iter()
         .chain(spaced_note)
         .chain(layered)
+        .chain(relief.note)
         .chain(free.notes)
         .collect();
     Ok((passes, notes, warnings))
@@ -1131,7 +1154,7 @@ fn adaptive_passes(
         intervals,
         input.tool,
         &settings,
-        &adaptive::Limits::OWNER,
+        &settings.limits(),
         points,
         context,
     )?;

@@ -381,6 +381,15 @@ priority = 79
 # PATH-QUALITY 29 Nov 2026 (issue #1013): its thread-count test, which also compares the
 # posted bytes through both posts at 1, 2 and 8 threads, 110 s alone in release (19 s
 # when it compared toolpaths only).
+# CI-HYGIENE 3 Dec 2026 (OI-2330): seven tests over a minute that no profile listed, each
+# alone (-j 1) and uninstrumented on main f62e8f2d, on the lane's 4-core container:
+#    252.4 s  openchuck-path::integration finish_to_a_point::req_nfr_06_req_gc_07_finish_to_a_point_is_the_same_at_one_two_and_many_threads
+#    106.6 s  openchuck-app::integration flute_check::req_sim_16_req_ui_08_the_tool_load_warning_offers_roughing_first_and_undo_restores_it
+#    104.6 s  openchuck-app::integration facing_approach::req_op_24_req_set_09_round_facing_beside_a_grip_keeps_its_ring_with_a_stock_to_leave
+#     95.7 s  openchuck-app::integration adaptive_example::req_op_04_req_nfr_12_the_tutorial_piece_is_finished_to_a_point
+#     77.1 s  openchuck-path::integration finish_to_a_point::req_op_04_a_point_at_the_start_of_the_part_is_finished_to
+#     74.5 s  openchuck-path::integration finish_to_a_point::req_op_04_adaptive_spacing_measures_and_adds_passes_past_the_point
+#     69.1 s  openchuck-path::integration tool_gap::req_op_12_tool_gap_agrees_with_the_independent_checker
 # STALETAB 6 Nov 2026 (issue #558): stale_setup_edits' free end held and generated again,
 # 67.6 s uninstrumented beside the file's other eleven tests (58.7 s with fewer alongside).
 # SIMUL-EDGE 29 Nov 2026 (plan step 2, Q-O2): step_accuracy's flat end resting within the
@@ -392,6 +401,13 @@ priority = 79
 default-filter = '''not (
     test(~finest_setting_is_within)
   | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count))
+  | (binary_id(=openchuck-path::integration) & test(=finish_to_a_point::req_nfr_06_req_gc_07_finish_to_a_point_is_the_same_at_one_two_and_many_threads))
+  | (binary_id(=openchuck-path::integration) & test(=finish_to_a_point::req_op_04_a_point_at_the_start_of_the_part_is_finished_to))
+  | (binary_id(=openchuck-path::integration) & test(=finish_to_a_point::req_op_04_adaptive_spacing_measures_and_adds_passes_past_the_point))
+  | (binary_id(=openchuck-path::integration) & test(=tool_gap::req_op_12_tool_gap_agrees_with_the_independent_checker))
+  | (binary_id(=openchuck-app::integration) & test(=flute_check::req_sim_16_req_ui_08_the_tool_load_warning_offers_roughing_first_and_undo_restores_it))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_set_09_round_facing_beside_a_grip_keeps_its_ring_with_a_stock_to_leave))
+  | (binary_id(=openchuck-app::integration) & test(=adaptive_example::req_op_04_req_nfr_12_the_tutorial_piece_is_finished_to_a_point))
   | (binary_id(=openchuck-geom::pick) & test(=calibration::req_ui_04_work_units_keep_their_calibrated_time))
   | (binary_id(=openchuck-sim::budget) & test(=req_sim_03_req_nfr_04_reference_job_meets_the_budget))
   | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_1_mm_to_leave_on_the_baluster_bar_generates))
@@ -507,10 +523,18 @@ default-filter = '''not (
 # SIMUL-EDGE 29 Nov 2026: step_accuracy's flat end within the refinement bound, 96 s (see the coverage profile).
 # SIMUL-EDGE 2 Dec 2026: step_accuracy's selection set holding a flat end's contact, 151 s (see the coverage profile).
 # PATH-QUALITY 29 Nov 2026 (issue #1013): facing_approach's thread-count test of Round on the Baluster bar, 110 s (see the coverage profile).
+# CI-HYGIENE 3 Dec 2026 (OI-2330): seven tests over a minute, 69 to 252 s (see the coverage profile).
 # TABS-CHECK 1 Nov 2026: the sixteen tests added to the coverage profile above (times there).
 default-filter = '''
     test(~finest_setting_is_within)
   | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count))
+  | (binary_id(=openchuck-path::integration) & test(=finish_to_a_point::req_nfr_06_req_gc_07_finish_to_a_point_is_the_same_at_one_two_and_many_threads))
+  | (binary_id(=openchuck-path::integration) & test(=finish_to_a_point::req_op_04_a_point_at_the_start_of_the_part_is_finished_to))
+  | (binary_id(=openchuck-path::integration) & test(=finish_to_a_point::req_op_04_adaptive_spacing_measures_and_adds_passes_past_the_point))
+  | (binary_id(=openchuck-path::integration) & test(=tool_gap::req_op_12_tool_gap_agrees_with_the_independent_checker))
+  | (binary_id(=openchuck-app::integration) & test(=flute_check::req_sim_16_req_ui_08_the_tool_load_warning_offers_roughing_first_and_undo_restores_it))
+  | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_set_09_round_facing_beside_a_grip_keeps_its_ring_with_a_stock_to_leave))
+  | (binary_id(=openchuck-app::integration) & test(=adaptive_example::req_op_04_req_nfr_12_the_tutorial_piece_is_finished_to_a_point))
   | (binary_id(=openchuck-geom::pick) & test(=calibration::req_ui_04_work_units_keep_their_calibrated_time))
   | (binary_id(=openchuck-sim::budget) & test(=req_sim_03_req_nfr_04_reference_job_meets_the_budget))
   | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_op_24_req_nfr_07_round_facing_to_22_with_1_mm_to_leave_on_the_baluster_bar_generates))
@@ -607,3 +631,13 @@ default-filter = '''
   | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces))
   | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_contact))
 '''
+
+# Decision record 0725 (issue #1045, from the review of #1042): the two calibration checks
+# compare their times with the runner's recorded values, so they run alone in the nightly
+# run too; other long tests on the same cores would make them read slow and flag false drift.
+[[profile.long.overrides]]
+filter = '''
+    (binary_id(=openchuck-geom::pick) & test(=calibration::req_ui_04_work_units_keep_their_calibrated_time))
+  | (binary_id(=openchuck-sim::budget) & test(=req_sim_03_req_nfr_04_reference_job_meets_the_budget))
+'''
+threads-required = "num-cpus"

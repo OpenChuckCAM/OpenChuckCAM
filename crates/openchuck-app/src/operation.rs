@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use openchuck_path::extend;
+use openchuck_path::load_relief::parameter::TOOL_LOAD_LIMIT;
 use openchuck_path::params::{EntryParameters, EntryStyle, ParameterKind, names};
 use openchuck_path::roughing::{self, parameter::STEPDOWN};
 use openchuck_path::{
@@ -84,6 +85,8 @@ pub(crate) fn stored_values(operation: &Operation) -> BTreeMap<String, Parameter
         // The application's own settings, which no strategy takes (the
         // tool-load limit, SIM-16), stay with the application.
         .filter(|(k, _)| k.as_str() != crate::tool_load::LARGEST_CUT_SECTION)
+        // Nor is the limit Limit tool load holds to, which comes from it.
+        .filter(|(k, _)| k.as_str() != TOOL_LOAD_LIMIT)
         .map(|(k, v)| {
             let v = match v {
                 openchuck_project::ParameterValue::Integer(v) => ParameterValue::Integer(*v),
@@ -262,6 +265,17 @@ pub fn parameter_values(
         values.insert(
             extend::parameter::EXTEND_DISTANCE.to_owned(),
             ParameterValue::Number(extend::default_distance(snapshot.tool.diameter.0)),
+        );
+    }
+    // Limit tool load holds each layer to the limit the simulation measures
+    // the operation against: its own Largest cut section, else the one from
+    // its tool (OP-29; decision record 0698, Q3 and Q4).
+    if schema.get(TOOL_LOAD_LIMIT).is_some()
+        && let Some(limit) = crate::tool_load::limit(project, operation)
+    {
+        values.insert(
+            TOOL_LOAD_LIMIT.to_owned(),
+            ParameterValue::Number(limit.value),
         );
     }
     // Pencil clean-up does not cut a stretch shorter than the tool's
@@ -525,6 +539,17 @@ fn named_in(operation: &Operation, registry: Option<&Registry>, error: AppError)
     let name = &operation.name;
     match path {
         PathError::Cancelled => AppError::Path(PathError::Cancelled),
+        PathError::OutOfMemory {
+            reached,
+            limit,
+            work_limit,
+        } => AppError::MemoryStop {
+            name: name.clone(),
+            reached,
+            limit,
+            work_limit,
+            memory: None,
+        },
         PathError::Refused {
             topic,
             text,
@@ -1784,12 +1809,16 @@ fn check_travel_along(
 /// differs from the strategy's schema: edge following on a STEP part takes
 /// the B-rep crease angle (decision 0056); the distance past the stock
 /// follows the tool (decision 0212); pencil clean-up's shortest cut is the
-/// tool's diameter (decision record 0684 item 3).
+/// tool's diameter (decision record 0684 item 3); Limit tool load's limit is
+/// the operation's tool-load limit (OP-29).
 pub(crate) fn default_override(
     project: &Project,
     operation: &Operation,
     name: &str,
 ) -> Option<f64> {
+    if name == TOOL_LOAD_LIMIT {
+        return crate::tool_load::limit(project, operation).map(|l| l.value);
+    }
     if name == extend::parameter::EXTEND_DISTANCE {
         let tool = operation.tool?;
         let snapshot = project.tools().iter().find(|t| t.id == tool)?;
@@ -2354,6 +2383,10 @@ impl StockModel for LeftByEarlier<'_> {
         radius: f64,
     ) -> Option<f64> {
         self.0.top_over_disc(centre, axis, radius)
+    }
+
+    fn top_over_disc_margin(&self) -> f64 {
+        self.0.top_over_disc_margin()
     }
 
     fn reach_profile(&self) -> Option<openchuck_path::ReachProfile> {

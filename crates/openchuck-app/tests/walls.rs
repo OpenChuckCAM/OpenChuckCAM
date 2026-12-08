@@ -121,6 +121,8 @@ pub(super) fn build_with(
             plunge_feed: FeedRate(150.0),
             stepover: Millimetres(2.0),
             stepdown: Millimetres(1.0),
+
+            largest_cut_section: None,
         },
     );
     let snapshot = ToolSnapshot {

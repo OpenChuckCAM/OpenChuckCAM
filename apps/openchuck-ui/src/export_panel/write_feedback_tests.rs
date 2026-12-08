@@ -375,6 +375,47 @@ fn req_gc_05_req_gc_12_the_previewed_names_are_the_names_written() {
     assert_eq!(written, expected);
 }
 
+/// The first setup sheet (HTML) written into the rig's output folder.
+fn written_sheet(rig: &Rig) -> String {
+    let path = std::fs::read_dir(rig.dir.join("out"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "html"))
+        .expect("a setup sheet was written");
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// GC-12, UI-18, decision 0737 item 7: the dialog's "Setup sheet units"
+/// default to the display unit, the user's choice wins, and the sheet written
+/// is in the unit shown.
+#[test]
+fn req_gc_12_req_ui_18_the_setup_sheet_unit_defaults_to_the_display_unit() {
+    const BANNER: &str = "Lengths on this sheet are in inches.";
+    // Millimetres shown: a millimetre sheet.
+    let mut rig = Rig::new("sheet-unit-default");
+    assert!(drawn(&rig, "Setup sheet units"));
+    rig.click("Write G-code");
+    assert!(!written_sheet(&rig).contains(BANNER));
+    // Inches shown: the sheet follows, with no choice made.
+    let mut rig = Rig::new("sheet-unit-follows");
+    crate::units::set_display(&rig.ctx, crate::units::Display::Inches);
+    rig.settle();
+    rig.click("Write G-code");
+    assert!(written_sheet(&rig).contains(BANNER));
+    // A choice made in the dialog beats the display unit.
+    let mut rig = Rig::new("sheet-unit-chosen");
+    crate::units::set_display(&rig.ctx, crate::units::Display::Inches);
+    rig.settle();
+    rig.click("mm");
+    rig.click("Write G-code");
+    assert!(!written_sheet(&rig).contains(BANNER));
+    // And the other way round.
+    let mut rig = Rig::new("sheet-unit-chosen-in");
+    rig.click("in");
+    rig.click("Write G-code");
+    assert!(written_sheet(&rig).contains(BANNER));
+}
+
 /// Issue 308: a template that cannot name the files says why and blocks
 /// Write G-code; nothing is written.
 #[test]

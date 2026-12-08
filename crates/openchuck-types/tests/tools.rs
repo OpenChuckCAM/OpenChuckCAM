@@ -454,6 +454,7 @@ fn data() -> CuttingData {
         plunge_feed: FeedRate(300.0),
         stepover: Millimetres(2.4),
         stepdown: Millimetres(1.5),
+        largest_cut_section: None,
     }
 }
 
@@ -588,6 +589,7 @@ fn sample_data() -> CuttingData {
         plunge_feed: FeedRate(500.0),
         stepover: Millimetres(2.0),
         stepdown: Millimetres(3.0),
+        largest_cut_section: None,
     }
 }
 
@@ -656,4 +658,29 @@ fn req_tl_02_req_nfr_07_a_stick_out_lies_between_the_flutes_and_the_overall_leng
     let text = serde_json::to_string(&t).unwrap();
     assert!(text.contains("\"stick_out\":30.0"), "{text}");
     assert_eq!(serde_json::from_str::<Tool>(&text).unwrap(), t);
+}
+
+/// A cutting-data entry's Largest cut section is optional, must be finite
+/// and above zero when set, and is written only when set (SIM-16, TL-05,
+/// NFR-07; decision record 0698, Q3).
+#[test]
+fn req_sim_16_req_tl_05_a_largest_cut_section_is_optional_positive_and_written_only_when_set() {
+    let t = tool(ToolShape::FlatEnd);
+    let mut d = data();
+    d.validate(&t, "cutting_data.oak").unwrap();
+    let text = serde_json::to_string(&d).unwrap();
+    assert!(!text.contains("largest_cut_section"), "{text}");
+    d.largest_cut_section = Some(3.17);
+    d.validate(&t, "cutting_data.oak").unwrap();
+    let text = serde_json::to_string(&d).unwrap();
+    assert!(text.contains("\"largest_cut_section\":3.17"), "{text}");
+    assert_eq!(serde_json::from_str::<CuttingData>(&text).unwrap(), d);
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        d.largest_cut_section = Some(bad);
+        let err = d.validate(&t, "cutting_data.oak").unwrap_err().to_string();
+        assert!(
+            err.contains("cutting_data.oak.largest_cut_section"),
+            "{bad}: {err}"
+        );
+    }
 }

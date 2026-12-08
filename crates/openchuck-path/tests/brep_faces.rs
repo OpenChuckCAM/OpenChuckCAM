@@ -851,6 +851,117 @@ fn capped_cylinder() -> BrepModel {
     }
 }
 
+/// A cylinder wall of radius `r` and length `h` on Z, from `u0` to `u1`
+/// round, trimmed by the loop round its parameter box as the kernel gives
+/// it: the corner at the far end of the edge at `u0` is a rounding off the
+/// edge (4.1389114358025836e-13 on the hub of issue #801's part), so that
+/// edge leans a hair into the face.
+fn wall(id: u32, r: f64, h: f64, u0: f64, u1: f64) -> BrepFace {
+    let tess = grid_mesh(
+        |s, t| {
+            let a = u0 + (u1 - u0) * s;
+            p3(r * a.cos(), r * a.sin(), h * t)
+        },
+        48,
+        1,
+    );
+    face(
+        id,
+        Surface::Cylinder {
+            frame: z_frame(Point3::ORIGIN),
+            radius: r,
+        },
+        [u0, u1, 0.0, h],
+        vec![vec![
+            (u0, 0.0),
+            (u1, 0.0),
+            (u1, h),
+            (u0 + 4.138_911_435_802_583_6e-13, h),
+        ]],
+        false,
+        tess,
+    )
+}
+
+/// The rays of a fan in the plane of `z`, aimed from 50 mm out at the wall's
+/// point at `angle` and a hair (in Y) either side of it, each with where it
+/// should land.
+fn rays_at(angle: f64, r: f64, z: f64) -> Vec<(Point3, UnitVec3, Point3)> {
+    let (s, c) = angle.sin_cos();
+    [
+        0.0, 1e-16, -1e-16, 1e-15, -1e-15, 1e-13, -1e-13, 1e-11, -1e-11,
+    ]
+    .into_iter()
+    .map(|hair| {
+        // Across the ray, in the section's plane.
+        let off = Vec3::new(-s, c, 0.0) * hair;
+        let target = p3(r * c, r * s, z) + off;
+        let origin = p3(50.0 * c, 50.0 * s, z) + off;
+        (origin, unit(-c, -s, 0.0), target)
+    })
+    .collect()
+}
+
+/// IMP-02, OP-20 (issue #1043): a ray aimed at the seam of a closed face
+/// meets the part there. The loop's edge along the seam is a rounding off
+/// the seam (see `wall`), which leaves a sliver some 1e-13 of a radian wide
+/// that the trim test puts outside the face on both sides of the seam. A
+/// ray aimed at the seam itself fell in it, passed through the part, and
+/// whatever read it (simultaneous finishing's test of what its drive can
+/// see) took a surface in plain view for hidden.
+#[test]
+fn req_imp_02_req_op_20_a_ray_at_the_seam_of_a_closed_face_meets_it() {
+    let (r, h) = (5.0, 10.0);
+    let model = BrepModel {
+        faces: vec![wall(0, r, h, 0.0, TAU)],
+        ..BrepModel::default()
+    };
+    let s = BrepSurface::new(&model).unwrap();
+    for z in [1.446_168_547_879_807_4, 2.5, 7.0] {
+        for (origin, d, target) in rays_at(0.0, r, z) {
+            let hit = s
+                .cast_ray(origin, d, 60.0)
+                .unwrap_or_else(|| panic!("the ray from {origin:?} passes through the seam"));
+            assert!(
+                hit.point.distance(target) < 1e-9 && (hit.distance - 45.0).abs() < 1e-9,
+                "the ray from {origin:?} lands at {:?}",
+                hit.point
+            );
+            assert!(hit.normal.get().x > 0.999_999);
+        }
+    }
+}
+
+/// IMP-02, OP-20 (issue #1043): a ray aimed at the edge two faces share
+/// meets one of them: the same sliver, between two faces.
+#[test]
+fn req_imp_02_req_op_20_a_ray_at_an_edge_two_faces_share_meets_the_part() {
+    let (r, h) = (5.0, 10.0);
+    let model = BrepModel {
+        faces: vec![wall(0, r, h, 0.0, PI), wall(1, r, h, PI, TAU)],
+        ..BrepModel::default()
+    };
+    let s = BrepSurface::new(&model).unwrap();
+    for angle in [0.0, PI] {
+        for (origin, d, target) in rays_at(angle, r, 4.0) {
+            let hit = s
+                .cast_ray(origin, d, 60.0)
+                .unwrap_or_else(|| panic!("the ray from {origin:?} passes between the faces"));
+            assert!(
+                hit.point.distance(target) < 1e-9 && (hit.distance - 45.0).abs() < 1e-9,
+                "the ray from {origin:?} lands at {:?}",
+                hit.point
+            );
+        }
+    }
+    // Away from the wall's ends the faces still end: a ray past the end of
+    // the part meets nothing.
+    assert!(
+        s.cast_ray(p3(50.0, 0.0, h + 1e-6), unit(-1.0, 0.0, 0.0), 60.0)
+            .is_none()
+    );
+}
+
 #[test]
 fn req_imp_02_source_project_and_cast_ray_report_the_face() {
     let model = capped_cylinder();

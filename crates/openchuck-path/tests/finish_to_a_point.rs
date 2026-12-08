@@ -801,3 +801,68 @@ fn req_nfr_07_req_op_04_indexed_run_outs_count_towards_the_most_points() {
         );
     }
 }
+
+#[test]
+fn req_op_29_req_nfr_07_the_run_past_a_point_counts_towards_most_points_for_layers() {
+    // CodeRabbit's follow-up on #1136: helical finishing relieves its run
+    // past a point after its passes, and the layers of both count towards
+    // the operation's one Most points for layers. At a 0.3 mm² limit on
+    // this part the passes' layers come to about 90,000 points and both
+    // together to about 115,000: a setting of 100,000 is refused, and
+    // 200,000 is not.
+    let f = pointed();
+    let with = |most: i64| {
+        let mut v = values(&HelicalFinishing, true);
+        v.insert("limit_tool_load".to_owned(), ParameterValue::Flag(true));
+        v.insert("tool_load_limit".to_owned(), ParameterValue::Number(0.3));
+        v.insert("relief_points".to_owned(), ParameterValue::Integer(most));
+        run(|ctx| generate(&HelicalFinishing, &f.input(), &v, ctx)).map_err(|e| e.to_string())
+    };
+    let err = with(100_000).unwrap_err();
+    assert!(err.contains("Most points for layers"), "{err}");
+    assert!(with(200_000).is_ok());
+}
+
+#[test]
+fn req_op_29_finish_to_a_points_turns_past_the_limit_are_warned_by_place() {
+    // CodeRabbit on #1136: Finish to a point's turns down to the axis step
+    // down by the Stepdown, which Limit tool load leaves as it is; past the
+    // limit with the whole tool cutting, each strategy says so, indexed
+    // finishing too. 1 mm Stepdown against 1 mm² over a 3.175 mm ball.
+    let f = pointed();
+    for s in [
+        &HelicalFinishing as &dyn Strategy,
+        &AxialFinishing,
+        &IndexedFinishing,
+    ] {
+        let mut v = values(s, true);
+        v.insert("limit_tool_load".to_owned(), ParameterValue::Flag(true));
+        v.insert("tool_load_limit".to_owned(), ParameterValue::Number(1.0));
+        let p = path(s, &f, &v);
+        assert!(
+            p.notices.iter().any(|n| n
+                .text
+                .contains("does not relieve Finish to a point's turns")),
+            "{}: {:?}",
+            s.name(),
+            p.notices
+        );
+    }
+}
+
+#[test]
+fn req_op_29_both_reliefs_of_helical_finishing_are_noted() {
+    // CodeRabbit on #1136: where helical finishing relieves both its passes
+    // and its run past a point, the operation notes both.
+    let f = pointed();
+    let mut v = values(&HelicalFinishing, true);
+    v.insert("limit_tool_load".to_owned(), ParameterValue::Flag(true));
+    v.insert("tool_load_limit".to_owned(), ParameterValue::Number(0.3));
+    let p = path(&HelicalFinishing, &f, &v);
+    let notes = p
+        .notices
+        .iter()
+        .filter(|n| n.text.starts_with("Limit tool load cut"))
+        .count();
+    assert_eq!(notes, 2, "{:?}", p.notices);
+}

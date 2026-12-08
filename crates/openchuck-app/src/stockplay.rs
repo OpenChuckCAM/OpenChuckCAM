@@ -36,8 +36,16 @@ use crate::{AppError, Application, JobHandle, Regeneration};
 /// must is refused with a hint to raise it or to coarsen the simulation cell.
 pub const DEFAULT_PLAYBACK_MEMORY: usize = 1_536 * 1024 * 1024;
 
-/// The fewest moves between two checkpoints inside an operation.
-pub(crate) const MIN_CHECKPOINT_SPACING: usize = 1_000;
+/// The memory the deviation points A and B may hold by default, in bytes:
+/// the user's setting "Memory for deviation data" changes it (decision
+/// 0747).
+pub const DEFAULT_DEVIATION_MEMORY: usize = 1024 * 1024 * 1024;
+
+/// The replay time between two checkpoints inside an operation (issue
+/// #1183): one is kept once about this much simulation has passed since the
+/// last, measured as the simulation runs, if the memory allows it. A jump
+/// then replays about this long at most where the memory is enough.
+pub(crate) const CHECKPOINT_REPLAY: std::time::Duration = std::time::Duration::from_millis(250);
 
 struct SetupPlay {
     id: SetupId,
@@ -57,6 +65,127 @@ struct SetupPlay {
     finished: std::sync::OnceLock<Arc<StockSurface>>,
 }
 
+/// One of the two deviation points the user holds (decision 0747).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Mark {
+    /// Point A.
+    A,
+    /// Point B.
+    B,
+}
+
+impl Mark {
+    /// Both points, A first.
+    pub const BOTH: [Mark; 2] = [Mark::A, Mark::B];
+
+    /// The point's letter.
+    #[must_use]
+    pub fn letter(self) -> char {
+        match self {
+            Mark::A => 'A',
+            Mark::B => 'B',
+        }
+    }
+}
+
+/// What a held point keeps: where it is, the samples of its comparison, and
+/// its cut part in the compact form (whole-triangle colours, no picker),
+/// which is let go past the memory cap and made again when shown.
+struct Held {
+    cursor: Cursor,
+    setup: SetupId,
+    samples: Arc<SurfaceSamples>,
+    compact: Option<Arc<StockSurface>>,
+    /// The order points were held in, the older having the smaller number.
+    order: u64,
+}
+
+impl Held {
+    fn bytes(&self) -> usize {
+        self.samples.memory_bytes() + self.compact.as_ref().map_or(0, |c| c.memory_bytes())
+    }
+}
+
+/// The deviation points A and B and the cap on what they hold.
+struct HeldPoints {
+    a: Option<Held>,
+    b: Option<Held>,
+    next_order: u64,
+    limit: usize,
+}
+
+impl HeldPoints {
+    fn slot(&self, mark: Mark) -> &Option<Held> {
+        match mark {
+            Mark::A => &self.a,
+            Mark::B => &self.b,
+        }
+    }
+
+    fn slot_mut(&mut self, mark: Mark) -> &mut Option<Held> {
+        match mark {
+            Mark::A => &mut self.a,
+            Mark::B => &mut self.b,
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        self.a.iter().chain(self.b.iter()).map(Held::bytes).sum()
+    }
+
+    /// Holds `held` in the free place, else in the older point's (a third
+    /// replaces the older). A job stopped by now holds nothing: the check is
+    /// made here, before any place changes (decision 0747).
+    fn hold(&mut self, held: Held, context: &JobContext<'_>) -> Result<Mark, AppError> {
+        context.check_cancelled()?;
+        let mark = Mark::BOTH
+            .into_iter()
+            .find(|m| self.slot(*m).is_none())
+            .unwrap_or_else(|| {
+                let order = |m: Mark| self.slot(m).as_ref().map(|h| h.order);
+                if order(Mark::A) <= order(Mark::B) {
+                    Mark::A
+                } else {
+                    Mark::B
+                }
+            });
+        let order = self.next_order;
+        self.next_order += 1;
+        *self.slot_mut(mark) = Some(Held { order, ..held });
+        self.enforce();
+        Ok(mark)
+    }
+
+    /// Lets go of compact forms, the older point's first, until the points
+    /// hold no more than the cap or only samples are left.
+    fn enforce(&mut self) {
+        let mut order: Vec<(u64, Mark)> = Mark::BOTH
+            .into_iter()
+            .filter_map(|m| self.slot(m).as_ref().map(|h| (h.order, m)))
+            .collect();
+        order.sort_by_key(|(order, _)| *order);
+        for (_, mark) in order {
+            if self.bytes() <= self.limit {
+                return;
+            }
+            if let Some(held) = self.slot_mut(mark).as_mut() {
+                held.compact = None;
+            }
+        }
+    }
+}
+
+/// Keeps generated points from being held while it lives (see
+/// [`StockPlayback::pause_point_commits`]).
+#[doc(hidden)]
+pub struct PointCommitPause<'a>(#[allow(dead_code)] std::sync::MutexGuard<'a, HeldPoints>);
+
+impl std::fmt::Debug for PointCommitPause<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PointCommitPause")
+    }
+}
+
 /// The simulation of every setup with its checkpoints, to give the stock at a
 /// point of the playback.
 pub struct StockPlayback {
@@ -68,6 +197,8 @@ pub struct StockPlayback {
     kept: Mutex<Option<Arc<(usize, Checkpoint)>>>,
     /// How many sample indexes were built, for tests (issue #538).
     samples_built: std::sync::atomic::AtomicUsize,
+    /// The deviation points A and B (decision 0747).
+    points: Mutex<HeldPoints>,
 }
 
 impl std::fmt::Debug for StockPlayback {
@@ -224,6 +355,12 @@ impl StockPlayback {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Whether a sample index has been built, so the first colours of this
+    /// playback are not waiting for it (decision 0740 item 3).
+    pub fn index_built(&self) -> bool {
+        self.samples_built() > 0
+    }
+
     /// The sample index of the setup at `index`, built from the run's final
     /// comparison the first time it is asked for. `None` when the run has no
     /// comparison for that setup.
@@ -256,6 +393,19 @@ impl StockPlayback {
             .as_ref()
     }
 
+    /// The last group of the setup at `index` that has moves: the one after
+    /// which its stock is final, whatever empty operations follow it.
+    fn last_group_with_moves(&self, index: usize) -> Option<usize> {
+        let path = &self.timeline.run().toolpath;
+        self.setups
+            .get(index)?
+            .groups
+            .iter()
+            .rev()
+            .copied()
+            .find(|g| path.groups.get(*g).is_some_and(|g| !g.segments.is_empty()))
+    }
+
     /// The setup whose stock `cursor` shows, by its place in `setups`, and
     /// whether that stock is the setup's final one: every move of its last
     /// group done.
@@ -280,11 +430,7 @@ impl StockPlayback {
             .iter()
             .position(|s| s.groups.contains(&group))
             .ok_or_else(|| AppError::Playback("no simulation covers this move".to_owned()))?;
-        let last = self
-            .setups
-            .get(index)
-            .and_then(|s| s.groups.last())
-            .is_some_and(|g| *g == group);
+        let last = self.last_group_with_moves(index) == Some(group);
         Ok((index, last && done_in_group))
     }
 
@@ -307,7 +453,7 @@ impl StockPlayback {
     /// move.
     fn final_cursor(&self, index: usize) -> Option<Cursor> {
         let path = &self.timeline.run().toolpath;
-        let last = *self.setups.get(index)?.groups.last()?;
+        let last = self.last_group_with_moves(index)?;
         let before: usize = path
             .groups
             .get(..last)?
@@ -357,6 +503,64 @@ impl StockPlayback {
         self.setup_at(cursor).is_ok_and(|(_, finished)| finished)
     }
 
+    fn points(&self) -> std::sync::MutexGuard<'_, HeldPoints> {
+        self.points.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Holds the points' lock until the returned guard is dropped, so that a
+    /// generation reaching its commit waits there: a test stops the job while
+    /// it waits, with no dependence on scheduling (decision 0747).
+    #[doc(hidden)]
+    pub fn pause_point_commits(&self) -> PointCommitPause<'_> {
+        PointCommitPause(self.points())
+    }
+
+    /// Where the point `mark` is, when it is held.
+    pub fn held_cursor(&self, mark: Mark) -> Option<Cursor> {
+        self.points().slot(mark).as_ref().map(|h| h.cursor)
+    }
+
+    /// The point held at exactly `cursor`, if any.
+    pub fn mark_at(&self, cursor: Cursor) -> Option<Mark> {
+        let points = self.points();
+        Mark::BOTH
+            .into_iter()
+            .find(|m| points.slot(*m).as_ref().is_some_and(|h| h.cursor == cursor))
+    }
+
+    /// Lets go of the point `mark`, so it keeps nothing.
+    pub fn release(&self, mark: Mark) {
+        *self.points().slot_mut(mark) = None;
+    }
+
+    /// The memory the held points keep, in bytes.
+    pub fn deviation_bytes(&self) -> usize {
+        self.points().bytes()
+    }
+
+    /// Whether the point `mark` keeps its cut part in the compact form (it
+    /// does not past the cap: only its samples are kept).
+    pub fn compact_kept(&self, mark: Mark) -> bool {
+        self.points()
+            .slot(mark)
+            .as_ref()
+            .is_some_and(|h| h.compact.is_some())
+    }
+
+    /// Sets the cap on what the held points keep ("Memory for deviation
+    /// data"), letting go of the compact forms the new cap does not fit.
+    pub fn set_deviation_memory(&self, bytes: usize) {
+        let mut points = self.points();
+        points.limit = bytes;
+        points.enforce();
+    }
+
+    /// Holds a generated point (see [`HeldPoints::hold`]). Returns the place
+    /// taken.
+    fn hold(&self, held: Held, context: &JobContext<'_>) -> Result<Mark, AppError> {
+        self.points().hold(held, context)
+    }
+
     /// How many checkpoints are kept in all.
     pub fn checkpoints(&self) -> usize {
         self.setups
@@ -371,9 +575,10 @@ impl Application {
     /// that the stock at any move can be shown (SIM-04). The pipeline's own
     /// simulation keeps none (decision 0025 item 7). The checkpoints and the
     /// copies a replay holds never pass `memory` bytes (the user's setting;
-    /// [`DEFAULT_PLAYBACK_MEMORY`] by default): they are spaced evenly to
-    /// fill it, never closer than 1,000 moves, and one that would pass it is
-    /// not kept (decision record 0322). Fails, naming the setting and the
+    /// [`DEFAULT_PLAYBACK_MEMORY`] by default): they are kept about every
+    /// [`CHECKPOINT_REPLAY`] of simulation, never closer than an even
+    /// spacing that fills the memory (issue #1183), and one that would pass
+    /// it is not kept (decision record 0322). Fails, naming the setting and the
     /// cell, when the copies at the start and after each operation would not
     /// fit.
     pub fn start_stock_playback(
@@ -478,7 +683,8 @@ impl Application {
                             simulator
                         }
                         None => Simulator::new(stock, machine, every)
-                            .with_checkpoint_budget(memory.saturating_sub(held)),
+                            .with_checkpoint_budget(memory.saturating_sub(held))
+                            .with_checkpoint_replay(CHECKPOINT_REPLAY),
                     };
                     for g in groups.iter().filter(|_| !from_run) {
                         context.check_cancelled()?;
@@ -516,6 +722,12 @@ impl Application {
                     setups,
                     kept: Mutex::new(None),
                     samples_built: std::sync::atomic::AtomicUsize::new(0),
+                    points: Mutex::new(HeldPoints {
+                        a: None,
+                        b: None,
+                        next_order: 0,
+                        limit: DEFAULT_DEVIATION_MEMORY,
+                    }),
                 })
             })
     }
@@ -625,6 +837,141 @@ impl Application {
                     }
                     Ok(())
                 })
+            },
+        )
+    }
+
+    /// "Generate current deviation data": measures the stock at `cursor`
+    /// afresh against the finished part, and holds the result as point A or
+    /// B of `playback` (the free one, else the older), as a job (the owner's
+    /// decision of 26 Nov 2026, decision 0747). Gives the point taken. A
+    /// generation stopped holds nothing.
+    pub fn start_current_deviation(
+        &self,
+        playback: &Arc<StockPlayback>,
+        cursor: Cursor,
+    ) -> JobHandle<Mark> {
+        let playback = Arc::clone(playback);
+        let location = self.document.location.clone();
+        self.jobs.submit(
+            "generate deviation data",
+            self.events_tx.clone(),
+            move |context| {
+                let (index, _) = playback.setup_at(cursor)?;
+                let setup = playback.setups.get(index).ok_or_else(|| {
+                    AppError::Playback("no simulation covers this move".to_owned())
+                })?;
+                let run = Arc::clone(playback.timeline.run());
+                let setup_ref = run
+                    .project
+                    .setup(setup.id)
+                    .ok_or_else(|| AppError::Playback("the setup has no part".to_owned()))?;
+                let model = setup_ref
+                    .part
+                    .and_then(|id| run.project.models().iter().find(|m| m.id == id))
+                    .ok_or_else(|| AppError::Playback("the setup has no part".to_owned()))?;
+                let cell = run.project.simulation().cell.0;
+                context.check_cancelled()?;
+                let part = crate::model::setup_part(&location, model, setup_ref, context)?;
+                // The file is read now: a part edited behind the application
+                // is not the one the run was made with (decision 0492).
+                if part.hash != model.hash {
+                    return Err(AppError::PartChanged(model.label()));
+                }
+                let target = crate::workholding::setup_deviation_target(setup_ref, part.mesh)?;
+                let stock = playback.stock_at(cursor, context)?;
+                context.check_cancelled()?;
+                let options = DeviationOptions::for_cell(cell);
+                let deviation = openchuck_sim::compare_classified(
+                    &stock,
+                    &target.mesh,
+                    &options,
+                    &|t, p, n| target.classify(t, p, n),
+                    context,
+                )?;
+                let mesh = stock_mesh(&stock);
+                drop(stock);
+                context.check_cancelled()?;
+                let samples = Arc::new(SurfaceSamples::with_reach(&deviation.points, None, cell));
+                drop(deviation);
+                // The compact form: whole-triangle colours, no picker.
+                let compact =
+                    StockSurface::new(mesh, setup.id, setup.model, Some(&samples), false, context)?;
+                context.check_cancelled()?;
+                playback.hold(
+                    Held {
+                        cursor,
+                        setup: setup.id,
+                        samples,
+                        compact: Some(Arc::new(compact)),
+                        order: 0,
+                    },
+                    context,
+                )
+            },
+        )
+    }
+
+    /// The cut part of the held point `mark`: its compact form (colours by
+    /// whole triangles, no picker), or with `refine` the full form (faces in
+    /// pieces, and the picker), made from the point's samples. A compact
+    /// form let go past the cap is made again, and kept only if the cap
+    /// allows (decision 0747).
+    pub fn start_held_surface(
+        &self,
+        playback: &Arc<StockPlayback>,
+        mark: Mark,
+        refine: bool,
+    ) -> JobHandle<Arc<StockSurface>> {
+        let playback = Arc::clone(playback);
+        self.jobs.submit(
+            "stock at deviation point",
+            self.events_tx.clone(),
+            move |context| {
+                let (cursor, setup_id, samples, kept) = {
+                    let points = playback.points();
+                    let held = points.slot(mark).as_ref().ok_or_else(|| {
+                        AppError::Playback(format!("point {} is not held", mark.letter()))
+                    })?;
+                    (
+                        held.cursor,
+                        held.setup,
+                        Arc::clone(&held.samples),
+                        held.compact.clone(),
+                    )
+                };
+                if !refine && let Some(kept) = kept {
+                    return Ok(kept);
+                }
+                let setup = playback
+                    .setups
+                    .iter()
+                    .find(|s| s.id == setup_id)
+                    .ok_or_else(|| {
+                        AppError::Playback("no simulation covers this move".to_owned())
+                    })?;
+                let mesh = playback.mesh_at(cursor, context)?;
+                let surface = Arc::new(StockSurface::new(
+                    mesh,
+                    setup.id,
+                    setup.model,
+                    Some(&samples),
+                    refine,
+                    context,
+                )?);
+                if !refine {
+                    let mut points = playback.points();
+                    let limit = points.limit;
+                    let others: usize = points.bytes();
+                    if let Some(held) = points.slot_mut(mark).as_mut()
+                        && held.cursor == cursor
+                        && held.compact.is_none()
+                        && others + surface.memory_bytes() <= limit
+                    {
+                        held.compact = Some(Arc::clone(&surface));
+                    }
+                }
+                Ok(surface)
             },
         )
     }
@@ -997,8 +1344,9 @@ fn add_checkpoint_bytes(
 
 /// The moves between two checkpoints inside the operations, so that copies
 /// of a stock of `stock_bytes` fill `memory` less the `kept` copies that must
-/// be held anyway, over `moves` moves in all; never closer than
-/// [`MIN_CHECKPOINT_SPACING`]. `None` when no copy fits.
+/// be held anyway, over `moves` moves in all: the closest they may be, as
+/// they are also spaced by replay time ([`CHECKPOINT_REPLAY`]). `None` when
+/// no copy fits.
 fn checkpoint_spacing(
     memory: usize,
     stock_bytes: usize,
@@ -1006,13 +1354,13 @@ fn checkpoint_spacing(
     moves: usize,
 ) -> Option<usize> {
     if stock_bytes == 0 {
-        return Some(MIN_CHECKPOINT_SPACING);
+        return Some(1);
     }
     let copies = memory.checked_sub(kept.saturating_mul(stock_bytes))? / stock_bytes;
     if copies == 0 {
         return None;
     }
-    Some(moves.div_ceil(copies + 1).max(MIN_CHECKPOINT_SPACING))
+    Some(moves.div_ceil(copies + 1).max(1))
 }
 
 /// The operation a group came from, for a legend; kept here so a front end
@@ -1028,6 +1376,43 @@ mod tests {
     use super::*;
 
     const MIB: usize = 1024 * 1024;
+
+    fn point(done: usize) -> Held {
+        Held {
+            cursor: Cursor {
+                done,
+                fraction: 0.0,
+            },
+            setup: SetupId::new(),
+            samples: Arc::new(SurfaceSamples::new(&[], 0.1)),
+            compact: None,
+            order: 0,
+        }
+    }
+
+    /// A generation stopped before it holds changes no place, even with both
+    /// held: the check is under the points lock (decision 0747).
+    #[test]
+    fn req_nfr_04_a_stopped_generation_replaces_no_held_point() {
+        use openchuck_types::job::{CancelToken, NoProgress};
+        let mut points = HeldPoints {
+            a: None,
+            b: None,
+            next_order: 0,
+            limit: DEFAULT_DEVIATION_MEMORY,
+        };
+        let live = CancelToken::new();
+        let context = JobContext::new(&live, &NoProgress);
+        assert_eq!(points.hold(point(1), &context).unwrap(), Mark::A);
+        assert_eq!(points.hold(point(2), &context).unwrap(), Mark::B);
+        let stopped = CancelToken::new();
+        stopped.cancel();
+        let context = JobContext::new(&stopped, &NoProgress);
+        assert!(points.hold(point(3), &context).unwrap_err().is_cancelled());
+        let done = |m| points.slot(m).as_ref().map(|h| h.cursor.done);
+        assert_eq!((done(Mark::A), done(Mark::B)), (Some(1), Some(2)));
+        assert_eq!(points.next_order, 2);
+    }
 
     #[test]
     fn req_nfr_04_the_checkpoint_limit_counts_every_setup_together() {
@@ -1055,10 +1440,11 @@ mod tests {
         let (moves, stock, kept) = (290_548, 7_000_000, 5);
         let at = |mb: usize| checkpoint_spacing(mb * MIB, stock, kept, moves).unwrap();
         // About 225 copies in 1,536 MB, so about 1,300 moves apart; about 70
-        // in 512 MB, about 4,000 apart; the floor of 1,000 moves in 8 GB.
+        // in 512 MB, about 4,000 apart; about 1,220 in 8 GB, about 240 apart
+        // (no floor in moves: they are also spaced by replay time).
         assert!((1_200..=1_400).contains(&at(1_536)), "{}", at(1_536));
         assert!((3_700..=4_300).contains(&at(512)), "{}", at(512));
-        assert_eq!(at(8_192), MIN_CHECKPOINT_SPACING);
+        assert!((220..=260).contains(&at(8_192)), "{}", at(8_192));
         // More memory never spaces them further apart.
         let mut last = usize::MAX;
         for mb in (256..=8_192).step_by(256) {
@@ -1068,17 +1454,14 @@ mod tests {
         // The copies inside fit what is left after those that must be kept.
         let every = at(1_536);
         assert!((moves / every + kept) * stock <= 1_536 * MIB);
-        // A short job keeps one every 1,000 moves, as before.
+        // A short job may keep one every few moves; replay time spaces them.
         assert_eq!(
             checkpoint_spacing(1_536 * MIB, stock, kept, 2_000),
-            Some(MIN_CHECKPOINT_SPACING)
+            Some(2_000_usize.div_ceil(226))
         );
         // No room for any inside: only those that must be kept.
         assert_eq!(checkpoint_spacing(kept * stock, stock, kept, moves), None);
         assert_eq!(checkpoint_spacing(0, stock, kept, moves), None);
-        assert_eq!(
-            checkpoint_spacing(1_536 * MIB, 0, kept, moves),
-            Some(MIN_CHECKPOINT_SPACING)
-        );
+        assert_eq!(checkpoint_spacing(1_536 * MIB, 0, kept, moves), Some(1));
     }
 }

@@ -1,0 +1,8 @@
+sim: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+  setup 'Subby Full': 1060 x 440 columns, 19.3 MB; material 161114.8 -> 151638.8 mm3
+    operation 'Propeller tips': 8214 moves, 173183 poses, removed 9476.0 mm3
+      tool load: heaviest cut section 44.19 mm2 (limit 9.00, 322 stretches past it); removal rate 307 mm3/min on average over the cutting time, 2983 at most
+    against the part: 4351520 surface samples, 3588727 counted
+      most material left: 3.0000 mm at (80.863, 8.685, 6.913), at least
+      deepest overcut: 0.0457 mm at (102.638, -8.946, -0.986)
+simulated in 1549.7 s

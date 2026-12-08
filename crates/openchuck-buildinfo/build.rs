@@ -45,6 +45,19 @@ fn main() {
         }
     };
 
+    // The release candidate number, from the tag the release workflow names (decision 0717).
+    let candidate = match probe::release_tag(
+        std::env::var("OPENCHUCK_RELEASE_TAG").ok().as_deref(),
+        &std::env::var("CARGO_PKG_VERSION").unwrap_or_default(),
+        channel,
+    ) {
+        Ok(candidate) => candidate,
+        Err(message) => {
+            eprintln!("error: {message}");
+            std::process::exit(1);
+        }
+    };
+
     let set = |key: &str, value: Option<String>| {
         println!("cargo:rustc-env={key}={}", value.unwrap_or_default());
     };
@@ -58,6 +71,10 @@ fn main() {
     set("OPENCHUCK_BUILD_TARGET", std::env::var("TARGET").ok());
     set("OPENCHUCK_BUILD_CRATES", Some(crates));
     set("OPENCHUCK_BUILD_CHANNEL", Some(channel.to_owned()));
+    set(
+        "OPENCHUCK_BUILD_CANDIDATE",
+        candidate.map(|n| n.to_string()),
+    );
 
     rerun_when_the_tree_changes(&root);
 }
@@ -75,6 +92,7 @@ fn rerun_when_the_tree_changes(root: &Path) {
     }
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
     println!("cargo:rerun-if-env-changed=OPENCHUCK_RELEASE_CHANNEL");
+    println!("cargo:rerun-if-env-changed=OPENCHUCK_RELEASE_TAG");
     let git_path = |what: &str| probe::run("git", root, &["rev-parse", "--git-path", what]);
     let mut watch = vec![git_path("HEAD"), git_path("index")];
     if let Some(branch) = probe::run("git", root, &["symbolic-ref", "-q", "HEAD"]) {

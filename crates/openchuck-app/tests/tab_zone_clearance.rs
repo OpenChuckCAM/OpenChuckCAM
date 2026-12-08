@@ -65,6 +65,8 @@ fn snapshot(id: ToolId, number: u32, name: &str, shape: ToolShape) -> ToolSnapsh
             plunge_feed: FeedRate(300.0),
             stepover: Millimetres(2.0),
             stepdown: Millimetres(3.0),
+
+            largest_cut_section: None,
         },
     );
     ToolSnapshot {

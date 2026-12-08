@@ -1,0 +1,12 @@
+testdata/examples/baluster/baluster-project: threads Exactly(4), cell 0.1 mm, memory 1536 MB, with generation off
+generate and simulate: 9.8 s
+prepare playback: 4.6 s, 31 checkpoints holding 96 MB, 29098 moves, peak 296 MB
+200 jumps: median 0.065 s, mean 0.071 s, 90% 0.125 s, worst 0.280 s
+carving: threads Exactly(4), cell 0.1 mm, memory 1536 MB, with generation off
+generate and simulate: 49.1 s
+prepare playback: 21.0 s, 631 checkpoints holding 1391 MB, 628329 moves, peak 1774 MB
+200 jumps: median 0.017 s, mean 0.018 s, 90% 0.030 s, worst 0.076 s
+testdata/examples/blisk-start/blisk-project: threads Exactly(4), cell 0.1 mm, memory 1536 MB, with generation off
+generate and simulate: 60.3 s
+prepare playback: 34.2 s, 132 checkpoints holding 741 MB, 129440 moves, peak 1130 MB
+200 jumps: median 0.128 s, mean 0.138 s, 90% 0.244 s, worst 0.491 s

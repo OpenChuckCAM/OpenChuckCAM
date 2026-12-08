@@ -99,6 +99,23 @@ class Stamp(unittest.TestCase):
         self.assertNotIn("development", html, "a release has no development-version banner")
         self.assertNotIn("@@", html)
 
+    def test_release_candidate_guide_names_its_candidate(self):
+        """Decision 0717: a candidate's guide is the release's version, stamped with the candidate's tag."""
+        html = build.fill(TEMPLATE, version="0.31.0", tag="app-v0.31.0-rc2", commit="abc1234", date="2026-11-02", notice=NOTICE)
+        self.assertIn('content="0.31.0"', html)
+        self.assertIn("Describes OpenChuckCAM 0.31.0 release candidate 2 (app-v0.31.0-rc2, commit abc1234), built 2026-11-02.", html)
+        self.assertNotIn("@@", html)
+        # The release's own stamp is unchanged.
+        plain = build.fill(TEMPLATE, version="0.31.0", tag="app-v0.31.0", commit="abc1234", date="2026-11-02", notice=NOTICE)
+        self.assertNotIn("release candidate", plain)
+
+    def test_release_candidate_tags_that_are_refused(self):
+        for tag in ("app-v0.31.0-rc0", "app-v0.31.0-rc01", "app-v0.31.0-RC1", "app-v0.31.0-rc",
+                    "app-v0.31.0-rc-1", "app-v0.31.0-rc1-x", "app-v0.31.1-rc1", "lib-v0.31.0-rc1", "v0.31.0-rc1"):
+            with self.subTest(tag=tag):
+                with self.assertRaises(ValueError):
+                    build.fill(TEMPLATE, version="0.31.0", tag=tag, commit="abc1234", date="2026-11-02", notice=NOTICE)
+
     def test_req_nfr_12_the_notice_is_the_programs(self):
         html = build.fill(TEMPLATE, version=None, tag=None, commit="abc1234", date="2026-11-02", notice=NOTICE)
         self.assertIn(f'<p class="notice">{NOTICE}</p>', html)
@@ -155,6 +172,17 @@ class DownloadLinks(unittest.TestCase):
         latest = build.fill(self.PAGE, version=None, tag=None, commit="c", date="d", notice=NOTICE)
         self.assertIn("releases/tag/nightly", latest)
         self.assertNotIn("@@", release + latest)
+
+    def test_release_candidate_guide_links_its_own_prerelease(self):
+        """Decision 0717 (CodeRabbit on #1093): the release page of the plain version does not exist
+        until the release, so a candidate's guide links the candidate's own tag."""
+        page = build.fill(self.PAGE, version="0.31.0", tag="app-v0.31.0-rc2", commit="c", date="d", notice=NOTICE)
+        self.assertIn("releases/tag/app-v0.31.0-rc2", page)
+        self.assertNotIn("releases/tag/app-v0.31.0\"", page)
+        self.assertEqual(build.download_url("0.31.0", "app-v0.31.0-rc2"),
+                         "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v0.31.0-rc2")
+        self.assertEqual(build.download_url("0.31.0", "app-v0.31.0"),
+                         "https://github.com/OpenChuckCAM/OpenChuckCAM/releases/tag/app-v0.31.0")
 
     def test_req_nfr_19_the_download_heading_keeps_one_id_in_both_copies(self):
         # The release notes and the published address link install.html#download-a-development-build.
