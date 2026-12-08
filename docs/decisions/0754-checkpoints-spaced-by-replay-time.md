@@ -17,7 +17,7 @@ A jump in playback replays the simulation from the nearest checkpoint before the
 
 1. **A checkpoint inside an operation is kept once about 0.25 s of simulation has passed since the last one** (`CHECKPOINT_REPLAY` in `openchuck-app`), measured as the simulation runs (`Simulator::set_checkpoint_replay` and `with_checkpoint_replay` in `openchuck-sim`), and no sooner than the even spacing in moves that fills the memory (decision 0322 item 5, decision 0333 item 1). It applies to both ways playback information is made: preparing playback, and with toolpath generation.
 2. **The 1,000-move floor is removed.** Replay time now bounds how close the checkpoints come, and the cost of keeping one (packing a copy) is small against 0.25 s.
-3. **Where a checkpoint is due is known before the poses waiting to be cut are cut.** The simulator times each batch it cuts and counts the poses sampled but not yet cut at that rate. Each operation starts with a short batch (2,048 poses) to learn how fast its tool cuts, and while checkpoints are spaced by replay time each batch is cut by about an eighth of the replay time, so a change of rate is learnt before a long batch runs past the time a checkpoint was due. A batch of fewer than 256 poses (the cut before a rapid) does not change the rate.
+3. **Where a checkpoint is due is known before the poses waiting to be cut are cut.** The simulator times each batch it cuts and counts the poses sampled but not yet cut at that rate. Each operation starts with a short batch (2,048 poses) to learn how fast its tool cuts, and while checkpoints are spaced by replay time each batch is cut by about an eighth of the replay time, so a change of rate is learnt before a long batch runs past the time a checkpoint was due. The rate is taken from batches of at least 256 poses in all: short batches are summed until they hold that many, so a short batch (the cut before a rapid) times too little to go by alone, and a tool that cuts slowly (about 120 µs a pose or slower, where every batch after the first is shorter than 256 poses) still updates it. The sum starts again in each operation.
 4. **The stock, the toolpaths and the G-code are unchanged.** Where checkpoints fall depends on the computer's speed and load, but a checkpoint, and the end of a batch, only change where a batch of poses ends, and a column takes its poses in the same order (decision 0333 item 1), so the stock is the same bit for bit wherever they fall and at any thread count. Only how long a jump waits changes.
 
 ## Alternatives considered
@@ -51,10 +51,26 @@ Measured on `main` at `2287ccc` (with the measurement example `d3c37de3`) and on
 
 The blisk is the user guide's starting project, which has no operations; the example adds rotary roughing with its flat end mill and helical finishing with its ball, as the baluster has. A first version that counted the waiting poses at the rate of the batch before, with batches of up to 32,768 poses, left jumps of up to 0.81 s on the baluster: at the start of the finishing a whole batch (0.79 s) was cut at a rate learnt from the roughing's tool. With the short first batch alone the baluster's worst was 0.43 s and the blisk's 0.70 s, where the cost per pose rose three times within the finishing (one batch of 22,000 poses took 0.66 s); the short batches of item 3 brought both within 0.3 s.
 
+**Re-measured after the review fix to the cut rate** (item 3: short batches summed; pull request #1184's review), on another container of the same size that simulates 10 to 20% more slowly, both sides again: `main` at `2287ccc` ("before") and this change on `main` at `4c02f20a` with the fix ("after"), whose toolpaths differ slightly from `2287ccc` (the carving test piece has 630,155 moves). Raw output: `before-rerun.txt` and `after-cut-rate-fix.txt` in the same folder.
+
+| Project | | Prepare playback | Checkpoints | Memory held | Jump median | 90% | Worst |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Baluster | before | 4.9 s | 31 | 96 MB | 0.072 s | 0.154 s | 0.308 s |
+| | after | 6.1 s | 26 | 80 MB | 0.097 s | 0.186 s | 0.246 s |
+| Blisk | before | 39.4 s | 132 | 741 MB | 0.152 s | 0.279 s | 0.528 s |
+| | after | 45.9 s | 173 | 975 MB | 0.123 s | 0.224 s | 0.297 s |
+| Carving test piece | before | 23.4 s | 631 | 1,391 MB | 0.019 s | 0.035 s | 0.086 s |
+| | after | 23.3 s | 84 | 185 MB | 0.120 s | 0.218 s | 0.260 s |
+| Baluster, with generation | before | from the run | 31 | 96 MB | 0.079 s | 0.150 s | 0.414 s |
+| | after | from the run | 24 | 74 MB | 0.104 s | 0.207 s | 0.320 s |
+
+The conclusions hold: a jump waits at most about 0.25 to 0.32 s after the change on every example, and the carving test piece holds about 1.2 GB less. On the slower container the blisk keeps more checkpoints (173 against 148) for the same moves, since each move takes longer to simulate, and its preparation is 16% slower than before (45.9 s against 39.4 s).
+
 Tests (`cargo nextest run`, uninstrumented):
 
 - `req_sim_04_req_nfr_06_checkpoints_spaced_by_replay_time_replay_any_move` (`openchuck-sim/tests/simulation.rs`, 1.7 s): no replay time gives exactly the checkpoints spaced by moves; a replay time longer than the run keeps only the start and the end of each group; a short replay time measured as it runs keeps no checkpoint closer than the spacing in moves and no more than the run's time allows; the same stock in every case, and the same stock at any move as from checkpoints spaced by moves; setting it back to none spaces by moves again.
+- `simulation::tests::req_sim_04_req_nfr_04_the_cut_rate_follows_a_slow_tool_in_short_batches` (`openchuck-sim/src/simulation.rs`, under 0.01 s, timings given, not measured): the first batch of a group sets the rate; short batches of a tool at 200 µs a pose change nothing alone and update the rate once their sum reaches 256 poses; the sum starts again after each update; an empty batch changes nothing; a new group starts unknown.
 - `req_sim_04_req_nfr_07_checkpoints_are_spaced_to_fill_the_memory_budget` (`openchuck-app` `stockplay.rs`) and `req_sim_04_req_nfr_07_each_operation_shares_the_checkpoint_memory` (`pipeline.rs`), updated: the even spacing that fills the memory, with no floor in moves.
-- The rest of `openchuck-sim` (117 tests) and `openchuck-app`'s checkpoint, playback, `sim_04` and `stock_at` tests (72) pass. Line coverage of `openchuck-sim/src/simulation.rs` on its checkpoint tests alone: every new line covered.
+- The rest of `openchuck-sim` (118 tests with the cut-rate test) and `openchuck-app`'s checkpoint, playback, `sim_04` and `stock_at` tests (73 after the review fix) pass. Line coverage of `openchuck-sim/src/simulation.rs` on its checkpoint tests alone: every new line covered.
 
 Not verified: the owner's carving project and the reference computers (only this container); thread counts other than 4; a computer under other load, where the checkpoints come closer in moves (each holds the same 0.25 s of this computer's time) and a jump on an idle computer is then shorter.
