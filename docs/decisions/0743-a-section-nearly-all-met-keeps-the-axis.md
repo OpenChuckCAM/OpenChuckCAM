@@ -5,7 +5,7 @@
 - **Issue:** #917 (STEP blisk: spurious off-axis zones in 0.05 mm strips).
 - **Requirements:** OP-26 (off-axis sections), OP-05 (simultaneous finishing), NFR-06 and GC-07 (determinism), NFR-12.
 - **Amends:** accepted [decision 0363](0363-simultaneous-finishing-off-axis-sections-walls-and-held-ends.md) item 3 ("A station where some [rays] meet the part and some do not has a section that does not surround the axis").
-- **Open items:** OI-2303 (the simulation check of the owner's condition, before release) and OI-2331 (the default move check and sharp tips, which this change waits on). OI-1431 (a section in separate pieces driven round its box middle) is unchanged.
+- **Open items:** OI-2303 (the simulation check of the owner's condition, before release) closed on 8 Dec 2026 (see Verification); OI-2331 (the default move check and sharp tips) closed by [decision 0752](0752-thorough-check-by-separation-on-by-default.md); OI-2339 (issue #1213: the areas left uncut with the Thorough gouge check, and the tips with it off) is open. OI-1431 (a section in separate pieces driven round its box middle) is unchanged.
 
 Numbering: decision 0743, provisional (it was provisionally 0713, which main took; the coordinator gives the number at the release push). No project schema number is needed.
 
@@ -50,5 +50,19 @@ Still to do before release (OI-2303): the simulation check of the owner's condit
 - With the Thorough gouge check, `main` and this change are identical: deepest overcut 0.051 mm, nothing flagged.
 - With the default move check, the blade tips are cut deeper than on `main`: at a 0.1 mm cell 0.147 mm (106 samples beyond one cell) against 0.094 mm (none); at a 0.05 mm cell 0.152 mm (4,411 samples) against 0.094 mm (351). Both halves add to it (the importer's trims alone: 0.126 mm, 35 samples; the zone finder alone: 0.108 mm, 4 samples, at 0.1 mm). `main` itself already cuts the tips with the default check.
 - The owner held this change until the default move check handles sharp tips (Q-OI2303 A, 3 Dec 2026, relayed by the coordinator): OI-2331, proposed for lane SIMUL-EDGE. OI-2303 stays open until then.
+
+Rerun on 8 Dec 2026, after decision 0752 (the Thorough gouge check proves each move by separation and is on for new simultaneous operations; #1172) closed OI-2331. Same project and operation (`testdata/examples/blisk-start`, one Simultaneous finishing operation, 3 mm ball, defaults), `openchuck-cli simulate --cell 0.05`, release builds, each tree with its own STEP worker; `main` ece8717 against this change merged onto it (with decision 0744's face-flow change, #862). The default setting of a new operation is the check on; an operation saved without the setting keeps it off.
+
+| Run | Deepest overcut | Samples beyond one cell | Areas left uncut | Moves | Simulation time |
+| --- | --- | --- | --- | --- | --- |
+| `main`, check on | 0.0294 mm | none | 6 | 101,127 | 817 s |
+| this change, check on | 0.0291 mm | none | 34 | 101,944 | 735 s |
+| `main`, check off | 0.0937 mm | 351 | none listed | 97,128 | 690 s |
+| this change, check off | 0.1517 mm | 4,411 | none listed | 97,860 | 565 s |
+
+- With the default setting of a new operation, the owner's condition is met: no shoulder-rim overcut and no deeper tip cut (0.029 mm on both trees, nothing beyond one cell).
+- With the check off, the tips are cut deeper than on `main`, as on 3 Dec (0.152 mm against 0.094 mm; `main` is itself past one cell there).
+- With the check on, this change leaves 34 areas uncut against 6 on `main`: about 9 mm² each, along the hub from X 20 to 41, each listed as "could not be shown to stay within the tolerance". The largest material left is about the same (2.68 mm against 2.68 mm).
+- The owner released the change on these results (8 Dec 2026, relayed by the coordinator, decision 0049), and asked for the two differences to be investigated in 2027.1: OI-2339, issue #1213. OI-2303 is closed.
 
 Not verified: no air or wood cut. Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
