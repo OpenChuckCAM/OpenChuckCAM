@@ -740,7 +740,20 @@ fn req_op_29_req_sim_16_limit_tool_load_relieves_the_finish_on_the_blank() {
     };
     let (off, _) = over(false);
     let (on, warnings) = over(true);
-    assert!(3 * on < 2 * off, "off {off}, on {on}");
+    // Measured on 8 Dec 2026: off, 907 of 2,210 stretches past the 12.70
+    // mm² limit, the heaviest 92.81 mm²; on, 66 of 62,823, the heaviest
+    // 26.06 mm², in short stretches the relief leaves and warns of.
+    assert!(5 * on < off, "off {off}, on {on}");
+    assert!(
+        2.0 * on_heaviest < off_heaviest,
+        "off {off_heaviest}, on {on_heaviest}"
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("shorter than three tool diameters")),
+        "{warnings:?}"
+    );
     assert!(
         warnings
             .iter()
@@ -775,6 +788,14 @@ fn new_simultaneous_on_the_blank(name: &str, on: bool) -> (usize, usize, f64, Ve
         ("stepover", ParameterValue::Number(2.5)),
         ("tolerance", ParameterValue::Number(0.1)),
         ("adaptive_spacing", ParameterValue::Flag(false)),
+        // Links retract, as before decision 0749: proving the low links of
+        // the unrelieved finish took about ten minutes of a debug test build
+        // on this blank (8 Dec 2026), and the relief does not depend on how
+        // passes are linked.
+        (
+            openchuck_path::axial::parameter::LINK_HEIGHT,
+            ParameterValue::Text(openchuck_path::axial::parameter::RETRACT.into()),
+        ),
         (
             openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD,
             ParameterValue::Flag(on),
@@ -788,7 +809,12 @@ fn new_simultaneous_on_the_blank(name: &str, on: bool) -> (usize, usize, f64, Ve
         .as_ref()
         .unwrap();
     let heaviest = load.heaviest.as_ref().map_or(0.0, |h| h.section);
-    (load.over, load.stretches, heaviest, tool_load_warnings(&run))
+    (
+        load.over,
+        load.stretches,
+        heaviest,
+        tool_load_warnings(&run),
+    )
 }
 
 #[test]
@@ -808,7 +834,9 @@ fn req_op_29_req_sim_16_a_new_simultaneous_finish_on_the_crankshaft_blank_is_rel
     );
     assert!(3 * on < 2 * off, "off {off}, on {on}");
     assert!(
-        !warnings.iter().any(|w| w.contains("did not cut any layers")),
+        !warnings
+            .iter()
+            .any(|w| w.contains("did not cut any layers")),
         "{warnings:?}"
     );
 }
