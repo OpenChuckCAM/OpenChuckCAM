@@ -4,6 +4,10 @@
 
 - **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.
 
+## Unreleased (issues #1171 and #1160; decision 0749, proposed; not breaking, output change)
+
+- **Changed output (low links and rotary roughing):** where the next pass starts within four tool radii of where the tool is, and a straight move is proven clear of the part and no deeper into the stock than its ends, the link is one `Linking` move at the cutting feed with no lift, and a note says how many. Retract links are unchanged.
+
 ## Unreleased (THOROUGH-DEFAULT; decision 0752; OI-2331; not breaking, output change with the Thorough gouge check on)
 
 - **Changed output (Thorough gouge check on):** the check proves each move by separation (decision 0730, O4b) instead of sampling it: a move is cut into stretches by the sagitta of its turn, and each stretch's swept tool is separated from the slab each triangle has (a convex shape measure C reads as a cut) by a plane of the slab, else by GJK. A tool point deeper than the layer counts nothing, as in the independent checker (decision 0752 amends the Layer term of decision 0729). A move the proof does not prove goes to the sampled check, which keeps its failure handling. Generation takes a small part of the sampled check's time; programs equal the sampled check's except for moves it failed and the proof proves.
