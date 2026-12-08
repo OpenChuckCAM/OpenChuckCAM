@@ -1605,28 +1605,27 @@ fn run(
     // the whole finish is one set of passes, hidden-surface passes
     // included, each relieved along its own tool axis.
     // With the Thorough gouge check on, every kept cutting move is proven
-    // clear of the part within the tolerance; layers raised along the tool
-    // axis would be moves that proof never covered (CodeRabbit on #1169), so
-    // they are not made and the operation says so.
-    let limited = parameters
-        .flag(crate::load_relief::parameter::LIMIT_TOOL_LOAD)
-        .unwrap_or(false);
-    let passes = if limited && thorough {
-        warnings.push(
-            Notice::warning(
-                "Limit tool load did not cut any layers, because the Thorough gouge check is \
-                 on and the layers would be moves that check has not proved clear of the part. \
-                 Turn off the Thorough gouge check to use Limit tool load here, or rough the \
-                 part first and take a smaller stepover",
-            )
-            .about(topic::TOOL_LOAD)
-            .with_setting(parameter::THOROUGH_CHECK),
-        );
+    // clear of the part within the tolerance, the layers' moves included:
+    // each is proven by the same check, and one it cannot prove is left
+    // out, its layer breaking there (decision record 0755, which replaces
+    // the ruling on #1169 that no layers are made with the check on).
+    let relief = crate::load_relief::relieve(input, passes, parameters, context)?;
+    notes.extend(relief.note);
+    warnings.extend(relief.warnings);
+    let passes = if plan.thorough {
+        let axis = |a: Degrees| input.rotary.tool_axis(a).get();
+        // The check measures the grown tool, whose tip lies the stock to
+        // leave below the cut point's along the tool's axis.
+        let grown_tip = |c: &CutPoint| c.tip + axis(c.a) * (-leave);
+        let mut prove = |p: &CutPoint, q: &CutPoint| -> Result<bool> {
+            let failed = plan.gouges_between((p.a, grown_tip(p)), (q.a, grown_tip(q)));
+            plan.cancel.check()?;
+            Ok(failed.is_none())
+        };
+        let (passes, left_out) = proven_layers(relief.passes, &relief.layered, &mut prove)?;
+        warnings.extend(layers_left_out_warning(&left_out));
         passes
     } else {
-        let relief = crate::load_relief::relieve(input, passes, parameters, context)?;
-        notes.extend(relief.note);
-        warnings.extend(relief.warnings);
         relief.passes
     };
     Ok(StrategyOutput {
@@ -1635,6 +1634,84 @@ fn run(
         unreached: found.unreached.into_iter().chain(gouged).collect(),
         shank_breaks,
     })
+}
+
+/// Limit tool load's layers (`layered` marks them among `passes`) with the
+/// Thorough gouge check on (decision record 0755): each move of a layer is
+/// proven by `prove`, as the strategy's own moves are, and one it cannot
+/// prove is left out, the layer breaking there, so the stock there is cut by
+/// the next layer or the pass itself. The layers' pieces come back marked
+/// proven, so assembly keeps their points as they are; a piece after a break
+/// is linked as the strategy links its passes. Also gives where each move
+/// left out starts: X and A, degrees.
+fn proven_layers(
+    passes: Vec<Pass>,
+    layered: &[bool],
+    prove: &mut dyn FnMut(&CutPoint, &CutPoint) -> Result<bool>,
+) -> Result<(Vec<Pass>, Vec<(f64, f64)>)> {
+    let mut out = Vec::with_capacity(passes.len());
+    let mut left_out = Vec::new();
+    for (k, pass) in passes.into_iter().enumerate() {
+        if !layered.get(k).copied().unwrap_or(false) {
+            out.push(pass);
+            continue;
+        }
+        let template = Pass {
+            points: Vec::new(),
+            proven: true,
+            ..pass.clone()
+        };
+        let mut piece: Vec<CutPoint> = Vec::new();
+        let mut first = true;
+        let finish = |piece: &mut Vec<CutPoint>, first: &mut bool, out: &mut Vec<Pass>| {
+            if piece.len() >= 2 {
+                let mut p = Pass {
+                    points: std::mem::take(piece),
+                    ..template.clone()
+                };
+                if !*first {
+                    p.helical_pass_start = false;
+                    p.low_link = false;
+                }
+                *first = false;
+                out.push(p);
+            } else {
+                piece.clear();
+            }
+        };
+        for pair in pass.points.windows(2) {
+            let [p, q] = pair else { continue };
+            if prove(p, q)? {
+                if piece.is_empty() {
+                    piece.push(*p);
+                }
+                piece.push(*q);
+            } else {
+                left_out.push((p.tip.x, p.a.0));
+                finish(&mut piece, &mut first, &mut out);
+            }
+        }
+        finish(&mut piece, &mut first, &mut out);
+    }
+    Ok((out, left_out))
+}
+
+/// The warning for layer moves of Limit tool load the Thorough gouge check
+/// could not prove (decision record 0755): how many, and where the first
+/// is. `None` when none was left out.
+fn layers_left_out_warning(left_out: &[(f64, f64)]) -> Option<Notice> {
+    let (x, a) = *left_out.first()?;
+    Some(
+        Notice::warning(format!(
+            "Limit tool load left out {} of its layers that the Thorough gouge check could not \
+             prove clear of the part, the first at {}, A {a:.1}°; the next layer or the pass \
+             itself cuts that stock, so the load there may be above the limit",
+            crate::counted(left_out.len(), "move", "moves"),
+            crate::words::x(x),
+        ))
+        .about(topic::TOOL_LOAD)
+        .with_setting(parameter::THOROUGH_CHECK),
+    )
 }
 
 /// The warning for moves that leave up to `under` mm of material beyond the
@@ -4339,6 +4416,46 @@ fn taut_vertices(x: &[f64], lo: &[f64], hi: &[f64], start: f64, end: f64) -> Vec
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
+
+    /// A layer move the Thorough gouge check cannot prove is left out, its
+    /// layer breaking there into pieces marked proven, the piece after the
+    /// break linked as the strategy links its passes; the strategy's own
+    /// passes are not proven again (decision record 0755).
+    #[test]
+    fn req_op_29_req_op_26_a_layer_move_the_check_cannot_prove_is_left_out() {
+        let at = |x: f64| CutPoint {
+            tip: Point3::new(x, 0.0, 11.0),
+            a: Degrees(5.0),
+            contact: Point3::new(x, 0.0, 11.0),
+        };
+        let layer = Pass {
+            points: (0..6).map(|k| at(f64::from(k))).collect(),
+            low_link: true,
+            helical_pass_start: true,
+            ..Pass::default()
+        };
+        let own = Pass {
+            points: vec![at(2.0), at(3.0)],
+            proven: true,
+            ..Pass::default()
+        };
+        // The move from X 2 to X 3 fails, in the layer and in the pass alike.
+        let mut prove = |p: &CutPoint, _: &CutPoint| -> Result<bool> { Ok(p.tip.x != 2.0) };
+        let (out, left_out) =
+            proven_layers(vec![layer, own.clone()], &[true, false], &mut prove).unwrap();
+        assert_eq!(left_out, vec![(2.0, 5.0)]);
+        assert_eq!(out.len(), 3);
+        let xs = |p: &Pass| p.points.iter().map(|c| c.tip.x).collect::<Vec<_>>();
+        assert_eq!(xs(&out[0]), vec![0.0, 1.0, 2.0]);
+        assert!(out[0].proven && out[0].low_link && out[0].helical_pass_start);
+        assert_eq!(xs(&out[1]), vec![3.0, 4.0, 5.0]);
+        assert!(out[1].proven && !out[1].low_link && !out[1].helical_pass_start);
+        assert_eq!(out[2], own);
+        let warning = layers_left_out_warning(&left_out).unwrap();
+        assert!(warning.text.contains("1 move"), "{}", warning.text);
+        assert!(warning.text.contains("A 5.0°"), "{}", warning.text);
+        assert!(layers_left_out_warning(&[]).is_none());
+    }
 
     /// An area left uncut marks points on the part: its ends' contacts and
     /// the deepest surface point the check found. A search that found none
