@@ -735,6 +735,7 @@ pub(crate) fn assemble_limited(
     let mut cleared: Vec<(f64, f64)> = Vec::new();
     let (mut asked_low, mut kept_high) = (0_usize, 0_usize);
     let mut stayed_down = 0_usize;
+    let mut failed_links = 0_usize;
     let mut rotary_reset_after = Vec::new();
     for (i, points) in placed.iter().enumerate() {
         context.check_cancelled()?;
@@ -767,28 +768,37 @@ pub(crate) fn assemble_limited(
         let eligible = low_links.get(i).copied().unwrap_or(false)
             || stocks.get(i).is_some_and(Option::is_some);
         let seg_before = b.segments.len();
-        let stay = i > 0
+        let mut stay = false;
+        if i > 0
             && eligible
+            && failed_links < STAY_DOWN_PATIENCE
             && entry.is_plunge()
             && entry_start.is_none()
             && !helical_starts.get(i).copied().unwrap_or(false)
             && turns_above.get(i).copied().flatten().is_none()
             && !crosses_keep_out(input.keep_out, &b, head)
-            && {
-                let against = match stocks.get(i).and_then(Option::as_ref) {
-                    Some(_) => stock.stock,
-                    None => input.stock,
-                };
-                stay_down_link(
-                    &mut b,
-                    input,
-                    against,
-                    common,
-                    head,
-                    link_height,
-                    descent_limit,
-                )?
+        {
+            let against = match stocks.get(i).and_then(Option::as_ref) {
+                Some(_) => stock.stock,
+                None => input.stock,
             };
+            match stay_down_link(
+                &mut b,
+                input,
+                against,
+                common,
+                head,
+                link_height,
+                descent_limit,
+            )? {
+                StayDown::Made => {
+                    stay = true;
+                    failed_links = 0;
+                }
+                StayDown::Declined => failed_links += 1,
+                StayDown::Skipped => {}
+            }
+        }
         stayed_down += usize::from(stay && b.segments.len() > seg_before);
         if i > 0 && !stay {
             // A pass that tracks its stock may be linked at a height just
@@ -1577,6 +1587,24 @@ fn crosses_keep_out(keep_out: &[(f64, f64)], b: &Builder<'_>, head: &CutPoint) -
 /// the start of the next may be for the link to stay down (OP-14).
 const STAY_DOWN_REACH: f64 = 4.0;
 
+/// What [`stay_down_link`] came to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StayDown {
+    /// Not tried: the move is out of reach.
+    Skipped,
+    /// Tried and not proven, so linked as before.
+    Declined,
+    /// Written as one move.
+    Made,
+}
+
+/// How many links in a row may fail their proof before the rest of the
+/// assembly stops trying: a proof costs a gap query for each of its parts, so
+/// a part whose links are not provable (a lobed surface at an offset) would
+/// cost far more than the lift it hopes to save. The count is in pass order,
+/// so the output is the same on every run (GC-07, NFR-06).
+const STAY_DOWN_PATIENCE: usize = 4;
+
 /// Links the tool from where it is to the start of the next pass, `head`, in
 /// one straight move at the cutting feed with no lift, when that is safe
 /// (OP-14, OP-12, NFR-12; issues #1171 and #1160). Returns whether it did.
@@ -1600,7 +1628,7 @@ fn stay_down_link(
     head: &CutPoint,
     link_height: f64,
     descent_limit: Option<FeedRate>,
-) -> Result<bool> {
+) -> Result<StayDown> {
     let tolerance = common.tolerance.get().0;
     let rotary = b.rotary;
     let (t0, a0) = (b.pose.tip, b.pose.a);
@@ -1609,7 +1637,7 @@ fn stay_down_link(
     let to = rotary.to_axis(t1, a1);
     let radius = b.tool_radius;
     if radius <= 0.0 || t0.distance(t1) > STAY_DOWN_REACH * radius {
-        return Ok(false);
+        return Ok(StayDown::Skipped);
     }
     // The part: the nearer end's gap, less the tolerance, holds all along.
     let limit = 2.0 * radius + tolerance;
@@ -1631,7 +1659,7 @@ fn stay_down_link(
     // the farther's allowance.
     let (e0, e1) = (at_end(t0, a0), at_end(t1, a1));
     if (e0 - e1).abs() > tolerance {
-        return Ok(false);
+        return Ok(StayDown::Declined);
     }
     let allowed = e0.min(e1) - tolerance;
     let sweep = rotary.to_model(to, a0) - t0;
@@ -1639,7 +1667,7 @@ fn stay_down_link(
         None
     } else {
         let Some(turn) = crate::simultaneous::axis_turn(&rotary, a0, a1, to) else {
-            return Ok(false);
+            return Ok(StayDown::Declined);
         };
         Some(turn)
     };
@@ -1687,7 +1715,7 @@ fn stay_down_link(
                 .tool_gap(b.profile, &crate::cutter::ToolLine { origin, axis }, &query)
             && g.lower < allowed
         {
-            return Ok(false);
+            return Ok(StayDown::Declined);
         }
     }
     // The stock: nothing under the footprint stands higher than at the ends.
@@ -1702,7 +1730,7 @@ fn stay_down_link(
     let steps = (((reach + turn) / (0.5 * radius)).ceil() as usize).max(1);
     if steps > MAX_LINK_SAMPLES {
         // Too long to sample finely enough: linked as before.
-        return Ok(false);
+        return Ok(StayDown::Declined);
     }
     // The probes start at the retract height, above all the stock (the
     // assembly refuses stock beyond it), never inside it.
@@ -1740,7 +1768,7 @@ fn stay_down_link(
     if tops.iter().any(|&t| t > ends + tolerance)
         || (0..=steps).any(|k| [-1.0, 1.0].iter().any(|&s| top_at(k, s) > ends + tolerance))
     {
-        return Ok(false);
+        return Ok(StayDown::Declined);
     }
     // One move at the cutting feed; the oracle may refuse it.
     let mark = (b.segments.len(), b.notes.len(), b.pose, b.contact);
@@ -1753,7 +1781,7 @@ fn stay_down_link(
         b.notes.truncate(mark.1);
         b.pose = mark.2;
         b.contact = mark.3;
-        return Ok(false);
+        return Ok(StayDown::Declined);
     }
     // A roughing pass limits how fast the tool goes down (decision 0548); a
     // link that goes down is held to it as the cuts are.
@@ -1762,7 +1790,7 @@ fn stay_down_link(
     {
         limit_descent(b, before, from.height - to.height, limit);
     }
-    Ok(true)
+    Ok(StayDown::Made)
 }
 
 /// The stock a pass sees: the setup's stock, probed along the tool axis only
