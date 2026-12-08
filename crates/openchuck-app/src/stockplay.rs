@@ -41,8 +41,11 @@ pub const DEFAULT_PLAYBACK_MEMORY: usize = 1_536 * 1024 * 1024;
 /// 0747).
 pub const DEFAULT_DEVIATION_MEMORY: usize = 1024 * 1024 * 1024;
 
-/// The fewest moves between two checkpoints inside an operation.
-pub(crate) const MIN_CHECKPOINT_SPACING: usize = 1_000;
+/// The replay time between two checkpoints inside an operation (issue
+/// #1183): one is kept once about this much simulation has passed since the
+/// last, measured as the simulation runs, if the memory allows it. A jump
+/// then replays about this long at most where the memory is enough.
+pub(crate) const CHECKPOINT_REPLAY: std::time::Duration = std::time::Duration::from_millis(250);
 
 struct SetupPlay {
     id: SetupId,
@@ -572,9 +575,10 @@ impl Application {
     /// that the stock at any move can be shown (SIM-04). The pipeline's own
     /// simulation keeps none (decision 0025 item 7). The checkpoints and the
     /// copies a replay holds never pass `memory` bytes (the user's setting;
-    /// [`DEFAULT_PLAYBACK_MEMORY`] by default): they are spaced evenly to
-    /// fill it, never closer than 1,000 moves, and one that would pass it is
-    /// not kept (decision record 0322). Fails, naming the setting and the
+    /// [`DEFAULT_PLAYBACK_MEMORY`] by default): they are kept about every
+    /// [`CHECKPOINT_REPLAY`] of simulation, never closer than an even
+    /// spacing that fills the memory (issue #1183), and one that would pass
+    /// it is not kept (decision record 0322). Fails, naming the setting and the
     /// cell, when the copies at the start and after each operation would not
     /// fit.
     pub fn start_stock_playback(
@@ -679,7 +683,8 @@ impl Application {
                             simulator
                         }
                         None => Simulator::new(stock, machine, every)
-                            .with_checkpoint_budget(memory.saturating_sub(held)),
+                            .with_checkpoint_budget(memory.saturating_sub(held))
+                            .with_checkpoint_replay(CHECKPOINT_REPLAY),
                     };
                     for g in groups.iter().filter(|_| !from_run) {
                         context.check_cancelled()?;
@@ -1339,8 +1344,9 @@ fn add_checkpoint_bytes(
 
 /// The moves between two checkpoints inside the operations, so that copies
 /// of a stock of `stock_bytes` fill `memory` less the `kept` copies that must
-/// be held anyway, over `moves` moves in all; never closer than
-/// [`MIN_CHECKPOINT_SPACING`]. `None` when no copy fits.
+/// be held anyway, over `moves` moves in all: the closest they may be, as
+/// they are also spaced by replay time ([`CHECKPOINT_REPLAY`]). `None` when
+/// no copy fits.
 fn checkpoint_spacing(
     memory: usize,
     stock_bytes: usize,
@@ -1348,13 +1354,13 @@ fn checkpoint_spacing(
     moves: usize,
 ) -> Option<usize> {
     if stock_bytes == 0 {
-        return Some(MIN_CHECKPOINT_SPACING);
+        return Some(1);
     }
     let copies = memory.checked_sub(kept.saturating_mul(stock_bytes))? / stock_bytes;
     if copies == 0 {
         return None;
     }
-    Some(moves.div_ceil(copies + 1).max(MIN_CHECKPOINT_SPACING))
+    Some(moves.div_ceil(copies + 1).max(1))
 }
 
 /// The operation a group came from, for a legend; kept here so a front end
@@ -1434,10 +1440,11 @@ mod tests {
         let (moves, stock, kept) = (290_548, 7_000_000, 5);
         let at = |mb: usize| checkpoint_spacing(mb * MIB, stock, kept, moves).unwrap();
         // About 225 copies in 1,536 MB, so about 1,300 moves apart; about 70
-        // in 512 MB, about 4,000 apart; the floor of 1,000 moves in 8 GB.
+        // in 512 MB, about 4,000 apart; about 1,220 in 8 GB, about 240 apart
+        // (no floor in moves: they are also spaced by replay time).
         assert!((1_200..=1_400).contains(&at(1_536)), "{}", at(1_536));
         assert!((3_700..=4_300).contains(&at(512)), "{}", at(512));
-        assert_eq!(at(8_192), MIN_CHECKPOINT_SPACING);
+        assert!((220..=260).contains(&at(8_192)), "{}", at(8_192));
         // More memory never spaces them further apart.
         let mut last = usize::MAX;
         for mb in (256..=8_192).step_by(256) {
@@ -1447,17 +1454,14 @@ mod tests {
         // The copies inside fit what is left after those that must be kept.
         let every = at(1_536);
         assert!((moves / every + kept) * stock <= 1_536 * MIB);
-        // A short job keeps one every 1,000 moves, as before.
+        // A short job may keep one every few moves; replay time spaces them.
         assert_eq!(
             checkpoint_spacing(1_536 * MIB, stock, kept, 2_000),
-            Some(MIN_CHECKPOINT_SPACING)
+            Some(2_000_usize.div_ceil(226))
         );
         // No room for any inside: only those that must be kept.
         assert_eq!(checkpoint_spacing(kept * stock, stock, kept, moves), None);
         assert_eq!(checkpoint_spacing(0, stock, kept, moves), None);
-        assert_eq!(
-            checkpoint_spacing(1_536 * MIB, 0, kept, moves),
-            Some(MIN_CHECKPOINT_SPACING)
-        );
+        assert_eq!(checkpoint_spacing(1_536 * MIB, 0, kept, moves), Some(1));
     }
 }

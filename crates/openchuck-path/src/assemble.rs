@@ -734,6 +734,8 @@ pub(crate) fn assemble_limited(
     let total = placed.len() as u64;
     let mut cleared: Vec<(f64, f64)> = Vec::new();
     let (mut asked_low, mut kept_high) = (0_usize, 0_usize);
+    let mut stayed_down = 0_usize;
+    let mut failed_links = 0_usize;
     let mut rotary_reset_after = Vec::new();
     for (i, points) in placed.iter().enumerate() {
         context.check_cancelled()?;
@@ -761,7 +763,44 @@ pub(crate) fn assemble_limited(
         // (a ramp round a ring, decision 0543): the link goes there.
         let entry_start = entry.start(&b, input, stock, common, i, points, pass_rapids)?;
         let head = entry_start.as_ref().unwrap_or(head);
-        if i > 0 {
+        // Where the next pass starts a short way on, a link that stays down
+        // replaces the lift and the drop (OP-14, issues #1171 and #1160).
+        let eligible = low_links.get(i).copied().unwrap_or(false)
+            || stocks.get(i).is_some_and(Option::is_some);
+        let seg_before = b.segments.len();
+        let mut stay = false;
+        if i > 0
+            && eligible
+            && failed_links < STAY_DOWN_PATIENCE
+            && entry.is_plunge()
+            && entry_start.is_none()
+            && !helical_starts.get(i).copied().unwrap_or(false)
+            && turns_above.get(i).copied().flatten().is_none()
+            && !crosses_keep_out(input.keep_out, &b, head)
+        {
+            let against = match stocks.get(i).and_then(Option::as_ref) {
+                Some(_) => stock.stock,
+                None => input.stock,
+            };
+            match stay_down_link(
+                &mut b,
+                input,
+                against,
+                common,
+                head,
+                link_height,
+                descent_limit,
+            )? {
+                StayDown::Made => {
+                    stay = true;
+                    failed_links = 0;
+                }
+                StayDown::Declined => failed_links += 1,
+                StayDown::Skipped => {}
+            }
+        }
+        stayed_down += usize::from(stay && b.segments.len() > seg_before);
+        if i > 0 && !stay {
             // A pass that tracks its stock may be linked at a height just
             // above that stock, where the whole link is clear of it, instead
             // of at the clearance cylinder (OP-14, decision record 0033).
@@ -1016,6 +1055,17 @@ pub(crate) fn assemble_limited(
         b.notes.insert(
             0,
             Notice::information(raised_entries_note(b.raised_entries)).about(topic::ENTRY),
+        );
+    }
+    if stayed_down > 0 {
+        b.notes.insert(
+            0,
+            Notice::information(format!(
+                "{} between adjacent passes stayed down: one move at the cutting feed, \
+                 checked against the part and the stock, with no lift",
+                crate::counted(stayed_down, "link", "links")
+            ))
+            .about(topic::LINKS),
         );
     }
     if kept_high > 0 {
@@ -1531,6 +1581,234 @@ fn crosses_keep_out(keep_out: &[(f64, f64)], b: &Builder<'_>, head: &CutPoint) -
     let to = b.rotary.to_axis(head.tip, head.a).along;
     let (lo, hi) = (from.min(to), from.max(to));
     keep_out.iter().any(|&(a, c)| lo < c && hi > a)
+}
+
+/// The longest, in tool radii, that the move between the end of one pass and
+/// the start of the next may be for the link to stay down (OP-14).
+const STAY_DOWN_REACH: f64 = 4.0;
+
+/// What [`stay_down_link`] came to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StayDown {
+    /// Not tried: the move is out of reach.
+    Skipped,
+    /// Tried and not proven, so linked as before.
+    Declined,
+    /// Written as one move.
+    Made,
+}
+
+/// How many links in a row may fail their proof before the rest of the
+/// assembly stops trying: a proof costs a gap query for each of its parts, so
+/// a part whose links are not provable (a lobed surface at an offset) would
+/// cost far more than the lift it hopes to save. The count is in pass order,
+/// so the output is the same on every run (GC-07, NFR-06).
+const STAY_DOWN_PATIENCE: usize = 4;
+
+/// Links the tool from where it is to the start of the next pass, `head`, in
+/// one straight move at the cutting feed with no lift, when that is safe
+/// (OP-14, OP-12, NFR-12; issues #1171 and #1160). Returns whether it did.
+///
+/// It is safe when all of these hold, and otherwise nothing is written and
+/// the link is made as before:
+/// - the two ends are no more than [`STAY_DOWN_REACH`] tool radii apart;
+/// - the part's surface is no nearer the tool anywhere on the move than it is
+///   at the nearer end, less the tolerance, proven over the whole move by the
+///   gap query ([`crate::gap`]), the A turn included;
+/// - the stock under the tool's footprint at every sample of the move
+///   (half a tool radius apart, A included) stands no higher than at the
+///   higher end, plus the tolerance, so the move removes no more than the
+///   passes at its ends do; and
+/// - the collision oracle allows the move.
+fn stay_down_link(
+    b: &mut Builder<'_>,
+    input: &StrategyInput<'_>,
+    stock: &dyn StockModel,
+    common: &CommonParameters,
+    head: &CutPoint,
+    link_height: f64,
+    descent_limit: Option<FeedRate>,
+) -> Result<StayDown> {
+    let tolerance = common.tolerance.get().0;
+    let rotary = b.rotary;
+    let (t0, a0) = (b.pose.tip, b.pose.a);
+    let (a1, t1) = (head.a, head.tip);
+    let from = b.at();
+    let to = rotary.to_axis(t1, a1);
+    let radius = b.tool_radius;
+    if radius <= 0.0 || t0.distance(t1) > STAY_DOWN_REACH * radius {
+        return Ok(StayDown::Skipped);
+    }
+    // The part: the nearer end's gap, less the tolerance, holds all along.
+    let limit = 2.0 * radius + tolerance;
+    let line = |tip: Point3, a: Degrees| crate::cutter::ToolLine {
+        origin: tip,
+        axis: rotary.tool_axis(a),
+    };
+    let at_end = |tip: Point3, a: Degrees| {
+        input
+            .surface
+            .tool_gap(b.profile, &line(tip, a), &crate::gap::GapQuery::pose(limit))
+            .map_or(limit, |g| g.lower.min(limit))
+    };
+    // Both ends stand the same height off the part (to within the tolerance;
+    // two ends both farther than the query's limit, over a tool diameter off
+    // the part, are alike in that the move is then held to that clearance);
+    // ends that differ, as at the join of two regions that leave different
+    // stock, are not linked straight, for the nearer would be left short of
+    // the farther's allowance.
+    let (e0, e1) = (at_end(t0, a0), at_end(t1, a1));
+    if (e0 - e1).abs() > tolerance {
+        return Ok(StayDown::Declined);
+    }
+    let allowed = e0.min(e1) - tolerance;
+    let sweep = rotary.to_model(to, a0) - t0;
+    let rotation = if a1 == a0 {
+        None
+    } else {
+        let Some(turn) = crate::simultaneous::axis_turn(&rotary, a0, a1, to) else {
+            return Ok(StayDown::Declined);
+        };
+        Some(turn)
+    };
+    let angle = rotation.map_or(0.0, |r| r.angle);
+    // The move is proven in short parts, each by the gap query over its own
+    // straight move and turn: the whole move at once is too loose a bound to
+    // prove. A turn about the rotary axis commutes with the move's own
+    // shift, so a part starts where the turn so far carries the tool.
+    let turn_by = |v: openchuck_types::geometry::Vec3, by: f64| {
+        rotation.map_or(v, |r| {
+            let n = r.axis.get();
+            let along = n * v.dot(n);
+            let (s, c) = by.sin_cos();
+            along + (v - along) * c + n.cross(v) * s
+        })
+    };
+    let furthest = b
+        .rotary
+        .to_axis(t0, a0)
+        .across
+        .hypot(b.at().height)
+        .max(to.across.hypot(to.height));
+    let travel = sweep.length() + angle.abs() * (furthest + 2.0 * radius);
+    let parts = ((travel / (0.25 * radius)).ceil() as usize).clamp(1, MAX_LINK_SAMPLES);
+    for k in 0..parts {
+        let (f0, f1) = (k as f64 / parts as f64, (k + 1) as f64 / parts as f64);
+        let start = t0 + sweep * f0;
+        let origin = rotation.map_or(start, |r| r.point + turn_by(start - r.point, f0 * angle));
+        let axis = openchuck_types::geometry::UnitVec3::new(turn_by(
+            rotary.tool_axis(a0).get(),
+            f0 * angle,
+        ))
+        .unwrap_or(rotary.tool_axis(a0));
+        let mut query = crate::gap::GapQuery::swept(turn_by(sweep * (f1 - f0), f0 * angle), limit)
+            .accept_above(allowed);
+        if let Some(r) = rotation {
+            query = query.rotating(crate::gap::Rotation {
+                angle: (f1 - f0) * angle,
+                ..r
+            });
+        }
+        if let Some(g) =
+            input
+                .surface
+                .tool_gap(b.profile, &crate::cutter::ToolLine { origin, axis }, &query)
+            && g.lower < allowed
+        {
+            return Ok(StayDown::Declined);
+        }
+    }
+    // The stock: nothing under the footprint stands higher than at the ends.
+    let turn = (a1.0 - a0.0).abs().to_radians()
+        * from
+            .across
+            .hypot(from.height)
+            .max(to.across.hypot(to.height));
+    let reach = (to.along - from.along)
+        .hypot(to.across - from.across)
+        .hypot(to.height - from.height);
+    let steps = (((reach + turn) / (0.5 * radius)).ceil() as usize).max(1);
+    if steps > MAX_LINK_SAMPLES {
+        // Too long to sample finely enough: linked as before.
+        return Ok(StayDown::Declined);
+    }
+    // The probes start at the retract height, above all the stock (the
+    // assembly refuses stock beyond it), never inside it.
+    let probe = link_height.max(from.height).max(to.height) + 2.0 * radius;
+    // Stock that earlier operations left is not convex: a column of one cell
+    // can stand anywhere under the cutter, between any rays. It is bounded
+    // from the model's tops over discs of the cutter, with the cutter's own
+    // profile ([`swept_entry`], as a rapid is), and a model that gives none
+    // leaves the link as it was. The setup's own stock and a pass's own stock
+    // are convex or tracked cell by cell, and are probed by rays across the
+    // footprint, and also beside the line of the move, a quarter of the radius
+    // either side; a column thinner than the rays and that spacing can still
+    // be missed there (decision 0749, Verification).
+    let earlier = stock.left_by_earlier_operations();
+    if earlier
+        && stock
+            .top_over_disc(t0, rotary.tool_axis(a0), radius)
+            .is_none()
+    {
+        return Ok(StayDown::Declined);
+    }
+    let wide = View {
+        stock,
+        wide: !earlier,
+    };
+    let (dx, dy) = (to.along - from.along, to.across - from.across);
+    let len = dx.hypot(dy);
+    let (nx, ny) = if len > EPS {
+        (-dy / len, dx / len)
+    } else {
+        (0.0, 1.0)
+    };
+    let top_at = |k: usize, side: f64| {
+        let f = k as f64 / steps as f64;
+        let a = Degrees(a0.0 + f * (a1.0 - a0.0));
+        let height = from.height + f * (to.height - from.height);
+        let at = AxisPosition {
+            along: from.along + f * (to.along - from.along) + side * 0.25 * radius * nx,
+            across: from.across + f * (to.across - from.across) + side * 0.25 * radius * ny,
+            height: probe,
+        };
+        footprint_entry(b, wide, at, a, probe, probe.abs() + 2.0 * radius + 1.0)
+            .map_or(f64::NEG_INFINITY, |d| probe - d)
+            - height
+    };
+    let tops: Vec<f64> = (0..=steps).map(|k| top_at(k, 0.0)).collect();
+    let ends = tops
+        .first()
+        .copied()
+        .unwrap_or(f64::NEG_INFINITY)
+        .max(tops.last().copied().unwrap_or(f64::NEG_INFINITY));
+    if tops.iter().any(|&t| t > ends + tolerance)
+        || (!earlier
+            && (0..=steps).any(|k| [-1.0, 1.0].iter().any(|&s| top_at(k, s) > ends + tolerance)))
+    {
+        return Ok(StayDown::Declined);
+    }
+    // One move at the cutting feed; the oracle may refuse it.
+    let mark = (b.segments.len(), b.notes.len(), b.pose, b.contact);
+    let end = b.pose(t1, a1);
+    let before = b.segments.len();
+    if b.push(MoveKind::Linking, end, None, Some(common.feed))
+        .is_err()
+    {
+        b.segments.truncate(mark.0);
+        b.notes.truncate(mark.1);
+        b.pose = mark.2;
+        b.contact = mark.3;
+        return Ok(StayDown::Declined);
+    }
+    // A roughing pass limits how fast the tool goes down (decision 0548); a
+    // link that goes down is held to it as the cuts are.
+    if let Some(limit) = descent_limit
+        && b.segments.len() > before
+    {
+        limit_descent(b, before, from.height - to.height, limit);
+    }
+    Ok(StayDown::Made)
 }
 
 /// The stock a pass sees: the setup's stock, probed along the tool axis only

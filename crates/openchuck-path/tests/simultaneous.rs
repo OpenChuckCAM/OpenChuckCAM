@@ -903,6 +903,10 @@ struct NoToolBetween<'a> {
     /// How many tool gap queries had a pose or a move over that X range,
     /// where no move is fed.
     checked_inside: std::sync::atomic::AtomicUsize,
+    /// The drops refused so far, by their tool and line, bit for bit, and
+    /// how many of them repeated one already refused.
+    asked: std::sync::Mutex<std::collections::BTreeSet<[u64; 7]>>,
+    again: std::sync::atomic::AtomicUsize,
 }
 
 impl openchuck_path::SurfaceSource for NoToolBetween<'_> {
@@ -931,6 +935,20 @@ impl openchuck_path::SurfaceSource for NoToolBetween<'_> {
         if line.origin.x > self.x.0 && line.origin.x < self.x.1 {
             self.refused
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let (o, a) = (line.origin, line.axis.get());
+            let key = [
+                o.x.to_bits(),
+                o.y.to_bits(),
+                o.z.to_bits(),
+                a.x.to_bits(),
+                a.y.to_bits(),
+                a.z.to_bits(),
+                profile.cutting_radius().to_bits(),
+            ];
+            if !self.asked.lock().unwrap().insert(key) {
+                self.again
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             return None;
         }
         self.surface.drop_tool(profile, line)
@@ -992,6 +1010,8 @@ fn req_op_12_a_long_move_with_no_tool_at_its_middle_is_not_fed_across() {
         x: (lo - 1e-4, hi + 1e-4),
         refused: std::sync::atomic::AtomicUsize::new(0),
         checked_inside: std::sync::atomic::AtomicUsize::new(0),
+        asked: Default::default(),
+        again: std::sync::atomic::AtomicUsize::new(0),
     };
     let input = openchuck_path::StrategyInput {
         surface: &surface,
@@ -1009,6 +1029,54 @@ fn req_op_12_a_long_move_with_no_tool_at_its_middle_is_not_fed_across() {
     let xs: Vec<f64> = cuts(&path).iter().map(|(_, s)| s.end.tip.x).collect();
     assert!(xs.iter().any(|x| *x < lo - 1.0));
     assert!(xs.iter().any(|x| *x > hi + 1.0));
+}
+
+#[test]
+fn req_op_20_a_lost_point_s_shank_check_does_not_drop_the_tool_again() {
+    // Issue #1009's step again, with a shank wider than the cutter, so that
+    // every place the tool is lost is also asked whether the shank lost it
+    // (decision record 0368). Halving a move finds its quarter points, which
+    // are the middles of its halves at the next level: a quarter point found
+    // lost was handed down without that answer, and the next level dropped
+    // the tool on the same line again to ask (OI-2286). No drop refused for
+    // finding nothing is asked twice on the same line.
+    let mesh = MeshSurface::new(&openchuck_testkit::parts::revolve(
+        &[(0.0, 6.0), (10.005, 6.0), (10.005, 12.0), (20.0, 12.0)],
+        180,
+    ))
+    .unwrap();
+    let f = Fixture::new(mesh, 13.0, &ball(3.0));
+    let v = values(1.0, &[]);
+    let (length, from, to) = longest_cut(&simultaneous(&f, &v));
+    assert!(length > 4.0, "{length}");
+    let (lo, hi) = (from.tip.x.min(to.tip.x), from.tip.x.max(to.tip.x));
+    let surface = NoToolBetween {
+        surface: &f.surface,
+        x: (lo - 1e-4, hi + 1e-4),
+        refused: std::sync::atomic::AtomicUsize::new(0),
+        checked_inside: std::sync::atomic::AtomicUsize::new(0),
+        asked: Default::default(),
+        again: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let input = openchuck_path::StrategyInput {
+        surface: &surface,
+        // Far above the shaft: it never meets the part, so the program is
+        // the one without it.
+        shank: Some(openchuck_path::Shank {
+            radius: 3.0,
+            height: 20.0,
+        }),
+        ..f.input()
+    };
+    let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
+    assert!(path.shank_breaks.is_empty(), "{:?}", path.shank_breaks);
+    let refused = surface.refused.load(std::sync::atomic::Ordering::Relaxed);
+    let again = surface.again.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(refused > 0);
+    assert_eq!(
+        again, 0,
+        "{again} of {refused} refused drops repeat one already made on the same line"
+    );
 }
 
 #[test]
@@ -1036,6 +1104,8 @@ fn req_op_12_with_the_check_on_a_move_left_out_as_a_link_is_not_checked_or_fed()
         x: (lo - 1e-4, hi + 1e-4),
         refused: std::sync::atomic::AtomicUsize::new(0),
         checked_inside: std::sync::atomic::AtomicUsize::new(0),
+        asked: Default::default(),
+        again: std::sync::atomic::AtomicUsize::new(0),
     };
     let input = openchuck_path::StrategyInput {
         surface: &surface,
@@ -1091,6 +1161,8 @@ fn req_op_12_a_short_move_with_no_tool_at_its_middle_is_kept() {
         x: (middle - half, middle + half),
         refused: std::sync::atomic::AtomicUsize::new(0),
         checked_inside: std::sync::atomic::AtomicUsize::new(0),
+        asked: Default::default(),
+        again: std::sync::atomic::AtomicUsize::new(0),
     };
     let input = openchuck_path::StrategyInput {
         surface: &surface,

@@ -426,6 +426,22 @@ impl Application {
                 openchuck_project::ParameterValue::Flag(true),
             );
         }
+        // A strategy that offers the Thorough gouge check starts with it on,
+        // written into the operation, so every move of a new operation is
+        // proven within the tolerance for the whole cutting part; one saved
+        // without it keeps its program, and the schema's default stays off
+        // (decision 0752, the owner's approval of 5 Dec 2026, in decision
+        // 0545 D3's pattern).
+        if self.strategies.get(strategy).is_ok_and(|s| {
+            s.schema()
+                .get(openchuck_path::simultaneous::parameter::THOROUGH_CHECK)
+                .is_some()
+        }) {
+            parameters.insert(
+                openchuck_path::simultaneous::parameter::THOROUGH_CHECK.to_owned(),
+                openchuck_project::ParameterValue::Flag(true),
+            );
+        }
         // Face flow starts with Pattern Automatic; one saved without it
         // keeps its passes along the guide (the owner's decision of 23 Nov
         // 2026, decision 0545 D3's pattern).

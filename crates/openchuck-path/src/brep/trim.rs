@@ -209,19 +209,26 @@ impl TrimIndex {
     /// of its segments (an ellipse of those half-widths about the point
     /// meets the segment). The trim test's answer on a loop is a matter of
     /// rounding; this is the test for a point that belongs to the face's
-    /// edge.
+    /// edge. The segments of every strip the tolerance band in v meets are
+    /// tested, so the answer is the one testing every segment gives.
     pub fn on_a_loop(&self, u: f64, v: f64, tu: f64, tv: f64) -> bool {
         if self.segments.is_empty() || !(v >= self.v0 - tv && v <= self.v_max + tv) {
             return false;
         }
+        // Every strip the band [v - tv, v + tv] meets: the band can be
+        // many strips high on a thin loop (issue #1139). A segment listed
+        // in two of them is tested twice, with the same answer.
         let strips = self.starts.len() - 1;
-        let k = ((v - self.v0) / self.dv).floor();
-        let k = if k < 0.0 {
-            0
-        } else {
-            (k as usize).min(strips - 1)
+        let strip = |v: f64| -> usize {
+            let k = ((v - self.v0) / self.dv).floor();
+            if k.is_nan() || k < 0.0 {
+                0
+            } else {
+                (k as usize).min(strips - 1)
+            }
         };
-        let (Some(&s0), Some(&s1)) = (self.starts.get(k), self.starts.get(k + 1)) else {
+        let (k0, k1) = (strip(v - tv), strip(v + tv));
+        let (Some(&s0), Some(&s1)) = (self.starts.get(k0), self.starts.get(k1 + 1)) else {
             return false;
         };
         self.members

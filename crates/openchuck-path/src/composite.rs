@@ -173,6 +173,40 @@ impl SurfaceSource for CompositeSurface {
         }
     }
 
+    fn gap_triangles(&self, limit: f64) -> Option<crate::GapTriangles> {
+        // The model's triangles, then the solids', each with its error.
+        let mut all = self.model.gap_triangles(limit)?;
+        // The model and the solids are searched apart by the gap queries, so
+        // the solids' triangles are a second surface (no convex neighbours
+        // across the two).
+        let inner_split = all.second_from;
+        // A model that already has two surfaces cannot take a third: the
+        // proof knows two groups only, so the sampled check answers.
+        if inner_split < all.mesh.triangles.len() && !self.solid_mesh.triangles.is_empty() {
+            return None;
+        }
+        all.second_from = all.mesh.triangles.len();
+        let first = u32::try_from(all.mesh.vertices.len()).unwrap_or(u32::MAX);
+        all.errors.resize(all.mesh.triangles.len(), 0.0);
+        all.mesh
+            .vertices
+            .extend(self.solid_mesh.vertices.iter().copied());
+        all.mesh.triangles.extend(
+            self.solid_mesh
+                .triangles
+                .iter()
+                .map(|t| t.map(|i| i + first)),
+        );
+        all.errors
+            .resize(all.mesh.triangles.len(), self.solid_accuracy);
+        // With no solids of its own it answers as the model does, groups
+        // and all.
+        if self.solid_mesh.triangles.is_empty() {
+            all.second_from = inner_split;
+        }
+        Some(all)
+    }
+
     fn tool_gap_accuracy(&self) -> f64 {
         self.model.tool_gap_accuracy().max(self.solid_accuracy)
     }

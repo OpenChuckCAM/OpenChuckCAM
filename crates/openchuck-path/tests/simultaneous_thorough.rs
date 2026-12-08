@@ -265,9 +265,9 @@ fn req_op_12_the_thorough_gouge_check_is_a_setting_off_by_default() {
     // flat-bottomed tool (decision record 0729, Q-THOROUGH-FLAT; the
     // project owner's answer B of 29 Nov 2026, relayed).
     for words in [
-        "1.6 to 1.8 times with a ball end",
-        "2.5 to 19 times with a flat end",
-        "no bull nose was measured",
+        "1.2 times with a ball end",
+        "1.1 to 1.8 times with a flat end",
+        "no other tool was measured",
     ] {
         assert!(
             spec.description.contains(words),
@@ -807,36 +807,9 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_on_the_axis_is_proven() {
         .collect();
         let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
         assert!(!path.group.segments.is_empty(), "{pattern}");
-        let tips = counted.tips.lock().unwrap();
-        let mut rings: BTreeMap<i64, Vec<f64>> = BTreeMap::new();
-        for t in tips.iter().filter(|t| (t.x - 8.5).abs() < 0.1) {
-            rings
-                .entry((t.x * 1e6).round() as i64)
-                .or_default()
-                .push(t.z.atan2(t.y).to_degrees());
-        }
-        // The shoulder's turn: the ball's centre 1.5 mm short of the face,
-        // its tip there (in rings, the rings either side are a stepover
-        // away).
-        let widest = rings
-            .values()
-            .map(|angles| {
-                let mut a = angles.clone();
-                a.sort_by(f64::total_cmp);
-                a.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
-                let mut gaps: Vec<f64> = a.windows(2).map(|w| w[1] - w[0]).collect();
-                if let (Some(first), Some(last)) = (a.first(), a.last()) {
-                    gaps.push(first + 360.0 - last);
-                }
-                360.0 - gaps.into_iter().fold(0.0, f64::max)
-            })
-            .fold(0.0, f64::max);
-        assert!(
-            widest >= 180.0,
-            "{pattern}: no move of the shoulder's turn was proven: the widest ring of queries \
-             at one X spans {widest:.1} degrees ({} queries)",
-            tips.len()
-        );
+        // The proof of a move separates the tool from the part's slabs and
+        // asks the surface nothing (decision record 0752), so the turn's
+        // proof is read from what it keeps: below.
         // And the proven turn is kept: the cutting moves at the shoulder's
         // X, links left out, go at least half way round (the review of 2 Dec
         // 2026, on this test).

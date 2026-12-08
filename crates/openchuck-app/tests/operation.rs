@@ -2127,6 +2127,66 @@ fn req_op_28_a_new_face_flow_operation_stays_down_blends_its_ring_steps_and_sets
 }
 
 #[test]
+fn req_op_12_req_gc_07_a_new_simultaneous_operation_has_the_thorough_check_on_and_a_saved_one_keeps_it_off()
+ {
+    // Decision 0752 (the owner's approval of 5 Dec 2026, OI-2331): a new
+    // simultaneous finishing operation is written with the Thorough gouge
+    // check on, for every tool; one saved without the setting keeps it off
+    // (the schema's default stays off, decision 0545 D3's pattern), so its
+    // program is what it was; other strategies get no such setting.
+    use openchuck_path::simultaneous::parameter::THOROUGH_CHECK;
+    let (dir, mut app, op) = project("thorough-new");
+    let setup = app.project().operation(op).unwrap().setup;
+    let tool = app.project().operation(op).unwrap().tool;
+    let value = |app: &Application, id| {
+        app.project()
+            .operation(id)
+            .unwrap()
+            .parameters
+            .get(THOROUGH_CHECK)
+            .cloned()
+    };
+    let added = app
+        .add_operation(
+            "simultaneous_finishing",
+            "simultaneous_finishing",
+            setup,
+            tool,
+        )
+        .unwrap();
+    assert_eq!(
+        value(&app, added),
+        Some(openchuck_app::project::ParameterValue::Flag(true))
+    );
+    // The user's own choice is kept: off, once set.
+    app.set_parameter(
+        added,
+        THOROUGH_CHECK,
+        Some(openchuck_app::project::ParameterValue::Flag(false)),
+    )
+    .unwrap();
+    assert_eq!(
+        value(&app, added),
+        Some(openchuck_app::project::ParameterValue::Flag(false))
+    );
+    // Another strategy has no such setting, and the saved operation (the
+    // fixture's, written without it) has none stored.
+    let helical = app
+        .add_operation("helical_finishing", "helical_finishing", setup, tool)
+        .unwrap();
+    assert_eq!(value(&app, helical), None);
+    assert_eq!(value(&app, op), None);
+    // The schema's own default stays off: an operation without the value
+    // is generated with the check off.
+    let schema = openchuck_path::SimultaneousFinishing.schema();
+    assert!(matches!(
+        schema.get(THOROUGH_CHECK).map(|p| &p.kind),
+        Some(openchuck_path::ParameterKind::Flag { default: false })
+    ));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn req_gc_07_a_saved_ring_operation_keeps_sharp_steps() {
     // Decision 0545 item 1: a ring operation saved before the setting has
     // no `ring_step`, so when its project is opened again its steps are
