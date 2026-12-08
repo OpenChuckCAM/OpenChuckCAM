@@ -1636,6 +1636,10 @@ fn run(
     })
 }
 
+/// Where a layer move the Thorough gouge check could not prove starts: X,
+/// mm, and A, degrees.
+type LeftOut = (f64, f64);
+
 /// Limit tool load's layers (`layered` marks them among `passes`) with the
 /// Thorough gouge check on (decision record 0755): each move of a layer is
 /// proven by `prove`, as the strategy's own moves are, and one it cannot
@@ -1648,7 +1652,7 @@ fn proven_layers(
     passes: Vec<Pass>,
     layered: &[bool],
     prove: &mut dyn FnMut(&CutPoint, &CutPoint) -> Result<bool>,
-) -> Result<(Vec<Pass>, Vec<(f64, f64)>)> {
+) -> Result<(Vec<Pass>, Vec<LeftOut>)> {
     let mut out = Vec::with_capacity(passes.len());
     let mut left_out = Vec::new();
     for (k, pass) in passes.into_iter().enumerate() {
@@ -1699,7 +1703,7 @@ fn proven_layers(
 /// The warning for layer moves of Limit tool load the Thorough gouge check
 /// could not prove (decision record 0755): how many, and where the first
 /// is. `None` when none was left out.
-fn layers_left_out_warning(left_out: &[(f64, f64)]) -> Option<Notice> {
+fn layers_left_out_warning(left_out: &[LeftOut]) -> Option<Notice> {
     let (x, a) = *left_out.first()?;
     Some(
         Notice::warning(format!(
@@ -4440,7 +4444,8 @@ mod tests {
             ..Pass::default()
         };
         // The move from X 2 to X 3 fails, in the layer and in the pass alike.
-        let mut prove = |p: &CutPoint, _: &CutPoint| -> Result<bool> { Ok(p.tip.x != 2.0) };
+        let mut prove =
+            |p: &CutPoint, _: &CutPoint| -> Result<bool> { Ok((p.tip.x - 2.0).abs() > 1e-9) };
         let (out, left_out) =
             proven_layers(vec![layer, own.clone()], &[true, false], &mut prove).unwrap();
         assert_eq!(left_out, vec![(2.0, 5.0)]);

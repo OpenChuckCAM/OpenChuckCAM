@@ -757,8 +757,8 @@ fn req_op_29_req_sim_16_limit_tool_load_relieves_the_finish_on_the_blank() {
 /// section (mm²) and the Tool load warnings.
 fn new_simultaneous_on_the_blank(name: &str, on: bool) -> (usize, usize, f64, Vec<String>) {
     let mut app = crankshaft(name, 25.0, &[]);
-    let setup = app.project().setups()[0].id;
-    let tool = app.project().tools()[0].id;
+    let setup = app.project().setups().first().unwrap().id;
+    let tool = app.project().tools().first().unwrap().id;
     let id = app
         .add_operation("Finish", "simultaneous_finishing", setup, Some(tool))
         .unwrap();
@@ -791,9 +791,12 @@ fn new_simultaneous_on_the_blank(name: &str, on: bool) -> (usize, usize, f64, Ve
         app.set_parameter(id, k, Some(v)).unwrap();
     }
     let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
-    let load = run.simulation.as_ref().unwrap().setups[0].operations[0]
-        .load
+    let load = run
+        .simulation
         .as_ref()
+        .and_then(|s| s.setups.first())
+        .and_then(|s| s.operations.first())
+        .and_then(|o| o.load.as_ref())
         .unwrap();
     let heaviest = load.heaviest.as_ref().map_or(0.0, |h| h.section);
     (
