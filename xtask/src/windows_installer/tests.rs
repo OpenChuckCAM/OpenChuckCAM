@@ -222,9 +222,9 @@ fn req_nfr_07_a_label_with_a_special_character_is_refused() {
     assert!(defs.iter().any(|d| d.starts_with("-DICON_FILE=")));
 }
 
-/// The script compiles for both channels with `makensis` (skipped where NSIS or the 7-Zip lister
-/// that `check` reads the installer with is not installed),
-/// and the same inputs give the same installer, byte for byte (NFR-06).
+/// The script compiles for both channels with `makensis` (skipped where NSIS is not installed),
+/// and the same inputs give the same installer, byte for byte (NFR-06). Where the 7-Zip lister that
+/// `check` reads the installer with is missing, only the listing of the installer is left out.
 #[test]
 fn req_nfr_06_the_installer_builds_for_both_channels_and_the_same_inputs_give_the_same_bytes() {
     if Command::new("makensis").arg("-VERSION").output().is_err() {
@@ -232,9 +232,9 @@ fn req_nfr_06_the_installer_builds_for_both_channels_and_the_same_inputs_give_th
         return;
     }
     let lister = std::env::var("SEVENZIP").unwrap_or_else(|_| "7z".to_owned());
-    if Command::new(&lister).output().is_err() {
-        eprintln!("{lister} is not installed: the compile test is skipped");
-        return;
+    let have_lister = Command::new(&lister).output().is_ok();
+    if !have_lister {
+        eprintln!("{lister} is not installed: the installer's listing is not checked");
     }
     let scratch = Scratch::new("build");
     let mut sizes = Vec::new();
@@ -255,7 +255,10 @@ fn req_nfr_06_the_installer_builds_for_both_channels_and_the_same_inputs_give_th
         sizes.push(bytes_a.len());
         // The checks pass on what was built.
         let stage = scratch.0.join("stage");
-        let findings = check(&root(), &stage, &a, "0.79.0").unwrap();
+        let mut findings = check(&root(), &stage, &a, "0.79.0").unwrap();
+        if !have_lister {
+            findings.retain(|f| !f.starts_with("cannot list"));
+        }
         assert!(findings.is_empty(), "{findings:?}");
     }
     assert_ne!(sizes[0], 0);
