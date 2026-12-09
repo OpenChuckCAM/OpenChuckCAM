@@ -117,3 +117,95 @@ fn req_set_05_req_set_06_no_sample_starts_its_stock_behind_the_headstock() {
         }
     }
 }
+
+/// Every project folder under `testdata/examples` and `testdata/projects`
+/// (a folder holding a `project.toml`), sorted.
+fn project_folders() -> Vec<PathBuf> {
+    fn visit(dir: &Path, out: &mut Vec<PathBuf>) {
+        if dir.join("project.toml").is_file() {
+            out.push(dir.to_path_buf());
+            return;
+        }
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                visit(&path, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    visit(&repo("testdata/examples"), &mut out);
+    visit(&repo("testdata/projects"), &mut out);
+    out.sort();
+    out
+}
+
+/// A project listed in `testdata/migration-exceptions.toml` is one that
+/// stays behind on purpose (a test of the migration itself, issue #842).
+fn excepted(folder: &Path) -> bool {
+    let text = std::fs::read_to_string(repo("testdata/migration-exceptions.toml")).unwrap();
+    let table: toml::Table = text.parse().unwrap();
+    table
+        .get("project")
+        .and_then(toml::Value::as_array)
+        .is_some_and(|list| {
+            list.iter().any(|e| {
+                e.get("path")
+                    .and_then(toml::Value::as_str)
+                    .is_some_and(|p| repo(p) == folder)
+            })
+        })
+}
+
+/// Every example and reference project is saved at the current project
+/// schema (PRJ-04, issue #842): opening and saving it with this build
+/// changes nothing, so no migration step is left to run on load. The
+/// release step is `cargo xtask examples-resave`.
+#[test]
+fn req_prj_04_every_example_and_reference_project_is_saved_at_the_current_schema() {
+    let folders = project_folders();
+    assert!(folders.len() >= 15, "{folders:?}");
+    for folder in folders.iter().filter(|f| !excepted(f)) {
+        let text = std::fs::read_to_string(folder.join("project.toml")).unwrap();
+        let schema: i64 = text
+            .strip_prefix("schema = ")
+            .and_then(|t| t.lines().next())
+            .and_then(|n| n.parse().ok())
+            .unwrap();
+        assert_eq!(
+            schema,
+            openchuck_project::file::SCHEMA,
+            "{folder:?}: run `cargo xtask examples-resave`"
+        );
+    }
+}
+
+/// Every example and reference project holds the built-in machine it names
+/// and the library's current copy of each ready-made tool it uses (SET-01,
+/// TL-07, issue #842), so none shows "differs from the library" for a field
+/// the library now has, such as the stick-out (OI-2188).
+#[test]
+fn req_set_01_req_tl_07_the_example_projects_hold_the_current_machine_and_tools() {
+    use openchuck_project::tools::{SnapshotStatus, ToolLibrary, compare_snapshot};
+    let dir = std::env::temp_dir().join(format!("openchuck-example-tools-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut library = ToolLibrary::open(&dir).unwrap();
+    library.install_defaults().unwrap();
+    for folder in project_folders().iter().filter(|f| !excepted(f)) {
+        let project = openchuck_project::file::load(folder).unwrap();
+        assert_eq!(
+            project.machine().unwrap(),
+            &builtin(MAKERA_Z1).unwrap().unwrap(),
+            "{folder:?}: the machine copy differs from the built-in Z1"
+        );
+        for tool in project.tools() {
+            let status = compare_snapshot(tool, &library);
+            assert!(
+                matches!(status, SnapshotStatus::Same | SnapshotStatus::NotInLibrary),
+                "{folder:?}: tool {} differs from the library: {status:?}",
+                tool.name
+            );
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
