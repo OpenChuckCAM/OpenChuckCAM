@@ -502,6 +502,32 @@ struct Nurbs {
     creases_v: Vec<f64>,
 }
 
+/// The non-zero basis functions at `u` (degree `deg`, at most
+/// `MAX_ORDER - 1`), and those of degree `deg - 1` the same pass leaves one
+/// step before the end: [`basis`] without the derivatives.
+fn basis_values(k: &[f64], deg: usize, sp: usize, u: f64) -> ([f64; MAX_ORDER], [f64; MAX_ORDER]) {
+    let mut n = [0.0; MAX_ORDER];
+    let mut lower = [0.0; MAX_ORDER];
+    let mut left = [0.0; MAX_ORDER];
+    let mut right = [0.0; MAX_ORDER];
+    put(&mut n, 0, 1.0);
+    for j in 1..=deg {
+        if j == deg {
+            lower = n;
+        }
+        put(&mut left, j, u - at(k, sp + 1 - j));
+        put(&mut right, j, at(k, sp + j) - u);
+        let mut saved = 0.0;
+        for r in 0..j {
+            let t = at(&n, r) / (at(&right, r + 1) + at(&left, j - r));
+            put(&mut n, r, saved + at(&right, r + 1) * t);
+            saved = at(&left, j - r) * t;
+        }
+        put(&mut n, j, saved);
+    }
+    (n, lower)
+}
+
 impl Nurbs {
     /// The interior knots of `k` (degree `deg`, `n` poles) repeated at
     /// least `deg` times: where the patch may have a crease (it is only
@@ -562,25 +588,7 @@ const MAX_ORDER: usize = 25;
 /// same pass leaves one step before the end), on the stack.
 fn basis(k: &[f64], deg: usize, sp: usize, u: f64) -> ([f64; MAX_ORDER], [f64; MAX_ORDER]) {
     let deg = deg.min(MAX_ORDER - 1);
-    let mut n = [0.0; MAX_ORDER];
-    let mut lower = [0.0; MAX_ORDER];
-    let mut left = [0.0; MAX_ORDER];
-    let mut right = [0.0; MAX_ORDER];
-    put(&mut n, 0, 1.0);
-    for j in 1..=deg {
-        if j == deg {
-            lower = n;
-        }
-        put(&mut left, j, u - at(k, sp + 1 - j));
-        put(&mut right, j, at(k, sp + j) - u);
-        let mut saved = 0.0;
-        for r in 0..j {
-            let t = at(&n, r) / (at(&right, r + 1) + at(&left, j - r));
-            put(&mut n, r, saved + at(&right, r + 1) * t);
-            saved = at(&left, j - r) * t;
-        }
-        put(&mut n, j, saved);
-    }
+    let (n, lower) = basis_values(k, deg, sp, u);
     let mut d1 = [0.0; MAX_ORDER];
     if deg > 0 {
         for r in 0..=deg {
@@ -670,6 +678,43 @@ impl Nurbs {
 
     fn v_domain(&self) -> (f64, f64) {
         (at(&self.vk, self.pv), at(&self.vk, self.nv))
+    }
+
+    /// The point at (u, v) (parameters clamped to the domain): [`Self::d1`]'s
+    /// point, bit for bit, without its derivatives (issue #1014): the same
+    /// basis functions, and the same sums of the weighted poles and of the
+    /// weights in the same order. `None` where the weights sum to no
+    /// positive number, or the point is not finite.
+    fn point(&self, u: f64, v: f64) -> Option<Point3> {
+        let (u0, u1) = self.u_domain();
+        let (v0, v1) = self.v_domain();
+        let (u, v) = (u.clamp(u0, u1), v.clamp(v0, v1));
+        if !u.is_finite() || !v.is_finite() {
+            return None;
+        }
+        let su = span(&self.uk, self.pu, self.nu, u);
+        let sv = span(&self.vk, self.pv, self.nv, v);
+        let (bu, _) = basis_values(&self.uk, self.pu.min(MAX_ORDER - 1), su, u);
+        let (bv, _) = basis_values(&self.vk, self.pv.min(MAX_ORDER - 1), sv, v);
+        let mut a = Vec3::ZERO;
+        let mut w = 0.0;
+        let (bu0, bv0) = (su.checked_sub(self.pu)?, sv.checked_sub(self.pv)?);
+        for i in 0..=self.pu {
+            for j in 0..=self.pv {
+                let idx = (bu0 + i) * self.nv + (bv0 + j);
+                let p = self.poles.get(idx)?.to_vec();
+                let wt = *self.w.get(idx)?;
+                let n = at(&bu, i) * at(&bv, j) * wt;
+                a = a + p * n;
+                w += n;
+            }
+        }
+        if !(w.is_finite() && w > 0.0) {
+            return None;
+        }
+        let s = a * (1.0 / w);
+        let p = Point3::new(s.x, s.y, s.z);
+        p.is_finite().then_some(p)
     }
 
     /// Point and first partial derivatives (parameters clamped to the domain).
@@ -853,6 +898,13 @@ fn distance_to_triangle(p: Point3, t: &[Point3; 3]) -> f64 {
 /// The closest-point search on a B-spline face answers within this distance,
 /// mm, of the nearest point of the face's cells (lane STEPALL-X1).
 pub const SEARCH_TOLERANCE: f64 = 1e-6;
+
+#[cfg(test)]
+thread_local! {
+    /// The ray solves started on this thread (the tests' measure of a ray
+    /// cast's work).
+    pub(crate) static RAY_SOLVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// The stored cells of a B-spline face are split until no larger than the
 /// face's size over this, at most [`LEAF_DEPTH`] times a Bezier piece.
@@ -1455,7 +1507,7 @@ impl ExactFace {
     fn eval(&self, u: f64, v: f64) -> Option<Point3> {
         match &self.geometry {
             Geometry::Quad(a) => Some(a.d1(u, v).0),
-            Geometry::Nurbs(n, _) => n.d1(u, v).map(|d| d.0),
+            Geometry::Nurbs(n, _) => n.point(u, v),
         }
     }
 
@@ -2192,7 +2244,35 @@ impl ExactFace {
         })
     }
 
+    /// Where the ray from `o` along `d`, up to `max`, crosses the untrimmed
+    /// B-spline surface: `(distance, u, v, point)` for each crossing found,
+    /// by a solve from every point of the face's grid near the ray.
+    ///
+    /// A ray that misses the boxes of every hull cell of the face crosses no
+    /// part of it, so no solve is started (issue #1014): each cell's surface
+    /// lies in its boxes, and the cells cover the search box the solves are
+    /// held in. The boxes are widened by more than a solve's tolerance, so a
+    /// crossing the grid would find is never in a cell the ray is found to
+    /// miss, and the result is the grid's, unchanged.
     fn nurbs_ray(
+        &self,
+        n: &Nurbs,
+        g: &Grid,
+        o: Point3,
+        d: Vec3,
+        max: f64,
+    ) -> Vec<(f64, f64, f64, Point3)> {
+        if let Some(tree) = &self.hull
+            && !tree.meets_ray(o, d, max)
+        {
+            return Vec::new();
+        }
+        self.nurbs_ray_from_grid(n, g, o, d, max)
+    }
+
+    /// [`Self::nurbs_ray`]'s solves: one from every point of the face's grid
+    /// near the ray, each crossing kept once.
+    fn nurbs_ray_from_grid(
         &self,
         n: &Nurbs,
         g: &Grid,
@@ -2245,6 +2325,8 @@ impl ExactFace {
         start: (f64, f64, f64),
         tol: f64,
     ) -> Option<(f64, f64, f64)> {
+        #[cfg(test)]
+        RAY_SOLVES.with(|c| c.set(c.get() + 1));
         let (mut u, mut v, mut t) = start;
         let resid = |u: f64, v: f64, t: f64| n.d1(u, v).map(|(p, su, sv)| (p - o - d * t, su, sv));
         let (mut r, mut su, mut sv) = resid(u, v, t)?;

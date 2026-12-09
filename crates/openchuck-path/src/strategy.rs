@@ -1086,7 +1086,8 @@ mod tests {
             "On a STEP part, drop a ball-end tool on the part's exact surfaces instead of the \
              triangles made from them. The tool then sits closer to the true surface: on a test \
              part, the deepest cut into it fell from about 0.04 to under 0.005 mm. Generation can \
-             be slower: up to about 1.8 times on the parts measured. No effect on a mesh part."
+             be slower: up to about 1.8 times on the parts measured, and about 3 times for \
+             simultaneous finishing on a part with many curved faces. No effect on a mesh part."
         );
         assert_eq!(tooltip("pencil_finishing"), tooltip("axial_finishing"));
         assert_eq!(

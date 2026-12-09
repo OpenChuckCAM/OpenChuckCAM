@@ -65,6 +65,52 @@ fn patch(seed: &mut u64) -> BSplinePatch {
     }
 }
 
+/// IMP-02, GC-07 (issue #1014): a B-spline point evaluated alone is the
+/// point evaluated with the derivatives, bit for bit, on rational patches
+/// with uneven and doubled knots, a ring closed in one piece and a patch of
+/// degree 14, at the knots, the domain's ends and beyond them (clamped).
+#[test]
+fn req_imp_02_a_b_spline_point_alone_is_the_point_with_its_derivatives() {
+    let mut seed = 29;
+    let mut patches: Vec<BSplinePatch> = (0..60).map(|_| patch(&mut seed)).collect();
+    patches.push(ring());
+    let mut high = patch(&mut seed);
+    high.degree_u = 14;
+    high.poles_u = 15;
+    high.knots_u = knots(15, 14, &mut seed);
+    high.poles = (0..15 * high.poles_v as usize)
+        .map(|i| Point3::new(i as f64, (i * i % 7) as f64, lcg(&mut seed)))
+        .collect();
+    high.weights = (0..high.poles.len())
+        .map(|_| 0.5 + lcg(&mut seed))
+        .collect();
+    patches.push(high);
+    let mut checked = 0;
+    for p in &patches {
+        let n = Nurbs::new(0, p).unwrap();
+        let mut us: Vec<f64> = p.knots_u.clone();
+        let mut vs: Vec<f64> = p.knots_v.clone();
+        us.extend([-0.5, 1.5, f64::MIN_POSITIVE, 1.0 - f64::EPSILON]);
+        vs.extend([-0.5, 1.5, f64::MIN_POSITIVE, 1.0 - f64::EPSILON]);
+        for _ in 0..40 {
+            us.push(lcg(&mut seed));
+            vs.push(lcg(&mut seed));
+        }
+        for &u in &us {
+            for &v in &vs {
+                let alone = n.point(u, v).map(|q| [q.x, q.y, q.z].map(f64::to_bits));
+                let with = n.d1(u, v).map(|d| [d.0.x, d.0.y, d.0.z].map(f64::to_bits));
+                assert_eq!(alone, with, "at ({u}, {v})");
+                checked += 1;
+            }
+        }
+    }
+    // Neither evaluates where the parameters are not numbers.
+    let n = Nurbs::new(0, &patches[0]).unwrap();
+    assert!(n.point(f64::NAN, 0.5).is_none() && n.d1(f64::NAN, 0.5).is_none());
+    assert!(checked > 100_000, "{checked}");
+}
+
 #[test]
 fn req_imp_02_derivative_bounds_hold_over_the_patch() {
     let mut seed = 3;
@@ -418,6 +464,158 @@ fn req_imp_02_cell_derivative_bounds_hold_over_the_cell() {
             }
         }
     }
+}
+
+/// Where the ray from `o` along `d` crosses the triangle, as its distance
+/// along the ray (Moller and Trumbore).
+fn crosses(o: Point3, d: openchuck_types::geometry::Vec3, t: [Point3; 3]) -> Option<f64> {
+    let (e1, e2) = (t[1] - t[0], t[2] - t[0]);
+    let p = d.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-14 {
+        return None;
+    }
+    let s = o - t[0];
+    let u = s.dot(p) / det;
+    let q = s.cross(e1);
+    let v = d.dot(q) / det;
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then(|| e2.dot(q) / det)
+}
+
+/// Rays at the B-spline faces of the ray tests: 60 a face, aimed within the
+/// middle of its box from all round, as many again aimed beside it, and 24
+/// along the axes (a ray parallel to a box's sides), at a ring face closed
+/// in one piece and eight random rational patches.
+/// Calls `each` with the face, the ray and its length.
+fn rays_at_faces(
+    mut each: impl FnMut(&super::ExactFace, Point3, openchuck_types::geometry::Vec3, f64),
+) {
+    use openchuck_types::geometry::Vec3;
+    let mut seed = 71;
+    let mut faces = vec![trimmed(ring(), 90)];
+    for _ in 0..8 {
+        faces.push(trimmed(patch(&mut seed), 60));
+    }
+    for f in &faces {
+        let b = f.bounding_box();
+        let centre = Point3::new(
+            0.5 * (b.min.x + b.max.x),
+            0.5 * (b.min.y + b.max.y),
+            0.5 * (b.min.z + b.max.z),
+        );
+        let size = (b.max - b.min).length();
+        for k in 0..144 {
+            let dir = if k < 120 {
+                Vec3::new(
+                    lcg(&mut seed) - 0.5,
+                    lcg(&mut seed) - 0.5,
+                    lcg(&mut seed) - 0.5,
+                )
+            } else {
+                let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+                match (k / 2) % 3 {
+                    0 => Vec3::new(sign, 0.0, 0.0),
+                    1 => Vec3::new(0.0, sign, 0.0),
+                    _ => Vec3::new(0.0, 0.0, sign),
+                }
+            };
+            let dir = dir * (1.0 / dir.length());
+            let spread = if (60..120).contains(&k) { 1.4 } else { 0.4 };
+            let aim = centre
+                + Vec3::new(
+                    lcg(&mut seed) - 0.5,
+                    lcg(&mut seed) - 0.5,
+                    lcg(&mut seed) - 0.5,
+                ) * (spread * size);
+            each(f, aim + dir * (-1.5 * size), dir, 3.0 * size);
+        }
+    }
+}
+
+/// IMP-02, GC-07 (issue #1014): a ray cast on a B-spline face gives the
+/// crossings the solves from the face's grid give, bit for bit, whether or
+/// not it was found to miss the face's cells.
+#[test]
+fn req_imp_02_a_ray_cast_on_a_b_spline_face_gives_the_grids_crossings() {
+    let (mut rays, mut crossed, mut missed) = (0usize, 0usize, 0usize);
+    rays_at_faces(|f, o, dir, max| {
+        let super::Geometry::Nurbs(n, g) = &f.geometry else {
+            panic!("a B-spline face");
+        };
+        let got = f.nurbs_ray(n, g, o, dir, max);
+        let grid = f.nurbs_ray_from_grid(n, g, o, dir, max);
+        let bits = |v: &[(f64, f64, f64, Point3)]| {
+            v.iter()
+                .map(|h| [h.0, h.1, h.2, h.3.x, h.3.y, h.3.z].map(f64::to_bits))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(&got), bits(&grid), "a ray from {o:?} along {dir:?}");
+        rays += 1;
+        crossed += usize::from(!grid.is_empty());
+        let tree = f.hull.as_ref().expect("a B-spline face has cells");
+        missed += usize::from(!tree.meets_ray(o, dir, max));
+    });
+    // Both kinds of ray are asked about.
+    assert!(crossed > 150, "only {crossed} of {rays} rays cross a face");
+    assert!(missed > 150, "only {missed} of {rays} rays miss the cells");
+}
+
+/// IMP-02 (issue #1014): a ray that passes beside a B-spline face without
+/// crossing it starts no solve. On the STEP blisk 12 ray casts in 13 crossed
+/// nothing, each having started a solve from every grid point near the ray.
+#[test]
+fn req_imp_02_a_ray_beside_a_b_spline_face_starts_no_solve() {
+    let (mut rays, mut wasted) = (0usize, 0usize);
+    rays_at_faces(|f, o, dir, max| {
+        let super::Geometry::Nurbs(n, g) = &f.geometry else {
+            panic!("a B-spline face");
+        };
+        let tree = f.hull.as_ref().expect("a B-spline face has cells");
+        if tree.meets_ray(o, dir, max) {
+            return;
+        }
+        rays += 1;
+        let before = super::RAY_SOLVES.with(std::cell::Cell::get);
+        assert!(f.nurbs_ray(n, g, o, dir, max).is_empty());
+        wasted += super::RAY_SOLVES.with(std::cell::Cell::get) - before;
+    });
+    assert!(rays > 150, "only {rays} rays beside the faces");
+    assert_eq!(
+        wasted, 0,
+        "{wasted} solves for {rays} rays that cross nothing"
+    );
+}
+
+/// IMP-02 (issue #1014): a ray found to miss a face's cells crosses no part
+/// of the surface: checked against an independent fine mesh of it, built
+/// from the surface's own evaluation, every crossing of which lies on a ray
+/// found to meet the cells.
+#[test]
+fn req_imp_02_a_ray_that_misses_the_cells_misses_the_surface() {
+    let mut checked = 0usize;
+    rays_at_faces(|f, o, dir, max| {
+        let tree = f.hull.as_ref().expect("a B-spline face has cells");
+        if tree.meets_ray(o, dir, max) {
+            return;
+        }
+        let m = 64;
+        let at = |i: usize, j: usize| f.eval(i as f64 / m as f64, j as f64 / m as f64).unwrap();
+        for i in 0..m {
+            for j in 0..m {
+                let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+                for tri in [[a, b, c], [a, c, d]] {
+                    if let Some(t) = crosses(o, dir, tri) {
+                        assert!(
+                            !(0.0..=max).contains(&t),
+                            "a ray found to miss the cells crosses the surface at {t}"
+                        );
+                    }
+                }
+            }
+        }
+        checked += 1;
+    });
+    assert!(checked > 150, "only {checked} rays checked");
 }
 
 #[test]
