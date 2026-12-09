@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Tests of the release page text (NFR-12; issue #833).
+
+use super::*;
+
+const NOTICE: &str = "Generated G-code must be verified by the user before it is run on a machine. \
+OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.";
+
+fn notes(before: &str) -> String {
+    format!(
+        "# Release notes\n\n## 1.2.3\n\nA release.\n\n### Before you use it\n\n{before}\n\n### Known limitations\n\n- A thing.\n\n## 1.2.2\n\nOlder.\n\n### Before you use it\n\nOld text.\n"
+    )
+}
+
+fn inputs<'a>(release_notes: &'a str, candidate: Option<&'a str>) -> Inputs<'a> {
+    Inputs {
+        version: "1.2.3",
+        candidate,
+        sha: "abc123",
+        name: "openchuckcam-1.2.3",
+        repo: "Owner/Repo",
+        tag: "app-v1.2.3",
+        notice: NOTICE,
+        release_notes,
+    }
+}
+
+fn template() -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(TEMPLATE_PATH),
+    )
+    .unwrap()
+}
+
+#[test]
+fn req_nfr_12_page_has_the_notice_word_for_word() {
+    let n = notes("The Z1 feed limit is unconfirmed.");
+    let page = render(&template(), &inputs(&n, None)).unwrap();
+    assert!(page.contains(&format!("**{NOTICE}**")));
+}
+
+#[test]
+fn issue_833_page_has_headings_and_the_notes_text() {
+    let n = notes("The Z1 feed limit is unconfirmed.");
+    let page = render(&template(), &inputs(&n, None)).unwrap();
+    for heading in [
+        "## Before you use it",
+        "## Downloads",
+        "## The programs are not signed or notarised",
+    ] {
+        assert!(page.contains(heading), "{heading}");
+    }
+    assert!(page.contains("The Z1 feed limit is unconfirmed."));
+    assert!(!page.contains("Old text."));
+    assert!(page.starts_with("OpenChuckCAM 1.2.3, built from abc123."));
+    assert!(page.contains(
+        "](https://github.com/Owner/Repo/blob/app-v1.2.3/user-docs/src/release-notes.md)"
+    ));
+    assert!(page.contains("openchuckcam-1.2.3-examples.zip"));
+}
+
+#[test]
+fn issue_833_page_makes_no_quality_claim_and_names_no_internal_id() {
+    let n = notes("Some values are unconfirmed.");
+    let page = render(&template(), &inputs(&n, None)).unwrap();
+    assert!(!page.to_lowercase().contains("release gate"));
+    assert!(!page.contains("passed"));
+    assert!(changelog::internal_number(&page).is_none());
+}
+
+#[test]
+fn issue_833_internal_number_in_the_notes_text_is_refused() {
+    let n = notes("Recorded in decision 0106.");
+    let problems = render(&template(), &inputs(&n, None)).unwrap_err();
+    assert!(problems.iter().any(|p| p.contains("decision 0106")));
+}
+
+#[test]
+fn issue_833_missing_before_text_is_refused() {
+    let problems = render(
+        &template(),
+        &inputs("# Release notes\n\n## 1.2.3\n\nText.\n", None),
+    )
+    .unwrap_err();
+    assert!(problems.iter().any(|p| p.contains("Before you use it")));
+}
+
+#[test]
+fn issue_833_relative_link_in_before_text_is_refused() {
+    let n = notes("See [limits](start/limitations.md).");
+    assert!(render(&template(), &inputs(&n, None)).is_err());
+}
+
+#[test]
+fn issue_777_candidate_page_says_pre_release_and_release_page_does_not() {
+    let n = notes("Unconfirmed values.");
+    let rc = render(&template(), &inputs(&n, Some("2"))).unwrap();
+    assert!(rc.starts_with("OpenChuckCAM 1.2.3 release candidate 2, built from abc123."));
+    assert!(rc.contains("a pre-release for testing, not the release"));
+    assert!(rc.contains("\"release candidate 2\" in Help > About"));
+    let release = render(&template(), &inputs(&n, None)).unwrap();
+    assert!(!release.contains("release candidate"));
+}
+
+#[test]
+fn issue_833_unfilled_placeholder_is_refused() {
+    let n = notes("Unconfirmed values.");
+    let problems = render(
+        "{{WHAT}} {{OTHER}}\n{{NOTICE}} {{BEFORE}}",
+        &inputs(&n, None),
+    )
+    .unwrap_err();
+    assert!(problems.iter().any(|p| p.contains("{{OTHER}}")));
+}
+
+#[test]
+fn issue_833_template_without_the_notice_is_refused() {
+    let n = notes("Unconfirmed values.");
+    let problems = render("{{WHAT}} {{BEFORE}}", &inputs(&n, None)).unwrap_err();
+    assert!(problems.iter().any(|p| p.contains("notice")));
+}
