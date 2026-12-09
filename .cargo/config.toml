@@ -1,3 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# insta (snapshot tests) otherwise runs `cargo metadata` when a test runs, to find the workspace
+# root. On a machine where rustup has still to fetch the pinned toolchain, that call needs the
+# network, and a snapshot test fails without it (issue #1233). With this set, the root is built into
+# the test program and also given to it when it runs, so no snapshot test starts Cargo.
+[env]
+INSTA_WORKSPACE_ROOT = { value = "", relative = true }
