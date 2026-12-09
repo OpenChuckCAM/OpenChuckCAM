@@ -1,0 +1,9 @@
+# A counting build (main with the ray skip): exact drops, how many repeat one of the last 4,096 on the same thread bit for bit, and their CPU time. Propeller case, 4 threads.
+DROPS n 100000 repeats(last4096/thread) 0 time 85.4s repeat time 0.0s
+DROPS n 200000 repeats(last4096/thread) 2489 time 326.8s repeat time 1.2s
+DROPS n 300000 repeats(last4096/thread) 33877 time 362.4s repeat time 11.8s
+DROPS n 400000 repeats(last4096/thread) 50319 time 385.8s repeat time 16.3s
+DROPS n 500000 repeats(last4096/thread) 66962 time 398.0s repeat time 18.3s
+DROPS n 600000 repeats(last4096/thread) 66986 time 968.7s repeat time 18.3s
+DROPS n 700000 repeats(last4096/thread) 67156 time 1019.1s repeat time 18.4s
+DROPS n 800000 repeats(last4096/thread) 67369 time 1152.7s repeat time 19.4s

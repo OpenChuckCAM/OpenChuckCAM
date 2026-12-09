@@ -303,6 +303,12 @@ impl<'a> Entry<'a> {
         }
     }
 
+    /// True when a pass is entered by a plain plunge at its first point, so
+    /// a tool already there needs no entry (OP-14).
+    pub(super) fn is_plunge(&self) -> bool {
+        self.style == EntryStyle::Plunge
+    }
+
     /// Moves from the pass's last point; only the `lead` style has one.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn exit(

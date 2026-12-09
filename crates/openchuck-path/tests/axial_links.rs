@@ -187,10 +187,12 @@ fn req_op_14_req_nfr_12_low_links_never_go_below_the_stock() {
 #[test]
 fn req_op_14_req_nfr_07_links_that_cannot_be_lowered_retract_and_are_said() {
     // The stock reaches within the approach distance of the clearance, so no
-    // link can be lowered.
+    // link can be lowered; the passes are too far apart (a stepover of 30 mm)
+    // for a link to stay down, which is checked in `stay_down_links`.
     let f = fixture_with_stock(PART + 5.5);
-    let normal = axial(&f, &values(&[]));
-    let lowered = axial(&f, &values(&[low()]));
+    let far = (names::STEPOVER, num(30.0));
+    let normal = axial(&f, &values(std::slice::from_ref(&far)));
+    let lowered = axial(&f, &values(&[far, low()]));
     assert_eq!(
         format!("{:?}", normal.group),
         format!("{:?}", lowered.group)

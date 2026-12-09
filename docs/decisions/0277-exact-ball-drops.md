@@ -243,3 +243,46 @@ Not chosen: making the trim test itself inclusive. Every query that reads `conta
 
 Raw output: [docs/archive/0277-issue-1043-ray-on-an-edge/](../archive/0277-issue-1043-ray-on-an-edge/).
 
+
+## Follow-up, 7 Dec 2026: a ray beside a B-spline face starts no solve, and a face's points are evaluated alone (issue #1014)
+
+Proposed, awaiting the project owner's review. Branch `claude/lane-step-performance-5i7687`, from `main` at `4590a2f1` (family version 0.90.0). Requirements IMP-02, GC-07, NFR-04 and UI-12.
+
+**Where the time went on `main`.** The propeller of issue #801 (the public Subby example's "Propeller tips", nine B-spline faces, 3 mm ball, exact contact on, 4 threads) now finishes on `main`: 1,688 s and 1.0 GB, 52,571 lines. Stack samples ([profile](../archive/0277-issue-1014-ray-skip/profile-main.txt)) put 59% of the busy time in ray casts on B-spline faces (`ExactFace::nurbs_ray`, its Newton solves `lm_ray`), from the drive's section centres and from each seed's drive point, and 40% in the exact drop. None was in the shank check: pull request #1057 removed the repeated seed drops OI-2286 counted. `nurbs_ray` starts a solve from every grid point near the ray, and most rays that come near a face do not cross it.
+
+**Not taken: the hull walk of 29 Nov 2026** (commit `bff513c0`, never merged), which started a solve only from the middle of each leaf cell the ray passes through. Run beside the grid on every ray of the propeller case ([comparison](../archive/0277-issue-1014-ray-skip/ray-walk-against-grid.txt)), it missed a crossing in 4 of about 1.2 million casts: where a ray passes through a blade's thin edge, both crossings lie in one cell, the first solve ends there, and the second is never looked for. Those few rays changed which surfaces are hidden from the drive, and the program had 39,885 lines instead of 52,571 (cut length 111.6 m instead of 156.0 m). The six reference programs of 29 Nov 2026 did not show it.
+
+**The change.**
+
+1. **A ray that misses every hull cell of a B-spline face starts no solve** (`ExactFace::nurbs_ray`, `HullTree::meets_ray`, `Bound::ray_span` from `bff513c0`). Each cell's surface lies in both of its boxes, and the cells cover the search box the solves are clamped to, so a ray that misses every leaf's boxes crosses no point the grid's solves could return; the ray is tested a micrometre longer at both ends and the boxes are widened by more than a solve's tolerance. Otherwise the grid's solves run as before, in the same order, so the crossings are the grid's, bit for bit.
+2. **A B-spline face's point is evaluated without its derivatives** (`Nurbs::point`, used by `ExactFace::eval`). It made the point with `Nurbs::d1`, which also sums both partial derivatives and their basis functions. The new evaluation makes the same basis functions (`basis_values`, the first half of `basis`) and the same sums of weighted poles and weights in the same order, so the point is the same bits. One case differs in principle: where a derivative overflows while the point does not, `d1` gives no point and `point` does; it needs knots closer than about 1e-300 apart, and none is known on a real part. The trim-edge search of the exact drop spends most of its time evaluating points.
+3. **The tooltip of Exact STEP surface contact for a ball end** (helical, indexed, rest and simultaneous finishing; decision 0684 item 4's text) adds the measured case: "Generation can be slower: up to about 1.8 times on the parts measured, and about 3 times for simultaneous finishing on a part with many curved faces." On the propeller the ratio with this change is 2.8, and 3.7 on `main`, so "up to about 1.8 times" was not true of every part. The user guide's operations reference says the same in words, without figures. **For the owner to decide**, since the wording is decision 0684's: keep this, or keep 0684's text.
+
+Not changed: a normal cone for rational patches (OI-1111) and any change to the search's order, which would move reported contact points and feed words (OI-2293) where this change keeps every byte. A cache of drops by their exact line saves 1.7% of the drop time ([counts](../archive/0277-issue-1014-ray-skip/drop-repeats.txt)) and is not made.
+
+**Verification.**
+
+- Tests, written first (`openchuck-path`, library):
+  - `brep::tests::req_imp_02_a_ray_beside_a_b_spline_face_starts_no_solve`: 1,296 rays (216 of them along the axes) at a ring closed in one piece and eight random rational patches; for those the cells show to miss, no solve. Without the skip: "7545 solves for 834 rays that cross nothing".
+  - `brep::tests::req_imp_02_a_ray_cast_on_a_b_spline_face_gives_the_grids_crossings`: every ray's crossings equal the grid's alone, bit for bit (both kinds of ray, over 150 of each).
+  - `brep::tests::req_imp_02_a_ray_that_misses_the_cells_misses_the_surface`: no ray the cells show to miss crosses a triangle of an independent 64 by 64 mesh of the surface.
+  - `brep::tests::req_imp_02_a_b_spline_point_alone_is_the_point_with_its_derivatives`: the point alone equals `d1`'s point bit for bit at the knots, the domain's ends, beyond them and at random parameters of 62 patches (rational, uneven and doubled knots, a closed ring, degree 14): over 100,000 pairs.
+  - `strategy::tests::req_ui_12_the_exact_contact_tooltip_states_the_trade_off`, with the new text, seen failing before the tooltip changed.
+  - Together under 3 s (release).
+- Programs, `main` at `4590a2f1` against this branch, each run alone, 4 threads ([times](../archive/0277-issue-1014-ray-skip/times.txt)); every program is the same file (`cmp`):
+
+  | Case | `main` | This change | Lines |
+  | --- | --- | --- | --- |
+  | Propeller, exact contact on | 1,688 s, 1.0 GB | 696 s, 1.0 GB | 52,571 |
+  | Propeller, exact contact off | 453 s, 0.6 GB | 250 s, 0.6 GB | 8,231 |
+  | STEP blisk, 3 mm ball, exact contact on | 216 s | 81 s | 97,039 |
+  | STEP blisk, 3 mm flat end | 182 s | 69 s | 99,628 |
+
+  Exact contact on against off on the propeller: 3.7 times on `main`, 2.8 with the change (OI-835's 2 times is a goal, not a gate, for this issue: the owner's answer of 29 Nov 2026). The skip alone, sampled and beside a build: 762 s, the same program.
+- Not run: the STL cases (a mesh part has no B-spline face, so nothing here applies); the propeller at other thread counts; the whole Subby project; Simulate of the propeller program (it is the same file as `main`'s).
+- Suites and checks: given with the pull request.
+- Generated G-code remains the user's to verify (NFR-12).
+
+**What is left.** In the samples, the refinement at the end of the propeller job ran on one or two of the four threads for most of its time (issue #990). The exact drop is three quarters of the busy time with this change ([profile](../archive/0277-issue-1014-ray-skip/profile-ray-skip.txt)), most of it in rational cells near trim edges that have no normal cone (OI-1111).
+
+Raw output: [docs/archive/0277-issue-1014-ray-skip/](../archive/0277-issue-1014-ray-skip/).
