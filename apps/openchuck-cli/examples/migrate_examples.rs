@@ -21,7 +21,7 @@
 // An example reports its errors on the terminal and exits.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
@@ -67,7 +67,7 @@ fn run() -> Result<()> {
     result
 }
 
-fn migrate(folder: &PathBuf, library: &ToolLibrary) -> Result<()> {
+fn migrate(folder: &Path, library: &ToolLibrary) -> Result<()> {
     let mut app = Application::open(folder, Threads::Exactly(1))
         .with_context(|| format!("{}: cannot open", folder.display()))?;
     let z1 = builtin(MAKERA_Z1).context("no built-in Z1")??;
