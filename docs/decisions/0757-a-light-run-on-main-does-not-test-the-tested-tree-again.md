@@ -1,6 +1,6 @@
 # 0757: a light run on `main` does not test the tested tree again (lane CISPEED)
 
-- **Status:** Proposed by lane CISPEED on 9 Dec 2026. Item 2 waits on the owner's ruling (Q-057, asked 9 Dec 2026); item 1 needs none beyond the review of this record.
+- **Status:** Proposed by lane CISPEED on 9 Dec 2026. Item 2 is built to the owner's ruling Q-057 of 9 Dec 2026 (yes: build Ubuntu, do not run its test shares again), relayed by the coordinator; the record itself awaits the owner's acceptance.
 - **Number:** 0757, the next free number across `main` (15d629e) and the unmerged branches (0756 the highest). No schema number, no spike.
 - **Date:** 9 Dec 2026.
 - **Lane:** CISPEED, branch `lane/lane-1220`, from `main` at `15d629e`.
@@ -21,7 +21,7 @@ Of the other full runs, 5 came from a pull request run that tested a stale merge
 ## Decision
 
 1. **Green means `CI required checks` passed.** `light_ok` takes the newest completed `pull_request` run of the head. It counts as green when its conclusion is `success`, or `failure` with that run's `CI required checks` job a success (the 0745 waiver). The job is read from `GET …/actions/runs/{id}/jobs?filter=latest`; no such job, more than one, or an unreadable list means full. The `tested-tree` artifact is written only when that job passed, so it stays the gate; every other check (one merged pull request, the tree, `full=true`) is unchanged.
-2. **A light run builds Ubuntu but does not run its test shares** (needs the owner's ruling, Q-057). Light mode sets the Ubuntu share count to 0, the same path macOS takes on a pull request: the `Ubuntu / Build` job runs (clippy, doctests, examples, and the `main` build cache that pull requests restore, 4 to 8 min), the 6 `Ubuntu / Tests` shares are skipped. `CI required checks` still treats `bt-ubuntu` as due (its count is set) and needs it to succeed; a reusable workflow whose test jobs were skipped by their condition succeeds. Fast checks still run (`cargo audit` and `deny` can change on an identical tree), and so does everything macOS.
+2. **A light run builds Ubuntu but does not run its test shares** (the owner's ruling Q-057, 9 Dec 2026: yes). Light mode sets the Ubuntu share count to 0, the same path macOS takes on a pull request: the `Ubuntu / Build` job runs (clippy, doctests, examples, and the `main` build cache that pull requests restore, 4 to 8 min), the 6 `Ubuntu / Tests` shares are skipped. `CI required checks` still treats `bt-ubuntu` as due (its count is set) and needs it to succeed; a reusable workflow whose test jobs were skipped by their condition succeeds. Fast checks still run (`cargo audit` and `deny` can change on an identical tree), and so does everything macOS.
 
    **The risk, named:** a test that passed on the pull request is not run again on the identical tree on Ubuntu, so a flaky Ubuntu test is found only by the nightly full run. Option 4 already accepts this for Windows.
 3. **Unchanged.** A merged tree that no pull request run tested (a pull request merged while behind, a stale merge ref, a direct push) still gets the full run. The nightly run is full. Any error while deciding still means full.
