@@ -150,6 +150,8 @@ mod simultaneous_hidden;
 mod simultaneous_off_axis;
 #[path = "simultaneous_rings.rs"]
 mod simultaneous_rings;
+#[path = "simultaneous_seed.rs"]
+mod simultaneous_seed;
 #[path = "simultaneous_thorough.rs"]
 mod simultaneous_thorough;
 #[path = "simultaneous_walls.rs"]

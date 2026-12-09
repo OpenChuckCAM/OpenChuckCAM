@@ -1,0 +1,82 @@
+# openchuck-cli simulate <case> --cell 0.1 --threads 4 (check off, the defaults); the summary lines of each run
+## main blisk_flat
+summary: operation 'Simultaneous': 118314 moves, cut length 41565.7 mm, A travel 176712.7 deg, 0 A unwinds, programmed time 6:34:41
+  setup 'Setup 1': 520 x 420 columns, 9.7 MB; material 72045.6 -> 37416.3 mm3
+    operation 'Simultaneous': 118314 moves, 1700825 poses, removed 34629.3 mm3
+      tool load: heaviest cut section 17.86 mm2 (limit 6.00, 4706 stretches past it); removal rate 208 mm3/min on average over the cutting time, 10183 at most
+    against the part: 2306985 surface samples, 2306985 counted
+      most material left: 2.5514 mm at (10.000, -17.111, -1.105)
+      deepest overcut: 0.0522 mm at (14.822, -19.950, 1.374)
+simulated in 17.6 s
+## branch blisk_flat
+summary: operation 'Simultaneous': 93473 moves, cut length 26555.1 mm, A travel 168935.4 deg, 0 A unwinds, programmed time 6:09:42
+  setup 'Setup 1': 520 x 420 columns, 9.5 MB; material 72045.6 -> 37606.1 mm3
+    operation 'Simultaneous': 93473 moves, 1577584 poses, removed 34439.5 mm3
+      tool load: heaviest cut section 16.15 mm2 (limit 6.00, 3603 stretches past it); removal rate 233 mm3/min on average over the cutting time, 9663 at most
+    against the part: 2306985 surface samples, 2306985 counted
+      most material left: 2.6011 mm at (10.000, -17.236, -1.159)
+      deepest overcut: 0.0515 mm at (15.547, -19.852, 2.424)
+simulated in 13.2 s
+## main blisk_ball
+summary: operation 'Simultaneous': 132773 moves, cut length 28028.6 mm, A travel 173759.5 deg, 0 A unwinds, programmed time 3:10:59
+  setup 'Setup 1': 520 x 420 columns, 9.1 MB; material 72045.6 -> 37601.5 mm3
+    operation 'Simultaneous': 132773 moves, 1043900 poses, removed 34444.1 mm3
+      tool load: heaviest cut section 18.91 mm2 (limit 6.00, 3726 stretches past it); removal rate 276 mm3/min on average over the cutting time, 8438 at most
+    against the part: 2306985 surface samples, 2306985 counted
+      most material left: 2.5927 mm at (10.011, -5.619, 13.903)
+      deepest overcut: 0.0548 mm at (14.822, -19.950, 1.374)
+simulated in 77.9 s
+## branch blisk_ball
+summary: operation 'Simultaneous': 84346 moves, cut length 12822.3 mm, A travel 136624.1 deg, 0 A unwinds, programmed time 2:29:35
+  setup 'Setup 1': 520 x 420 columns, 9.1 MB; material 72045.6 -> 37754.2 mm3
+    operation 'Simultaneous': 84346 moves, 807274 poses, removed 34291.4 mm3
+      tool load: heaviest cut section 26.58 mm2 (limit 6.00, 12773 stretches past it); removal rate 384 mm3/min on average over the cutting time, 13351 at most
+    against the part: 2306985 surface samples, 2306985 counted
+      most material left: 2.6054 mm at (10.019, -14.956, -1.043)
+      deepest overcut: 0.0523 mm at (25.056, 19.852, -2.421)
+simulated in 56.8 s
+## main step_flat
+summary: operation 'Simultaneous': 99617 moves, cut length 38659.0 mm, A travel 155969.8 deg, 0 A unwinds, programmed time 7:22:24
+  setup 'Setup 1': 520 x 420 columns, 9.7 MB; material 72045.6 -> 37351.2 mm3
+    operation 'Simultaneous': 99617 moves, 1840670 poses, removed 34694.4 mm3
+      tool load: heaviest cut section 17.87 mm2 (limit 6.00, 6723 stretches past it); removal rate 204 mm3/min on average over the cutting time, 10060 at most
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 2.5255 mm at (37.990, -6.464, 16.060)
+      deepest overcut: 0.0814 mm at (48.892, 19.993, -0.354)
+simulated in 171.0 s
+## branch step_flat
+summary: operation 'Simultaneous': 86516 moves, cut length 28563.5 mm, A travel 147517.9 deg, 0 A unwinds, programmed time 6:17:01
+  setup 'Setup 1': 520 x 420 columns, 9.5 MB; material 72045.6 -> 37501.2 mm3
+    operation 'Simultaneous': 86516 moves, 1581147 poses, removed 34544.4 mm3
+      tool load: heaviest cut section 16.11 mm2 (limit 6.00, 6594 stretches past it); removal rate 245 mm3/min on average over the cutting time, 9076 at most
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 2.5234 mm at (37.990, -4.211, -16.792)
+      deepest overcut: 0.0522 mm at (51.037, 19.771, -2.999)
+simulated in 146.5 s
+## main step_ball
+summary: operation 'Simultaneous': 97128 moves, cut length 25380.1 mm, A travel 144066.0 deg, 0 A unwinds, programmed time 4:01:26
+  setup 'Setup 1': 520 x 420 columns, 9.1 MB; material 72045.6 -> 37527.0 mm3
+    operation 'Simultaneous': 97128 moves, 1157516 poses, removed 34518.6 mm3
+      tool load: heaviest cut section 21.62 mm2 (limit 6.00, 2800 stretches past it); removal rate 272 mm3/min on average over the cutting time, 6544 at most
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 2.5626 mm at (37.990, -14.961, -1.019)
+      deepest overcut: 0.0940 mm at (42.485, 18.306, 8.007)
+simulated in 224.6 s
+## branch step_ball
+summary: operation 'Simultaneous': 78869 moves, cut length 14732.3 mm, A travel 142585.1 deg, 0 A unwinds, programmed time 2:41:54
+  setup 'Setup 1': 520 x 420 columns, 9.1 MB; material 72045.6 -> 37452.5 mm3
+    operation 'Simultaneous': 78869 moves, 857701 poses, removed 34593.1 mm3
+      tool load: heaviest cut section 28.05 mm2 (limit 6.00, 13481 stretches past it); removal rate 353 mm3/min on average over the cutting time, 14076 at most
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 2.5626 mm at (37.990, -14.961, -1.019)
+      deepest overcut: 0.0498 mm at (44.040, -2.952, 17.426)
+simulated in 202.1 s
+## branch step_ball --cell 0.05
+summary: operation 'Simultaneous': 78869 moves, cut length 14732.3 mm, A travel 142585.1 deg, 0 A unwinds, programmed time 2:41:54
+  setup 'Setup 1': 1040 x 840 columns, 36.4 MB; material 72043.9 -> 37451.4 mm3
+    operation 'Simultaneous': 78869 moves, 1661721 poses, removed 34592.6 mm3
+      tool load: heaviest cut section 28.19 mm2 (limit 6.00, 12172 stretches past it); removal rate 346 mm3/min on average over the cutting time, 14141 at most
+    against the part: 15351076 surface samples, 15351076 counted
+      most material left: 2.5900 mm at (37.990, 11.472, 9.658)
+      deepest overcut: 0.0275 mm at (67.012, 0.477, 14.331)
+simulated in 763.8 s
