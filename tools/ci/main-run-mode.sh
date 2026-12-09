@@ -5,13 +5,28 @@
 #
 # A scheduled run is full and due everywhere. A push to `main` is light only when the pushed
 # commit's git tree is the tree that a full, green pull request run already tested (the
-# `tested-tree` artifact of that run). Every failure, ambiguity or missing piece means full.
+# `tested-tree` artifact of that run). Green means the run succeeded, or failed only because macOS
+# jobs got no hosted runner and `CI required checks` waived them (decision 0745; decision 0757). Every failure, ambiguity or missing piece means full.
 # Inputs are environment variables (the path-filter outputs and the repository); the result goes
 # to $GITHUB_OUTPUT. `tools/ci/main-run-mode.test.sh` runs this script against a fake `gh`.
 set -uo pipefail
 
 : "${EVENT:?}" "${REPO:?}" "${SHA:?}" "${GITHUB_OUTPUT:?}"
 tmp="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+
+# required_ok RUN: the run's `CI required checks` job succeeded. Any doubt (unreadable jobs, no
+# such job, or more than one) is no.
+required_ok() {
+  local page=1 got found="[]"
+  while [ "$page" -le 5 ]; do
+    got=$(gh api "repos/$REPO/actions/runs/$1/jobs?filter=latest&per_page=100&page=$page" \
+      --jq '{n: (.jobs | length), c: [.jobs[] | select(.name == "CI required checks") | .conclusion]}') || return 1
+    found=$(jq -c --argjson a "$found" '$a + .c' <<<"$got") || return 1
+    [ "$(jq '.n' <<<"$got")" = 100 ] || break
+    page=$((page + 1))
+  done
+  [ "$found" = '["success"]' ]
+}
 
 # Succeeds only when every condition holds; prints why when it does not.
 light_ok() {
@@ -28,7 +43,13 @@ light_ok() {
     --jq '[.workflow_runs[] | select(.status == "completed")] | sort_by(.created_at) | reverse | .[0] | "\(.id) \(.conclusion)"') || return 1
   conc=${run#* }
   run=${run%% *}
-  [ "$conc" = success ] || { echo "newest completed run $run of the pull request head: $conc"; return 1; }
+  if [ "$conc" != success ]; then
+    # Decision 0757, item 1: a run that failed only on waived macOS jobs (decision 0745) still passed
+    # `CI required checks`, the single required status; any other conclusion means full.
+    [ "$conc" = failure ] && required_ok "$run" \
+      || { echo "newest completed run $run of the pull request head: $conc"; return 1; }
+    echo "run $run concluded failure, but CI required checks passed (decision 0745 waiver)"
+  fi
   art=$(gh api "repos/$REPO/actions/runs/$run/artifacts" \
     --jq '[.artifacts[] | select(.name == "tested-tree" and (.expired | not))] | .[0].id') || return 1
   { [ -n "$art" ] && [ "$art" != null ]; } || { echo "no tested-tree artifact on run $run"; return 1; }
@@ -67,7 +88,9 @@ if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then pre=true; fi
 list() { if [ "$1" -gt 0 ]; then printf '[%s]' "$(seq -s, 1 "$1")"; else printf '[0]'; fi; }
 if [ "$mode" = light ]; then
   # The merged tree was tested on Windows and Ubuntu; macOS was only built, so it runs here.
-  win="" ubu=$UBU_SHARDS mac=$MAC_SHARDS
+  # Ubuntu is built (clippy, doctests, examples, and the build cache pull requests restore) but
+  # its test shares are not run again (decision 0757, item 2).
+  win="" ubu=0 mac=$MAC_SHARDS
   libs_matrix='{"include":[{"os":"macos-latest","share":1,"shares":1}]}'
   others=false step=false gate3=false
 elif [ "$pre" = true ]; then
