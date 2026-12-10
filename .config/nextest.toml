@@ -398,6 +398,9 @@ priority = 79
 # SIMUL-EDGE 2 Dec 2026 (review finding M2): step_accuracy's selection set holding a flat end's
 # contact with the check on, 151 s uninstrumented (debug, kernel tests), almost all of it building
 # the refined tessellation its premise compares against.
+# Issue #1017, 10 Dec 2026: step_strategies' shank wider than the ball on the revolved spline with
+# exact contact on, 67 to 70 s uninstrumented (debug, kernel tests, 4 cores, idle), simultaneous
+# finishing of the whole part once.
 default-filter = '''not (
     test(~finest_setting_is_within)
   | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count))
@@ -503,6 +506,7 @@ default-filter = '''not (
   | (binary_id(=openchuck-path::integration) & test(=ramp_follows::req_op_11_req_op_03_roughing_the_blisk_in_rings_ramps_beside_its_end_face_and_over_short_steps))
   | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces))
   | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_contact))
+  | (binary_id(=openchuck-app::step_strategies) & test(=req_op_20_req_op_05_a_shank_wider_than_the_ball_breaks_no_pass_with_exact_contact_on))
 )'''
 
 [profile.long]
@@ -522,6 +526,7 @@ default-filter = '''not (
 # PATH-QUALITY 29 Nov 2026: facing_approach's six Round cases on the Baluster bar, 86 to 114 s (see the coverage profile).
 # SIMUL-EDGE 29 Nov 2026: step_accuracy's flat end within the refinement bound, 96 s (see the coverage profile).
 # SIMUL-EDGE 2 Dec 2026: step_accuracy's selection set holding a flat end's contact, 151 s (see the coverage profile).
+# Issue #1017, 10 Dec 2026: step_strategies' shank wider than the ball, 67 to 70 s (see the coverage profile).
 # PATH-QUALITY 29 Nov 2026 (issue #1013): facing_approach's thread-count test of Round on the Baluster bar, 110 s (see the coverage profile).
 # CI-HYGIENE 3 Dec 2026 (OI-2330): seven tests over a minute, 69 to 252 s (see the coverage profile).
 # TABS-CHECK 1 Nov 2026: the sixteen tests added to the coverage profile above (times there).
@@ -630,6 +635,7 @@ default-filter = '''
   | (binary_id(=openchuck-path::integration) & test(=ramp_follows::req_op_11_req_op_03_roughing_the_blisk_in_rings_ramps_beside_its_end_face_and_over_short_steps))
   | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces))
   | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_contact))
+  | (binary_id(=openchuck-app::step_strategies) & test(=req_op_20_req_op_05_a_shank_wider_than_the_ball_breaks_no_pass_with_exact_contact_on))
 '''
 
 # Decision record 0725 (issue #1045, from the review of #1042): the two calibration checks
