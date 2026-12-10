@@ -859,21 +859,35 @@ fn req_op_29_simultaneous_finishing_offers_the_limit_only_with_it_on() {
 }
 
 #[test]
-fn req_op_29_req_op_26_simultaneous_layers_are_not_made_where_the_thorough_check_proves_the_moves()
-{
-    // With the Thorough gouge check on, the layers would be cutting moves it
-    // has not proved: none are made and the operation says so
-    // (CodeRabbit on #1169).
+fn req_op_29_req_op_26_simultaneous_layers_with_the_thorough_check_are_proven_and_kept() {
+    // With the Thorough gouge check on, the layers Limit tool load adds are
+    // proven move by move by the same check, and kept where it proves them
+    // (decision record 0755). On a cylinder nothing stands above the layers,
+    // so every layer is kept: the same levels as with the check off.
     let f = cylinder(12.0);
     let on = [("thorough_check", ParameterValue::Flag(true))];
     let mut with = limited(1.5);
     with.extend(on.clone());
     let path = made(&f, &SimultaneousFinishing, &with).unwrap();
     let plain = made(&f, &SimultaneousFinishing, &on).unwrap();
-    assert_eq!(path.group, plain.group);
-    let notes: String = path.notices.iter().map(|n| n.text.clone()).collect();
-    assert!(notes.contains("Thorough gouge check"), "{notes}");
-    // Off, the layers are made.
     let off = made(&f, &SimultaneousFinishing, &limited(1.5)).unwrap();
-    assert!(levels(&off).len() > levels(&plain).len());
+    let got = levels(&path);
+    assert!(got.contains(&10_000), "{got:?}");
+    assert!(got.iter().any(|l| (10_980..=11_020).contains(l)), "{got:?}");
+    assert!(got.len() > levels(&plain).len(), "{got:?}");
+    assert_eq!(got, levels(&off));
+    // No cutting move ends inside the part.
+    for s in &path.group.segments {
+        if s.kind == MoveKind::Cutting && (0.0..=30.0).contains(&s.end.tip.x) {
+            assert!(
+                s.end.tip.y.hypot(s.end.tip.z) >= 10.0 - TOLERANCE,
+                "{:?}",
+                s.end.tip
+            );
+        }
+    }
+    let notes: String = path.notices.iter().map(|n| n.text.clone()).collect();
+    assert!(notes.contains("Limit tool load cut"), "{notes}");
+    assert!(!notes.contains("did not cut any layers"), "{notes}");
+    assert!(!notes.contains("left out"), "{notes}");
 }

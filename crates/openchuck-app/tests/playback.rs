@@ -1420,8 +1420,9 @@ fn req_ui_06_an_operation_is_added_edited_generated_and_deleted_as_undoable_step
     assert_eq!(app.strategy_label("not_registered"), "not_registered");
     // Adding: at the end, enabled, with the strategy's defaults and the
     // pass order, the low links, the blended ring steps, Plunge where no
-    // ramp fits, Steeper ramp near the axis and Finish to a point a new
-    // operation is given (decision records 0520, 0521, 0545 and 0695).
+    // ramp fits, Steeper ramp near the axis, Finish to a point and Limit
+    // tool load a new operation is given (decision records 0520, 0521,
+    // 0545, 0695 and 0698).
     let before = app.project().operations().len();
     let second = app
         .add_operation("  Second pass ", "helical_finishing", setup, Some(tool))
@@ -1444,6 +1445,12 @@ fn req_ui_06_an_operation_is_added_edited_generated_and_deleted_as_undoable_step
             // to a point.
             (
                 &openchuck_path::finishing::parameter::FINISH_TO_A_POINT.to_owned(),
+                &openchuck_app::project::ParameterValue::Flag(true)
+            ),
+            // Decision 0698, Q7 A (built by decision 0755): a new operation
+            // limits the tool load.
+            (
+                &openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD.to_owned(),
                 &openchuck_app::project::ParameterValue::Flag(true)
             ),
             (

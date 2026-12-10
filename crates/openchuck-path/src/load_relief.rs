@@ -481,6 +481,9 @@ pub(crate) fn on_in(values: &BTreeMap<String, ParameterValue>) -> bool {
 pub(crate) struct Relief {
     /// The passes, each after the layers over its heavy stretches.
     pub(crate) passes: Vec<Pass>,
+    /// For each of [`passes`](Self::passes), whether it is layers the relief
+    /// added (not one of the strategy's own passes).
+    pub(crate) layered: Vec<bool>,
     /// What was relieved, when anything was.
     pub(crate) note: Option<Notice>,
     /// The heavy stretches too short to relieve, and those roughing's
@@ -557,6 +560,7 @@ fn relieve_with(
 ) -> Result<Relief> {
     if !parameters.flag(parameter::LIMIT_TOOL_LOAD).unwrap_or(false) {
         return Ok(Relief {
+            layered: vec![false; passes.len()],
             passes,
             note: None,
             warnings: Vec::new(),
@@ -663,6 +667,7 @@ fn relieve_with(
     let relieve_at = smooth(&plans, diameter, band);
     // Rules 5 to 8: the layers over each zone, before its pass.
     let mut out = Vec::with_capacity(plans.len());
+    let mut layered_at: Vec<bool> = Vec::with_capacity(plans.len());
     let (mut relieved, mut layers_made, mut spikes) = (0_usize, 0_usize, Vec::new());
     // The points the layers add, against the operation's Most points for
     // layers (NFR-07).
@@ -796,11 +801,13 @@ fn relieve_with(
                     pass.low_link = true;
                 }
                 out.push(layered);
+                layered_at.push(true);
                 relieved += 1;
                 layers_made += n - 1;
             }
         }
         out.push(pass);
+        layered_at.push(false);
     }
     let note = (relieved > 0).then(|| {
         Notice::information(format!(
@@ -855,6 +862,7 @@ fn relieve_with(
         });
     Ok(Relief {
         passes: out,
+        layered: layered_at,
         note,
         warnings: warning.into_iter().chain(past).collect(),
         points: points_made,
