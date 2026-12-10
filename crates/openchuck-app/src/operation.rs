@@ -819,13 +819,13 @@ fn generate_unnamed(
             if !choice.faces.is_empty() && operation.strategy != face_flow::NAME =>
         {
             Arc::new(
-                BrepSurface::with_faces(brep, &choice.faces)?
+                crate::surface_share::surface(brep, Some(&choice.faces))?
                     .with_exact_drops(exact)
                     .with_refined_placement(refined),
             )
         }
         (Some(brep), _) => Arc::new(
-            BrepSurface::new(brep)
+            crate::surface_share::surface(brep, None)
                 .map_err(|e| {
                     if checked_facing {
                         // Facing checks the part from its enclosure, made

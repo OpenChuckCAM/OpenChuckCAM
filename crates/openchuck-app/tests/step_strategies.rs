@@ -142,6 +142,11 @@ fn n(v: f64) -> ParameterValue {
 /// `models/`, a cylinder of stock 1 mm larger in radius than the part and
 /// 1 mm longer at each end, and the operations in order.
 fn build(job: &Job, tag: &str) -> (PathBuf, Application, ContentHash) {
+    build_with(job, tag, ball())
+}
+
+/// [`build`] with `tool` in place of the 3 mm ball.
+fn build_with(job: &Job, tag: &str, tool: ToolSnapshot) -> (PathBuf, Application, ContentHash) {
     let dir = std::env::temp_dir().join(format!(
         "openchuck-step-strategy-{tag}-{}-{}-{}",
         job.part,
@@ -173,7 +178,6 @@ fn build(job: &Job, tag: &str) -> (PathBuf, Application, ContentHash) {
         length: Millimetres(extent.bounds.max.x - extent.bounds.min.x + 2.0),
         x_start: Millimetres(extent.bounds.min.x - 1.0),
     });
-    let tool = ball();
     let tool_id = tool.id;
     let mut items = vec![Item::Setup(setup), Item::Tool(tool)];
     for (i, (strategy, parameters)) in job.operations.iter().enumerate() {
@@ -418,6 +422,49 @@ fn req_imp_02_req_op_05_simultaneous_finishing_on_a_step_part_does_not_gouge() {
             operations: vec![("simultaneous_finishing", vec![("max_angle_step", n(10.0))])],
         });
     }
+}
+
+#[test]
+fn req_op_20_req_op_05_a_shank_wider_than_the_ball_breaks_no_pass_with_exact_contact_on() {
+    // Issue #1017: with Exact STEP surface contact on, the ball rests on the
+    // exact faces and the wider shank on the import's triangles. Read against
+    // each other, the triangles' own distance from the faces looked like the
+    // shank resting above the ball, and simultaneous finishing broke its path
+    // for a shank that meets nothing. Here the shank starts 30 mm up the
+    // tool, above the flutes, and 0.0875 mm wider than the ball each side: on
+    // the corpus revolved spline (B-spline faces) it meets nothing, so no
+    // pass may break for it. Under the rule before the fix this part broke at
+    // 194 places; the cone, with analytic faces, broke at none, so it is not
+    // run here.
+    let part = "revolved_spline";
+    let job = Job {
+        part,
+        transform: onto_axis(),
+        operations: vec![(
+            "simultaneous_finishing",
+            vec![
+                ("max_angle_step", n(10.0)),
+                ("exact_contact", ParameterValue::Flag(true)),
+            ],
+        )],
+    };
+    let mut tool = ball();
+    tool.tool.shank_diameter = Millimetres(3.175);
+    let (dir, app, _) = build_with(&job, "shank", tool);
+    let result = app.regenerate().unwrap_or_else(|e| panic!("{part}: {e}"));
+    let cuts = result.toolpath.groups.iter().flat_map(|g| &g.segments);
+    assert!(
+        cuts.filter(|s| s.kind == MoveKind::Cutting).count() > 0,
+        "{part}: nothing cut"
+    );
+    let shank: Vec<_> = result
+        .groups
+        .iter()
+        .flat_map(|g| &g.warnings)
+        .filter(|w| w.topic.as_deref() == Some(openchuck_path::topic::SHANK_CLEARANCE))
+        .collect();
+    assert!(shank.is_empty(), "{part}: {shank:?}");
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -1121,6 +1168,243 @@ fn req_op_28_face_flow_on_the_blisk_floor_runs_between_the_blade_roots_without_g
         out.unreached.iter().map(|u| u.reason).collect::<Vec<_>>()
     );
 
+    // The same passes at 1, 2 and N threads (GC-07, NFR-06).
+    let runs = openchuck_testkit::determinism::check(|| format!("{:?}", run().passes).into_bytes())
+        .unwrap();
+    assert_eq!(runs.len(), 4);
+}
+
+/// Issue #917, the owner's answer A: on the STEP blisk, five rays at a
+/// station, one a blade, grazed the edge between two faces and missed, and
+/// the zone finder took that 0.1 mm station off the axis, round its box
+/// middle 1.3 mm away: simultaneous finishing's spiral was split there, its
+/// path went round the false centre, and a note said the section does not
+/// surround the axis. A missed ray is now tried again 0.01° either side, and
+/// the axis is kept where 98% of the rays meet the part, so the blisk, whose
+/// every section surrounds the axis, is driven round the axis throughout.
+#[test]
+fn req_op_26_req_op_05_simultaneous_finishing_on_the_step_blisk_keeps_the_axis() {
+    use openchuck_path::params::names;
+    use openchuck_path::simultaneous::SimultaneousFinishing;
+    use openchuck_path::{AcceptAll, AnalyticStock, RotaryMapping, Strategy, StrategyInput};
+    use openchuck_types::ir::PathTags;
+    use openchuck_types::machine::Clearance;
+
+    let model = blisk_on_axis();
+    let tool = ball().tool.profile().unwrap();
+    let machine = builtin("makera-z1").unwrap().unwrap();
+    let surface = BrepSurface::new(&model).unwrap();
+    let stock = AnalyticStock::Cylinder {
+        radius: 21.0,
+        x_start: 9.0,
+        x_end: 61.0,
+    };
+    // Held either side of ten stations round X 47.998, where a false strip
+    // was found (X 47.973 to 48.023): the path and its zones are made there
+    // only, which keeps the test short (docs/ci-performance.md). The held
+    // edges lie on the whole part's grid of 0.1 mm stations, so the stations
+    // are where they are for the whole part.
+    let bounds = surface.bounds();
+    let (lo, hi) = (bounds.min.x, bounds.max.x);
+    let step = (hi - lo) / ((hi - lo) / 0.1).ceil();
+    let first = ((47.998 - lo) / step).floor() - 5.0;
+    let keep_out = [
+        (lo - 10.0, lo + first * step),
+        (lo + (first + 10.0) * step, hi + 10.0),
+    ];
+    let tags = PathTags {
+        operation: "op".into(),
+        setup: "setup".into(),
+        tool: "tool".into(),
+    };
+    let input = StrategyInput {
+        surface: &surface,
+        stock: &stock,
+        collision: &AcceptAll,
+        tool: &tool,
+        rotary: RotaryMapping::of_profile(&machine),
+        clearance: Clearance {
+            radius: Millimetres(26.0),
+            safe_z: Millimetres(36.0),
+        },
+        max_feeds: machine.max_feeds,
+        tags: &tags,
+        facing: None,
+        keep_out: &keep_out,
+        shank: None,
+    };
+    let mut values: BTreeMap<String, openchuck_path::ParameterValue> = [
+        (names::STEPOVER, 1.0),
+        (names::TOLERANCE, 0.01),
+        (names::FEED, 300.0),
+        (names::PLUNGE_FEED, 100.0),
+        ("max_angle_step", 10.0),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), openchuck_path::ParameterValue::Number(v)))
+    .collect();
+    values.insert(
+        "adaptive_spacing".to_owned(),
+        openchuck_path::ParameterValue::Flag(false),
+    );
+    let strategy = SimultaneousFinishing;
+    let parameters = strategy.resolve_parameters(&values).unwrap();
+    let cancel = CancelToken::new();
+    let out = strategy
+        .passes_with_notes(
+            &input,
+            None,
+            &parameters,
+            &JobContext::new(&cancel, &NoProgress),
+        )
+        .unwrap();
+    let notes = out.notes().join("\n");
+    assert!(
+        !notes.contains("does not surround the rotary axis"),
+        "{notes}"
+    );
+}
+
+/// Issue #862: face flow on the blisk's end face 15, a plane across the
+/// rotary axis, at a stepover of 1 mm. The ball can reach it only with the
+/// side of its tip. Before, whether each sample read contact depended on
+/// rounding, so its passes broke into about 12,000 pieces, some with the
+/// tool down on the hub, and an unreached area was given as "inf mm2". Now
+/// the passes are whole where the ball can reach, rest beside the face, cut
+/// no face of the blisk beyond the tolerance, every area is finite, the
+/// owner's note says how the face is cut, and the output is the same at 1,
+/// 2 and N threads.
+#[test]
+fn req_op_28_req_op_12_face_flow_on_the_blisk_end_face_cuts_it_with_the_side_of_the_tip() {
+    use std::sync::Arc;
+
+    use openchuck_path::face_flow::FaceFlow;
+    use openchuck_path::params::names;
+    use openchuck_path::{AcceptAll, AnalyticStock, RotaryMapping, Strategy, StrategyInput};
+    use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+    use openchuck_types::brep::FaceId;
+    use openchuck_types::ir::PathTags;
+    use openchuck_types::machine::Clearance;
+
+    const TOLERANCE: f64 = 0.01;
+    let model = blisk_on_axis();
+    let tool = ball().tool.profile().unwrap();
+    let machine = builtin("makera-z1").unwrap().unwrap();
+    let rotary = RotaryMapping::of_profile(&machine);
+    let surface = BrepSurface::new(&model).unwrap();
+    let stock = AnalyticStock::Cylinder {
+        radius: 21.0,
+        x_start: 9.0,
+        x_end: 61.0,
+    };
+    let tags = PathTags {
+        operation: "op".into(),
+        setup: "setup".into(),
+        tool: "tool".into(),
+    };
+    let input = StrategyInput {
+        surface: &surface,
+        stock: &stock,
+        collision: &AcceptAll,
+        tool: &tool,
+        rotary,
+        clearance: Clearance {
+            radius: Millimetres(26.0),
+            safe_z: Millimetres(36.0),
+        },
+        max_feeds: machine.max_feeds,
+        tags: &tags,
+        facing: None,
+        keep_out: &[],
+        shank: None,
+    };
+    let values: BTreeMap<String, openchuck_path::ParameterValue> = [
+        (names::STEPOVER, 1.0),
+        (names::TOLERANCE, TOLERANCE),
+        (names::FEED, 300.0),
+        (names::PLUNGE_FEED, 100.0),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), openchuck_path::ParameterValue::Number(v)))
+    .collect();
+    let strategy = FaceFlow::on_brep(Arc::new(model.clone()), vec![FaceId(15)], Vec::new());
+    let parameters = strategy.resolve_parameters(&values).unwrap();
+    let run = || {
+        let cancel = CancelToken::new();
+        strategy
+            .passes_with_notes(
+                &input,
+                None,
+                &parameters,
+                &JobContext::new(&cancel, &NoProgress),
+            )
+            .unwrap()
+    };
+    let started = std::time::Instant::now();
+    let out = run();
+    let took = started.elapsed().as_secs_f64();
+    let points: usize = out.passes.iter().map(|p| p.points.len()).sum();
+    println!(
+        "face flow on the blisk's end face 15: {} runs, {points} points, {took:.2} s; {} \
+         unreached areas",
+        out.passes.len(),
+        out.unreached.len()
+    );
+    let notes = out.notes().join("\n");
+    assert!(
+        notes.contains(
+            "face 15 lies across the rotary axis: the tool can reach it only with the side of \
+             its tip, so the passes on it are cut that way."
+        ),
+        "{notes}"
+    );
+    assert!(!out.passes.is_empty());
+    // 127 runs, against 11,919 before (most of them pieces of 3 passes).
+    const RUNS: usize = 200;
+    assert!(out.passes.len() <= RUNS, "{} runs", out.passes.len());
+    // Every area is finite, and so is every word about it.
+    for u in &out.unreached {
+        assert!(u.area.is_finite() && u.area >= 0.0, "{u:?}");
+    }
+    for w in out.warnings() {
+        assert!(!w.text.contains("inf"), "{}", w.text);
+    }
+    // The ball rests beside the face: its centre one radius from it, and
+    // not down on the hub.
+    let end = BrepSurface::with_faces(&model, &[FaceId(15)]).unwrap();
+    let radius = tool.cutting_radius();
+    for pass in &out.passes {
+        for c in &pass.points {
+            let centre = c.tip + rotary.tool_axis(c.a).get() * radius;
+            let on = end.project(centre).unwrap();
+            let gap = on.point.distance(centre) - radius;
+            assert!(
+                gap.abs() <= TOLERANCE + 0.001,
+                "the ball is {gap} mm off face 15 at {centre:?}"
+            );
+        }
+    }
+    // No cut into any face of the blisk beyond the tolerance, by the
+    // independent bounded checker.
+    let exact = Geometry::of_faces(&model).unwrap();
+    let ball_tool = ConvexTool::new(&tool).unwrap();
+    let settings = Settings {
+        margin: 0.5,
+        tolerance: 0.001,
+        budget: 4_000_000,
+    };
+    let mut deepest: f64 = 0.0;
+    for pass in &out.passes {
+        for c in &pass.points {
+            let axis = rotary.tool_axis(c.a).get();
+            let clearance = exact.clearance(&ball_tool, c.tip, axis, &settings).unwrap();
+            deepest = deepest.min(clearance.lower);
+        }
+    }
+    assert!(
+        deepest >= -(TOLERANCE + 0.001),
+        "cuts {deepest} mm into the blisk"
+    );
     // The same passes at 1, 2 and N threads (GC-07, NFR-06).
     let runs = openchuck_testkit::determinism::check(|| format!("{:?}", run().passes).into_bytes())
         .unwrap();

@@ -282,6 +282,19 @@ class ReleaseChecks(unittest.TestCase):
         d = self.candidate_site("app-v0.31.0", tag)
         self.assertTrue(any("footer stamp" in p and tag in p for p in check.release_problems(d, "0.31.0", tag)))
 
+    def test_release_candidate_footer_tag_is_compared_exactly(self):
+        """A footer stamped rc20 must not pass for rc2 (the tag is a prefix of the stamped one), and the
+        install link must still match; a footer stamped rc2 with the rc2 link stays valid."""
+        tag = "app-v0.31.0-rc2"
+        d = self.candidate_site("app-v0.31.0-rc20", tag)
+        problems = check.release_problems(d, "0.31.0", tag)
+        self.assertTrue(any("footer stamp" in p and tag in p for p in problems), problems)
+        d = self.candidate_site(tag, tag)
+        self.assertEqual(check.release_problems(d, "0.31.0", tag), [])
+        # The plain release's tag is a prefix of every candidate's, so it is compared exactly as well.
+        d = self.candidate_site("app-v0.31.0-rc2", "app-v0.31.0")
+        self.assertTrue(any("footer stamp" in p for p in check.release_problems(d, "0.31.0")))
+
     def test_release_candidate_the_action_passes_the_tag_to_the_check(self):
         with open(os.path.join(check.REPO, ".github", "actions", "user-docs", "action.yml"), encoding="utf-8") as f:
             action = f.read()

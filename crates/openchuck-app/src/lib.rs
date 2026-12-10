@@ -80,6 +80,7 @@ pub mod simulation;
 pub mod step_sets;
 mod stock_surface;
 pub mod stockplay;
+mod surface_share;
 mod tab_section;
 #[cfg(test)]
 mod test_project;

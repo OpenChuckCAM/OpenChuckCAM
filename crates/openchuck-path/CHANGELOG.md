@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (issue #1161; decision 0756, proposed; not breaking, output unchanged)
+
+- **Added:** `BrepBase`, `BrepSurface::base()` and `BrepSurface::from_base()`: a surface over the faces of another, with its own drop settings (`with_exact_drops`, `with_refined_placement`) and the other's exact-face error data and refined tessellations, built once. `BrepSurface::new` and `with_faces` are unchanged and make their own base.
+- **Changed, faster; output unchanged:** the proof of a stay-down link between two passes (`assemble`) tries its parts' gap queries eight at a time in parallel and stops after the first batch with a part that is not clear; the answer is the same as one at a time.
+- **Changed:** a base keeps its last four refined tessellations (one per target error), not one for every target tried; the gap data and each refinement are built outside the lock that publishes them, so two jobs over one base on one worker thread cannot wait on each other.
+
 ## Unreleased (issue #1014; the follow-up of 7 Dec 2026 to decision 0277, proposed; not breaking, output unchanged)
 
 - **Changed, faster; output unchanged:** a ray cast on a B-spline face (`BrepSurface::cast_ray`, `ExactFace::ray_hits`) that misses the boxes of every hull cell of the face starts no solve; otherwise the solves from the face's grid run as before, so the crossings are the same bits.
@@ -14,6 +20,10 @@
 ## 0.90.0
 
 - **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.
+
+## Unreleased (issue #844; decision 0755, proposed; not breaking, output change with Limit tool load and the Thorough gouge check both on)
+
+- **Changed output (simultaneous finishing, Limit tool load and Thorough gouge check both on):** the layers are made, and each of their moves is proven by the Thorough gouge check as the passes' are; a move it cannot prove is left out, the layer breaking there, with a Tool load warning naming how many and where the first is. Before, no layers were made with the check on. The layers' pieces are marked proven, so assembly keeps their points.
 
 ## Unreleased (issues #1171 and #1160; decision 0749, proposed; not breaking, output change)
 
@@ -39,6 +49,14 @@
 - **Added:** `StockModel::top_over_disc_margin` (default 0): how much wider than asked a model read in cells answers `top_over_disc`. The descent reads its discs that much narrower, so a column whose centre stands beside the cutter is not taken for one under it. Not breaking: the method has a default.
 - **Fixed, changed output only on very thin trim loops (#1139):** the edge test that keeps a ray's crossing on a face's trim loop (`BrepSurface::cast_ray`, `ExactFace::ray_hits`; #1043) searches every v strip of the loop index that the tolerance band about the point meets, not only the point's own strip. Where the strips were thinner than the tolerance, as on a loop very thin in v with many segments, an edge a few strips away was missed and the crossing could be dropped. The answer is now the one testing every segment gives. No API change.
 - **Changed, faster; no output change (#990):** a STEP part's tessellation refinement (`BrepSurface`, with the Thorough gouge check or refined placement) places its split points on the exact faces in parallel on the caller's rayon pool, a batch at a time ahead of the splits, where it placed them one at a time. The refined mesh is bit-identical to before at any thread count. No API change.
+
+## Unreleased (PATH-QUALITY; issues #917 and #862; decisions 0743 and 0744, accepted; not breaking, output change)
+
+- **Changed output (simultaneous finishing, off-axis sections):** the zone finder tries a ray towards the axis that misses again 0.01° either side, and takes a station off the axis only where more than 2% of its rays still miss. A ray grazing the edge between two faces (the STEP blisk's blade roots) no longer makes a false 0.05 mm off-axis strip, with its split spiral, its path round a false centre and its note. A section that does not surround the axis is found as before.
+- **Changed output (face flow, faces square to the tool axis):** where a face's normal is within 1° of square to the tool axis, the tool can touch it only with the side of its tip, and a drop along the tool line is tangent to the face all the way down. Such a sample is no longer placed by that drop: the tool is tried half the tolerance off the face, and rests there where nothing lies above it along its line, or is blocked where something does. A move between two such poses is split only where it would cut in. So a face across the rotary axis is cut in whole passes beside it, where it broke into many pieces, some with the tool down on the part below.
+- **New note:** a face across the rotary axis gets the note "face N lies across the rotary axis: the tool can reach it only with the side of its tip, so the passes on it are cut that way." (or "faces M and N lie …").
+- **Fixed:** an unreached area on a face that ends before its far side (an annulus) was given an infinite area; it is now measured from the face's extent across at that place.
+- No public API change.
 
 ## 0.89.0 (SE-PERF; issues #1014 and #1043; the follow-ups of 29 and 30 Nov 2026 to decision 0277, accepted; not breaking, output change)
 
