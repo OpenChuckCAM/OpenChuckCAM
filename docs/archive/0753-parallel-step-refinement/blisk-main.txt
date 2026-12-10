@@ -1,0 +1,9 @@
+== main, RAYON_NUM_THREADS=4
+TIMING HASH tris 89198 hash 78cd31707eceb66b
+threads 4 first refined drop in 31.374661052s, rests at 13728691777909555200
+== main, RAYON_NUM_THREADS=1
+TIMING HASH tris 89198 hash 78cd31707eceb66b
+threads 1 first refined drop in 109.222727559s, rests at 13728691777909555200
+== main, RAYON_NUM_THREADS=2
+TIMING HASH tris 89198 hash 78cd31707eceb66b
+threads 2 first refined drop in 56.646884277s, rests at 13728691777909555200

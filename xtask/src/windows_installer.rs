@@ -37,6 +37,16 @@ pub const REQUIRED: [&str; 9] = [
     "TOOL-DATA-CREDITS.txt",
 ];
 
+/// The licences and notices a staged folder holds, which the installer must carry too (NFR-10,
+/// issue #1140).
+pub const NOTICE_FILES: [&str; 5] = [
+    "LICENSE.txt",
+    "OPENCASCADE-NOTICE.txt",
+    "LICENSE_LGPL_21.txt",
+    "OCCT_LGPL_EXCEPTION.txt",
+    "TOOL-DATA-CREDITS.txt",
+];
+
 /// A release channel (decision 0732).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
@@ -172,6 +182,58 @@ pub fn stage_findings(stage: &Path) -> Findings {
         .collect()
 }
 
+/// The notices a list of installed files lacks (NFR-10). A name matches by its last part, whatever
+/// the separators (`\` or `/`) or the case.
+pub fn notice_findings(files: &[String]) -> Findings {
+    let last: Vec<String> = files
+        .iter()
+        .map(|f| {
+            f.rsplit(['\\', '/'])
+                .next()
+                .unwrap_or(f)
+                .to_ascii_lowercase()
+        })
+        .collect();
+    NOTICE_FILES
+        .iter()
+        .filter(|name| !last.contains(&name.to_ascii_lowercase()))
+        .map(|name| format!("the installer does not carry {name} (NFR-10)"))
+        .collect()
+}
+
+/// The file names in the output of `7z l -slt`: each `Path = ` line after the first block, which
+/// names the archive itself.
+pub fn parse_listing(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|l| l.strip_prefix("Path = "))
+        .skip(1)
+        .map(|p| p.trim().to_owned())
+        .collect()
+}
+
+/// What the finished installer lacks: the notices, read with `lister` (7-Zip lists an NSIS installer).
+pub fn installer_findings(lister: &str, installer: &Path) -> Findings {
+    let listed = Command::new(lister)
+        .args(["l", "-slt"])
+        .arg(installer)
+        .output();
+    match listed {
+        Ok(out) if out.status.success() => {
+            notice_findings(&parse_listing(&String::from_utf8_lossy(&out.stdout)))
+        }
+        Ok(out) => vec![format!(
+            "cannot list {} with {lister}: {}",
+            installer.display(),
+            out.status
+        )],
+        Err(e) => vec![format!(
+            "cannot list {} with {lister}: {e} (install 7-Zip, or name it in SEVENZIP)",
+            installer.display()
+        )],
+    }
+}
+
 /// The page the installer's licence step shows: the program's G-code notice first (NFR-12), then
 /// the licence, then where the third-party notices are installed (NFR-10).
 pub fn licence_text(notice: &str, licence: &str) -> String {
@@ -221,6 +283,8 @@ pub fn build(root: &Path, options: &BuildOptions) -> Result<PathBuf> {
     let work = options.out.with_extension("work");
     std::fs::create_dir_all(&work)?;
     let files = manifest(&options.stage)?;
+    let lacking = notice_findings(&files);
+    ensure!(lacking.is_empty(), "{}", lacking.join("; "));
     std::fs::write(work.join("installed-files.txt"), files.join("\n") + "\n")?;
     let licence = std::fs::read_to_string(options.stage.join("LICENSE.txt"))
         .context("reading LICENSE.txt of the stage")?;
@@ -323,7 +387,11 @@ pub fn check(root: &Path, stage: &Path, installer: &Path, version: &str) -> Resu
         std::fs::read_to_string(root.join(SCRIPT)).with_context(|| format!("reading {SCRIPT}"))?;
     findings.extend(script_findings(&script));
     match std::fs::read(installer) {
-        Ok(bytes) if bytes.len() > 10_000 && bytes.starts_with(b"MZ") => {}
+        Ok(bytes) if bytes.len() > 10_000 && bytes.starts_with(b"MZ") => {
+            // The installer itself carries the licences and notices (NFR-10).
+            let lister = std::env::var("SEVENZIP").unwrap_or_else(|_| "7z".to_owned());
+            findings.extend(installer_findings(&lister, installer));
+        }
         Ok(_) => findings.push(format!("{} is not a Windows program", installer.display())),
         Err(e) => findings.push(format!("cannot read {}: {e}", installer.display())),
     }

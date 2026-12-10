@@ -142,6 +142,11 @@ fn n(v: f64) -> ParameterValue {
 /// `models/`, a cylinder of stock 1 mm larger in radius than the part and
 /// 1 mm longer at each end, and the operations in order.
 fn build(job: &Job, tag: &str) -> (PathBuf, Application, ContentHash) {
+    build_with(job, tag, ball())
+}
+
+/// [`build`] with `tool` in place of the 3 mm ball.
+fn build_with(job: &Job, tag: &str, tool: ToolSnapshot) -> (PathBuf, Application, ContentHash) {
     let dir = std::env::temp_dir().join(format!(
         "openchuck-step-strategy-{tag}-{}-{}-{}",
         job.part,
@@ -173,7 +178,6 @@ fn build(job: &Job, tag: &str) -> (PathBuf, Application, ContentHash) {
         length: Millimetres(extent.bounds.max.x - extent.bounds.min.x + 2.0),
         x_start: Millimetres(extent.bounds.min.x - 1.0),
     });
-    let tool = ball();
     let tool_id = tool.id;
     let mut items = vec![Item::Setup(setup), Item::Tool(tool)];
     for (i, (strategy, parameters)) in job.operations.iter().enumerate() {
@@ -418,6 +422,49 @@ fn req_imp_02_req_op_05_simultaneous_finishing_on_a_step_part_does_not_gouge() {
             operations: vec![("simultaneous_finishing", vec![("max_angle_step", n(10.0))])],
         });
     }
+}
+
+#[test]
+fn req_op_20_req_op_05_a_shank_wider_than_the_ball_breaks_no_pass_with_exact_contact_on() {
+    // Issue #1017: with Exact STEP surface contact on, the ball rests on the
+    // exact faces and the wider shank on the import's triangles. Read against
+    // each other, the triangles' own distance from the faces looked like the
+    // shank resting above the ball, and simultaneous finishing broke its path
+    // for a shank that meets nothing. Here the shank starts 30 mm up the
+    // tool, above the flutes, and 0.0875 mm wider than the ball each side: on
+    // the corpus revolved spline (B-spline faces) it meets nothing, so no
+    // pass may break for it. Under the rule before the fix this part broke at
+    // 194 places; the cone, with analytic faces, broke at none, so it is not
+    // run here.
+    let part = "revolved_spline";
+    let job = Job {
+        part,
+        transform: onto_axis(),
+        operations: vec![(
+            "simultaneous_finishing",
+            vec![
+                ("max_angle_step", n(10.0)),
+                ("exact_contact", ParameterValue::Flag(true)),
+            ],
+        )],
+    };
+    let mut tool = ball();
+    tool.tool.shank_diameter = Millimetres(3.175);
+    let (dir, app, _) = build_with(&job, "shank", tool);
+    let result = app.regenerate().unwrap_or_else(|e| panic!("{part}: {e}"));
+    let cuts = result.toolpath.groups.iter().flat_map(|g| &g.segments);
+    assert!(
+        cuts.filter(|s| s.kind == MoveKind::Cutting).count() > 0,
+        "{part}: nothing cut"
+    );
+    let shank: Vec<_> = result
+        .groups
+        .iter()
+        .flat_map(|g| &g.warnings)
+        .filter(|w| w.topic.as_deref() == Some(openchuck_path::topic::SHANK_CLEARANCE))
+        .collect();
+    assert!(shank.is_empty(), "{part}: {shank:?}");
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

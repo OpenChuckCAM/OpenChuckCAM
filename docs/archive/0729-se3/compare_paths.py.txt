@@ -1,0 +1,34 @@
+# Throwaway: distance from each tool tip of one program (arg 2) to the path of another (arg 1), in the part frame; arg 3 is the sense of A (1 or -1). Not built or run by the repository.
+import re, math, sys, bisect
+sign=float(sys.argv[3])
+def pts(lines):
+    s={};out=[]
+    for l in lines:
+        s.update({k:float(v) for k,v in re.findall(r'([XYZA])(-?[\d.]+)',l)})
+        if (l.startswith('G1') or re.match(r'^[XYZA]',l)) and all(k in s for k in 'XYZA'): out.append((s['X'],s['Y'],s['Z'],s['A']))
+        else: out.append(None)
+    return out
+def model(p):
+    x,y,z,a=p; r=sign*math.radians(a); c,s=math.cos(r),math.sin(r)
+    return (x, y*c - z*s, y*s + z*c)
+def segs(P):
+    S=[]
+    for a,b in zip(P,P[1:]):
+        if a and b:
+            k=max(1,int(abs(b[3]-a[3])/0.25)); prev=model(a)
+            for i in range(1,k+1):
+                t=i/k; q=model(tuple(a[j]+t*(b[j]-a[j]) for j in range(4))); S.append((prev,q)); prev=q
+    return S
+def d_seg(p,a,b):
+    ab=[b[i]-a[i] for i in range(3)]; ap=[p[i]-a[i] for i in range(3)]
+    L=sum(v*v for v in ab); t=0 if L==0 else max(0,min(1,sum(ab[i]*ap[i] for i in range(3))/L))
+    return math.dist(p,[a[i]+t*ab[i] for i in range(3)])
+o=pts(open(sys.argv[1]).read().splitlines()); n=pts(open(sys.argv[2]).read().splitlines())
+S=segs(o)
+N=[model(p) for p in n if p]
+ds=[]
+for p in N:
+    best=min(d_seg(p,a,b) for a,b in S if min(a[0],b[0])<=p[0]+0.3 and max(a[0],b[0])>=p[0]-0.3)
+    ds.append((best,p))
+ds.sort()
+print('median',round(ds[len(ds)//2][0],4),'p95',round(ds[int(.95*len(ds))][0],4),'max',round(ds[-1][0],4),[ (round(d,3),tuple(round(c,2) for c in p)) for d,p in ds[-4:]])
