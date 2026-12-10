@@ -1,7 +1,7 @@
 # platform_identity on the three release platforms, from ordinary CI runs
 
-
 The PASS lines of the platform_identity tests, copied from the job logs (colour codes removed). Each job is one test share; the three tests are spread over the shares.
+
 ## macOS arm64 (image macos-26-arm64): CI run 48454334486, push to main at 4b491a23 (10 Dec 2026)
 job 148842647567:
 2026-12-10T03:00:37.8636770Z         PASS [   0.675s] (1194/2291) openchuck-path::integration platform_identity::req_gc_07_hashes_are_repeatable
