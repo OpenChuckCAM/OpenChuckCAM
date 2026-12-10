@@ -1,6 +1,6 @@
 # 0757: a light run on `main` does not test the tested tree again (lane CISPEED)
 
-- **Status:** Proposed by lane CISPEED on 9 Dec 2026. Item 2 is built to the owner's ruling Q-057 of 9 Dec 2026 (yes: build Ubuntu, do not run its test shares again), relayed by the coordinator; the record itself awaits the owner's acceptance.
+- **Status:** Accepted by the project owner on 10 Dec 2026, relayed by the coordinator (decision 0049). Proposed by lane CISPEED on 9 Dec 2026; item 2 built to the owner's ruling Q-057 of 9 Dec 2026 (yes: build Ubuntu, do not run its test shares again), relayed.
 - **Number:** 0757, the next free number across `main` (15d629e) and the unmerged branches (0756 the highest). No schema number, no spike.
 - **Date:** 9 Dec 2026.
 - **Lane:** CISPEED, branch `lane/lane-1220`, from `main` at `15d629e`.
