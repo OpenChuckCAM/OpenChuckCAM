@@ -2610,6 +2610,26 @@ impl BrepBase {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What a test runs once, on the thread, at the start of a gap build or
+    /// a refinement: the job a waiting worker takes up (see `gap_data`).
+    static REENTER: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn reenter_hook() {
+    if let Some(job) = REENTER.with(|h| h.borrow_mut().take()) {
+        job();
+    }
+}
+
+/// How many refined tessellations a base keeps, one per target error asked:
+/// each holds a mesh and its index, so a long session that tries many
+/// tolerances must not keep them all.
+const KEPT_REFINEMENTS: usize = 4;
+
 /// A refined tessellation and the mesh surface built on it, shared by the
 /// gap queries that need it.
 type RefinedSurface = std::sync::Arc<(crate::refine::Refined, MeshSurface)>;
@@ -2748,18 +2768,33 @@ impl BrepSurface {
     }
 
     /// The tessellation refined until each triangle is within `target` of
-    /// its face ([`crate::refine`]), built once per target and kept; `None`
-    /// when the refined mesh cannot be indexed.
+    /// its face ([`crate::refine`]), built once per target and kept (the
+    /// last [`KEPT_REFINEMENTS`] targets; a mesh still in use stays alive
+    /// through its `Arc`); `None` when the refined mesh cannot be indexed.
+    ///
+    /// The refinement runs outside the lock: it works in parallel, and a
+    /// worker waiting for that work may take up another job over this same
+    /// base, which would take the lock again on the same thread. Two
+    /// threads that miss together each build one and the first published
+    /// is kept.
     fn refined_for(
         &self,
         target: f64,
     ) -> Option<std::sync::Arc<(crate::refine::Refined, MeshSurface)>> {
         let key = target.to_bits();
-        let mut kept = self.shared.refined.lock().ok()?;
-        if let Some((_, r)) = kept.iter().find(|(k, _)| *k == key) {
-            return Some(std::sync::Arc::clone(r));
+        {
+            let mut kept = self.shared.refined.lock().ok()?;
+            if let Some(at) = kept.iter().position(|(k, _)| *k == key) {
+                // The newest last, so the oldest is the one dropped.
+                let entry = kept.remove(at);
+                let found = std::sync::Arc::clone(&entry.1);
+                kept.push(entry);
+                return Some(found);
+            }
         }
         let gap = self.gap_data();
+        #[cfg(test)]
+        reenter_hook();
         let r = crate::refine::refine(
             &self.shared.faces,
             &gap.mesh,
@@ -2770,6 +2805,13 @@ impl BrepSurface {
         );
         let surface = MeshSurface::new(&r.mesh).ok()?;
         let made = std::sync::Arc::new((r, surface));
+        let mut kept = self.shared.refined.lock().ok()?;
+        if let Some((_, first)) = kept.iter().find(|(k, _)| *k == key) {
+            return Some(std::sync::Arc::clone(first));
+        }
+        if kept.len() >= KEPT_REFINEMENTS {
+            kept.remove(0);
+        }
         kept.push((key, std::sync::Arc::clone(&made)));
         Some(made)
     }
@@ -2777,48 +2819,67 @@ impl BrepSurface {
     /// What the gap queries use ([`GapData`]), built on the first: the
     /// tessellation wound outwards, the mesh surface over it, and each of
     /// its triangles' error against its face.
+    ///
+    /// Built outside the `OnceLock`'s initialiser: the build works in
+    /// parallel, and a worker waiting for it may take up another job over
+    /// this same base, which would re-enter the initialiser on the same
+    /// thread and never return. Threads that miss together each build and
+    /// the first published wins; [`Self::gap_data_builds`] counts the one
+    /// published.
     fn gap_data(&self) -> &GapData {
+        if let Some(done) = self.shared.gap.get() {
+            return done;
+        }
+        let built = self.build_gap_data();
+        // The initialiser only publishes the finished data: no parallel work
+        // runs inside it.
         self.shared.gap.get_or_init(|| {
             self.shared
                 .gap_builds
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let mesh = oriented(
-                &self.shared.faces,
-                self.shared.mesh.clone(),
-                &self.shared.face_of_triangle,
-            );
-            let by_number: std::collections::BTreeMap<u32, usize> = self
-                .shared
-                .faces
-                .iter()
-                .enumerate()
-                .map(|(i, f)| (f.number(), i))
-                .collect();
-            // Each triangle alone, in input order (NFR-06).
-            let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
-            let errors = crate::parallel::map_in_order(&indices, |&i| {
-                let face = self
-                    .shared
-                    .face_of_triangle
-                    .get(i)
-                    .and_then(|id| by_number.get(&id.0))
-                    .and_then(|&k| self.shared.faces.get(k));
-                match (face, mesh.triangle(i)) {
-                    (Some(f), Some(t)) => f.triangle_error(&t),
-                    _ => self.shared.deflection,
-                }
-            });
-            let largest = errors.iter().copied().fold(0.0, f64::max);
-            let surface = (!mesh.triangles.is_empty())
-                .then(|| MeshSurface::new(&mesh).ok())
-                .flatten();
-            GapData {
-                mesh,
-                surface,
-                errors,
-                largest,
-            }
+            built
         })
+    }
+
+    fn build_gap_data(&self) -> GapData {
+        #[cfg(test)]
+        reenter_hook();
+        let mesh = oriented(
+            &self.shared.faces,
+            self.shared.mesh.clone(),
+            &self.shared.face_of_triangle,
+        );
+        let by_number: std::collections::BTreeMap<u32, usize> = self
+            .shared
+            .faces
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.number(), i))
+            .collect();
+        // Each triangle alone, in input order (NFR-06).
+        let indices: Vec<usize> = (0..mesh.triangles.len()).collect();
+        let errors = crate::parallel::map_in_order(&indices, |&i| {
+            let face = self
+                .shared
+                .face_of_triangle
+                .get(i)
+                .and_then(|id| by_number.get(&id.0))
+                .and_then(|&k| self.shared.faces.get(k));
+            match (face, mesh.triangle(i)) {
+                (Some(f), Some(t)) => f.triangle_error(&t),
+                _ => self.shared.deflection,
+            }
+        });
+        let largest = errors.iter().copied().fold(0.0, f64::max);
+        let surface = (!mesh.triangles.is_empty())
+            .then(|| MeshSurface::new(&mesh).ok())
+            .flatten();
+        GapData {
+            mesh,
+            surface,
+            errors,
+            largest,
+        }
     }
 
     /// This source with drops onto the exact faces (`true`) or onto the

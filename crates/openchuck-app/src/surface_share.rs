@@ -26,51 +26,78 @@ struct Entry {
     base: BrepBase,
 }
 
-static KEPT_BASES: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+/// The kept bases. The process-wide one is [`KEPT_BASES`]; a test makes its
+/// own, so operation tests running beside it cannot evict its entries.
+struct Cache {
+    kept: Mutex<Vec<Entry>>,
+}
+
+static KEPT_BASES: Cache = Cache::new();
+
+impl Cache {
+    const fn new() -> Self {
+        Self {
+            kept: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// The surface over all of `brep`'s faces (`faces` `None`) or over the
+    /// faces named, with the defaults of [`BrepSurface::new`]; over the base
+    /// kept from an earlier call for the same part and faces when there is
+    /// one.
+    fn surface(
+        &self,
+        brep: &BrepModel,
+        faces: Option<&[FaceId]>,
+    ) -> Result<BrepSurface, openchuck_path::PathError> {
+        if let Ok(mut kept) = self.kept.lock()
+            && let Some(at) = kept
+                .iter()
+                .position(|e| e.faces.as_deref() == faces && e.brep == *brep)
+        {
+            // The newest last, so the oldest is the one dropped.
+            let entry = kept.remove(at);
+            let base = entry.base.clone();
+            kept.push(entry);
+            return Ok(BrepSurface::from_base(base));
+        }
+        let made = match faces {
+            Some(ids) => BrepSurface::with_faces(brep, ids)?,
+            None => BrepSurface::new(brep)?,
+        };
+        if let Ok(mut kept) = self.kept.lock() {
+            if kept.len() >= KEPT {
+                kept.remove(0);
+            }
+            kept.push(Entry {
+                brep: brep.clone(),
+                faces: faces.map(<[FaceId]>::to_vec),
+                base: made.base(),
+            });
+        }
+        Ok(made)
+    }
+}
 
 /// The surface over all of `brep`'s faces (`faces` `None`) or over the faces
-/// named, with the defaults of [`BrepSurface::new`]; over the base kept from
-/// an earlier call for the same part and faces when there is one.
+/// named, from the process-wide kept bases ([`Cache::surface`]).
 pub(crate) fn surface(
     brep: &BrepModel,
     faces: Option<&[FaceId]>,
 ) -> Result<BrepSurface, openchuck_path::PathError> {
-    if let Ok(mut kept) = KEPT_BASES.lock()
-        && let Some(at) = kept
-            .iter()
-            .position(|e| e.faces.as_deref() == faces && e.brep == *brep)
-    {
-        // The newest last, so the oldest is the one dropped.
-        let entry = kept.remove(at);
-        let base = entry.base.clone();
-        kept.push(entry);
-        return Ok(BrepSurface::from_base(base));
-    }
-    let made = match faces {
-        Some(ids) => BrepSurface::with_faces(brep, ids)?,
-        None => BrepSurface::new(brep)?,
-    };
-    if let Ok(mut kept) = KEPT_BASES.lock() {
-        if kept.len() >= KEPT {
-            kept.remove(0);
-        }
-        kept.push(Entry {
-            brep: brep.clone(),
-            faces: faces.map(<[FaceId]>::to_vec),
-            base: made.base(),
-        });
-    }
-    Ok(made)
+    KEPT_BASES.surface(brep, faces)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // One test: the kept bases are process-wide, and the tests of a binary
-    // run in one process.
+    // The test's own cache: the process-wide one is used by every operation
+    // test, which run beside this one under `cargo test`.
     #[test]
     fn req_nfr_04_operations_on_one_part_share_its_exact_surface_and_a_changed_part_does_not() {
+        let cache = Cache::new();
+        let surface = |m: &BrepModel, f: Option<&[FaceId]>| cache.surface(m, f);
         let shaft = openchuck_testkit::brep::shouldered_shaft(4);
         let a = surface(&shaft, None).unwrap();
         let b = surface(&shaft, None).unwrap();
