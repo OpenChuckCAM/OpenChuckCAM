@@ -6355,7 +6355,8 @@ mod tests {
                 );
                 from = to;
             }
-            assert_eq!(from.t, b.t);
+            // The last move ends at `b` itself.
+            assert_eq!(from.t.to_bits(), b.t.to_bits());
         }
     }
 }
