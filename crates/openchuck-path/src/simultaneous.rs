@@ -3562,6 +3562,30 @@ impl<'a> Plan<'a> {
         })
     }
 
+    /// The tool at the middle of the straight move from `a` to `b`, dropped
+    /// along the move's own axis there until it touches, whatever the track
+    /// parameters of the two ends (issue #1213), and how far the straight
+    /// move cuts into the part there (as [`Self::deviation_of`] reads it).
+    /// Where the drive finds no tool at a move's middle, the move has no
+    /// middle node to split at; at a sharp convex edge (a blade's tip) its
+    /// two ends can rest on the faces either side of the edge, at one track
+    /// parameter, and the straight move between them cuts the corner off
+    /// the edge. Split there instead, the tool rolls round the edge in
+    /// short moves. `None` where the tool dropped there touches nothing, or
+    /// where its shank, wider than the cutting part, meets the part.
+    fn pivot(&self, track: &Track, a: &Node, b: &Node) -> Option<(Node, f64)> {
+        let at = Node {
+            t: 0.5 * (a.t + b.t),
+            ..*a
+        };
+        let (line, contact) = self.straight_drop(a, b, &at);
+        if contact.is_none() || self.clashes_on(&line, contact.as_ref()) {
+            return None;
+        }
+        let over = self.deviation_of(track, &at, &line, contact)?;
+        Some((self.raised_on(a, b, &at, contact)?, over))
+    }
+
     /// How far the tool's tip travels over the part on the straight move
     /// from `a` to `b`: the larger of the straight distance between its ends
     /// and the arc A turns it through at its distance from the rotary axis.
@@ -3836,8 +3860,24 @@ impl<'a> Plan<'a> {
                 broken = true;
             }
             // A shorter one is kept: a middle with nothing under it (a hole
-            // or a seam narrower than the tool) is no reason to break.
-            None => {}
+            // or a seam narrower than the tool) is no reason to break. But
+            // where the straight move would cut in at its middle by more
+            // than the chord (its ends either side of a sharp convex edge,
+            // where the drive found nothing between them), it is kept as
+            // two moves through the tool dropped at its middle, as often as
+            // a raised move is (issue #1213). Over a hole or a seam the tool
+            // there rests on its rims, no higher than the move, and nothing
+            // changes.
+            None => {
+                if depth < MAX_DEPTH + RAISES
+                    && self.travel(a, b) > self.chord
+                    && let Some((pivot, over)) = self.pivot(track, a, b)
+                    && over > self.chord
+                {
+                    self.refine_from(track, axis, a, &pivot, depth + 1, None, out)?;
+                    return self.refine_from(track, axis, &pivot, b, depth + 1, None, out);
+                }
+            }
         }
         // The proof (decision record 0729, Q3), with the Thorough
         // gouge check on: the move is kept only when the whole cutting part over the
@@ -3852,12 +3892,16 @@ impl<'a> Plan<'a> {
             // A thin wall stays thin however the move is split.
             if thin.is_none() && depth < MAX_DEPTH + RAISES && out.gouge_splits > 0 {
                 out.gouge_splits -= 1;
+                // With no tool at the middle, the move is split at the tool
+                // dropped at the middle of the straight move (issue #1213),
+                // whose track parameter is the two ends' middle even where
+                // the two are equal.
                 let split = match middle {
-                    Some(m) if depth < MAX_DEPTH => Some(m),
-                    Some(m) => self.raised(a, b, &m),
-                    None => None,
+                    Some(m) if depth < MAX_DEPTH => Some(m).filter(|m| m.t > a.t && m.t < b.t),
+                    Some(m) => self.raised(a, b, &m).filter(|m| m.t > a.t && m.t < b.t),
+                    None => self.pivot(track, a, b).map(|(p, _)| p),
                 };
-                if let Some(m) = split.filter(|m| m.t > a.t && m.t < b.t) {
+                if let Some(m) = split {
                     self.refine_from(track, axis, a, &m, depth + 1, None, out)?;
                     return self.refine_from(track, axis, &m, b, depth + 1, None, out);
                 }
@@ -6166,5 +6210,152 @@ mod tests {
     fn req_op_05_the_seed_turns_a_ball_about_its_centre_and_a_flat_end_about_its_tip() {
         assert!((pivot_height(&ball_of(1.5)) - 1.5).abs() < 1e-12);
         assert!(pivot_height(&flat_3mm()).abs() < 1e-12);
+    }
+
+    /// How far a ball of radius `r` at the straight move from `a` to `b`
+    /// reaches into the square bar 10 mm across along X, sampled every
+    /// hundredth of the move: the machine's linear axes and A each moved in
+    /// proportion, as the controller moves them.
+    fn deepest_into_square(plan: &Plan<'_>, a: &Node, b: &Node, r: f64) -> f64 {
+        let rotary = &plan.input.rotary;
+        let (pa, pb) = (
+            rotary.to_axis(a.contact.tip, a.a),
+            rotary.to_axis(b.contact.tip, b.a),
+        );
+        let turn = crate::rotary::nearest_turn(b.a, a.a).0 - a.a.0;
+        (0..=100)
+            .map(|k| {
+                let f = f64::from(k) / 100.0;
+                let at = crate::rotary::AxisPosition {
+                    along: pa.along + f * (pb.along - pa.along),
+                    across: pa.across + f * (pb.across - pa.across),
+                    height: pa.height + f * (pb.height - pa.height),
+                };
+                let angle = Degrees(a.a.0 + f * turn);
+                let c = rotary.to_model(at, angle) + rotary.tool_axis(angle).get() * r;
+                let (dy, dz) = (c.y.abs() - 5.0, c.z.abs() - 5.0);
+                let outside = if dy > 0.0 && dz > 0.0 {
+                    dy.hypot(dz)
+                } else {
+                    dy.max(dz)
+                };
+                r - outside
+            })
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// Issue #1213. A move whose middle has no tool, its two ends resting
+    /// either side of a sharp convex edge (as on the blade tips of the STEP
+    /// blisk, after every halving and raise), cuts the corner off the edge
+    /// when kept as one straight move. It is split at the tool dropped at
+    /// the middle of the straight move, until each move holds, with the
+    /// Thorough gouge check off (where it was kept untested) and on (where
+    /// it was left out and listed).
+    #[test]
+    fn req_op_12_a_move_with_no_tool_at_its_middle_is_split_round_a_sharp_edge() {
+        use crate::{AcceptAll, AnalyticStock};
+        use openchuck_types::ir::PathTags;
+        use openchuck_types::machine::MachineProfile;
+        let square = [(-5.0, -5.0), (5.0, -5.0), (5.0, 5.0), (-5.0, 5.0)];
+        let mesh = openchuck_testkit::parts::prism(&square, 0.0, 12.0, 24);
+        let surface = crate::MeshSurface::new(&mesh).unwrap();
+        let stock = AnalyticStock::Box(openchuck_types::geometry::Aabb {
+            min: Point3::new(-1.0, -9.0, -9.0),
+            max: Point3::new(13.0, 9.0, 9.0),
+        });
+        let machine = MachineProfile::example_x_rotary();
+        let ball = ball_of(1.5);
+        let tags = PathTags {
+            operation: "op".into(),
+            setup: "setup".into(),
+            tool: "tool".into(),
+        };
+        let input = StrategyInput {
+            surface: &surface,
+            stock: &stock,
+            collision: &AcceptAll,
+            tool: &ball,
+            rotary: crate::rotary::RotaryMapping::of_profile(&machine),
+            clearance: machine.clearance,
+            max_feeds: machine.max_feeds,
+            tags: &tags,
+            facing: None,
+            keep_out: &[],
+            shank: None,
+        };
+        let tolerance = 0.01;
+        let zones = crate::section::zones(&surface, 0.0, 12.0, 8.0, tolerance);
+        let checks = checks_for(&ball, tolerance);
+        let cancel = CancelToken::new();
+        // Round the edge at Y 5, Z 5, at X 6, from 41 to 49 degrees: the
+        // tool rests on the edge at both ends, and its tip travels 1.2 mm,
+        // less than the tool's radius, so the move is not broken.
+        let track = Track {
+            x0: 6.0,
+            x1: 6.0,
+            th0: 41.0,
+            th1: 49.0,
+            seeds: 2,
+            samples: 48,
+            zone: 0,
+            contour: None,
+        };
+        for thorough in [false, true] {
+            let plan = Plan {
+                input: &input,
+                region: None,
+                constrained: false,
+                drop_profile: &ball,
+                convex: true,
+                reach: 1.5,
+                flat_bottom: false,
+                leave: 0.0,
+                tolerance,
+                chord: CHORD_FACTOR * tolerance,
+                allowed: tolerance,
+                thorough,
+                checks: if thorough { &checks } else { &[] },
+                proof: None,
+                cancel: &cancel,
+                outside: 9.0,
+                zones: &zones,
+                sense: input.rotary.sense.sign(),
+                body: None,
+                contours: Vec::new(),
+            };
+            let axis = plan.axis_plan(&track, 0.0, 10.0, &mut Findings::default());
+            let a = plan.node(&track, &axis, 0.0).unwrap();
+            let b = plan.node(&track, &axis, 1.0).unwrap();
+            // Kept whole, the straight move cuts into the edge.
+            let whole = deepest_into_square(&plan, &a, &b, 1.5);
+            assert!(whole > 0.05, "{whole}");
+            let mut out = Refined {
+                gouge_splits: GOUGE_SPLITS,
+                ..Refined::default()
+            };
+            plan.refine_from(
+                &track,
+                &axis,
+                &a,
+                &b,
+                MAX_DEPTH,
+                Some((None, None)),
+                &mut out,
+            )
+            .unwrap();
+            assert!(out.gouges.is_empty(), "check {thorough}: left out");
+            let points: Vec<Node> = out.points.iter().map(|p| p.unwrap()).collect();
+            assert!(points.len() > 1, "check {thorough}: kept whole");
+            let mut from = a;
+            for to in points {
+                let deepest = deepest_into_square(&plan, &from, &to, 1.5);
+                assert!(
+                    deepest <= tolerance,
+                    "check {thorough}: a move reaches {deepest:.4} mm into the edge"
+                );
+                from = to;
+            }
+            assert_eq!(from.t, b.t);
+        }
     }
 }

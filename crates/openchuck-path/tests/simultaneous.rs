@@ -1240,7 +1240,10 @@ fn req_op_12_a_short_move_over_a_seam_narrower_than_the_tool_is_kept_whole() {
     };
     let f = fixture(&part, 40, 180, &ball(3.0));
     for thorough in [false, true] {
-        let v = values(1.0, &[(parameter::THOROUGH_CHECK, ParameterValue::Flag(thorough))]);
+        let v = values(
+            1.0,
+            &[(parameter::THOROUGH_CHECK, ParameterValue::Flag(thorough))],
+        );
         let plain = simultaneous(&f, &v);
         let (from, s) = cuts(&plain)
             .into_iter()
