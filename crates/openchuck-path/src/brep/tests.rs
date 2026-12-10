@@ -983,3 +983,118 @@ fn req_imp_02_the_edge_test_matches_every_segment_whatever_the_tolerance() {
         }
     }
 }
+
+/// The exact-face error of a part's triangles is the one long cost of a STEP
+/// part's Thorough gouge check (issue #1161: about three minutes on the
+/// owner's tree, built again for each operation). Surfaces made over one
+/// base share it, whatever each one's own drop settings.
+#[test]
+fn req_nfr_04_surfaces_over_one_base_build_the_gap_data_once() {
+    use super::BrepSurface;
+    use crate::surface::SurfaceSource;
+    let model = openchuck_testkit::brep::shouldered_shaft(4);
+    let first = BrepSurface::new(&model).unwrap();
+    let second = BrepSurface::from_base(first.base())
+        .with_exact_drops(true)
+        .with_refined_placement(Some(0.05));
+    assert!(!first.exact_drops());
+    assert!(second.exact_drops());
+    assert_eq!(first.refined_placement(), None);
+    assert_eq!(second.refined_placement(), Some(0.05));
+    let one = first.tool_gap_accuracy();
+    assert_eq!(first.gap_data_builds(), 1);
+    let two = second.tool_gap_accuracy();
+    assert_eq!(one.to_bits(), two.to_bits());
+    assert_eq!(second.gap_data_builds(), 1, "the second reused the first's");
+    // A surface built alone has its own.
+    let alone = BrepSurface::new(&model).unwrap();
+    assert_eq!(alone.gap_data_builds(), 0);
+    assert_eq!(alone.tool_gap_accuracy().to_bits(), one.to_bits());
+}
+
+/// Runs `f` on a pool of `threads` threads, failing the test instead of hanging
+/// when it does not return.
+fn on_pool<R: Send + 'static>(threads: usize, f: impl FnOnce() -> R + Send + 'static) -> R {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+        let _ = tx.send(pool.install(f));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(120))
+        .expect("the work on a small pool did not finish: a worker waiting inside the gap or refinement build took up a job over the same base and re-entered it")
+}
+
+/// A worker waiting for a parallel build may take up another queued job, and
+/// since issue #1161 that job can share the same base. The gap data is built
+/// outside its `OnceLock` initialiser, so the second job's own build, begun
+/// on the same thread in the middle of the first, finishes: on a pool of one
+/// thread both return, with one build published.
+#[test]
+fn req_nfr_04_a_job_taken_up_during_the_gap_build_over_the_same_base_finishes() {
+    use super::{BrepSurface, REENTER};
+    use crate::surface::SurfaceSource;
+    let model = openchuck_testkit::brep::shouldered_shaft(8);
+    let first = BrepSurface::new(&model).unwrap();
+    let second = BrepSurface::from_base(first.base());
+    let (one, builds) = on_pool(1, move || {
+        REENTER.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move || {
+                second.tool_gap_accuracy();
+            }));
+        });
+        (first.tool_gap_accuracy(), first.gap_data_builds())
+    });
+    assert!(one > 0.0);
+    assert_eq!(builds, 1, "one build published");
+}
+
+/// The same for a refinement: a job taken up while one is built, asking for
+/// the same target, does not meet the lock the first holds.
+#[test]
+fn req_nfr_04_a_job_taken_up_during_a_refinement_over_the_same_base_finishes() {
+    use super::{BrepSurface, REENTER};
+    let model = openchuck_testkit::brep::shouldered_shaft(8);
+    let first = BrepSurface::new(&model).unwrap();
+    let second = BrepSurface::from_base(first.base());
+    // The gap data first, so the hook fires in the refinement alone.
+    first.gap_data();
+    let (a, kept) = on_pool(1, move || {
+        REENTER.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move || {
+                assert!(second.refined_for(0.05).is_some());
+            }));
+        });
+        let a = first.refined_for(0.05);
+        (a.is_some(), first.shared.refined.lock().unwrap().len())
+    });
+    assert!(a);
+    assert_eq!(kept, 1, "one refinement kept for the one target");
+}
+/// A base keeps only the last few refined tessellations; one still in use
+/// stays alive through its `Arc`, and asking again for a dropped target
+/// builds it again.
+#[test]
+fn req_nfr_04_a_base_keeps_a_bounded_number_of_refinements() {
+    use super::{BrepSurface, KEPT_REFINEMENTS};
+    let model = openchuck_testkit::brep::shouldered_shaft(4);
+    let surface = BrepSurface::new(&model).unwrap();
+    let targets: Vec<f64> = (1..=KEPT_REFINEMENTS + 3)
+        .map(|k| 0.01 * k as f64)
+        .collect();
+    let first = surface.refined_for(targets[0]).unwrap();
+    for &t in &targets[1..] {
+        assert!(surface.refined_for(t).is_some());
+        assert!(surface.shared.refined.lock().unwrap().len() <= KEPT_REFINEMENTS);
+    }
+    assert_eq!(
+        surface.shared.refined.lock().unwrap().len(),
+        KEPT_REFINEMENTS
+    );
+    // The oldest was dropped from the base but its holder still has it.
+    assert!(!first.0.mesh.triangles.is_empty());
+    let again = surface.refined_for(targets[0]).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&first, &again), "built again");
+}

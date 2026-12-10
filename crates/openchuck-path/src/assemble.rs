@@ -1605,6 +1605,10 @@ enum StayDown {
 /// so the output is the same on every run (GC-07, NFR-06).
 const STAY_DOWN_PATIENCE: usize = 4;
 
+/// How many parts of a link's proof are tried at once. A fixed number, so
+/// the work done is the same on every machine; the answer never depends on it.
+const STAY_DOWN_BATCH: usize = 8;
+
 /// Links the tool from where it is to the start of the next pass, `head`, in
 /// one straight move at the cutting feed with no lift, when that is safe
 /// (OP-14, OP-12, NFR-12; issues #1171 and #1160). Returns whether it did.
@@ -1692,7 +1696,11 @@ fn stay_down_link(
         .max(to.across.hypot(to.height));
     let travel = sweep.length() + angle.abs() * (furthest + 2.0 * radius);
     let parts = ((travel / (0.25 * radius)).ceil() as usize).clamp(1, MAX_LINK_SAMPLES);
-    for k in 0..parts {
+    // Each part is proven alone, so whether any fails does not depend on the
+    // order they are tried in: they are tried a few at a time, in parallel
+    // (issue #1161: the proof was most of an operation's time on a part with
+    // many exact faces), and no batch is begun after one that failed.
+    let failed = crate::parallel::any_in_batches(parts, STAY_DOWN_BATCH, |k| {
         let (f0, f1) = (k as f64 / parts as f64, (k + 1) as f64 / parts as f64);
         let start = t0 + sweep * f0;
         let origin = rotation.map_or(start, |r| r.point + turn_by(start - r.point, f0 * angle));
@@ -1709,14 +1717,13 @@ fn stay_down_link(
                 ..r
             });
         }
-        if let Some(g) =
-            input
-                .surface
-                .tool_gap(b.profile, &crate::cutter::ToolLine { origin, axis }, &query)
-            && g.lower < allowed
-        {
-            return Ok(StayDown::Declined);
-        }
+        input
+            .surface
+            .tool_gap(b.profile, &crate::cutter::ToolLine { origin, axis }, &query)
+            .is_some_and(|g| g.lower < allowed)
+    });
+    if failed {
+        return Ok(StayDown::Declined);
     }
     // The stock: nothing under the footprint stands higher than at the ends.
     let turn = (a1.0 - a0.0).abs().to_radians()

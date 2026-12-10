@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (issue #1161; decision 0756, proposed; not breaking, output unchanged)
+
+- **Added:** `BrepBase`, `BrepSurface::base()` and `BrepSurface::from_base()`: a surface over the faces of another, with its own drop settings (`with_exact_drops`, `with_refined_placement`) and the other's exact-face error data and refined tessellations, built once. `BrepSurface::new` and `with_faces` are unchanged and make their own base.
+- **Changed, faster; output unchanged:** the proof of a stay-down link between two passes (`assemble`) tries its parts' gap queries eight at a time in parallel and stops after the first batch with a part that is not clear; the answer is the same as one at a time.
+- **Changed:** a base keeps its last four refined tessellations (one per target error), not one for every target tried; the gap data and each refinement are built outside the lock that publishes them, so two jobs over one base on one worker thread cannot wait on each other.
+
 ## Unreleased (issue #1014; the follow-up of 7 Dec 2026 to decision 0277, proposed; not breaking, output unchanged)
 
 - **Changed, faster; output unchanged:** a ray cast on a B-spline face (`BrepSurface::cast_ray`, `ExactFace::ray_hits`) that misses the boxes of every hull cell of the face starts no solve; otherwise the solves from the face's grid run as before, so the crossings are the same bits.

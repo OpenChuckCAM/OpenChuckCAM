@@ -125,8 +125,8 @@ pub use assemble::{
 };
 pub use axial::AxialFinishing;
 pub use brep::{
-    ANALYTIC_EXCESS, BrepSurface, DROP_TOLERANCE, Enclosure, ExactDrop, ExactFace, SPLINE_TARGET,
-    ball_radius, enclose, has_exact_drop,
+    ANALYTIC_EXCESS, BrepBase, BrepSurface, DROP_TOLERANCE, Enclosure, ExactDrop, ExactFace,
+    SPLINE_TARGET, ball_radius, enclose, has_exact_drop,
 };
 pub use brep_edges::BrepEdges;
 pub use composite::CompositeSurface;
