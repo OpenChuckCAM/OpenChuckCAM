@@ -21,3 +21,4 @@ A task's verification and validation notes live in its decision record's Verific
 | [0729-review-lanes/](0729-review-lanes/) | [0729](../decisions/0729-continuous-seed-and-whole-tool-clearance.md) | The three review lanes' reports and the plan that followed the review |
 | [0729-o2-trace/](0729-o2-trace/) | [0729](../decisions/0729-continuous-seed-and-whole-tool-clearance.md) | Plan step 2: the O2 placement trace, its instrumentation and its runs |
 | [0729-evidence-2026-11-30/](0729-evidence-2026-11-30/) | [0729](../decisions/0729-continuous-seed-and-whole-tool-clearance.md) | Plan step 2: the checker at every kept move on the public blisk, the move and wall traces, the replay and the scratch patches |
+| [0756-step-part-surface-shared/](0756-step-part-surface-shared/) | [0756](../decisions/0756-step-part-surface-shared-by-operations.md) | The error-data timing harness, a phase timeline of a slow run and the before and after timings (issue #1161) |

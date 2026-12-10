@@ -610,27 +610,36 @@ impl MeshSurface {
     /// bound: it serves only to name a thin wall (decision record
     /// 0729, Terms: *Thin wall*), never to keep a move.
     fn walls(&self) -> &[f64] {
-        self.walls.get_or_init(|| {
-            let ids: Vec<u32> = (0..self.mesh.triangles.len())
-                .map(|i| u32::try_from(i).unwrap_or(u32::MAX))
-                .collect();
-            crate::parallel::map_in_order(&ids, |&i| {
-                let (Some(t), Some(Some(n))) =
-                    (self.triangle(i), self.normals.get(i as usize).copied())
-                else {
-                    return f64::INFINITY;
-                };
-                let c = Point3::new(
-                    (t[0].x + t[1].x + t[2].x) / 3.0,
-                    (t[0].y + t[1].y + t[2].y) / 3.0,
-                    (t[0].z + t[1].z + t[2].z) / 3.0,
-                );
-                std::iter::once(c)
-                    .chain(t.iter().map(|p| c + (*p - c) * 0.5))
-                    .map(|p| self.wall_at(p, n))
-                    .fold(f64::INFINITY, f64::min)
-            })
-        })
+        if let Some(done) = self.walls.get() {
+            return done;
+        }
+        // Measured outside the cell's initialiser: the work is parallel, and
+        // a worker waiting for it may take up another gap query over this
+        // same surface, which would enter the cell again on the same thread
+        // and never return. Threads that miss together each measure, in the
+        // same order, and the first published is kept.
+        #[cfg(test)]
+        reenter_hook();
+        let ids: Vec<u32> = (0..self.mesh.triangles.len())
+            .map(|i| u32::try_from(i).unwrap_or(u32::MAX))
+            .collect();
+        let measured = crate::parallel::map_in_order(&ids, |&i| {
+            let (Some(t), Some(Some(n))) =
+                (self.triangle(i), self.normals.get(i as usize).copied())
+            else {
+                return f64::INFINITY;
+            };
+            let c = Point3::new(
+                (t[0].x + t[1].x + t[2].x) / 3.0,
+                (t[0].y + t[1].y + t[2].y) / 3.0,
+                (t[0].z + t[1].z + t[2].z) / 3.0,
+            );
+            std::iter::once(c)
+                .chain(t.iter().map(|p| c + (*p - c) * 0.5))
+                .map(|p| self.wall_at(p, n))
+                .fold(f64::INFINITY, f64::min)
+        });
+        self.walls.get_or_init(|| measured)
     }
 
     /// The tool gap over this mesh standing for a surface each triangle
@@ -781,6 +790,21 @@ pub(crate) fn ray_triangle(o: Point3, d: Vec3, t: &[Point3; 3]) -> Option<f64> {
     }
     let dist = e2.dot(q) * inv;
     (dist >= 0.0).then_some(dist)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What a test runs once, on the thread, as the wall distances begin to
+    /// be measured: the query a waiting worker takes up (see `walls`).
+    static REENTER: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn reenter_hook() {
+    if let Some(job) = REENTER.with(|h| h.borrow_mut().take()) {
+        job();
+    }
 }
 
 #[cfg(test)]
@@ -1046,5 +1070,37 @@ mod gap_with_error_tests {
             found - short.lower > 10.0 * GAP_ACCURACY,
             "{short:?} was narrowed although it could not pass (error {error}, exact {exact:?})"
         );
+    }
+
+    /// The wall distances are measured in parallel, and a worker waiting for
+    /// that may take up another query over the same surface (the shared
+    /// surfaces of issue #1161 make that likely). The cell is only published
+    /// into, so the second query's own measurement, begun on the same thread
+    /// in the middle of the first, finishes: on a pool of one thread both
+    /// return, with the same distances.
+    #[test]
+    fn req_nfr_04_a_query_taken_up_while_the_walls_are_measured_finishes() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap();
+            let out = pool.install(|| {
+                let surface = std::sync::Arc::new(uneven());
+                let inner = std::sync::Arc::clone(&surface);
+                REENTER.with(|h| {
+                    *h.borrow_mut() = Some(Box::new(move || {
+                        inner.walls();
+                    }));
+                });
+                surface.walls().to_vec()
+            });
+            let _ = tx.send(out);
+        });
+        let walls = rx
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the wall measurement did not finish: it was entered again on the same thread");
+        assert_eq!(walls.len(), 4);
     }
 }
