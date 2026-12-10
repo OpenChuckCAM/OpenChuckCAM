@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (issue #1213; decision 0759, proposed; not breaking, output change where a move with no tool at its middle cut in)
+
+- **Changed output (simultaneous finishing, the Thorough gouge check off and on):** a move with no tool at its middle (its ends either side of a sharp convex edge, where the drive found nothing between them) is split at the tool dropped at the middle of the straight move when that move cuts in there by more than the chord, instead of being kept whole (check off) or left out and listed (check on, the proof's split). A move that cuts in no more, over a hole or a seam narrower than the tool, is kept whole as before. No API change.
+
 ## Unreleased (issue #1235; not breaking, output change)
 
 - **Fixed, output change (rotary roughing, and finishing with low links):** a link between two passes is made as one straight move at the cutting feed only where the gap query proves both its ends clear of the part, to within the tolerance (`assemble`). Beside a wall thinner than the query's limit, such as a blade, the query also counts the wall's far face, so both ends read below the part and a move through the wall reads no lower: the old proof, that the part is no nearer anywhere on the move than at its ends, then held for a move that cut through the wall. Such a link now lifts as before. No API change.
