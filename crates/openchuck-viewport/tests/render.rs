@@ -15,6 +15,7 @@
 
 use std::future::Future;
 use std::pin::pin;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::task::{Context, Poll, Waker};
 
 use openchuck_types::geometry::Point3;
@@ -47,13 +48,33 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+/// The one device every test in this binary draws on, made by the first test
+/// that asks; `None` when the machine has no adapter.
+static GPU: OnceLock<Option<(wgpu::Device, wgpu::Queue)>> = OnceLock::new();
+
+/// Held by the test that is drawing. The tests run as threads of one process,
+/// and twenty devices created and used at once crashed the WARP software
+/// renderer on Windows with an access violation (issue #1149); one device used
+/// by one test at a time is also how the application uses it.
+static TURN: Mutex<()> = Mutex::new(());
+
+/// The shared device and queue, and this test's turn on them: hold the guard
+/// until the test has finished drawing. `WGPU_ADAPTER_NAME` picks an adapter by
+/// name (for example `Microsoft Basic Render Driver` for WARP on a machine
+/// that also has a GPU), and `WGPU_BACKEND` a backend.
+fn device() -> Option<(wgpu::Device, wgpu::Queue, MutexGuard<'static, ()>)> {
+    // A test that failed while it held the turn leaves the device usable.
+    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (device, queue) = GPU.get_or_init(open_device).clone()?;
+    Some((device, queue, turn))
+}
+
+fn open_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        force_fallback_adapter: false,
-        ..Default::default()
-    }));
+    let adapter = block_on(wgpu::util::initialize_adapter_from_env_or_default(
+        &instance, None,
+    ));
     let adapter = match adapter {
         Ok(a) => a,
         Err(e) => {
@@ -254,7 +275,7 @@ fn halves(pixels: &[[u8; 4]]) -> ([usize; 2], [usize; 2]) {
 
 #[test]
 fn req_ui_02_req_nfr_02_scene_renders_with_x_to_the_right_in_the_front_view() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // Red block at +X, blue at -X: the front view shows red on the right.
@@ -287,7 +308,7 @@ fn req_ui_02_req_nfr_02_scene_renders_with_x_to_the_right_in_the_front_view() {
 
 #[test]
 fn req_ui_02_display_modes_draw_surfaces_edges_and_wireframe() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     let mesh = block([-10.0; 3], [10.0; 3]);
@@ -328,7 +349,7 @@ fn req_ui_02_display_modes_draw_surfaces_edges_and_wireframe() {
 
 #[test]
 fn req_ui_03_guides_draw_over_the_part() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // A guide line along X through the middle of a block: drawn on top it
@@ -366,7 +387,7 @@ fn some(mesh: &TriangleMesh, which: &[usize]) -> TriangleMesh {
 
 #[test]
 fn req_ui_04_an_overlay_wins_over_the_surface_it_covers_and_not_over_what_hides_it() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     let block = block([-10.0; 3], [10.0; 3]);
@@ -399,7 +420,7 @@ fn req_ui_04_an_overlay_wins_over_the_surface_it_covers_and_not_over_what_hides_
 
 #[test]
 fn req_sim_02_an_item_in_a_slot_is_drawn_where_the_slots_transform_puts_it() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // A red block in the part slot and a blue one in the tool slot, both
@@ -435,7 +456,7 @@ fn req_sim_02_an_item_in_a_slot_is_drawn_where_the_slots_transform_puts_it() {
 
 #[test]
 fn req_sim_02_a_turned_item_shades_by_its_own_normals() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // A block turned half a turn about X looks the same as the block itself,
@@ -465,7 +486,7 @@ fn req_sim_02_a_turned_item_shades_by_its_own_normals() {
 
 #[test]
 fn req_sim_05_a_translucent_mesh_blends_over_what_is_behind_it() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // A red opaque block with a larger blue translucent one around it. The
@@ -493,6 +514,24 @@ fn req_sim_05_a_translucent_mesh_blends_over_what_is_behind_it() {
     assert!(centre[0] > 100 && centre[2] > 50, "{centre:?}");
     let edge = pixels[(SIZE as usize / 2) * SIZE as usize + SIZE as usize / 4];
     assert!(edge[2] > edge[0], "glass only: {edge:?}");
+}
+
+/// The render tests are threads of one process. Twenty devices created and
+/// drawn on at once crashed the WARP software renderer with an access
+/// violation (issue #1149), so every test shares one device and draws in
+/// turn: a test holds the turn while it has the device.
+#[test]
+fn req_nfr_02_the_render_tests_share_one_device_and_draw_in_turn() {
+    let Some((first, _, turn)) = device() else {
+        return;
+    };
+    assert!(
+        TURN.try_lock().is_err(),
+        "a test that has the device must hold the turn"
+    );
+    drop(turn);
+    let (second, _, _turn) = device().unwrap();
+    assert!(first == second, "each test must get the same device");
 }
 
 #[test]
@@ -536,7 +575,7 @@ fn blue_pixels(pixels: &[[u8; 4]]) -> usize {
 
 #[test]
 fn req_ui_04_req_nfr_15_a_wide_line_is_as_wide_as_asked_whatever_the_zoom() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // A line along X through the middle of the view, drawn as a hairline and
@@ -617,7 +656,7 @@ fn line_row(pixels: &[[u8; 4]]) -> u32 {
 
 #[test]
 fn req_ui_03_req_nfr_15_dashed_lines_keep_their_pattern_whatever_the_zoom() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // A long line along X through the middle of the view, so it crosses the
@@ -703,7 +742,7 @@ fn cylinder(x0: f64, x1: f64, radius: f64, segments: u32) -> TriangleMesh {
 
 #[test]
 fn req_ui_25_req_nfr_15_an_outline_follows_the_silhouette_and_both_ends() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // A cylinder along X drawn as an outline only: seen from the front its
@@ -770,7 +809,7 @@ fn req_ui_25_req_nfr_15_an_outline_follows_the_silhouette_and_both_ends() {
 
 #[test]
 fn req_ui_25_req_nfr_15_a_hatch_is_drawn_on_the_screen_whatever_the_zoom() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // A red face filling the view with a blue hatch over it: lines 1 pixel
@@ -834,7 +873,7 @@ fn req_ui_25_req_nfr_15_a_hatch_is_drawn_on_the_screen_whatever_the_zoom() {
 
 #[test]
 fn req_ui_25_the_focus_layer_draws_over_the_scene() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // A red block with a blue outline of itself in the focus layer, as the
@@ -864,7 +903,7 @@ fn req_nfr_03_req_ui_04_the_hover_layer_draws_as_the_hover_in_the_overlay_did() 
     // Issue 556: the outline under the pointer moved out of the selection
     // overlay into its own layer, so moving it never uploads the set again.
     // The picture is the same as with both in one layer.
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     let block = block([-40.0; 3], [40.0; 3]);
@@ -921,7 +960,7 @@ fn req_sim_01_the_window_path_draws_over_its_faint_trace() {
     // Issue 205 (decision record 0169): the trace of the whole path is its
     // own layer, drawn before the toolpaths, so the path in the playback
     // window, where they overlap, is drawn over it.
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     let line = [Point3::new(-200.0, 0.0, 0.0), Point3::new(200.0, 0.0, 0.0)];
@@ -985,7 +1024,7 @@ fn joined(scenes: &[&Scene]) -> Scene {
 
 #[test]
 fn req_nfr_03_a_path_of_many_runs_is_one_draw_per_look_and_looks_the_same() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // Issue #200: a long path is tens of thousands of runs. Each frame the
@@ -1047,7 +1086,7 @@ fn req_nfr_03_a_path_of_many_runs_is_one_draw_per_look_and_looks_the_same() {
 
 #[test]
 fn req_nfr_04_a_hidden_layer_stays_uploaded_and_is_not_drawn() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     // Issue #200: hiding the toolpaths dropped them from the GPU, and showing
@@ -1154,7 +1193,7 @@ fn hatch_centres(pixels: &[[u8; 4]], y: u32, f: &Frame) -> Vec<f64> {
 /// whatever the zoom; where there is no line, what lies beneath shows.
 #[test]
 fn req_nfr_15_a_surface_hatch_is_spaced_in_millimetres_whatever_the_zoom() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     let (fit, part, marked) = hatched_face();
@@ -1188,7 +1227,7 @@ fn req_nfr_15_a_surface_hatch_is_spaced_in_millimetres_whatever_the_zoom() {
 /// camera moves the pixels, not the lines on the surface.
 #[test]
 fn req_nfr_15_a_surface_hatch_stays_on_the_surface_when_the_camera_moves() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     let (fit, part, marked) = hatched_face();
@@ -1241,7 +1280,7 @@ fn hatch_pixels(pixels: &[[u8; 4]]) -> Vec<u32> {
 /// tint instead of aliasing into moire (no shimmer when the view moves).
 #[test]
 fn req_nfr_15_a_surface_hatch_fades_to_a_flat_tint_at_a_distance() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue, _turn)) = device() else {
         return;
     };
     let (fit, part, marked) = hatched_face();
