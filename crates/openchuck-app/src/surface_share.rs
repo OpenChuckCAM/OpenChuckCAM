@@ -34,6 +34,21 @@ struct Cache {
 
 static KEPT_BASES: Cache = Cache::new();
 
+#[cfg(test)]
+thread_local! {
+    /// What a test runs once, on the thread, after a surface is built and
+    /// before it is entered in the cache: another job that built the same one.
+    static BUILT: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn built_hook() {
+    if let Some(job) = BUILT.with(|h| h.borrow_mut().take()) {
+        job();
+    }
+}
+
 impl Cache {
     const fn new() -> Self {
         Self {
@@ -65,7 +80,20 @@ impl Cache {
             Some(ids) => BrepSurface::with_faces(brep, ids)?,
             None => BrepSurface::new(brep)?,
         };
+        #[cfg(test)]
+        built_hook();
         if let Ok(mut kept) = self.kept.lock() {
+            // Another job may have made the same base while this one built
+            // its own outside the lock: use that one, so the two share.
+            if let Some(at) = kept
+                .iter()
+                .position(|e| e.faces.as_deref() == faces && e.brep == *brep)
+            {
+                let entry = kept.remove(at);
+                let base = entry.base.clone();
+                kept.push(entry);
+                return Ok(BrepSurface::from_base(base));
+            }
             if kept.len() >= KEPT {
                 kept.remove(0);
             }
@@ -121,5 +149,24 @@ mod tests {
         let bad = [FaceId(u32::MAX)];
         assert!(surface(&shaft, Some(&bad)).is_err());
         assert!(surface(&shaft, Some(&bad)).is_err());
+    }
+
+    // Two jobs that miss together each build outside the lock; the second to
+    // enter the cache finds the first's entry and shares its base.
+    #[test]
+    fn req_nfr_04_two_jobs_that_build_the_same_part_together_share_one_base() {
+        let cache = std::rc::Rc::new(Cache::new());
+        let shaft = std::rc::Rc::new(openchuck_testkit::brep::shouldered_shaft(4));
+        let other = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let (c, m, o) = (cache.clone(), shaft.clone(), other.clone());
+        BUILT.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move || {
+                *o.borrow_mut() = Some(c.surface(&m, None).unwrap());
+            }));
+        });
+        let outer = cache.surface(&shaft, None).unwrap();
+        let inner = other.borrow_mut().take().unwrap();
+        assert!(outer.base().is_same_as(&inner.base()), "one base");
+        assert_eq!(cache.kept.lock().unwrap().len(), 1, "no duplicate entry");
     }
 }
