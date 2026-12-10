@@ -1,0 +1,14 @@
+== new, RAYON_NUM_THREADS=4
+TIMING Placed { ahead: 34524, inline: 2107 } round tris 89198 split 1.423834893s (proj 76 ms, boundary 1491 inner 35140) measure 20.352550986s
+TIMING HASH tris 89198 hash 78cd31707eceb66b
+threads 4 first refined drop in 26.083003589s, rests at 13728691777909555200
+== new, RAYON_NUM_THREADS=1
+TIMING Placed { ahead: 34524, inline: 2107 } round tris 89198 split 4.836883736s (proj 96 ms, boundary 1491 inner 35140) measure 81.953184375s
+TIMING HASH tris 89198 hash 78cd31707eceb66b
+threads 1 first refined drop in 103.903628619s, rests at 13728691777909555200
+== new, RAYON_NUM_THREADS=2
+TIMING HASH tris 89198 hash 78cd31707eceb66b
+threads 2 first refined drop in 55.836369602s, rests at 13728691777909555200
+== new, RAYON_NUM_THREADS=3
+TIMING HASH tris 89198 hash 78cd31707eceb66b
+threads 3 first refined drop in 39.28014054s, rests at 13728691777909555200

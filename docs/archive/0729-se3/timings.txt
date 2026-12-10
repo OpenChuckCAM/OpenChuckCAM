@@ -1,0 +1,14 @@
+# Generation times, release, uninstrumented, --threads 4, LinuxCNC post, one run at a time
+# main = origin/main 73c16fe1; branch = the SE-3 branch at the commit named in README.md
+main lobed rc=0 2.6 s peakMB=112 workerMB=0 lines=1818
+branch lobed rc=0 2.6 s peakMB=114 workerMB=0 lines=1818
+main crank_stl rc=0 2.1 s peakMB=45 workerMB=0 lines=20506
+branch crank_stl rc=0 2.6 s peakMB=48 workerMB=0 lines=19698
+main blisk_flat rc=0 9.1 s peakMB=213 workerMB=0 lines=118316
+branch blisk_flat rc=0 8.0 s peakMB=155 workerMB=0 lines=93486
+main blisk_ball rc=0 39.4 s peakMB=237 workerMB=0 lines=132508
+branch blisk_ball rc=0 30.9 s peakMB=150 workerMB=0 lines=84098
+main step_flat rc=0 176.3 s peakMB=157 workerMB=12 lines=99628
+branch step_flat rc=0 142.8 s peakMB=141 workerMB=13 lines=86527
+main step_ball rc=0 195.9 s peakMB=167 workerMB=12 lines=97039
+branch step_ball rc=0 166.8 s peakMB=136 workerMB=13 lines=78780
