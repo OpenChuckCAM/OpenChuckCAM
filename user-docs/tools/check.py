@@ -219,6 +219,13 @@ def _meta_version(text):
     return m.group(1) if m else None
 
 
+def footer_tags(text):
+    """The `app-v...` tags the footer names, whole: `app-v0.31.0-rc20` is one tag, not `app-v0.31.0-rc2`
+    followed by a zero, so a stamp is compared with the expected tag exactly."""
+    footer = " ".join("".join(_parse(text).footer_text).split())
+    return {t.rstrip(".-") for t in re.findall(r"app-v[0-9][0-9A-Za-z.\-]*", footer)}
+
+
 def release_problems(site, version, tag=None):
     """Section R: the copy for a release names its version, and the release notes have a section for it.
 
@@ -240,7 +247,7 @@ def release_problems(site, version, tag=None):
             rel = os.path.relpath(path, site)
             if _meta_version(text) != version:
                 problems.append(f"{rel}: page version is {_meta_version(text)}, not {version}")
-            if tag not in text:
+            if tag not in footer_tags(text):
                 problems.append(f"{rel}: the footer stamp does not name {tag}")
     notes = os.path.join(site, "release-notes.html")
     if not os.path.exists(notes):
