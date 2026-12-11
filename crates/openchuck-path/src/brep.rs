@@ -3563,4 +3563,22 @@ impl SurfaceSource for BrepSurface {
             0.0
         }
     }
+
+    fn contact_accuracy(&self) -> f64 {
+        // A drop placed on the refined tessellation is within the error that
+        // tessellation reached of the exact faces `within` measures
+        // (decision record 0729, Q-O2; issue #1116): its target, or more
+        // where refinement stopped short of it (its guards on memory and
+        // rounds), as the tool gap takes the error reached. Allowing only the
+        // target would miss an avoided face under a triangle left over it.
+        let Some(target) = self.placement else {
+            return self.drop_accuracy();
+        };
+        // The mesh drops are placed on: the refined one, or the import's
+        // when it already meets the target or refinement failed.
+        let reached = self
+            .placement_mesh()
+            .map_or_else(|| self.gap_data().largest, |r| r.0.largest);
+        target.max(reached).max(self.drop_accuracy())
+    }
 }

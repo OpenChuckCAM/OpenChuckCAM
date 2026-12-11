@@ -1342,6 +1342,10 @@ impl SurfaceSource for Timed<'_> {
     fn drop_accuracy(&self) -> f64 {
         self.inner.drop_accuracy()
     }
+
+    fn contact_accuracy(&self) -> f64 {
+        self.inner.contact_accuracy()
+    }
     fn cast_ray(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<RayHit> {
         self.exact.fetch_add(1, Ordering::Relaxed);
         self.inner.cast_ray(origin, direction, max_distance)
