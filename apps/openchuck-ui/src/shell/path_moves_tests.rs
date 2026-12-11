@@ -44,7 +44,7 @@ fn req_sim_01_a_kind_hidden_in_the_view_is_hidden_from_the_lines_and_named_in_th
     assert!(!rig.shows("Hidden:"), "nothing hidden, no chip");
     let gcode = rig.shell.run.last().map(|r| r.gcode.clone());
     hide(&mut rig, &[MoveKind::Rapid]);
-    let mut expected = ShownMoves::ALL;
+    let mut expected = ShownMoves::default();
     expected.set(MoveKind::Rapid, false);
     // The playback panel draws the lines for the same choice, on every step.
     assert_eq!(rig.shell.play.shown_moves(), expected);
@@ -101,8 +101,8 @@ fn req_sim_01_the_hidden_chip_is_a_label_and_show_all_moves_brings_every_kind_ba
     rig.frame(Vec::new());
     rig.frame(Vec::new());
     click_text(&mut rig, "Show all moves");
-    assert_eq!(rig.shell.viewport.shown_moves(), ShownMoves::ALL);
-    assert_eq!(rig.shell.play.shown_moves(), ShownMoves::ALL);
+    assert_eq!(rig.shell.viewport.shown_moves(), ShownMoves::default());
+    assert_eq!(rig.shell.play.shown_moves(), ShownMoves::default());
     assert!(!rig.shows("Hidden:"));
 }
 
@@ -122,6 +122,7 @@ fn req_ui_14_the_show_menu_lists_the_kinds_of_move() {
         "Plunge",
         "Lead-in and ramp",
         "Lead-out",
+        "Cutter sweep",
     ] {
         assert!(rig.shows(name), "the Show menu lists {name}");
     }
@@ -167,11 +168,29 @@ fn req_ui_14_req_sim_01_the_show_menu_tick_boxes_set_the_kinds() {
     }
     // "Show all moves" while any is hidden.
     click_text(&mut rig, "Show all moves");
-    assert_eq!(rig.shell.viewport.shown_moves(), ShownMoves::ALL);
+    assert_eq!(rig.shell.viewport.shown_moves(), ShownMoves::default());
     assert!(
         !rig.shows("Show all moves"),
         "only while something is hidden"
     );
+}
+
+/// Issue #1158: the Show menu's Cutter sweep box turns the sweep on and off;
+/// it is off to begin with, and "Show all moves" leaves it as it is.
+#[test]
+fn req_ui_14_req_sim_01_the_show_menu_has_a_cutter_sweep_tick_box() {
+    let mut rig = generated("sweep-menu-tick", None);
+    assert!(!rig.shell.viewport.shown_moves().sweep);
+    rig.shell.viewport.show_menu_open = true;
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    click_text(&mut rig, "Cutter sweep");
+    assert!(rig.shell.viewport.shown_moves().sweep);
+    click_text(&mut rig, "Rapid");
+    click_text(&mut rig, "Show all moves");
+    assert!(rig.shell.viewport.shown_moves().sweep, "kept");
+    click_text(&mut rig, "Cutter sweep");
+    assert!(!rig.shell.viewport.shown_moves().sweep);
 }
 
 #[test]
