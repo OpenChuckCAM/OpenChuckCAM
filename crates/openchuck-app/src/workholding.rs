@@ -807,6 +807,9 @@ pub(crate) fn tab_length_findings(
             &tool_text,
             &|_| true,
         ) {
+            // The section also shows an unapplied draft, where no path has
+            // been made yet: leave out the operation note's sentence on it.
+            let note = note.replace(". The path was made: check it before running it", "");
             let body = note.strip_prefix(TAB_LENGTH_LEAD).unwrap_or(&note);
             let mut chars = body.chars();
             let text: String = chars
@@ -2498,7 +2501,9 @@ mod tests {
             assert!(text.contains(words), "{words:?} not in {text:?}");
         }
         assert!(
-            !text.contains("Make the tab longer") && !text.contains("Tab length:"),
+            !text.contains("Make the tab longer")
+                && !text.contains("Tab length:")
+                && !text.contains("The path was made"),
             "{text}"
         );
     }
@@ -2540,6 +2545,7 @@ mod tests {
                     .contains("Use a smaller tool, or make the tab longer")
             );
             assert!(!f.text.contains("safe"), "{f}");
+            assert!(!f.text.contains("The path was made"), "{f}");
         }
     }
 
