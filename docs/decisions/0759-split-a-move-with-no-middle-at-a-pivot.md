@@ -1,6 +1,6 @@
 # 0759: Simultaneous finishing splits a move with no tool at its middle at the tool dropped there, so a sharp edge is not cut across (OP-12, NFR-06; issue #1213)
 
-- **Status:** Proposed on 10 Dec 2026, for the project owner's review. The owner accepted, before the build (relayed), that the change may alter the programs of saved operations with the Thorough gouge check off where they now cut a sharp edge (item 3).
+- **Status:** Accepted by the project owner on 11 Dec 2026, relayed by the coordinator (decision 0049). Proposed on 10 Dec 2026. The owner accepted, before the build (relayed), that the change may alter the programs of saved operations with the Thorough gouge check off where they now cut a sharp edge (item 3).
 - **Date:** 10 Dec 2026.
 - **Issue:** [#1213](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1213) (blisk simultaneous finishing: more areas left uncut with the Thorough gouge check, and deeper tip cuts with it off), and its findings comment of 8 Dec 2026.
 - **Requirements:** OP-12 (never cut into the model beyond the tolerance for the tool), NFR-06 and GC-07 (determinism), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
