@@ -64,17 +64,13 @@ pub struct ResolvedValues {
 /// The target error of the refined tessellation `operation` places its
 /// drops on, on a STEP part: the strategy's, which places them on the
 /// surface it checks moves against (simultaneous finishing with the
-/// Thorough gouge check on; decision record 0729, Q-O2). An operation with
-/// a region, boundary, avoid or check set keeps the import's placement:
-/// its sets are the import's triangles, and a contact on the refined
-/// surface can lie farther from them than they allow, so it would be
-/// refused on a selected face or missed on an avoided one (the review of
-/// 1 Dec 2026, finding M2; the owner's answer Q-1057-M2 A; issue #1116).
+/// Thorough gouge check on; decision record 0729, Q-O2). An operation's
+/// region, avoid and check sets are then built from the exact faces with
+/// the same placement, and allow for its target, so a contact on a
+/// selected face is held and one on an avoided face recognised (issue
+/// #1116).
 #[must_use]
 pub fn placement_refinement(strategy: &dyn Strategy, operation: &Operation) -> Option<f64> {
-    if operation.selection_refs().next().is_some() {
-        return None;
-    }
     strategy.refined_placement(&stored_values(operation))
 }
 
@@ -957,7 +953,7 @@ fn generate_unnamed(
             model,
             file_hash,
             mesh,
-            Some(&crate::selection::FaceTriangles::of(brep, exact)),
+            Some(&crate::selection::FaceTriangles::of(brep, exact, refined)),
         )?,
         _ => None,
     };
@@ -2431,14 +2427,11 @@ mod tests {
     use openchuck_types::units::{Degrees, Millimetres};
 
     /// With the Thorough gouge check on, a flat end or bull nose on a STEP
-    /// part rests on the refined tessellation, but an operation's region,
-    /// avoid and check sets are its import triangles, which a contact on the
-    /// refined surface can lie farther from than they allow: an operation
-    /// with any set keeps the import's placement (the review of 1 Dec 2026,
-    /// finding M2; the owner's answer Q-1057-M2 A; issue #1116 for the
-    /// fuller fix).
+    /// part rests on the refined tessellation, with or without a region,
+    /// boundary, avoid or check set: the sets are built from the exact
+    /// faces with the same placement (issue #1116).
     #[test]
-    fn req_op_02_req_op_12_an_operation_with_a_selection_set_keeps_the_import_placement() {
+    fn req_op_02_req_op_12_an_operation_with_a_selection_set_keeps_the_refined_placement() {
         use openchuck_path::simultaneous::{self, parameter};
         let strategy = openchuck_path::SimultaneousFinishing;
         let mut operation = Operation {
@@ -2482,7 +2475,7 @@ mod tests {
             add(&mut with, set);
             assert_eq!(
                 super::placement_refinement(&strategy, &with),
-                None,
+                Some(0.003125),
                 "with a {name} set"
             );
         }
@@ -4039,6 +4032,77 @@ mod tests {
                 path.notes
             );
         }
+    }
+
+    #[test]
+    fn req_op_02_req_op_12_with_the_check_on_a_face_set_cuts_as_the_whole_part_does() {
+        // Issue #1116: with the Thorough gouge check on, a flat end on a
+        // STEP part rests on its tessellation refined to within a third of
+        // the tolerance of the exact faces (decision record 0729, Q-O2). A
+        // face set limits where it cuts, not where it rests: over the chosen
+        // face, a tool's width clear of its edges, the limited operation's
+        // tool rests on the same refined surface as the whole part's. The
+        // bar's import chords are 0.0054 mm inside its faces, more than the
+        // target, so a set that kept the import's placement would rest the
+        // tool lower.
+        let fixture = || {
+            let mut f = bar_fixture_with(
+                openchuck_path::simultaneous::NAME,
+                "bar.step",
+                ToolShape::FlatEnd,
+            );
+            f.set(
+                openchuck_path::simultaneous::parameter::THOROUGH_CHECK,
+                Value::Flag(true),
+            );
+            f.set(
+                openchuck_path::params::names::TOLERANCE,
+                Value::Number(0.01),
+            );
+            f
+        };
+        let tips = |path: &OperationPath| -> Vec<Point3> {
+            path.group
+                .segments
+                .iter()
+                .filter(|s| s.kind == openchuck_types::ir::MoveKind::Cutting)
+                .map(|s| s.end.tip)
+                .filter(|t| (20.0 + BALL..=40.0 - BALL).contains(&(t.x - SHIFT)))
+                .collect()
+        };
+        let whole = tips(&fixture().run().unwrap());
+        let mut f = fixture();
+        f.select_as(
+            SelectionTarget::Faces([FaceId(1)].into()),
+            f.hash,
+            f.model,
+            Role::Machine,
+        );
+        let limited = f.run().unwrap();
+        let reach = 0.5 * BALL + 0.05;
+        let xs = cut_xs(&limited);
+        assert!(!xs.is_empty());
+        assert!(
+            xs.iter().all(|x| (20.0 - reach..=40.0 + reach).contains(x)),
+            "a cut off face 1"
+        );
+        let limited = tips(&limited);
+        assert!(!limited.is_empty());
+        // Each tip rests within the refinement's target of the bar, as the
+        // whole part's do; on the import's chords it would rest up to
+        // 0.0054 mm inside.
+        let target = 0.003125;
+        let deepest = |tips: &[Point3]| {
+            tips.iter()
+                .map(|t| BAR - t.y.hypot(t.z))
+                .fold(f64::MIN, f64::max)
+        };
+        assert!(deepest(&whole) <= target + 1e-9, "{}", deepest(&whole));
+        assert!(
+            deepest(&limited) <= target + 1e-9,
+            "a limited cut rests {} mm inside the bar",
+            deepest(&limited)
+        );
     }
 
     #[test]
