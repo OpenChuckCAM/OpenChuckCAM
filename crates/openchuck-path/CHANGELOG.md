@@ -19,7 +19,7 @@
 
 ## Unreleased (issue #1116; the follow-up of 8 Dec 2026 to decision 0729, proposed; not breaking)
 
-- **Added:** `SurfaceSource::contact_accuracy`, a provided method: how far a contact `drop_tool` places may lie off the surface as `within` measures it. It defaults to `drop_accuracy`; a `BrepSurface` with a refined placement (`with_refined_placement`) gives the larger of that and the placement's target. `CompositeSurface` passes on its model's.
+- **Added:** `SurfaceSource::contact_accuracy`, a provided method: how far a contact `drop_tool` places may lie off the surface as `within` measures it. It defaults to `drop_accuracy`; a `BrepSurface` with a refined placement (`with_refined_placement`) gives the largest of that, the placement's target and the error its refined tessellation reached, which is more than the target where refinement stopped short. `CompositeSurface` passes on its model's.
 - **Changed:** `RegionConstraint::allows` measures a contact against the region, outside and avoid surfaces within their `contact_accuracy`, and a check surface's touch within twice it, so a set built from the exact faces with the part's refined placement holds that placement's contacts. The simultaneous finishing report of hidden areas does the same. Output changes only where a set surface has a refined placement.
 
 ## 0.90.0
