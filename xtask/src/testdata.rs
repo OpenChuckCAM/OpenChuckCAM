@@ -330,9 +330,11 @@ mod tests {
         let root = Path::new("/r");
         let folders = vec![PathBuf::from("/r/testdata/projects/a")];
         let ex = [exception("testdata/projects/b", 17, "why")];
+        // The excepted path is joined onto the root, so its separators follow the platform.
+        let skipped = root.join("testdata/projects/b").display().to_string();
         assert_eq!(
             resave_arguments(&folders, &ex, root),
-            ["--skip", "/r/testdata/projects/b", "/r/testdata/projects/a"]
+            ["--skip", skipped.as_str(), "/r/testdata/projects/a"]
         );
     }
 
