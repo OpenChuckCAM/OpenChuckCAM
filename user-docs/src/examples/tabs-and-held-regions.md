@@ -79,29 +79,15 @@ The tab is no longer automatic (you typed its length), and **Length vs tools** t
 
 2. Press **Apply**, then **Generate**.
 
-Apply stores the change and keeps the warning on the tab's row; it does not refuse a short tab. Generation then warns once for each operation whose path can reach the tab:
+Apply stores the change and keeps the note on the tab's row; it does not refuse a short tab. Generation then makes a note in the Results of each operation whose path can reach the tab. The note says whether the tool is boxed in beside the tab, so it is information, not a warning to acknowledge. The operation's note reads, in full:
 
-<figure>
-<a href="images/tabs_held/04-tab-length-warnings.png"><img src="images/tabs_held/04-tab-length-warnings.png" width="1920" height="1080" alt="The Messages list with Warnings 5, starting with two Tab length warnings, for operation Rough with tool Z1 O-flute 3.175x25 and for operation Finish with tool Z1 ball 3.175x22, then the Tool length warning for tool 104; the row of Tab 2 in the Inspector shows two amber lines, Tab 2 is 2.000 mm long along X, shorter than the tool T104 of 1 Rough, and the same for T204 of 2 Finish."></a>
-<figcaption><b>Figure 4.</b> A short tab is a warning, not an error: the paths were made, and the two operations carry a warning triangle in the project panel.</figcaption>
-</figure>
+> Tab length (operation 'Rough', tool 'Z1 O-flute 3.175x25'): tab 2 (X 78.990 to 80.990 mm) is 2.000 mm long along X, shorter than the tool is wide (3.175 mm), and the held end and the part both stand beside it all round the turn, so the tool is boxed in and may be unable to cut the gap to shape. A collar of stock about 2.000 mm wide may be left. The path was made: check it before running it. Use a smaller tool, or make the tab longer.
 
-The operation's warning reads, in full:
+and the setup's own line on the tab's row is judged the same way, naming the tool and its operation: "Tab 2 (X 78.990 to 80.990 mm) is 2.000 mm long along X, shorter than the tool T104 Z1 O-flute 3.175x25 (3.175 mm) of 1 Rough, and the held end and the part both stand beside it all round the turn, so the tool is boxed in and may be unable to cut the gap to shape. ..."
 
-> Tab length (operation 'Rough', tool 'Z1 O-flute 3.175x25'): tab 2 (X 78.990 to 80.990 mm) is 2.000 mm long along X, shorter than the tool is wide (3.175 mm), so the tool may be unable to cut the gap beside it to shape. The path was made: check it before running it. Use a smaller tool, or make the tab longer.
+Where the part is narrower than the tab at its face, such as the point of a cone, the tool is not boxed in: the part side is open, and at most a collar of stock is left beside the tab. The note then says "The part is narrower than the tab there, so the tool is not boxed in".
 
-and the setup's own line on the tab's row reads "Tab 2 is 2.000 mm long along X, shorter than the tool T104 Z1 O-flute 3.175x25 (3.175 mm) of 1 Rough. Make the tab longer or use a smaller tool."
-
-Because the tool may cut through a tab that is too short, and the part may then come loose, the program treats this warning as a possible collision. Hold the mouse over the warning mark beside **1 Rough** or **2 Finish**:
-
-<figure>
-<a href="images/tabs_held/04a-needs-acknowledging.png"><img src="images/tabs_held/04a-needs-acknowledging.png" width="1920" height="1080" alt="The project panel with the mouse on the amber warning mark of 1 Rough; its tooltip reads Needs acknowledging: Tab length (operation 'Rough', tool 'Z1 O-flute 3.175x25'): tab 2 (X 78.990 to 80.990 mm) is 2.000 mm long along X, shorter than the tool is wide (3.175 mm), so the tool may be unable to cut the gap beside it to shape."></a>
-<figcaption><b>Figure 5.</b> The mark starts "Needs acknowledging": the warning must be acknowledged before the G-code is written.</figcaption>
-</figure>
-
-In **Post and export...**, **Write G-code** then waits for the tick "I have read the possible collisions listed for this result and will check them before running the program", and the command line needs `--acknowledge-collision-warnings`. [The flute-length warning](flute-length-warning.md) shows that dialog. The tick lets you write the files; it does not change the path, so fix the tab first if you can.
-
-What it means: a tool cannot cut a gap narrower than itself. Beside a tab shorter than the tool, the tool cannot reach down to the part on both sides of the tab, so material may be left there, or the path may not come as close to the part as you expect. Look at that end in the simulation before you go on.
+What it means: a tool cannot cut a gap narrower than itself. Where the held end and the part both stand beside a tab shorter than the tool, the tool cannot reach down to the part beside the tab, so material may be left there, or the path may not come as close to the part as you expect. Look at that end in the simulation before you go on.
 
 What to change, in order of preference:
 
@@ -162,7 +148,7 @@ A warning about a tab is about whether the tool can cut beside it, not whether t
 : You changed the workholding and did not press **Apply**. The view shows the change, but generation does not use it.
 
 "Tab length (operation ...): ... shorter than the tool is wide"
-: The tab is shorter than the tool. Make it longer, use a smaller tool, or keep the operation away from it.
+: The tab is shorter than the tool. The note says whether the tool is boxed in beside it (the held end and the part both stand beside it) or the part is narrower than the tab. Where it is boxed in, make the tab longer, use a smaller tool, or keep the operation away from it.
 
 "No room at the head: the held region reaches the part."
 : An automatic tab has no zone. Shorten the grip, move the part, or place the tab by hand.
