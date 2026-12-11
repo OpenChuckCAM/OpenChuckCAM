@@ -410,8 +410,8 @@ jobs:
         run: cd dist && 7z a -tzip -bso0 "$NAME.zip" "$NAME"
       # The Windows installer (decision 0718, issue #697): an NSIS `setup.exe` of the same folder the
       # zip holds, per user, for this build's channel (decision 0732). Not signed. NSIS is installed
-      # from Chocolatey at a pinned version; this step, like the update test below, has never run on a
-      # runner (decision 0718, Verification).
+      # from Chocolatey at a pinned version. This step runs in every nightly build; the update test
+      # below runs only in the release workflow (decision 0718, Verification).
       - name: Build the installer (Windows)
         if: runner.os == 'Windows'
         env:
