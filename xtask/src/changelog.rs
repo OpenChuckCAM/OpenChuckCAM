@@ -802,7 +802,7 @@ fn is_word(c: char) -> bool {
 
 /// The first decision, open item or requirement number in `text` (numbers that mean nothing to
 /// users; the owner's rule). Issue numbers (#577) are allowed.
-fn internal_number(text: &str) -> Option<String> {
+pub fn internal_number(text: &str) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     let at = |i: usize| chars.get(i).copied();
     let boundary_before = |i: usize| i == 0 || at(i - 1).is_none_or(|c| !is_word(c));
@@ -1535,7 +1535,7 @@ pub fn start_release_into(text: &str, version: &str) -> Result<String> {
     Ok(format!("{}\n", result.trim_end_matches('\n')))
 }
 
-fn read_notes(root: &Path) -> Result<String> {
+pub fn read_notes(root: &Path) -> Result<String> {
     let path = root.join(NOTES_PATH);
     std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
 }
@@ -1551,6 +1551,33 @@ pub fn start_release_file(root: &Path, version: &str, into_existing: bool) -> Re
     let path = root.join(NOTES_PATH);
     std::fs::write(&path, new).with_context(|| format!("writing {}", path.display()))?;
     Ok(development_entries(&text).len())
+}
+
+/// The text under the `### <heading>` heading of the `## <version>` section, up to the next
+/// heading, without HTML comments; None when the section or the heading is missing.
+pub fn version_subsection(text: &str, version: &str, heading: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let commented = comment_mask(&lines);
+    let section = sections(&lines)
+        .into_iter()
+        .find(|s| heading_version(&s.heading) == Some(version))?;
+    let wanted = format!("### {heading}");
+    let start = (section.start..section.end).find(|&i| {
+        !commented.get(i).copied().unwrap_or(false)
+            && lines.get(i).is_some_and(|l| l.trim() == wanted)
+    })?;
+    let mut body = Vec::new();
+    for i in start + 1..section.end {
+        if commented.get(i).copied().unwrap_or(false) {
+            continue;
+        }
+        let line = lines.get(i).copied().unwrap_or("");
+        if line.starts_with('#') {
+            break;
+        }
+        body.push(line);
+    }
+    Some(body.join("\n").trim().to_string())
 }
 
 /// `check-release` on the page at `root`.
