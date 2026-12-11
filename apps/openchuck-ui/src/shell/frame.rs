@@ -1394,6 +1394,14 @@ impl Shell {
         // the first of them is cut and the primary, the last, stays whole
         // (UI-10; issue #868 item 4).
         let split = full.right() - right;
+        // The width the right-hand items need with all of them drawn, kept
+        // from the last frame that drew them all. In a footer narrower than
+        // that, only what the user acts on is drawn (Cancel and the actions),
+        // so nothing is cut off yet takes a Tab stop (UI-10, UI-14; issue
+        // #1120).
+        let needed_id = egui::Id::unique("footer right width needed");
+        let needed = ui.data(|d| d.get_temp::<f32>(needed_id)).unwrap_or(0.0);
+        let compact = needed > full.width();
         let gap = ui.spacing().item_spacing.x;
         let left = egui::Rect::from_min_max(
             full.min,
@@ -1457,8 +1465,10 @@ impl Shell {
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 |ui| {
                     ui.set_clip_rect(ui.clip_rect().intersect(full));
-                    self.units_switch(ui);
-                    if let Some(tolerance) = self.footer_tolerance() {
+                    if !compact {
+                        self.units_switch(ui);
+                    }
+                    if let Some(tolerance) = self.footer_tolerance().filter(|_| !compact) {
                         let display = crate::units::Display::from_setting(&self.settings.units);
                         let unit = crate::units::shown_unit("mm", display);
                         let text = crate::units::shown_text(
@@ -1470,6 +1480,7 @@ impl Shell {
                     }
                     let warnings = self.overview.machine_warnings.clone();
                     let text = match warnings.as_slice() {
+                        _ if compact => None,
                         [] => None,
                         [one] => Some(one.clone()),
                         many => Some(format!("{} machine values unconfirmed", many.len())),
@@ -1487,12 +1498,23 @@ impl Shell {
                         self.open_step(Step::Setup);
                         self.choose_setup(setup, Some(openchuck_app::overview::SetupPart::Machine));
                     }
-                    ui.separator();
+                    if !compact {
+                        ui.separator();
+                    }
                     if self.run.is_running() && ui.button("Cancel").tip("Esc").clicked() {
                         self.run.cancel();
                     }
                     match &primary {
-                        Some(p) if self.step == Step::Simulate => self.simulate_actions(ui, p),
+                        Some(p) if self.step == Step::Simulate => {
+                            // Both actions are drawn unless the footer is too
+                            // narrow even for these (then only the primary).
+                            let room = if compact {
+                                full.width() - ui.min_rect().width() - gap
+                            } else {
+                                f32::INFINITY
+                            };
+                            self.simulate_actions(ui, p, room);
+                        }
                         Some(p) => {
                             let enabled = p.blocked.is_none() && !self.run.is_running();
                             let response = primary_button(ui, &p.label, enabled);
@@ -1522,6 +1544,9 @@ impl Shell {
             .response
             .rect
             .width();
+        if !compact && (drawn - needed).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(needed_id, drawn));
+        }
         if (drawn - right).abs() > 0.5 {
             ui.data_mut(|d| d.insert_temp(width_id, drawn));
             ui.ctx()
@@ -1535,7 +1560,7 @@ impl Shell {
     /// changes into the other (decision record 0282 item 2). Each is put in
     /// its own place measured from the right edge, and they are made in
     /// reading order, so Tab reaches the simulation action first.
-    fn simulate_actions(&mut self, ui: &mut egui::Ui, primary: &PrimaryAction) {
+    fn simulate_actions(&mut self, ui: &mut egui::Ui, primary: &PrimaryAction, room: f32) {
         let actions = [
             self.overview.simulation_action(),
             self.overview.export_action(),
@@ -1550,17 +1575,40 @@ impl Shell {
             );
             (text.size().x + 2.0 * ui.spacing().button_padding.x).ceil()
         });
-        let (area, _) = ui.allocate_exact_size(
-            egui::vec2(widths[0] + gap + widths[1], 28.0),
-            egui::Sense::hover(),
+        // In a footer too narrow for both, only the primary is drawn, whole;
+        // the other is not cut off and left in the Tab order (issue #1120).
+        let both = widths[0] + gap + widths[1] <= room;
+        let drawn = actions.clone().map(|a| both || a == *primary);
+        let total = drawn
+            .iter()
+            .zip(widths)
+            .filter(|(d, _)| **d)
+            .map(|(_, w)| w)
+            .sum::<f32>()
+            + if both { gap } else { 0.0 };
+        let (area, _) = ui.allocate_exact_size(egui::vec2(total, 28.0), egui::Sense::hover());
+        let export_width = if drawn[1] { widths[1] } else { 0.0 };
+        let export = egui::Rect::from_min_max(
+            egui::pos2(area.right() - export_width, area.top()),
+            area.max,
         );
-        let export =
-            egui::Rect::from_min_max(egui::pos2(area.right() - widths[1], area.top()), area.max);
-        let simulation =
-            egui::Rect::from_min_max(area.min, egui::pos2(export.left() - gap, area.bottom()));
+        let simulation = egui::Rect::from_min_max(
+            area.min,
+            egui::pos2(
+                if drawn[1] {
+                    export.left() - gap
+                } else {
+                    area.right()
+                },
+                area.bottom(),
+            ),
+        );
         let running = self.run.is_running();
         let mut clicked = [false; 2];
         for (index, (action, place)) in actions.iter().zip([simulation, export]).enumerate() {
+            if !drawn[index] {
+                continue;
+            }
             let enabled = action.blocked.is_none() && !running;
             // A child in the space allocated above: it takes no more room
             // from the footer's row.
