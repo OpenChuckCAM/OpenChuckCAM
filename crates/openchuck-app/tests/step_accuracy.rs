@@ -439,16 +439,16 @@ fn req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_t
 
 #[test]
 fn req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_contact() {
-    // An operation's region and avoid sets are its import triangles; a
-    // contact on the refined tessellation can lie farther from them than
-    // the 1e-4 mm the sets allow, so a selected face would refuse it and an
-    // avoided face miss it. With the Thorough gouge check on, an operation
-    // with a set keeps the import's placement (the review of 1 Dec 2026,
-    // finding M2; the owner's answer Q-1057-M2 A; issue #1116). On the
-    // public blisk at the pose where the drop line grazes a face (the
-    // import's triangles there are 0.005 mm off the exact face), the
-    // contact of the operation's placement lies on the selected face's
-    // triangles, both as a region and as an avoid set.
+    // Issue #1116: with the Thorough gouge check on, a flat end on a STEP
+    // part rests on the tessellation refined to within a third of the
+    // tolerance of its exact faces, with or without selection sets. A
+    // contact there can lie farther off the import's triangles than the
+    // 1e-4 mm a set of them allows, so an operation's region, avoid and
+    // check sets are built from the exact faces with the same placement,
+    // and allow for its target. On the public blisk at the pose where the
+    // drop line grazes a face (the import's triangles there are 0.005 mm
+    // off the exact face), the contact of the operation's placement is held
+    // by the face as a region and recognised by it as an avoid set.
     use openchuck_app::operation::placement_refinement;
     use openchuck_app::project::id::{OperationId, SelectionSetId, SetupId, ToolId};
     use openchuck_app::project::{Operation, OrderKey, ParameterValue as Value};
@@ -487,44 +487,56 @@ fn req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_cont
         ]),
     };
     let place = |op: &Operation| {
-        BrepSurface::new(&model)
+        let target = placement_refinement(&SimultaneousFinishing, op);
+        let contact = BrepSurface::new(&model)
             .unwrap()
-            .with_refined_placement(placement_refinement(&SimultaneousFinishing, op))
+            .with_refined_placement(target)
             .drop_tool(&profile, &line)
-            .unwrap()
+            .unwrap();
+        (target, contact)
     };
-    // The set: the import triangles of the face the import's drop rests on,
-    // as the application makes a face set for a tool with no exact drop.
+    // The face the import's drop rests on, and its import triangles.
     let (mesh, face_of) = model.joined_tessellation();
-    let refined = place(&operation(Vec::new(), Vec::new()));
     let unrefined = BrepSurface::new(&model)
         .unwrap()
         .drop_tool(&profile, &line)
         .unwrap();
     let faces: std::collections::BTreeSet<_> = face_of.iter().copied().collect();
-    let set = faces
+    let (face, triangles) = faces
         .into_iter()
         .map(|face| {
             let chosen: openchuck_geom::select::TriangleSet = (0..mesh.triangles.len())
                 .filter(|&i| face_of[i] == face)
                 .map(|i| u32::try_from(i).unwrap())
                 .collect();
-            MeshSurface::new(&openchuck_geom::select::submesh(&mesh, &chosen).unwrap()).unwrap()
+            let set = MeshSurface::new(&openchuck_geom::select::submesh(&mesh, &chosen).unwrap())
+                .unwrap();
+            (face, set)
         })
-        .find(|set| set.within(unrefined.contact, ON_SURFACE))
+        .find(|(_, set)| set.within(unrefined.contact, ON_SURFACE))
         .unwrap();
-    // The premise: on the refined surface the contact is off the set's
-    // triangles by more than a set allows.
-    assert!(
-        !set.within(refined.contact, ON_SURFACE),
-        "the refined contact {:?} is on the import triangles",
-        refined.contact
-    );
+    // The set as the application builds it: the face's exact surface, with
+    // the operation's placement.
+    let set = |target: Option<f64>| {
+        BrepSurface::with_faces(&model, &[face])
+            .unwrap()
+            .with_refined_placement(target)
+    };
     let id = SelectionSetId::new();
-    // A region set: the contact is in it, so the tool cuts there.
-    let contact = place(&operation(Vec::new(), vec![id]));
+    // A region set: the operation keeps the refined placement, and the
+    // contact is in the set, so the tool cuts there.
+    let (target, contact) = place(&operation(Vec::new(), vec![id]));
+    assert_eq!(target, Some(0.003125));
+    // The premise: the contact is off the face's import triangles by more
+    // than a set of them allows.
+    assert!(
+        !triangles.within(contact.contact, ON_SURFACE),
+        "the refined contact {:?} is on the import triangles",
+        contact.contact
+    );
+    let selected = set(target);
     let region = RegionConstraint {
-        region: Some(&set),
+        region: Some(&selected),
         ..RegionConstraint::default()
     };
     assert!(
@@ -532,9 +544,10 @@ fn req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_cont
         "a region set refuses its own face's contact {contact:?}"
     );
     // An avoid set: the contact is on it, so the tool does not cut there.
-    let contact = place(&operation(vec![id], Vec::new()));
+    let (target, contact) = place(&operation(vec![id], Vec::new()));
+    let avoided = set(target);
     let avoid = RegionConstraint {
-        avoid: Some(&set),
+        avoid: Some(&avoided),
         ..RegionConstraint::default()
     };
     assert!(
