@@ -1816,10 +1816,13 @@ fn req_gc_16_cli_writes_a_setup_collision_only_when_acknowledged() {
     );
     assert!(!out.exists(), "nothing is written");
     let written = cli_ok(&args(true));
+    // The cone's machine copy checks tool length and its tool has no
+    // stick-out, so that warning is acknowledged with the setup collision.
     assert!(
-        written
-            .stderr
-            .contains("possible collision acknowledged for this run"),
+        written.stderr.contains("Clearance (setup 'Setup 1')")
+            && written
+                .stderr
+                .contains("possible collisions acknowledged for this run"),
         "{}",
         written.stderr
     );
