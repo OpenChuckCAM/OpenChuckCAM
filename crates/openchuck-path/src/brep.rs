@@ -3563,4 +3563,14 @@ impl SurfaceSource for BrepSurface {
             0.0
         }
     }
+
+    fn contact_accuracy(&self) -> f64 {
+        // A drop placed on the refined tessellation is within its target of
+        // the exact faces `within` measures (decision record 0729, Q-O2;
+        // issue #1116). Refinement that stops short of the target (its
+        // guards on memory) leaves a triangle over it, whose contact a set
+        // may then refuse, as before.
+        self.placement
+            .map_or(self.drop_accuracy(), |t| t.max(self.drop_accuracy()))
+    }
 }

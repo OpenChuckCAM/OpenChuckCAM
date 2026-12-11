@@ -551,6 +551,10 @@ impl SurfaceSource for Counting<'_> {
         self.inner.drop_accuracy()
     }
 
+    fn contact_accuracy(&self) -> f64 {
+        self.inner.contact_accuracy()
+    }
+
     fn drop_on_part(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
         self.count.fetch_add(1, Ordering::Relaxed);
         self.inner.drop_on_part(profile, line)

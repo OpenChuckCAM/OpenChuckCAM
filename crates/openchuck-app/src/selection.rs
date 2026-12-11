@@ -1214,22 +1214,37 @@ impl ResolvedRegion {
 /// resolves to the triangles of its faces (decision 0209 item 3). While the
 /// tool is dropped on the tessellation (OI-81), those triangles are exactly
 /// the surface the contacts lie on. With exact contacts (decision 0277,
-/// OI-833) each set is its exact faces instead (`exact`), dropped on
-/// exactly as the part is.
+/// OI-833), or with drops placed on the tessellation refined to a target
+/// (decision record 0729, Q-O2; issue #1116), each set is its exact faces
+/// instead, dropped on and placed on exactly as the part is.
 pub(crate) struct FaceTriangles<'a> {
     faces: BTreeSet<FaceId>,
     owner: Vec<FaceId>,
-    exact: Option<&'a BrepModel>,
+    exact: Option<ExactSets<'a>>,
+}
+
+/// How a set of exact faces drops the tool: as the part does.
+#[derive(Clone, Copy)]
+struct ExactSets<'a> {
+    brep: &'a BrepModel,
+    drops: bool,
+    placement: Option<f64>,
 }
 
 impl<'a> FaceTriangles<'a> {
     /// The faces and triangles of the placed B-rep `brep`; its sets as
-    /// exact faces when `exact` is set.
-    pub(crate) fn of(brep: &'a BrepModel, exact: bool) -> Self {
+    /// exact faces when `exact` (exact drops) is set or the part's drops
+    /// are placed on its tessellation refined to `placement`, with the
+    /// part's drops and placement.
+    pub(crate) fn of(brep: &'a BrepModel, exact: bool, placement: Option<f64>) -> Self {
         Self {
             faces: brep.faces.iter().map(|f| f.id).collect(),
             owner: brep.joined_tessellation().1,
-            exact: exact.then_some(brep),
+            exact: (exact || placement.is_some()).then_some(ExactSets {
+                brep,
+                drops: exact,
+                placement,
+            }),
         }
     }
 
@@ -1357,12 +1372,14 @@ pub(crate) fn resolve(
             }
             Ok(all)
         };
-    // The surface of a set: its exact faces with exact contacts, otherwise
-    // its triangles.
+    // The surface of a set: its exact faces with exact contacts or a refined
+    // placement, as the part drops, otherwise its triangles.
     let of_triangles = |t: &TriangleSet| -> Result<Box<dyn SurfaceSource>, AppError> {
-        match faces.and_then(|f| f.exact.map(|b| (f, b))) {
-            Some((map, brep)) => Ok(Box::new(
-                BrepSurface::with_faces(brep, &map.faces_of(t))?.with_exact_drops(true),
+        match faces.and_then(|f| f.exact.map(|e| (f, e))) {
+            Some((map, e)) => Ok(Box::new(
+                BrepSurface::with_faces(e.brep, &map.faces_of(t))?
+                    .with_exact_drops(e.drops)
+                    .with_refined_placement(e.placement),
             )),
             None => Ok(Box::new(MeshSurface::new(&select::submesh(mesh, t)?)?)),
         }
