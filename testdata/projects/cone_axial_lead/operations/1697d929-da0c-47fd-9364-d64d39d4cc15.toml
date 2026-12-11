@@ -1,4 +1,4 @@
-schema = 17
+schema = 31
 id = "1697d929-da0c-47fd-9364-d64d39d4cc15"
 order = "V"
 name = "Finish"
@@ -8,5 +8,8 @@ tool = "5f0c2d1e-7a3b-4c6d-8e9f-0000000000e2"
 selections = []
 
 [parameters]
+adaptive_spacing = false
 entry = "lead"
+exact_contact = false
+face_free_ends = false
 max_x_step = 3.0
