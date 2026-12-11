@@ -64,6 +64,24 @@ const MIN_SIDE: f64 = 1e-5;
 /// takes off its bounds, so stopping early costs proof, never soundness.
 const MAX_TRIANGLES: usize = 4_000_000;
 
+#[cfg(test)]
+thread_local! {
+    /// A lower cap than [`MAX_TRIANGLES`] for a test on this thread, so
+    /// refinement stops short of its target without building millions of
+    /// triangles.
+    pub(crate) static TEST_MAX_TRIANGLES: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// The most triangles refinement makes on this thread.
+fn max_triangles() -> usize {
+    #[cfg(test)]
+    if let Some(cap) = TEST_MAX_TRIANGLES.with(std::cell::Cell::get) {
+        return cap;
+    }
+    MAX_TRIANGLES
+}
+
 /// The most rounds of projecting a boundary edge's midpoint onto its faces
 /// in turn.
 const BOUNDARY_STEPS: u32 = 50;
@@ -124,6 +142,7 @@ fn refine_with(
         .map(|(i, f)| (f.number(), i))
         .collect();
     let mut work = Work::new(mesh, face_of, errors, &index);
+    let max_triangles = max_triangles();
     for _ in 0..MAX_ROUNDS {
         let todo: Vec<usize> = (0..work.tri.len())
             .filter(|&t| work.err.get(t).is_some_and(|&e| e > target))
@@ -132,14 +151,14 @@ fn refine_with(
             break;
         }
         for batch in todo.chunks(BATCH) {
-            if work.tri.len() >= MAX_TRIANGLES {
+            if work.tri.len() >= max_triangles {
                 break;
             }
             if ahead {
                 work.place_ahead(batch, target, faces);
             }
             for &t in batch {
-                if work.tri.len() >= MAX_TRIANGLES {
+                if work.tri.len() >= max_triangles {
                     break;
                 }
                 // An earlier split this round may have made it a new

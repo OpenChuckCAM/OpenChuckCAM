@@ -158,6 +158,10 @@ impl SurfaceSource for CompositeSurface {
         self.model.drop_accuracy()
     }
 
+    fn contact_accuracy(&self) -> f64 {
+        self.model.contact_accuracy()
+    }
+
     fn tool_gap(
         &self,
         profile: &RevolvedProfile,

@@ -226,6 +226,18 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
         0.0
     }
 
+    /// How far, in millimetres, a contact [`drop_tool`](Self::drop_tool)
+    /// places may lie off this surface as [`within`](Self::within) measures
+    /// it: the [`drop_accuracy`](Self::drop_accuracy), or, for a B-rep source
+    /// that places its drops on a tessellation refined to a target error,
+    /// that target where it is the larger (decision record 0729, Q-O2;
+    /// issue #1116). A region, avoid or check set built from the same faces
+    /// with the same placement allows for it, so a contact on a selected
+    /// face is held and one on an avoided face is recognised.
+    fn contact_accuracy(&self) -> f64 {
+        self.drop_accuracy()
+    }
+
     /// The tool gap (decision record 0729, Q2; OP-12): how far the
     /// tool described by `profile`, its tip at `line.origin` and its axis
     /// along `line.axis`, is above this surface, each face measured along
