@@ -278,9 +278,11 @@ impl RegionConstraint<'_> {
         line: &ToolLine,
     ) -> bool {
         // A contact found on exact faces lies on them, but its tip only
-        // within the drop's accuracy of the highest (decision 0277, OI-833).
+        // within the drop's accuracy of the highest (decision 0277, OI-833);
+        // one placed on a refined tessellation lies within its target of
+        // them (decision record 0729, Q-O2; issue #1116).
         let on = |surface: &dyn SurfaceSource| {
-            surface.within(contact, ON_SURFACE + surface.drop_accuracy())
+            surface.within(contact, ON_SURFACE + surface.contact_accuracy())
         };
         if self.region.is_some_and(|r| !on(r)) {
             return false;
@@ -296,7 +298,7 @@ impl RegionConstraint<'_> {
         }
         if let Some(check) = self.check
             && let Some(touch) = check.drop_tool(profile, line)
-            && touch.tip.distance(tip) <= ON_SURFACE + 2.0 * check.drop_accuracy()
+            && touch.tip.distance(tip) <= ON_SURFACE + 2.0 * check.contact_accuracy()
         {
             return false;
         }

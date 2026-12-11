@@ -835,3 +835,82 @@ fn req_op_12_req_nfr_07_a_placement_target_that_is_no_target_keeps_the_import_te
         );
     }
 }
+
+#[test]
+fn req_op_02_req_op_12_a_set_of_exact_faces_holds_a_contact_on_the_refined_tessellation() {
+    // Issue #1116: with the Thorough gouge check on, a flat end rests on the
+    // tessellation refined to within its target of the exact faces, not on
+    // them. A region, avoid or check set built from the same exact faces
+    // with the same placement holds such a contact: it lies within the
+    // placement's target of the set's faces, which the set's contact
+    // accuracy allows for. On a cylinder of 96 sides of radius 10, split
+    // into three bands, the middle band is the set.
+    use openchuck_path::region::{ON_SURFACE, RegionConstraint};
+    let target = 0.003125;
+    let model = openchuck_testkit::brep::banded_cylinder(10.0, 30.0, &[10.0, 20.0]);
+    let part = BrepSurface::new(&model)
+        .unwrap()
+        .with_refined_placement(Some(target));
+    let ids: Vec<FaceId> = model.faces.iter().map(|f| f.id).collect();
+    let set = |faces: &[FaceId]| {
+        BrepSurface::with_faces(&model, faces)
+            .unwrap()
+            .with_refined_placement(Some(target))
+    };
+    let middle = set(&ids[1..2]);
+    let rest = set(&[ids[0], ids[2]]);
+    // A contact on the refined triangles is within the target of the faces.
+    assert!(middle.contact_accuracy() >= target);
+    // Without a refined placement, a set's contacts are where they were.
+    let plain = BrepSurface::with_faces(&model, &ids[1..2]).unwrap();
+    assert_eq!(plain.contact_accuracy(), plain.drop_accuracy());
+    let region = RegionConstraint {
+        region: Some(&middle),
+        outside: Some(&rest),
+        ..RegionConstraint::default()
+    };
+    let avoid = RegionConstraint {
+        avoid: Some(&middle),
+        ..RegionConstraint::default()
+    };
+    let check = RegionConstraint {
+        check: Some(&middle),
+        ..RegionConstraint::default()
+    };
+    let flat = flat_end();
+    let mut off = 0;
+    for i in 0..48 {
+        // Along the middle band, round two of the 96 sides, each line 3 mm
+        // off the bar's axis, so that the flat end's rim, not its face,
+        // meets the triangles, inside them.
+        let (s, c) = (7.5 * f64::from(i) / 48.0).to_radians().sin_cos();
+        let line = ToolLine {
+            origin: p3(12.0 + 6.0 * f64::from(i) / 48.0, -3.0 * s, 3.0 * c),
+            axis: UnitVec3::new(Vec3::new(0.0, c, s)).unwrap(),
+        };
+        let c = part.drop_tool(&flat, &line).unwrap();
+        // The premise: the contact is off the exact face by more than a set
+        // allows on its own.
+        if !middle.within(c.contact, ON_SURFACE) {
+            off += 1;
+        }
+        assert!(
+            region.allows(c.contact, c.tip, &flat, &line),
+            "a region set refuses its own face's contact {c:?}"
+        );
+        assert!(
+            !avoid.allows(c.contact, c.tip, &flat, &line),
+            "an avoid set misses its own face's contact {c:?}"
+        );
+        assert!(
+            !check.allows(c.contact, c.tip, &flat, &line),
+            "a check set misses the tool touching it {c:?}"
+        );
+    }
+    assert!(off > 0, "no contact was off the exact face");
+    // A contact on another band is not in the set.
+    let line = radial_line(5.0, 1.0);
+    let c = part.drop_tool(&flat, &line).unwrap();
+    assert!(!region.allows(c.contact, c.tip, &flat, &line), "{c:?}");
+    assert!(avoid.allows(c.contact, c.tip, &flat, &line), "{c:?}");
+}
