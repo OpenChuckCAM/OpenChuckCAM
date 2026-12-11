@@ -647,3 +647,6 @@ filter = '''
   | (binary_id(=openchuck-sim::budget) & test(=req_sim_03_req_nfr_04_reference_job_meets_the_budget))
 '''
 threads-required = "num-cpus"
+# Their measured values are what OI-2292 waits for: a passing test's output is hidden by
+# default, so show it, and the nightly log carries the hosted runner's figures.
+success-output = "immediate"
