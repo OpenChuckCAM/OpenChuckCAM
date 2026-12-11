@@ -1606,7 +1606,7 @@ impl Shell {
         let running = self.run.is_running();
         let mut clicked = [false; 2];
         for (index, (action, place)) in actions.iter().zip([simulation, export]).enumerate() {
-            if !drawn[index] {
+            if !drawn.get(index).copied().unwrap_or(false) {
                 continue;
             }
             let enabled = action.blocked.is_none() && !running;
