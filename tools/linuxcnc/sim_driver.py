@@ -78,13 +78,12 @@ def main():
     cmd.auto(linuxcnc.AUTO_RUN, 0)
     wait(stat, lambda s: s.interp_state != linuxcnc.INTERP_IDLE, 5.0)
 
-    samples, errors = [], []
+    polled, errors = 0, []
     t0 = time.monotonic()
     while True:
         stat.poll()
         now = time.monotonic() - t0
-        pos = list(stat.position[:4])
-        samples.append((now, stat.motion_line, pos))
+        polled += 1
         e = err.poll()
         if e:
             errors.append(e[1])
@@ -102,8 +101,7 @@ def main():
                     errors.append(f'boundary {index + 1}: {failure}')
                     break
                 boundary_states.append(actual)
-                samples.append((time.monotonic() - t0, stat.motion_line,
-                                list(stat.position[:4])))
+                polled += 1
             cmd.auto(linuxcnc.AUTO_RESUME)
         if stat.interp_state == linuxcnc.INTERP_IDLE and stat.queue == 0 and now > 1:
             break
@@ -122,7 +120,6 @@ def main():
     sampler.terminate()
     sampler.wait()
     sampler_out.close()
-    polled = samples
     samples, lost = servo_samples()
     with open(SAMPLES + ".err", encoding="utf-8") as fh:
         overrun = fh.read().strip()
@@ -171,7 +168,7 @@ def main():
                    "final_position": list(stat.actual_position[:4]),
                    "g92_offset": list(stat.g92_offset[:4]),
                    "boundaries": boundary_states,
-                   "samples": len(samples), "polled_samples": len(polled)}, fh, indent=1)
+                   "samples": len(samples), "polled_samples": polled}, fh, indent=1)
     cmd.state(linuxcnc.STATE_ESTOP)
 
 
