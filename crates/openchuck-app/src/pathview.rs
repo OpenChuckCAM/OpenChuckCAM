@@ -99,11 +99,19 @@ pub struct ShownMoves {
     pub lead_in: bool,
     /// Lead-outs.
     pub lead_out: bool,
+    /// The Facing cutter sweep: a diagram of the cutter's passes, not a
+    /// kind of move (issue #1158). Hidden until ticked, as it is confusing
+    /// when it is not asked for.
+    pub sweep: bool,
 }
 
 impl Default for ShownMoves {
+    /// Every kind of move shown and the cutter sweep hidden.
     fn default() -> Self {
-        Self::ALL
+        Self {
+            sweep: false,
+            ..Self::ALL
+        }
     }
 }
 
@@ -116,6 +124,7 @@ impl ShownMoves {
         plunge: true,
         lead_in: true,
         lead_out: true,
+        sweep: true,
     };
 
     /// The kinds in the order the legend and the menus list them: Cut, Link,
@@ -154,9 +163,13 @@ impl ShownMoves {
         *self.field(kind) = shown;
     }
 
-    /// Whether every kind is shown.
+    /// Whether every kind of move is shown. The cutter sweep is not a
+    /// kind of move: it is hidden by default and does not count.
     pub fn all_shown(self) -> bool {
-        self == Self::ALL
+        Self {
+            sweep: true,
+            ..self
+        } == Self::ALL
     }
 
     /// The kinds hidden, in legend order.
@@ -196,6 +209,9 @@ impl ShownMoves {
 /// The name of the three kinds of entry and exit together, in the legend
 /// and the menus.
 pub const ENTRY_NAME: &str = "Entry and exit";
+
+/// The name of the Facing cutter sweep, in the legend and the menus.
+pub const SWEEP_NAME: &str = "Cutter sweep";
 
 /// A kind of move's name in the legend and the menus.
 pub const fn move_name(kind: MoveKind) -> &'static str {

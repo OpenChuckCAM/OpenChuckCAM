@@ -48,7 +48,7 @@ fn req_ui_15_req_sim_01_the_move_kinds_shown_are_personal_and_survive_restart() 
     use openchuck_types::ir::MoveKind;
     let config = folder("path-moves");
     let file = SettingsFile::in_folder(&config);
-    assert_eq!(file.load().settings.path_moves, ShownMoves::ALL);
+    assert_eq!(file.load().settings.path_moves, ShownMoves::default());
     let mut settings = UserSettings::default();
     settings.path_moves.set(MoveKind::Rapid, false);
     settings.path_moves.set(MoveKind::LeadOut, false);
@@ -63,9 +63,29 @@ fn req_ui_15_req_sim_01_the_move_kinds_shown_are_personal_and_survive_restart() 
     // Written before the field existed, or with one kind only: every other
     // kind is shown.
     std::fs::write(file.file(), "[interface]\nscale = 1.0\n").unwrap();
-    assert_eq!(file.load().settings.path_moves, ShownMoves::ALL);
+    assert_eq!(file.load().settings.path_moves, ShownMoves::default());
     std::fs::write(file.file(), "[interface.path_moves]\nrapid = false\n").unwrap();
     assert_eq!(file.load().settings.path_moves.hidden(), [MoveKind::Rapid]);
+    std::fs::remove_dir_all(config).unwrap();
+}
+
+/// Issue #1158: the Facing cutter sweep is hidden until the user ticks it,
+/// the choice is kept on the computer, and a file that leaves it out hides
+/// it. It is not a kind of move: it never makes "Show all moves" appear.
+#[test]
+fn req_sim_01_the_cutter_sweep_is_hidden_by_default_and_the_choice_survives_restart() {
+    let config = folder("sweep");
+    let file = SettingsFile::in_folder(&config);
+    let fresh = file.load().settings.path_moves;
+    assert!(!fresh.sweep, "hidden by default");
+    assert!(fresh.all_shown(), "the moves are all shown");
+    assert_eq!(fresh.hidden_text(), None, "no chip at the default");
+    let mut settings = UserSettings::default();
+    settings.path_moves.sweep = true;
+    file.save(&settings).unwrap();
+    assert!(file.load().settings.path_moves.sweep);
+    std::fs::write(file.file(), "[interface.path_moves]\nrapid = false\n").unwrap();
+    assert!(!file.load().settings.path_moves.sweep);
     std::fs::remove_dir_all(config).unwrap();
 }
 

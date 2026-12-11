@@ -2369,3 +2369,25 @@ fn req_sim_16_a_go_to_chosen_while_playback_prepares_is_applied_when_it_is_ready
     rig.frame(Vec::new());
     assert_ne!(rig.shell.play.moves_done(), start + 5);
 }
+
+/// Issue #1159, UI-10: opening a dialog pauses playback, and closing it
+/// leaves playback paused where it was.
+#[test]
+fn req_ui_10_opening_a_dialog_pauses_playback() {
+    let mut rig = simulated("sim-dialog-pause");
+    rig.press(Key::Space, Modifiers::NONE);
+    assert!(rig.shell.play.is_playing());
+    rig.shell
+        .open_dialog(Dialog::Error(Failure::new("Test", "a message".to_string())));
+    rig.frame(Vec::new());
+    assert!(
+        !rig.shell.play.is_playing(),
+        "playback stops while a dialog is open"
+    );
+    rig.shell.dialog = None;
+    rig.frame(Vec::new());
+    assert!(
+        !rig.shell.play.is_playing(),
+        "closing the dialog does not resume playback"
+    );
+}
