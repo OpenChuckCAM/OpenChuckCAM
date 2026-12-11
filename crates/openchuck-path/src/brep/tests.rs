@@ -1098,3 +1098,80 @@ fn req_nfr_04_a_base_keeps_a_bounded_number_of_refinements() {
     let again = surface.refined_for(targets[0]).unwrap();
     assert!(!std::sync::Arc::ptr_eq(&first, &again), "built again");
 }
+
+/// Issue #1116, review: refinement can stop short of its placement target
+/// (its caps on triangles and rounds), leaving triangles further from their
+/// faces than the target. A flat end placed on such a triangle rests further
+/// from the exact face than the target, so a set must allow for the error
+/// the placement reached, not the target alone: otherwise an Avoid set
+/// misses its own face and the cut is allowed. The cap here stops
+/// refinement before its first split, so drops rest on the import's
+/// chords, 0.0054 mm inside a cylinder of 96 sides of radius 10.
+#[test]
+fn req_op_02_req_op_12_an_avoid_set_refuses_a_contact_where_refinement_stopped_short() {
+    use super::BrepSurface;
+    use crate::cutter::ToolLine;
+    use crate::refine::TEST_MAX_TRIANGLES;
+    use crate::region::{ON_SURFACE, RegionConstraint};
+    use crate::surface::SurfaceSource;
+    use openchuck_types::brep::FaceId;
+    use openchuck_types::geometry::{UnitVec3, Vec3};
+    use openchuck_types::tool::profile::{ProfilePoint, ProfileSegment, ToolProfile};
+    let target = 0.003_125;
+    TEST_MAX_TRIANGLES.with(|c| c.set(Some(0)));
+    let model = openchuck_testkit::brep::banded_cylinder(10.0, 30.0, &[10.0, 20.0]);
+    let part = BrepSurface::new(&model)
+        .unwrap()
+        .with_refined_placement(Some(target));
+    let ids: Vec<FaceId> = model.faces.iter().map(|f| f.id).collect();
+    let middle = BrepSurface::with_faces(&model, &ids[1..2])
+        .unwrap()
+        .with_refined_placement(Some(target));
+    // The premise: refinement stopped with its triangles over the target.
+    let reached = middle
+        .placement_mesh()
+        .map_or_else(|| middle.gap_data().largest, |r| r.0.largest);
+    assert!(reached > target, "refinement met its target: {reached}");
+    let avoid = RegionConstraint {
+        avoid: Some(&middle),
+        ..RegionConstraint::default()
+    };
+    let flat = ToolProfile {
+        segments: vec![
+            ProfileSegment::Line {
+                to: ProfilePoint::new(1.5, 0.0),
+            },
+            ProfileSegment::Line {
+                to: ProfilePoint::new(1.5, 16.0),
+            },
+        ],
+    }
+    .validate()
+    .unwrap();
+    let mut over = 0;
+    for i in 0..48 {
+        // Along the middle band, round two of the 96 sides, each line 3 mm
+        // off the bar's axis, so that the flat end's rim meets the triangles
+        // inside them.
+        let (s, c) = (7.5 * f64::from(i) / 48.0).to_radians().sin_cos();
+        let line = ToolLine {
+            origin: Point3::new(12.0 + 6.0 * f64::from(i) / 48.0, -3.0 * s, 3.0 * c),
+            axis: UnitVec3::new(Vec3::new(0.0, c, s)).unwrap(),
+        };
+        let c = part.drop_tool(&flat, &line).unwrap();
+        // A contact further from the face than the target allows.
+        if !middle.within(c.contact, ON_SURFACE + target) {
+            over += 1;
+        }
+        assert!(
+            !avoid.allows(c.contact, c.tip, &flat, &line),
+            "an avoid set misses its own face's contact {c:?}"
+        );
+    }
+    assert!(
+        over > 0,
+        "no contact was further than the target from its face"
+    );
+    assert!(middle.contact_accuracy() >= reached);
+    TEST_MAX_TRIANGLES.with(|c| c.set(None));
+}

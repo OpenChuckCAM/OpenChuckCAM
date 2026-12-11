@@ -1445,7 +1445,7 @@ impl Plan<'_> {
             return true;
         };
         let on =
-            |s: &dyn crate::surface::SurfaceSource| s.within(p, VISIBLE_GAP + s.drop_accuracy());
+            |s: &dyn crate::surface::SurfaceSource| s.within(p, VISIBLE_GAP + s.contact_accuracy());
         region.region.is_none_or(on)
             && region.boundary.as_ref().is_none_or(|b| b.contains(p))
             && !region.avoid.is_some_and(on)
