@@ -233,8 +233,10 @@ fn narrow_tab_note(
             refuses: false,
             text: format!(
                 "Tab {} is {d:.3} mm long along X, shorter than the tool \
-                 {tool_name} ({tool_diameter:.3} mm) of {operation}. Make the tab longer or use \
-                 a smaller tool.",
+                 {tool_name} ({tool_diameter:.3} mm) of {operation}. Where the held end and the \
+                 part both stand beside the tab, the tool may be unable to cut the gap to \
+                 shape; where the part is narrower than the tab, only a collar of stock may be \
+                 left.",
                 i + 1
             ),
         })
@@ -434,10 +436,11 @@ pub(crate) fn findings_of(
     {
         Some(model) => {
             let mesh = crate::model::setup_mesh(root, model, setup, context)?;
-            openchuck_geom::part_extent(&mesh)
+            (openchuck_geom::part_extent(&mesh), mesh)
         }
         None => return Ok(Vec::new()),
     };
+    let (extent, mesh) = extent;
     let frame = openchuck_types::position::WorkFrame::of_setup(&setup.frame);
     let mut found: Vec<WorkholdingFinding> =
         check_tab_zones(&setup.workholding, setup.stock.as_ref(), extent.as_ref())
@@ -464,7 +467,19 @@ pub(crate) fn findings_of(
                 },
             })
             .collect();
-    found.extend(narrow_tab_findings(project, setup, extent.as_ref()));
+    // With the part's mesh the finding is judged by where the tool is boxed in
+    // (decision 0733); a part with no extent has no tabs to judge it against.
+    match &extent {
+        Some(part) => found.extend(tab_length_findings(
+            &setup.workholding,
+            setup.stock.as_ref(),
+            part,
+            &mesh,
+            frame,
+            &setup_tools(project, setup.id),
+        )),
+        None => found.extend(narrow_tab_findings(project, setup, None)),
+    }
     Ok(found)
 }
 
@@ -639,6 +654,37 @@ pub fn tab_length_notes_where(
     tool_diameter: f64,
     counts: &dyn Fn(&Tab) -> bool,
 ) -> Vec<String> {
+    let tool_text = format!("the tool is wide ({tool_diameter:.3} mm)");
+    tab_length_notes_indexed(
+        workholding,
+        stock,
+        part,
+        mesh,
+        frame,
+        tool_diameter,
+        &tool_text,
+        counts,
+    )
+    .into_iter()
+    .map(|(_, note)| note)
+    .collect()
+}
+
+/// [`tab_length_notes_where`] with the tab each note concerns (by its place in
+/// the list, from zero), and `tool_text` as the words that name the tool
+/// after "shorter than" (the operation's note says "the tool is wide (4.000
+/// mm)", the section's names the tool and its operation).
+#[allow(clippy::too_many_arguments)]
+fn tab_length_notes_indexed(
+    workholding: &Workholding,
+    stock: Option<&Stock>,
+    part: &PartExtent,
+    mesh: &TriangleMesh,
+    frame: openchuck_types::position::WorkFrame,
+    tool_diameter: f64,
+    tool_text: &str,
+    counts: &dyn Fn(&Tab) -> bool,
+) -> Vec<(usize, String)> {
     let resolved = workholding.resolved(stock, Some(part));
     // An automatic tab keeps its last-applied length when the part moves
     // (decision 0202 item 3): compare the length it has now, as the target
@@ -697,35 +743,85 @@ pub fn tab_length_notes_where(
         };
         let boxing = tab_boxing(tab, 0.5 * face_diameter, reach, tool_diameter);
         let lead = format!(
-            "{TAB_LENGTH_LEAD}tab {} ({}) is {d:.3} mm long along X, shorter than the tool is \
-             wide ({tool_diameter:.3} mm)",
+            "{TAB_LENGTH_LEAD}tab {} ({}) is {d:.3} mm long along X, shorter than {tool_text}",
             i + 1,
             frame.x_span(lo, hi),
         );
         let advice = "The path was made: check it before running it";
-        out.push(if boxing.boxed == 0 {
-            format!(
-                "{lead}. The part is narrower than the tab there, so the tool is not boxed in, \
+        out.push((
+            i,
+            if boxing.boxed == 0 {
+                format!(
+                    "{lead}. The part is narrower than the tab there, so the tool is not boxed in, \
                  but a collar of stock about {d:.3} mm wide may be left beside the tab. \
                  {advice}"
-            )
-        } else if boxing.boxed == boxing.sector && boxing.sector == crate::tab_section::BINS {
-            format!(
-                "{lead}, and the held end and the part both stand beside it all round the \
+                )
+            } else if boxing.boxed == boxing.sector && boxing.sector == crate::tab_section::BINS {
+                format!(
+                    "{lead}, and the held end and the part both stand beside it all round the \
                  turn, so the tool is boxed in and may be unable to cut the gap to shape. A \
                  collar of stock about {d:.3} mm wide may be left. {advice}. Use a smaller \
                  tool, or make the tab longer"
-            )
-        } else {
-            format!(
-                "{lead}, and the held end and the part stand beside it over about {} degrees \
+                )
+            } else {
+                format!(
+                    "{lead}, and the held end and the part stand beside it over about {} degrees \
                  of the turn (the rest is open), so the tool is boxed in there and may be \
                  unable to cut the gap to shape. A collar of stock about {d:.3} mm wide may \
                  be left over those angles. {advice}. Use a smaller tool, or make the tab \
                  longer",
-                boxing.boxed
-            )
-        });
+                    boxing.boxed
+                )
+            },
+        ));
+    }
+    out
+}
+
+/// The Workholding section's findings for the tabs shorter along X than the
+/// tools of the setup's operations, judged by where the tool is boxed in as
+/// the operation's note is (OI-2301; decision 0733). One finding for each
+/// tab and tool of a different width, on the tab's row, naming the tool and
+/// its operation; each is a note, never a refusal.
+pub(crate) fn tab_length_findings(
+    workholding: &Workholding,
+    stock: Option<&Stock>,
+    part: &PartExtent,
+    mesh: &TriangleMesh,
+    frame: openchuck_types::position::WorkFrame,
+    tools: &[SetupTool],
+) -> Vec<WorkholdingFinding> {
+    let mut out: Vec<WorkholdingFinding> = Vec::new();
+    for t in tools {
+        let tool_text = format!(
+            "the tool {} ({:.3} mm) of {}",
+            t.tool, t.diameter, t.operation
+        );
+        for (i, note) in tab_length_notes_indexed(
+            workholding,
+            stock,
+            part,
+            mesh,
+            frame,
+            t.diameter,
+            &tool_text,
+            &|_| true,
+        ) {
+            // The section also shows an unapplied draft, where no path has
+            // been made yet: leave out the operation note's sentence on it.
+            let note = note.replace(". The path was made: check it before running it", "");
+            let body = note.strip_prefix(TAB_LENGTH_LEAD).unwrap_or(&note);
+            let mut chars = body.chars();
+            let text: String = chars
+                .next()
+                .map(|c| c.to_uppercase().chain(chars).collect())
+                .unwrap_or_default();
+            out.push(WorkholdingFinding {
+                tab: Some(i),
+                refuses: false,
+                text,
+            });
+        }
     }
     out
 }
@@ -2369,6 +2465,110 @@ mod tests {
         );
     }
 
+    /// Issue 848, OI-2301 (decision 0733): the Workholding section's own note
+    /// for a short tab is judged by where the tool is boxed in, as the
+    /// operation's note is: where the part is narrower than the tab it does not
+    /// advise a smaller tool, says no tool is boxed in, and names the tool and
+    /// its operation and the tab's row.
+    #[test]
+    fn req_op_21_the_workholding_note_for_a_tab_the_part_is_narrower_than_is_not_boxed() {
+        let extent = part(20.0, 78.0);
+        let cone = crate::tab_section::fixtures::prism(20.0, 78.0, 8.0, 0.5, (0.0, 0.0), 180);
+        let tools = [SetupTool {
+            tool: "T1 O-flute".into(),
+            diameter: 3.175,
+            reach: 1.6,
+            operation: "1 Rough".into(),
+        }];
+        let found = tab_length_findings(
+            &cylinder_tab(0.012, 6.0),
+            Some(&stock()),
+            &extent,
+            &cone,
+            WorkFrame::default(),
+            &tools,
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].tab, Some(0));
+        assert!(!found[0].refuses);
+        let text = &found[0].text;
+        for words in [
+            "Tab 1 (X 80.000 to 80.012) is 0.012 mm long along X, shorter than the tool \
+             T1 O-flute (3.175 mm) of 1 Rough",
+            "The part is narrower than the tab there, so the tool is not boxed in",
+            "a collar of stock about 0.012 mm wide may be left beside the tab",
+        ] {
+            assert!(text.contains(words), "{words:?} not in {text:?}");
+        }
+        assert!(
+            !text.contains("Make the tab longer")
+                && !text.contains("Tab length:")
+                && !text.contains("The path was made"),
+            "{text}"
+        );
+    }
+
+    /// OI-2301: where the part does stand beside the tab all round, the
+    /// section's note says the tool is boxed in and gives the advice; two
+    /// tools of one width in two operations give one note per tool, and a
+    /// tool the tab is long enough for gives none.
+    #[test]
+    fn req_op_21_the_workholding_note_for_a_boxed_in_tab_advises_and_names_each_tool() {
+        let extent = part(20.0, 78.0);
+        let mesh = cylinder_part(&extent);
+        let tool = |name: &str, diameter: f64, operation: &str| SetupTool {
+            tool: name.into(),
+            diameter,
+            reach: 1.0,
+            operation: operation.into(),
+        };
+        let tools = [
+            tool("T1 Flat", 4.0, "1 Rough"),
+            tool("T2 Ball", 5.0, "2 Finish"),
+            tool("T3 Fine", 2.0, "3 Detail"),
+        ];
+        let found = tab_length_findings(
+            &cylinder_tab(3.0, 6.0),
+            Some(&stock()),
+            &extent,
+            &mesh,
+            WorkFrame::default(),
+            &tools,
+        );
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found[0].text.contains("T1 Flat (4.000 mm) of 1 Rough"));
+        assert!(found[1].text.contains("T2 Ball (5.000 mm) of 2 Finish"));
+        for f in &found {
+            assert!(f.text.contains("so the tool is boxed in"), "{f}");
+            assert!(
+                f.text
+                    .contains("Use a smaller tool, or make the tab longer")
+            );
+            assert!(!f.text.contains("safe"), "{f}");
+            assert!(!f.text.contains("The path was made"), "{f}");
+        }
+    }
+
+    /// OI-2301: with no part mesh to judge by, the section's note says only
+    /// what holds anyway and does not tell the user the tool cannot cut.
+    #[test]
+    fn req_op_21_the_note_without_the_part_does_not_claim_the_tool_is_boxed_in() {
+        let note =
+            narrow_tab_note(&cylinder_tab(3.0, 6.0), 4.5, "T1 Flat", "1 Rough", &[]).unwrap();
+        assert!(
+            note.text.starts_with(
+                "Tab 1 is 3.000 mm long along X, shorter than the tool T1 Flat (4.500 mm) of \
+                 1 Rough."
+            ),
+            "{note}"
+        );
+        assert!(!note.text.contains("Make the tab longer or use"), "{note}");
+        assert!(
+            note.text
+                .contains("Where the held end and the part both stand")
+        );
+    }
+
     /// CodeRabbit on #1056 (issue #1085, item 1): a read of the part for the
     /// tabs that fails is told, not taken for "every tab holds".
     #[test]
@@ -2817,7 +3017,9 @@ mod tests {
                 assert_eq!(
                     note.text,
                     "Tab 1 is 4.000 mm long along X, shorter than the tool T1 Flat \
-                     (4.500 mm) of 1 Rough. Make the tab longer or use a smaller tool."
+                     (4.500 mm) of 1 Rough. Where the held end and the part both stand beside \
+                     the tab, the tool may be unable to cut the gap to shape; where the part is \
+                     narrower than the tab, only a collar of stock may be left."
                 );
             }
         }
