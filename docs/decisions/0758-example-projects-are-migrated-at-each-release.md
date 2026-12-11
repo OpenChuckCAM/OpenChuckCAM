@@ -1,6 +1,6 @@
 # 0758: The example and reference projects are migrated at each release, and a check keeps them current (PRJ-04, SET-01, TL-07, GC-07, NFR-12; issue #842)
 
-- **Status:** Proposed on 9 Dec 2026. The project owner has not yet reviewed this record.
+- **Status:** Accepted by the project owner on 11 Dec 2026, relayed by the coordinator (decision 0049). Proposed on 9 Dec 2026.
 - **Date:** 9 Dec 2026.
 - **Requirements:** PRJ-04 (every project file records its schema and older versions are migrated on load), SET-01 (the project keeps its own copy of the machine), TL-07 (the project's tool copies and the library), GC-07 and NFR-12.
 - **Issue:** #842.
