@@ -539,3 +539,95 @@ fn req_nfr_10_check_lists_the_installer_and_reports_a_missing_notice() {
     assert!(findings[0].contains("cannot list"));
     let _ = stage;
 }
+
+/// One step of a workflow job, from its `- name:` line to the next step or job: the text of the
+/// workflow file, as GitHub reads it. `None` when no step has that name.
+fn workflow_step(workflow: &str, name: &str) -> Option<String> {
+    let start = format!("- name: {name}");
+    let mut lines = workflow.lines().skip_while(|l| l.trim() != start);
+    let first = lines.next()?;
+    let indent = first.len() - first.trim_start().len();
+    let mut step = vec![first];
+    for line in lines {
+        let trimmed = line.trim_start();
+        let depth = line.len() - trimmed.len();
+        if !trimmed.is_empty() && !trimmed.starts_with('#') && depth <= indent {
+            break;
+        }
+        step.push(line);
+    }
+    Some(step.join("\n"))
+}
+
+fn workflow(name: &str) -> String {
+    std::fs::read_to_string(root().join(".github/workflows").join(name)).unwrap()
+}
+
+/// Decision 0718 items 4, 5 and 19 (OI-2289): every Windows build, nightly and release alike,
+/// builds the installer and holds it to `check`; every build that is not a nightly (a release and
+/// a dry run of the release workflow) also runs the update test on the runner; and neither step
+/// may fail quietly, because an installer that fails its own check must not ship.
+#[test]
+fn req_nfr_02_every_windows_build_checks_its_installer_and_a_release_runs_the_update_test() {
+    let archives = workflow("build-archives.yml");
+
+    let build = workflow_step(&archives, "Build the installer (Windows)")
+        .expect("build-archives.yml has no step that builds the installer");
+    assert!(
+        build.contains("if: runner.os == 'Windows'\n"),
+        "the installer is built on every Windows build, nightly included:\n{build}"
+    );
+    assert!(
+        build.contains("cargo xtask windows-installer build "),
+        "{build}"
+    );
+    assert!(
+        build.contains("cargo xtask windows-installer check "),
+        "{build}"
+    );
+    assert!(!build.contains("continue-on-error"), "{build}");
+
+    let update = workflow_step(
+        &archives,
+        "Test installing, updating and removing (Windows, not nightly)",
+    )
+    .expect("build-archives.yml has no step that runs the update test");
+    assert!(
+        update.contains("if: runner.os == 'Windows' && inputs.kind != 'nightly'\n"),
+        "the update test runs on every Windows build that is not a nightly:\n{update}"
+    );
+    assert!(
+        update.contains("cargo xtask windows-installer update-test "),
+        "{update}"
+    );
+    assert!(!update.contains("continue-on-error"), "{update}");
+    assert!(
+        archives.find("- name: Build the installer (Windows)")
+            < archives.find("- name: Test installing, updating and removing"),
+        "the update test runs after the installer is built (it needs MAKENSIS)"
+    );
+
+    // The release workflow passes its own kind (release or dry-run), never a literal nightly, so
+    // a release and a dry run reach the update test.
+    let release = workflow("release.yml");
+    assert!(release.contains("uses: ./.github/workflows/build-archives.yml"));
+    assert!(release.contains("kind: ${{ needs.plan.outputs.kind }}"));
+    assert!(release.contains("kind=release") && release.contains("kind=dry-run"));
+    assert!(!release.contains("kind: nightly"));
+}
+
+/// The step reader of the workflow test: a step ends at the next step, a comment at the step's
+/// depth does not end it early, and a name that is not there is `None`.
+#[test]
+fn req_nfr_02_a_workflow_step_is_read_from_its_name_to_the_next_step() {
+    let text = "jobs:\n  a:\n    steps:\n      - name: One\n        if: x\n        run: |\n          echo one\n\n          echo more\n      # a comment\n      - name: Two\n        run: two\n  b:\n    runs-on: y\n";
+    let one = workflow_step(text, "One").unwrap();
+    assert!(one.contains("echo more") && one.contains("if: x"), "{one}");
+    assert!(!one.contains("Two"), "{one}");
+    let two = workflow_step(text, "Two").unwrap();
+    assert!(
+        two.contains("run: two") && !two.contains("runs-on"),
+        "{two}"
+    );
+    assert!(workflow_step(text, "Three").is_none());
+}
