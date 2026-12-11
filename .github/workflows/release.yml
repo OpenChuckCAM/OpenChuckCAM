@@ -7,6 +7,7 @@
 # release-gate`: dependency rules, cargo deny, the golden G-code comparison and the LinuxCNC
 # replay); every build and publish job needs it, so a failing gate publishes nothing. The Z1 air cut
 # (gates 4 and 5) is a manual release-checklist step, not part of the gate (decision record 0106).
+# The release page's text comes from .github/release-page.md (`cargo xtask release-page`).
 #
 # - `app-v<version>`: the archives for the three platforms (build-archives.yml, shared with the
 #   nightly build) are attached to a GitHub release, not a pre-release, for the existing tag.
@@ -248,6 +249,27 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: cargo xtask changelog check-release "$VERSION"
+      # The text of the release page (.github/release-page.md and the release notes' "Before you use
+      # it" text), shown on the run's summary so a dry run lets the owner read it before the tag. A
+      # failure (no such text, an internal number in it) stops a publishing run, as the step above does.
+      - name: Release page text
+        if: needs.plan.outputs.app == 'true'
+        continue-on-error: ${{ needs.plan.outputs.publish != 'true' }}
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+          NAME: ${{ needs.plan.outputs.name }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          cargo xtask release-page --version "$VERSION" --candidate "$CANDIDATE" --sha "$SHA" \
+            --name "$NAME" --repo "$REPO" --tag "$TAG" --out release-page.md
+          {
+            echo "### Release page text"
+            echo
+            cat release-page.md
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Run the release gate
         env:
           TAG: ${{ needs.plan.outputs.tag }}
@@ -384,31 +406,15 @@ jobs:
             echo "::error::A release for $TAG exists already; nothing was changed."
             exit 1
           fi
-          notice=$(perl -0777 -ne 'if (/VERIFY_GCODE_NOTICE: &str = "(.*?)";/s) { $s = $1; $s =~ s/\\\n\s*//g; print $s }' crates/openchuck-types/src/notice.rs)
-          [ -n "$notice" ] || { echo "could not read the G-code notice"; exit 1; }
+          # The page is made from .github/release-page.md and the release notes' "Before you use it"
+          # text (cargo xtask release-page); the gate job shows it on the run's summary, so a dry run
+          # shows the text before the tag.
           title="OpenChuckCAM $VERSION"
-          what="OpenChuckCAM $VERSION"
           if [ -n "$CANDIDATE" ]; then
             title="OpenChuckCAM $VERSION release candidate $CANDIDATE"
-            what="OpenChuckCAM $VERSION release candidate $CANDIDATE"
           fi
-          {
-            echo "$what, built from $SHA."
-            echo
-            if [ -n "$CANDIDATE" ]; then
-              echo "**This is a release candidate: a pre-release for testing, not the release.** It is the version $VERSION as it stands before release, and it keeps its settings, machine profiles, tool library and log in the Pre-release folders, separate from a release's. The program says \"release candidate $CANDIDATE\" in Help > About."
-              echo
-            fi
-            echo "**$notice**"
-            echo
-            echo "This release passed the release gate: the dependency rules, cargo deny, the golden G-code comparison and the LinuxCNC replay."
-            echo
-            echo "Makera Z1 machine values that have not been confirmed on the machine are labelled unconfirmed in the application. The Z1 air cut is a manual release step, recorded in the project's decision records (decision 0106)."
-            echo
-            echo "Each archive holds \`openchuck-cli\`, the desktop application (\`openchuck-ui\`; on macOS \`OpenChuckCAM.app\`), the STEP reader, the licences, the third-party notices, the tool data credits and a README. \`$NAME-examples.zip\` holds the example projects. \`$NAME-x86_64-pc-windows-msvc-setup.exe\` is the Windows installer: it installs for you only, needs no administrator rights, updates an older install in place and leaves your projects, settings and libraries alone."
-            echo
-            echo "**The programs are not signed or notarised.** macOS blocks them the first time and Windows SmartScreen may warn, for the installer too; the README in each archive says how to open them. The Linux archive's README names the oldest glibc it needs; the macOS archive is for Apple silicon only."
-          } > notes.md
+          cargo xtask release-page --version "$VERSION" --candidate "$CANDIDATE" --sha "$SHA" \
+            --name "$NAME" --repo "$REPO" --tag "$TAG" --out notes.md
           # Upload to a draft first, so the release appears only once it holds all three archives.
           gh release create "$TAG" dist/"$NAME"-* -R "$REPO" --verify-tag --draft \
             --title "$title" --notes-file notes.md
@@ -549,6 +555,8 @@ jobs:
         run: |
           gh release view "$TAG" -R "$REPO" --json body --jq .body > notes.md
           {
+            echo
+            echo "## The user guide"
             echo
             echo "The user guide for this release is the folder \`v$VERSION/\` of the \`docs-releases\` branch. The SHA-256 of its \`MANIFEST.sha256\` is \`$DIGEST\`."
           } >> notes.md

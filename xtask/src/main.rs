@@ -29,6 +29,8 @@
 //!   holds the current schema, machine copy and tool snapshots (issue #842; not part of `all`).
 //! - `changelog`: the changelog since the last release (decision record 0678): the
 //!   nightly notes, the pull request check, and the release step (not part of `all`).
+//! - `release-page`: the text of a release's GitHub page, from `.github/release-page.md` and the
+//!   release notes (issue #833; not part of `all`).
 //! - `glibc-floor`: the Linux binaries need no newer glibc or libstdc++ than the stated floor
 //!   (decision 0541; not part of `all`).
 
@@ -50,6 +52,7 @@ mod publish;
 mod records;
 mod registers;
 mod release_gate;
+mod release_page;
 mod replay;
 mod testdata;
 mod topics;
@@ -220,6 +223,32 @@ enum Check {
     WindowsInstaller {
         #[command(subcommand)]
         command: InstallerCommand,
+    },
+    /// The text of a release's GitHub page, made from `.github/release-page.md` and the release
+    /// notes. Prints it, or writes it to `--out`; fails when the release notes lack the
+    /// `Before you use it` text or the page would name an internal number (issue #833).
+    ReleasePage {
+        /// The release's version, `X.Y.Z`.
+        #[arg(long)]
+        version: String,
+        /// The release candidate's number, for a pre-release.
+        #[arg(long)]
+        candidate: Option<String>,
+        /// The built commit.
+        #[arg(long)]
+        sha: String,
+        /// The archives' name, `openchuckcam-<version>[-rc<N>]`.
+        #[arg(long)]
+        name: String,
+        /// The repository, `OWNER/NAME`.
+        #[arg(long, default_value = "OpenChuckCAM/OpenChuckCAM")]
+        repo: String,
+        /// The release tag.
+        #[arg(long)]
+        tag: String,
+        /// Write the page here (default: standard output).
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// The changelog since the last release: the *Development version* section of
     /// `user-docs/src/release-notes.md` (decision record 0678).
@@ -534,6 +563,39 @@ fn run() -> Result<bool> {
                 vec![("changelog", changelog::check_release(&root, &version)?)]
             }
         },
+        Check::ReleasePage {
+            version,
+            candidate,
+            sha,
+            name,
+            repo,
+            tag,
+            out,
+        } => {
+            let notice = changelog::read_notice(&root)?;
+            let release_notes = changelog::read_notes(&root)?;
+            let inputs = release_page::Inputs {
+                version: &version,
+                candidate: candidate.as_deref().filter(|c| !c.is_empty()),
+                sha: &sha,
+                name: &name,
+                repo: &repo,
+                tag: &tag,
+                notice: &notice,
+                release_notes: &release_notes,
+            };
+            match release_page::render_file(&root, &inputs)? {
+                Ok(page) => {
+                    match out {
+                        Some(path) => std::fs::write(&path, page)
+                            .with_context(|| format!("writing {}", path.display()))?,
+                        None => print!("{page}"),
+                    }
+                    return Ok(true);
+                }
+                Err(problems) => vec![("release-page", problems)],
+            }
+        }
         Check::GlibcFloor { floors, binaries } => {
             vec![("glibc-floor", glibc_floor::check(&binaries, &floors)?)]
         }
