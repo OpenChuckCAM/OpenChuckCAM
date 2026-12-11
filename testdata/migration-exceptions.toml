@@ -1,0 +1,10 @@
+# Example and reference projects that stay at an older project schema on purpose, each with its
+# reason (issue #842). `cargo xtask testdata` fails a project under `testdata/examples/` or
+# `testdata/projects/` that is behind the current schema and not listed here, and an entry that
+# is no longer needed. Normally this list is empty: `cargo xtask examples-resave` brings every
+# project forward.
+#
+# [[project]]
+# path = "testdata/projects/<name>"
+# schema = 17
+# reason = "tests the migration from schema 17"

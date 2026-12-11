@@ -25,6 +25,8 @@
 //! - `macos-app`: the macOS application bundle `OpenChuckCAM.app` (decision 0541; not part of `all`).
 //! - `examples-zip`: the zip of the example projects for the nightly build and the release (lane
 //!   EXAMPLEZIP; not part of `all`).
+//! - `examples-resave`: open and save every example and reference project with this build, so each
+//!   holds the current schema, machine copy and tool snapshots (issue #842; not part of `all`).
 //! - `changelog`: the changelog since the last release (decision record 0678): the
 //!   nightly notes, the pull request check, and the release step (not part of `all`).
 //! - `release-page`: the text of a release's GitHub page, from `.github/release-page.md` and the
@@ -195,6 +197,12 @@ enum Check {
         #[arg(required = true)]
         binaries: Vec<PathBuf>,
     },
+    /// Open and save every example and reference project with this build (`cargo run -p
+    /// openchuck-cli --example migrate_examples`): the current project schema, and each tool
+    /// snapshot that differs from the built-in tool library replaced by the library's tool.
+    /// A project listed in `testdata/migration-exceptions.toml` is left alone. Run it at each
+    /// release and after each schema bump; it lists every tool it changes (issue #842).
+    ExamplesResave,
     /// Zip the example projects under `testdata/examples/` for the nightly build and the release
     /// (lane EXAMPLEZIP): sorted, fixed times, stored; fails on anything outside the examples
     /// folder or a file type not on the allow-list. Not part of `all`.
@@ -454,6 +462,10 @@ fn run() -> Result<bool> {
                 },
             )?;
             println!("wrote {}", bundle.display());
+            vec![]
+        }
+        Check::ExamplesResave => {
+            testdata::resave_examples(&root)?;
             vec![]
         }
         Check::ExamplesZip { name, out, check } => {
