@@ -197,15 +197,15 @@ enum Check {
         #[arg(required = true)]
         binaries: Vec<PathBuf>,
     },
-    /// Zip the example projects under `testdata/examples/` for the nightly build and the release
-    /// (lane EXAMPLEZIP): sorted, fixed times, stored; fails on anything outside the examples
-    /// folder or a file type not on the allow-list. Not part of `all`.
     /// Open and save every example and reference project with this build (`cargo run -p
     /// openchuck-cli --example migrate_examples`): the current project schema, and each tool
     /// snapshot that differs from the built-in tool library replaced by the library's tool.
     /// A project listed in `testdata/migration-exceptions.toml` is left alone. Run it at each
     /// release and after each schema bump; it lists every tool it changes (issue #842).
     ExamplesResave,
+    /// Zip the example projects under `testdata/examples/` for the nightly build and the release
+    /// (lane EXAMPLEZIP): sorted, fixed times, stored; fails on anything outside the examples
+    /// folder or a file type not on the allow-list. Not part of `all`.
     ExamplesZip {
         /// The folder every entry sits in, also the zip's base name (for example
         /// `openchuckcam-examples-2026.1.0`).

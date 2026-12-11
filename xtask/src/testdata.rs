@@ -180,10 +180,7 @@ fn schema_findings(root: &Path) -> Result<Findings> {
         .with_context(|| format!("cannot read {SCHEMA_SOURCE}"))?;
     let current = current_schema(&source)
         .with_context(|| format!("no `pub const SCHEMA` in {SCHEMA_SOURCE}"))?;
-    let exceptions = match std::fs::read_to_string(root.join(EXCEPTIONS_FILE)) {
-        Ok(text) => parse_exceptions(&text)?,
-        Err(_) => Vec::new(),
-    };
+    let exceptions = read_exceptions(root)?;
     let mut projects = Vec::new();
     let mut findings = Findings::new();
     for folder in project_folders(root)? {
@@ -204,6 +201,16 @@ fn schema_findings(root: &Path) -> Result<Findings> {
     Ok(findings)
 }
 
+/// The exceptions file: a missing file lists none, any other read error is passed up so an
+/// unreadable file never makes every project eligible for migration.
+fn read_exceptions(root: &Path) -> Result<Vec<Exception>> {
+    match std::fs::read_to_string(root.join(EXCEPTIONS_FILE)) {
+        Ok(text) => parse_exceptions(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e).with_context(|| format!("cannot read {EXCEPTIONS_FILE}")),
+    }
+}
+
 /// The arguments of the migration example: `--skip` each excepted folder, then every folder.
 pub fn resave_arguments(folders: &[PathBuf], exceptions: &[Exception], root: &Path) -> Vec<String> {
     let mut args = Vec::new();
@@ -218,10 +225,7 @@ pub fn resave_arguments(folders: &[PathBuf], exceptions: &[Exception], root: &Pa
 /// `cargo xtask examples-resave`: runs the `migrate_examples` example of `openchuck-cli` on
 /// every project folder, leaving the excepted ones alone.
 pub fn resave_examples(root: &Path) -> Result<()> {
-    let exceptions = match std::fs::read_to_string(root.join(EXCEPTIONS_FILE)) {
-        Ok(text) => parse_exceptions(&text)?,
-        Err(_) => Vec::new(),
-    };
+    let exceptions = read_exceptions(root)?;
     let folders = project_folders(root)?;
     let status = std::process::Command::new("cargo")
         .current_dir(root)
@@ -336,6 +340,20 @@ mod tests {
             resave_arguments(&folders, &ex, root),
             ["--skip", skipped.as_str(), "/r/testdata/projects/a"]
         );
+    }
+
+    #[test]
+    fn req_prj_04_an_unreadable_exceptions_file_is_an_error_not_an_empty_list() {
+        let root = std::env::temp_dir().join(format!("xtask-exceptions-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        // Missing: no exceptions.
+        std::fs::create_dir_all(root.join("testdata")).unwrap();
+        assert!(read_exceptions(&root).unwrap().is_empty());
+        // Present but unreadable (a directory in its place): an error naming the file.
+        std::fs::create_dir(root.join(EXCEPTIONS_FILE)).unwrap();
+        let err = read_exceptions(&root).unwrap_err().to_string();
+        assert!(err.contains(EXCEPTIONS_FILE), "{err}");
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

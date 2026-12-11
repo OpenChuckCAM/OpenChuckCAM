@@ -57,6 +57,9 @@ fn run() -> Result<()> {
     );
     let library_dir =
         std::env::temp_dir().join(format!("openchuck-migrate-{}", std::process::id()));
+    // A directory left by an interrupted run (or an earlier process with the same id) would keep
+    // its old tools, so start from an empty one.
+    std::fs::remove_dir_all(&library_dir).ok();
     let mut library = ToolLibrary::open(&library_dir)?;
     library.install_defaults()?;
     let result = folders
@@ -78,19 +81,12 @@ fn migrate(folder: &Path, library: &ToolLibrary) -> Result<()> {
     {
         let shown = |p: &openchuck_app::setup::MachineProfile| format!("{p:#?}");
         let (before, after) = (shown(copy), shown(&z1));
-        let changed: Vec<&str> = after
-            .lines()
-            .filter(|l| !before.lines().any(|b| b == *l))
-            .collect();
+        let changed = changed_fields(&before, &after);
         println!(
             "{}: machine copy taken from the built-in {}; now: {}",
             folder.display(),
             z1.name,
-            changed
-                .iter()
-                .map(|l| l.trim())
-                .collect::<Vec<_>>()
-                .join(" ")
+            changed.join(" ")
         );
         let id = app.project().machine_id().map(str::to_owned);
         app.execute(Command::SetMachineFrom {
@@ -118,4 +114,59 @@ fn migrate(folder: &Path, library: &ToolLibrary) -> Result<()> {
     app.save()?;
     println!("{}: saved", folder.display());
     Ok(())
+}
+
+/// The fields of `after` (a `{:#?}` listing) whose value is not the one the same field has in
+/// `before`: a value that moved to another field counts as changed, because each line is
+/// compared under the path of the field it belongs to.
+fn changed_fields(before: &str, after: &str) -> Vec<String> {
+    fn keyed(text: &str) -> Vec<(String, String)> {
+        let mut stack: Vec<String> = Vec::new();
+        let mut out = Vec::new();
+        for line in text.lines() {
+            let depth = line.len() - line.trim_start().len();
+            stack.truncate(depth / 4);
+            let body = line.trim();
+            if body.starts_with('}') || body.starts_with(']') || body.starts_with(')') {
+                continue;
+            }
+            let name = body.split(':').next().unwrap_or(body).to_owned();
+            if body.ends_with('{') || body.ends_with('[') || body.ends_with('(') {
+                stack.push(name);
+            } else {
+                out.push((format!("{}/{name}", stack.join("/")), body.to_owned()));
+            }
+        }
+        out
+    }
+    let old = keyed(before);
+    keyed(after)
+        .into_iter()
+        .filter(|entry| !old.contains(entry))
+        .map(|(_, line)| line)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::changed_fields;
+
+    /// Issue #842: a value that already appears in another field is still a change.
+    #[test]
+    fn req_prj_04_a_value_moved_between_fields_is_listed() {
+        let before = "M {\n    spindle_to_axis: 72.0,\n    recommended_min_safe_z: 72.0,\n    min_clearance_radius: 45.0,\n}";
+        let after = "M {\n    spindle_to_axis: 72.0,\n    recommended_min_safe_z: 45.0,\n    min_clearance_radius: 45.0,\n}";
+        assert_eq!(
+            changed_fields(before, after),
+            ["recommended_min_safe_z: 45.0,"]
+        );
+        assert!(changed_fields(after, after).is_empty());
+    }
+
+    #[test]
+    fn req_prj_04_a_field_added_under_a_section_is_listed() {
+        let before = "M {\n    a: {\n        x: 1,\n    },\n}";
+        let after = "M {\n    a: {\n        x: 1,\n        y: 1,\n    },\n}";
+        assert_eq!(changed_fields(before, after), ["y: 1,"]);
+    }
 }

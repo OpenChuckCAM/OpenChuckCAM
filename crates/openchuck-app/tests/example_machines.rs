@@ -188,6 +188,8 @@ fn req_prj_04_every_example_and_reference_project_is_saved_at_the_current_schema
 fn req_set_01_req_tl_07_the_example_projects_hold_the_current_machine_and_tools() {
     use openchuck_project::tools::{SnapshotStatus, ToolLibrary, compare_snapshot};
     let dir = std::env::temp_dir().join(format!("openchuck-example-tools-{}", std::process::id()));
+    // A directory left by an earlier run would keep its old tools, so start empty.
+    std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
     let mut library = ToolLibrary::open(&dir).unwrap();
     library.install_defaults().unwrap();
