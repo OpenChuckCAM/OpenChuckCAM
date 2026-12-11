@@ -1684,7 +1684,7 @@ impl WorkholdingPanel {
             Ok(found) if found.is_empty() => {
                 self.findings = vec![WorkholdingFinding {
                     tab: None,
-                    text: "The tabs are in the head and tail zones and long enough for the tools."
+                    text: "The tabs are in the head and tail zones. No short tab was found beside which a tool is boxed in."
                         .to_owned(),
                     refuses: false,
                 }];
@@ -1905,7 +1905,7 @@ mod tests {
             assert!(message.contains("shorter than the tool"), "{message}");
             assert!(message.contains("of 1 Finish"), "{message}");
             assert!(
-                message.starts_with("Tab 1 is 1.000 mm long along X"),
+                message.starts_with("Tab 1 (X ") && message.contains("is 1.000 mm long along X"),
                 "{message}"
             );
             assert!(!panel.findings[0].refuses);
@@ -2350,7 +2350,7 @@ mod tests {
     /// A clean check says the tabs are long enough, not wide enough (decision
     /// 0494; CodeRabbit finding on pull request 460).
     #[test]
-    fn req_ui_25_a_clean_check_says_the_tabs_are_long_enough_for_the_tools() {
+    fn req_ui_25_a_clean_check_does_not_claim_the_tabs_are_long_enough() {
         let (dir, app, _, setup_id) = cube_project("workholding-clean-check");
         let setup = app.project().setup(setup_id).unwrap().clone();
         let mut panel = WorkholdingPanel::new(&setup);
@@ -2358,7 +2358,7 @@ mod tests {
         assert!(command.is_none());
         assert_eq!(panel.findings.len(), 1);
         let text = &panel.findings[0].text;
-        assert!(text.contains("long enough for the tools"), "{text}");
+        assert!(text.contains("No short tab was found"), "{text}");
         assert!(!text.contains("wide"), "{text}");
         assert!(
             CHECK_BUTTON_HOVER.contains("at least as long"),
