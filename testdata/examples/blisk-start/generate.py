@@ -21,7 +21,7 @@ SOURCE = REPO / "testdata/step/valid/blisk.step"
 SOURCE_SHA256 = "0e472ff5374c6bc40825a4f7e8885d69f6ac99e53fbb6dbc412104fadb55b646"
 # The project file records the model's BLAKE3 hash (testdata/projects/face_flow holds the same).
 MODEL_HASH = "blake3:883a66d9e35b50c8b8ff2e5380d698a14566c0e7d14eb92efc8dfb225de1c616"
-SCHEMA = 27
+SCHEMA = 31
 MODEL_ID = "b1150000-0000-4000-8000-000000000001"
 SETUP_ID = "b1150000-0000-4000-8000-000000000002"
 
@@ -32,7 +32,7 @@ TOOLS = {
 }
 
 # The built-in Makera Z1 profile as a project holds it (the same as testdata/projects/face_flow).
-MACHINE = """schema = 27
+MACHINE = """schema = 31
 
 [machine]
 name = "Makera Z1"
