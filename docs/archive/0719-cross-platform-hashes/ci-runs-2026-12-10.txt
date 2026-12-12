@@ -1,0 +1,26 @@
+# platform_identity on the three release platforms, from ordinary CI runs
+
+The PASS lines of the platform_identity tests, copied from the job logs (colour codes removed). Each job is one test share; the three tests are spread over the shares.
+
+## macOS arm64 (image macos-26-arm64): CI run 48454334486, push to main at 4b491a23 (10 Dec 2026)
+job 148842647567:
+2026-12-10T03:00:37.8636770Z         PASS [   0.675s] (1194/2291) openchuck-path::integration platform_identity::req_gc_07_hashes_are_repeatable
+job 148842647694:
+2026-12-10T02:59:36.7737770Z         PASS [   0.018s] (1172/2254) openchuck-path::integration platform_identity::req_gc_07_a_platform_maths_difference_is_named_in_the_step_summary
+2026-12-10T02:59:37.3387040Z         PASS [   0.575s] (1173/2254) openchuck-path::integration platform_identity::req_gc_07_req_nfr_06_evaluator_and_pose_hashes_match_the_committed_ones
+
+## Ubuntu x86-64 (image ubuntu-26.04): the same run 48454334486
+job 148841143127:
+2026-12-10T02:32:56.5507329Z         PASS [   0.013s] (381/730) openchuck-path::integration platform_identity::req_gc_07_a_platform_maths_difference_is_named_in_the_step_summary
+job 148841143199:
+2026-12-10T02:34:11.1515350Z         PASS [   0.498s] (396/772) openchuck-path::integration platform_identity::req_gc_07_req_nfr_06_evaluator_and_pose_hashes_match_the_committed_ones
+job 148841143275:
+2026-12-10T02:32:51.4410083Z         PASS [   1.295s] (401/786) openchuck-path::integration platform_identity::req_gc_07_hashes_are_repeatable
+
+## Windows x86-64 (image windows-2025-vs2026): CI run 48462911724, a pull request run at e7f02849, whose history contains main at 4b491a23 (10 Dec 2026). A push to main runs no Windows tests.
+job 148872517519:
+2026-12-10T03:38:22.8179856Z         PASS [   0.011s] (280/536) openchuck-path::integration platform_identity::req_gc_07_a_platform_maths_difference_is_named_in_the_step_summary
+job 148872517620:
+2026-12-10T03:40:06.2962660Z         PASS [   0.899s] (302/594) openchuck-path::integration platform_identity::req_gc_07_hashes_are_repeatable
+job 148872517629:
+2026-12-10T03:47:49.7361889Z         PASS [   0.957s] (299/584) openchuck-path::integration platform_identity::req_gc_07_req_nfr_06_evaluator_and_pose_hashes_match_the_committed_ones
