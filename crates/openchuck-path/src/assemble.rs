@@ -1502,6 +1502,24 @@ const MAX_BANDS: usize = 128;
 /// How many points of the profile [`banded_entry`] reads to place its bands.
 const BAND_SAMPLES: usize = 1024;
 
+/// True when `stock` gives a top over the whole disc of the cutter at `tip`
+/// up `up`, which [`banded_entry`] bounds the material between lines from.
+fn gives_top(
+    stock: &dyn crate::stock::StockModel,
+    profile: &openchuck_types::tool::profile::RevolvedProfile,
+    tip: Point3,
+    up: openchuck_types::geometry::Vec3,
+) -> bool {
+    let Ok(axis) = openchuck_types::geometry::UnitVec3::new(up) else {
+        return false;
+    };
+    let margin = stock.top_over_disc_margin().max(0.0);
+    let radius = (profile.cutting_radius() - margin).max(0.0);
+    stock
+        .top_over_disc(tip, axis, radius)
+        .is_some_and(f64::is_finite)
+}
+
 /// An entry, no further than `max_distance`, that the cutter at `tip`
 /// moving against `up` cannot reach material before, from the highest
 /// material over discs about its axis ([`StockModel::top_over_disc`]): the
@@ -1901,18 +1919,25 @@ fn footprint_entry(
         // Where the record lowers nothing the lines find, the probe is the
         // stock's own, as before the record (decision record 0750).
         let (lines, own) = less.probe(|| swept_lines(stock.stock, b.profile, tip, down, travel));
-        if lines == own {
-            let under = less.under();
-            if !under.left_by_earlier_operations() {
-                return lines;
-            }
-            let banded = banded_entry(under, b.profile, tip, -down.get(), travel, lines);
-            return match (lines, banded) {
-                (Some(l), Some(e)) => Some(l.min(e)),
-                (l, e) => l.or(e),
-            };
+        if lines == own && !less.under().left_by_earlier_operations() {
+            return lines;
         }
-        let banded = banded_entry(stock.stock, b.profile, tip, -down.get(), travel, lines);
+        // Lines bound nothing between them: where the record lowered what
+        // they find but gives no top over the cutter to bound the rest, the
+        // stock's own probe stands.
+        if lines != own && !gives_top(stock.stock, b.profile, tip, -down.get()) {
+            return own;
+        }
+        // The lines finding the same does not show that the tallest stock
+        // between them is still there: the tops over discs are read with
+        // what the record holds taken away, and the stock's own where that
+        // gives none.
+        let banded =
+            banded_entry(stock.stock, b.profile, tip, -down.get(), travel, lines).or_else(|| {
+                (lines == own)
+                    .then(|| banded_entry(less.under(), b.profile, tip, -down.get(), travel, lines))
+                    .flatten()
+            });
         return match (lines, banded) {
             (Some(l), Some(e)) => Some(l.min(e)),
             (l, e) => l.or(e),
@@ -1947,9 +1972,9 @@ fn footprint_entry(
             },
             a,
         );
-        // The same rays read the stock's own top over the footprint.
-        if let Some(d) = whole {
-            less.know_top(tip, -down.get(), -d);
+        // The rays alone bound nothing between them (decision record 0750).
+        if !gives_top(stock.stock, b.profile, tip, -down.get()) {
+            return whole;
         }
         // A stripe the earlier passes left between two cuts can be thinner
         // than the rays are apart: where the record lowers what they find,
@@ -1957,6 +1982,12 @@ fn footprint_entry(
         // does.
         if let Some(e) = banded_entry(stock.stock, b.profile, tip, -down.get(), travel, nearest) {
             nearest = Some(nearest.map_or(e, |n| n.min(e)));
+        }
+        // The record only lowers: never higher than the stock's own rays
+        // found, as before it (decision 0033 item 6). A loose top over a
+        // disc may otherwise stand above them.
+        if let (Some(n), Some(w)) = (nearest, whole) {
+            nearest = Some(n.max(w));
         }
     }
     nearest
@@ -3485,5 +3516,136 @@ mod tests {
         assert!((floor - 20.0).abs() < 1e-9, "entry {floor:.4}");
         // No further than the travel asked: 5 mm down meets nothing.
         assert_eq!(swept_entry(&spike(true), &profile, tip, down, 5.0), None);
+    }
+
+    /// A 6 mm ball with 10 mm flutes, a builder for it, and a record of
+    /// nine positions 2 mm apart about the origin with their tips at Z 1:
+    /// the cutting part reaches Z 11 (decision record 0750).
+    fn cut_round_the_origin<R>(run: impl FnOnce(&Builder<'_>, &cut_so_far::CutSoFar) -> R) -> R {
+        let machine = MachineProfile::example_x_rotary();
+        let rotary = RotaryMapping::of_profile(&machine);
+        let profile = Tool {
+            shape: ToolShape::BallEnd,
+            diameter: Millimetres(6.0),
+            flute_length: Millimetres(10.0),
+            overall_length: Millimetres(50.0),
+            shank_diameter: Millimetres(6.0),
+            flute_count: 2,
+            material: None,
+            centre_cutting: None,
+            stick_out: None,
+        }
+        .profile()
+        .unwrap();
+        let mut cut = cut_so_far::CutSoFar::new(&profile).unwrap();
+        for x in [-2.0, 0.0, 2.0] {
+            for y in [-2.0, 0.0, 2.0] {
+                let tip = rotary.to_model(
+                    AxisPosition {
+                        along: x,
+                        across: y,
+                        height: 1.0,
+                    },
+                    Degrees(0.0),
+                );
+                // At A 0 the model frame is the axes' own, the tool up Z.
+                assert_eq!((tip.x, tip.y, tip.z), (x, y, 1.0));
+                let p = CutPoint {
+                    tip,
+                    a: Degrees(0.0),
+                    contact: tip,
+                };
+                cut.add_pass(&rotary, &[p], &[]);
+            }
+        }
+        let b = Builder {
+            rotary,
+            tool_radius: 3.0,
+            profile: &profile,
+            max_feeds: machine.max_feeds,
+            collision: &AcceptAll,
+            pose: ToolPose {
+                tip: Point3::ORIGIN,
+                axis: rotary.tool_axis(Degrees(0.0)),
+                a: Degrees(0.0),
+            },
+            contact: Point3::ORIGIN,
+            segments: Vec::new(),
+            notes: Vec::new(),
+            raised_entries: 0,
+            steep_ramps: Vec::new(),
+            fallback_plunges: Vec::new(),
+            ramp_loads: Vec::new(),
+            steepened_ramps: Vec::new(),
+            nubs: Vec::new(),
+            reversed_ramps: Vec::new(),
+            on_axis_ramps: Vec::new(),
+            straight_plunges: Vec::new(),
+        };
+        run(&b, &cut)
+    }
+
+    const OVER_THE_ORIGIN: AxisPosition = AxisPosition {
+        along: 0.0,
+        across: 0.0,
+        height: 0.0,
+    };
+
+    #[test]
+    fn req_op_11_req_op_12_a_ramp_reads_the_tops_left_where_its_lines_find_the_same() {
+        // A floor at Z 0 and a 0.1 mm column to Z 10 between the lines the
+        // probe casts (its first ring is 0.75 mm out), which the earlier
+        // passes cut: the lines find the floor with or without the record,
+        // but the tops over discs with the record taken away show the
+        // column gone, so the entry starts low, never below the floor.
+        cut_round_the_origin(|b, cut| {
+            let stock = cut_so_far::Pillar {
+                slab: 0.0,
+                column: (0.375, 0.0, 10.0),
+                outer: Some(40.0),
+                discs: true,
+            };
+            let less = cut_so_far::LessCut::new(&stock, cut);
+            let view = View {
+                stock: &less,
+                wide: false,
+                less: Some(&less),
+            };
+            let d = footprint_entry(b, view, OVER_THE_ORIGIN, Degrees(0.0), 20.0, 30.0).unwrap();
+            assert!(d > 16.0, "the cut column still bounds the entry: {d}");
+            assert!(d <= 20.0 + 1e-9, "{d}");
+            // Without the record the column bounds it.
+            let whole = View {
+                stock: &stock,
+                wide: false,
+                less: None,
+            };
+            let d = footprint_entry(b, whole, OVER_THE_ORIGIN, Degrees(0.0), 20.0, 30.0).unwrap();
+            assert!(d < 10.0 + 1e-9, "{d}");
+        });
+    }
+
+    #[test]
+    fn req_op_12_a_wide_probe_lowered_by_its_rays_alone_is_not_trusted() {
+        // A slab to Z 10 that the earlier passes cut down to Z 1 about the
+        // origin, in a stock that gives no tops over discs and no reach from
+        // the rotary axis: the footprint's rays find it lower, but nothing
+        // bounds the stock between them, so the stock's own probe stands.
+        cut_round_the_origin(|b, cut| {
+            let stock = cut_so_far::Pillar {
+                slab: 10.0,
+                column: (0.375, 0.0, 10.0),
+                outer: None,
+                discs: false,
+            };
+            let less = cut_so_far::LessCut::new(&stock, cut);
+            let view = View {
+                stock: &less,
+                wide: true,
+                less: Some(&less),
+            };
+            let d = footprint_entry(b, view, OVER_THE_ORIGIN, Degrees(0.0), 20.0, 30.0).unwrap();
+            assert!((d - 10.0).abs() < 1e-9, "{d}");
+        });
     }
 }

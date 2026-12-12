@@ -78,21 +78,6 @@ const CELLS: usize = 16;
 /// little of a column.
 const LEAST_COSINE: f64 = 0.5;
 
-/// Where a stock that gives no top over a disc is probed, as fractions of
-/// the tool radius across the disc: its centre and round its rim, as a
-/// pass's own stock is across the tool's footprint.
-const RIM: [(f64, f64); 9] = [
-    (0.0, 0.0),
-    (1.0, 0.0),
-    (-1.0, 0.0),
-    (0.0, 1.0),
-    (0.0, -1.0),
-    (0.7, 0.7),
-    (0.7, -0.7),
-    (-0.7, 0.7),
-    (-0.7, -0.7),
-];
-
 /// One tool position: its tip and the unit direction from the tip up its
 /// axis.
 #[derive(Debug, Clone, Copy)]
@@ -145,6 +130,11 @@ pub(crate) struct CutSoFar {
     index: BTreeMap<(i64, u16), Vec<Filed>>,
     /// The farthest reach of any position in a sector of each slice.
     reach: BTreeMap<i64, f64>,
+    /// The nearest and farthest from the rotary axis that the counted
+    /// cutting part of any position in each `(slice, sector)` of
+    /// [`CutSoFar::index`] comes, so a query looks past those that cannot
+    /// meet its window.
+    bounds: BTreeMap<(i64, u16), (f64, f64)>,
 }
 
 /// A position as filed: its index, the angle of the middle of its axis
@@ -260,6 +250,7 @@ impl CutSoFar {
             positions: Vec::new(),
             index: BTreeMap::new(),
             reach: BTreeMap::new(),
+            bounds: BTreeMap::new(),
         })
     }
 
@@ -336,20 +327,24 @@ impl CutSoFar {
         } else {
             1.0
         };
-        if reach < 0.25 {
+        // The counted part lies within the radius of the segment of the
+        // tool's axis from its tip to the top of the cutting part.
+        let near = (rho - self.radius).max(0.0);
+        let far = p.tip.y.hypot(p.tip.z).max(end.y.hypot(end.z)) + self.radius;
+        let sector = if reach < 0.25 {
             let sector = wrap((middle * f64::from(SECTORS)).floor() as i64);
-            self.index
-                .entry((key, sector))
-                .or_default()
-                .push((i, middle, reach));
             let most = self.reach.entry(key).or_insert(0.0);
             *most = most.max(reach);
+            sector
         } else {
-            self.index
-                .entry((key, EVERY))
-                .or_default()
-                .push((i, middle, reach));
-        }
+            EVERY
+        };
+        self.index
+            .entry((key, sector))
+            .or_default()
+            .push((i, middle, reach));
+        let b = self.bounds.entry((key, sector)).or_insert((near, far));
+        *b = (b.0.min(near), b.1.max(far));
         self.positions.push(p);
     }
 
@@ -553,31 +548,43 @@ impl CutSoFar {
         // angle. Any other ray, or one near the axis, looks at every sector.
         let across = direction.x.abs() < 1e-12;
         let ray = (across && nearest_to_axis(a, b) > 1e-9).then(|| arc(a, b));
+        // How near to and far from the rotary axis the window comes: a
+        // bucket whose positions all keep outside that is passed over.
+        let (near, far) = (
+            nearest_to_axis(a, b) - 1e-9,
+            a.y.hypot(a.z).max(b.y.hypot(b.z)) + 1e-9,
+        );
+        let meets = |k: &(i64, u16)| {
+            self.bounds
+                .get(k)
+                .is_some_and(|&(lo, hi)| lo <= far && hi >= near)
+        };
         let n = f64::from(SECTORS);
         for k in key - 1..=key + 1 {
+            let all = || {
+                self.index
+                    .range((k, 0)..=(k, EVERY))
+                    .filter(|(key, _)| meets(key))
+                    .map(|(_, v)| v)
+                    .collect()
+            };
             let lists: Vec<&Vec<Filed>> = match ray {
                 Some(ray) => {
                     let most = self.reach.get(&k).copied().unwrap_or(0.0);
                     let lo = ((ray.from - most) * n).floor() as i64;
                     let hi = ((ray.from + ray.span + most) * n).floor() as i64;
-                    let every = self.index.get(&(k, EVERY));
                     if hi - lo + 1 >= i64::from(SECTORS) {
-                        self.index
-                            .range((k, 0)..=(k, EVERY))
-                            .map(|(_, v)| v)
-                            .collect()
+                        all()
                     } else {
                         (lo..=hi)
-                            .filter_map(|s| self.index.get(&(k, wrap(s))))
-                            .chain(every)
+                            .map(|s| (k, wrap(s)))
+                            .chain(std::iter::once((k, EVERY)))
+                            .filter(|key| meets(key))
+                            .filter_map(|key| self.index.get(&key))
                             .collect()
                     }
                 }
-                None => self
-                    .index
-                    .range((k, 0)..=(k, EVERY))
-                    .map(|(_, v)| v)
-                    .collect(),
+                None => all(),
             };
             for &(i, middle, spread) in lists.into_iter().flatten() {
                 if let Some(ray) = ray
@@ -686,9 +693,6 @@ pub(crate) struct LessCut<'a> {
     stock: &'a dyn StockModel,
     cut: &'a CutSoFar,
     last: Mutex<Option<Read>>,
-    /// The stock's top over the disc about a centre and axis, as the
-    /// caller has just probed it ([`LessCut::know_top`]).
-    known: Mutex<Option<([u64; 6], f64)>>,
     /// While a probe is read ([`LessCut::probe`]), the nearest the stock
     /// itself is met along its lines so far.
     own: Mutex<Option<Option<f64>>>,
@@ -700,7 +704,6 @@ impl<'a> LessCut<'a> {
             stock,
             cut,
             last: Mutex::new(None),
-            known: Mutex::new(None),
             own: Mutex::new(None),
         }
     }
@@ -728,26 +731,12 @@ impl<'a> LessCut<'a> {
         self.stock
     }
 
-    /// Tells the stock's top up `axis` from `centre` over the tool's disc,
-    /// as the caller has just probed the stock itself across the tool's
-    /// footprint, at the centre and round the rim: the same probe
-    /// [`LessCut::top_over_disc`] would make, not made twice.
-    pub(crate) fn know_top(&self, centre: Point3, axis: Vec3, top: f64) {
-        // Keyed by the axis as a disc is asked about it, made a unit.
-        if let Some(axis) = unit(axis)
-            && let Ok(mut known) = self.known.lock()
-        {
-            *known = Some((key(centre, axis.get()), top));
-        }
-    }
-
-    /// The highest any material of the stock stands up `axis` from
-    /// `centre` over the grid's disc: the stock's own top over it where it
-    /// gives one, which is never below; otherwise the highest the stock is
-    /// met along lines down the axis from above all of it, at the centre
-    /// and round the rim, as a pass's own stock is probed across the tool's
-    /// footprint (decision record 0033 item 6). `None` when the stock gives
-    /// neither.
+    /// A height up `grid.axis` from its centre that no material of the
+    /// stock stands above over the grid's disc: the stock's own top over it
+    /// where it gives one; otherwise from how far the stock reaches from the
+    /// rotary axis. Lines cast into the stock bound nothing between them, so
+    /// they are not used. `None` when the stock gives neither, and then the
+    /// record lowers no top.
     fn top(&self, grid: &Plane) -> Option<f64> {
         if let Some(top) = self
             .stock
@@ -756,24 +745,16 @@ impl<'a> LessCut<'a> {
         {
             return Some(top);
         }
-        if let Ok(known) = self.known.lock()
-            && let Some((k, top)) = *known
-            && k == key(grid.centre, grid.axis)
-        {
-            return Some(top);
-        }
+        // Every point of the stock is within `outer` of the rotary axis, so
+        // no higher up an axis across it than `outer` times the axis's part
+        // across.
         let outer = self.stock.max_radius().filter(|r| r.is_finite())?;
-        let down = unit(-grid.axis)?;
-        let start = 2.0 * outer.abs() + 1.0 - (grid.centre - Point3::ORIGIN).dot(grid.axis);
-        let r = self.cut.radius;
-        let mut top = f64::NEG_INFINITY;
-        for (u, v) in RIM {
-            let origin = grid.centre + grid.e1 * (u * r) + grid.e2 * (v * r) + grid.axis * start;
-            if let Some(t) = self.stock.ray_entry(origin, down, 2.0 * start.abs() + 1.0) {
-                top = top.max(start - t);
-            }
+        let w = grid.axis;
+        if w.x.abs() > 1e-9 {
+            return None;
         }
-        Some(top)
+        let top = outer.abs() * w.y.hypot(w.z) - (grid.centre - Point3::ORIGIN).dot(w);
+        top.is_finite().then_some(top)
     }
 
     /// The heights of the cells of the grid about `centre` across `axis`,
@@ -969,6 +950,83 @@ impl LessCut<'_> {
     }
 }
 
+/// A stock for tests: a slab 40 mm square up model Z to `slab`, and a
+/// column 0.1 mm square about `(column.0, column.1)` up to `column.2`.
+#[cfg(test)]
+#[derive(Debug)]
+pub(crate) struct Pillar {
+    pub(crate) slab: f64,
+    pub(crate) column: (f64, f64, f64),
+    /// What [`StockModel::max_radius`] gives.
+    pub(crate) outer: Option<f64>,
+    /// Whether it gives its tops over discs, as stock earlier operations
+    /// left does.
+    pub(crate) discs: bool,
+}
+
+#[cfg(test)]
+impl Pillar {
+    /// The height of the material over `(x, y)`, if any.
+    fn over(&self, x: f64, y: f64) -> Option<f64> {
+        let (cx, cy, ct) = self.column;
+        let slab = (x.abs() <= 20.0 && y.abs() <= 20.0).then_some(self.slab);
+        let column = ((x - cx).abs() <= 0.05 && (y - cy).abs() <= 0.05).then_some(ct);
+        match (slab, column) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
+    }
+}
+
+#[cfg(test)]
+impl StockModel for Pillar {
+    fn contains(&self, p: Point3) -> bool {
+        p.z >= -20.0 && self.over(p.x, p.y).is_some_and(|h| p.z <= h)
+    }
+
+    fn ray_entry(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<f64> {
+        let d = direction.get();
+        if d.x.abs() < 1e-12 && d.y.abs() < 1e-12 && d.z < 0.0 {
+            let h = self.over(origin.x, origin.y)?;
+            let t = (origin.z - h).max(0.0);
+            return (t <= max_distance && origin.z >= -20.0).then_some(t);
+        }
+        // Any other line is walked, a hundredth at a time.
+        let mut t = 0.0;
+        while t <= max_distance {
+            if self.contains(origin + d * t) {
+                return Some(t);
+            }
+            t += 0.01;
+        }
+        None
+    }
+
+    fn max_radius(&self) -> Option<f64> {
+        self.outer
+    }
+
+    fn left_by_earlier_operations(&self) -> bool {
+        self.discs
+    }
+
+    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
+        if !self.discs {
+            return None;
+        }
+        assert!(axis.get().z > 1.0 - 1e-12, "discs across model Z only");
+        let (cx, cy, ct) = self.column;
+        let near = (cx - centre.x).abs().max(0.0) - 0.05;
+        let far = (cy - centre.y).abs().max(0.0) - 0.05;
+        let top = if near.max(0.0).hypot(far.max(0.0)) <= radius {
+            self.slab.max(ct)
+        } else {
+            self.slab
+        };
+        Some(top - centre.z)
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::float_cmp)]
 mod tests {
@@ -1014,6 +1072,57 @@ mod tests {
 
     fn down() -> UnitVec3 {
         UnitVec3::new(Vec3::new(0.0, 0.0, -1.0)).unwrap()
+    }
+
+    #[test]
+    fn req_op_12_lines_cast_into_a_stock_with_no_disc_tops_bound_nothing_between_them() {
+        // Three positions of a 6 mm ball, tips at Z 0 a millimetre apart,
+        // cut through Z 10, the top of the slab. A 0.1 mm column between
+        // the lines a probe would cast stands to Z 10.05, above the cutting
+        // part: a stock that gives no tops over discs is bounded from how
+        // far it reaches from the rotary axis, never from those lines.
+        let profile = ball(6.0);
+        let cut = record(&profile, &[(-1.0, 0.0), (0.0, 0.0), (1.0, 0.0)]);
+        let up = UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap();
+        let stock = Pillar {
+            slab: 10.0,
+            column: (0.35, 0.35, 10.05),
+            outer: Some(40.0),
+            discs: false,
+        };
+        let less = LessCut::new(&stock, &cut);
+        let top = less.top_over_disc(Point3::ORIGIN, up, 3.0).unwrap();
+        assert!(top >= 10.05, "the column is still there: {top}");
+        // With no bound at all, nothing is lowered.
+        let stock = Pillar {
+            outer: None,
+            ..stock
+        };
+        let less = LessCut::new(&stock, &cut);
+        assert_eq!(less.top_over_disc(Point3::ORIGIN, up, 3.0), None);
+    }
+
+    #[test]
+    fn req_op_11_a_window_beyond_where_the_positions_reach_finds_nothing() {
+        // Many positions at one place, the cutting part up to Z 10 within
+        // 3 mm of its axis: a window from Z 30 down to Z 14 is passed over
+        // whole, and one through the part still finds it.
+        let profile = ball(6.0);
+        let tips: Vec<_> = (0..2000).map(|_| (0.0, 0.0)).collect();
+        let cut = record(&profile, &tips);
+        assert_eq!(cut.bounds.len(), 1);
+        let (near, far) = cut.bounds.values().next().copied().unwrap();
+        assert!(
+            near <= 0.0 && (10.0..=13.0 + 1e-9).contains(&far),
+            "{near} {far}"
+        );
+        let mut spans = Vec::new();
+        let origin = Point3::new(0.0, 0.0, 30.0);
+        let down = Vec3::new(0.0, 0.0, -1.0);
+        cut.covered(origin, down, (0.0, 16.0), &mut spans);
+        assert!(spans.is_empty(), "{spans:?}");
+        cut.covered(origin, down, (0.0, 25.0), &mut spans);
+        assert!(!spans.is_empty());
     }
 
     #[test]
