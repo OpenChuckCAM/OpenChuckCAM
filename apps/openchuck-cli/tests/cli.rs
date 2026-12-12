@@ -1720,10 +1720,13 @@ fn req_nfr_16_cli_version_has_every_build_fact() {
     ] {
         assert!(out.stdout.contains(label), "{label:?} in {}", out.stdout);
     }
-    // Decision 0732: a build that names no channel is the release channel.
-    if std::env::var_os("OPENCHUCK_RELEASE_CHANNEL").is_none() {
-        assert!(out.stdout.contains("Channel: Release\n"), "{}", out.stdout);
-    }
+    // Decision 0732: the text names the channel this binary was compiled for, not the one the
+    // test's environment names.
+    let channel = format!(
+        "Channel: {}\n",
+        openchuck_buildinfo::Channel::current().label()
+    );
+    assert!(out.stdout.contains(&channel), "{}", out.stdout);
     // clap names the program first; the rest is the build text.
     assert!(
         out.stdout.starts_with("openchuck-cli OpenChuckCAM "),
