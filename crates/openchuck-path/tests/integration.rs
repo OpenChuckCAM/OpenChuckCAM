@@ -150,6 +150,8 @@ mod selection_edge;
 mod simultaneous;
 #[path = "simultaneous_hidden.rs"]
 mod simultaneous_hidden;
+#[path = "simultaneous_never_cuts.rs"]
+mod simultaneous_never_cuts;
 #[path = "simultaneous_off_axis.rs"]
 mod simultaneous_off_axis;
 #[path = "simultaneous_rings.rs"]
