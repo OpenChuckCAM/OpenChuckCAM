@@ -326,12 +326,15 @@ mod tests {
         );
     }
 
-    /// A normal test build names no channel, so it is the release channel.
+    /// The build reports the channel it was compiled for (a normal test build names none, so the
+    /// release channel), whatever the test's own environment says.
     #[test]
-    fn req_nfr_16_a_build_without_a_channel_is_the_release_channel() {
-        if std::env::var_os("OPENCHUCK_RELEASE_CHANNEL").is_none() {
-            assert_eq!(BuildInfo::current().channel, Channel::Release);
-        }
+    fn req_nfr_16_the_build_reports_its_compiled_channel() {
+        assert_eq!(
+            BuildInfo::current().channel,
+            Channel::from_name(env!("OPENCHUCK_BUILD_CHANNEL"))
+        );
+        assert_eq!(Channel::current(), BuildInfo::current().channel);
     }
 
     /// NFR-16: a fact the build could not find reads "unknown", it is not left out.

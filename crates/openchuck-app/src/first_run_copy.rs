@@ -103,13 +103,65 @@ pub fn offer_due(release_app: &Path, own_app: &Path) -> bool {
 /// The error of creating the folder or writing the file.
 pub fn remember(own_app: &Path, answer: Answer) -> io::Result<()> {
     fs::create_dir_all(own_app)?;
-    fs::write(
-        own_app.join(ANSWER_FILE),
-        format!(
-            "# The answer to the first-run question: copy the release's machine profiles and tool library, or start empty.\nanswer = \"{}\"\n",
-            answer.word()
-        ),
-    )
+    let text = format!(
+        "# The answer to the first-run question: copy the release's machine profiles and tool library, or start empty.\nanswer = \"{}\"\n",
+        answer.word()
+    );
+    // Written to a staging file of its own for this attempt (a name no other attempt or link
+    // shares, created exclusively so nothing is written through a link) and renamed, so a failed
+    // write never leaves a partial answer file that would count as an answer.
+    static ATTEMPT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let attempt = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = own_app.join(format!(
+        "{ANSWER_FILE}.{}-{attempt}.tmp",
+        std::process::id()
+    ));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)?;
+    let saved = io::Write::write_all(&mut file, text.as_bytes())
+        .and_then(|()| file.sync_all())
+        .and_then(|()| {
+            drop(file);
+            fs::rename(&temp, own_app.join(ANSWER_FILE))
+        });
+    if saved.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    saved
+}
+
+/// An error when `path` is a symbolic link: nothing is written through it, because it may lead
+/// into the release's folders (decision 0732).
+fn refuse_link(path: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(io::Error::other(format!(
+            "{} is a symbolic link, so nothing is written through it",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Takes back the files a failed attempt made, and says so in `error` when one cannot be
+/// removed, so the message never claims the folders are as they were when they are not.
+fn roll_back(created: &[PathBuf], error: io::Error) -> io::Error {
+    let left = created
+        .iter()
+        .filter(|file| fs::remove_file(file).is_err() && file.exists())
+        .count();
+    if left == 0 {
+        error
+    } else {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "{error}; {} could not be taken back",
+                openchuck_path::counted(left, "copied file", "copied files")
+            ),
+        )
+    }
 }
 
 /// Copies the files of `from` into `to`, keeping the folders, unchanged. A file that exists in
@@ -123,6 +175,7 @@ fn copy_tree(from: &Path, to: &Path, created: &mut Vec<PathBuf>) -> io::Result<u
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
         Err(error) => return Err(error),
     };
+    refuse_link(to)?;
     let mut copied = 0;
     for entry in entries {
         let entry = entry?;
@@ -131,12 +184,6 @@ fn copy_tree(from: &Path, to: &Path, created: &mut Vec<PathBuf>) -> io::Result<u
         if kind.is_dir() {
             copied += copy_tree(&entry.path(), &target, created)?;
         } else if kind.is_file() {
-            if fs::symlink_metadata(to).is_ok_and(|m| m.file_type().is_symlink()) {
-                return Err(io::Error::other(format!(
-                    "{} is a symbolic link, so nothing is written through it",
-                    to.display()
-                )));
-            }
             fs::create_dir_all(to)?;
             let mut source = fs::File::open(entry.path())?;
             match fs::OpenOptions::new()
@@ -164,22 +211,20 @@ fn copy_tree(from: &Path, to: &Path, created: &mut Vec<PathBuf>) -> io::Result<u
 /// # Errors
 ///
 /// The error of reading a source file or writing a copy; the files this attempt wrote are
-/// removed and the answer is not remembered, so the question is asked again.
+/// removed and the answer is not remembered, so the question is asked again; the same when the
+/// answer itself cannot be remembered. A symbolic link as `own_app` or as one of its folders is
+/// refused.
 pub fn copy_from_release(release_app: &Path, own_app: &Path) -> io::Result<CopyReport> {
+    refuse_link(own_app)?;
     let (from, to) = (folders_in(release_app), folders_in(own_app));
     let mut created = Vec::new();
     let copied = copy_tree(&from.machines, &to.machines, &mut created)
         .and_then(|machines| Ok((machines, copy_tree(&from.tools, &to.tools, &mut created)?)));
     let (machines, tools) = match copied {
         Ok(counts) => counts,
-        Err(error) => {
-            // Take back what this attempt wrote, a truncated file included, so the folders are
-            // as they were and the question comes again.
-            for file in &created {
-                let _ = fs::remove_file(file);
-            }
-            return Err(error);
-        }
+        // Take back what this attempt wrote, a truncated file included, so the folders are as
+        // they were and the question comes again.
+        Err(error) => return Err(roll_back(&created, error)),
     };
     let machine_problems = openchuck_project::machines::list_library(&to.machines)
         .map_or(0, |list| {
@@ -187,7 +232,11 @@ pub fn copy_from_release(release_app: &Path, own_app: &Path) -> io::Result<CopyR
         });
     let tool_problems = openchuck_project::tools::ToolLibrary::open(&to.tools)
         .map_or(0, |library| library.problems().len());
-    remember(own_app, Answer::Copy)?;
+    // If the answer cannot be kept, the copy is taken back as well: the dialog promises another
+    // offer, and a library that is no longer empty would end it.
+    if let Err(error) = remember(own_app, Answer::Copy) {
+        return Err(roll_back(&created, error));
+    }
     Ok(CopyReport {
         machines,
         tools,
@@ -207,9 +256,12 @@ pub fn start_up_tools(
     if offer_due(release_app, own_app) {
         return None;
     }
-    Some(crate::library::install_default_tools(
-        &folders_in(own_app).tools,
-    ))
+    if release_app == own_app {
+        return Some(crate::library::install_default_tools(
+            &folders_in(own_app).tools,
+        ));
+    }
+    Some(install_default_tools_after_answer(own_app))
 }
 
 /// Installs the default tools into `own_app`'s library after the first-run answer; the ones a
@@ -217,11 +269,20 @@ pub fn start_up_tools(
 ///
 /// # Errors
 ///
-/// The error of installing.
+/// The error of installing, or of a symbolic link where the folders should be.
 pub fn install_default_tools_after_answer(
     own_app: &Path,
 ) -> Result<openchuck_project::tools::InstallReport, openchuck_project::ProjectError> {
-    crate::library::install_default_tools(&folders_in(own_app).tools)
+    let tools = folders_in(own_app).tools;
+    // A link here would take the default tools and the ledger into the folder it points at, the
+    // release's tools folder included (decision 0732: never written).
+    for path in [own_app, tools.as_path()] {
+        refuse_link(path).map_err(|source| openchuck_project::ProjectError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    }
+    crate::library::install_default_tools(&tools)
 }
 
 /// The release's and this channel's application folders, when the configuration folder is
@@ -575,5 +636,116 @@ mod tests {
         let before = tree(&t.release());
         assert!(copy_from_release(&t.release(), &t.own()).is_err());
         assert_eq!(tree(&t.release()), before);
+    }
+
+    /// A pre-release `tools` link is refused even when the release's tools sit only in a sub
+    /// folder, and a link as the pre-release's own application folder is refused.
+    #[cfg(unix)]
+    #[test]
+    fn req_set_01_a_link_is_refused_whatever_the_release_holds() {
+        let s = Scratch::new("destlink-deep");
+        write(&s.release().join("tools/tool-sets/mine.toml"), "set\n");
+        let target = s.0.join("elsewhere");
+        fs::create_dir_all(&target).unwrap();
+        fs::create_dir_all(s.own()).unwrap();
+        std::os::unix::fs::symlink(&target, s.own().join("tools")).unwrap();
+        assert!(copy_from_release(&s.release(), &s.own()).is_err());
+        assert!(tree(&target).is_empty(), "{:?}", tree(&target));
+        let t = Scratch::new("ownlink");
+        release_with_files(&t);
+        let target = t.0.join("elsewhere");
+        fs::create_dir_all(&target).unwrap();
+        std::os::unix::fs::symlink(&target, t.own()).unwrap();
+        assert!(copy_from_release(&t.release(), &t.own()).is_err());
+        assert!(tree(&target).is_empty(), "{:?}", tree(&target));
+    }
+
+    /// Decision 0732: "Start empty" with a link where the pre-release's tools folder or
+    /// application folder should be installs nothing through it, so the release's tools folder
+    /// stays as it was.
+    #[cfg(unix)]
+    #[test]
+    fn req_set_01_req_tl_12_default_tools_are_not_installed_through_a_link() {
+        let s = Scratch::new("toollink");
+        release_with_files(&s);
+        let before = tree(&s.release());
+        fs::create_dir_all(s.own()).unwrap();
+        std::os::unix::fs::symlink(s.release().join("tools"), s.own().join("tools")).unwrap();
+        assert!(install_default_tools_after_answer(&s.own()).is_err());
+        assert!(matches!(
+            start_up_tools(&s.release(), &s.own()),
+            Some(Err(_)) | None
+        ));
+        assert_eq!(tree(&s.release()), before);
+        let t = Scratch::new("applink");
+        release_with_files(&t);
+        let before = tree(&t.release());
+        std::os::unix::fs::symlink(t.release(), t.own()).unwrap();
+        assert!(install_default_tools_after_answer(&t.own()).is_err());
+        assert_eq!(tree(&t.release()), before);
+    }
+
+    /// If the answer cannot be remembered after both copies, the copies are taken back, so the
+    /// question is offered again as the dialog promises.
+    #[test]
+    fn req_set_01_req_nfr_07_a_copy_whose_answer_cannot_be_kept_is_taken_back() {
+        let s = Scratch::new("answer");
+        release_with_files(&s);
+        // A folder where the answer file goes.
+        fs::create_dir_all(s.own().join(ANSWER_FILE)).unwrap();
+        let before = tree(&s.own());
+        assert!(copy_from_release(&s.release(), &s.own()).is_err());
+        assert_eq!(tree(&s.own()), before);
+        assert!(!s.own().join("tools/t1.toml").exists());
+    }
+
+    /// A failed save of the answer leaves no answer file and no partial file, so the offer is
+    /// made again.
+    #[test]
+    fn req_set_01_req_nfr_07_a_failed_save_leaves_no_answer_file() {
+        let s = Scratch::new("atomic");
+        fs::create_dir_all(s.own().join(ANSWER_FILE)).unwrap();
+        assert!(remember(&s.own(), Answer::Copy).is_err());
+        assert_no_staging_files(&s.own());
+        let t = Scratch::new("atomic-ok");
+        remember(&t.own(), Answer::StartEmpty).unwrap();
+        assert!(t.own().join(ANSWER_FILE).is_file());
+        assert_no_staging_files(&t.own());
+    }
+
+    /// No file of the staging kind is left in `dir`.
+    fn assert_no_staging_files(dir: &Path) {
+        let left: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Each save attempt stages in a file of its own, and a link planted at the old shared
+    /// staging name is never written through into the release's folder.
+    #[cfg(unix)]
+    #[test]
+    fn req_set_01_the_answer_is_staged_exclusively_and_never_through_a_link() {
+        let s = Scratch::new("staging");
+        release_with_files(&s);
+        let before = tree(&s.release());
+        fs::create_dir_all(s.own()).unwrap();
+        std::os::unix::fs::symlink(
+            s.release().join("machines/mine.toml"),
+            s.own().join(format!("{ANSWER_FILE}.tmp")),
+        )
+        .unwrap();
+        remember(&s.own(), Answer::StartEmpty).unwrap();
+        assert_eq!(tree(&s.release()), before, "the release is untouched");
+        assert!(s.own().join(ANSWER_FILE).is_file());
+        // Two saves in a row both succeed: no shared staging name to consume.
+        remember(&s.own(), Answer::Copy).unwrap();
+        assert!(
+            fs::read_to_string(s.own().join(ANSWER_FILE))
+                .unwrap()
+                .contains("copy")
+        );
     }
 }
