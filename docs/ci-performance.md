@@ -14,7 +14,7 @@ Rules for any change that adds tests, jobs or build settings, or touches `.githu
 | --- | --- |
 | Draft pull request | `Detect changes` and Fast checks only; `CI required checks` fails by design (0055) |
 | Ready pull request | Everything due by the path filters, on Windows and Linux; macOS builds every target and runs UI smoke and the STEP kernel job, but no macOS test share and no macOS Each library alone (0516) |
-| Push to `main` | Light when the merged tree is the tested tree (Ubuntu and macOS tests, macOS Each library alone), full otherwise (0358, 0516) |
+| Push to `main` | Light when the merged tree is the tree a green pull request run tested (its `CI required checks` passed, waived macOS jobs included): Fast checks, the Ubuntu build without its test shares, and the macOS build, tests and Each library alone. Full otherwise, including every merged tree no pull request tested (0358, 0516, [0757](decisions/0757-a-light-run-on-main-does-not-test-the-tested-tree-again.md)) |
 | Nightly | The full `ci.yml` matrix at 04:23 UTC, coverage (0102), fuzz, sanitizer, long tests, beta |
 
 A macOS job that no hosted runner took (cancelled, no steps, annotated "not acquired by Runner of type hosted") does not fail `CI required checks`; the job summary lists each one ([0745](decisions/0745-a-macos-job-no-runner-took-does-not-block-the-merge.md)). Any other cancelled or failed job still does.

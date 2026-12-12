@@ -12,10 +12,12 @@
 #   docs/dependencies.md, docs/open-items.md and docs/decisions/**), so Fast checks run on a
 #   Markdown-only pull request that changes one of those, and the heavy jobs do not.
 #
-# Light run on `main` (decision 0358, Option 4): a push to `main` whose commit has exactly the git tree
-# that a full, green pull request run already tested (the `tested-tree` artifact of that run) runs only
-# the fast checks, the Ubuntu build and tests, and the macOS build, tests and Each library alone (`mode`
-# = light; a pull request does not test on macOS, decision 0516, option C); every other push, and every
+# Light run on `main` (decision 0358, Option 4, as amended by decision 0757): a push to `main` whose
+# commit has exactly the git tree that a full, green pull request run already tested (the
+# `tested-tree` artifact of that run; green includes a run that failed only on macOS jobs waived by
+# decision 0745) runs only the fast checks, the Ubuntu build without its test shares (the pull
+# request ran them on this tree), and the macOS build, tests and Each library alone (`mode` = light;
+# a pull request does not test on macOS, decision 0516, option C); every other push, and every
 # scheduled or manual run, runs the full matrix. Any error while deciding means full.
 #
 # Build once, test wide (decision 0516, option C): per system, `build-and-test.yml` makes one nextest
@@ -226,7 +228,8 @@ jobs:
 
       # Which run this is (decision 0358, Option 4). A scheduled run is full and due everywhere. A push to
       # `main` is light only when the pushed commit's git tree is the tree a full green pull request run
-      # tested; every failure, ambiguity or missing piece below means full.
+      # tested (green: `CI required checks` passed, decision 0757); every failure, ambiguity or missing
+      # piece below means full.
       - name: Work out the run mode and the due jobs
         id: mode
         shell: bash
@@ -303,8 +306,9 @@ jobs:
   # archive. Each system is its own job here, so a system's shares wait only for its own build, not
   # for the slowest system's. The share counts come from `tools/ci/main-run-mode.sh`: Windows 8 and
   # Ubuntu 6; macOS 2 on a push to `main` (light or full) and on scheduled and manual runs, and 0 on a
-  # pull request (it builds every target, runs no share); an empty count skips the system (Windows on
-  # a light run). Windows is listed first.
+  # pull request (it builds every target, runs no share). Ubuntu is 0 on a light run (built, its
+  # shares already ran on the pull request, decision 0757). An empty count skips the system (Windows
+  # on a light run). Windows is listed first.
   bt-windows:
     name: Windows
     needs: changes
