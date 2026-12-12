@@ -149,8 +149,8 @@ fn flat(d: f64) -> Tool {
 
 /// The deepest any point of `inside` (sorted by X) is in the flat tool of
 /// radius `radius` at any place along the path's moves, rapids and links
-/// included, sampled every `step` mm (A turns counted at the blades' tips),
-/// with where.
+/// included, sampled every `step` mm (A turns counted at the furthest point
+/// from the rotary axis), with where.
 fn deepest(
     f: &Fixture,
     path: &GeneratedPath,
@@ -158,6 +158,12 @@ fn deepest(
     radius: f64,
     step: f64,
 ) -> (f64, String) {
+    // The furthest any point is from the rotary axis (X): the leaning
+    // blades' outer corners reach well past their tips' radius.
+    let outer = inside
+        .iter()
+        .map(|p| p.y.hypot(p.z))
+        .fold(0.0_f64, f64::max);
     let mut worst = (0.0, String::new());
     let mut previous: Option<openchuck_types::ir::ToolPose> = None;
     for (i, s) in path.group.segments.iter().enumerate() {
@@ -170,7 +176,7 @@ fn deepest(
         let reach = (p1.along - p0.along)
             .hypot(p1.across - p0.across)
             .hypot(p1.height - p0.height)
-            + (end.a.0 - start.a.0).abs().to_radians() * TIP;
+            + (end.a.0 - start.a.0).abs().to_radians() * outer;
         let n = ((reach / step).ceil() as usize).max(1);
         for k in 0..=n {
             let t = k as f64 / n as f64;
@@ -184,9 +190,10 @@ fn deepest(
             let axis = f.rotary.tool_axis(a).get();
             // The tool axis is square to the rotary axis (X), so a point in
             // the tool is within its radius of the tip in X, and further from
-            // the rotary axis than the tip is along the tool axis.
+            // the rotary axis than the tip is along the tool axis: no point
+            // is in a tool whose tip is that far out beyond `outer`.
             assert!(axis.x.abs() < 1e-9);
-            if tip.y * axis.y + tip.z * axis.z >= TIP {
+            if tip.y * axis.y + tip.z * axis.z >= outer {
                 continue;
             }
             let lo = inside.partition_point(|p| p.x <= tip.x - radius);
