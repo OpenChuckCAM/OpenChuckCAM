@@ -623,7 +623,9 @@ jobs:
         run: cargo xtask deps
       - name: SPDX headers and crate licences (NFR-10)
         id: licences
-        if: always() && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.records == 'true')
+        # Every run, light ones too: it scans every .yml and .yaml file (.github/ included), which no
+        # path filter above covers, and xtask is built by the conflicts step anyway (issue #1006).
+        if: always()
         run: cargo xtask licences
       - name: Dependency pins and records (NFR-14)
         id: records
@@ -745,7 +747,7 @@ jobs:
           repo=false; if [ "$RUST" = true ] || [ "$RECORDS" = true ]; then repo=true; fi
           check rustfmt "$RUST" "$FMT"
           check "xtask deps" "$repo" "$DEPS"
-          check "xtask licences" "$repo" "$LICENCES"
+          check "xtask licences" true "$LICENCES"
           check "xtask records" "$repo" "$RECORDS_STEP"
           check "xtask testdata" "$repo" "$TESTDATA"
           check "xtask conflicts" true "$CONFLICTS"
