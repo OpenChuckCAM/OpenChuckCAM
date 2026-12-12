@@ -38,6 +38,7 @@
 //!    (rapids, plunges, retracts) use the tool tip for the length.
 
 mod beside;
+mod cut_so_far;
 pub(crate) use beside::Allowance;
 mod entry;
 mod pass_shape;
@@ -715,6 +716,11 @@ pub(crate) fn assemble_limited(
         straight_plunges: Vec::new(),
     };
 
+    // A ramp starts above what this operation's earlier passes have left,
+    // not above the stock it was given (issue #1035 B, decision 0750).
+    let mut cut = (entry.style == crate::params::EntryStyle::Ramp)
+        .then(|| cut_so_far::CutSoFar::new(input.tool))
+        .flatten();
     let entry = entry::Entry::new(input, common, entry, beside)?;
     let entry_nub_radius = entry.nub_radius();
     if entry_nub_radius > 0.0 {
@@ -759,9 +765,18 @@ pub(crate) fn assemble_limited(
             continue;
         }
         let pass_rapids = rapids.get(i).map_or(&[][..], Vec::as_slice);
+        let less = cut
+            .as_ref()
+            .filter(|c| !c.is_empty())
+            .map(|c| cut_so_far::LessCut::new(stock.stock, c));
+        let entry_stock = less.as_ref().map_or(stock, |l| View {
+            stock: l,
+            wide: stock.wide,
+            less: Some(l),
+        });
         // Where the entry starts, when it is not over the first cut point
         // (a ramp round a ring, decision 0543): the link goes there.
-        let entry_start = entry.start(&b, input, stock, common, i, points, pass_rapids)?;
+        let entry_start = entry.start(&b, input, entry_stock, common, i, points, pass_rapids)?;
         let head = entry_start.as_ref().unwrap_or(head);
         // Where the next pass starts a short way on, a link that stays down
         // replaces the lift and the drop (OP-14, issues #1171 and #1160).
@@ -887,7 +902,7 @@ pub(crate) fn assemble_limited(
             }
             linked?;
         }
-        entry.enter(&mut b, input, stock, common, i, points, pass_rapids)?;
+        entry.enter(&mut b, input, entry_stock, common, i, points, pass_rapids)?;
         let doubling = rapids.get(i).filter(|r| !r.is_empty());
         let contacts = match doubling {
             Some(_) => points.iter().map(|p| p.contact).collect(),
@@ -918,6 +933,9 @@ pub(crate) fn assemble_limited(
             }
         }
         entry.exit(&mut b, common, input, stock, i, points, pass_rapids)?;
+        if let Some(cut) = cut.as_mut() {
+            cut.add_pass(&rotary, points, pass_rapids);
+        }
     }
 
     leave(
@@ -1402,13 +1420,36 @@ const SWEPT_RINGS: u32 = 4;
 /// sliver is only the rim of the footprint, where the miss is the 0.007 mm
 /// above. The stock earlier operations left (SIM-06) is not convex: roughing
 /// can leave a column of one cell standing anywhere under the cutter (issue
-/// #801). On that stock, where the model gives
+/// #801), and nor is the stock less what this operation's earlier passes cut
+/// (decision record 0750), where a stripe between two cuts can stand under the
+/// cutter. On those stocks, where the model gives
 /// [`StockModel::top_over_disc`], the entry is also bounded from the highest
 /// material over discs of the cutter ([`banded_entry`]), which cannot miss
 /// material between lines. `None` means no line met material and no disc
 /// holds any within reach, and the caller then descends to the approach
 /// distance above the goal; it is not a measured clearance.
 pub(crate) fn swept_entry(
+    stock: &dyn crate::stock::StockModel,
+    profile: &openchuck_types::tool::profile::RevolvedProfile,
+    tip: Point3,
+    direction: openchuck_types::geometry::UnitVec3,
+    max_distance: f64,
+) -> Option<f64> {
+    let mut best = swept_lines(stock, profile, tip, direction, max_distance);
+    if stock.left_by_earlier_operations() {
+        // The lines give an entry the cutter reaches no later than; the
+        // discs one it reaches no earlier than. The earlier counts.
+        let up = -direction.get();
+        if let Some(e) = banded_entry(stock, profile, tip, up, max_distance, best) {
+            best = Some(best.map_or(e, |b| b.min(e)));
+        }
+    }
+    best
+}
+
+/// The entry [`swept_entry`] finds along its lines alone, before any bound
+/// from the tops over discs.
+fn swept_lines(
     stock: &dyn crate::stock::StockModel,
     profile: &openchuck_types::tool::profile::RevolvedProfile,
     tip: Point3,
@@ -1440,13 +1481,6 @@ pub(crate) fn swept_entry(
             if let Some(e) = stock.ray_entry(origin, direction, max_distance) {
                 best = Some(best.map_or(e, |b| b.min(e)));
             }
-        }
-    }
-    if stock.left_by_earlier_operations() {
-        // The lines give an entry the cutter reaches no later than; the
-        // discs one it reaches no earlier than. The earlier counts.
-        if let Some(e) = banded_entry(stock, profile, tip, up, max_distance, best) {
-            best = Some(best.map_or(e, |b| b.min(e)));
         }
     }
     best
@@ -1762,6 +1796,7 @@ fn stay_down_link(
     let wide = View {
         stock,
         wide: !earlier,
+        less: None,
     };
     let (dx, dy) = (to.along - from.along, to.across - from.across);
     let len = dx.hypot(dy);
@@ -1825,6 +1860,11 @@ fn stay_down_link(
 pub(crate) struct View<'a> {
     stock: &'a dyn StockModel,
     wide: bool,
+    /// Where `stock` is the stock less what this operation's earlier passes
+    /// cut (decision record 0750), that stock. What is left is not convex,
+    /// so where the record lowers what the probe's lines find, the entry is
+    /// also bounded from its tops over discs.
+    less: Option<&'a cut_so_far::LessCut<'a>>,
 }
 
 /// The distance down from `from_height` at which the tool, held at `at` with
@@ -1852,21 +1892,68 @@ fn footprint_entry(
             },
             a,
         );
-        return swept_entry(stock.stock, b.profile, tip, down, travel);
+        let Some(less) = stock.less else {
+            return swept_entry(stock.stock, b.profile, tip, down, travel);
+        };
+        // Where the record lowers nothing the lines find, the probe is the
+        // stock's own, as before the record (decision record 0750).
+        let (lines, own) = less.probe(|| swept_lines(stock.stock, b.profile, tip, down, travel));
+        if lines == own {
+            let under = less.under();
+            if !under.left_by_earlier_operations() {
+                return lines;
+            }
+            let banded = banded_entry(under, b.profile, tip, -down.get(), travel, lines);
+            return match (lines, banded) {
+                (Some(l), Some(e)) => Some(l.min(e)),
+                (l, e) => l.or(e),
+            };
+        }
+        let banded = banded_entry(stock.stock, b.profile, tip, -down.get(), travel, lines);
+        return match (lines, banded) {
+            (Some(l), Some(e)) => Some(l.min(e)),
+            (l, e) => l.or(e),
+        };
     }
-    let mut nearest: Option<f64> = None;
-    let probes = &FOOTPRINT[..];
-    for &(u, v) in probes {
-        let origin = b.rotary.to_model(
+    let rays = |model: &dyn StockModel| {
+        let mut nearest: Option<f64> = None;
+        for &(u, v) in &FOOTPRINT {
+            let origin = b.rotary.to_model(
+                AxisPosition {
+                    along: at.along + u * b.tool_radius,
+                    across: at.across + v * b.tool_radius,
+                    height: from_height,
+                },
+                a,
+            );
+            if let Some(d) = model.ray_entry(origin, down, travel) {
+                nearest = Some(nearest.map_or(d, |n| n.min(d)));
+            }
+        }
+        nearest
+    };
+    let Some(less) = stock.less else {
+        return rays(stock.stock);
+    };
+    let (mut nearest, whole) = less.probe(|| rays(stock.stock));
+    if nearest != whole {
+        let tip = b.rotary.to_model(
             AxisPosition {
-                along: at.along + u * b.tool_radius,
-                across: at.across + v * b.tool_radius,
                 height: from_height,
+                ..at
             },
             a,
         );
-        if let Some(d) = stock.stock.ray_entry(origin, down, travel) {
-            nearest = Some(nearest.map_or(d, |n| n.min(d)));
+        // The same rays read the stock's own top over the footprint.
+        if let Some(d) = whole {
+            less.know_top(tip, -down.get(), -d);
+        }
+        // A stripe the earlier passes left between two cuts can be thinner
+        // than the rays are apart: where the record lowers what they find,
+        // the tops over discs of the cutter bound it, as [`swept_entry`]
+        // does.
+        if let Some(e) = banded_entry(stock.stock, b.profile, tip, -down.get(), travel, nearest) {
+            nearest = Some(nearest.map_or(e, |n| n.min(e)));
         }
     }
     nearest
@@ -1988,7 +2075,11 @@ fn local_link_height(
             across: from.across + f * (to.across - from.across),
             height: link_height,
         };
-        let wide = View { stock, wide: true };
+        let wide = View {
+            stock,
+            wide: true,
+            less: None,
+        };
         if let Some(d) = footprint_entry(b, wide, at, a, link_height, 2.0 * link_height.abs() + 1.0)
         {
             top = top.max(link_height - d);
@@ -2004,10 +2095,12 @@ fn view<'a>(stocks: &'a [Option<PassStock>], i: usize, input: &'a StrategyInput<
         Some(s) => View {
             stock: s.0.as_ref(),
             wide: true,
+            less: None,
         },
         None => View {
             stock: input.stock,
             wide: false,
+            less: None,
         },
     }
 }

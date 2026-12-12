@@ -599,8 +599,13 @@ impl<'a> Entry<'a> {
             .with_setting(crate::params::names::ALLOW_SINGLE_POINT_PLUNGE));
         }
         let depth = plunge_depth(b, stock, common, head)?;
-        b.fallback_plunges.push((pass, reason, depth));
-        b.straight_plunges.push(pass);
+        // A descent into no material, where the operation's earlier passes
+        // have cut all there was (decision 0750), loads nothing: it is not
+        // a plunge to name, nor one a tool that cannot plunge must refuse.
+        if depth > EPS {
+            b.fallback_plunges.push((pass, reason, depth));
+            b.straight_plunges.push(pass);
+        }
         Ok(())
     }
 
