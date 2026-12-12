@@ -271,7 +271,9 @@ priority = 79
 # 3 degrees with 1 mm steps, 182 s uninstrumented alone on one test thread (4 vCPU). It
 # is the only public case found that reaches both the end-face ring and the short
 # steps, and coarser steps reach neither. Default runs it; coverage excludes it and the
-# nightly long run selects it.
+# nightly long run selects it. Lane PATH-QUALITY, 10 Dec 2026 (decision 0750, amended):
+# 178 s alone with the ramp's cut record and its tops over discs, against 100 s without
+# them on the same container.
 # Lane LARGEPATH, 6 Nov 2026 (coordinator's request), uninstrumented and alone on 4 vCPU:
 # tab_zone_clearance's roughing and rest round a tab 351.9 s (634 s on a busy Windows CI
 # share), the playback panel's final cut part after play to end 77.5 s (182 s on CI).
