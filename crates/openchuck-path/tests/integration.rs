@@ -136,6 +136,8 @@ mod rest;
 mod ring_steps;
 #[path = "roughing.rs"]
 mod roughing;
+#[path = "roughing_blade_corners.rs"]
+mod roughing_blade_corners;
 #[path = "roughing_region.rs"]
 mod roughing_region;
 #[path = "rounding_noise.rs"]

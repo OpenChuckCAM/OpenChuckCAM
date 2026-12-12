@@ -1616,6 +1616,9 @@ const STAY_DOWN_BATCH: usize = 8;
 /// It is safe when all of these hold, and otherwise nothing is written and
 /// the link is made as before:
 /// - the two ends are no more than [`STAY_DOWN_REACH`] tool radii apart;
+/// - both ends are proven clear of the part, to within the tolerance (a
+///   thin wall beside an end can hide the part from the measure; issue
+///   #1235);
 /// - the part's surface is no nearer the tool anywhere on the move than it is
 ///   at the nearer end, less the tolerance, proven over the whole move by the
 ///   gap query ([`crate::gap`]), the A turn included;
@@ -1663,6 +1666,16 @@ fn stay_down_link(
     // the farther's allowance.
     let (e0, e1) = (at_end(t0, a0), at_end(t1, a1));
     if (e0 - e1).abs() > tolerance {
+        return Ok(StayDown::Declined);
+    }
+    // Each end must be proven clear of every face it stands over. Beside a
+    // wall thinner than the query's limit, such as a blade, the measure also
+    // counts the wall's far face, under which the tool stands, so an end
+    // reads below the part though it is clear of it; and a move through the
+    // wall reads no lower than that (both can reach `-limit`), so "no nearer
+    // than the ends" would prove nothing (issue #1235). Such a link is made
+    // as before, with a lift.
+    if e0.min(e1) < -tolerance {
         return Ok(StayDown::Declined);
     }
     let allowed = e0.min(e1) - tolerance;
