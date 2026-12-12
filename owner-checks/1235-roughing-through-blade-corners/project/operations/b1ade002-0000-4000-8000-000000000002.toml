@@ -1,0 +1,16 @@
+schema = 31
+id = "b1ade002-0000-4000-8000-000000000002"
+order = "V"
+name = "Rough"
+setup = "841163e9-f948-41d9-bb68-d9dc56906f17"
+strategy = "rotary_roughing"
+tool = "c0de0001-0000-4000-8000-000000000101"
+selections = []
+
+[parameters]
+adaptive_spacing = false
+direction = "along the length of the part"
+entry = "plunge"
+stock_to_leave = 0.3
+start_angle = 7.5
+stepdown = 1.0
