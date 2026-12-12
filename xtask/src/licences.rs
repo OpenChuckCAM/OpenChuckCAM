@@ -111,4 +111,46 @@ mod tests {
             "\n\n\n\n\n// SPDX-License-Identifier: AGPL-3.0-or-later\n"
         ));
     }
+
+    #[test]
+    fn req_nfr_10_headerless_yaml_under_github_is_collected() {
+        let root = std::env::temp_dir().join(format!("licences-collect-{}", std::process::id()));
+        let github = root.join(".github");
+        std::fs::create_dir_all(&github).unwrap();
+        std::fs::write(github.join("FUNDING.yml"), "buy_me_a_coffee: x\n").unwrap();
+        let mut files = Vec::new();
+        collect(&root, &mut files).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(files.len(), 1);
+        let text = "buy_me_a_coffee: x\n";
+        assert!(!has_header(text));
+    }
+
+    /// The scan covers every `.yml`, so a light CI run (no Rust, no register change) must run it
+    /// too: its step has no path-filter condition and the aggregator treats it as always due.
+    #[test]
+    fn req_nfr_10_the_licences_check_runs_on_a_light_ci_run() {
+        let ci = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/ci.yml"),
+        )
+        .unwrap()
+        // A Windows checkout may use CRLF line endings.
+        .replace("\r\n", "\n");
+        let step = ci
+            .split("      - name: SPDX headers and crate licences (NFR-10)\n")
+            .nth(1)
+            .and_then(|rest| rest.split("\n      - name:").next())
+            .expect("the licences step is in ci.yml");
+        assert!(step.contains("run: cargo xtask licences"));
+        let condition = step
+            .lines()
+            .find(|l| l.trim_start().starts_with("if:"))
+            .expect("the step has a condition")
+            .trim();
+        assert_eq!(condition, "if: always()", "no path filter may turn it off");
+        assert!(
+            ci.contains("check \"xtask licences\" true \"$LICENCES\""),
+            "the aggregator must require the check on every run"
+        );
+    }
 }
