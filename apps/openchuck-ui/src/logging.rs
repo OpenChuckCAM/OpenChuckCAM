@@ -564,10 +564,14 @@ mod tests {
         );
         assert_eq!(exe_log_folder(Path::new("/"), pre), None);
         // The per-user folders were separate already.
-        assert_ne!(
-            user_folder(Platform::Unix, |n| (n == "HOME").then(|| "/h".into()), rel),
-            user_folder(Platform::Unix, |n| (n == "HOME").then(|| "/h".into()), pre)
+        let home = std::env::temp_dir();
+        let var = |n: &str| (n == "HOME").then(|| home.clone().into_os_string());
+        let (a, b) = (
+            user_folder(Platform::Unix, var, rel),
+            user_folder(Platform::Unix, var, pre),
         );
+        assert!(a.is_some() && b.is_some());
+        assert_ne!(a, b);
     }
 
     #[test]

@@ -103,13 +103,18 @@ pub fn offer_due(release_app: &Path, own_app: &Path) -> bool {
 /// The error of creating the folder or writing the file.
 pub fn remember(own_app: &Path, answer: Answer) -> io::Result<()> {
     fs::create_dir_all(own_app)?;
-    fs::write(
-        own_app.join(ANSWER_FILE),
-        format!(
-            "# The answer to the first-run question: copy the release's machine profiles and tool library, or start empty.\nanswer = \"{}\"\n",
-            answer.word()
-        ),
-    )
+    let text = format!(
+        "# The answer to the first-run question: copy the release's machine profiles and tool library, or start empty.\nanswer = \"{}\"\n",
+        answer.word()
+    );
+    // Written under another name and renamed, so a failed write never leaves a partial answer
+    // file that would count as an answer (the question would not come again).
+    let temp = own_app.join(format!("{ANSWER_FILE}.tmp"));
+    let saved = fs::write(&temp, text).and_then(|()| fs::rename(&temp, own_app.join(ANSWER_FILE)));
+    if saved.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    saved
 }
 
 /// An error when `path` is a symbolic link: nothing is written through it, because it may lead
@@ -677,5 +682,19 @@ mod tests {
         assert!(copy_from_release(&s.release(), &s.own()).is_err());
         assert_eq!(tree(&s.own()), before);
         assert!(!s.own().join("tools/t1.toml").exists());
+    }
+
+    /// A failed save of the answer leaves no answer file and no partial file, so the offer is
+    /// made again.
+    #[test]
+    fn req_set_01_req_nfr_07_a_failed_save_leaves_no_answer_file() {
+        let s = Scratch::new("atomic");
+        fs::create_dir_all(s.own().join(ANSWER_FILE)).unwrap();
+        assert!(remember(&s.own(), Answer::Copy).is_err());
+        assert!(!s.own().join(format!("{ANSWER_FILE}.tmp")).exists());
+        let t = Scratch::new("atomic-ok");
+        remember(&t.own(), Answer::StartEmpty).unwrap();
+        assert!(t.own().join(ANSWER_FILE).is_file());
+        assert!(!t.own().join(format!("{ANSWER_FILE}.tmp")).exists());
     }
 }
