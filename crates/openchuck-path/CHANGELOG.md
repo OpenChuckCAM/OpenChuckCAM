@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (issue #1213; decision 0759, proposed; not breaking, output change where a move with no tool at its middle cut in)
+
+- **Changed output (simultaneous finishing, the Thorough gouge check off and on):** a move with no tool at its middle (its ends either side of a sharp convex edge, where the drive found nothing between them) is split at the tool dropped at the middle of the straight move when that move cuts in there by more than the chord, instead of being kept whole (check off) or left out and listed (check on, the proof's split). A move that cuts in no more, over a hole or a seam narrower than the tool, is kept whole as before. No API change.
+
 ## Unreleased (issue #1161; decision 0756, proposed; not breaking, output unchanged)
 
 - **Added:** `BrepBase`, `BrepSurface::base()` and `BrepSurface::from_base()`: a surface over the faces of another, with its own drop settings (`with_exact_drops`, `with_refined_placement`) and the other's exact-face error data and refined tessellations, built once. `BrepSurface::new` and `with_faces` are unchanged and make their own base.
