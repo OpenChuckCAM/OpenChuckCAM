@@ -1920,6 +1920,9 @@ fn list(
     crate::theme::solid_scroll_bar(ui);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
+        // A short dialog may leave the tools less than the default
+        // minimum, so the buttons stay at the foot (issue #1120).
+        .min_scrolled_height(0.0)
         .max_height((ui.available_height() - buttons - ui.spacing().item_spacing.y).max(0.0))
         .show_keeping_focus(ui, |ui| {
             if let Some(project) = project {
