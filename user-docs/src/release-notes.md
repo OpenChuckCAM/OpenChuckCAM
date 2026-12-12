@@ -148,6 +148,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Memory a toolpath job may use.** A new setting in **File > Settings...** gives the share of the computer's memory one toolpath job may use, 50 % by default, with its size beside it. A job that would need more, most often one whose **Adaptive work limit** is raised, is stopped with an error that says what to change, and nothing is made for that operation. The operation's status says where the limit is set, as the error does (#847, #1138).
 - **Memory limit wording.** The **Memory a toolpath job may use** setting and `--job-memory` now say that the limit stops adaptive spacing only; other strategies and other memory a job uses are not limited by it (#1138).
 - **Fixed: a narrow window's footer and the keyboard.** In a narrow window the bottom bar now keeps the main button, and on Simulate the main action, whole by leaving out the units switch, the tolerance and the machine warnings until there is room; controls that are cut off no longer take <kbd>Tab</kbd>. <kbd>Tab</kbd> also no longer stops on the empty part of the project panel, so <kbd>Enter</kbd> or <kbd>Space</kbd> cannot clear the selection by accident, and a tool library in a short window keeps the buttons under its list in view.
+- **Fixed: the Offset along X help for a cylinder stock.** The help now says that the automatic tabs move with the part, while the stock and the held regions stay where they are, and that tabs you placed by hand and the work zero stay (#1131).
 
 ### Models, setups and workholding
 
