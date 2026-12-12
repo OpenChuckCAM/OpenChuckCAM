@@ -310,7 +310,7 @@ impl Default for UserSettings {
             simulate: SimulateSettings::default(),
             tool_library: ToolLibraryView::default(),
             file_names: FileNameTemplates::default(),
-            path_moves: crate::pathview::ShownMoves::ALL,
+            path_moves: crate::pathview::ShownMoves::default(),
             facing_labels: crate::facing_labels::ShownFacingLabels::ALL,
             job_memory_percent: crate::memory::JOB_MEMORY_PERCENT.1,
         }

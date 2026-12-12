@@ -98,7 +98,7 @@ fn req_ui_14_the_show_menu_has_a_facing_labels_group_that_sets_each_kind() {
 fn req_ui_14_req_sim_01_one_chip_names_moves_and_labels_and_show_everything_clears_it() {
     let mut rig = generated("facing-labels-chip", None);
     let gcode = rig.shell.run.last().map(|r| r.gcode.clone());
-    let mut moves = ShownMoves::ALL;
+    let mut moves = ShownMoves::default();
     moves.set(MoveKind::Rapid, false);
     moves.set(MoveKind::LeadIn, false);
     rig.shell.viewport.set_shown_moves(moves);
@@ -115,7 +115,7 @@ fn req_ui_14_req_sim_01_one_chip_names_moves_and_labels_and_show_everything_clea
     open_show_menu(&mut rig);
     assert!(rig.shows("Show everything"));
     click_text(&mut rig, "Show everything");
-    assert_eq!(rig.shell.viewport.shown_moves(), ShownMoves::ALL);
+    assert_eq!(rig.shell.viewport.shown_moves(), ShownMoves::default());
     assert_eq!(
         rig.shell.viewport.shown_facing_labels(),
         ShownFacingLabels::ALL
@@ -131,7 +131,7 @@ fn req_ui_14_req_sim_01_one_chip_names_moves_and_labels_and_show_everything_clea
 #[test]
 fn req_ui_14_the_chip_is_short_when_the_strip_has_no_room_and_never_cut() {
     let mut rig = generated("facing-labels-chip-width", None);
-    let mut moves = ShownMoves::ALL;
+    let mut moves = ShownMoves::default();
     moves.set(MoveKind::Rapid, false);
     moves.set(MoveKind::LeadIn, false);
     rig.shell.viewport.set_shown_moves(moves);

@@ -114,7 +114,7 @@ impl LegendEntry {
             Self::LeadOut => move_name(MoveKind::LeadOut),
             Self::Selected => "Selected",
             Self::Avoid => "Avoid",
-            Self::CutterSweep => "Cutter sweep",
+            Self::CutterSweep => openchuck_app::pathview::SWEEP_NAME,
             Self::HeldRegion => "Held region",
             Self::Tab => "Tab",
         }
@@ -135,6 +135,29 @@ impl LegendEntry {
             Self::LeadIn => Some(&[MoveKind::LeadIn]),
             Self::LeadOut => Some(&[MoveKind::LeadOut]),
             _ => None,
+        }
+    }
+
+    /// Whether the row has a tick box: a kind of move, or the cutter sweep
+    /// (issue #1158).
+    pub fn has_tick(self) -> bool {
+        self.moves().is_some() || self == Self::CutterSweep
+    }
+
+    /// How the row's tick box reads in `moves`.
+    pub fn tick(self, moves: ShownMoves) -> Tick {
+        match self.moves() {
+            Some(kinds) => tick(moves, kinds),
+            None if moves.sweep => Tick::On,
+            None => Tick::Off,
+        }
+    }
+
+    /// What a press on the row's tick box does.
+    pub fn toggle(self, moves: &mut ShownMoves) {
+        match self.moves() {
+            Some(kinds) => toggle(moves, kinds),
+            None => moves.sweep = !moves.sweep,
         }
     }
 
@@ -185,7 +208,7 @@ pub(crate) fn tick_id(entry: LegendEntry) -> egui::Id {
 /// three kinds under Entry and exit are indented (issue #789).
 fn row_parts(r: Rect, i: usize, entry: LegendEntry) -> (Option<Rect>, Rect) {
     let y = r.top() + 6.0 + ROW * i as f32;
-    if entry.moves().is_none() {
+    if !entry.has_tick() {
         return (
             None,
             Rect::from_min_size(pos2(r.left() + 8.0, y + 3.0), vec2(18.0, 10.0)),
@@ -200,6 +223,10 @@ fn row_parts(r: Rect, i: usize, entry: LegendEntry) -> (Option<Rect>, Rect) {
 /// The rest of a legend tick box's tooltip, after the row's name.
 pub const MOVES_TIP: &str = "moves: shown or hidden in the view only. The G-code, the simulation \
      and the checks do not change.";
+
+/// The rest of the cutter sweep tick box's tooltip, after its name.
+pub const SWEEP_TIP: &str = "is a diagram of the cutter's passes: shown or hidden in the view \
+     only. It is hidden by default and with the toolpaths. The G-code and the checks do not change.";
 
 /// The size of a legend tick box, and the indent of the rows under Entry
 /// and exit.
@@ -796,23 +823,27 @@ fn legend_ticks(ui: &egui::Ui, viewport: &mut Viewport, legend: Option<Rect>) {
     };
     let mut moves = viewport.shown_moves();
     for (i, entry) in legend_entries(viewport).into_iter().enumerate() {
-        let Some(kinds) = entry.moves() else {
+        if !entry.has_tick() {
             continue;
-        };
+        }
         let y = r.top() + 6.0 + ROW * i as f32;
         let row = Rect::from_min_max(pos2(r.left() + 4.0, y), pos2(r.right() - 4.0, y + ROW));
         let response = ui.interact(row, tick_id(entry), egui::Sense::click());
-        let response = response.tip(format!("{} {MOVES_TIP}", entry.name()));
+        let response = response.tip(if entry.moves().is_some() {
+            format!("{} {MOVES_TIP}", entry.name())
+        } else {
+            format!("{} {SWEEP_TIP}", entry.name())
+        });
         response.widget_info(|| {
             egui::WidgetInfo::selected(
                 egui::Role::CheckBox,
                 true,
-                tick(moves, kinds) == Tick::On,
+                entry.tick(moves) == Tick::On,
                 entry.name(),
             )
         });
         if response.clicked() {
-            toggle(&mut moves, kinds);
+            entry.toggle(&mut moves);
         }
     }
     viewport.set_shown_moves(moves);
@@ -1054,9 +1085,9 @@ pub fn paint(ui: &egui::Ui, viewport: &Viewport, rect: Rect) {
         let entries = legend_entries(viewport);
         for (i, entry) in entries.iter().copied().enumerate() {
             let (tick_box, swatch) = row_parts(r, i, entry);
-            if let (Some(t), Some(kinds)) = (tick_box, entry.moves()) {
+            if let Some(t) = tick_box {
                 let focused = ui.ctx().memory(|m| m.has_focus(tick_id(entry)));
-                paint_tick(&painter, t, tick(moves, kinds), focused);
+                paint_tick(&painter, t, entry.tick(moves), focused);
             }
             swatch_for(&painter, swatch, entry, false);
             painter.text(
@@ -1580,6 +1611,49 @@ mod tests {
         assert_eq!(viewport.shown_moves().hidden(), ShownMoves::ENTRY);
         click(&mut viewport, entry);
         assert!(viewport.shown_moves().all_shown());
+    }
+
+    /// Issue #1158: the Cutter sweep row is a tick box like the moves'. The
+    /// sweep is hidden until it is ticked; a click turns it on and off and
+    /// leaves the kinds of move alone.
+    #[test]
+    fn req_sim_01_a_click_on_the_cutter_sweep_row_shows_and_hides_the_sweep() {
+        let ctx = egui::Context::default();
+        let mut viewport = operations_view();
+        let mut view = viewport.view().clone();
+        view.lines.push(openchuck_app::scene::ScenePolyline {
+            facing: None,
+            role: SceneRole::FacingSweep,
+            points: Vec::new(),
+        });
+        viewport.set_scene(view, false);
+        legend_frame(&ctx, &mut viewport, Vec::new());
+        assert!(!viewport.shown_moves().sweep, "hidden by default");
+        assert_eq!(
+            LegendEntry::CutterSweep.tick(viewport.shown_moves()),
+            Tick::Off
+        );
+        let at = row_centre(&viewport, LegendEntry::CutterSweep);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let click = |viewport: &mut Viewport| {
+            legend_frame(
+                &ctx,
+                viewport,
+                vec![egui::Event::PointerMoved(at), button(true)],
+            );
+            legend_frame(&ctx, viewport, vec![button(false)]);
+            legend_frame(&ctx, viewport, Vec::new());
+        };
+        click(&mut viewport);
+        assert!(viewport.shown_moves().sweep);
+        assert!(viewport.shown_moves().all_shown(), "moves are untouched");
+        click(&mut viewport);
+        assert!(!viewport.shown_moves().sweep);
     }
 
     /// UI-14: each legend tick box is a Tab stop; Space while it has the

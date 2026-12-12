@@ -13,7 +13,7 @@ use crate::viewport::{SimulateShow, ViewStep, Viewport, Visibility};
 use openchuck_app::facing_labels::{
     FACING_LABELS_NAME, FacingLabel, HiddenChip, ShownFacingLabels,
 };
-use openchuck_app::pathview::{ENTRY_NAME, ShownMoves, move_name};
+use openchuck_app::pathview::{ENTRY_NAME, SWEEP_NAME, ShownMoves, move_name};
 use openchuck_app::playback::MoveKind;
 
 /// The strip's height (7.1).
@@ -256,8 +256,14 @@ pub fn move_ticks(ui: &mut egui::Ui, moves: &mut ShownMoves) {
             }
         }
     });
+    // A diagram of the cutter's passes on a Facing operation, not a kind of
+    // move (issue #1158).
+    ui.checkbox(&mut moves.sweep, SWEEP_NAME);
     if !moves.all_shown() && ui.button("Show all moves").clicked() {
-        *moves = ShownMoves::ALL;
+        *moves = ShownMoves {
+            sweep: moves.sweep,
+            ..ShownMoves::ALL
+        };
     }
 }
 
@@ -380,7 +386,10 @@ fn show_or_hide(ui: &mut egui::Ui, viewport: &mut Viewport) {
             if let Some(hidden) = &hidden {
                 ui.separator();
                 if ui.button("Show everything").tip(hidden.full()).clicked() {
-                    moves = ShownMoves::ALL;
+                    moves = ShownMoves {
+                        sweep: moves.sweep,
+                        ..ShownMoves::ALL
+                    };
                     labels = ShownFacingLabels::ALL;
                 }
             }

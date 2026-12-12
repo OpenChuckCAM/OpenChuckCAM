@@ -502,7 +502,7 @@ impl Default for PlaybackPanel {
             pending_go_to: None,
             playback: Playback::new(),
             visible: Vec::new(),
-            moves: ShownMoves::ALL,
+            moves: ShownMoves::default(),
             // "Turn part with A" is on unless the user turned it off (issue
             // 203); the shell gives the user's choice.
             view: ViewFrame::Machine,
@@ -2852,7 +2852,7 @@ mod tests {
                 .any(|l| l.colour == rapid)
         };
         assert!(has_rapid(&viewport), "the cube's path has rapid moves");
-        let mut shown = ShownMoves::ALL;
+        let mut shown = ShownMoves::default();
         shown.set(openchuck_app::playback::MoveKind::Rapid, false);
         panel.set_shown_moves(shown);
         let run = panel.run.clone().unwrap();
@@ -4550,7 +4550,7 @@ mod tests {
         settle_panel(&app, &mut panel, &mut viewport);
         assert_eq!(viewport.layer(Layer::Trace).unwrap().lines.len(), 1);
         // Hide the rapids: the trace is made again, as a job.
-        let mut shown = ShownMoves::ALL;
+        let mut shown = ShownMoves::default();
         shown.set(openchuck_app::playback::MoveKind::Rapid, false);
         panel.set_shown_moves(shown);
         panel.frame(&app, &mut viewport, 0.0);
