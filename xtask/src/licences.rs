@@ -133,7 +133,9 @@ mod tests {
         let ci = std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/ci.yml"),
         )
-        .unwrap();
+        .unwrap()
+        // A Windows checkout may use CRLF line endings.
+        .replace("\r\n", "\n");
         let step = ci
             .split("      - name: SPDX headers and crate licences (NFR-10)\n")
             .nth(1)
