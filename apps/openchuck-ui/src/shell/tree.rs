@@ -749,7 +749,10 @@ impl Shell {
             let response = ui.interact(
                 space,
                 egui::Id::unique("tree empty space interact"),
-                egui::Sense::click(),
+                // Not focusable: Tab must not stop on an invisible target
+                // where Enter or Space would clear the selection (UI-14;
+                // issue #1120).
+                egui::Sense::CLICK,
             );
             if response.clicked() && !busy {
                 actions.push(TreeAction::ClearSelection);

@@ -451,12 +451,12 @@ impl Shell {
     /// stays for the next start.
     fn copy_first_run(&mut self, release: PathBuf, own: PathBuf) {
         let result = match openchuck_app::first_run_copy::copy_from_release(&release, &own) {
-            Ok(report) => {
-                Self::install_default_tools_after_answer(&own);
-                report.message()
-            }
+            Ok(report) => match Self::install_default_tools_after_answer(&own) {
+                None => report.message(),
+                Some(problem) => format!("{} {problem}", report.message()),
+            },
             Err(error) => format!(
-                "The files could not be copied: {error}. Nothing in OpenChuckCAM was changed, and you will be asked again the next time this version starts."
+                "The files could not be copied: {error}. The files of OpenChuckCAM were not changed, and you will be asked again the next time this version starts."
             ),
         };
         self.dialog = Some(Dialog::FirstRunCopy {
@@ -466,12 +466,44 @@ impl Shell {
         });
     }
 
+    /// Answers "Start empty": keeps the answer, then installs the default tools. The dialog is
+    /// replaced by a message only when something failed (a failure is also logged, never fatal,
+    /// NFR-07); if the answer cannot be kept nothing else is done, so the question comes again at
+    /// the next start as promised.
+    fn start_empty(&mut self, release: PathBuf, own: PathBuf) {
+        let problem = match openchuck_app::first_run_copy::remember(
+            &own,
+            openchuck_app::first_run_copy::Answer::StartEmpty,
+        ) {
+            Ok(()) => Self::install_default_tools_after_answer(&own),
+            Err(error) => {
+                log::warn!("could not keep the first-run answer: {error}");
+                Some(format!(
+                    "Your answer could not be kept: {error}. You will be asked again the next time this version starts."
+                ))
+            }
+        };
+        if let Some(text) = problem {
+            self.dialog = Some(Dialog::FirstRunCopy {
+                release,
+                own,
+                result: Some(text),
+            });
+        }
+    }
+
     /// The default tools (TL-12) install into the pre-release's own library once the first-run
-    /// question is answered; the start-up step left them out while it was pending. Best effort,
-    /// as at start-up: a failure is logged, never fatal (NFR-07).
-    fn install_default_tools_after_answer(own: &Path) {
-        if let Err(error) = openchuck_app::first_run_copy::install_default_tools_after_answer(own) {
-            log::warn!("could not install the default tools: {error}");
+    /// question is answered; the start-up step left them out while it was pending. A failure is
+    /// logged, never fatal (NFR-07), and returned as the sentence to show the user.
+    fn install_default_tools_after_answer(own: &Path) -> Option<String> {
+        match openchuck_app::first_run_copy::install_default_tools_after_answer(own) {
+            Ok(_) => None,
+            Err(error) => {
+                log::warn!("could not install the default tools: {error}");
+                Some(format!(
+                    "The default tools could not be installed: {error}."
+                ))
+            }
         }
     }
 
@@ -2755,16 +2787,8 @@ impl Shell {
                         }
                         if ui.button("Start empty").clicked() {
                             close = true;
-                            let own = own.clone();
-                            action = Some(Box::new(move |_: &mut Self| {
-                                // Best effort: if the answer cannot be kept, the question comes
-                                // again at the next start.
-                                let _ = openchuck_app::first_run_copy::remember(
-                                    &own,
-                                    openchuck_app::first_run_copy::Answer::StartEmpty,
-                                );
-                                Self::install_default_tools_after_answer(&own);
-                            }));
+                            let (release, own) = (release.clone(), own.clone());
+                            action = Some(Box::new(move |s: &mut Self| s.start_empty(release, own)));
                         }
                     });
                 }

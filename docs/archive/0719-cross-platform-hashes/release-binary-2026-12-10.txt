@@ -1,0 +1,30 @@
+# The shipped Linux binary against the example's golden program
+
+The nightly archive openchuckcam-nightly-20261209-15d629e91-x86_64-unknown-linux-gnu.tar.gz
+(release build, made in the Ubuntu 22.04 container of the archive job) and the examples zip of
+the same nightly, run in the developer container (Ubuntu, glibc 2.39-0ubuntu8.12; this glibc's
+`hypot` differs from the ubuntu-latest runner's, see run-2-default.txt), 10 Dec 2026.
+
+$ openchuck-cli --version
+openchuck-cli OpenChuckCAM 0.90.0
+Channel: Pre-release
+Commit: 15d629e9102f05535423086de4463813f3125d28
+Built: 2026-12-09T14:08:28Z
+Rust: rustc 1.97.0 (2d8144b78 2026-07-07)
+Target: x86_64-unknown-linux-gnu
+
+$ openchuck-cli regenerate bal --post makera-z1 --tool-numbers keep --acknowledge-collision-warnings --out out
+bal: 2 toolpath groups, 1 G-code files
+(real 0m7.092s)
+
+$ diff out/01-setup-1.nc testdata/golden/examples/baluster_makera-z1.nc
+2c2
+< (OpenChuckCAM 0.90.0)
+---
+> (OpenChuckCAM <version>)
+
+$ sha256sum out/01-setup-1.nc
+522f229e9b753b90015fa5ad5a63b320923a60cb8d96b97fc54bd03fdeef8df1  out/01-setup-1.nc
+
+`bal` is a copy of the zip's baluster/baluster-project. Only the generator line differs, which
+the golden file masks (NFR-16).

@@ -182,3 +182,80 @@ fn req_set_01_req_nfr_07_a_failed_copy_is_said_and_asked_again() {
     assert!(!own.join(ANSWER_FILE).exists());
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// **Start empty** whose answer cannot be kept says so and installs nothing, so the question
+/// comes again as the dialog promises.
+#[test]
+fn req_set_01_req_nfr_07_start_empty_says_when_the_answer_cannot_be_kept() {
+    let (root, release, own) = folders("empty-fail");
+    let mut rig = rig();
+    rig.shell.offer_first_run_copy(&release, &own);
+    // A folder where the answer file goes.
+    std::fs::create_dir_all(own.join(ANSWER_FILE)).unwrap();
+    click(&mut rig, "Start empty");
+    let Some(Dialog::FirstRunCopy {
+        result: Some(text), ..
+    }) = &rig.shell.dialog
+    else {
+        panic!("the problem is shown: {:?}", rig.shell.dialog);
+    };
+    assert!(text.contains("could not be kept"), "{text}");
+    assert!(text.contains("asked again"), "{text}");
+    assert!(
+        !own.join("tools").exists(),
+        "no default tools were installed"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A failure installing the default tools after **Start empty** is shown, and a pre-release
+/// tools folder that is a link is not written through into the release's (decision 0732).
+#[cfg(unix)]
+#[test]
+fn req_set_01_req_tl_12_start_empty_shows_a_default_tools_failure_and_writes_through_no_link() {
+    let (root, release, own) = folders("empty-link");
+    std::fs::create_dir_all(&own).unwrap();
+    std::os::unix::fs::symlink(release.join("tools"), own.join("tools")).unwrap();
+    let before = std::fs::read_dir(release.join("tools")).unwrap().count();
+    let mut rig = rig();
+    rig.shell.dialog = Some(Dialog::FirstRunCopy {
+        release: release.clone(),
+        own: own.clone(),
+        result: None,
+    });
+    click(&mut rig, "Start empty");
+    let Some(Dialog::FirstRunCopy {
+        result: Some(text), ..
+    }) = &rig.shell.dialog
+    else {
+        panic!("the problem is shown: {:?}", rig.shell.dialog);
+    };
+    assert!(
+        text.contains("default tools could not be installed"),
+        "{text}"
+    );
+    assert_eq!(
+        std::fs::read_dir(release.join("tools")).unwrap().count(),
+        before
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// After **Copy**, a default tools failure is added to the report.
+#[cfg(unix)]
+#[test]
+fn req_set_01_copy_adds_a_default_tools_failure_to_its_report() {
+    let (root, release, own) = folders("copy-tools-fail");
+    std::fs::create_dir_all(&own).unwrap();
+    // A pre-release with a machines link only; tools are copied, then the default tools fail
+    // because the tools folder is replaced by a link after the copy is made.
+    std::fs::create_dir_all(own.join("tools")).unwrap();
+    std::fs::write(own.join("tools/mine.toml"), "x\n").unwrap();
+    let text = Shell::install_default_tools_after_answer(&own);
+    assert!(text.is_none(), "{text:?}");
+    std::fs::remove_dir_all(own.join("tools")).unwrap();
+    std::os::unix::fs::symlink(release.join("tools"), own.join("tools")).unwrap();
+    let text = Shell::install_default_tools_after_answer(&own).unwrap();
+    assert!(text.contains("could not be installed"), "{text}");
+    let _ = std::fs::remove_dir_all(root);
+}

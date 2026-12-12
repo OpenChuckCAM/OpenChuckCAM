@@ -169,3 +169,19 @@ fn req_ui_06_req_ui_05_picking_keeps_its_own_way_out() {
     );
     std::fs::remove_dir_all(&rig.dirs[0]).ok();
 }
+
+/// Issue #1120 (c): the empty space below the tree is a click target only:
+/// Tab never stops on it, so Enter or Space cannot clear the selection
+/// (UI-14).
+#[test]
+fn req_ui_14_tab_never_stops_on_the_trees_empty_space() {
+    let (mut rig, selected) = with_operation_selected("tree-empty-space-tab");
+    let space = empty_space(&rig);
+    for _ in 0..120 {
+        rig.tab(false);
+        if let Some(r) = rig.focused() {
+            assert_ne!(r.rect, space, "Tab stops on the tree's empty space");
+        }
+    }
+    assert_eq!(rig.shell.selected, Some(selected));
+}

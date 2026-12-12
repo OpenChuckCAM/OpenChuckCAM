@@ -280,9 +280,10 @@ pub const PLACEMENT_EXPLAINED: &str = "The placement puts the model on the rotar
 
 /// What the setup's offset along X does (decision record 0201).
 pub const PART_OFFSET_EXPLAINED: &str = "Moves the part along the rotary axis in this setup \
-     only, from where the Model step's placement puts it. The stock, the held regions and tabs \
-     and the work zero stay where they are, so the toolpaths and the G-code move with the \
-     part. Use it to choose where the part sits in the stock. To move the part in every \
+     only, from where the Model step's placement puts it. The stock and the held regions stay \
+     where they are. The automatic tabs move with the part; tabs you placed by hand and the \
+     work zero stay where they are, so the toolpaths and the G-code move with the part. Use it \
+     to choose where the part sits in the stock. To move the part in every \
      setup, change the placement in the Model step instead. To move the stock, change its Start \
      X (X from and X to for a box).";
 
