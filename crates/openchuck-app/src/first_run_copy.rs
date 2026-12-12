@@ -107,10 +107,25 @@ pub fn remember(own_app: &Path, answer: Answer) -> io::Result<()> {
         "# The answer to the first-run question: copy the release's machine profiles and tool library, or start empty.\nanswer = \"{}\"\n",
         answer.word()
     );
-    // Written under another name and renamed, so a failed write never leaves a partial answer
-    // file that would count as an answer (the question would not come again).
-    let temp = own_app.join(format!("{ANSWER_FILE}.tmp"));
-    let saved = fs::write(&temp, text).and_then(|()| fs::rename(&temp, own_app.join(ANSWER_FILE)));
+    // Written to a staging file of its own for this attempt (a name no other attempt or link
+    // shares, created exclusively so nothing is written through a link) and renamed, so a failed
+    // write never leaves a partial answer file that would count as an answer.
+    static ATTEMPT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let attempt = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = own_app.join(format!(
+        "{ANSWER_FILE}.{}-{attempt}.tmp",
+        std::process::id()
+    ));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)?;
+    let saved = io::Write::write_all(&mut file, text.as_bytes())
+        .and_then(|()| file.sync_all())
+        .and_then(|()| {
+            drop(file);
+            fs::rename(&temp, own_app.join(ANSWER_FILE))
+        });
     if saved.is_err() {
         let _ = fs::remove_file(&temp);
     }
@@ -691,10 +706,46 @@ mod tests {
         let s = Scratch::new("atomic");
         fs::create_dir_all(s.own().join(ANSWER_FILE)).unwrap();
         assert!(remember(&s.own(), Answer::Copy).is_err());
-        assert!(!s.own().join(format!("{ANSWER_FILE}.tmp")).exists());
+        assert_no_staging_files(&s.own());
         let t = Scratch::new("atomic-ok");
         remember(&t.own(), Answer::StartEmpty).unwrap();
         assert!(t.own().join(ANSWER_FILE).is_file());
-        assert!(!t.own().join(format!("{ANSWER_FILE}.tmp")).exists());
+        assert_no_staging_files(&t.own());
+    }
+
+    /// No file of the staging kind is left in `dir`.
+    fn assert_no_staging_files(dir: &Path) {
+        let left: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Each save attempt stages in a file of its own, and a link planted at the old shared
+    /// staging name is never written through into the release's folder.
+    #[cfg(unix)]
+    #[test]
+    fn req_set_01_the_answer_is_staged_exclusively_and_never_through_a_link() {
+        let s = Scratch::new("staging");
+        release_with_files(&s);
+        let before = tree(&s.release());
+        fs::create_dir_all(s.own()).unwrap();
+        std::os::unix::fs::symlink(
+            s.release().join("machines/mine.toml"),
+            s.own().join(format!("{ANSWER_FILE}.tmp")),
+        )
+        .unwrap();
+        remember(&s.own(), Answer::StartEmpty).unwrap();
+        assert_eq!(tree(&s.release()), before, "the release is untouched");
+        assert!(s.own().join(ANSWER_FILE).is_file());
+        // Two saves in a row both succeed: no shared staging name to consume.
+        remember(&s.own(), Answer::Copy).unwrap();
+        assert!(
+            fs::read_to_string(s.own().join(ANSWER_FILE))
+                .unwrap()
+                .contains("copy")
+        );
     }
 }
