@@ -2282,12 +2282,13 @@ fn req_ui_14_a_banner_that_appears_after_a_dialog_stays_under_it_and_esc_closes_
     assert_eq!(count(&rig, super::out_of_date::TITLE), 1);
     let (banner, dialog) = rig.ctx.memory(|m| {
         let order: Vec<egui::LayerId> = m.layer_ids().collect();
-        let at = |name: &str| {
-            order
-                .iter()
-                .position(|l| format!("{:?}", l.id).contains(name))
-        };
-        (at("out of date banner"), at("export dialog"))
+        // Compare ids, not their debug text: an id carries its source text
+        // only in debug builds.
+        let at = |id: egui::Id| order.iter().position(|l| l.id == id);
+        (
+            at(super::out_of_date::banner_id()),
+            at(crate::floating::window_layer("export dialog").id),
+        )
     });
     assert!(
         banner.unwrap() < dialog.unwrap(),

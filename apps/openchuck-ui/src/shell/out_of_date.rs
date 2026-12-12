@@ -17,6 +17,12 @@ use super::{Shell, frame, marks};
 use crate::focus::Tip as _;
 use crate::theme::DARK;
 
+/// The id of the out-of-date banner's area, shared with the tests that find
+/// its layer.
+pub(super) fn banner_id() -> egui::Id {
+    egui::Id::unique("out of date banner")
+}
+
 /// The banner's title.
 pub(super) const TITLE: &str = "Simulation out of date";
 
@@ -128,7 +134,7 @@ impl Shell {
         // dialog opened went on top of it: drawn over it, and the dialog's
         // Esc, which only the top dialog takes, did nothing (UI-14).
         if self.out_of_date.reason().is_some() {
-            let shown = egui::Area::new(egui::Id::unique("out of date banner"))
+            let shown = egui::Area::new(banner_id())
                 .order(egui::Order::Background)
                 .pivot(egui::Align2::CENTER_TOP)
                 .fixed_pos(rect.center_top() + egui::vec2(0.0, 12.0))
