@@ -804,3 +804,79 @@ fn req_ui_10_the_primary_button_stays_whole_in_a_narrow_footer() {
         "{label:?} at {whole:?} is outside the window"
     );
 }
+
+/// Issue #1120 (b): every footer control Tab reaches is drawn whole inside
+/// the window, in a narrow footer, on every step; a control cut off by the
+/// footer's edge takes no Tab stop (UI-14, UI-10).
+#[test]
+fn req_ui_14_req_ui_10_tab_never_stops_on_a_footer_control_that_is_cut_off() {
+    for (name, key) in [("setup", Key::Num2), ("simulate", Key::Num4)] {
+        let mut rig = Rig::cube(&format!("focus-narrow-footer-tab-{name}"), None);
+        rig.press(key, Modifiers::ALT);
+        rig.size.x = 260.0;
+        rig.settle();
+        let mut seen = 0;
+        for _ in 0..200 {
+            rig.tab(false);
+            if crate::focus::focused_region(&rig.ctx) != Some(("main window", 8)) {
+                continue;
+            }
+            if let Some(r) = rig.focused() {
+                seen += 1;
+                assert!(
+                    r.rect.left() >= 0.0 && r.rect.right() <= rig.size.x,
+                    "{name}: Tab stops on {:?}, outside the window",
+                    r.rect
+                );
+            }
+        }
+        assert!(seen > 0, "{name}: Tab reaches no footer control");
+    }
+}
+
+/// Issue #1120 (a): on Simulate, in a footer too narrow for both actions,
+/// the primary action stays whole inside the window (UI-10).
+#[test]
+fn req_ui_10_the_simulate_primary_stays_whole_in_a_narrow_footer() {
+    let mut rig = Rig::cube("focus-narrow-footer-simulate", None);
+    rig.press(Key::Num4, Modifiers::ALT);
+    rig.size.x = 260.0;
+    rig.settle();
+    let label = rig.shell.overview.primary(rig.shell.step).label;
+    let (whole, shown) = rig
+        .painted()
+        .into_iter()
+        .find_map(|(text, whole, shown)| {
+            (text.as_deref() == Some(label.as_str())).then_some((whole, shown))
+        })
+        .unwrap_or_else(|| panic!("{label:?} is not drawn"));
+    assert_eq!(whole, shown, "{label:?} is cut: {whole:?} shows {shown:?}");
+    assert!(
+        whole.right() <= rig.size.x && whole.left() >= 0.0,
+        "{label:?} at {whole:?} is outside the window"
+    );
+}
+
+/// Issue #1120 (d): a tool library shortened to fit a short window keeps
+/// its list's buttons in view (UI-16).
+#[test]
+fn req_ui_16_a_short_tool_library_keeps_its_buttons_in_view() {
+    let mut rig = Rig::cube("focus-tool-library-short", None);
+    let dir = super::frame_tests::temp("focus-tool-library-short-libs");
+    rig.shell.tool_library = ToolLibraryWindow::new(Some(dir.join("tools")));
+    rig.dirs.push(dir);
+    rig.size.y = 330.0;
+    open_each(&mut rig, "tool library");
+    for _ in 0..4 {
+        rig.frame(Vec::new());
+    }
+    let (_, button) = rig
+        .text_rects()
+        .into_iter()
+        .find(|(t, _)| t.starts_with("New tool"))
+        .expect("New tool is drawn");
+    assert!(
+        button.bottom() <= rig.size.y,
+        "New tool at {button:?} is below the window"
+    );
+}
