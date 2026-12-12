@@ -933,7 +933,10 @@ pub(crate) fn assemble_limited(
             }
         }
         entry.exit(&mut b, common, input, stock, i, points, pass_rapids)?;
-        if let Some(cut) = cut.as_mut() {
+        // Only a later pass reads the record, so the last is not added.
+        if let Some(cut) = cut.as_mut()
+            && i + 1 < placed.len()
+        {
             cut.add_pass(&rotary, points, pass_rapids);
         }
     }

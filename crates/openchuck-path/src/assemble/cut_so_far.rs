@@ -223,25 +223,35 @@ impl CutSoFar {
             let floor = profile.height_at(r)?;
             // The height of a convex profile never falls outwards; a floor
             // that did would not be within the tool.
-            if floor < previous.1 - 1e-9 || floor >= top {
+            if floor < previous.1 - 1e-9 {
                 return None;
             }
+            // A cylinder that reaches the top has no height, nor has any
+            // wider one (a cone full height at its rim): the narrower ones
+            // are kept.
+            if floor >= top {
+                break;
+            }
             let (r0, f0) = last.unwrap_or((0.0, previous.1));
-            if i == PROFILE_SAMPLES || r - r0 >= step || floor - f0 >= step {
+            if r - r0 >= step || floor - f0 >= step {
                 // Taken at the sample before the step is passed, so the
-                // step holds; the last sample is always taken.
-                let at = if i == PROFILE_SAMPLES || previous.0 <= r0 {
+                // step holds.
+                let at = if previous.0 <= r0 {
                     (r, floor)
                 } else {
                     previous
                 };
                 rings.push(at);
                 last = Some(at);
-                if at != (r, floor) && i == PROFILE_SAMPLES {
-                    rings.push((r, floor));
-                }
             }
             previous = (r, floor);
+        }
+        // The widest sample with height is always taken.
+        if previous.0 > 0.0 && last != Some(previous) {
+            rings.push(previous);
+        }
+        if rings.is_empty() {
+            return None;
         }
         Some(Self {
             rings,
@@ -1004,6 +1014,40 @@ mod tests {
 
     fn down() -> UnitVec3 {
         UnitVec3::new(Vec3::new(0.0, 0.0, -1.0)).unwrap()
+    }
+
+    #[test]
+    fn req_op_11_req_op_12_a_cone_full_height_at_its_rim_keeps_its_narrower_cylinders() {
+        // A cone from the tip to (r 3, z 10): the cylinder at its rim has no
+        // height, so it is left out and the narrower ones are kept.
+        use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
+        let cone = ToolProfile {
+            segments: vec![ProfileSegment::Line {
+                to: ProfilePoint::new(3.0, 10.0),
+            }],
+        }
+        .validate()
+        .unwrap();
+        let cut = record(&cone, &[(0.0, 10.0)]);
+        assert!(!cut.rings.is_empty());
+        assert!(cut.rings.iter().all(|&(_, floor)| floor < cut.top));
+        let &(widest, _) = cut.rings.last().unwrap();
+        assert!(widest < 3.0 && widest > 3.0 - 0.01, "{widest}");
+        // 1.5 mm off the axis the cone is 5 mm above its tip at Z 10:
+        // material begins there, not at the stock's top.
+        let stock = stock();
+        let less = LessCut::new(&stock, &cut);
+        let begins = 30.0
+            - less
+                .ray_entry(Point3::new(1.5, 0.0, 30.0), down(), 60.0)
+                .unwrap();
+        assert!(begins >= 15.0 - 1e-9, "{begins}");
+        assert!(begins < 15.5, "{begins}");
+        // A profile with a vertical flute above its cutting edge keeps the
+        // cylinder at its cutting radius.
+        let ball = ball(6.0);
+        let cut = record(&ball, &[]);
+        assert_eq!(cut.rings.last().map(|&(r, _)| r), Some(3.0));
     }
 
     #[test]
