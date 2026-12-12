@@ -145,3 +145,26 @@ fn req_op_04_req_nfr_12_the_tutorial_piece_is_finished_to_a_point() {
     assert!(on.iter().all(|&l| l < 0.05), "left past X {face}: {on:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The tutorial piece as shipped writes the reviewed golden program for the
+/// reference machine. The test shares run on Linux x86-64, Windows x86-64
+/// and macOS arm64, so this shows the example's G-code is the same, byte for
+/// byte, on each platform the release ships (GC-07, NFR-06, NFR-08;
+/// decision record 0719). One post is enough: what can differ between
+/// platforms is the toolpath's numbers, and the posts only format them.
+/// `OPENCHUCK_BLESS=1` rewrites the golden file; review the diff.
+#[test]
+fn req_gc_07_req_nfr_06_req_nfr_08_the_tutorial_piece_writes_the_golden_program() {
+    use openchuck_app::PostSelection;
+    let dir = example("golden", false);
+    let mut app = Application::open(&dir, Threads::Exactly(2)).unwrap();
+    app.set_post(Some(PostSelection::Builtin("makera-z1".into())));
+    let run = app.regenerate().unwrap();
+    let names: Vec<&str> = run.gcode.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/golden/examples/baluster_makera-z1.nc");
+    openchuck_testkit::golden::check(&path, &run.gcode[0].1)
+        .unwrap_or_else(|m| panic!("NFR-08: {m}"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
