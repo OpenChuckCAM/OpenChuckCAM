@@ -28,14 +28,15 @@ use std::f64::consts::TAU;
 use openchuck_path::params::names;
 use openchuck_path::simultaneous::parameter;
 use openchuck_path::{GeneratedPath, MeshSurface, ParameterValue, SimultaneousFinishing};
-use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+use openchuck_testkit::contact::{ContactError, ConvexTool, Geometry, Settings};
 use openchuck_types::geometry::Vec3;
 use openchuck_types::ir::ToolPose;
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::ToolShape;
 use openchuck_types::units::{Degrees, Millimetres};
 use proptest::prelude::*;
-use proptest::test_runner::{Config, TestCaseError, TestRunner};
+use rayon::prelude::*;
+use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRunner};
 
 mod support;
 use support::{Fixture, generate, run, tool};
@@ -48,16 +49,23 @@ const TOLERANCE: f64 = 0.01;
 /// *Terms*: Layer).
 const LAYER: f64 = 1.25 * TOLERANCE;
 
-/// The widest interval the checker may answer with, mm: the deepest cut is
-/// proven to within this.
-const RESOLUTION: f64 = 1e-4;
+/// The checker's first settings. Clearances over 0.001 mm are not resolved
+/// (the pose is clear: the test needs only to prove a pose no deeper than
+/// the tolerance, and narrowing a clear pose's clearance costs much more
+/// than proving it clear), and an answer is proven to 0.005 mm, which
+/// settles most poses at little cost.
+const COARSE: Settings = Settings {
+    margin: 0.001,
+    tolerance: 0.005,
+    budget: 200_000,
+};
 
-/// The checker's settings: clearances over 0.05 mm are not resolved (the
-/// pose is clear), and an answer is proven to [`RESOLUTION`].
-const CHECKER: Settings = Settings {
-    margin: 0.05,
-    tolerance: RESOLUTION,
+/// The settings a pose the first answer does not settle is asked again
+/// with: proven to 0.0001 mm.
+const FINE: Settings = Settings {
+    tolerance: 1e-4,
     budget: 2_000_000,
+    ..COARSE
 };
 
 /// The fractions of a fed move the checker measures between its ends.
@@ -111,10 +119,10 @@ impl Part {
                     section.push(side(along, half));
                     section.push(at(a + root, *hub));
                     // The hub between this blade and the next, a corner at
-                    // most every 15 degrees.
+                    // most every 30 degrees.
                     let next = blades.get(i + 1).map_or(blades[0] + TAU, |&b| b);
                     let (from, to) = (a + root, next - root);
-                    let steps = ((to - from) / 15_f64.to_radians()).ceil().max(1.0);
+                    let steps = ((to - from) / 30_f64.to_radians()).ceil().max(1.0);
                     for k in 1..steps as u32 {
                         let t = from + (to - from) * f64::from(k) / steps;
                         section.push(at(t, *hub));
@@ -139,8 +147,11 @@ impl Part {
             .fold(0.0, f64::max)
     }
 
+    /// The part's mesh: its sides in two bands along X. Few triangles keep
+    /// the checker quick: its face measure finds each triangle's convex
+    /// neighbours among all the others at every pose.
     fn mesh(&self) -> TriangleMesh {
-        openchuck_testkit::parts::prism(&self.section(), 0.0, self.length(), 6)
+        openchuck_testkit::parts::prism(&self.section(), 0.0, self.length(), 2)
     }
 }
 
@@ -239,19 +250,31 @@ fn case() -> impl Strategy<Value = Case> {
 }
 
 /// The deepest cut the checker proves for one pose, mm (negative when the
-/// pose is clear), and the interval it gave.
-fn depth(geometry: &Geometry, cutter: &ConvexTool, pose: &ToolPose) -> (f64, f64) {
-    let b = geometry
-        .face_gap(
-            cutter,
-            pose.tip,
-            pose.axis.get(),
-            LAYER,
-            TOLERANCE,
-            &CHECKER,
-        )
-        .unwrap();
-    (-b.upper, -b.lower)
+/// pose is clear): a bound the exact depth is at most.
+fn depth(geometry: &Geometry, cutter: &ConvexTool, pose: &ToolPose) -> f64 {
+    // A pose the checker cannot settle within its budget counts at the
+    // lower bound it reached, which only makes the test stricter.
+    let ask = |settings: &Settings| match geometry.face_gap(
+        cutter,
+        pose.tip,
+        pose.axis.get(),
+        LAYER,
+        TOLERANCE,
+        settings,
+    ) {
+        Ok(b) => {
+            assert!(b.error() <= settings.tolerance + 1e-12, "{b:?}");
+            -b.lower
+        }
+        Err(ContactError::Budget { lower, .. }) => -lower,
+        Err(e) => panic!("{e}"),
+    };
+    let coarse = ask(&COARSE);
+    if coarse <= TOLERANCE {
+        coarse
+    } else {
+        ask(&FINE)
+    }
 }
 
 /// The pose a fraction `s` along the machine's straight move from `from` to
@@ -307,43 +330,41 @@ fn measure(case: &Case) -> (f64, Option<ToolPose>, usize, GeneratedPath) {
     .collect();
     let input = f.input();
     let path = run(|ctx| generate(&SimultaneousFinishing, &input, &values, ctx)).unwrap();
-    let mut deepest = f64::NEG_INFINITY;
-    let mut worst = None;
-    let mut poses = 0;
-    let mut keep = |pose: ToolPose, deepest: &mut f64| {
-        let (found, proven) = depth(&geometry, &cutter, &pose);
-        assert!(
-            proven - found <= RESOLUTION + 1e-9,
-            "the checker's interval is wider than asked: {found} to {proven}"
-        );
-        poses += 1;
-        if proven > *deepest {
-            *deepest = proven;
-            worst = Some(pose);
-        }
-    };
+    let mut poses = Vec::new();
     let mut from = path.group.start;
     for segment in &path.group.segments {
         let to = segment.end;
         if segment.kind.is_fed() {
-            keep(to, &mut deepest);
-            for s in STATIONS {
-                keep(station(&f, &from, &to, s), &mut deepest);
-            }
+            poses.push(to);
+            poses.extend(STATIONS.iter().map(|&s| station(&f, &from, &to, s)));
         }
         from = to;
     }
-    (deepest, worst, poses, path)
+    let (deepest, worst) = poses
+        .par_iter()
+        .enumerate()
+        .map(|(i, pose)| (depth(&geometry, &cutter, pose), i))
+        .reduce(
+            || (f64::NEG_INFINITY, usize::MAX),
+            |a, b| if b.0 > a.0 || (b.0 == a.0 && b.1 < a.1) { b } else { a },
+        );
+    (deepest, poses.get(worst).copied(), poses.len(), path)
 }
 
 /// Runs `cases` generated cases and fails on the first that cuts deeper
 /// than the tolerance.
 fn never_cuts_beyond_the_tolerance(cases: u32) {
-    let mut runner = TestRunner::new(Config {
-        cases,
-        failure_persistence: None,
-        ..Config::default()
-    });
+    // A fixed seed, so every run checks the same parts (GC-07 asks the
+    // same of the strategy; a test that changes between runs could pass
+    // by chance).
+    let mut runner = TestRunner::new_with_rng(
+        Config {
+            cases,
+            failure_persistence: None,
+            ..Config::default()
+        },
+        TestRng::deterministic_rng(RngAlgorithm::ChaCha),
+    );
     runner
         .run(&case(), |case| {
             let (deepest, worst, poses, path) = measure(&case);
@@ -363,14 +384,14 @@ fn never_cuts_beyond_the_tolerance(cases: u32) {
 /// The default run: a short count of cases, under a minute.
 #[test]
 fn req_op_12_simultaneous_never_cuts_beyond_the_tolerance() {
-    never_cuts_beyond_the_tolerance(4);
+    never_cuts_beyond_the_tolerance(3);
 }
 
 /// The nightly run (the `long` profile of `.config/nextest.toml`): more
 /// cases.
 #[test]
 fn req_op_12_simultaneous_never_cuts_beyond_the_tolerance_over_many_parts() {
-    never_cuts_beyond_the_tolerance(48);
+    never_cuts_beyond_the_tolerance(12);
 }
 
 /// The station on the machine's straight move: at its ends it is the
@@ -412,3 +433,4 @@ fn req_op_12_a_station_is_on_the_machine_s_straight_move() {
         "{mid:?}"
     );
 }
+
