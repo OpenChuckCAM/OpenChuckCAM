@@ -197,28 +197,55 @@ pub fn user_folder(
 /// (see [`private_temp_folder`]).
 pub fn candidate_folders(
     over: Option<PathBuf>,
-    exe: Option<&Path>,
+    exe: Option<PathBuf>,
     user: Option<PathBuf>,
     temp: Option<PathBuf>,
 ) -> Vec<PathBuf> {
     over.into_iter()
-        .chain(exe.and_then(Path::parent).map(Path::to_path_buf))
+        .chain(exe)
         .chain(user)
         .chain(temp)
         .collect()
 }
 
+/// The part of a fallback folder name that tells the channel: empty for the release's
+/// application folder `app`, `-prerelease` (the rest of the name in lower case) for another, so
+/// the last-resort log folders of the two channels never meet (decision 0732).
+pub fn channel_suffix(app: &str) -> String {
+    match app.strip_prefix(openchuck_app::library::APP_FOLDER) {
+        Some("") | None => String::new(),
+        Some(rest) => rest.to_ascii_lowercase(),
+    }
+}
+
+/// The folder beside the executable that holds the log of channel `app`: the executable's own
+/// folder for the release, a folder of the channel's name in it for another channel.
+pub fn exe_log_folder(exe: &Path, app: &str) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    Some(match channel_suffix(app).as_str() {
+        "" => dir.to_path_buf(),
+        suffix => dir.join(format!("{STEM}{suffix}")),
+    })
+}
+
 /// The name of the log folder in the system temp folder: one per user, so
-/// that on a shared machine another user's folder is never reused (OI-497).
-pub fn temp_folder_name(user: &str) -> String {
+/// that on a shared machine another user's folder is never reused (OI-497), and one per channel
+/// `app` (see [`channel_suffix`]).
+pub fn temp_folder_name(user: &str, app: &str) -> String {
+    let stem = format!("{STEM}{}", channel_suffix(app));
+    let user = temp_user_part(user);
+    format!("{stem}-{user}")
+}
+
+fn temp_user_part(user: &str) -> String {
     let safe: String = user
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         .collect();
     if safe.is_empty() || safe.chars().all(|c| c == '.') {
-        format!("{STEM}-user")
+        "user".to_owned()
     } else {
-        format!("{STEM}-{safe}")
+        safe
     }
 }
 
@@ -282,9 +309,9 @@ pub fn private_folder(base: &Path, name: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-/// The last-resort log folder in `temp`, named for `user`.
-pub fn private_temp_folder(temp: &Path, user: &str) -> Option<PathBuf> {
-    private_folder(temp, &temp_folder_name(user))
+/// The last-resort log folder in `temp`, named for `user` and the channel's folder `app`.
+pub fn private_temp_folder(temp: &Path, user: &str, app: &str) -> Option<PathBuf> {
+    private_folder(temp, &temp_folder_name(user, app))
 }
 
 fn user_name() -> String {
@@ -298,15 +325,15 @@ fn default_folders() -> Vec<PathBuf> {
     let over = std::env::var_os(FOLDER_VARIABLE)
         .map(PathBuf::from)
         .filter(|p| p.is_absolute());
+    let app = openchuck_app::library::app_folder();
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe_log_folder(&exe, app));
     candidate_folders(
         over,
-        std::env::current_exe().ok().as_deref(),
-        user_folder(
-            Platform::current(),
-            |name| std::env::var_os(name),
-            openchuck_app::library::app_folder(),
-        ),
-        private_temp_folder(&std::env::temp_dir(), &user_name()),
+        exe,
+        user_folder(Platform::current(), |name| std::env::var_os(name), app),
+        private_temp_folder(&std::env::temp_dir(), &user_name(), app),
     )
 }
 
@@ -492,7 +519,7 @@ mod tests {
     fn req_nfr_17_folders_are_tried_in_order() {
         let folders = candidate_folders(
             Some(PathBuf::from("/o")),
-            Some(Path::new("/opt/oc/openchuck-ui")),
+            exe_log_folder(Path::new("/opt/oc/openchuck-ui"), "OpenChuckCAM"),
             Some(PathBuf::from("/home/u/logs")),
             Some(PathBuf::from("/tmp/openchuckcam-u")),
         );
@@ -506,11 +533,41 @@ mod tests {
 
     #[test]
     fn req_nfr_17_temp_folder_is_named_for_the_user() {
-        assert_eq!(temp_folder_name("alice"), "openchuckcam-alice");
+        let rel = "OpenChuckCAM";
+        assert_eq!(temp_folder_name("alice", rel), "openchuckcam-alice");
         // Path separators and dots alone cannot make a path out of the name.
-        assert_eq!(temp_folder_name("a/b\\c"), "openchuckcam-abc");
-        assert_eq!(temp_folder_name(".."), "openchuckcam-user");
-        assert_eq!(temp_folder_name(""), "openchuckcam-user");
+        assert_eq!(temp_folder_name("a/b\\c", rel), "openchuckcam-abc");
+        assert_eq!(temp_folder_name("..", rel), "openchuckcam-user");
+        assert_eq!(temp_folder_name("", rel), "openchuckcam-user");
+    }
+
+    /// Decision 0732: the last-resort log folders (beside the executable, in the temp folder)
+    /// differ by channel, so a pre-release and a release never share a fallback log.
+    #[test]
+    fn req_nfr_16_req_nfr_17_fallback_log_folders_are_separate_per_channel() {
+        let (rel, pre) = ("OpenChuckCAM", "OpenChuckCAM-Prerelease");
+        assert_eq!(channel_suffix(rel), "");
+        assert_eq!(channel_suffix(pre), "-prerelease");
+        assert_eq!(
+            temp_folder_name("alice", pre),
+            "openchuckcam-prerelease-alice"
+        );
+        assert_ne!(
+            temp_folder_name("alice", rel),
+            temp_folder_name("alice", pre)
+        );
+        let exe = Path::new("/opt/oc/openchuck-ui");
+        assert_eq!(exe_log_folder(exe, rel), Some(PathBuf::from("/opt/oc")));
+        assert_eq!(
+            exe_log_folder(exe, pre),
+            Some(PathBuf::from("/opt/oc/openchuckcam-prerelease"))
+        );
+        assert_eq!(exe_log_folder(Path::new("/"), pre), None);
+        // The per-user folders were separate already.
+        assert_ne!(
+            user_folder(Platform::Unix, |n| (n == "HOME").then(|| "/h".into()), rel),
+            user_folder(Platform::Unix, |n| (n == "HOME").then(|| "/h".into()), pre)
+        );
     }
 
     #[test]
