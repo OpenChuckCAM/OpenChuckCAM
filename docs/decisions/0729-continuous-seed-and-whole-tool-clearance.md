@@ -1193,6 +1193,7 @@ Issue #710 (Refs, not closed: see *The verdict on #710*); lane SIMUL-EDGE; 13 De
   | STL flat end, 0.1 mm, check on | 0.0515 mm | none | 0.171 (0.104) mm | 2.60 mm |
   | STL flat end, 0.1 mm, tilt 0 | 0.0515 mm | none | 0.171 (0.103) mm | 2.60 mm |
   | STEP ball, 0.1 mm, check on | 0.0495 mm | none | 0.143 (0.091) mm | 2.56 mm |
+  | STEP ball, 0.1 mm, tilt 0 | 0.0495 mm | none | 0.143 (0.091) mm | 2.56 mm |
   | STEP flat end, 0.1 mm, check on | 0.0484 mm | none | 0.199 (0.126) mm | 2.52 mm |
   | STEP flat end, 0.1 mm, tilt 0 | 0.0484 mm | none | 0.199 (0.126) mm | 2.52 mm |
   | STL ball, 0.05 mm, check on | 0.0269 mm | none | 0.143 (0.090) mm | 2.63 mm |
@@ -1208,4 +1209,4 @@ Issue #710 (Refs, not closed: see *The verdict on #710*); lane SIMUL-EDGE; 13 De
 - **The verdict on #710.** Its exit is "the blisk finishes with a documented setting, or the limit is recorded with a clear user message and a workaround". The evidence meets both halves at the defaults, but whether the result is what the owner wanted when raising it (the warning's clarity, the guide's advice, and the look of the tips, which #1095's pack also asks) is the owner's judgement. So #710 stays open with the `owner-to-check` label and the pack `owner-checks/710-blisk-finish-and-root-corner/CHECK.md` on the `owner-checks/packs` branch; the pull request refers to it and does not close it.
 - **#844 (the owner's direction of 22 Nov 2026):** assessed and left out. Its engagement measure and limit have their own decision (0755) and their own owner check (`owner-checks/844-heavy-cut-layers`); nothing in this sweep depends on it.
 - **Checks:** CHECKS-LINE
-- **Not verified:** the 0.025 mm window (above); the STEP ball at tilt 0 (its run was lost to a restart; the STEP flat end and the STL cases at tilt 0 match the defaults); an air cut or a cut in wood (the owner check's optional step).
+- **Not verified:** the 0.025 mm window (above); an air cut or a cut in wood (the owner check's optional step).

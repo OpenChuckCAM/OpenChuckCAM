@@ -20,3 +20,10 @@
   across: 564357 samples; most left 2.5246 mm at (37.990, -4.211, -16.792); deepest overcut 0.0446 mm at (37.990, -19.945, -1.476); 497604 left and 0 overcut by more than a cell
   edge: 234599 samples; most left 0.2799 mm at (39.502, -6.047, -18.756); deepest overcut 0.0484 mm at (42.848, -19.948, 1.426); 6026 left and 0 overcut by more than a cell
 ## step_ball_tilt0 cell 0.1 thorough
+## step_ball_tilt0 cell 0.1 thorough
+/tmp/claude-0/s/890154801225/scratchpad/se4/tmp/step_ball_tilt0: cell 0.1 mm, thorough true, generated and simulated in 701.4 s
+  edge near an end: 34426 samples; most left 0.5866 mm at (77.934, -6.650, 6.076); deepest overcut 0.0435 mm at (77.990, 3.456, -13.872); 1314 left and 0 overcut by more than a cell
+  corner: 1185867 samples; most left 2.5485 mm at (38.029, 12.714, -7.941); deepest overcut 0.0489 mm at (45.540, -1.149, 15.743); 392518 left and 0 overcut by more than a cell
+  other: 2025629 samples; most left 0.2047 mm at (39.182, -18.742, -3.988); deepest overcut 0.0490 mm at (56.741, -2.849, -15.583); 14309 left and 0 overcut by more than a cell
+  across: 564357 samples; most left 2.5586 mm at (37.990, -14.961, -1.019); deepest overcut 0.0435 mm at (77.990, 3.456, -13.872); 500555 left and 0 overcut by more than a cell
+  edge: 234599 samples; most left 0.3027 mm at (38.297, -4.302, -19.268); deepest overcut 0.0495 mm at (41.041, -8.250, -18.217); 2314 left and 0 overcut by more than a cell
