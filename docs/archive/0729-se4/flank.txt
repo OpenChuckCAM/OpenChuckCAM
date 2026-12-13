@@ -1,0 +1,24 @@
+blisk_ball-0.1-off.bin tips r>19.8: n 123089, median 0.0083, 99th 0.0610, 99.9th 0.0837, max 0.1250
+blisk_ball-0.1-off.bin faces r 16-19: n 159401, median 0.0201, 99th 0.1301, 99.9th 0.1680, max 0.1949
+blisk_ball-0.1-thorough.bin tips r>19.8: n 123089, median 0.0083, 99th 0.0610, 99.9th 0.0837, max 0.1250
+blisk_ball-0.1-thorough.bin faces r 16-19: n 159401, median 0.0201, 99th 0.1301, 99.9th 0.1680, max 0.1949
+blisk_ball_tilt0-0.1-thorough.bin tips r>19.8: n 123089, median 0.0083, 99th 0.0610, 99.9th 0.0840, max 0.1250
+blisk_ball_tilt0-0.1-thorough.bin faces r 16-19: n 159401, median 0.0201, 99th 0.1301, 99.9th 0.1680, max 0.1949
+blisk_flat-0.1-off.bin tips r>19.8: n 123089, median 0.0108, 99th 0.0589, 99.9th 0.0996, max 0.1495
+blisk_flat-0.1-off.bin faces r 16-19: n 159401, median 0.0316, 99th 0.1583, 99.9th 0.1956, max 0.2090
+blisk_flat-0.1-thorough.bin tips r>19.8: n 123089, median 0.0108, 99th 0.0589, 99.9th 0.0996, max 0.1495
+blisk_flat-0.1-thorough.bin faces r 16-19: n 159401, median 0.0316, 99th 0.1583, 99.9th 0.1956, max 0.2090
+blisk_flat_tilt0-0.1-thorough.bin tips r>19.8: n 123089, median 0.0107, 99th 0.0589, 99.9th 0.0991, max 0.1495
+blisk_flat_tilt0-0.1-thorough.bin faces r 16-19: n 159401, median 0.0316, 99th 0.1581, 99.9th 0.1928, max 0.2076
+step_ball-0.1-off.bin tips r>19.8: n 190988, median 0.0096, 99th 0.0618, 99.9th 0.0882, max 0.1360
+step_ball-0.1-off.bin faces r 16-19: n 360619, median 0.0132, 99th 0.1024, 99.9th 0.1286, max 0.1606
+step_ball-0.1-thorough.bin tips r>19.8: n 190988, median 0.0096, 99th 0.0618, 99.9th 0.0882, max 0.1360
+step_ball-0.1-thorough.bin faces r 16-19: n 360619, median 0.0132, 99th 0.1024, 99.9th 0.1286, max 0.1606
+step_flat-0.1-off.bin tips r>19.8: n 190988, median 0.0014, 99th 0.0587, 99.9th 0.1152, max 0.1992
+step_flat-0.1-off.bin faces r 16-19: n 360619, median 0.0284, 99th 0.1367, 99.9th 0.1625, max 0.1931
+step_flat-0.1-thorough.bin tips r>19.8: n 190988, median 0.0029, 99th 0.0594, 99.9th 0.1165, max 0.1992
+step_flat-0.1-thorough.bin faces r 16-19: n 360619, median 0.0286, 99th 0.1370, 99.9th 0.1624, max 0.1931
+step_flat_tilt0-0.1-thorough.bin tips r>19.8: n 190988, median 0.0029, 99th 0.0594, 99.9th 0.1165, max 0.1992
+step_flat_tilt0-0.1-thorough.bin faces r 16-19: n 360619, median 0.0286, 99th 0.1370, 99.9th 0.1624, max 0.1931
+blisk_ball-0.05-thorough.bin tips r>19.8: n 445698, median 0.0071, 99th 0.0585, 99.9th 0.0884, max 0.1340
+blisk_ball-0.05-thorough.bin faces r 16-19: n 486042, median 0.0170, 99th 0.1366, 99.9th 0.1750, max 0.2024

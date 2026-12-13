@@ -1,0 +1,5 @@
+## blisk_ball-0.05-thorough.bin: 7053804 samples
+  tips: 779725 samples; most left 0.1432 mm at X 15.95 r 19.81; 99.9th percentile 0.0898 mm; left > cell 16591; deepest overcut 0.0269 mm at X 28.82 r 20.00; overcut > cell 0
+  corner: 2022928 samples; most left 2.6240 mm at X 10.02 r 14.99; 99.9th percentile 2.3608 mm; left > cell 981382; deepest overcut 0.0257 mm at X 26.63 r 14.03; overcut > cell 0
+  across: 1158705 samples; most left 2.6273 mm at X 10.00 r 15.00; 99.9th percentile 2.5083 mm; left > cell 975617; deepest overcut 0.0209 mm at X 10.00 r 20.00; overcut > cell 0
+  rest: 3092446 samples; most left 0.7993 mm at X 50.00 r 15.39; 99.9th percentile 0.3282 mm; left > cell 501050; deepest overcut 0.0258 mm at X 0.27 r 20.00; overcut > cell 0

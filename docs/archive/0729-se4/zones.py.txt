@@ -1,0 +1,37 @@
+# Reads the sample dumps of blisk_zones (x, y, z, nx, ny, nz, value as f32,
+# then the zone byte) and prints, per zone of the public blisk (X 0 to 50,
+# disc X 0 to 10, blades X 10 to 50, tips on the 20 mm radius; X measured
+# from the part's own start, so the STEP form's placement does not matter):
+#   tips:   the blade tips: radius over 19.8 mm, X 13 to 48 (more than a tool
+#           diameter from the disc and from the free end), not across the axis
+#   corner: the zone byte 1 (within 2.5 mm of a sharp concave corner), outside tips
+#   across: faces across the rotary axis (normal within 25 degrees of it)
+#   rest:   everything else
+# Usage: python3 zones.py CELL FILE...
+import sys, struct, math
+import numpy as np
+cell = float(sys.argv[1])
+for f in sys.argv[2:]:
+    raw = np.fromfile(f, dtype=np.uint8)
+    n = len(raw) // 29
+    rec = raw[: n * 29].reshape(n, 29)
+    v = rec[:, :28].copy().view('<f4').reshape(n, 7).astype(np.float64)
+    zone = rec[:, 28]
+    x, y, z, nx, val = v[:, 0], v[:, 1], v[:, 2], v[:, 3], v[:, 6]
+    r = np.hypot(y, z)
+    x0 = x.min()
+    x = x - x0
+    across = np.abs(nx) > 0.9
+    tips = (~across) & (r > 19.8) & (x > 13.0) & (x < 48.0)
+    corner = (~across) & (~tips) & (zone == 1)
+    rest = ~(across | tips | corner)
+    print(f"## {f.split('/')[-1]}: {n} samples")
+    for name, m in [("tips", tips), ("corner", corner), ("across", across), ("rest", rest)]:
+        vv = val[m]
+        if len(vv) == 0:
+            continue
+        i = np.argmax(vv); j = np.argmin(vv)
+        p99 = np.percentile(vv, 99.9)
+        print(f"  {name}: {len(vv)} samples; most left {vv[i]:.4f} mm at X {x[m][i]:.2f} r {r[m][i]:.2f}; "
+              f"99.9th percentile {p99:.4f} mm; left > cell {np.sum(vv > cell)}; "
+              f"deepest overcut {max(0.0, -vv[j]):.4f} mm at X {x[m][j]:.2f} r {r[m][j]:.2f}; overcut > cell {np.sum(-vv > cell)}")
