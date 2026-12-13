@@ -3,3 +3,8 @@
   corner: 2022928 samples; most left 2.6240 mm at X 10.02 r 14.99; 99.9th percentile 2.3608 mm; left > cell 981382; deepest overcut 0.0257 mm at X 26.63 r 14.03; overcut > cell 0
   across: 1158705 samples; most left 2.6273 mm at X 10.00 r 15.00; 99.9th percentile 2.5083 mm; left > cell 975617; deepest overcut 0.0209 mm at X 10.00 r 20.00; overcut > cell 0
   rest: 3092446 samples; most left 0.7993 mm at X 50.00 r 15.39; 99.9th percentile 0.3282 mm; left > cell 501050; deepest overcut 0.0258 mm at X 0.27 r 20.00; overcut > cell 0
+## step_ball-0.05-thorough.bin: 15351076 samples
+  tips: 1083998 samples; most left 0.1555 mm at X 13.14 r 19.80; 99.9th percentile 0.0991 mm; left > cell 27315; deepest overcut 0.0252 mm at X 36.34 r 20.00; overcut > cell 0
+  corner: 4537517 samples; most left 2.5841 mm at X 10.01 r 14.99; 99.9th percentile 2.2407 mm; left > cell 2179094; deepest overcut 0.0263 mm at X 37.42 r 12.93; overcut > cell 0
+  across: 2141802 samples; most left 2.5899 mm at X 10.00 r 15.00; 99.9th percentile 2.3792 mm; left > cell 1967479; deepest overcut 0.0229 mm at X 10.00 r 20.00; overcut > cell 0
+  rest: 7587759 samples; most left 0.6051 mm at X 49.94 r 9.01; 99.9th percentile 0.1615 mm; left > cell 966846; deepest overcut 0.0294 mm at X 39.97 r 16.14; overcut > cell 0

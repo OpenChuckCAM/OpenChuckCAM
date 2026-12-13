@@ -35,8 +35,8 @@ use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::ToolShape;
 use openchuck_types::units::{Degrees, Millimetres};
 use proptest::prelude::*;
-use rayon::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRunner};
+use rayon::prelude::*;
 
 mod support;
 use support::{Fixture, generate, run, tool};
@@ -111,9 +111,8 @@ impl Part {
                 let mut section = Vec::new();
                 for (i, &a) in blades.iter().enumerate() {
                     let (c, s) = (a.cos(), a.sin());
-                    let side = |along: f64, across: f64| {
-                        (along * c - across * s, along * s + across * c)
-                    };
+                    let side =
+                        |along: f64, across: f64| (along * c - across * s, along * s + across * c);
                     section.push(at(a - root, *hub));
                     section.push(side(along, -half));
                     section.push(side(along, half));
@@ -346,7 +345,13 @@ fn measure(case: &Case) -> (f64, Option<ToolPose>, usize, GeneratedPath) {
         .map(|(i, pose)| (depth(&geometry, &cutter, pose), i))
         .reduce(
             || (f64::NEG_INFINITY, usize::MAX),
-            |a, b| if b.0 > a.0 || (b.0 == a.0 && b.1 < a.1) { b } else { a },
+            |a, b| {
+                if b.0 > a.0 || (b.0 == a.0 && b.1 < a.1) {
+                    b
+                } else {
+                    a
+                }
+            },
         );
     (deepest, poses.get(worst).copied(), poses.len(), path)
 }
@@ -408,7 +413,9 @@ fn req_op_12_a_station_is_on_the_machine_s_straight_move() {
         &tool(ToolShape::BallEnd, 3.0),
     );
     let pose = |x: f64, a: f64| {
-        let line = f.rotary.tool_line(Millimetres(x), Degrees(a), Millimetres(0.0));
+        let line = f
+            .rotary
+            .tool_line(Millimetres(x), Degrees(a), Millimetres(0.0));
         ToolPose {
             tip: line.origin + line.axis.get() * 6.0,
             axis: line.axis,
@@ -428,9 +435,5 @@ fn req_op_12_a_station_is_on_the_machine_s_straight_move() {
     assert!((mid.tip.x - 1.5).abs() < 1e-9);
     let off_axis = Vec3::new(0.0, mid.tip.y, mid.tip.z);
     assert!((off_axis.length() - 6.0).abs() < 1e-9);
-    assert!(
-        (off_axis.dot(mid.axis.get()) - 6.0).abs() < 1e-9,
-        "{mid:?}"
-    );
+    assert!((off_axis.dot(mid.axis.get()) - 6.0).abs() < 1e-9, "{mid:?}");
 }
-

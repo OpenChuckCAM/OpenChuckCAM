@@ -22,3 +22,5 @@ step_flat_tilt0-0.1-thorough.bin tips r>19.8: n 190988, median 0.0029, 99th 0.05
 step_flat_tilt0-0.1-thorough.bin faces r 16-19: n 360619, median 0.0286, 99th 0.1370, 99.9th 0.1624, max 0.1931
 blisk_ball-0.05-thorough.bin tips r>19.8: n 445698, median 0.0071, 99th 0.0585, 99.9th 0.0884, max 0.1340
 blisk_ball-0.05-thorough.bin faces r 16-19: n 486042, median 0.0170, 99th 0.1366, 99.9th 0.1750, max 0.2024
+step_ball-0.05-thorough.bin tips r>19.8: n 740034, median 0.0085, 99th 0.0589, 99.9th 0.0934, max 0.1364
+step_ball-0.05-thorough.bin faces r 16-19: n 1370411, median 0.0108, 99th 0.1069, 99.9th 0.1336, max 0.1664
