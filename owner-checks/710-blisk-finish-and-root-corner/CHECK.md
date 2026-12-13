@@ -1,6 +1,6 @@
 # Owner check for #710: the blisk finished by simultaneous finishing, and its root-corner limit
 
-**For:** the project owner, on your own computer. **Time:** about 15 minutes of your attention, plus one generation of about 2 minutes and one simulation of about 2 minutes. **Machine:** none (an air cut is optional, at the end).
+**For:** the project owner, on your own computer. **Time:** about 15 minutes of your attention, plus one generation and one simulation of about a minute each (35 s and 68 s here). **Machine:** none (an air cut is optional, at the end).
 
 > [!WARNING]
 > Nothing in this check shows that a program is safe to run. Generated G-code is yours to verify before it runs on a machine. Any machine step follows the [air-cut procedure](../../docs/z1-air-cut-procedure.md).
@@ -31,9 +31,9 @@ From the command line, steps 3 and 4 can be run as `openchuck-cli regenerate <fo
 | Check | Expected result |
 | --- | --- |
 | Generate | a program, with no refusal and no gouge warning |
-| The warning list | **Unreached areas**, naming X 12 to 15 and X 48 to 50; notes on Tool tilt, Shoulders and Hidden surfaces |
-| Deepest overcut at 0.1 mm | about 0.05 mm, within one cell |
-| Most material left | about 2.6 mm, at the root corner (X 10) |
+| The warning list | **Unreached areas** (140 hidden areas), naming X 12 to 15 and X 48 to 50; **Tool holder** (not checked on the hidden-surface passes) and **Flute length** (the uncut stock stands above the 16 mm flutes: this project finishes from the bar, with no roughing first); notes on Tool tilt, Shoulders and Hidden surfaces |
+| Deepest overcut at 0.1 mm | 0.0523 mm, within one cell |
+| Most material left | 2.6054 mm, at the root corner (X 10) |
 | Blade tips and faces | on size, or a thin skin (about 0.1 mm at most) along the tips; no overcut colour |
 | The guide | states the 2.5 mm left in the corner, the warning, and the three ways to finish it |
 
@@ -45,4 +45,4 @@ On #710: pass or fail, the `--version` line, the two Simulate figures, and, if i
 
 ## How the project was made
 
-`project/` is the `blisk_ball` timing case of decision 0729 (`docs/archive/0729-se2-handover/cases/blisk_ball`), with `testdata/stl/blisk.stl` as its model, and `thorough_check = true` added to the operation's parameters, as a new operation has it (a saved operation keeps the check off). It holds only public material. The figures above were measured with the release command line on Linux x86_64.
+`project/` is the `blisk_ball` timing case of decision 0729 (`docs/archive/0729-se2-handover/cases/blisk_ball`), with `testdata/stl/blisk.stl` as its model, and `thorough_check = true` added to the operation's parameters with its file marked schema 30, which introduced the setting, as a new operation has it (a saved operation keeps the check off). It holds only public material. The figures above were measured with the release command line on Linux x86_64, `main` at `9ef97b6a`: `regenerate --threads 4` and `simulate` at the default cell.
