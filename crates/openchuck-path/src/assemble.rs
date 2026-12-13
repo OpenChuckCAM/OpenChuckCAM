@@ -2096,10 +2096,11 @@ const FOOTPRINT: [(f64, f64); 9] = [
 /// pass that is clear of `stock` along the whole straight move, when that is
 /// lower than the retract height (OP-14). The tool's tip is held the
 /// approach distance above the highest stock under its footprint anywhere
-/// on the move: read from the tops over discs that cover the swept
-/// footprint ([`tops_along_link`]) where the stock gives them, and otherwise
-/// from lines cast under the footprint at samples half a tool radius apart.
-/// `None` when the link needs the retract height anyway.
+/// on the move: found by lines cast under the footprint at samples half a
+/// tool radius apart, and, where the stock gives tops over discs, by reads
+/// that cover the whole swept footprint ([`tops_along_link`]), which start
+/// from what the lines found. `None` when the link needs the retract height
+/// anyway.
 fn local_link_height(
     b: &Builder<'_>,
     stock: &dyn StockModel,
@@ -2116,12 +2117,8 @@ fn local_link_height(
     let reach = (to.along - from.along).hypot(to.across - from.across);
     let turn = (head.a.0 - b.pose.a.0).abs().to_radians() * link_height;
     let steps = (((reach + turn) / radius).ceil() as usize).clamp(1, MAX_LINK_SAMPLES);
-    let ends = from.height.max(to.height);
-    let enough = link_height - common.approach_distance.0 - EPS;
-    if let Some(top) = tops_along_link(b, stock, head, link_height, steps, ends, enough) {
-        let height = top + common.approach_distance.0;
-        return (height < link_height - EPS).then_some(height);
-    }
+    // The lines under the footprint at each sample: stock the tool meets,
+    // so a bound below them is no bound, and the reads below start there.
     let mut top = f64::NEG_INFINITY;
     for k in 0..=steps {
         let f = k as f64 / steps as f64;
@@ -2141,39 +2138,157 @@ fn local_link_height(
             top = top.max(link_height - d);
         }
     }
-    let height = top.max(from.height).max(to.height) + common.approach_distance.0;
+    let found = top.max(from.height).max(to.height);
+    // Where the stock gives tops over discs, the stock between the lines
+    // and between the samples too (issue #1236).
+    let enough = link_height - common.approach_distance.0 - EPS;
+    let tolerance = common.tolerance.get().0;
+    let top = tops_along_link(b, stock, head, link_height, steps, found, enough, tolerance)
+        .unwrap_or(found);
+    let height = top + common.approach_distance.0;
     (height < link_height - EPS).then_some(height)
 }
 
-/// How many of [`tops_along_link`]'s finest parts its first reads cover.
+/// How many of the link's parts (half a tool radius each) the first reads of
+/// [`tops_along_link`] cover.
 const LINK_TOPS_CHUNK: usize = 8;
+
+/// The most reads of the stock [`tops_along_link`] makes for one link; past
+/// it, each part left is taken at its first read, which is never lower than
+/// the stock (NFR-07: a bounded cost on any input).
+const MAX_LINK_READS: usize = 20_000;
+
+/// The least slack [`tops_along_link`] refines a part to, mm, whatever the
+/// tolerance.
+const MIN_LINK_SLACK: f64 = 1e-3;
+
+/// The straight link from where the tool is to the start of the next pass,
+/// at the link's height: the linear axes and A each move in proportion, as
+/// the machine moves them (OP-14).
+struct Sweep {
+    from: AxisPosition,
+    to: AxisPosition,
+    /// A at the start and at the end, degrees.
+    a: (f64, f64),
+    height: f64,
+    /// The tool's cutting radius.
+    radius: f64,
+    /// How far the tool's axis moves along and across the rotary axis.
+    shift: f64,
+    /// How far A turns, radians; zero over a stock the same at every angle
+    /// of A ([`StockModel::turns_unchanged`]), where the turn changes nothing
+    /// under the tool.
+    turn: f64,
+    /// The furthest any stock stands from the rotary axis.
+    reach: f64,
+    /// How much wider than asked the stock reads its discs.
+    margin: f64,
+}
+
+impl Sweep {
+    fn new(b: &Builder<'_>, stock: &dyn StockModel, head: &CutPoint, height: f64) -> Self {
+        let from = b.at();
+        let to = b.rotary.to_axis(head.tip, head.a);
+        let turn = if stock.turns_unchanged() {
+            0.0
+        } else {
+            (head.a.0 - b.pose.a.0).abs().to_radians()
+        };
+        Self {
+            from,
+            to,
+            a: (b.pose.a.0, head.a.0),
+            height,
+            radius: b.tool_radius,
+            shift: (to.along - from.along).hypot(to.across - from.across),
+            turn,
+            // The assembly refuses a stock that reaches the link's height.
+            reach: stock.max_radius().map_or(height, |r| r.min(height)),
+            margin: stock.top_over_disc_margin().max(0.0),
+        }
+    }
+
+    /// The highest any stock stands, along the tool's axis from the rotary
+    /// axis, that the tool meets anywhere on the link between fractions `f0`
+    /// and `f1` of it, taking the tool as flat at its tip within its radius:
+    /// never lower than the stock it bounds. Also how much the bound may
+    /// exceed that stock. `None` where the stock gives no tops.
+    ///
+    /// The read is the disc about the tool's axis at the middle of the part,
+    /// at the middle of the part's turn. Every other position of the part
+    /// is that one shifted by at most half the part's shift and turned about
+    /// the rotary axis by at most half its turn, `phi`; a turn carries a
+    /// point no further from the rotary axis than `reach` by at most
+    /// `reach * phi`. So a point within the tool's radius at any position of
+    /// the part lies within the radius widened by `widen` at the middle. A
+    /// turn by `psi` takes a point at height `h` and `w` across the middle
+    /// position's axis to a height of `h cos psi + w sin psi` in the turned
+    /// position, which is at most `h + |w| phi` where `h` is not negative;
+    /// with `|w|` no more than the widened radius, that is the lift added.
+    fn part_top(
+        &self,
+        rotary: &RotaryMapping,
+        stock: &dyn StockModel,
+        f0: f64,
+        f1: f64,
+    ) -> Option<(f64, f64)> {
+        let f = 0.5 * (f0 + f1);
+        let half = 0.5 * (f1 - f0);
+        let phi = half * self.turn;
+        let widen = half * self.shift + self.reach * phi;
+        let lift = (self.radius + widen) * phi;
+        let a = Degrees(self.a.0 + f * (self.a.1 - self.a.0));
+        let at = AxisPosition {
+            along: self.from.along + f * (self.to.along - self.from.along),
+            across: self.from.across + f * (self.to.across - self.from.across),
+            height: self.height,
+        };
+        let centre = rotary.to_model(at, a);
+        let radius = (self.radius + widen - self.margin).max(0.0);
+        let top = stock.top_over_disc(centre, rotary.tool_axis(a), radius)?;
+        if top.is_nan() {
+            return None;
+        }
+        // The bound on a turned point's height holds where it is not
+        // negative; nothing stands lower than the rotary axis to matter.
+        let top = if top == f64::NEG_INFINITY {
+            top
+        } else {
+            (self.height + top).max(0.0) + lift
+        };
+        Some((top, widen + lift))
+    }
+}
 
 /// The highest stock under the tool's footprint anywhere on the straight
 /// link from where the tool is to `head` at `link_height`, as a height from
 /// the rotary axis along the tool's axis, from the tops over discs of the
-/// stock ([`StockModel::top_over_disc`]); no lower than `ends`. `None` when
-/// the stock gives no tops, and the caller casts lines instead.
+/// stock ([`StockModel::top_over_disc`]); no lower than `ends`, stock
+/// already found under the tool or the ends of the link, which no part read
+/// at or below it can raise. `None` when the stock gives no tops.
 ///
 /// Stock that earlier operations left is not convex: between the blades of
 /// a blisk, roughing and swarf leave stock of an irregular shape, and a
 /// column of it can stand between lines cast under the footprint, or
 /// between two samples, where the rapid would cut it (issue #1236). Each
-/// read here covers a part of the move outright: the link is split into
-/// `steps` parts, and a part's read is the disc about the tool's axis at
-/// its middle, widened by how far the footprint moves in half the part
-/// (its shift across the axis and the turn of A, measured at the link's
-/// height, which no stock stands beyond). A turn also lifts what it carries
-/// by up to that much, which is added. Like the lines, the read takes the
-/// footprint as flat at the tip, so it never finds the stock lower than the
-/// tool meets it. The disc is read narrower by the stock's margin
-/// ([`StockModel::top_over_disc_margin`]): the simulation cuts a column
-/// only where the cutter meets its centre line (issue #801).
+/// read here bounds a part of the move outright ([`Sweep::part_top`]). Like
+/// the lines, a read takes the footprint as flat at the tip, so it never
+/// finds the stock lower than the tool meets it. The disc is read narrower
+/// by the stock's margin ([`StockModel::top_over_disc_margin`]): the
+/// simulation cuts a column only where the cutter meets its centre line
+/// (issue #801).
 ///
-/// The parts are read a few at a time and then halved, and a read no higher
-/// than the highest found so far is not halved further; once the stock
-/// found reaches `enough`, the link goes to the retract height anyway and
-/// the search stops. The parts are taken in order along the link, so the
-/// answer is the same on every run (GC-07, NFR-06).
+/// The link is read in parts of `LINK_TOPS_CHUNK` of its `steps` first. A
+/// part whose read is higher than the highest stock found so far is halved,
+/// until its read is wider and higher than the stock it bounds by no more
+/// than the tolerance, so a wall the tool passes beside does not raise the
+/// link, and a turn over stock that the turn leaves the same does not either
+/// (beyond the tolerance); a part no higher than the highest found so far
+/// is not read further. Once the stock found reaches `enough`, the link goes
+/// to the retract height anyway and the search stops. The parts are taken in
+/// order along the link on one thread, so the answer is the same on every
+/// run (GC-07, NFR-06).
+#[allow(clippy::too_many_arguments)]
 fn tops_along_link(
     b: &Builder<'_>,
     stock: &dyn StockModel,
@@ -2182,51 +2297,37 @@ fn tops_along_link(
     steps: usize,
     ends: f64,
     enough: f64,
+    tolerance: f64,
 ) -> Option<f64> {
-    let from = b.at();
-    let to = b.rotary.to_axis(head.tip, head.a);
-    let (a0, a1) = (b.pose.a.0, head.a.0);
-    let shift = (to.along - from.along).hypot(to.across - from.across);
-    let turn = (a1 - a0).abs().to_radians() * link_height;
-    let margin = stock.top_over_disc_margin().max(0.0);
+    let sweep = Sweep::new(b, stock, head, link_height);
+    let slack = tolerance.max(MIN_LINK_SLACK);
     let steps = steps.max(1);
-    // The highest stock any tool position in parts `k0` to `k1` meets.
-    let read = |k0: usize, k1: usize| -> Option<f64> {
-        let (f0, f1) = (k0 as f64 / steps as f64, k1 as f64 / steps as f64);
-        let f = 0.5 * (f0 + f1);
-        let half = 0.5 * (f1 - f0);
-        let a = Degrees(a0 + f * (a1 - a0));
-        let at = AxisPosition {
-            along: from.along + f * (to.along - from.along),
-            across: from.across + f * (to.across - from.across),
-            height: link_height,
-        };
-        let centre = b.rotary.to_model(at, a);
-        let radius = (b.tool_radius + half * (shift + turn) - margin).max(0.0);
-        let top = stock.top_over_disc(centre, b.rotary.tool_axis(a), radius)?;
-        (!top.is_nan()).then_some(link_height + top + half * turn)
-    };
     let mut best = ends;
-    let mut parts: Vec<(usize, usize)> = (0..steps)
+    let mut parts: Vec<(f64, f64)> = (0..steps)
         .step_by(LINK_TOPS_CHUNK)
-        .map(|k| (k, (k + LINK_TOPS_CHUNK).min(steps)))
+        .map(|k| {
+            let end = (k + LINK_TOPS_CHUNK).min(steps);
+            (k as f64 / steps as f64, end as f64 / steps as f64)
+        })
         .rev()
         .collect();
-    while let Some((k0, k1)) = parts.pop() {
-        let top = read(k0, k1)?;
+    let mut reads = 0_usize;
+    while let Some((f0, f1)) = parts.pop() {
+        let (top, over) = sweep.part_top(&b.rotary, stock, f0, f1)?;
+        reads += 1;
         if top <= best {
             continue;
         }
-        if k1 - k0 <= 1 {
+        if over <= slack || reads >= MAX_LINK_READS {
             best = top;
             if best >= enough {
                 return Some(best);
             }
             continue;
         }
-        let mid = k0 + (k1 - k0) / 2;
-        parts.push((mid, k1));
-        parts.push((k0, mid));
+        let mid = 0.5 * (f0 + f1);
+        parts.push((mid, f1));
+        parts.push((f0, mid));
     }
     Some(best)
 }
@@ -3631,14 +3732,26 @@ mod tests {
     /// (8, 0, 1), A 0: the link between them runs along X over a floor at
     /// Z 0.
     fn link_along_x<R>(run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R) -> R {
+        link_between(2.0, (0.0, 1.0, 0.0), (8.0, 1.0, 0.0), run)
+    }
+
+    /// A ball of `diameter` at the end of a pass at `from` (X along the
+    /// rotary axis, height from it on the tool's axis, A in degrees), and
+    /// the builder for it, run with the start of the next pass at `to`.
+    fn link_between<R>(
+        diameter: f64,
+        from: (f64, f64, f64),
+        to: (f64, f64, f64),
+        run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R,
+    ) -> R {
         let machine = MachineProfile::example_x_rotary();
         let rotary = RotaryMapping::of_profile(&machine);
         let profile = Tool {
             shape: ToolShape::BallEnd,
-            diameter: Millimetres(2.0),
+            diameter: Millimetres(diameter),
             flute_length: Millimetres(6.0),
             overall_length: Millimetres(50.0),
-            shank_diameter: Millimetres(2.0),
+            shank_diameter: Millimetres(diameter),
             flute_count: 2,
             material: None,
             centre_cutting: None,
@@ -3646,28 +3759,28 @@ mod tests {
         }
         .profile()
         .unwrap();
-        let at = |x: f64| {
+        let at = |(x, h, a): (f64, f64, f64)| {
             rotary.to_model(
                 AxisPosition {
                     along: x,
                     across: 0.0,
-                    height: 1.0,
+                    height: h,
                 },
-                Degrees(0.0),
+                Degrees(a),
             )
         };
         let b = Builder {
             rotary,
-            tool_radius: 1.0,
+            tool_radius: 0.5 * diameter,
             profile: &profile,
             max_feeds: machine.max_feeds,
             collision: &AcceptAll,
             pose: ToolPose {
-                tip: at(0.0),
-                axis: rotary.tool_axis(Degrees(0.0)),
-                a: Degrees(0.0),
+                tip: at(from),
+                axis: rotary.tool_axis(Degrees(from.2)),
+                a: Degrees(from.2),
             },
-            contact: at(0.0),
+            contact: at(from),
             segments: Vec::new(),
             notes: Vec::new(),
             raised_entries: 0,
@@ -3681,9 +3794,9 @@ mod tests {
             straight_plunges: Vec::new(),
         };
         let head = CutPoint {
-            tip: at(8.0),
-            a: Degrees(0.0),
-            contact: at(8.0),
+            tip: at(to),
+            a: Degrees(to.2),
+            contact: at(to),
         };
         let common = CommonParameters {
             tolerance: openchuck_types::units::Tolerance::new(Millimetres(0.01)).unwrap(),
@@ -3745,6 +3858,287 @@ mod tests {
             };
             let height = local_link_height(b, &beside, common, head, link_height).unwrap();
             assert!((height - 2.0).abs() < 1e-9, "{height}");
+        });
+    }
+
+    /// Stock left by earlier operations, as the simulation keeps it, read
+    /// about a vertical axis only: a floor at Z 0 and a wall standing to
+    /// `top` where Y is at least `y`.
+    #[derive(Debug)]
+    struct Wall {
+        y: f64,
+        top: f64,
+    }
+
+    impl StockModel for Wall {
+        fn contains(&self, p: Point3) -> bool {
+            p.z <= 0.0 || (p.y >= self.y && p.z <= self.top)
+        }
+
+        fn ray_entry(
+            &self,
+            origin: Point3,
+            direction: openchuck_types::geometry::UnitVec3,
+            max_distance: f64,
+        ) -> Option<f64> {
+            assert!(direction.get().z < -0.999_999);
+            let top = if origin.y >= self.y { self.top } else { 0.0 };
+            let d = (origin.z - top).max(0.0);
+            (d <= max_distance).then_some(d)
+        }
+
+        fn max_radius(&self) -> Option<f64> {
+            Some(self.top + 1.0)
+        }
+
+        fn left_by_earlier_operations(&self) -> bool {
+            true
+        }
+
+        fn top_over_disc_margin(&self) -> f64 {
+            Spike::margin()
+        }
+
+        /// A cell counts when its centre is within the radius and the
+        /// margin, as the simulation's stock reads it.
+        fn top_over_disc(
+            &self,
+            centre: Point3,
+            axis: openchuck_types::geometry::UnitVec3,
+            radius: f64,
+        ) -> Option<f64> {
+            assert!(axis.get().z > 0.999_999);
+            let top = if self.y - centre.y <= radius + Spike::margin() {
+                self.top
+            } else {
+                0.0
+            };
+            Some(top - centre.z)
+        }
+    }
+
+    /// Review of #1236: a part of the link is read over a disc wider than
+    /// the tool, as flat, so a wall the tool passes beside must not raise
+    /// the link. A 2 mm ball links 8 mm along a wall 1.2 mm from its axis
+    /// that stands 4 mm over the pass ends: the tool never comes within
+    /// 0.2 mm of it, so the link stays the approach distance over the ends,
+    /// as with the lines. A wall 0.9 mm from the axis is under the tool and
+    /// keeps the link over it, or sends it to the retract height.
+    #[test]
+    fn req_op_14_req_nfr_12_a_wall_beside_a_low_link_does_not_raise_it() {
+        link_along_x(|b, head, common| {
+            let beside = Wall { y: 1.2, top: 5.0 };
+            let height = local_link_height(b, &beside, common, head, 20.0).unwrap();
+            assert!((height - 2.0).abs() < 1e-9, "{height}");
+            let under = Wall { y: 0.9, top: 5.0 };
+            let height = local_link_height(b, &under, common, head, 20.0).unwrap();
+            assert!(height >= 5.0 + 1.0 - 1e-9, "{height}");
+            // A wall under the tool within the approach distance of the
+            // link's height leaves no room below it: the link retracts.
+            let tall = Wall { y: 0.9, top: 19.5 };
+            assert_eq!(local_link_height(b, &tall, common, head, 20.0), None);
+        });
+    }
+
+    /// Round stock along X from 0 to 40 that does not say it is the same at
+    /// every angle of A, as the simulation's stock does not.
+    #[derive(Debug)]
+    struct UnsaidRound(crate::stock::AnalyticStock);
+
+    impl StockModel for UnsaidRound {
+        fn contains(&self, p: Point3) -> bool {
+            self.0.contains(p)
+        }
+
+        fn ray_entry(
+            &self,
+            origin: Point3,
+            direction: openchuck_types::geometry::UnitVec3,
+            max_distance: f64,
+        ) -> Option<f64> {
+            self.0.ray_entry(origin, direction, max_distance)
+        }
+
+        fn max_radius(&self) -> Option<f64> {
+            self.0.max_radius()
+        }
+
+        fn top_over_disc(
+            &self,
+            centre: Point3,
+            axis: openchuck_types::geometry::UnitVec3,
+            radius: f64,
+        ) -> Option<f64> {
+            self.0.top_over_disc(centre, axis, radius)
+        }
+    }
+
+    /// Review of #1236: a link that turns A over round stock stays where the
+    /// lines held it. A 6 mm ball links half a turn round a round stock of
+    /// radius 20 mm, from a pass end at 19.5 mm, below a link height of
+    /// 25 mm: the stock under it is 20 mm high all the way, so the link is
+    /// at 21 mm (the approach distance over it). The setup's round stock
+    /// says it is the same at every angle, and the turn adds nothing; stock
+    /// that does not say so is refined until the turn adds no more than the
+    /// tolerance.
+    #[test]
+    fn req_op_14_req_gc_07_a_link_turning_over_round_stock_stays_low() {
+        let round = crate::stock::AnalyticStock::Cylinder {
+            radius: 20.0,
+            x_start: 0.0,
+            x_end: 40.0,
+        };
+        link_between(
+            6.0,
+            (20.0, 19.5, 0.0),
+            (20.0, 19.5, 180.0),
+            |b, head, common| {
+                let height = local_link_height(b, &round, common, head, 25.0).unwrap();
+                assert!((height - 21.0).abs() < 1e-9, "{height}");
+                let unsaid = UnsaidRound(round);
+                let height = local_link_height(b, &unsaid, common, head, 25.0).unwrap();
+                let tolerance = common.tolerance.get().0;
+                assert!(
+                    height >= 21.0 - 1e-9 && height <= 21.0 + tolerance + 1e-9,
+                    "{height}"
+                );
+            },
+        );
+    }
+
+    /// Stock left by earlier operations with nothing but thin pins standing
+    /// out from the rotary axis: each a straight line at X `.0` and A `.1`
+    /// degrees from `.2` to `.3` mm out, as one column of the simulation's
+    /// cells stands. Read about any axis.
+    #[derive(Debug)]
+    struct Pins(Vec<(f64, f64, f64, f64)>);
+
+    impl Pins {
+        /// The points of every pin, 0.01 mm apart.
+        fn points(&self) -> Vec<Point3> {
+            let rotary = RotaryMapping::of_profile(&MachineProfile::example_x_rotary());
+            let mut out = Vec::new();
+            for &(x, a, r0, r1) in &self.0 {
+                let n = ((r1 - r0) / 0.01).ceil() as usize;
+                for k in 0..=n {
+                    let height = r0 + (r1 - r0) * k as f64 / n as f64;
+                    let at = AxisPosition {
+                        along: x,
+                        across: 0.0,
+                        height,
+                    };
+                    out.push(rotary.to_model(at, Degrees(a)));
+                }
+            }
+            out
+        }
+    }
+
+    impl StockModel for Pins {
+        fn contains(&self, _p: Point3) -> bool {
+            false
+        }
+
+        fn ray_entry(
+            &self,
+            _origin: Point3,
+            _direction: openchuck_types::geometry::UnitVec3,
+            _max_distance: f64,
+        ) -> Option<f64> {
+            None
+        }
+
+        fn max_radius(&self) -> Option<f64> {
+            self.0.iter().map(|p| p.3).reduce(f64::max)
+        }
+
+        fn left_by_earlier_operations(&self) -> bool {
+            true
+        }
+
+        fn top_over_disc(
+            &self,
+            centre: Point3,
+            axis: openchuck_types::geometry::UnitVec3,
+            radius: f64,
+        ) -> Option<f64> {
+            let a = axis.get();
+            Some(
+                self.points()
+                    .into_iter()
+                    .filter_map(|q| {
+                        let v = q - centre;
+                        let h = v.dot(a);
+                        ((v - a * h).length() <= radius).then_some(h)
+                    })
+                    .fold(f64::NEG_INFINITY, f64::max),
+            )
+        }
+    }
+
+    /// Review of #1236: a link that turns A must clear a pin that only the
+    /// turned footprint reaches. A 2 mm ball links a quarter turn at X 0,
+    /// from pass ends 10 mm out, below a link height of 20 mm. A pin stands
+    /// to 12 mm at X 0.4, which no line under the tool ever meets (they lie
+    /// 0, 0.7 and 1 mm along X from its axis), at A 11.43 degrees: midway
+    /// between the middles of the link's first two parts, where it is
+    /// 1.19 mm across the axis at either, beyond the tool, so only the turn
+    /// carries it under the tool. The ball must pass over it where its axis
+    /// is in line with the pin, 0.4 mm from it, and the link is still low.
+    #[test]
+    fn req_op_14_req_sim_06_req_nfr_12_a_turning_low_link_clears_a_pin_its_turn_reaches() {
+        link_between(
+            2.0,
+            (0.0, 10.0, 0.0),
+            (0.0, 10.0, 90.0),
+            |b, head, common| {
+                let pin = Pins(vec![(0.4, 8.0 / 63.0 * 90.0, 5.0, 12.0)]);
+                let height = local_link_height(b, &pin, common, head, 20.0).unwrap_or(20.0);
+                let rise = 1.0 - (1.0_f64 - 0.4 * 0.4).sqrt();
+                assert!(
+                    height + rise >= 12.0,
+                    "the link at {height:.3} cuts the pin"
+                );
+                assert!(height < 20.0 - 1e-6, "{height}");
+            },
+        );
+    }
+
+    /// Review of #1236: one part's read bounds every position of the tool in
+    /// the part. A 2 mm ball turns 40 degrees at X 0 and moves 3 mm along X
+    /// at a link height of 20 mm, over pins at X 0.4 and 1.5, standing to
+    /// 12 mm at angles across the part. The tool is placed at 401 positions
+    /// along each part; every pin point within its radius, at its height
+    /// along the tool's axis there, must be no higher than the part's
+    /// read. A pin out of line with the part's middle is highest in the
+    /// position in line with it, which only the lift reaches.
+    #[test]
+    fn req_op_14_req_nfr_12_a_part_of_a_link_bounds_every_position_in_it() {
+        link_between(2.0, (0.0, 10.0, 0.0), (3.0, 10.0, 40.0), |b, head, _| {
+            let pins = Pins(
+                [3.0, 9.0, 17.0, 26.0, 31.0, 38.0]
+                    .iter()
+                    .flat_map(|&a| [(0.4, a, 5.0, 12.0), (1.5, a, 5.0, 12.0)])
+                    .collect(),
+            );
+            let points = pins.points();
+            let sweep = Sweep::new(b, &pins, head, 20.0);
+            let rotary = b.rotary;
+            for (f0, f1) in [(0.0, 0.5), (0.5, 1.0), (0.0, 1.0), (0.1, 0.35)] {
+                let (top, _) = sweep.part_top(&rotary, &pins, f0, f1).unwrap();
+                for k in 0..=400 {
+                    let f = f0 + (f1 - f0) * f64::from(k) / 400.0;
+                    let a = Degrees(40.0 * f);
+                    for q in &points {
+                        let p = rotary.to_axis(*q, a);
+                        let off = (p.along - 3.0 * f).hypot(p.across);
+                        assert!(
+                            off > 1.0 || p.height <= top + 1e-9,
+                            "part {f0}..{f1}: a pin point at {p:?} stands over the read {top}"
+                        );
+                    }
+                }
+            }
         });
     }
 

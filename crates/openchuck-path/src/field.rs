@@ -385,4 +385,80 @@ impl StockModel for HeightStock {
     fn max_radius(&self) -> Option<f64> {
         Some(self.r_max)
     }
+
+    /// The highest material over the disc of `radius` about the line through
+    /// `centre` along `axis`, as `dot(p - centre, axis)`; negative infinity
+    /// where there is none. Each cell is read as the material
+    /// [`StockModel::contains`] holds there: the sector of its X slab and A
+    /// span out to the largest top of it and its four neighbours. A cell
+    /// counts where its slab comes within `radius` of the centre along X and
+    /// its sector within `radius` of the line across it, and stands no
+    /// higher along the axis than its top times the cosine of the nearest
+    /// angle of its span to the axis's, so the read is never below the
+    /// material (low links of rotary roughing, issue #1236). `None` for an
+    /// axis along the rotary axis in part, or a centre, axis or radius that
+    /// is not a finite number (NFR-07).
+    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
+        let a = axis.get();
+        if !centre.is_finite() || !a.is_finite() || !radius.is_finite() || radius < 0.0 {
+            return None;
+        }
+        if a.x.abs() > 1e-9 {
+            return None;
+        }
+        // The A whose tool axis is `axis`, and the centre in its frame.
+        let phi = a.z.atan2(a.y).to_degrees();
+        let beta = (self.rotary.sense.sign() * (90.0 - phi)).rem_euclid(360.0);
+        let c = self.rotary.to_axis(centre, Degrees(beta));
+        let da = self.da_degrees();
+        let ix_lo = ((c.along - radius - self.x0) / self.dx).floor().max(0.0) as usize;
+        let ix_hi = ((((c.along + radius - self.x0) / self.dx).floor()).max(-1.0) + 1.0)
+            .min(self.nx as f64) as usize;
+        let mut best = f64::NEG_INFINITY;
+        for ix in ix_lo..ix_hi {
+            for ia in 0..self.na {
+                let t = self.dilated_top(ix, ia);
+                if t <= 0.0 {
+                    continue;
+                }
+                // The span's angles from the axis's, the start within
+                // -180..180 and the end `da` on.
+                let d1 = (ia as f64 * da - beta + 180.0).rem_euclid(360.0) - 180.0;
+                let d2 = d1 + da;
+                let (s1, s2) = (d1.to_radians().sin(), d2.to_radians().sin());
+                let mut lo = 0.0_f64.min(s1).min(s2);
+                let mut hi = 0.0_f64.max(s1).max(s2);
+                let holds =
+                    |deg: f64| (d1..=d2).contains(&deg) || (d1..=d2).contains(&(deg - 360.0));
+                if holds(90.0) {
+                    hi = 1.0;
+                }
+                if holds(-90.0) {
+                    lo = -1.0;
+                }
+                // Across the axis: the sector covers `across_sign * r * sin`
+                // for r up to the top.
+                let (w0, w1) = if self.across_sign >= 0.0 {
+                    (t * lo, t * hi)
+                } else {
+                    (-t * hi, -t * lo)
+                };
+                let gap = (w0 - c.across).max(c.across - w1).max(0.0);
+                if gap > radius {
+                    continue;
+                }
+                let cos = if holds(0.0) {
+                    1.0
+                } else {
+                    d1.to_radians().cos().max(d2.to_radians().cos())
+                };
+                best = best.max((t * cos).max(0.0));
+            }
+        }
+        Some(if best == f64::NEG_INFINITY {
+            best
+        } else {
+            best - c.height
+        })
+    }
 }

@@ -155,3 +155,197 @@ fn req_op_03_the_field_is_refused_for_a_degenerate_size() {
     let (nx, na) = big.cells();
     assert!(nx * na <= openchuck_path::field::MAX_CELLS);
 }
+
+/// Issue #1236 (low links of rotary roughing): the field gives the highest
+/// material over a disc about a tool's axis, never below any material it
+/// holds, so a link checked against it cannot miss a cell between the lines
+/// it casts. The field of a round stock 12 mm in radius, cut down in a few
+/// places by a flat end so it is not round, is read over discs about tool
+/// axes at several angles, positions across the axis and radii; every point
+/// of material within the disc's radius of the axis must stand no higher
+/// along it than the read. Over the round part the read is the stock's
+/// radius, to within the field's dilation by a cell.
+#[test]
+fn req_op_14_req_nfr_12_the_field_bounds_its_material_over_a_disc() {
+    let (mut f, rotary) = field(12.0);
+    let profile = tool(ToolShape::FlatEnd, 3.0).profile().unwrap();
+    for (x, a, tip) in [(8.0, 20.0, 9.0), (8.6, 24.0, 7.5), (20.0, 200.0, 10.5)] {
+        f.cut(&profile, x, a, 0.0, tip, 0.0);
+    }
+    f.recompute_max();
+    let deg = openchuck_types::units::Degrees;
+    // The material, sampled finely: every point the field holds.
+    let mut points = Vec::new();
+    for ix in 0..=120 {
+        let x = 4.0 + 0.1 * f64::from(ix);
+        for ia in 0..360 {
+            let a = f64::from(ia);
+            for ir in 0..=60 {
+                let r = 0.2 * f64::from(ir) + 0.05;
+                let p = rotary.to_model(
+                    openchuck_path::rotary::AxisPosition {
+                        along: x,
+                        across: 0.0,
+                        height: r,
+                    },
+                    deg(a),
+                );
+                if f.contains(p) {
+                    points.push(p);
+                }
+            }
+        }
+    }
+    for (x, a, across, radius) in [
+        (8.0, 20.0, 0.0, 1.5),
+        (8.5, 22.0, 0.7, 1.0),
+        (10.0, 10.0, -1.2, 3.0),
+        (7.0, 35.0, 2.0, 0.5),
+    ] {
+        let centre = rotary.to_model(
+            openchuck_path::rotary::AxisPosition {
+                along: x,
+                across,
+                height: 20.0,
+            },
+            deg(a),
+        );
+        let axis = rotary.tool_axis(deg(a));
+        let top = f.top_over_disc(centre, axis, radius).unwrap();
+        for p in &points {
+            let v = *p - centre;
+            let h = v.dot(axis.get());
+            if (v - axis.get() * h).length() <= radius {
+                assert!(
+                    h <= top + 1e-9,
+                    "a point {p:?} stands {h} over the disc at X {x}, A {a}; read {top}"
+                );
+            }
+        }
+    }
+    // Over the round part, at X 15 and A 100: the stock's radius, below the
+    // centre at 20 mm.
+    let centre = rotary.to_model(
+        openchuck_path::rotary::AxisPosition {
+            along: 15.0,
+            across: 0.0,
+            height: 20.0,
+        },
+        deg(100.0),
+    );
+    let top = f
+        .top_over_disc(centre, rotary.tool_axis(deg(100.0)), 2.0)
+        .unwrap();
+    assert!((top + 8.0).abs() < 0.2, "{top}");
+    // A disc past the stock's end holds nothing.
+    let past = Point3::new(40.0, 0.0, 20.0);
+    let top = f
+        .top_over_disc(past, rotary.tool_axis(deg(0.0)), 2.0)
+        .unwrap();
+    assert_eq!(top, f64::NEG_INFINITY);
+}
+
+/// A round stock 5 mm in radius along X from 0 to 30 with one thin pin
+/// standing to 12 mm at X 15 and A 31: the material roughing leaves on a
+/// thin feature.
+#[derive(Debug)]
+struct Pinned(RotaryMapping);
+
+impl StockModel for Pinned {
+    fn contains(&self, p: Point3) -> bool {
+        let round = (0.0..=30.0).contains(&p.x) && p.y.hypot(p.z) <= 5.0;
+        let q = self.0.to_axis(p, openchuck_types::units::Degrees(31.0));
+        let pin = (q.along - 15.0).abs() <= 0.3
+            && q.across.abs() <= 0.3
+            && (0.0..=12.0).contains(&q.height);
+        round || pin
+    }
+
+    fn ray_entry(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<f64> {
+        let n = (max_distance / 0.01).ceil() as usize;
+        (0..=n)
+            .map(|i| (i as f64 * 0.01).min(max_distance))
+            .find(|&t| self.contains(origin + direction.get() * t))
+    }
+
+    fn max_radius(&self) -> Option<f64> {
+        Some(12.1)
+    }
+}
+
+/// Issue #1236 (low links of rotary roughing): over the field of a thin pin
+/// on low round stock, a disc whose axis passes beside the pin, on either
+/// side, reads at least the pin's material within it, and a disc that does
+/// not reach the pin reads the round stock, not the pin.
+#[test]
+fn req_op_14_req_nfr_12_the_field_bounds_a_thin_pin_over_a_disc() {
+    let rotary = RotaryMapping::of_profile(&machine());
+    let f = HeightStock::from_stock(&Pinned(rotary), rotary, (-5.0, 35.0), 12.5, 2.0, 0.5).unwrap();
+    let deg = openchuck_types::units::Degrees;
+    let mut points = Vec::new();
+    for ix in 0..=60 {
+        let x = 12.0 + 0.1 * f64::from(ix);
+        for ia in 0..=400 {
+            let a = 15.0 + 0.05 * f64::from(ia);
+            for ir in 0..=130 {
+                let r = 0.1 * f64::from(ir) + 0.05;
+                let p = rotary.to_model(
+                    openchuck_path::rotary::AxisPosition {
+                        along: x,
+                        across: 0.0,
+                        height: r,
+                    },
+                    deg(a),
+                );
+                if f.contains(p) {
+                    points.push(p);
+                }
+            }
+        }
+    }
+    let read = |x: f64, a: f64, across: f64, radius: f64| {
+        let centre = rotary.to_model(
+            openchuck_path::rotary::AxisPosition {
+                along: x,
+                across,
+                height: 20.0,
+            },
+            deg(a),
+        );
+        let axis = rotary.tool_axis(deg(a));
+        let top = f.top_over_disc(centre, axis, radius).unwrap();
+        let mut highest = f64::NEG_INFINITY;
+        for p in &points {
+            let v = *p - centre;
+            let h = v.dot(axis.get());
+            if (v - axis.get() * h).length() <= radius {
+                highest = highest.max(h);
+            }
+        }
+        assert!(
+            highest <= top + 1e-9,
+            "material {highest} over the read {top} at X {x}, A {a}, across {across}"
+        );
+        top
+    };
+    // Beside the pin on either side and at either angle, the pin is read.
+    for (a, across) in [
+        (25.0, 1.5),
+        (25.0, -1.5),
+        (37.0, 1.5),
+        (37.0, -1.5),
+        (31.0, 0.8),
+    ] {
+        read(15.0, a, across, 1.0);
+    }
+    // Wide discs that hold the whole pin off their axis, where the pin's
+    // highest point along the axis is at the edge of its span nearest the
+    // axis.
+    for a in [21.0, 26.0, 36.0, 41.0] {
+        read(15.0, a, 0.0, 4.0);
+    }
+    // At A 31, 3 mm across, a 1 mm disc does not reach the pin: the round
+    // stock's top, 5 mm out, is read (to within a cell's dilation).
+    let top = read(15.0, 31.0, 3.0, 1.0);
+    assert!(top <= -20.0 + 5.0 + 0.3, "{top}");
+}
