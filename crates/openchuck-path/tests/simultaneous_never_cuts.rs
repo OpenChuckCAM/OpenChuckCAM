@@ -20,7 +20,7 @@
 //! clipped by its convex neighbours, down to the layer). The deepest cut it
 //! proves must be within the tolerance. Places the strategy leaves out and
 //! lists are not cut, so they do not enter the test.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -345,12 +345,9 @@ fn measure(case: &Case) -> (f64, Option<ToolPose>, usize, GeneratedPath) {
         .map(|(i, pose)| (depth(&geometry, &cutter, pose), i))
         .reduce(
             || (f64::NEG_INFINITY, usize::MAX),
-            |a, b| {
-                if b.0 > a.0 || (b.0 == a.0 && b.1 < a.1) {
-                    b
-                } else {
-                    a
-                }
+            |a, b| match b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)) {
+                std::cmp::Ordering::Greater => b,
+                _ => a,
             },
         );
     (deepest, poses.get(worst).copied(), poses.len(), path)
