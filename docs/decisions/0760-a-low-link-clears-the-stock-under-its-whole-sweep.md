@@ -1,6 +1,6 @@
 # 0760: A low link clears the stock under the tool's whole sweep, not only under its probes (OP-14, SIM-06, NFR-12, GC-07, NFR-06; issue #1236; lane toolpath-quality)
 
-- **Status:** Proposed by lane toolpath-quality. Not accepted: it changes how [0496](0496-low-links-between-finishing-passes.md) item 3 checks a lowered link, and with it the programs of operations with low links and rotary roughing's lowered links near stock of an irregular shape, so the project owner reads it before the pull request is merged.
+- **Status:** Accepted by the project owner on 2026-12-13, relayed by the coordinator (decision 0049).
 - **Date:** 13 Dec 2026.
 - **Issue:** [#1236](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1236): on the leaned blisk showcase, simultaneous finishing with **Links between passes** on Low made rapids 0.19 to 0.49 mm into the stock between the blades, where rotary roughing and swarf leave stock of an irregular shape, and `openchuck-cli simulate` failed the run.
 - **Requirements:** OP-14 (links never cross stock or part), SIM-06 (later operations work against the stock earlier ones left), NFR-12 (the user verifies the G-code), GC-07 and NFR-06 (determinism). `docs/requirements.md` and `docs/architecture.md` are not edited.
