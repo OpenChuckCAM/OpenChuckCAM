@@ -21,9 +21,9 @@ Part B, from `openchuck-cli simulate` (cell 0.1 mm), `main` at `3393d72` against
 | Build | Rapid cuts | Finish moves | Finish time | Deepest overcut |
 | --- | --- | --- | --- | --- |
 | before | none | 49,024 | 1:34:28 | 0.0828 mm |
-| with the change | none | 49,048 | 1:34:52 | 0.0828 mm |
+| with the change | none | 49,046 | 1:34:33 | 0.0828 mm |
 
-A few links near the blades go higher than before, which costs 24 s here.
+A few links near the blades go higher than before, which costs 5 s here; generating and simulating took 20.9 s against 18.9 s.
 
 ## Steps
 
@@ -34,7 +34,7 @@ Use a build with this change (the pull request that Refs #1236, or a nightly onc
    - no `error: ... problem(s) found`;
    - the time of "Hub, spinner and blade tips" well under the Retract workaround's 2 h 28 min (it was 46 min with the rapid cut); a note may say that some links could not be lowered.
 2. Still on A: set `link_height = "low"` on the "Floor and fillets" operation as well (the first case in the issue, with the Z1 ball metal 2x6), and simulate again. **Expect:** the same as step 1 for both operations.
-3. **The stand-in (B).** Run `openchuck-cli simulate` on a copy of [`project/`](project/). **Expect:** no rapid cut, a finish time of about 1:34:52.
+3. **The stand-in (B).** Run `openchuck-cli simulate` on a copy of [`project/`](project/). **Expect:** no rapid cut, a finish time of about 1:34:33.
 
 ## Pass and fail
 
