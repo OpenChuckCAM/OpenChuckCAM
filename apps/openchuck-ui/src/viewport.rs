@@ -321,6 +321,9 @@ pub struct SceneOptions<'a> {
     pub show: Visibility,
     /// The workholding draft drawn instead of the stored workholding.
     pub draft: Option<&'a WorkholdingDraft>,
+    /// Whether the Facing cutter sweep is drawn (issue #1158). It is also
+    /// hidden with the toolpaths.
+    pub sweep: bool,
 }
 
 /// The renderer scene for a view model.
@@ -526,6 +529,7 @@ pub fn to_scene_with(view: &SceneView, options: &SceneOptions<'_>) -> Scene {
             | SceneRole::WorkY
             | SceneRole::WorkZ => show.axes,
             SceneRole::Problem | SceneRole::Hole => show.findings,
+            SceneRole::FacingSweep => show.toolpaths && options.sweep,
             _ => true,
         };
         if !visible {
@@ -887,7 +891,7 @@ impl Viewport {
             input: PickInput::default(),
             show: Visibility::default(),
             simulate_show: SimulateShow::default(),
-            shown_moves: openchuck_app::pathview::ShownMoves::ALL,
+            shown_moves: openchuck_app::pathview::ShownMoves::default(),
             shown_facing_labels: ShownFacingLabels::ALL,
             selected_operation: None,
             step: None,
@@ -927,6 +931,7 @@ impl Viewport {
                 ..self.visibility()
             },
             draft: self.draft.as_ref(),
+            sweep: self.shown_moves.sweep,
         };
         self.scene = Arc::new(to_scene_with(&self.view, &options));
         self.generation += 1;
@@ -1247,7 +1252,11 @@ impl Viewport {
     /// Sets which kinds of toolpath move are drawn (issue #789). Display
     /// only: nothing the program computes reads it.
     pub fn set_shown_moves(&mut self, moves: openchuck_app::pathview::ShownMoves) {
+        let sweep = self.shown_moves.sweep != moves.sweep;
         self.shown_moves = moves;
+        if sweep {
+            self.rebuild();
+        }
     }
 
     /// Which kinds of Facing label are drawn (issue #881).
@@ -3191,9 +3200,25 @@ pub(crate) mod tests {
         ] {
             view.lines.push(line(role));
         }
-        let scene = to_scene(&view);
+        let options = SceneOptions {
+            sweep: true,
+            ..SceneOptions::default()
+        };
+        let scene = to_scene_with(&view, &options);
         assert_eq!(scene.lines.len(), 3);
         assert!(scene.lines.iter().all(|l| l.slot == Slot::Part));
+        // Issue #1158: the sweep is drawn only when ticked, and goes with
+        // the toolpaths; the other two diagram lines stay.
+        let lines = |options: &SceneOptions<'_>| to_scene_with(&view, options).lines.len();
+        assert_eq!(lines(&SceneOptions::default()), 2, "hidden by default");
+        let no_paths = SceneOptions {
+            show: Visibility {
+                toolpaths: false,
+                ..Visibility::default()
+            },
+            ..options
+        };
+        assert_eq!(lines(&no_paths), 2, "hidden with the toolpaths");
         view.lines = vec![line(SceneRole::RotaryAxis)];
         let guide = to_scene(&view);
         assert_eq!(guide.lines.len(), 1);

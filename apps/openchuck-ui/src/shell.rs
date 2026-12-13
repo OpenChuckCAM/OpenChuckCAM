@@ -2132,6 +2132,13 @@ impl Shell {
                 self.overview_dirty = true;
             }
             error = error.or(outcome.error);
+            // A dialog or window in front of the view stops playback, as
+            // leaving Simulate does, so its frames do not compete with the
+            // work behind the dialog (issue 1159). Closing it does not
+            // resume playback.
+            if windowed || self.export.is_open() {
+                self.play.pause();
+            }
             if self.step == Step::Simulate && !windowed {
                 self.play.handle_keys(ctx);
             }
