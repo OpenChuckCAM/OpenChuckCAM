@@ -24,7 +24,7 @@ Part A, from `openchuck-cli simulate` (cell 0.1 mm):
 | both on Low | before | a rapid 0.183 mm into the stock; the run fails | 1:13:47 | 1:04:02 |
 | both on Low | with the change | none | 1:14:13 | 1:05:16 |
 
-Rotary roughing's links are checked the same way now; "Rough" takes 6 s longer and "Rough the passages" 1 min 36 s longer.
+Rotary roughing's links are checked the same way now; "Rough" takes 7 s longer and "Rough the passages" 1 min 37 s longer.
 
 Part B, from `openchuck-cli simulate` (cell 0.1 mm), `main` at `3393d72` against the change:
 
