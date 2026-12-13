@@ -22,6 +22,7 @@ case "$path" in
   */git/commits/*) out="{\"tree\":{\"sha\":\"$FAKE_TREE\"}}" ;;
   */workflows/ci.yml/runs*) out=$FAKE_RUNS ;;
   */actions/runs/*/artifacts) out=$FAKE_ARTIFACTS ;;
+  */actions/runs/*/jobs*) out=$FAKE_JOBS ;;
   */actions/artifacts/*/zip) cat "$FAKE_ZIP"; exit 0 ;;
   *) exit 1 ;;
 esac
@@ -34,6 +35,10 @@ head=bbbb000000000000000000000000000000000002
 good_prs="[{\"merged_at\":\"2026-10-30T00:00:00Z\",\"merge_commit_sha\":\"$sha\",\"base\":{\"ref\":\"main\"},\"head\":{\"sha\":\"$head\"}}]"
 good_runs='{"workflow_runs":[{"id":7,"status":"completed","conclusion":"success","created_at":"2026-10-30T01:00:00Z"}]}'
 good_arts='{"artifacts":[{"id":9,"name":"tested-tree","expired":false}]}'
+failed_runs='{"workflow_runs":[{"id":7,"status":"completed","conclusion":"failure","created_at":"2026-10-30T01:00:00Z"}]}'
+# The jobs of a run whose only shortfall was macOS jobs no runner took (decision 0745).
+waived_jobs='{"jobs":[{"name":"macOS / Build (macos-latest)","conclusion":"cancelled"},{"name":"CI required checks","conclusion":"success"}]}'
+red_jobs='{"jobs":[{"name":"Ubuntu / Tests (ubuntu-latest, share 1 of 6)","conclusion":"failure"},{"name":"CI required checks","conclusion":"failure"}]}'
 mkzip() { (cd "$work" && printf 'tree=%s\nfull=%s\n' "$1" "$2" > tested-tree.txt && rm -f "$3" && zip -q "$3" tested-tree.txt); }
 mkzip tree1 true "$work/good.zip"
 mkzip tree1 false "$work/notfull.zip"
@@ -47,7 +52,7 @@ run() {
   (
     export EVENT=push REPO=o/r SHA=$sha F_RUST=true F_STEP=true F_GATE3=true F_FUZZ=false F_RECORDS=true F_ANY=true F_IMAGE=false
     export GITHUB_OUTPUT=$out RUNNER_TEMP=$work PATH="$work/bin:$PATH"
-    export FAKE_PRS=$good_prs FAKE_TREE=tree1 FAKE_RUNS=$good_runs FAKE_ARTIFACTS=$good_arts FAKE_ZIP=$work/good.zip
+    export FAKE_PRS=$good_prs FAKE_TREE=tree1 FAKE_RUNS=$good_runs FAKE_ARTIFACTS=$good_arts FAKE_ZIP=$work/good.zip FAKE_JOBS=$waived_jobs
     for kv in "$@"; do export "$kv"; done
     bash "$here/main-run-mode.sh" > "$work/log" 2>&1
   )
@@ -61,7 +66,12 @@ run "artifact says not a full run"          full  FAKE_ZIP="$work/notfull.zip"
 run "artifact holds another tree"           full  FAKE_ZIP="$work/other.zip"
 run "no artifact"                           full  'FAKE_ARTIFACTS={"artifacts":[]}'
 run "artifact expired"                      full  'FAKE_ARTIFACTS={"artifacts":[{"id":9,"name":"tested-tree","expired":true}]}'
-run "newest run failed"                     full  'FAKE_RUNS={"workflow_runs":[{"id":7,"status":"completed","conclusion":"failure","created_at":"2026-10-30T01:00:00Z"}]}'
+run "newest run failed"                     full  "FAKE_RUNS=$failed_runs" "FAKE_JOBS=$red_jobs"
+run "run failed only on waived macOS jobs"  light "FAKE_RUNS=$failed_runs"
+run "run failed, required job missing"      full  "FAKE_RUNS=$failed_runs" 'FAKE_JOBS={"jobs":[]}'
+run "run failed, two required jobs"         full  "FAKE_RUNS=$failed_runs" 'FAKE_JOBS={"jobs":[{"name":"CI required checks","conclusion":"success"},{"name":"CI required checks","conclusion":"success"}]}'
+run "run failed, jobs unreadable"           full  "FAKE_RUNS=$failed_runs" FAKE_FAIL="repos/o/r/actions/runs/7/jobs?filter=latest&per_page=100&page=1"
+run "waived run, but no artifact"           full  "FAKE_RUNS=$failed_runs" 'FAKE_ARTIFACTS={"artifacts":[]}'
 run "newest run cancelled"                  full  'FAKE_RUNS={"workflow_runs":[{"id":7,"status":"completed","conclusion":"cancelled","created_at":"2026-10-30T01:00:00Z"}]}'
 run "no run for the head"                   full  'FAKE_RUNS={"workflow_runs":[]}'
 run "direct push, no pull request"          full  'FAKE_PRS=[]'
@@ -80,9 +90,11 @@ out="$work/out"; : > "$out"
     FAKE_ARTIFACTS=$good_arts FAKE_ZIP=$work/good.zip; bash "$here/main-run-mode.sh" > /dev/null )
 line() { sed -n "s/^$1=//p" "$out"; }
 grep -qx 'others=false' "$out" && grep -qx 'step=false' "$out" && grep -qx 'gate3=false' "$out" && grep -qx 'rust=true' "$out" \
-  && [ -z "$(line win_shards)" ] && [ "$(line ubu_shards)" = 6 ] && [ "$(line mac_shards)" = 2 ] \
+  && [ -z "$(line win_shards)" ] && [ "$(line ubu_shards)" = 0 ] && [ "$(line ubu_list)" = '[0]' ] \
+  && [ "$(line mac_shards)" = 2 ] \
   && [ "$(line mac_list)" = '[1,2]' ] && line libs_matrix | grep -q macos && ! line libs_matrix | grep -q windows \
-  && echo "ok   light run leaves out the other jobs and Windows, and runs the macOS tests" \
+  && ! line libs_matrix | grep -q ubuntu \
+  && echo "ok   light run leaves out the other jobs and Windows, builds Ubuntu without its tests, and runs the macOS tests" \
   || { echo "FAIL light run outputs"; cat "$out"; fail=1; }
 : > "$out"
 ( export EVENT=schedule REPO=o/r SHA=$sha GITHUB_OUTPUT=$out; bash "$here/main-run-mode.sh" > /dev/null )
