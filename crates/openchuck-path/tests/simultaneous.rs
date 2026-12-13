@@ -1172,3 +1172,100 @@ fn req_op_12_a_short_move_with_no_tool_at_its_middle_is_kept() {
     assert!(surface.refused.load(std::sync::atomic::Ordering::Relaxed) > 0);
     assert_eq!(path.group.segments, plain.group.segments);
 }
+
+/// A mesh surface whose drive rays find nothing where they would meet it
+/// within an X range, while the tool dropped there rests on the surface
+/// either side: a seam narrower than the tool, which the drive passes
+/// through and the tool bridges.
+#[derive(Debug)]
+struct SeamBetween<'a> {
+    surface: &'a MeshSurface,
+    x: (f64, f64),
+    /// How many rays found nothing for meeting the surface there.
+    missed: std::sync::atomic::AtomicUsize,
+}
+
+impl openchuck_path::SurfaceSource for SeamBetween<'_> {
+    fn bounds(&self) -> openchuck_types::geometry::Aabb {
+        self.surface.bounds()
+    }
+    fn project(&self, point: Point3) -> Option<openchuck_path::SurfacePoint> {
+        self.surface.project(point)
+    }
+    fn cast_ray(
+        &self,
+        origin: Point3,
+        direction: openchuck_types::geometry::UnitVec3,
+        max_distance: f64,
+    ) -> Option<openchuck_path::RayHit> {
+        let hit = self.surface.cast_ray(origin, direction, max_distance)?;
+        if hit.point.x > self.x.0 && hit.point.x < self.x.1 {
+            self.missed
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return None;
+        }
+        Some(hit)
+    }
+    fn tessellation(&self) -> &openchuck_types::mesh::TriangleMesh {
+        self.surface.tessellation()
+    }
+    fn drop_tool(
+        &self,
+        profile: &openchuck_types::tool::RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+    ) -> Option<openchuck_path::Contact> {
+        self.surface.drop_tool(profile, line)
+    }
+    fn tool_gap(
+        &self,
+        profile: &openchuck_types::tool::RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+        query: &openchuck_path::GapQuery,
+    ) -> Option<openchuck_path::ToolGap> {
+        self.surface.tool_gap(profile, line, query)
+    }
+}
+
+#[test]
+fn req_op_12_a_short_move_over_a_seam_narrower_than_the_tool_is_kept_whole() {
+    // Issue #1213: a move with no tool at its middle is split at the tool
+    // dropped there when the straight move would cut in. Over a seam
+    // narrower than the tool, where the drive finds nothing but the tool
+    // rests on the surface either side, the straight move cuts nothing, so
+    // it is kept whole, as before, with the Thorough gouge check off and on:
+    // the program is the one made without the seam.
+    let part = Cylinder {
+        radius: 6.0,
+        length: 20.0,
+    };
+    let f = fixture(&part, 40, 180, &ball(3.0));
+    for thorough in [false, true] {
+        let v = values(
+            1.0,
+            &[(parameter::THOROUGH_CHECK, ParameterValue::Flag(thorough))],
+        );
+        let plain = simultaneous(&f, &v);
+        let (from, s) = cuts(&plain)
+            .into_iter()
+            .find(|(from, s)| from.tip.x > 10.0 && s.end.tip.x > from.tip.x)
+            .unwrap();
+        let middle = 0.5 * (from.tip.x + s.end.tip.x);
+        let half = 0.25 * (s.end.tip.x - from.tip.x);
+        let surface = SeamBetween {
+            surface: &f.surface,
+            x: (middle - half, middle + half),
+            missed: std::sync::atomic::AtomicUsize::new(0),
+        };
+        let input = openchuck_path::StrategyInput {
+            surface: &surface,
+            ..f.input()
+        };
+        let path = run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap();
+        assert!(surface.missed.load(std::sync::atomic::Ordering::Relaxed) > 0);
+        assert_eq!(
+            path.group.segments, plain.group.segments,
+            "check {thorough}"
+        );
+        assert_eq!(path.unreached, plain.unreached, "check {thorough}");
+    }
+}
