@@ -2095,8 +2095,11 @@ const FOOTPRINT: [(f64, f64); 9] = [
 /// The height for a link from where the tool is to the start of the next
 /// pass that is clear of `stock` along the whole straight move, when that is
 /// lower than the retract height (OP-14). The tool's tip is held the
-/// approach distance above the highest stock under its footprint at any
-/// sample. `None` when the link needs the retract height anyway.
+/// approach distance above the highest stock under its footprint anywhere
+/// on the move: read from the tops over discs that cover the swept
+/// footprint ([`tops_along_link`]) where the stock gives them, and otherwise
+/// from lines cast under the footprint at samples half a tool radius apart.
+/// `None` when the link needs the retract height anyway.
 fn local_link_height(
     b: &Builder<'_>,
     stock: &dyn StockModel,
@@ -2113,6 +2116,12 @@ fn local_link_height(
     let reach = (to.along - from.along).hypot(to.across - from.across);
     let turn = (head.a.0 - b.pose.a.0).abs().to_radians() * link_height;
     let steps = (((reach + turn) / radius).ceil() as usize).clamp(1, MAX_LINK_SAMPLES);
+    let ends = from.height.max(to.height);
+    let enough = link_height - common.approach_distance.0 - EPS;
+    if let Some(top) = tops_along_link(b, stock, head, link_height, steps, ends, enough) {
+        let height = top + common.approach_distance.0;
+        return (height < link_height - EPS).then_some(height);
+    }
     let mut top = f64::NEG_INFINITY;
     for k in 0..=steps {
         let f = k as f64 / steps as f64;
@@ -2134,6 +2143,92 @@ fn local_link_height(
     }
     let height = top.max(from.height).max(to.height) + common.approach_distance.0;
     (height < link_height - EPS).then_some(height)
+}
+
+/// How many of [`tops_along_link`]'s finest parts its first reads cover.
+const LINK_TOPS_CHUNK: usize = 8;
+
+/// The highest stock under the tool's footprint anywhere on the straight
+/// link from where the tool is to `head` at `link_height`, as a height from
+/// the rotary axis along the tool's axis, from the tops over discs of the
+/// stock ([`StockModel::top_over_disc`]); no lower than `ends`. `None` when
+/// the stock gives no tops, and the caller casts lines instead.
+///
+/// Stock that earlier operations left is not convex: between the blades of
+/// a blisk, roughing and swarf leave stock of an irregular shape, and a
+/// column of it can stand between lines cast under the footprint, or
+/// between two samples, where the rapid would cut it (issue #1236). Each
+/// read here covers a part of the move outright: the link is split into
+/// `steps` parts, and a part's read is the disc about the tool's axis at
+/// its middle, widened by how far the footprint moves in half the part
+/// (its shift across the axis and the turn of A, measured at the link's
+/// height, which no stock stands beyond). A turn also lifts what it carries
+/// by up to that much, which is added. Like the lines, the read takes the
+/// footprint as flat at the tip, so it never finds the stock lower than the
+/// tool meets it. The disc is read narrower by the stock's margin
+/// ([`StockModel::top_over_disc_margin`]): the simulation cuts a column
+/// only where the cutter meets its centre line (issue #801).
+///
+/// The parts are read a few at a time and then halved, and a read no higher
+/// than the highest found so far is not halved further; once the stock
+/// found reaches `enough`, the link goes to the retract height anyway and
+/// the search stops. The parts are taken in order along the link, so the
+/// answer is the same on every run (GC-07, NFR-06).
+fn tops_along_link(
+    b: &Builder<'_>,
+    stock: &dyn StockModel,
+    head: &CutPoint,
+    link_height: f64,
+    steps: usize,
+    ends: f64,
+    enough: f64,
+) -> Option<f64> {
+    let from = b.at();
+    let to = b.rotary.to_axis(head.tip, head.a);
+    let (a0, a1) = (b.pose.a.0, head.a.0);
+    let shift = (to.along - from.along).hypot(to.across - from.across);
+    let turn = (a1 - a0).abs().to_radians() * link_height;
+    let margin = stock.top_over_disc_margin().max(0.0);
+    let steps = steps.max(1);
+    // The highest stock any tool position in parts `k0` to `k1` meets.
+    let read = |k0: usize, k1: usize| -> Option<f64> {
+        let (f0, f1) = (k0 as f64 / steps as f64, k1 as f64 / steps as f64);
+        let f = 0.5 * (f0 + f1);
+        let half = 0.5 * (f1 - f0);
+        let a = Degrees(a0 + f * (a1 - a0));
+        let at = AxisPosition {
+            along: from.along + f * (to.along - from.along),
+            across: from.across + f * (to.across - from.across),
+            height: link_height,
+        };
+        let centre = b.rotary.to_model(at, a);
+        let radius = (b.tool_radius + half * (shift + turn) - margin).max(0.0);
+        let top = stock.top_over_disc(centre, b.rotary.tool_axis(a), radius)?;
+        (!top.is_nan()).then_some(link_height + top + half * turn)
+    };
+    let mut best = ends;
+    let mut parts: Vec<(usize, usize)> = (0..steps)
+        .step_by(LINK_TOPS_CHUNK)
+        .map(|k| (k, (k + LINK_TOPS_CHUNK).min(steps)))
+        .rev()
+        .collect();
+    while let Some((k0, k1)) = parts.pop() {
+        let top = read(k0, k1)?;
+        if top <= best {
+            continue;
+        }
+        if k1 - k0 <= 1 {
+            best = top;
+            if best >= enough {
+                return Some(best);
+            }
+            continue;
+        }
+        let mid = k0 + (k1 - k0) / 2;
+        parts.push((mid, k1));
+        parts.push((k0, mid));
+    }
+    Some(best)
 }
 
 /// The stock pass `i` sees.
@@ -3529,6 +3624,128 @@ mod tests {
         assert!((floor - 20.0).abs() < 1e-9, "entry {floor:.4}");
         // No further than the travel asked: 5 mm down meets nothing.
         assert_eq!(swept_entry(&spike(true), &profile, tip, down, 5.0), None);
+    }
+
+    /// A 2 mm ball (the issue's tool) at the end of a pass at (0, 0, 1),
+    /// A 0, and the builder for it, run with the start of the next pass at
+    /// (8, 0, 1), A 0: the link between them runs along X over a floor at
+    /// Z 0.
+    fn link_along_x<R>(run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R) -> R {
+        let machine = MachineProfile::example_x_rotary();
+        let rotary = RotaryMapping::of_profile(&machine);
+        let profile = Tool {
+            shape: ToolShape::BallEnd,
+            diameter: Millimetres(2.0),
+            flute_length: Millimetres(6.0),
+            overall_length: Millimetres(50.0),
+            shank_diameter: Millimetres(2.0),
+            flute_count: 2,
+            material: None,
+            centre_cutting: None,
+            stick_out: None,
+        }
+        .profile()
+        .unwrap();
+        let at = |x: f64| {
+            rotary.to_model(
+                AxisPosition {
+                    along: x,
+                    across: 0.0,
+                    height: 1.0,
+                },
+                Degrees(0.0),
+            )
+        };
+        let b = Builder {
+            rotary,
+            tool_radius: 1.0,
+            profile: &profile,
+            max_feeds: machine.max_feeds,
+            collision: &AcceptAll,
+            pose: ToolPose {
+                tip: at(0.0),
+                axis: rotary.tool_axis(Degrees(0.0)),
+                a: Degrees(0.0),
+            },
+            contact: at(0.0),
+            segments: Vec::new(),
+            notes: Vec::new(),
+            raised_entries: 0,
+            steep_ramps: Vec::new(),
+            fallback_plunges: Vec::new(),
+            ramp_loads: Vec::new(),
+            steepened_ramps: Vec::new(),
+            nubs: Vec::new(),
+            reversed_ramps: Vec::new(),
+            on_axis_ramps: Vec::new(),
+            straight_plunges: Vec::new(),
+        };
+        let head = CutPoint {
+            tip: at(8.0),
+            a: Degrees(0.0),
+            contact: at(8.0),
+        };
+        let common = CommonParameters {
+            tolerance: openchuck_types::units::Tolerance::new(Millimetres(0.01)).unwrap(),
+            stepover: Millimetres(0.5),
+            stock_to_leave: Millimetres(0.0),
+            feed: FeedRate(1000.0),
+            plunge_feed: FeedRate(300.0),
+            retract: Retract::Clearance,
+            approach_distance: Millimetres(1.0),
+        };
+        run(&b, &head, &common)
+    }
+
+    /// Issue #1236: a low link must clear the stock that earlier operations
+    /// left, which is not convex (between the blades of a blisk, roughing
+    /// and swarf leave stock of an irregular shape). The link was held
+    /// clear of the stock found by nine lines under the tool at samples
+    /// half a tool radius apart, so a one-cell column standing between
+    /// those lines, or between two samples, was not seen and the rapid cut
+    /// it. Here such a column (a 0.1 mm cell, as the simulation keeps it)
+    /// stands to Z 5 under the link's line at three places: between the
+    /// lines of one sample, between two samples near the tool's edge, and
+    /// beside the link where the tool does not reach it. The 2 mm ball
+    /// swept along the link at the height found must not reach the column
+    /// where it passes over it (the simulation's test for a rapid cut), and
+    /// a column the tool does not pass over keeps the link low.
+    #[test]
+    fn req_op_14_req_sim_06_req_nfr_12_a_low_link_clears_stock_between_its_probes() {
+        link_along_x(|b, head, common| {
+            let link_height = 20.0;
+            let top = 5.0;
+            // The lowest point of the 2 mm ball `off` from its axis, above
+            // its tip.
+            let rise = |off: f64| 1.0 - (1.0 - off * off).max(0.0).sqrt();
+            // Between the lines at one sample (0.35 mm across, between the
+            // samples at X 4 and 4.5), and between two samples 0.98 mm
+            // across, where no sample's disc reaches it.
+            for (x, y) in [(4.25, 0.35), (4.25, -0.98)] {
+                let column = Spike {
+                    x,
+                    y,
+                    top,
+                    left: true,
+                };
+                let height =
+                    local_link_height(b, &column, common, head, link_height).unwrap_or(link_height);
+                assert!(
+                    height + rise(y.abs()) >= top - 1e-9,
+                    "the link at {height:.3} cuts the column at ({x}, {y}) standing to {top}"
+                );
+            }
+            // A column 1.5 mm across the link is beyond the tool: the link
+            // stays the approach distance over the pass ends.
+            let beside = Spike {
+                x: 4.25,
+                y: 1.5,
+                top,
+                left: true,
+            };
+            let height = local_link_height(b, &beside, common, head, link_height).unwrap();
+            assert!((height - 2.0).abs() < 1e-9, "{height}");
+        });
     }
 
     /// A 6 mm ball with 10 mm flutes, a builder for it, and a record of
