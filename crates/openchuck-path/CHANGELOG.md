@@ -2,7 +2,7 @@
 
 ## Unreleased (issue #1235, the macOS failure; not breaking, output change)
 
-- **Fixed, output change (every strategy on a `MeshSurface`):** a ray parallel to a triangle's plane, to within rounding (`|det|` at most 1e-12 of the product of the two edges' lengths), misses the triangle (`MeshSurface::cast_ray`). Before, only an exactly zero determinant was a miss, so a ray lying in a face's plane could hit it anywhere along the ray. The drop's floor, the highest surface point on the tool axis, then stood above the whole part and the drop met nothing: rotary roughing cut 0.116 mm into a blade's corner where the tool axis lay in the blade's back face, on macOS at A 300 and on every platform at A 300.75. No API change.
+- **Fixed, output change (every strategy on a `MeshSurface`):** a ray parallel to a triangle's plane, to within rounding (`|det|` at most 1e-12 of the product of the two edges' lengths, plus 64 machine epsilons of the largest corner coordinate times the sum of the edges' lengths, for fine meshes far from the origin), misses the triangle (`MeshSurface::cast_ray`). Before, only an exactly zero determinant was a miss, so a ray lying in a face's plane could hit it anywhere along the ray. The drop's floor, the highest surface point on the tool axis, then stood above the whole part and the drop met nothing: rotary roughing cut 0.116 mm into a blade's corner where the tool axis lay in the blade's back face, on macOS at A 300 and on every platform at A 300.75. No API change.
 
 ## Unreleased (issue #1235; not breaking, output change)
 
