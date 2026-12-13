@@ -165,6 +165,69 @@ fn req_op_03_the_field_is_refused_for_a_degenerate_size() {
 /// of material within the disc's radius of the axis must stand no higher
 /// along it than the read. Over the round part the read is the stock's
 /// radius, to within the field's dilation by a cell.
+/// The CLI test of the first cut (review of #1236): a low link of rotary
+/// roughing over a pocket the tool sits in must not read the uncut stock
+/// beside the pocket in A at its full height. A sector a few degrees off the
+/// tool's angle comes under a narrow disc only near the rotary axis, where it
+/// is low. A 3 mm flat end cuts a pocket to 9 mm in stock of 12 mm, A 16 to
+/// 24 degrees; a disc of 1 mm about the pocket's middle reads the floor and
+/// the low inner part of the walls, well below the 12 mm stock, and never
+/// below any material.
+#[test]
+fn req_op_14_req_nfr_12_the_field_reads_a_pocket_not_the_stock_beside_it() {
+    let (mut f, rotary) = field(12.0);
+    let profile = tool(ToolShape::FlatEnd, 3.0).profile().unwrap();
+    for x in [7.0, 7.5, 8.0, 8.5, 9.0] {
+        for a in [16.0, 18.0, 20.0, 22.0, 24.0] {
+            f.cut(&profile, x, a, 0.0, 9.0, 0.0);
+        }
+    }
+    f.recompute_max();
+    let deg = openchuck_types::units::Degrees;
+    let centre = rotary.to_model(
+        openchuck_path::rotary::AxisPosition {
+            along: 8.0,
+            across: 0.0,
+            height: 20.0,
+        },
+        deg(20.0),
+    );
+    let axis = rotary.tool_axis(deg(20.0));
+    let top = f.top_over_disc(centre, axis, 1.0).unwrap();
+    assert!(
+        top <= -10.0,
+        "the pocket at 9 mm reads {top} below the centre at 20 mm"
+    );
+    for ix in 0..=40 {
+        let x = 6.0 + 0.1 * f64::from(ix);
+        for ia in 0..=400 {
+            let a = 10.0 + 0.05 * f64::from(ia);
+            for ir in 0..=60 {
+                let r = 0.2 * f64::from(ir) + 0.05;
+                let p = rotary.to_model(
+                    openchuck_path::rotary::AxisPosition {
+                        along: x,
+                        across: 0.0,
+                        height: r,
+                    },
+                    deg(a),
+                );
+                if !f.contains(p) {
+                    continue;
+                }
+                let v = p - centre;
+                let h = v.dot(axis.get());
+                if (v - axis.get() * h).length() <= 1.0 {
+                    assert!(
+                        h <= top + 1e-9,
+                        "a point {p:?} stands {h} over the read {top}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn req_op_14_req_nfr_12_the_field_bounds_its_material_over_a_disc() {
     let (mut f, rotary) = field(12.0);

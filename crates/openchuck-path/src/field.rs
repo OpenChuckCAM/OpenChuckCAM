@@ -416,6 +416,9 @@ impl StockModel for HeightStock {
             .min(self.nx as f64) as usize;
         let mut best = f64::NEG_INFINITY;
         for ix in ix_lo..ix_hi {
+            // How far the cell's X slab is from the centre along X.
+            let x_lo = self.x0 + ix as f64 * self.dx;
+            let gap_x = (x_lo - c.along).max(c.along - x_lo - self.dx).max(0.0);
             for ia in 0..self.na {
                 let t = self.dilated_top(ix, ia);
                 if t <= 0.0 {
@@ -443,16 +446,35 @@ impl StockModel for HeightStock {
                 } else {
                     (-t * hi, -t * lo)
                 };
+                // The cell's material lies over the rectangle of its slab
+                // and its sector's span across: it meets the disc where the
+                // rectangle's nearest point is within the radius.
                 let gap = (w0 - c.across).max(c.across - w1).max(0.0);
-                if gap > radius {
+                if gap_x.hypot(gap) > radius {
                     continue;
                 }
-                let cos = if holds(0.0) {
-                    1.0
+                // The highest the sector stands under the disc: along a ray
+                // at `delta` from the axis's angle, the material within the
+                // disc's span across reaches out to `room / |sin delta|`, at a
+                // height of that times `cos delta`, both falling as `delta`
+                // moves from 0; so the angle of the span nearest 0 bounds it.
+                let height = if holds(0.0) {
+                    t
                 } else {
-                    d1.to_radians().cos().max(d2.to_radians().cos())
+                    let near = if d1.abs() < d2.abs() { d1 } else { d2 };
+                    let (sin, cos) = near.to_radians().sin_cos();
+                    let span = (radius * radius - gap_x * gap_x).max(0.0).sqrt();
+                    let room = if self.across_sign * sin > 0.0 {
+                        c.across + span
+                    } else {
+                        span - c.across
+                    };
+                    if room < 0.0 || cos <= 0.0 {
+                        continue;
+                    }
+                    t.min(room / sin.abs()) * cos
                 };
-                best = best.max((t * cos).max(0.0));
+                best = best.max(height.max(0.0));
             }
         }
         Some(if best == f64::NEG_INFINITY {
