@@ -1,0 +1,5 @@
+step_flat_off rc=0 50.5 s peakMB=150 workerMB=18 lines=84124
+step_flat_on rc=1 0.5 s peakMB=0 workerMB=0 lines=0
+step_flat_on rc=0 725.4 s peakMB=327 workerMB=11 lines=84645
+step_ball_off rc=0 139.7 s peakMB=163 workerMB=10 lines=79611
+step_ball_on rc=0 496.2 s peakMB=322 workerMB=10 lines=80665
