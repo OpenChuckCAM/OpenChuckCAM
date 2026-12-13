@@ -1,0 +1,7 @@
+schema = 31
+name = "bladed"
+
+[[models]]
+id = "c79e62a8-dd75-4876-9133-ba80801d4e2f"
+path = "models/part.stl"
+hash = "blake3:c8b25de4c0cb49d54c7cb4efaa082a712e5361ceec2e655c5e295e0f36028927"

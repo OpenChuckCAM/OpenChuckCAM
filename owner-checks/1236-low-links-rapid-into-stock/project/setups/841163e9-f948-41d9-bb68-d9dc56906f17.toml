@@ -1,0 +1,17 @@
+schema = 31
+id = "841163e9-f948-41d9-bb68-d9dc56906f17"
+order = "V"
+name = "Setup 1"
+part = "c79e62a8-dd75-4876-9133-ba80801d4e2f"
+material = "Aluminum"
+part_offset = 20.0
+
+[work_offset]
+register = "g54"
+x = 0.0
+
+[stock]
+type = "cylinder"
+diameter = 27.0
+length = 20.0
+x_start = 17.0
