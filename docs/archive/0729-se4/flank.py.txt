@@ -1,0 +1,12 @@
+# Compares the material left on the blade tips with that on the blade faces
+# away from the tips (radius 16 to 19 mm), X 20 to 40 from the part's start.
+import sys
+import numpy as np
+for f in sys.argv[1:]:
+    raw = np.fromfile(f, dtype=np.uint8); n = len(raw)//29
+    rec = raw[:n*29].reshape(n,29); v = rec[:, :28].copy().view('<f4').reshape(n,7).astype(np.float64)
+    x = v[:,0]-v[:,0].min(); r = np.hypot(v[:,1], v[:,2]); nx = v[:,3]; val = v[:,6]
+    mid = (x>20)&(x<40)&(np.abs(nx)<0.9)
+    for name, m in [("tips r>19.8", mid&(r>19.8)), ("faces r 16-19", mid&(r>16)&(r<19))]:
+        vv = val[m]
+        print(f"{f.split('/')[-1]} {name}: n {len(vv)}, median {np.median(vv):.4f}, 99th {np.percentile(vv,99):.4f}, 99.9th {np.percentile(vv,99.9):.4f}, max {vv.max():.4f}")

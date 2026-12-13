@@ -1,0 +1,11 @@
+#!/bin/bash
+# zones.sh CELL MODE case...: MODE thorough|off
+W=/tmp/claude-0/s/890154801225/scratchpad/se4
+cell=$1; mode=$2; shift 2
+for c in "$@"; do
+  # a fresh copy each time so the saved cell does not leak between runs
+  rm -rf $W/tmp/$c; mkdir -p $W/tmp; cp -r $W/runs/$c $W/tmp/$c
+  arg=""; [ "$mode" = thorough ] && arg=thorough
+  echo "## $c cell $cell $mode"
+  DUMP=$W/dump/$c-$cell-$mode.bin $W/bins/blisk_zones $W/tmp/$c $cell $arg 2>&1
+done

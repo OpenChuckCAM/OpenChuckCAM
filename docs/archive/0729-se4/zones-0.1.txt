@@ -1,0 +1,60 @@
+## blisk_ball-0.1-off.bin: 2306985 samples
+  tips: 214735 samples; most left 0.1286 mm at X 13.83 r 19.83; 99.9th percentile 0.0857 mm; left > cell 66; deepest overcut 0.0523 mm at X 25.06 r 20.00; overcut > cell 0
+  corner: 725005 samples; most left 2.6054 mm at X 10.02 r 14.99; 99.9th percentile 2.3299 mm; left > cell 247263; deepest overcut 0.0481 mm at X 10.15 r 20.00; overcut > cell 0
+  across: 348257 samples; most left 2.5905 mm at X 10.00 r 15.00; 99.9th percentile 2.4823 mm; left > cell 288392; deepest overcut 0.0329 mm at X 10.00 r 20.00; overcut > cell 0
+  rest: 1018988 samples; most left 0.7688 mm at X 50.00 r 15.39; 99.9th percentile 0.3217 mm; left > cell 23059; deepest overcut 0.0495 mm at X 48.47 r 19.98; overcut > cell 0
+## blisk_ball-0.1-thorough.bin: 2306985 samples
+  tips: 214735 samples; most left 0.1286 mm at X 13.83 r 19.83; 99.9th percentile 0.0857 mm; left > cell 66; deepest overcut 0.0523 mm at X 25.06 r 20.00; overcut > cell 0
+  corner: 725005 samples; most left 2.6054 mm at X 10.02 r 14.99; 99.9th percentile 2.3292 mm; left > cell 247226; deepest overcut 0.0481 mm at X 10.15 r 20.00; overcut > cell 0
+  across: 348257 samples; most left 2.5905 mm at X 10.00 r 15.00; 99.9th percentile 2.4811 mm; left > cell 288363; deepest overcut 0.0329 mm at X 10.00 r 20.00; overcut > cell 0
+  rest: 1018988 samples; most left 0.7688 mm at X 50.00 r 15.39; 99.9th percentile 0.3217 mm; left > cell 23059; deepest overcut 0.0495 mm at X 48.47 r 19.98; overcut > cell 0
+## blisk_ball_tilt0-0.1-thorough.bin: 2306985 samples
+  tips: 214735 samples; most left 0.1286 mm at X 13.83 r 19.83; 99.9th percentile 0.0858 mm; left > cell 68; deepest overcut 0.0515 mm at X 15.55 r 20.00; overcut > cell 0
+  corner: 725005 samples; most left 2.6054 mm at X 10.02 r 14.99; 99.9th percentile 2.3292 mm; left > cell 247231; deepest overcut 0.0481 mm at X 10.15 r 20.00; overcut > cell 0
+  across: 348257 samples; most left 2.5905 mm at X 10.00 r 15.00; 99.9th percentile 2.4808 mm; left > cell 288360; deepest overcut 0.0329 mm at X 10.00 r 20.00; overcut > cell 0
+  rest: 1018988 samples; most left 0.7688 mm at X 50.00 r 15.39; 99.9th percentile 0.3217 mm; left > cell 23060; deepest overcut 0.0495 mm at X 48.47 r 19.98; overcut > cell 0
+## blisk_flat-0.1-off.bin: 2306985 samples
+  tips: 214735 samples; most left 0.1707 mm at X 13.27 r 19.80; 99.9th percentile 0.1039 mm; left > cell 268; deepest overcut 0.0515 mm at X 15.55 r 20.00; overcut > cell 0
+  corner: 725005 samples; most left 2.4923 mm at X 10.01 r 14.99; 99.9th percentile 2.2881 mm; left > cell 127362; deepest overcut 0.0481 mm at X 10.15 r 20.00; overcut > cell 0
+  across: 348257 samples; most left 2.6011 mm at X 10.00 r 17.27; 99.9th percentile 2.4725 mm; left > cell 275640; deepest overcut 0.0434 mm at X 10.00 r 19.99; overcut > cell 0
+  rest: 1018988 samples; most left 0.3302 mm at X 50.00 r 9.00; 99.9th percentile 0.2619 mm; left > cell 89452; deepest overcut 0.0465 mm at X 0.29 r 19.99; overcut > cell 0
+## blisk_flat-0.1-thorough.bin: 2306985 samples
+  tips: 214735 samples; most left 0.1707 mm at X 13.27 r 19.80; 99.9th percentile 0.1039 mm; left > cell 268; deepest overcut 0.0515 mm at X 15.55 r 20.00; overcut > cell 0
+  corner: 725005 samples; most left 2.4923 mm at X 10.01 r 14.99; 99.9th percentile 2.2896 mm; left > cell 128404; deepest overcut 0.0481 mm at X 10.15 r 20.00; overcut > cell 0
+  across: 348257 samples; most left 2.6047 mm at X 10.00 r 17.27; 99.9th percentile 2.4778 mm; left > cell 275617; deepest overcut 0.0434 mm at X 10.00 r 19.99; overcut > cell 0
+  rest: 1018988 samples; most left 0.3302 mm at X 50.00 r 9.00; 99.9th percentile 0.2619 mm; left > cell 89450; deepest overcut 0.0465 mm at X 0.29 r 19.99; overcut > cell 0
+## blisk_flat_tilt0-0.1-thorough.bin: 2306985 samples
+  tips: 214735 samples; most left 0.1707 mm at X 13.27 r 19.80; 99.9th percentile 0.1034 mm; left > cell 260; deepest overcut 0.0515 mm at X 15.55 r 20.00; overcut > cell 0
+  corner: 725005 samples; most left 2.4923 mm at X 10.01 r 14.99; 99.9th percentile 2.2881 mm; left > cell 127152; deepest overcut 0.0481 mm at X 10.15 r 20.00; overcut > cell 0
+  across: 348257 samples; most left 2.6010 mm at X 10.00 r 17.27; 99.9th percentile 2.4737 mm; left > cell 275625; deepest overcut 0.0434 mm at X 10.00 r 19.99; overcut > cell 0
+  rest: 1018988 samples; most left 0.3302 mm at X 50.00 r 9.00; 99.9th percentile 0.2618 mm; left > cell 89332; deepest overcut 0.0465 mm at X 0.29 r 19.99; overcut > cell 0
+## step_ball-0.1-off.bin: 4044878 samples
+  tips: 283096 samples; most left 0.1432 mm at X 13.14 r 19.80; 99.9th percentile 0.0911 mm; left > cell 134; deepest overcut 0.0495 mm at X 13.05 r 20.00; overcut > cell 0
+  corner: 1185832 samples; most left 2.5496 mm at X 10.02 r 14.99; 99.9th percentile 2.2316 mm; left > cell 392646; deepest overcut 0.0489 mm at X 17.55 r 15.78; overcut > cell 0
+  across: 564357 samples; most left 2.5626 mm at X 10.00 r 15.00; 99.9th percentile 2.3628 mm; left > cell 501182; deepest overcut 0.0435 mm at X 50.00 r 14.30; overcut > cell 0
+  rest: 2011593 samples; most left 0.5866 mm at X 49.94 r 9.01; 99.9th percentile 0.1580 mm; left > cell 17808; deepest overcut 0.0490 mm at X 28.75 r 15.84; overcut > cell 0
+## step_ball-0.1-thorough.bin: 4044878 samples
+  tips: 283096 samples; most left 0.1432 mm at X 13.14 r 19.80; 99.9th percentile 0.0911 mm; left > cell 134; deepest overcut 0.0495 mm at X 13.05 r 20.00; overcut > cell 0
+  corner: 1185832 samples; most left 2.5485 mm at X 10.04 r 14.99; 99.9th percentile 2.2310 mm; left > cell 392519; deepest overcut 0.0489 mm at X 17.55 r 15.78; overcut > cell 0
+  across: 564357 samples; most left 2.5586 mm at X 10.00 r 15.00; 99.9th percentile 2.3615 mm; left > cell 501171; deepest overcut 0.0435 mm at X 50.00 r 14.30; overcut > cell 0
+  rest: 2011593 samples; most left 0.5866 mm at X 49.94 r 9.01; 99.9th percentile 0.1580 mm; left > cell 17801; deepest overcut 0.0490 mm at X 28.75 r 15.84; overcut > cell 0
+## step_ball_tilt0-0.1-thorough.bin: 4044878 samples
+  tips: 283096 samples; most left 0.1432 mm at X 13.14 r 19.80; 99.9th percentile 0.0911 mm; left > cell 134; deepest overcut 0.0495 mm at X 13.05 r 20.00; overcut > cell 0
+  corner: 1185832 samples; most left 2.5485 mm at X 10.04 r 14.99; 99.9th percentile 2.2310 mm; left > cell 392527; deepest overcut 0.0489 mm at X 17.55 r 15.78; overcut > cell 0
+  across: 564357 samples; most left 2.5586 mm at X 10.00 r 15.00; 99.9th percentile 2.3615 mm; left > cell 501170; deepest overcut 0.0435 mm at X 50.00 r 14.30; overcut > cell 0
+  rest: 2011593 samples; most left 0.5866 mm at X 49.94 r 9.01; 99.9th percentile 0.1580 mm; left > cell 17803; deepest overcut 0.0490 mm at X 28.75 r 15.84; overcut > cell 0
+## step_flat-0.1-off.bin: 4044878 samples
+  tips: 283096 samples; most left 0.1992 mm at X 20.80 r 19.81; 99.9th percentile 0.1245 mm; left > cell 793; deepest overcut 0.0522 mm at X 23.05 r 20.00; overcut > cell 0
+  corner: 1185832 samples; most left 2.4437 mm at X 10.04 r 14.99; 99.9th percentile 2.2208 mm; left > cell 200960; deepest overcut 0.0475 mm at X 35.45 r 11.16; overcut > cell 0
+  across: 564357 samples; most left 2.5218 mm at X 10.00 r 17.31; 99.9th percentile 2.3551 mm; left > cell 497442; deepest overcut 0.0446 mm at X 10.00 r 20.00; overcut > cell 0
+  rest: 2011593 samples; most left 0.3835 mm at X 50.00 r 9.00; 99.9th percentile 0.2413 mm; left > cell 153933; deepest overcut 0.0495 mm at X 4.41 r 20.00; overcut > cell 0
+## step_flat-0.1-thorough.bin: 4044878 samples
+  tips: 283096 samples; most left 0.1992 mm at X 20.80 r 19.81; 99.9th percentile 0.1264 mm; left > cell 816; deepest overcut 0.0484 mm at X 14.86 r 20.00; overcut > cell 0
+  corner: 1185832 samples; most left 2.4437 mm at X 10.04 r 14.99; 99.9th percentile 2.2207 mm; left > cell 205485; deepest overcut 0.0470 mm at X 24.55 r 13.34; overcut > cell 0
+  across: 564357 samples; most left 2.5246 mm at X 10.00 r 17.31; 99.9th percentile 2.3555 mm; left > cell 497560; deepest overcut 0.0446 mm at X 10.00 r 20.00; overcut > cell 0
+  rest: 2011593 samples; most left 0.3851 mm at X 50.00 r 9.00; 99.9th percentile 0.2426 mm; left > cell 169989; deepest overcut 0.0467 mm at X 6.49 r 20.00; overcut > cell 0
+## step_flat_tilt0-0.1-thorough.bin: 4044878 samples
+  tips: 283096 samples; most left 0.1992 mm at X 20.80 r 19.81; 99.9th percentile 0.1264 mm; left > cell 816; deepest overcut 0.0484 mm at X 14.86 r 20.00; overcut > cell 0
+  corner: 1185832 samples; most left 2.4437 mm at X 10.04 r 14.99; 99.9th percentile 2.2207 mm; left > cell 205484; deepest overcut 0.0470 mm at X 24.55 r 13.34; overcut > cell 0
+  across: 564357 samples; most left 2.5246 mm at X 10.00 r 17.31; 99.9th percentile 2.3555 mm; left > cell 497604; deepest overcut 0.0446 mm at X 10.00 r 20.00; overcut > cell 0
+  rest: 2011593 samples; most left 0.3851 mm at X 50.00 r 9.00; 99.9th percentile 0.2414 mm; left > cell 169948; deepest overcut 0.0467 mm at X 6.49 r 20.00; overcut > cell 0
