@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (issue #1235; not breaking, output change)
+
+- **Fixed, output change (rotary roughing, and finishing with low links):** a link between two passes is made as one straight move at the cutting feed only where the gap query proves both its ends clear of the part, to within the tolerance (`assemble`). Beside a wall thinner than the query's limit, such as a blade, the query also counts the wall's far face, so both ends read below the part and a move through the wall reads no lower: the old proof, that the part is no nearer anywhere on the move than at its ends, then held for a move that cut through the wall. Such a link now lifts as before. No API change.
+
 ## Unreleased (issue #1161; decision 0756, proposed; not breaking, output unchanged)
 
 - **Added:** `BrepBase`, `BrepSurface::base()` and `BrepSurface::from_base()`: a surface over the faces of another, with its own drop settings (`with_exact_drops`, `with_refined_placement`) and the other's exact-face error data and refined tessellations, built once. `BrepSurface::new` and `with_faces` are unchanged and make their own base.
