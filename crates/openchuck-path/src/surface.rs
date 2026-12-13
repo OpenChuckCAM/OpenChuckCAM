@@ -786,7 +786,12 @@ pub(crate) fn ray_triangle(o: Point3, d: Vec3, t: &[Point3; 3]) -> Option<f64> {
     let e2 = c - a;
     let p = d.cross(e2);
     let det = e1.dot(p);
-    if det.abs() < 1e-300 {
+    // A ray parallel to the triangle's plane, to within rounding (which is
+    // of the order of the edges' lengths' product), misses it: from such a
+    // `det` the hit lands anywhere along the ray (issue #1235, a ray lying
+    // in a blade's face was taken to hit 10 mm above the part). A ray in the
+    // plane of a face of a closed mesh meets the faces beside it there.
+    if det.abs() <= 1e-12 * e1.length() * e2.length() {
         return None;
     }
     let inv = 1.0 / det;
@@ -1114,5 +1119,46 @@ mod gap_with_error_tests {
             .recv_timeout(std::time::Duration::from_secs(60))
             .expect("the wall measurement did not finish: it was entered again on the same thread");
         assert_eq!(walls.len(), 4);
+    }
+}
+
+#[cfg(test)]
+mod ray_tests {
+    use super::*;
+
+    /// A ray lying in a triangle's plane (a pass along the rotary axis over
+    /// the corner of a thin blade, whose back face contains the tool axis)
+    /// meets the triangle nowhere but on it: rounding leaves such a ray a
+    /// hair off parallel, and the hit must not land far down the ray, where
+    /// the drop would take it for the top of the part (issue #1235, the
+    /// macOS failure of the blade-corner roughing test).
+    #[test]
+    fn req_op_12_a_ray_in_a_triangles_plane_hits_it_only_on_it() {
+        let x = Vec3::new(1.0, 0.0, 0.0);
+        let origin = Point3::new(6.0, 0.0, 0.0);
+        for k in 0..1440 {
+            let (s, c) = (f64::from(k) * 0.25).to_radians().sin_cos();
+            let radial = Vec3::new(0.0, c, s);
+            // A blade leaning 45 degrees: its back face holds `radial` and
+            // the face's normal is along the blade.
+            let lean = (x + x.cross(radial)) * std::f64::consts::FRAC_1_SQRT_2;
+            let n = radial.cross(lean);
+            let at = |r: f64, side: f64| origin + radial * r + n * (0.4 * side);
+            for tri in [
+                [at(5.5, -1.0), at(11.75, -1.0), at(11.75, 1.0)],
+                [at(5.5, -1.0), at(11.75, 1.0), at(5.5, 1.0)],
+            ] {
+                let from = origin + radial * 40.0;
+                if let Some(t) = ray_triangle(from, -radial, &tri) {
+                    let p = from + radial * (-t);
+                    let off = closest_on_triangle(p, &tri).distance(p);
+                    assert!(
+                        off < 1e-9,
+                        "A {}: a hit {off} mm off the triangle",
+                        f64::from(k) * 0.25
+                    );
+                }
+            }
+        }
     }
 }
