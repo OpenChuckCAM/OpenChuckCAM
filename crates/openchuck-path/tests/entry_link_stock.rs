@@ -461,3 +461,106 @@ fn req_op_11_req_op_12_a_ramp_probes_the_stock_only_as_far_as_its_legs_reach() {
     }
     assert_eq!(rapid_into_stock(&f, &stock, &path), None);
 }
+
+/// `Bumpy` as the stock earlier operations left (SIM-06), which gives the
+/// highest material over a disc about the tool's axis, as the simulation's
+/// stock does. At A = 0 only, where the passes cut.
+#[derive(Debug)]
+struct LeftBumpy(Bumpy);
+
+impl StockModel for LeftBumpy {
+    fn contains(&self, p: Point3) -> bool {
+        self.0.contains(p)
+    }
+
+    fn ray_entry(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<f64> {
+        self.0.ray_entry(origin, direction, max_distance)
+    }
+
+    fn max_radius(&self) -> Option<f64> {
+        self.0.max_radius()
+    }
+
+    fn left_by_earlier_operations(&self) -> bool {
+        true
+    }
+
+    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
+        let rotary = openchuck_path::RotaryMapping::of_profile(&support::machine());
+        assert!(axis.get().dot(rotary.tool_axis(Degrees(0.0)).get()) > 0.999_999);
+        let c = rotary.to_axis(centre, Degrees(0.0));
+        // The round stock: highest where the disc comes nearest the plane
+        // through the rotary axis along the tool, if it reaches the stock
+        // along the axis.
+        let r = Bumpy::RADIUS;
+        let near = (c.across.abs() - radius).max(0.0);
+        let round = if near < r && c.along > -1.0 - radius && c.along < 41.0 + radius {
+            (r * r - near * near).sqrt()
+        } else {
+            f64::NEG_INFINITY
+        };
+        // The block: its top, where its rectangle comes within the disc.
+        let gap = |v: f64, (lo, hi): (f64, f64)| (lo - v).max(v - hi).max(0.0);
+        let block = if gap(c.along, self.0.along).hypot(gap(c.across, self.0.across)) <= radius {
+            self.0.top
+        } else {
+            f64::NEG_INFINITY
+        };
+        Some(round.max(block) - c.height)
+    }
+}
+
+#[test]
+fn req_op_14_req_sim_06_req_nfr_12_a_low_link_clears_a_pin_left_between_its_probes() {
+    // Issue #1236: stock earlier operations left (between the blades of a
+    // blisk) is not convex. A pin of it 0.1 mm square stands to 19.5 mm,
+    // 3.5 mm over the round stock, under the low link from X 10 to X 30 and
+    // 1 mm across it: inside the 6 mm ball's reach, where its lowest point
+    // is 0.17 mm over its tip, but between the lines cast under the tool,
+    // which lie 0, 2.1 and 3 mm across. The link must still clear it.
+    let pin = LeftBumpy(Bumpy {
+        along: (19.95, 20.05),
+        across: (0.95, 1.05),
+        top: 19.5,
+    });
+    let f = fixture();
+    let mut input = f.input();
+    input.stock = &pin;
+    let v = values(&[]);
+    let path =
+        run(|ctx| generate(&Lines(vec![(0.0, 10.0), (30.0, 40.0)]), &input, &v, ctx)).unwrap();
+    assert_eq!(rapid_into_stock(&f, &pin, &path), None);
+    // The link is still low: below the retract height, over the pin.
+    let link = path
+        .group
+        .segments
+        .iter()
+        .filter(|s| s.kind == MoveKind::Rapid)
+        .map(|s| f.rotary.to_axis(s.end.tip, s.end.a))
+        .find(|at| (at.along - 30.0).abs() < 0.5)
+        .expect("a link to the second pass");
+    assert!(
+        link.height < 25.0 - 1e-6 && link.height >= 19.5,
+        "the link at {link:?} is not kept low over the pin"
+    );
+    // A pin as tall 5 mm across, beyond the tool, keeps the link at the
+    // approach distance over the round stock, as before.
+    let beside = LeftBumpy(Bumpy {
+        along: (19.95, 20.05),
+        across: (4.95, 5.05),
+        top: 19.5,
+    });
+    input.stock = &beside;
+    let path =
+        run(|ctx| generate(&Lines(vec![(0.0, 10.0), (30.0, 40.0)]), &input, &v, ctx)).unwrap();
+    assert_eq!(rapid_into_stock(&f, &beside, &path), None);
+    let link = path
+        .group
+        .segments
+        .iter()
+        .filter(|s| s.kind == MoveKind::Rapid)
+        .map(|s| f.rotary.to_axis(s.end.tip, s.end.a))
+        .find(|at| (at.along - 30.0).abs() < 0.5)
+        .expect("a link to the second pass");
+    assert!(link.height < 19.5, "{link:?}");
+}

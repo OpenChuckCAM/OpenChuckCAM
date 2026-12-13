@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (issue #1236; decision 0760, proposed; not breaking, output change)
+
+- **Fixed, output change (every strategy with low links, and rotary roughing's links at a local height):** the height of a link lowered below the retract height (`assemble`, `local_link_height`) is read, where the stock gives tops over discs (`StockModel::top_over_disc`, as the simulation's stock and `AnalyticStock` do), from discs that cover the tool's whole swept footprint along the link, part by part, each widened by how far the footprint moves in half its part (the A turn measured at the link height) and lifted by the turn's share. Before, nine lines were cast under the tool at samples half a tool radius apart, so a thin piece of stock left by earlier operations between the lines or between two samples was missed and the rapid cut it. A stock that gives no tops is probed by the lines as before. Some links near such stock are higher than before; elsewhere the output is the same. The `link_height` description no longer says the check is at sampled points. No API change.
+
 ## Unreleased (issue #1213; decision 0759, proposed; not breaking, output change where a move with no tool at its middle cut in)
 
 - **Changed output (simultaneous finishing, the Thorough gouge check off and on):** a move with no tool at its middle (its ends either side of a sharp convex edge, where the drive found nothing between them) is split at the tool dropped at the middle of the straight move when that move cuts in there by more than the chord, instead of being kept whole (check off) or left out and listed (check on, the proof's split). A move that cuts in no more, over a hole or a seam narrower than the tool, is kept whole as before. No API change.
