@@ -2154,9 +2154,10 @@ fn local_link_height(
 const LINK_TOPS_CHUNK: usize = 8;
 
 /// The most reads of the stock [`tops_along_link`] makes for one link; past
-/// it, each part left is taken at its first read, which is never lower than
-/// the stock (NFR-07: a bounded cost on any input).
-const MAX_LINK_READS: usize = 20_000;
+/// it, the link is held at the highest read left, which is never lower than
+/// the stock (NFR-07: a bounded cost on any input). The highest part is
+/// always read further first, so the reads left are about equally fine.
+const MAX_LINK_READS: usize = 4_096;
 
 /// The least slack [`tops_along_link`] refines a part to, mm, whatever the
 /// tolerance.
@@ -2251,10 +2252,12 @@ impl Sweep {
         }
         // The bound on a turned point's height holds where it is not
         // negative; nothing stands lower than the rotary axis to matter.
+        // No stock stands further from the rotary axis than `reach`, so none
+        // stands higher along any axis through it, however A turns.
         let top = if top == f64::NEG_INFINITY {
             top
         } else {
-            (self.height + top).max(0.0) + lift
+            ((self.height + top).max(0.0) + lift).min(self.reach)
         };
         Some((top, widen + lift))
     }
@@ -2278,16 +2281,20 @@ impl Sweep {
 /// simulation cuts a column only where the cutter meets its centre line
 /// (issue #801).
 ///
-/// The link is read in parts of `LINK_TOPS_CHUNK` of its `steps` first. A
-/// part whose read is higher than the highest stock found so far is halved,
-/// until its read is wider and higher than the stock it bounds by no more
-/// than the tolerance, so a wall the tool passes beside does not raise the
-/// link, and a turn over stock that the turn leaves the same does not either
-/// (beyond the tolerance); a part no higher than the highest found so far
-/// is not read further. Once the stock found reaches `enough`, the link goes
-/// to the retract height anyway and the search stops. The parts are taken in
-/// order along the link on one thread, so the answer is the same on every
-/// run (GC-07, NFR-06).
+/// The link is read in parts of `LINK_TOPS_CHUNK` of its `steps` first, and
+/// the part that reads highest is halved and its halves read, until that
+/// part is within the tolerance: its read is no more than the tolerance
+/// above stock known to be there (`ends`), or wider and higher than the
+/// stock it bounds by no more than the tolerance. Every part left reads no
+/// higher, so its read is the answer. So a wall the tool passes beside does
+/// not raise the link, and a turn over stock that the turn leaves the same
+/// does not either (beyond the tolerance). Once the highest part within
+/// the tolerance reaches `enough`, the link goes to the retract height
+/// anyway. Past [`MAX_LINK_READS`] the highest read left is the answer,
+/// above the stock by at most that part's widening and lift. The parts are
+/// taken highest first, the earlier along the link of two that read the
+/// same, on one thread, so the answer is the same on every run (GC-07,
+/// NFR-06).
 #[allow(clippy::too_many_arguments)]
 fn tops_along_link(
     b: &Builder<'_>,
@@ -2299,37 +2306,70 @@ fn tops_along_link(
     enough: f64,
     tolerance: f64,
 ) -> Option<f64> {
+    if ends >= enough {
+        return Some(ends);
+    }
     let sweep = Sweep::new(b, stock, head, link_height);
     let slack = tolerance.max(MIN_LINK_SLACK);
     let steps = steps.max(1);
-    let mut best = ends;
-    let mut parts: Vec<(f64, f64)> = (0..steps)
-        .step_by(LINK_TOPS_CHUNK)
-        .map(|k| {
-            let end = (k + LINK_TOPS_CHUNK).min(steps);
-            (k as f64 / steps as f64, end as f64 / steps as f64)
-        })
-        .rev()
-        .collect();
     let mut reads = 0_usize;
-    while let Some((f0, f1)) = parts.pop() {
+    let mut parts = std::collections::BinaryHeap::new();
+    let mut read = |f0: f64, f1: f64, parts: &mut std::collections::BinaryHeap<LinkPart>| {
         let (top, over) = sweep.part_top(&b.rotary, stock, f0, f1)?;
         reads += 1;
-        if top <= best {
-            continue;
-        }
-        if over <= slack || reads >= MAX_LINK_READS {
-            best = top;
-            if best >= enough {
-                return Some(best);
-            }
-            continue;
-        }
-        let mid = 0.5 * (f0 + f1);
-        parts.push((mid, f1));
-        parts.push((f0, mid));
+        parts.push(LinkPart { top, over, f0, f1 });
+        Some(reads)
+    };
+    for k in (0..steps).step_by(LINK_TOPS_CHUNK) {
+        let end = (k + LINK_TOPS_CHUNK).min(steps);
+        read(
+            k as f64 / steps as f64,
+            end as f64 / steps as f64,
+            &mut parts,
+        )?;
     }
-    Some(best)
+    let mut done = 0;
+    while let Some(part) = parts.pop() {
+        if part.top <= ends + slack || part.over <= slack || done >= MAX_LINK_READS {
+            return Some(part.top.max(ends));
+        }
+        let mid = 0.5 * (part.f0 + part.f1);
+        read(part.f0, mid, &mut parts)?;
+        done = read(mid, part.f1, &mut parts)?;
+    }
+    Some(ends)
+}
+
+/// A part of a link read by [`tops_along_link`], from fraction `f0` to `f1`
+/// of it: its read and how much the read may exceed the stock. Ordered by
+/// its read, then the earlier part first.
+struct LinkPart {
+    top: f64,
+    over: f64,
+    f0: f64,
+    f1: f64,
+}
+
+impl PartialEq for LinkPart {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for LinkPart {}
+
+impl PartialOrd for LinkPart {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for LinkPart {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.top
+            .total_cmp(&other.top)
+            .then_with(|| other.f0.total_cmp(&self.f0))
+    }
 }
 
 /// The stock pass `i` sees.
@@ -3944,6 +3984,116 @@ mod tests {
     /// every angle of A, as the simulation's stock does not.
     #[derive(Debug)]
     struct UnsaidRound(crate::stock::AnalyticStock);
+
+    /// Round stock as [`UnsaidRound`], whose furthest stock from the rotary
+    /// axis is `reach` (a blade elsewhere, as on a blisk), counting its
+    /// reads over discs.
+    #[derive(Debug)]
+    struct CountedRound {
+        round: crate::stock::AnalyticStock,
+        reach: f64,
+        reads: std::sync::atomic::AtomicUsize,
+    }
+
+    impl StockModel for CountedRound {
+        fn contains(&self, p: Point3) -> bool {
+            self.round.contains(p)
+        }
+
+        fn ray_entry(
+            &self,
+            origin: Point3,
+            direction: openchuck_types::geometry::UnitVec3,
+            max_distance: f64,
+        ) -> Option<f64> {
+            self.round.ray_entry(origin, direction, max_distance)
+        }
+
+        fn max_radius(&self) -> Option<f64> {
+            Some(self.reach)
+        }
+
+        fn left_by_earlier_operations(&self) -> bool {
+            true
+        }
+
+        fn top_over_disc(
+            &self,
+            centre: Point3,
+            axis: openchuck_types::geometry::UnitVec3,
+            radius: f64,
+        ) -> Option<f64> {
+            self.reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.round.top_over_disc(centre, axis, radius)
+        }
+    }
+
+    /// Review of #1236: a long turn of A over stock that does not say it is
+    /// round must not run out of reads with coarse parts left that raise
+    /// the link. A 6 mm ball links half a turn at a tolerance of 0.005 mm
+    /// and a link height of 35 mm, over round stock of 30 mm (the furthest
+    /// stock from the axis) and of 25 mm with stock elsewhere reaching
+    /// 30 mm. The link stays the approach distance over the round stock,
+    /// to the tolerance, within a few thousand reads.
+    #[test]
+    fn req_op_14_req_nfr_07_a_long_turn_over_round_stock_stays_low_in_bounded_reads() {
+        for (r, at_reach) in [(30.0, true), (25.0, false), (12.0, false)] {
+            let reach = 30.0;
+            let round = crate::stock::AnalyticStock::Cylinder {
+                radius: r,
+                x_start: 0.0,
+                x_end: 40.0,
+            };
+            let stock = CountedRound {
+                round,
+                reach,
+                reads: std::sync::atomic::AtomicUsize::new(0),
+            };
+            link_between(
+                6.0,
+                (20.0, r - 0.5, 0.0),
+                (20.0, r - 0.5, 180.0),
+                |b, head, common| {
+                    let common = CommonParameters {
+                        tolerance: openchuck_types::units::Tolerance::new(Millimetres(0.005))
+                            .unwrap(),
+                        ..*common
+                    };
+                    let height = local_link_height(b, &stock, &common, head, 35.0);
+                    let reads = stock.reads.load(std::sync::atomic::Ordering::Relaxed);
+                    let height =
+                        height.unwrap_or_else(|| panic!("retracts at {r} ({reads} reads)"));
+                    assert!(
+                        height >= r + 1.0 - 1e-9 && height <= r + 1.0 + 0.005 + 1e-9,
+                        "{height} over round stock of {r} ({reads} reads)"
+                    );
+                    assert!(reads <= 4_096, "{reads} reads at {r}");
+                    // Stock at the furthest any stands from the axis is as
+                    // high as any can turn to: nothing to read further.
+                    if at_reach {
+                        assert!(reads <= 64, "{reads} reads at the reach");
+                    }
+                    // At the least tolerance the reads run out first: the
+                    // parts left are about equally fine, so the link is
+                    // still within a few hundredths of the stock.
+                    let fine = CommonParameters {
+                        tolerance: openchuck_types::units::Tolerance::new(Millimetres(0.000_1))
+                            .unwrap(),
+                        ..common
+                    };
+                    stock.reads.store(0, std::sync::atomic::Ordering::Relaxed);
+                    let height = local_link_height(b, &stock, &fine, head, 35.0).unwrap();
+                    let reads = stock.reads.load(std::sync::atomic::Ordering::Relaxed);
+                    assert!(
+                        height >= r + 1.0 - 1e-9 && height <= r + 1.0 + 0.01,
+                        "{height} over round stock of {r} ({reads} reads)"
+                    );
+                    assert!(reads <= MAX_LINK_READS + 2, "{reads} reads at {r}");
+                },
+            );
+        }
+    }
 
     impl StockModel for UnsaidRound {
         fn contains(&self, p: Point3) -> bool {
