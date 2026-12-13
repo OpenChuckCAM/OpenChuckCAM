@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use openchuck_path::params::names;
 use openchuck_path::rotary::AxisPosition;
 use openchuck_path::roughing::parameter;
+use openchuck_path::surface::SurfaceSource;
 use openchuck_path::{GeneratedPath, MeshSurface, ParameterValue, RotaryMapping, RotaryRoughing};
 use openchuck_testkit::parts::{join, revolve};
 use openchuck_types::geometry::{Point3, Vec3};
@@ -261,4 +262,33 @@ fn req_op_12_roughing_along_never_cuts_a_blade_at_any_start_angle() {
             "start {start}: {depth:.3} mm into a blade at {at}"
         );
     }
+}
+
+/// The macOS failure of the test above, here on every platform: with the
+/// passes from A 0.75 and a blade's back corner on the pass at A 300.75, the
+/// tool's axis at X [`BACK`] lies in the plane of the blade's back face. The
+/// tool dropped there must still meet the blade's tip, not miss the part.
+#[test]
+fn req_op_12_a_tool_whose_axis_lies_in_a_blades_face_meets_the_blade() {
+    let (mesh, _) = bladed(0.75);
+    let surface = MeshSurface::new(&mesh).unwrap();
+    let profile = flat(3.175).profile().unwrap();
+    let rotary = RotaryMapping::of_profile(&support::machine());
+    for x in [BACK - 1e-7, BACK, BACK + 1e-7] {
+        let a = Degrees(300.75);
+        let line = rotary.tool_line(Millimetres(x), a, Millimetres(0.0));
+        let contact = surface.drop_tool(&profile, &line);
+        let height = contact.map(|c| rotary.to_axis(c.tip, a).height);
+        assert!(
+            height.is_some_and(|h| (h - TIP).abs() < 1e-6),
+            "X {x}: the tool stops at {height:?}, not on the blade's tip at {TIP}"
+        );
+    }
+}
+
+/// The roughing of that part: no move enters a blade.
+#[test]
+fn req_op_12_roughing_along_never_cuts_a_blade_whose_face_holds_the_tool_axis() {
+    let (depth, at) = into_blades(0.75, 0.75);
+    assert!(depth < 0.05, "{depth:.3} mm into a blade at {at}");
 }
