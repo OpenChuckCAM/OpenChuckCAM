@@ -60,7 +60,7 @@
 # does not select it either: run it with `--profile long`.
 #
 # SIMUL-EDGE 13 Dec 2026 (issue #710): `simultaneous_never_cuts::req_op_12_simultaneous_never_cuts_beyond_the_tolerance_over_many_parts`
-# (415 s alone) is left out too: decision 0729's verification plan, item 4 (accepted by the owner),
+# (462 s alone) is left out too: decision 0729's verification plan, item 4 (accepted by the owner),
 # runs the larger case count in the nightly `long` profile only; the 3-case test stays in.
 [profile.default]
 default-filter = '''not (
@@ -409,8 +409,8 @@ priority = 79
 # exact contact on, 67 to 70 s uninstrumented (debug, kernel tests, 4 cores, idle), simultaneous
 # finishing of the whole part once.
 # SIMUL-EDGE 13 Dec 2026 (issue #710): simultaneous_never_cuts over many generated parts (12 cases,
-# every pose proven by the independent checker), 415 s uninstrumented (debug, 4 cores, beside the
-# 3-case default test for its first 77 s); the 3-case default test takes 37 s alone and stays in.
+# every pose proven by the independent checker), 462 s uninstrumented alone (debug, 4 cores); the
+# 3-case default test takes 44 s alone and stays in.
 default-filter = '''not (
     test(~finest_setting_is_within)
   | (binary_id(=openchuck-app::integration) & test(=facing_approach::req_gc_07_req_nfr_06_round_facing_with_unfaced_stretches_is_the_same_at_any_thread_count))
@@ -538,7 +538,7 @@ default-filter = '''not (
 # SIMUL-EDGE 29 Nov 2026: step_accuracy's flat end within the refinement bound, 96 s (see the coverage profile).
 # SIMUL-EDGE 2 Dec 2026: step_accuracy's selection set holding a flat end's contact, 151 s (see the coverage profile).
 # Issue #1017, 10 Dec 2026: step_strategies' shank wider than the ball, 67 to 70 s (see the coverage profile).
-# SIMUL-EDGE 13 Dec 2026: simultaneous_never_cuts over many generated parts, 415 s (see the coverage profile).
+# SIMUL-EDGE 13 Dec 2026: simultaneous_never_cuts over many generated parts, 462 s (see the coverage profile).
 # PATH-QUALITY 29 Nov 2026 (issue #1013): facing_approach's thread-count test of Round on the Baluster bar, 110 s (see the coverage profile).
 # CI-HYGIENE 3 Dec 2026 (OI-2330): seven tests over a minute, 69 to 252 s (see the coverage profile).
 # TABS-CHECK 1 Nov 2026: the sixteen tests added to the coverage profile above (times there).
