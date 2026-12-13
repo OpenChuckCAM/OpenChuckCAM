@@ -20,8 +20,9 @@
 //! clipped by its convex neighbours, down to the layer). The deepest cut it
 //! proves must be within the tolerance. So that a path cannot pass by
 //! staying clear of the sharp edges, every convex corner of the section (on
-//! its hull, which any tool reaches) must also be touched by the tool along
-//! its length. Concave places a tool of its size cannot reach are left out
+//! its hull, which any tool reaches) must also come within a small reach of
+//! the tool along its length ([`CORNER_REACH`] says what band that can still
+//! miss). Concave places a tool of its size cannot reach are left out
 //! and listed by the strategy, and are not required.
 #![allow(
     clippy::unwrap_used,
@@ -486,9 +487,14 @@ fn farthest_corner(
 
 /// The farthest a convex corner may lie from the tool, as a share of its
 /// diameter. Measured over the fifteen cases of both runs: at most 0.019
-/// diameters (0.071 mm), and 0 on most; a corner the strategy left out
-/// would be a tool's radius or more away.
-const CORNER_REACH: f64 = 0.05;
+/// diameters (0.071 mm), and 0 on most.
+///
+/// What it can still miss: a ball of radius `r` that stops at a distance
+/// `d` from the edge on the faces either side is `sqrt(r^2 + d^2) - r` from
+/// the corner, so a band up to `r sqrt(1.05^2 - 1) = 0.16` diameters wide
+/// (0.64 mm for a 4 mm ball, 0.48 mm for a 3 mm one) passes; for a flat end
+/// resting on the face the band is the reach itself, 0.025 diameters.
+const CORNER_REACH: f64 = 0.025;
 
 /// Runs `cases` generated cases and fails on the first that cuts deeper
 /// than the tolerance.
@@ -688,4 +694,80 @@ fn req_op_12_a_path_that_leaves_the_convex_edges_out_fails_the_test() {
     assert!(!kept.is_empty() && kept.len() < generated.moves.len());
     let (away, _) = farthest_corner(&case, &generated, &kept);
     assert!(away > reach, "the edges left out: {away} mm");
+}
+
+/// The test of the edges finished fails on a path that stops short of the
+/// sharp convex edges by a narrow band, the omission it must catch: a 4 mm
+/// ball that finishes each face of a triangular bar only up to 0.9 mm from
+/// its edges (moves along X, resting on the face there), with the moves of
+/// a real path that come nearer the edges than that dropped. The reach of
+/// 0.05 diameters it once had passed this path; the reach it has fails it.
+#[test]
+fn req_op_12_a_path_that_leaves_a_narrow_band_along_the_edges_fails_the_test() {
+    let case = Case {
+        part: Part::Prism {
+            corners: vec![(0.0, 5.0), (TAU / 3.0, 5.0), (2.0 * TAU / 3.0, 5.0)],
+            length: 3.0,
+        },
+        shape: ToolShape::BallEnd,
+        diameter: 4.0,
+        axial: false,
+        stepover: 1.0,
+        max_tilt: 10.0,
+    };
+    let generated = generate_case(&case);
+    let f = &generated.fixture;
+    let tool = radii(&case);
+    let reach = CORNER_REACH * case.diameter;
+    let (away, at) = farthest_corner(&case, &generated, &generated.moves);
+    assert!(away <= reach, "the whole path: {away} mm at {at:?}");
+    // A ball resting on the faces 0.9 mm from the edge is this far from it.
+    let band = 0.9;
+    let gap = tool.0.hypot(band) - tool.0;
+    let section = case.part.section();
+    let corners = hull(&section);
+    let into_band = |pose: &ToolPose| {
+        corners
+            .iter()
+            .any(|&(y, z)| tool_distance(pose, tool, Point3::new(pose.tip.x, y, z)) < gap)
+    };
+    let mut kept: Vec<_> = generated
+        .moves
+        .iter()
+        .filter(|(from, to)| (0..=8).all(|k| !into_band(&station(f, from, to, f64::from(k) / 8.0))))
+        .copied()
+        .collect();
+    assert!(kept.len() < generated.moves.len());
+    // The machine's A whose tool axis is `normal`, from the axis at 0 and
+    // 90 degrees.
+    let (e0, e90) = (
+        f.rotary.tool_axis(Degrees(0.0)).get(),
+        f.rotary.tool_axis(Degrees(90.0)).get(),
+    );
+    let a_of = |normal: Vec3| Degrees(normal.dot(e90).atan2(normal.dot(e0)).to_degrees());
+    let n = section.len();
+    for (i, &(y, z)) in section.iter().enumerate() {
+        // Each face from this corner: to the next corner, with its outward
+        // normal (the section runs counter-clockwise).
+        let (ny, nz) = section[(i + 1) % n];
+        let length = (ny - y).hypot(nz - z);
+        let (uy, uz) = ((ny - y) / length, (nz - z) / length);
+        let normal = Vec3::new(0.0, uz, -uy);
+        let a = a_of(normal);
+        assert!((f.rotary.tool_axis(a).get() - normal).length() < 1e-9);
+        for d in [band, length - band] {
+            let pose = |x: f64| ToolPose {
+                tip: Point3::new(x, y + uy * d, z + uz * d),
+                axis: f.rotary.tool_axis(a),
+                a,
+            };
+            kept.push((pose(0.0), pose(case.part.length())));
+        }
+    }
+    let (away, _) = farthest_corner(&case, &generated, &kept);
+    assert!(away > reach, "a band of {band} mm left out: {away} mm");
+    assert!(
+        away <= 0.05 * case.diameter,
+        "the old reach passed it: {away} mm"
+    );
 }
