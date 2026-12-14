@@ -76,7 +76,7 @@ pub struct Context {
 }
 
 /// The hover text of "Check against the part and tools" (11.7; decision 0494).
-const CHECK_BUTTON_HOVER: &str = "Tabs lie in the head or tail zone, and a tab is reported as short only where a tool is boxed in beside it";
+const CHECK_BUTTON_HOVER: &str = "Tabs lie in the head or tail zone, and a tab shorter than a tool is reported where the tool is boxed in beside it, or where the part is narrower than the tab and a collar of stock may be left";
 
 /// The section's state: the draft being edited.
 pub struct WorkholdingPanel {
@@ -2451,7 +2451,12 @@ mod tests {
         // The check reports a short tab only where a tool is boxed in beside
         // it, not for every tab shorter than the tool is wide (issue #1262).
         assert!(
-            CHECK_BUTTON_HOVER.contains("boxed in"),
+            CHECK_BUTTON_HOVER.contains("boxed in")
+                && CHECK_BUTTON_HOVER.contains("narrower than the tab"),
+            "{CHECK_BUTTON_HOVER}"
+        );
+        assert!(
+            !CHECK_BUTTON_HOVER.contains("only where"),
             "{CHECK_BUTTON_HOVER}"
         );
         assert!(

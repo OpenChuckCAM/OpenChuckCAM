@@ -1571,17 +1571,18 @@ impl Shell {
 
     /// A fingerprint of what the footer's right-hand row holds, so the width
     /// it needs is measured again when that changes (issue #1260).
-    fn footer_contents(&self, primary: Option<(&String, bool)>) -> u64 {
+    pub(super) fn footer_contents(&self, primary: Option<(&String, bool)>) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         format!(
-            "{:?}|{:?}|{:?}|{}|{:?}|{:?}",
+            "{:?}|{:?}|{:?}|{}|{:?}|{:?}|{:?}",
             self.step,
             self.overview.machine_warnings,
             self.footer_tolerance().map(f64::to_bits),
             self.run.is_running(),
             self.settings.units,
             primary,
+            self.overview.simulation_action().label,
         )
         .hash(&mut hasher);
         hasher.finish()

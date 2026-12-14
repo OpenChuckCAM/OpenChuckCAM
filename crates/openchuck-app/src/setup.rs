@@ -782,13 +782,13 @@ mod tests {
         assert!(!bounds.contains("Start X"), "{bounds}");
         // The held regions are measured from the stock's ends, so they move
         // with this stock. The automatic tabs do not move: they are worked
-        // out again between the part and the held region, so a tab's length
+        // out again between the part and the held region (or the stock end where there is none), so a tab's length
         // changes (issue #1264). Tabs placed by hand and the work zero stay.
         assert!(
             bounds.contains(
                 "the held regions move with it; the automatic tabs are recalculated between the \
-                 part and the held region; tabs you placed by hand and the work zero stay where \
-                 they are"
+                 part and the held region, or the stock end where there is no held region; tabs \
+                 you placed by hand and the work zero stay where they are"
             ),
             "{bounds}"
         );

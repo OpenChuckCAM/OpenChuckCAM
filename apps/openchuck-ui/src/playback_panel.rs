@@ -3584,7 +3584,7 @@ mod tests {
     /// neither case depends on scheduling.
     #[test]
     fn req_sim_05_stop_and_a_committed_point_have_one_ordering() {
-        let (_app, mut panel, mut viewport, dir) = simulating("points-stop");
+        let (_app, mut panel, mut viewport, dir) = simulating("points-stop-ordering");
         let pool = openchuck_app::JobManager::new(openchuck_app::Threads::Exactly(1)).unwrap();
         let (events, _) = std::sync::mpsc::channel();
         let cursor = panel.playback.cursor();

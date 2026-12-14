@@ -723,3 +723,28 @@ fn req_nfr_04_the_summary_cache_lets_go_of_the_run_when_the_project_is_replaced(
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Issue #1186 review: the cache holds the run weakly, so a run that was
+/// replaced while the inspector is not drawn (Simulate shown) is released at
+/// once, not at the next inspector draw (NFR-04).
+#[test]
+fn req_nfr_04_the_summary_cache_does_not_keep_a_superseded_run_alive() {
+    let rig = super::pending_edit_tests::generated("inspector-summary-weak");
+    let run = rig.shell.run.last().unwrap();
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    let mut cache = super::inspector::SummaryCache::default();
+    let first = std::sync::Arc::new((**run).clone());
+    assert!(cache.get(&first, op).is_some());
+    assert!(cache.get(&first, op).is_some());
+    assert_eq!(cache.computed(), 1, "kept for the same run");
+    let weak = std::sync::Arc::downgrade(&first);
+    drop(first);
+    assert!(
+        weak.upgrade().is_none(),
+        "the cache holds no strong reference to the run"
+    );
+    // A new run at the freed address is not mistaken for the old one.
+    let second = std::sync::Arc::new((**run).clone());
+    assert!(cache.get(&second, op).is_some());
+    assert_eq!(cache.computed(), 2, "a new run is worked out afresh");
+}

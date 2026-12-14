@@ -2525,3 +2525,25 @@ fn req_ui_10_req_ui_14_the_footer_leaves_compact_when_the_new_step_fits() {
     );
     assert!(!states[0], "Simulate is compact again");
 }
+
+/// The footer's fingerprint follows Simulate's simulation action, so a
+/// change from "Run simulation" to "Generate toolpaths" with the same primary
+/// measures the compact footer again (UI-10, UI-14; issue #1260).
+#[test]
+fn req_ui_10_req_ui_14_the_footer_fingerprint_follows_the_simulation_action() {
+    let mut rig = simulated("focus-footer-action-label");
+    let primary = String::from("Post and export…");
+    let before = rig.shell.footer_contents(Some((&primary, false)));
+    rig.shell
+        .app
+        .as_mut()
+        .unwrap()
+        .execute(openchuck_app::Command::SetSkipStockSimulation(true))
+        .unwrap();
+    rig.settle();
+    let after = rig.shell.footer_contents(Some((&primary, false)));
+    assert_ne!(
+        before, after,
+        "the simulation action's label changed, so the row is measured again"
+    );
+}

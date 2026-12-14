@@ -2,7 +2,7 @@
 
 ## Unreleased (UI minors)
 
-- **Fixed:** the Offset along X help (`setup_form::PART_OFFSET_EXPLAINED` and `PART_OFFSET_EXPLAINED_BOUNDS`) says that automatic tabs are recalculated between the part and the stock or the held region, not that they move with the part (issue #1264). `Application::operation_summary_is_outdated` and `operation_unreached` keep the status keys of the current project by revision and of a run's project by that project, instead of building both on every call (issue #1187).
+- **Fixed:** the Offset along X help (`setup_form::PART_OFFSET_EXPLAINED` and `PART_OFFSET_EXPLAINED_BOUNDS`) says that automatic tabs are recalculated between the part and the held region, or the stock end where there is no held region, not that they move with the part (issue #1264). `Application::operation_summary_is_outdated` and `operation_unreached` keep the status keys of the current project by revision and of a run's project by that project, instead of building both on every call (issue #1187).
 
 ## Unreleased (PROJECT-UX-B, B2b; issue #704; decision 0737)
 

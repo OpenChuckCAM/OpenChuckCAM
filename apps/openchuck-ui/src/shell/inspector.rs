@@ -34,11 +34,12 @@ use crate::workholding_panel::WorkholdingPanel;
 /// The summary of the selected operation in the last run, kept so a repaint
 /// does not walk every segment of a large operation again (issue #1186).
 /// It is keyed by the run and the operation; whether the figures are out of
-/// date is asked afresh each draw, so an edit still dims them.
+/// date is asked afresh each draw, so an edit still dims them. The run is
+/// held weakly, so a replaced run is never kept alive by it.
 #[derive(Default)]
 pub(super) struct SummaryCache {
     kept: Option<(
-        std::sync::Arc<openchuck_app::Regeneration>,
+        std::sync::Weak<openchuck_app::Regeneration>,
         OperationId,
         Option<openchuck_app::operation_summary::OperationSummary>,
     )>,
@@ -55,14 +56,16 @@ impl SummaryCache {
         operation: OperationId,
     ) -> Option<openchuck_app::operation_summary::OperationSummary> {
         if let Some((kept, id, summary)) = &self.kept
-            && std::sync::Arc::ptr_eq(kept, run)
+            && kept
+                .upgrade()
+                .is_some_and(|kept| std::sync::Arc::ptr_eq(&kept, run))
             && *id == operation
         {
             return *summary;
         }
         self.computed += 1;
         let summary = run.operation_summary(operation);
-        self.kept = Some((std::sync::Arc::clone(run), operation, summary));
+        self.kept = Some((std::sync::Arc::downgrade(run), operation, summary));
         summary
     }
 
