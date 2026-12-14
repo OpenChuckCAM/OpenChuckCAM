@@ -452,7 +452,7 @@ fn status_is_accepted(status: &str) -> bool {
     } else {
         return false;
     };
-    !lower[start..].contains("proposed")
+    !says_proposed(&lower[start..])
 }
 
 /// Whether an added line still waits for the project owner: it says so, or it is a Proposed
@@ -468,12 +468,17 @@ fn awaits_owner(line: &str) -> bool {
     if says_not_yet(&lower) {
         return true;
     }
-    !says_accepted(&lower)
-        && (plain.starts_with("proposed")
-            || lower.contains("proposed by")
-            || lower.contains(" is proposed")
-            || lower.contains(" are proposed")
-            || (lower.trim_start().starts_with('#') && lower.contains("proposed")))
+    !says_accepted(&lower) && (plain.starts_with("proposed") || says_proposed(&lower))
+}
+
+/// Whether lower-case text marks something as Proposed: "Proposed by lane X", or a sentence or
+/// label that starts with "Proposed". Ordinary prose ("proposed by the coordinator", "is
+/// proposed in Q3") is not a pending marker.
+fn says_proposed(lower: &str) -> bool {
+    lower.contains("proposed by lane")
+        || lower
+            .split(['.', ':', '*', ';', ',', '(', ')'])
+            .any(|part| part.trim().starts_with("proposed"))
 }
 
 /// The Status line of a record and its line number.
@@ -968,6 +973,18 @@ mod tests {
                 status_of(status)
             );
         }
+    }
+
+    #[test]
+    fn ordinary_prose_about_something_proposed_is_not_a_pending_marker() {
+        let status = "Accepted by the project owner on 1 Dec 2026. The rule proposed by the coordinator is in item 2; the cap is proposed in Q3.";
+        assert!(status_of(status).is_empty(), "{:?}", status_of(status));
+        let base = with_record("0277-x.md", OLD, "| [0277](0277-x.md) | T | Accepted |\n");
+        let text = format!(
+            "{OLD}\nThe split was proposed by the coordinator; a limit is proposed in Q3.\n"
+        );
+        let head = with_record("0277-x.md", &text, &base.index);
+        assert!(check_accepted(&base, &head).is_empty());
     }
 
     #[test]
