@@ -8,7 +8,7 @@
 //! merge base, and the current tip of the target branch.
 //!
 //! - [`check_numbers`]: a record file or open item ID the branch adds (absent at the merge
-//!   base) must be absent on the target tip and above the highest there.
+//!   base) must be absent on the target tip (a number below its highest that is still unused is allowed).
 //! - [`check_schemas`]: a schema constant or the workspace version that the branch raises must
 //!   be exactly one step above the **target tip's** value, never lowered, and a raised project
 //!   or machine schema comes with its migration step.
@@ -278,10 +278,6 @@ pub fn check_numbers(base: &Tree, head: &Tree, target: &Tree) -> Findings {
             findings.push(format!(
                 "{DECISIONS}/{file}: record number {number:04} is already taken on the target branch by {taken}; use {next:04}, the next free number"
             ));
-        } else if number <= target_top {
-            findings.push(format!(
-                "{DECISIONS}/{file}: a new record number must be above the target branch's highest ({target_top:04}); use {next:04}, the next free number"
-            ));
         }
     }
 
@@ -306,10 +302,6 @@ pub fn check_numbers(base: &Tree, head: &Tree, target: &Tree) -> Findings {
         } else if target_ids.contains_key(&id) {
             findings.push(format!(
                 "{OPEN_ITEMS}:{line}: OI-{id} is already taken on the target branch; use OI-{next}, the next free ID"
-            ));
-        } else if id <= target_top {
-            findings.push(format!(
-                "{OPEN_ITEMS}:{line}: a new open item ID must be above the target branch's highest (OI-{target_top}); use OI-{next}, the next free ID"
             ));
         }
     }
@@ -654,14 +646,12 @@ mod tests {
     }
 
     #[test]
-    fn a_new_record_number_below_mains_highest_is_found() {
+    fn a_new_record_number_below_mains_highest_is_allowed_while_unused() {
         let base = tree(&[759], &[], 31, "0.90.0");
         let mut head = base.clone();
         head.records.insert("0755-x.md".into(), String::new());
         let target = tree(&[759, 761], &[], 31, "0.90.0");
-        let f = check_numbers(&base, &head, &target);
-        assert_eq!(f.len(), 1, "{f:?}");
-        assert!(f[0].contains("above the target branch's highest (0761)") && f[0].contains("0762"));
+        assert!(check_numbers(&base, &head, &target).is_empty());
     }
 
     #[test]
@@ -678,7 +668,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_open_item_main_has_or_is_below_its_highest_is_found() {
+    fn a_new_open_item_main_has_or_a_provisional_one_is_found() {
         let base = tree(&[], &[2345], 31, "0.90.0");
         let mut head = tree(&[], &[2345, 2346], 31, "0.90.0");
         let target = tree(&[], &[2345, 2346], 31, "0.90.0");
@@ -691,12 +681,9 @@ mod tests {
                 .iter()
                 .all(|m| m.contains("9921"))
         );
+        // Below main's highest but unused on main: allowed.
         let head = tree(&[], &[2345, 2300], 31, "0.90.0");
-        let f = check_numbers(&base, &head, &target);
-        assert!(
-            f[0].contains("above the target branch's highest (OI-2346)"),
-            "{f:?}"
-        );
+        assert!(check_numbers(&base, &head, &target).is_empty());
         let head = tree(&[], &[2345, 2347], 31, "0.90.0");
         assert!(check_numbers(&base, &head, &target).is_empty());
     }
