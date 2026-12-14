@@ -461,16 +461,19 @@ fn move_query(sweep: Vec3, allowed: f64) -> GapQuery {
 }
 
 /// How deep inside the part the tool point of `g`'s found value is: the
-/// point `g.upper` along the normal of the face point `g.at`, measured by
+/// point `g.upper` from the face point `g.at` along the normal of the face
+/// it was measured on, which the answer carries (issue #1206: at a mesh's
+/// edge the normal `project` gives there is a mean of the faces meeting
+/// there, and the point rebuilt along it can be off the tool), measured by
 /// its own distance to the nearest surface point, which must face it from
-/// outside. `None` when the point is not inside, or `surface` does not say
-/// (decision record 0729; the project owner's answer of 29 Nov 2026).
+/// outside. `None` when the point is not inside, the answer has no real
+/// value, or `surface` does not say (decision record 0729; the project
+/// owner's answer of 29 Nov 2026).
 fn depth_inside(
     surface: &dyn crate::surface::SurfaceSource,
     g: &crate::gap::ToolGap,
 ) -> Option<f64> {
-    let under = surface.project(g.at)?;
-    let point = g.at + under.normal.get() * g.upper;
+    let point = g.at + g.normal?.get() * g.upper;
     let near = surface.project(point)?;
     let off = point - near.point;
     (off.dot(near.normal.get()) < 0.0).then(|| off.length())
@@ -4728,6 +4731,7 @@ mod tests {
             lower: -0.02,
             upper: f64::INFINITY,
             at: tip,
+            normal: None,
         };
         assert_eq!(surface_witness(&none), None);
         assert!(!area_points(a, b, surface_witness(&none)).contains(&tip));
@@ -4736,6 +4740,7 @@ mod tests {
             lower: -0.02,
             upper: -0.015,
             at: on,
+            normal: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).ok(),
         };
         assert_eq!(surface_witness(&found), Some(on));
         assert_eq!(area_points(a, b, surface_witness(&found)), [a, b, on]);
@@ -4934,6 +4939,7 @@ mod tests {
             lower: upper,
             upper,
             at,
+            normal: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).ok(),
         };
         let middle = depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0), -0.02)).unwrap();
         assert!((middle - 0.02).abs() < 1e-9, "{middle}");
@@ -4943,6 +4949,65 @@ mod tests {
             depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0), 0.02)),
             None
         );
+    }
+
+    /// Issue #1206. A cut found over the top face of the cube at its edge
+    /// with the side (X 10) is measured along the top face's normal, so its
+    /// tool point, 0.02 mm under the edge, lies on the side face: it is not
+    /// inside the part, and no cut is confirmed there. The normal `project`
+    /// gives on the edge is the mean of the two faces', and the point
+    /// rebuilt along it was 0.014 mm inside, a depth confirmed wrongly. At
+    /// the middle of the face the two normals agree, as before.
+    #[test]
+    fn req_op_12_req_nfr_12_a_cut_found_at_a_mesh_edge_is_measured_along_its_face_s_normal() {
+        let surface = crate::surface::MeshSurface::new(&cube()).unwrap();
+        let top = UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap();
+        let gap = |at: Point3| crate::gap::ToolGap {
+            lower: -0.02,
+            upper: -0.02,
+            at,
+            normal: Some(top),
+        };
+        let edge = Point3::new(10.0, 5.0, 10.0);
+        let mean = surface.project(edge).unwrap().normal;
+        assert!(mean.get().dot(top.get()) < 0.8, "{mean:?}");
+        assert_eq!(depth_inside(&surface, &gap(edge)), None);
+        let middle = depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0))).unwrap();
+        assert!((middle - 0.02).abs() < 1e-9, "{middle}");
+        // An answer with no real value has no tool point to confirm.
+        let none = crate::gap::ToolGap {
+            upper: f64::INFINITY,
+            normal: None,
+            ..gap(Point3::new(5.0, 5.0, 10.0))
+        };
+        assert_eq!(depth_inside(&surface, &none), None);
+    }
+
+    /// Issue #1206. The tool gap carries the normal of the face it measured
+    /// its found value along, so the tool point it found is rebuilt on the
+    /// tool: a ball's tip 0.011 mm into the cube's top, and one 0.011 mm
+    /// into its side with the tool along X (past the allowance, so the
+    /// query looks for a real value).
+    #[test]
+    fn req_op_12_the_tool_gap_carries_the_normal_its_value_was_measured_along() {
+        let surface = crate::surface::MeshSurface::new(&cube()).unwrap();
+        let ball = ball_of(1.5);
+        for (tip, face) in [
+            (Point3::new(8.0, 5.0, 9.989), Vec3::new(0.0, 0.0, 1.0)),
+            (Point3::new(9.989, 5.0, 6.0), Vec3::new(1.0, 0.0, 0.0)),
+        ] {
+            let line = ToolLine {
+                origin: tip,
+                axis: UnitVec3::new(face).unwrap(),
+            };
+            let g = surface
+                .tool_gap(&ball, &line, &move_query(Vec3::ZERO, 0.01))
+                .unwrap();
+            assert!((g.upper + 0.011).abs() < 1e-9, "{g:?}");
+            assert_eq!(g.normal.map(UnitVec3::get), Some(face), "{g:?}");
+            let point = g.at + face * g.upper;
+            assert!(point.distance(tip) < 1e-9, "{g:?}: {point:?}");
+        }
     }
 
     #[test]
@@ -6116,9 +6181,15 @@ mod tests {
                     step < 0.02,
                     "{name} at tilt {tilt}: the tip moved {step:.4} mm in one step"
                 );
-                // The tool rolls round the edge: every tool rests on the bar.
+                // The tool rolls round the edge: every tool rests on a face
+                // of the bar, none inside it or off it.
                 for t in &tools {
-                    assert!(t.contact.y.abs().max(t.contact.z.abs()) - 5.0 < 1e-9);
+                    let off = t.contact.y.abs().max(t.contact.z.abs()) - 5.0;
+                    assert!(
+                        off.abs() < 1e-9,
+                        "{name} at tilt {tilt}: contact {:?} is {off:.3e} mm off the bar",
+                        t.contact
+                    );
                 }
                 if tilt == 0.0 {
                     for (t, (_, th)) in tools.iter().zip(&track) {
@@ -6377,6 +6448,314 @@ mod tests {
             }
             // The last move ends at `b` itself.
             assert_eq!(from.t.to_bits(), b.t.to_bits());
+        }
+    }
+
+    /// What a plan's input borrows besides its surface and tool: a box of
+    /// stock round the part, the example machine and the path's tags.
+    struct Fixture {
+        stock: crate::AnalyticStock,
+        machine: openchuck_types::machine::MachineProfile,
+        tags: openchuck_types::ir::PathTags,
+    }
+
+    impl Fixture {
+        fn new(half: f64, x0: f64, x1: f64) -> Self {
+            Self {
+                stock: crate::AnalyticStock::Box(openchuck_types::geometry::Aabb {
+                    min: Point3::new(x0, -half, -half),
+                    max: Point3::new(x1, half, half),
+                }),
+                machine: openchuck_types::machine::MachineProfile::example_x_rotary(),
+                tags: openchuck_types::ir::PathTags {
+                    operation: "op".into(),
+                    setup: "setup".into(),
+                    tool: "tool".into(),
+                },
+            }
+        }
+
+        fn input<'a>(
+            &'a self,
+            surface: &'a dyn crate::surface::SurfaceSource,
+            tool: &'a RevolvedProfile,
+        ) -> StrategyInput<'a> {
+            StrategyInput {
+                surface,
+                stock: &self.stock,
+                collision: &crate::AcceptAll,
+                tool,
+                rotary: crate::rotary::RotaryMapping::of_profile(&self.machine),
+                clearance: self.machine.clearance,
+                max_feeds: self.machine.max_feeds,
+                tags: &self.tags,
+                facing: None,
+                keep_out: &[],
+                shank: None,
+            }
+        }
+    }
+
+    /// A plan for a ball of radius `reach` with the Thorough gouge check off
+    /// and a tolerance of 0.01 mm, its drive rays starting `outside` from
+    /// the centres of `zones`, limited by `region` where given.
+    fn plan_of<'a>(
+        input: &'a StrategyInput<'a>,
+        zones: &'a [section::Zone],
+        region: Option<&'a RegionConstraint<'a>>,
+        cancel: &'a CancelToken,
+        outside: f64,
+    ) -> Plan<'a> {
+        let tolerance = 0.01;
+        Plan {
+            input,
+            region,
+            constrained: region.is_some(),
+            drop_profile: input.tool,
+            convex: true,
+            reach: input.tool.cutting_radius(),
+            flat_bottom: false,
+            leave: 0.0,
+            tolerance,
+            chord: CHORD_FACTOR * tolerance,
+            allowed: tolerance,
+            thorough: false,
+            checks: &[],
+            proof: None,
+            cancel,
+            outside,
+            zones,
+            sense: input.rotary.sense.sign(),
+            body: None,
+            contours: Vec::new(),
+        }
+    }
+
+    /// A ball (an analytic sphere's mesh) of radius 8 about X 10, as fine
+    /// as the drive's smoothing needs.
+    fn sphere() -> TriangleMesh {
+        let profile: Vec<(f64, f64)> = (0..=160)
+            .map(|i| {
+                let a = std::f64::consts::PI * f64::from(i) / 160.0;
+                (10.0 - 8.0 * a.cos(), (8.0 * a.sin()).max(0.05))
+            })
+            .collect();
+        openchuck_testkit::parts::revolve(&profile, 360)
+    }
+
+    /// Issue #1224. Where a zone's section centre moves along X (OP-26) and
+    /// a round tip's contact is at another X than its drive ray (on the
+    /// slope of a sphere), the contact's polar angle is taken about the
+    /// centre at the contact's own X, the centre the smoothed normal's rays
+    /// are cast from there, so the normal is read at the contact: within
+    /// half a degree of the sphere's own. Taken about the centre at the
+    /// ray's X, it was read beside the contact, up to 3.8 degrees off.
+    #[test]
+    fn req_op_06_req_op_26_a_round_tip_s_drive_normal_is_read_at_its_contact() {
+        let surface = crate::MeshSurface::new(&sphere()).unwrap();
+        let ball = ball_of(1.5);
+        let fixture = Fixture::new(12.0, 0.0, 20.0);
+        let input = fixture.input(&surface, &ball);
+        let cancel = CancelToken::new();
+        // The centre moves 0.5 mm in Y for each mm along X.
+        let moving = [section::Zone {
+            x0: 0.0,
+            x1: 20.0,
+            centres: Some(vec![(0.0, -5.0, 0.0), (20.0, 5.0, 0.0)]),
+        }];
+        let on_axis = [section::Zone {
+            x0: 0.0,
+            x1: 20.0,
+            centres: None,
+        }];
+        for zones in [&moving, &on_axis] {
+            let plan = plan_of(&input, zones, None, &cancel, 30.0);
+            for x in [11.0, 12.0, 13.0, 14.0, 15.0, 16.0] {
+                let track = Track {
+                    x0: x,
+                    x1: x,
+                    th0: 90.0,
+                    th1: 90.0,
+                    seeds: 1,
+                    samples: 1,
+                    zone: 0,
+                    contour: None,
+                };
+                let drive = plan.drive(&track, x, 90.0).unwrap();
+                assert!(
+                    (drive.point.x - x).abs() > 0.1,
+                    "at X {x} the contact is at the ray's X"
+                );
+                let sphere = UnitVec3::new(drive.point - Point3::new(10.0, 0.0, 0.0)).unwrap();
+                let off = drive.normal.get().dot(sphere.get()).clamp(-1.0, 1.0).acos();
+                assert!(
+                    off.to_degrees() < 0.5,
+                    "at X {x}, contact {:?}: the normal is {:.3} degrees off",
+                    drive.point,
+                    off.to_degrees()
+                );
+            }
+        }
+    }
+
+    /// Issue #1221. A ball on a drive ray that slips through a gap narrower
+    /// than the ball, between two discs with no core, meets nothing; the
+    /// drive drops the ball along the ray's line and it rests on a rim, and
+    /// the probe that adaptive spacing measures the excess with places it
+    /// there too, rather than finding nothing. It makes no more geometry
+    /// queries than its stated most, on a miss and on a hit.
+    #[test]
+    fn req_op_05_adaptive_spacing_measures_a_round_tip_where_its_ray_misses() {
+        let left = openchuck_testkit::parts::revolve(&[(0.0, 8.0), (5.0, 8.0)], 180);
+        let right = openchuck_testkit::parts::revolve(&[(5.6, 8.0), (10.0, 8.0)], 180);
+        let mesh = openchuck_testkit::parts::join(&[left, right]);
+        let surface = crate::MeshSurface::new(&mesh).unwrap();
+        let ball = ball_of(1.5);
+        let fixture = Fixture::new(12.0, 0.0, 10.0);
+        let input = fixture.input(&surface, &ball);
+        let zones = [section::Zone {
+            x0: 0.0,
+            x1: 10.0,
+            centres: None,
+        }];
+        let cancel = CancelToken::new();
+        let plan = plan_of(&input, &zones, None, &cancel, 20.0);
+        let track = Track {
+            x0: 5.3,
+            x1: 5.3,
+            th0: 90.0,
+            th1: 90.0,
+            seeds: 1,
+            samples: 1,
+            zone: 0,
+            contour: None,
+        };
+        assert!(plan.ray(0, 5.3, 90.0).is_none(), "the ray meets the part");
+        let drive = plan.drive(&track, 5.3, 90.0).unwrap();
+        let counters = vec![Counting::new(&surface)];
+        let family = Stations {
+            plan,
+            counters: &counters,
+            max_tilt: 10.0,
+            seed: 1.0,
+            radius: 8.0,
+            findings: std::sync::Mutex::new(Findings::default()),
+            pose_step: 1.0,
+            window: 3.0,
+            station: 0.5,
+            margin: 1.5,
+        };
+        // At A 0 the drive's polar angle is 90 degrees, its ray down Z.
+        let (contact, leave) = family.probe(5.3, Degrees(0.0)).unwrap();
+        assert_eq!(leave, 0.0);
+        let on_rim = (contact.x - 5.0).abs() < 1e-6 || (contact.x - 5.6).abs() < 1e-6;
+        assert!(
+            on_rim && (contact.y.hypot(contact.z) - 8.0).abs() < 1e-6,
+            "{contact:?}"
+        );
+        assert!(
+            contact.distance(drive.point) < 1e-6,
+            "{contact:?} {drive:?}"
+        );
+        assert_eq!(family.queries(), family.probe_cost());
+        // Where the ray meets the part, as before: on the disc under it.
+        let before = family.queries();
+        let (contact, _) = family.probe(2.0, Degrees(0.0)).unwrap();
+        assert!((contact.z - 8.0).abs() < 1e-6, "{contact:?}");
+        assert!(family.queries() - before <= family.probe_cost());
+    }
+
+    /// The square bar of issue #1213 as the selected region, less a strip
+    /// across its edge at Y 5, Z 5 from X 5.9 to 6.1.
+    fn bar_less_a_strip() -> TriangleMesh {
+        let square = [(-5.0, -5.0), (5.0, -5.0), (5.0, 5.0), (-5.0, 5.0)];
+        openchuck_testkit::parts::join(&[
+            openchuck_testkit::parts::prism(&square, 0.0, 5.9, 12),
+            openchuck_testkit::parts::prism(&square, 6.1, 12.0, 12),
+        ])
+    }
+
+    /// Issue #1222. Round the edge of the square bar, from X 5.5 at 41
+    /// degrees to X 6.5 at 49, the straight move cuts into the edge, and
+    /// after the last halving the move goes through the tool raised at its
+    /// middle, or dropped there where its middle has no tool (issue #1213).
+    /// That tool rests on the edge at X 6, where the region is not
+    /// selected: it is not made a cut point. The move cuts in past the
+    /// tolerance, so it is not kept unraised either: the pass breaks
+    /// there, with the Thorough gouge check off (where such a move was
+    /// refused) and on.
+    #[test]
+    fn req_op_12_a_raised_tool_where_the_region_is_not_selected_is_not_a_cut_point() {
+        let square = [(-5.0, -5.0), (5.0, -5.0), (5.0, 5.0), (-5.0, 5.0)];
+        let surface =
+            crate::MeshSurface::new(&openchuck_testkit::parts::prism(&square, 0.0, 12.0, 24))
+                .unwrap();
+        let selected = crate::MeshSurface::new(&bar_less_a_strip()).unwrap();
+        let region = RegionConstraint {
+            region: Some(&selected),
+            ..RegionConstraint::default()
+        };
+        let ball = ball_of(1.5);
+        let fixture = Fixture::new(9.0, -1.0, 13.0);
+        let input = fixture.input(&surface, &ball);
+        let tolerance = 0.01;
+        let zones = crate::section::zones(&surface, 0.0, 12.0, 8.0, tolerance);
+        let checks = checks_for(&ball, tolerance);
+        let cancel = CancelToken::new();
+        let track = Track {
+            x0: 5.5,
+            x1: 6.5,
+            th0: 41.0,
+            th1: 49.0,
+            seeds: 2,
+            samples: 48,
+            zone: 0,
+            contour: None,
+        };
+        let whole = plan_of(&input, &zones, None, &cancel, 9.0);
+        let axis = whole.axis_plan(&track, 0.0, 10.0, &mut Findings::default());
+        let mid = whole.node(&track, &axis, 0.5).unwrap();
+        for thorough in [false, true] {
+            let plan = Plan {
+                thorough,
+                checks: if thorough { &checks } else { &[] },
+                ..plan_of(&input, &zones, Some(&region), &cancel, 9.0)
+            };
+            let a = plan.node(&track, &axis, 0.0).unwrap();
+            let b = plan.node(&track, &axis, 1.0).unwrap();
+            assert!(deepest_into_square(&plan, &a, &b, 1.5) > 0.05);
+            // Its middle as the last halving gives it, or none (issue #1213).
+            for middle in [Some((Some(mid), None)), Some((None, None))] {
+                let mut out = Refined {
+                    gouge_splits: GOUGE_SPLITS,
+                    ..Refined::default()
+                };
+                plan.refine_from(&track, &axis, &a, &b, MAX_DEPTH, middle, &mut out)
+                    .unwrap();
+                let mut from = Some(a);
+                for to in &out.points {
+                    if let Some(to) = to {
+                        let line = ToolLine {
+                            origin: to.contact.tip,
+                            axis: input.rotary.tool_axis(to.a),
+                        };
+                        assert!(
+                            region.allows(to.contact.contact, to.contact.tip, &ball, &line),
+                            "check {thorough}: a cut point rests at {:?}",
+                            to.contact.contact
+                        );
+                        if let Some(from) = from {
+                            let deepest = deepest_into_square(&plan, &from, to, 1.5);
+                            assert!(
+                                deepest <= tolerance,
+                                "check {thorough}: a move reaches {deepest:.4} mm into the edge"
+                            );
+                        }
+                    }
+                    from = *to;
+                }
+                assert_eq!(from.map(|n| n.t.to_bits()), Some(b.t.to_bits()));
+            }
         }
     }
 }

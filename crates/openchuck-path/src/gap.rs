@@ -299,11 +299,19 @@ pub struct ToolGap {
     /// which need not be on the part, so a caller reading `at` as a place on
     /// the part must check `upper` first.
     pub at: Point3,
+    /// With a real value: the outward unit normal of the face `at` is on,
+    /// along which `upper` was measured, so the tool point found is `at`
+    /// plus `upper` times it. A face is a triangle of the surface's
+    /// tessellation, so at a mesh's edge or corner this is the normal of
+    /// the one face measured there, not a mean of its neighbours' (issue
+    /// #1206). `None` with no real value.
+    pub normal: Option<UnitVec3>,
 }
 
 impl ToolGap {
     /// The deeper of two answers, for a source made of several surfaces:
-    /// the smaller `lower` and the smaller `upper` with its point. Ties keep
+    /// the smaller `lower` and the smaller `upper` with its point and its
+    /// face's normal. Ties keep
     /// `self`, so the order the parts are asked in decides them (NFR-06).
     #[must_use]
     pub fn min(self, other: Self) -> Self {
@@ -2109,6 +2117,7 @@ pub(crate) fn search(
                 lower: least,
                 upper: f64::INFINITY,
                 at: body.tip,
+                normal: None,
             });
         }
     }
@@ -2207,21 +2216,30 @@ pub(crate) fn search(
             );
         }
     };
+    let normal = state.best_on.and_then(|on| UnitVec3::new(on.normal).ok());
     let best = state
         .best
         .map(|(found, at, e)| (found, at, state.counted_upper(found, at, e)));
-    ended(best, lower, limit, body.tip)
+    ended(best, normal, lower, limit, body.tip)
 }
 
 /// What a search answers once it stops with `lower`, its proven bound, and
 /// `best`, the real value it found (kept less its triangle's error, as the
 /// bounds are), the face point under it and the most the exact face's
-/// value can be ([`Search::counted_upper`]): nothing when the bound is
-/// above `limit`. A search that stopped with nothing found,
-/// out of pieces or at the smallest piece it splits, has not shown the
-/// tool clear: it answers its bound, at the tool's tip, with no real value
-/// above it.
-fn ended(best: Option<(f64, Point3, f64)>, lower: f64, limit: f64, tip: Point3) -> Option<ToolGap> {
+/// value can be ([`Search::counted_upper`]), with `normal`, that of the face
+/// it was found on: nothing when the bound is above `limit`. A search that
+/// stopped with nothing found, out of pieces or at the smallest piece it
+/// splits, has not shown the tool clear: it answers its bound, at the
+/// tool's tip, with no real value above it. An infinite most (a value the
+/// face's own layer may not count) is no real value either, and has no
+/// normal.
+fn ended(
+    best: Option<(f64, Point3, f64)>,
+    normal: Option<UnitVec3>,
+    lower: f64,
+    limit: f64,
+    tip: Point3,
+) -> Option<ToolGap> {
     if lower > limit {
         return None;
     }
@@ -2230,11 +2248,13 @@ fn ended(best: Option<(f64, Point3, f64)>, lower: f64, limit: f64, tip: Point3) 
             lower,
             upper: f64::INFINITY,
             at: tip,
+            normal: None,
         },
         Some((found, at, upper)) => ToolGap {
             lower: lower.min(found),
             upper,
             at,
+            normal: normal.filter(|_| upper.is_finite()),
         },
     })
 }
@@ -3126,18 +3146,25 @@ mod tests {
         // fails the move rather than skip the sample (the review of 2 Dec
         // 2026, the minimum-piece finding).
         let tip = Point3::new(1.0, 2.0, 3.0);
-        let gap = ended(None, -0.02, 0.0125, tip).expect("the bound is within the layer");
+        let gap = ended(None, None, -0.02, 0.0125, tip).expect("the bound is within the layer");
         assert!((gap.lower + 0.02).abs() < 1e-12, "{gap:?}");
         assert!(gap.upper.is_infinite() && gap.upper > 0.0, "{gap:?}");
         assert_eq!(gap.at, tip);
+        assert_eq!(gap.normal, None);
         // A bound above the layer is clear, found or not.
-        assert!(ended(None, 0.02, 0.0125, tip).is_none());
-        assert!(ended(Some((-0.01, tip, 0.0)), 0.02, 0.0125, tip).is_none());
+        assert!(ended(None, None, 0.02, 0.0125, tip).is_none());
+        assert!(ended(Some((-0.01, tip, 0.0)), None, 0.02, 0.0125, tip).is_none());
         // A real value found gives the interval, up to the most the exact
-        // face's value can be.
+        // face's value can be, with the normal of the face it was found on
+        // (issue #1206).
         let at = Point3::new(0.0, 0.0, 0.0);
-        let gap = ended(Some((-0.01, at, -0.008)), -0.012, 0.0125, tip).unwrap();
+        let up = UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).ok();
+        let gap = ended(Some((-0.01, at, -0.008)), up, -0.012, 0.0125, tip).unwrap();
         assert_eq!((gap.lower, gap.upper, gap.at), (-0.012, -0.008, at));
+        assert_eq!(gap.normal, up);
+        // A value whose most is not known is no real value: no normal.
+        let gap = ended(Some((-0.01, at, f64::INFINITY)), up, -0.012, 0.0125, tip).unwrap();
+        assert_eq!(gap.normal, None);
     }
 
     #[test]
