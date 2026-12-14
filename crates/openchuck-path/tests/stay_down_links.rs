@@ -397,10 +397,36 @@ fn req_op_14_req_op_12_req_sim_06_a_column_the_ends_clear_but_the_middle_cuts_st
         (t1 - t0 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
     let at = t0 + 0.2 * turn;
     let column = Some((b.x, (at.cos(), at.sin()), (PART - 1.0, PART + 0.05)));
+    // The column is what makes the middle cut more than the ends: the ball
+    // (radius 3) stands 0.05 mm or more clear of it at both ends, by its
+    // profile at their distances along the arc, and touches it where the
+    // tool passes over it.
+    let ball_rise = |d: f64| 3.0 - (9.0_f64 - d * d).sqrt();
+    let (to_start, to_end) = (0.2 * turn.abs() * PART, 0.8 * turn.abs() * PART);
+    assert!(ball_rise(to_start) >= 0.05 && ball_rise(to_end) >= 0.05);
+    assert!(ball_rise(0.0) < 0.05);
     let blocked = on_a_bar(&f, &bar(column));
+    // That link, and no other, is lifted; the rest stay down as with no
+    // column.
+    let lifted = |p: &GeneratedPath| {
+        let mut groups = 0;
+        let mut up = false;
+        for (_, r) in links(p) {
+            let now = r > PART + 0.5;
+            groups += usize::from(now && !up);
+            up = now;
+        }
+        groups
+    };
+    assert_eq!(lifted(&clear), 0);
+    assert_eq!(lifted(&blocked), 1, "{:?}", links(&blocked));
     assert!(
-        links(&blocked).iter().any(|(_, r)| *r > PART + 0.5),
-        "the link ran through the column: {:?}",
+        links(&blocked)
+            .first()
+            .is_some_and(|(_, r)| *r > PART + 0.5),
+        "the first link is the one lifted: {:?}",
         links(&blocked)
     );
+    let (from, _) = first_link(&blocked);
+    assert_eq!(from, a, "the first link starts where it did");
 }
