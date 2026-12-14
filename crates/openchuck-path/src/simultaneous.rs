@@ -6711,7 +6711,7 @@ mod tests {
         // At A 0 the drive's polar angle is 90 degrees, its ray down Z.
         let before = family.queries();
         let (contact, leave) = family.probe(5.3, Degrees(0.0)).unwrap();
-        assert_eq!(leave, 0.0);
+        assert!(leave.abs() < 1e-12, "{leave}");
         let on_rim = (contact.x - 5.0).abs() < 1e-6 || (contact.x - 5.6).abs() < 1e-6;
         assert!(
             on_rim && (contact.y.hypot(contact.z) - 8.0).abs() < 1e-6,
@@ -6727,6 +6727,17 @@ mod tests {
         let (contact, _) = family.probe(2.0, Degrees(0.0)).unwrap();
         assert!((contact.z - 8.0).abs() < 1e-6, "{contact:?}");
         assert!(family.queries() - before <= family.probe_cost());
+        // A flat end has no drive where the ray misses, and no probe.
+        let flat = flat_3mm();
+        let input = StrategyInput {
+            tool: &flat,
+            ..input
+        };
+        let family = Stations {
+            plan: plan_of(&input, &zones, None, &cancel, 20.0),
+            ..family
+        };
+        assert_eq!(family.probe(5.3, Degrees(0.0)), None);
     }
 
     /// The square bar of issue #1213 as the selected region, less a strip
@@ -6739,8 +6750,10 @@ mod tests {
         ])
     }
 
-    /// Issue #1222. Round the edge of the square bar, from X 5.5 at 41
-    /// degrees to X 6.5 at 49, the straight move cuts into the edge, and
+    /// Issue #1222. Round the edge of the square bar, from X 5.8 at 41
+    /// degrees to X 6.2 at 49 (the tip travels less than the tool's
+    /// radius, so the move is not broken for its length), the straight
+    /// move cuts into the edge, and
     /// after the last halving the move goes through the tool raised at its
     /// middle, or dropped there where its middle has no tool (issue #1213).
     /// That tool rests on the edge at X 6, where the region is not
@@ -6767,8 +6780,8 @@ mod tests {
         let checks = checks_for(&ball, tolerance);
         let cancel = CancelToken::new();
         let track = Track {
-            x0: 5.5,
-            x1: 6.5,
+            x0: 5.8,
+            x1: 6.2,
             th0: 41.0,
             th1: 49.0,
             seeds: 2,
