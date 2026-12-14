@@ -218,6 +218,10 @@ struct StockState {
     background_done: bool,
     /// A deviation point being generated, and where (decision 0747).
     generating: Option<(JobHandle<Mark>, Cursor)>,
+    /// A point's job that Stop has asked to end. The worker's own outcome
+    /// decides: a point it had already committed is shown when its result
+    /// arrives, and one it had not is dropped (issue #1181).
+    stopping: Option<JobHandle<Mark>>,
     /// Whether the cut part job running is the refinement of a held point,
     /// and which point the job running, and the cut part on screen, are of.
     refining: bool,
@@ -700,11 +704,16 @@ impl PlaybackPanel {
         {
             job.cancel();
             self.stock.wait = None;
-            // One ordering with the worker (issue #1181): a result that has
-            // already arrived wins and is shown; otherwise Stop wins and the
-            // slots and colours stay as they were.
-            if let Some(Ok(mark)) = job.try_result() {
-                Self::point_generated(&mut self.bands_on, &mut self.stock, mark);
+            // One ordering with the worker (issue #1181): the worker decides
+            // at its last cancel check, just before it changes a slot. A
+            // result that has already arrived is shown now. Otherwise the job
+            // is kept until it ends: a point committed in the meantime is
+            // shown, one that was not leaves the slots and colours as they
+            // were.
+            match job.try_result() {
+                Some(Ok(mark)) => Self::point_generated(&mut self.bands_on, &mut self.stock, mark),
+                Some(Err(_)) => {}
+                None => self.stock.stopping = Some(job),
             }
             return;
         }
@@ -1513,6 +1522,18 @@ impl PlaybackPanel {
                             stock.error = Some(e.to_string());
                             stock.show = false;
                         }
+                    }
+                }
+            }
+        }
+        if let Some(job) = &stock.stopping {
+            match job.try_result() {
+                None => busy = true,
+                Some(result) => {
+                    busy = true;
+                    stock.stopping = None;
+                    if let Ok(mark) = result {
+                        Self::point_generated(&mut self.bands_on, stock, mark);
                     }
                 }
             }
@@ -3621,6 +3642,46 @@ mod tests {
             Some(Mark::B),
             "the committed point is shown"
         );
+        assert!(panel.bands_on, "its colours are on");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Issue #1181, review: a worker that has committed its slot but not yet
+    /// delivered its result when Stop is pressed is not forgotten. Stop asks it
+    /// to stop; its own outcome decides, so the committed point is shown once
+    /// the result arrives, and a point that was not committed is dropped.
+    #[test]
+    fn req_sim_05_stop_shows_a_point_committed_but_not_yet_delivered() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-stop-committed");
+        let pool = openchuck_app::JobManager::new(openchuck_app::Threads::Exactly(1)).unwrap();
+        let (events, _) = std::sync::mpsc::channel();
+        let cursor = panel.playback.cursor();
+        // The worker has committed (its cancel check is behind it) and waits
+        // on the gate before it returns, as in the interval between the slot
+        // change and the result's delivery.
+        let (committed_tx, committed) = std::sync::mpsc::channel::<()>();
+        let (open, gate) = std::sync::mpsc::channel::<()>();
+        let job = pool.submit("committed point", events, move |context| {
+            context.check_cancelled()?;
+            let _ = committed_tx.send(());
+            let _ = gate.recv();
+            Ok(Mark::A)
+        });
+        committed.recv().unwrap();
+        panel.stock.generating = Some((job, cursor));
+        panel.stock.wait = Some((WaitKind::GeneratingPoint, Instant::now()));
+        panel.stop_colouring(&mut viewport);
+        assert!(panel.stock.wait.is_none(), "Stop ends the wait at once");
+        assert_eq!(panel.stock.selected_point, None, "not delivered yet");
+        let _ = open.send(());
+        let mut frames = 0;
+        while panel.stock.selected_point.is_none() {
+            panel.frame(&app, &mut viewport, 0.0);
+            frames += 1;
+            assert!(frames < 2000, "the committed point is never shown");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(panel.stock.selected_point, Some(Mark::A));
         assert!(panel.bands_on, "its colours are on");
         let _ = std::fs::remove_dir_all(dir);
     }
