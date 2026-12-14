@@ -402,6 +402,10 @@ const NOT_YET: &[&str] = &[
     "for the project owner\u{2019}s review",
     "pending the project owner",
     "pending review",
+    "waits for the owner",
+    "waiting for the owner",
+    "waits for the project owner",
+    "waiting for the project owner",
 ];
 
 /// Bold labels that start a dated follow-up appended to a Status line ("**Added 13 Dec 2026:**").
@@ -417,11 +421,32 @@ fn current(text: &str) -> String {
     let follow_up = FOLLOW_UP_LABELS
         .iter()
         .filter_map(|label| history.find(label))
+        .chain(plain_follow_up(history))
         .min();
     match follow_up {
         Some(at) => format!("{now}{}", &history[at..]),
         None => now.to_owned(),
     }
+}
+
+/// Where an unbolded dated follow-up label ("Added 13 Dec 2026", "Follow-up on 13 Dec") starts in
+/// the history text: a label word at the start of a sentence, followed by a date.
+fn plain_follow_up(history: &str) -> Option<usize> {
+    ["added", "amended", "updated", "follow-up"]
+        .iter()
+        .flat_map(|word| history.match_indices(word))
+        .filter(|&(at, word)| {
+            let before = history[..at].trim_end_matches(' ');
+            let starts = before.is_empty() || before.ends_with(['.', '*', ';', ':', ',']);
+            let after = history[at + word.len()..].trim_start_matches([' ', ':']);
+            let after = after
+                .strip_prefix("on ")
+                .or_else(|| after.strip_prefix("of "))
+                .unwrap_or(after);
+            starts && after.starts_with(|c: char| c.is_ascii_digit())
+        })
+        .map(|(at, _)| at)
+        .min()
 }
 
 fn says_not_yet(lower: &str) -> bool {
@@ -999,6 +1024,30 @@ mod tests {
         let accepted =
             " **Added 13 Dec 2026:** the sweep, accepted by the project owner on 14 Dec 2026.";
         assert!(status_of(&format!("{history}{accepted}")).is_empty());
+    }
+
+    #[test]
+    fn waiting_for_the_owner_and_unbolded_follow_up_labels_are_found() {
+        let history = "Accepted by the project owner on 6 Dec 2026, relayed (decision 0049). Originally: Proposed by lane SIM-UX.";
+        for tail in [
+            " Added 13 Dec 2026: Verification (SE-4), Proposed by lane X.",
+            " *Verification (SE-4)*, added 13 Dec 2026, Proposed by lane X",
+            " Follow-up on 13 Dec 2026: the sweep is a proposal that waits for the owner.",
+        ] {
+            assert!(!status_of(&format!("{history}{tail}")).is_empty(), "{tail}");
+        }
+        let waits = "Accepted by the project owner on 6 Dec 2026. **Added 13 Dec 2026:** the SE-4 sweep is proposed by SIMUL-EDGE and waits for the owner.";
+        assert!(!status_of(waits).is_empty());
+        assert!(status_of(history).is_empty());
+        let base = with_record("0277-x.md", OLD, "| [0277](0277-x.md) | T | Accepted |\n");
+        for added in [
+            "The split waits for the project owner.",
+            "The cap is waiting for the owner.",
+            "This follow-up waiting for the project owner to review.",
+        ] {
+            let head = with_record("0277-x.md", &format!("{OLD}\n{added}\n"), &base.index);
+            assert!(!check_accepted(&base, &head).is_empty(), "{added}");
+        }
     }
 
     #[test]
