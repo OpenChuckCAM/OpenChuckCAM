@@ -1,6 +1,6 @@
 # 0761: Simultaneous finishing reads its contacts where they are: the gap's face normal, the probe where a ray misses, raised tools in the region, and the contact angle (OP-05, OP-06, OP-12; issues #1206, #1221, #1222, #1223, #1224)
 
-- **Status:** Proposed on 14 Dec 2026, for the project owner's review.
+- **Status:** Accepted by the project owner on 2026-12-14, relayed by the coordinator (decision 0049).
 - **Date:** 14 Dec 2026.
 - **Issues:** [#1206](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1206) (gouge depth at a mesh edge), [#1221](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1221) (adaptive spacing where the drive ray misses), [#1222](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1222) (raised cut points and the region), [#1223](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1223) (the seed's continuity test and comments, with #1225 folded in), [#1224](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1224) (the round tip's contact angle). All five were raised in the reviews of #1057 and #1194.
 - **Requirements:** OP-05 and OP-06 (simultaneous finishing, the axis following the normal), OP-12 (never cut into the model beyond the tolerance), OI-138's region constraint, NFR-06 and GC-07 (determinism), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
