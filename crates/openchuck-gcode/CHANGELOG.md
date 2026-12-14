@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.91.0
+
+- **Family release (0.91.0; issue #1206):** no change to this crate; `openchuck-path`'s `ToolGap` gains `normal`, the normal of the face its found value was measured along.
+
 ## 0.90.0
 
 - **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.

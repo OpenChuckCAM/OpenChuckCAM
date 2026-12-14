@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" width="900" height="320" font-family="sans-serif" font-size="13">
+  <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+  <title>Decision 0761: the gap's face normal at a mesh edge, a round tip where its ray misses, and the contact angle about the centre at the contact's X</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#333"/>
+    </marker>
+  </defs>
+  <rect width="900" height="320" fill="#ffffff"/>
+
+  <!-- Panel 1: issue #1206 -->
+  <text x="20" y="24" font-weight="bold">1. A cut found at a mesh edge (#1206)</text>
+  <!-- the part: top face and side face meeting at the edge -->
+  <path d="M30,120 L200,120 L200,290 L30,290 z" fill="#e8e8e8" stroke="#333" stroke-width="2"/>
+  <text x="70" y="112">top face</text>
+  <text x="206" y="210">side face</text>
+  <circle cx="200" cy="120" r="5" fill="#333"/>
+  <text x="150" y="146">at (on the edge)</text>
+  <!-- face normal (measured along) -->
+  <line x1="200" y1="120" x2="200" y2="60" stroke="#1a7f37" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="206" y="66" fill="#1a7f37">face's normal (carried)</text>
+  <!-- mean normal -->
+  <line x1="200" y1="120" x2="245" y2="75" stroke="#cf222e" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <text x="250" y="96" fill="#cf222e">mean normal (project)</text>
+  <!-- true tool point: on the side face -->
+  <circle cx="200" cy="170" r="5" fill="#1a7f37"/>
+  <text x="208" y="174" fill="#1a7f37">tool point: on the side,</text>
+  <text x="208" y="190" fill="#1a7f37">not inside</text>
+  <!-- rebuilt point: inside -->
+  <circle cx="165" cy="155" r="5" fill="#cf222e"/>
+  <text x="40" y="250" fill="#cf222e">rebuilt along the mean:</text>
+  <text x="40" y="266" fill="#cf222e">inside, a depth confirmed wrongly</text>
+
+  <!-- Panel 2: issue #1221 -->
+  <text x="330" y="24" font-weight="bold">2. A round tip where its ray misses (#1221)</text>
+  <rect x="340" y="170" width="110" height="120" fill="#e8e8e8" stroke="#333" stroke-width="2"/>
+  <rect x="490" y="170" width="110" height="120" fill="#e8e8e8" stroke="#333" stroke-width="2"/>
+  <text x="352" y="306">disc</text>
+  <text x="502" y="306">disc</text>
+  <!-- the ray through the gap, missing -->
+  <line x1="470" y1="40" x2="470" y2="290" stroke="#555" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+  <text x="476" y="56">drive ray: meets nothing</text>
+  <!-- ball resting on the rim -->
+  <circle cx="470" cy="148" r="30" fill="none" stroke="#1a7f37" stroke-width="2.5"/>
+  <circle cx="450" cy="170" r="4" fill="#1a7f37"/>
+  <text x="330" y="140" fill="#1a7f37">ball dropped on</text>
+  <text x="330" y="156" fill="#1a7f37">the ray's line rests</text>
+  <text x="330" y="172" fill="#1a7f37">on a rim: the probe</text>
+  <text x="330" y="188" fill="#1a7f37">now measures it</text>
+
+  <!-- Panel 3: issue #1224 -->
+  <text x="630" y="24" font-weight="bold">3. Contact angle (#1224)</text>
+  <!-- section centres moving along X -->
+  <line x1="650" y1="270" x2="880" y2="210" stroke="#555" stroke-width="1.5"/>
+  <text x="652" y="296">section centre moves along X</text>
+  <circle cx="700" cy="257" r="5" fill="#cf222e"/>
+  <text x="664" y="246" fill="#cf222e">at the ray's X</text>
+  <circle cx="800" cy="231" r="5" fill="#1a7f37"/>
+  <text x="790" y="256" fill="#1a7f37">at the contact's X</text>
+  <circle cx="800" cy="90" r="5" fill="#333"/>
+  <text x="810" y="86">contact</text>
+  <line x1="800" y1="231" x2="800" y2="96" stroke="#1a7f37" stroke-width="2.5"/>
+  <line x1="700" y1="257" x2="796" y2="94" stroke="#cf222e" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="640" y="130" fill="#1a7f37">the angle is taken where</text>
+  <text x="640" y="146" fill="#1a7f37">the normal's rays are cast</text>
+</svg>
