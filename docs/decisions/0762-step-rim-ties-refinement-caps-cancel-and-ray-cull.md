@@ -1,6 +1,6 @@
 # 0762: STEP parts: the exact flat-end drop rests on an edge its rim lies on, a refinement stopped at its limits is reported, a cancel stops a refinement, and the ray cull allows for the solve's tolerance (OP-12, UI-09, IMP-02, NFR-06, NFR-07; issues #1203, #1204, #1205, #1217)
 
-- **Status:** Proposed on 14 Dec 2026.
+- **Status:** Accepted by the project owner on 2026-12-14, relayed by the coordinator (decision 0049).
 - **Date:** 14 Dec 2026.
 - **Issues:** [#1203](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1203) (a flat end's rim lying exactly on a part edge drops onto nothing or the far side), [#1204](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1204) (refinement stopped at its caps is used for placement without saying so), [#1205](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1205) (a cancel during refinement waits for it to finish), [#1217](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1217) (the solver tolerance in the hull slab padding).
 - **Requirements:** OP-12 (no cut into the model beyond the tolerance), UI-09 (a long job can be cancelled), IMP-02 (exact STEP faces), NFR-06 and GC-07 (determinism), NFR-07 (no crash, a clear answer), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
