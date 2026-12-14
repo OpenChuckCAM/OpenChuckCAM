@@ -548,7 +548,87 @@ fn status_is_accepted(status: &str) -> bool {
     } else {
         return false;
     };
-    !says_proposed(&lower[start..])
+    let rest = &lower[start..];
+    let rest = match first_date(&lower) {
+        Some(accepted_on) => drop_attributions(rest, accepted_on),
+        None => rest.to_owned(),
+    };
+    !says_proposed(&rest)
+}
+
+/// A date as (year, month, day) from "10 dec 2026" (lower case), for comparing.
+fn parse_date(text: &str) -> Option<(u32, u32, u32)> {
+    let mut words = text.split_whitespace();
+    let day = words.next()?.parse().ok()?;
+    let month = words
+        .next()?
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .get(..3)?;
+    let month = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ]
+    .iter()
+    .position(|m| *m == month)? as u32
+        + 1;
+    let year = words
+        .next()?
+        .trim_matches(|c: char| !c.is_ascii_digit())
+        .parse()
+        .ok()?;
+    Some((year, month, day))
+}
+
+/// The first date in lower-case text.
+fn first_date(lower: &str) -> Option<(u32, u32, u32)> {
+    let starts = lower
+        .char_indices()
+        .filter(|(i, c)| {
+            c.is_ascii_digit() && !lower[..*i].ends_with(|p: char| p.is_alphanumeric())
+        })
+        .map(|(i, _)| i);
+    starts.into_iter().find_map(|i| parse_date(&lower[i..]))
+}
+
+/// The text without its historical attributions: "proposed by lane X on <date>" with a date that
+/// is not after the day the owner accepted is who proposed the record and when, not a pending
+/// follow-up. An undated one, or one dated after the acceptance, stays.
+fn drop_attributions(text: &str, accepted_on: (u32, u32, u32)) -> String {
+    const MARK: &str = "proposed by lane";
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(MARK) {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + MARK.len()..];
+        // "proposed by lane <name> on <date>"
+        let dated = after
+            .trim_start()
+            .split_once(char::is_whitespace)
+            .and_then(|(_, tail)| tail.trim_start().strip_prefix("on "))
+            .and_then(|date| parse_date(date).map(|d| (date, d)));
+        match dated {
+            Some((date, d)) if d <= accepted_on => {
+                // Skip the three words of the date.
+                let mut end = 0;
+                for _ in 0..3 {
+                    let tail = &date[end..];
+                    let skipped = tail.len() - tail.trim_start().len();
+                    let word = tail
+                        .trim_start()
+                        .split(char::is_whitespace)
+                        .next()
+                        .unwrap_or("");
+                    end += skipped + word.len();
+                }
+                rest = &date[end..];
+            }
+            _ => {
+                out.push_str(MARK);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Whether an added line still waits for the project owner: it says so, or it is a Proposed
@@ -633,8 +713,13 @@ pub fn check_accepted(base: &Tree, head: &Tree) -> Findings {
                 .rsplit('|')
                 .next()
                 .unwrap_or("");
-            let lower = last.to_lowercase();
-            if !(last.contains("Accepted") || last.contains("Superseded")) || says_not_yet(&lower) {
+            // Judged like the Status line: what follows "Originally:" is history.
+            let lower = current(last);
+            if says_not_yet(&lower) {
+                findings.push(format!(
+                    "{DECISION_INDEX}: the row of record {number:04} still waits for the project owner (it says \"not yet\", \"not accepted\" or that the owner awaits)"
+                ));
+            } else if !(lower.contains("accepted") || lower.contains("superseded")) {
                 findings.push(format!(
                     "{DECISION_INDEX}: the row of record {number:04} does not say Accepted"
                 ));
@@ -1066,7 +1151,8 @@ mod tests {
             "Proposed by lane X. It is not accepted by the project owner.",
             "Accepted by the project owner on 1 Dec 2026. The follow-up awaits the owner, not yet reviewed.",
             "Accepted by the project owner on 1 Dec 2026. **Added 13 Dec 2026:** *Verification (SE-4)*, Proposed by lane X.",
-            "Accepted by the project owner on 1 Dec 2026, relayed. Proposed by lane X on 1 Nov 2026.",
+            "Accepted by the project owner on 1 Dec 2026, relayed. Proposed by lane X on 13 Dec 2026.",
+            "Accepted by the project owner on 1 Dec 2026, relayed. Proposed by lane X.",
         ] {
             assert!(!status_of(status).is_empty(), "{status}");
         }
@@ -1074,6 +1160,8 @@ mod tests {
             "Accepted by the project owner on 1 Dec 2026. Originally: Proposed by lane X; not yet reviewed by the project owner.",
             "Proposed by lane X. Accepted by the project owner on 1 Dec 2026, relayed (decision 0049).",
             "Superseded by [0770](0770-y.md).",
+            "Accepted by the project owner on 10 Dec 2026, relayed by the coordinator (decision 0049). Proposed by lane CISPEED on 9 Dec 2026; item 2 built to the owner's ruling Q-057, relayed.",
+            "Accepted by the project owner on 1 Dec 2026, relayed. Proposed by lane X on 1 Nov 2026.",
         ] {
             assert!(
                 status_of(status).is_empty(),
@@ -1396,8 +1484,26 @@ mod tests {
             let head = with_record("0277-x.md", &format!("{OLD}\nA fix.\n"), &index);
             let f = check_accepted(&base, &head);
             assert_eq!(f.len(), 1, "{cell}: {f:?}");
-            assert!(f[0].contains("does not say Accepted"), "{cell}: {f:?}");
+            assert!(
+                f[0].contains("still waits for the project owner"),
+                "{cell}: {f:?}"
+            );
         }
+        let index = "| [0277](0277-x.md) | T | Proposed |\n";
+        let head = with_record("0277-x.md", &format!("{OLD}\nA fix.\n"), index);
+        assert!(check_accepted(&base, &head)[0].contains("does not say Accepted"));
+        // The history after "Originally:" is not judged, as on the Status line; pending
+        // wording in the current part is, and the message names it.
+        let index = "| [0277](0277-x.md) | T | Accepted by the project owner on 1 Dec 2026. Originally: Proposed by lane X; not yet reviewed by the project owner. |\n";
+        let head = with_record("0277-x.md", &format!("{OLD}\nA fix.\n"), index);
+        assert!(check_accepted(&base, &head).is_empty());
+        let index = "| [0277](0277-x.md) | T | Accepted by the project owner on 1 Dec 2026. Added 13 Dec 2026: the sweep awaits the owner. |\n";
+        let head = with_record("0277-x.md", &format!("{OLD}\nA fix.\n"), index);
+        let f = check_accepted(&base, &head);
+        assert!(
+            f.len() == 1 && f[0].contains("waits for the project owner"),
+            "{f:?}"
+        );
         // A row that mentions "Proposed" in the past is accepted.
         let index = "| [0277](0277-x.md) | T | Accepted (Proposed by lane X first) |\n";
         let head = with_record("0277-x.md", &format!("{OLD}\nA fix.\n"), index);
