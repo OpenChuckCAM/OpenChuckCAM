@@ -2444,9 +2444,12 @@ impl Shell {
     }
 
     /// Whether a dialog or a floating window (export, results, add operation)
-    /// is in front of the view.
+    /// is in front of the view: the Unconfirmed changes dialog and the
+    /// recovery dialogs count too (issues #1257, #1271).
     fn window_open(&self) -> bool {
         self.dialog.is_some()
+            || self.edit_guard.active()
+            || self.recovery.blocks_input()
             || self.export.is_open()
             || self.run.has_window()
             || self.import.is_some()

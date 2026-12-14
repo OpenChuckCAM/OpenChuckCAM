@@ -2392,3 +2392,71 @@ fn req_ui_10_opening_a_dialog_pauses_playback() {
         "closing the dialog does not resume playback"
     );
 }
+
+/// Issues #1257 and #1271, UI-10: the Unconfirmed changes dialog and the
+/// recovery dialogs stop playback as every other dialog does, closing them
+/// does not resume it, and the playback keys do nothing while they are open.
+#[test]
+fn req_ui_10_the_unconfirmed_changes_dialog_pauses_playback() {
+    let mut rig = simulated("sim-pending-pause");
+    rig.size = egui::vec2(1920.0, 1080.0);
+    rig.settle();
+    rig.press(Key::Space, Modifiers::NONE);
+    assert!(rig.shell.play.is_playing());
+    super::pending_edit_tests::type_unconfirmed(&mut rig, "Cell size", "0.05");
+    assert!(rig.shell.play.is_playing(), "typing does not pause it");
+    rig.click(at(&rig, "1 Finish"));
+    rig.frame(Vec::new());
+    assert!(rig.shows("Unconfirmed changes"));
+    assert!(
+        !rig.shell.play.is_playing(),
+        "playback stops while the Unconfirmed changes dialog is open"
+    );
+    rig.press(Key::Space, Modifiers::NONE);
+    assert!(
+        !rig.shell.play.is_playing(),
+        "a playback key does not restart playback behind the dialog"
+    );
+    rig.click(at(&rig, "Cancel"));
+    rig.frame(Vec::new());
+    assert!(!rig.shows("Unconfirmed changes"));
+    assert!(
+        !rig.shell.play.is_playing(),
+        "closing the dialog does not resume playback"
+    );
+}
+
+#[test]
+fn req_ui_10_the_locate_moved_project_dialog_pauses_playback() {
+    let mut rig = simulated("sim-locate-pause");
+    rig.press(Key::Space, Modifiers::NONE);
+    assert!(rig.shell.play.is_playing());
+    rig.shell
+        .recovery
+        .elsewhere
+        .push(openchuck_app::checkpoints::Candidate {
+            folder: std::path::PathBuf::from("/nowhere/moved"),
+            catalog: None,
+            problem: None,
+            project_id: "moved".to_string(),
+        });
+    rig.shell.recovery.start_locate(0);
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    assert!(rig.shows("Locate moved project"));
+    assert!(
+        !rig.shell.play.is_playing(),
+        "playback stops while the Locate dialog is open"
+    );
+    rig.press(Key::Space, Modifiers::NONE);
+    assert!(
+        !rig.shell.play.is_playing(),
+        "a playback key does not restart playback behind the dialog"
+    );
+    rig.shell.recovery.locate = None;
+    rig.frame(Vec::new());
+    assert!(
+        !rig.shell.play.is_playing(),
+        "closing the dialog does not resume playback"
+    );
+}
