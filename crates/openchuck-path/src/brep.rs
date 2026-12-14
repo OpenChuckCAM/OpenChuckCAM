@@ -1530,6 +1530,19 @@ impl ExactFace {
         Some(if self.reversed { -n } else { n })
     }
 
+    /// The face's one normal when it is a plane, outward and unit; `None`
+    /// for any other surface, whose normal varies.
+    pub(crate) fn plane_normal(&self) -> Option<UnitVec3> {
+        let Geometry::Quad(a) = &self.geometry else {
+            return None;
+        };
+        if !matches!(a.quad, Quad::Plane) {
+            return None;
+        }
+        let n = a.normal(0.0, 0.0)?;
+        UnitVec3::new(if self.reversed { -n } else { n }).ok()
+    }
+
     fn surface_point(&self, u: f64, v: f64, fallback: Vec3) -> Option<SurfacePoint> {
         let point = self.eval(u, v)?;
         let normal = self

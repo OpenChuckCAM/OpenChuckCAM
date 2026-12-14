@@ -4200,3 +4200,97 @@ fn req_op_28_req_op_12_a_face_across_the_rotary_axis_is_cut_with_the_side_of_the
         floor.notes()
     );
 }
+
+/// The step with a long floor, so the wall's passes are the shorter ones.
+fn long_step_across_the_axis() -> BrepModel {
+    let mut b = Builder::default();
+    flat(
+        &mut b,
+        4.0,
+        &[(10.0, -5.0), (40.0, -5.0), (40.0, 5.0), (10.0, 5.0)],
+        &[],
+    );
+    wall(
+        &mut b,
+        p3(10.0, 5.0, 4.0),
+        p3(10.0, -5.0, 4.0),
+        8.0,
+        Vec3::new(1.0, 0.0, 0.0),
+        EdgeId(3),
+    );
+    b.model
+}
+
+#[test]
+fn req_op_28_req_op_20_the_across_the_axis_note_leaves_out_a_face_whose_passes_shortest_cut_removed() {
+    // Issue #1241: the wall's passes (10 mm long) are all shorter than the
+    // Shortest cut, the floor's (30 mm) are not. The per-face note says no
+    // wall pass cuts, so the across-the-axis note must not name the wall.
+    let rig = Rig::new(long_step_across_the_axis(), &ball(6.0));
+    let run = |shortest: f64| {
+        rig.output(
+            &rig.strategy(&[0, 1], &[]),
+            &values(0.5, &[(p::SHORTEST_CUT, num(shortest))]),
+        )
+        .unwrap()
+        .notes()
+        .join("\n")
+    };
+    let kept = run(0.0);
+    assert!(kept.contains("face 1 lies across the rotary axis"), "{kept}");
+    let cut = run(12.0);
+    assert!(
+        cut.contains("face 1 is cut from its guide") && cut.contains("0 of them cut"),
+        "{cut}"
+    );
+    assert!(!cut.contains("across the rotary axis"), "{cut}");
+}
+
+/// The wall at X 10 of [`step_across_the_axis`], trimmed to a strip 0.8 mm
+/// wide in the middle of its 10 mm length: between the grid lines of the
+/// 10 by 10 search for faces across the axis.
+fn strip_across_the_axis() -> BrepModel {
+    let mut b = Builder::default();
+    flat(
+        &mut b,
+        4.0,
+        &[(10.0, -5.0), (20.0, -5.0), (20.0, 5.0), (10.0, 5.0)],
+        &[],
+    );
+    let id = b.model.faces.len() as u32;
+    b.model.edges[3].faces.push(FaceId(id));
+    let up = Vec3::new(0.0, 0.0, 1.0);
+    let origin = p3(10.0, -5.0, 4.0);
+    let x = Vec3::new(0.0, 1.0, 0.0);
+    let top = b.edge(&[id], &|t| origin + x * (10.0 * t) + up * 8.0, true);
+    let e0 = b.edge(&[id], &|t| origin + up * (8.0 * t), true);
+    let e1 = b.edge(&[id], &|t| origin + x * 10.0 + up * (8.0 * t), true);
+    b.face(
+        Surface::Plane {
+            frame: frame(origin, x, up),
+        },
+        [0.0, 10.0, 0.0, 8.0],
+        Some(vec![(4.6, 0.0), (5.4, 0.0), (5.4, 8.0), (4.6, 8.0)]),
+        vec![EdgeId(3), top, e0, e1],
+        &|u, v| origin + x * u + up * v,
+        &|u, _| (4.6..=5.4).contains(&u),
+        false,
+    );
+    b.model
+}
+
+#[test]
+fn req_op_28_req_op_12_a_trimmed_plane_across_the_axis_between_the_grid_lines_is_named() {
+    // Issue #1242: the plane's normal is the same everywhere, so a trim that
+    // no grid sample falls inside does not hide it.
+    let rig = Rig::new(strip_across_the_axis(), &ball(3.0));
+    let out = rig
+        .output(&rig.strategy(&[1], &[]), &values(0.3, &[]))
+        .unwrap();
+    assert!(!out.passes.is_empty(), "{:?}", out.notes());
+    let notes = out.notes().join("\n");
+    assert!(
+        notes.contains("face 1 lies across the rotary axis"),
+        "{notes}"
+    );
+}
