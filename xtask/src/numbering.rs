@@ -44,7 +44,8 @@ struct SchemaConstant {
     label: &'static str,
     path: &'static str,
     name: &'static str,
-    migration: Option<&'static str>,
+    /// The prefix of the migration function names, and the list that must register them.
+    migration: Option<(&'static str, &'static str)>,
 }
 
 const SCHEMAS: &[SchemaConstant] = &[
@@ -52,19 +53,19 @@ const SCHEMAS: &[SchemaConstant] = &[
         label: "project schema",
         path: "crates/openchuck-project/src/file.rs",
         name: "SCHEMA",
-        migration: Some("schema"),
+        migration: Some(("schema", "MIGRATIONS")),
     },
     SchemaConstant {
         label: "machine schema",
         path: "crates/openchuck-project/src/machines.rs",
         name: "MACHINE_SCHEMA",
-        migration: Some("machine"),
+        migration: Some(("machine", "MACHINE_MIGRATIONS")),
     },
     SchemaConstant {
         label: "tool library schema",
         path: "crates/openchuck-project/src/tools/library.rs",
         name: "LIBRARY_SCHEMA",
-        migration: None,
+        migration: Some(("library", "LIBRARY_MIGRATIONS")),
     },
     SchemaConstant {
         label: "tool set schema",
@@ -315,6 +316,16 @@ pub fn check_numbers(base: &Tree, head: &Tree, target: &Tree) -> Findings {
     findings
 }
 
+/// Whether the list `name` (a `const` array in `text`) holds `step`.
+fn registers(text: &str, name: &str, step: &str) -> bool {
+    let Some(at) = text.find(&format!("const {name}")) else {
+        return false;
+    };
+    let list = text[at..].split("];").next().unwrap_or("");
+    list.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .any(|word| word == step)
+}
+
 /// Schema numbers and the version (check 4 of the issue): raised by one step from the target
 /// branch's value, never lowered, and a raised project or machine schema has its migration.
 pub fn check_schemas(base: &Tree, head: &Tree, target: &Tree) -> Findings {
@@ -344,17 +355,17 @@ pub fn check_schemas(base: &Tree, head: &Tree, target: &Tree) -> Findings {
                 "{at}: {label} is raised from {tip} to {now}; raise it one step at a time, to {}",
                 tip + 1
             ));
-        } else if let Some(prefix) = constant.migration {
-            let step = format!("fn {prefix}_{}_to_{now}(", now - 1);
-            if !head
-                .sources
-                .get(constant.path)
-                .is_some_and(|t| t.contains(&step))
-            {
+        } else if let Some((prefix, list)) = constant.migration {
+            let step = format!("{prefix}_{}_to_{now}", now - 1);
+            let text = head.sources.get(constant.path).map_or("", String::as_str);
+            if !text.contains(&format!("fn {step}(")) {
                 findings.push(format!(
-                    "{at}: {label} {now} has no migration from {}: add `{}` and its test",
-                    now - 1,
-                    step.trim_start_matches("fn ").trim_end_matches('(')
+                    "{at}: {label} {now} has no migration from {}: add `{step}` and its test",
+                    now - 1
+                ));
+            } else if !registers(text, list, &step) {
+                findings.push(format!(
+                    "{at}: {label} {now} has `{step}` but {list} does not list it, so old files would not be migrated"
                 ));
             }
         }
@@ -383,34 +394,84 @@ pub fn check_schemas(base: &Tree, head: &Tree, target: &Tree) -> Findings {
     findings
 }
 
-/// Whether a line says the project owner accepted it.
-fn says_accepted(line: &str) -> bool {
-    line.to_ascii_lowercase()
-        .contains("accepted by the project owner")
+/// Wordings that say a record, or a part of one, still waits for the project owner (or was
+/// not accepted).
+const NOT_YET: &[&str] = &[
+    "not accepted",
+    "not yet accepted",
+    "not been accepted",
+    "not yet reviewed",
+    "not reviewed",
+    "has not reviewed",
+    "awaiting the project owner",
+    "awaiting the owner",
+    "awaiting review",
+    "for the project owner's review",
+    "for the project owner\u{2019}s review",
+    "pending the project owner",
+    "pending review",
+];
+
+/// The lower-case text of a line without its history: what follows "Originally:" is what the
+/// record said before the owner accepted it.
+fn current(text: &str) -> String {
+    let lower = text.to_lowercase();
+    match lower.split_once("originally:") {
+        Some((now, _)) => now.to_owned(),
+        None => lower,
+    }
 }
 
-/// Whether a status text is an accepted one: it starts with Accepted or Superseded by, or it
-/// says the project owner accepted it (for example "Proposed by lane X. Accepted by the project
-/// owner on ...").
+fn says_not_yet(lower: &str) -> bool {
+    NOT_YET.iter().any(|phrase| lower.contains(phrase))
+}
+
+/// Whether a line (already lower-cased, without its history) says the owner accepted it, and
+/// does not also say that something waits.
+fn says_accepted(lower: &str) -> bool {
+    lower.contains("accepted by the project owner") && !says_not_yet(lower)
+}
+
+/// Whether a Status text is an accepted one. The whole text is judged: it starts with Accepted
+/// or Superseded by, or says the project owner accepted it ("Proposed by lane X. Accepted by the
+/// project owner on ..."); nothing in it says that a part waits for the owner, and nothing after
+/// the acceptance is Proposed. What follows "Originally:" is history and is not judged.
 fn status_is_accepted(status: &str) -> bool {
-    let lower = status.trim().to_ascii_lowercase();
-    lower.starts_with("accepted") || lower.starts_with("superseded by") || says_accepted(status)
+    let lower = current(status.trim());
+    if says_not_yet(&lower) {
+        return false;
+    }
+    let start = if lower.starts_with("accepted") {
+        "accepted".len()
+    } else if lower.starts_with("superseded by") {
+        "superseded by".len()
+    } else if let Some(at) = lower.find("accepted by the project owner") {
+        at + "accepted by the project owner".len()
+    } else {
+        return false;
+    };
+    !lower[start..].contains("proposed")
 }
 
-/// Whether an added line still waits for the project owner.
+/// Whether an added line still waits for the project owner: it says so, or it is a Proposed
+/// line, heading or follow-up, and does not say the owner accepted it. History after
+/// "Originally:" is not judged.
 fn awaits_owner(line: &str) -> bool {
-    let plain = line
+    let lower = current(line);
+    let plain = lower
         .trim()
         .trim_start_matches(['-', '*', ' '])
-        .trim_start_matches("Status:")
-        .trim_start_matches(['*', ' '])
-        .to_ascii_lowercase();
-    !says_accepted(line)
+        .trim_start_matches("status:")
+        .trim_start_matches(['*', ' ']);
+    if says_not_yet(&lower) {
+        return true;
+    }
+    !says_accepted(&lower)
         && (plain.starts_with("proposed")
-            || plain.contains("awaiting the project owner")
-            || plain.contains("for the project owner's review")
-            || plain.contains("for the project owner\u{2019}s review")
-            || plain.contains("not yet reviewed by the project owner"))
+            || lower.contains("proposed by")
+            || lower.contains(" is proposed")
+            || lower.contains(" are proposed")
+            || (lower.trim_start().starts_with('#') && lower.contains("proposed")))
 }
 
 /// The Status line of a record and its line number.
@@ -565,7 +626,7 @@ mod tests {
         t.sources.insert(
             "crates/openchuck-project/src/file.rs".into(),
             format!(
-                "pub const SCHEMA: i64 = {schema};\nfn schema_{}_to_{schema}(x: u8) {{}}\n",
+                "pub const SCHEMA: i64 = {schema};\nconst MIGRATIONS: &[Migration] = &[schema_{0}_to_{schema}];\nfn schema_{0}_to_{schema}(x: u8) {{}}\n",
                 schema - 1
             ),
         );
@@ -697,6 +758,52 @@ mod tests {
         let f = check_schemas(&base, &head, &base);
         assert_eq!(f.len(), 1, "{f:?}");
         assert!(f[0].contains("no migration from 31") && f[0].contains("schema_31_to_32"));
+    }
+
+    #[test]
+    fn a_migration_that_is_not_in_the_list_is_found() {
+        let path = "crates/openchuck-project/src/file.rs";
+        let base = tree(&[], &[], 31, "0.90.0");
+        let mut head = tree(&[], &[], 32, "0.90.0");
+        let unlisted = "pub const SCHEMA: i64 = 32;\nconst MIGRATIONS: &[Migration] = &[\n    schema_30_to_31,\n];\nfn schema_31_to_32() {}\n";
+        head.sources.insert(path.into(), unlisted.into());
+        let f = check_schemas(&base, &head, &base);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("MIGRATIONS does not list it") && f[0].contains("schema_31_to_32"));
+        head.sources.insert(
+            path.into(),
+            unlisted.replace("schema_30_to_31,", "schema_30_to_31,\n    schema_31_to_32,"),
+        );
+        assert!(check_schemas(&base, &head, &base).is_empty());
+    }
+
+    #[test]
+    fn the_library_schema_needs_its_listed_migration() {
+        let path = "crates/openchuck-project/src/tools/library.rs";
+        let source = |n: i64, list: &str| {
+            format!(
+                "pub const LIBRARY_SCHEMA: i64 = {n};\nconst LIBRARY_MIGRATIONS: [Migration; 2] = [{list}];\nfn library_{}_to_{n}() {{}}\n",
+                n - 1
+            )
+        };
+        let mut base = Tree::default();
+        base.sources
+            .insert(path.into(), source(3, "a, library_2_to_3"));
+        let mut head = base.clone();
+        head.sources
+            .insert(path.into(), source(4, "a, library_2_to_3"));
+        let f = check_schemas(&base, &head, &base);
+        assert!(
+            f[0].contains("LIBRARY_MIGRATIONS does not list it") && f[0].contains("library_3_to_4"),
+            "{f:?}"
+        );
+        head.sources
+            .insert(path.into(), "pub const LIBRARY_SCHEMA: i64 = 4;\n".into());
+        let f = check_schemas(&base, &head, &base);
+        assert!(f[0].contains("no migration from 3"), "{f:?}");
+        head.sources
+            .insert(path.into(), source(4, "library_2_to_3, library_3_to_4"));
+        assert!(check_schemas(&base, &head, &base).is_empty());
     }
 
     #[test]
@@ -832,6 +939,65 @@ mod tests {
         assert!(f.iter().any(|m| m.contains("0277-x.md:7:")), "{f:?}");
     }
 
+    fn status_of(status: &str) -> Vec<String> {
+        let text = format!("# 0761\n\n- **Status:** {status}\n");
+        let head = with_record(
+            "0761-x.md",
+            &text,
+            "| [0761](0761-x.md) | T | Accepted by the project owner on 1 Dec 2026 |\n",
+        );
+        check_accepted(&Tree::default(), &head)
+    }
+
+    #[test]
+    fn a_status_that_negates_or_only_part_accepts_is_found() {
+        for status in [
+            "Proposed by lane X; not yet accepted by the project owner.",
+            "Proposed by lane X. It is not accepted by the project owner.",
+            "Accepted by the project owner on 1 Dec 2026. The follow-up awaits the owner, not yet reviewed.",
+            "Accepted by the project owner on 1 Dec 2026. **Added 13 Dec 2026:** *Verification (SE-4)*, Proposed by lane X.",
+            "Accepted by the project owner on 1 Dec 2026, relayed. Proposed by lane X on 1 Nov 2026.",
+        ] {
+            assert!(!status_of(status).is_empty(), "{status}");
+        }
+        for status in [
+            "Accepted by the project owner on 1 Dec 2026. Originally: Proposed by lane X; not yet reviewed by the project owner.",
+            "Proposed by lane X. Accepted by the project owner on 1 Dec 2026, relayed (decision 0049).",
+            "Superseded by [0770](0770-y.md).",
+        ] {
+            assert!(
+                status_of(status).is_empty(),
+                "{status}: {:?}",
+                status_of(status)
+            );
+        }
+    }
+
+    #[test]
+    fn other_wordings_of_a_pending_follow_up_are_found() {
+        let base = with_record("0277-x.md", OLD, "| [0277](0277-x.md) | T | Accepted |\n");
+        for added in [
+            "## Verification (SE-4), proposed by lane X",
+            "This follow-up is Proposed by lane X.",
+            "The owner has not yet reviewed this record.",
+            "Proposed.",
+        ] {
+            let text = format!("{OLD}\n{added}\n");
+            let head = with_record("0277-x.md", &text, &base.index);
+            assert_eq!(check_accepted(&base, &head).len(), 1, "{added}");
+        }
+        for added in [
+            "## Verification (SE-4), accepted by the project owner on 11 Dec 2026",
+            "Proposed by lane X on 7 Dec. Accepted by the project owner on 11 Dec 2026.",
+            "Accepted by the project owner on 11 Dec 2026. Originally: Proposed by lane X, not yet reviewed.",
+            "A follow-up was written on 7 Dec 2026.",
+        ] {
+            let text = format!("{OLD}\n{added}\n");
+            let head = with_record("0277-x.md", &text, &base.index);
+            assert!(check_accepted(&base, &head).is_empty(), "{added}");
+        }
+    }
+
     #[test]
     fn a_record_the_branch_does_not_touch_is_not_checked() {
         let proposed = "# 0001\n\n- **Status:** Proposed by lane X.\n";
@@ -869,7 +1035,7 @@ mod tests {
         write(
             "crates/openchuck-project/src/file.rs",
             &format!(
-                "pub const SCHEMA: i64 = {schema};\nfn schema_{}_to_{schema}(){{}}\n",
+                "pub const SCHEMA: i64 = {schema};\nconst MIGRATIONS: &[Migration] = &[schema_{0}_to_{schema}];\nfn schema_{0}_to_{schema}(){{}}\n",
                 schema - 1
             ),
         );
@@ -949,6 +1115,18 @@ mod tests {
             );
         }
         assert!(tree.version().is_some());
+        // Each raised-by-hand schema with migrations has its latest step listed.
+        for constant in SCHEMAS {
+            if let (Some((prefix, list)), Some((now, _))) =
+                (constant.migration, tree.schema(constant))
+            {
+                let step = format!("{prefix}_{}_to_{now}", now - 1);
+                assert!(
+                    registers(&tree.sources[constant.path], list, &step),
+                    "{step}"
+                );
+            }
+        }
         // The checks on the tree against itself pass.
         assert!(check_numbers(&tree, &tree, &tree).is_empty());
         assert!(check_schemas(&tree, &tree, &tree).is_empty());

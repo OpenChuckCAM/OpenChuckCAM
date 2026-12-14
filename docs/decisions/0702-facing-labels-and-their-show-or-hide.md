@@ -1,6 +1,6 @@
 # 0702: The Facing overlay's labels are short and say what they measure, and each kind can be shown or hidden in the view (UI-03, OP-24, UI-14, UI-15, SIM-01; issues #881 and #895 item 1; lane MOPUP-1)
 
-- **Status:** Accepted by the project owner on 26 Nov 2026, relayed by the coordinator (decision 0049), with the answers A to the three notes below (OI-2349 closed). Proposed by lane MOPUP-1 on 26 Nov 2026. It records the project owner's answers of 25 and 26 Nov 2026 to the lane's questions on issue #881, relayed by the coordinator (decision 0049), given on the lane's mock-up page:
+- **Status:** Accepted by the project owner on 26 Nov 2026, relayed by the coordinator (decision 0049), with the answers A to the three notes below (OI-2349 closed). Originally: Proposed by lane MOPUP-1 on 26 Nov 2026. It records the project owner's answers of 25 and 26 Nov 2026 to the lane's questions on issue #881, relayed by the coordinator (decision 0049), given on the lane's mock-up page:
   - Face label, option A: "Face A 0°: 13.650 mm from axis".
   - Stop beside a grip, option A: "Faced from X 25.490 (held start)" and "Faced up to X 85.990 (held end)".
   - Several Facing operations in one setup, option A: only the selected Facing operation's labels are shown.
