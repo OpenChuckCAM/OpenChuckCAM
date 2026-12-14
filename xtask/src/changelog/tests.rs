@@ -2128,3 +2128,30 @@ fn issue_1247_a_closing_fence_matches_the_opener_in_length_and_has_no_text() {
     assert!(body.contains("## inside\n````\n\nRead on."), "{body}");
     assert!(!body.contains("Older."), "{body}");
 }
+
+#[test]
+fn issue_1247_a_fenced_example_heading_is_not_a_merge_target() {
+    let released = "# Release notes\n\n## Development version\n\n### Simulation\n\n- **New.** A new thing.\n\n## 1.2.3\n\n### Before you use it\n\n```html\n<!-- example\n### Simulation\n```\n\n<!-- real comment -->\n\n### What has changed\n\n- Old.\n\n## 1.2.2\n\nOlder.\n";
+    let lines: Vec<&str> = released.lines().collect();
+    let hidden = comment_mask(&lines);
+    let at = released
+        .lines()
+        .position(|l| l == "### Simulation")
+        .unwrap();
+    let fenced_at = released
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| *l == "### Simulation")
+        .nth(1)
+        .unwrap()
+        .0;
+    assert!(!hidden[at]);
+    assert!(hidden[fenced_at]);
+}
+
+#[test]
+fn issue_1247_indented_backticks_at_the_start_of_the_before_text_stay_indented() {
+    let text = "# Release notes\n\n## 1.2.3\n\n### Before you use it\n\n    ```\n\nRead on.\n\n## 1.2.2\n\nOlder.\n";
+    let body = version_subsection(text, "1.2.3", "Before you use it").unwrap();
+    assert!(body.starts_with("    ```"), "{body}");
+}

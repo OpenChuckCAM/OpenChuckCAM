@@ -1427,10 +1427,12 @@ fn known_headings(
         .collect()
 }
 
-/// For each line, whether it is part of an HTML comment (the opening line, the lines between and the
-/// closing line): a line there that starts with `#` is no heading.
+/// For each line, whether it is hidden from the heading and entry lookups: part of an HTML comment
+/// (the opening line, the lines between and the closing line) or of a fenced code block. A line
+/// there that starts with `#` is no heading.
 fn comment_mask(lines: &[&str]) -> Vec<bool> {
-    masks(lines).0
+    let (commented, fenced) = masks(lines);
+    commented.iter().zip(fenced).map(|(c, f)| *c || f).collect()
 }
 
 /// The generated line of a version section that has no entries (see [`start_release`]).
@@ -1645,7 +1647,24 @@ pub fn version_subsection(text: &str, version: &str, heading: &str) -> Option<St
         }
         body.push(line);
     }
-    Some(body.join("\n").trim().to_string())
+    Some(trim_blank_edges(&body.join("\n")))
+}
+
+/// The text without its blank lines at both ends; the indentation of its first line stays, since
+/// four spaces before backticks make indented code, not a fence.
+pub fn trim_blank_edges(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let first = lines.iter().position(|l| !l.trim().is_empty());
+    let last = lines.iter().rposition(|l| !l.trim().is_empty());
+    match (first, last) {
+        (Some(a), Some(b)) => lines
+            .get(a..=b)
+            .unwrap_or(&[])
+            .join("\n")
+            .trim_end()
+            .to_string(),
+        _ => String::new(),
+    }
 }
 
 /// `check-release` on the page at `root`.

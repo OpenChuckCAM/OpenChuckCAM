@@ -154,7 +154,7 @@ pub fn render(template: &str, inputs: &Inputs) -> Result<String, Findings> {
     let values = [
         ("WHAT", what(inputs)),
         ("NOTICE", inputs.notice.to_string()),
-        ("BEFORE", before.trim().to_string()),
+        ("BEFORE", changelog::trim_blank_edges(&before)),
         ("NOTES_URL", notes_url),
         ("NAME", inputs.name.to_string()),
         ("VERSION", inputs.version.to_string()),

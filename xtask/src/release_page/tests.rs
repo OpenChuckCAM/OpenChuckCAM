@@ -191,3 +191,9 @@ fn issue_1248_a_link_in_fenced_code_is_no_relative_link() {
     let n = notes("Example:\n\n```md\n[x]: local.txt\n```\n\nSee [it](start/limits.md).");
     assert!(render(&template(), &inputs(&n, None)).is_err());
 }
+
+#[test]
+fn issue_1250_indented_backticks_do_not_hide_a_later_relative_link() {
+    let n = notes("    ```\n\nSee [it](start/limits.md).");
+    assert!(render(&template(), &inputs(&n, None)).is_err());
+}
