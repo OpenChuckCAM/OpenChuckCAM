@@ -2398,6 +2398,7 @@ impl Shell {
             return;
         };
         panel.follow_project(&setup);
+        panel.follow_part(app, &setup);
         let Some(command) = panel.poll_apply(ctx, app, &setup) else {
             return;
         };

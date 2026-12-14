@@ -76,8 +76,7 @@ pub struct Context {
 }
 
 /// The hover text of "Check against the part and tools" (11.7; decision 0494).
-const CHECK_BUTTON_HOVER: &str =
-    "Tabs lie in the head or tail zone and are at least as long as the tools are wide";
+const CHECK_BUTTON_HOVER: &str = "Tabs lie in the head or tail zone, and a tab is reported as short only where a tool is boxed in beside it";
 
 /// The section's state: the draft being edited.
 pub struct WorkholdingPanel {
@@ -97,6 +96,10 @@ pub struct WorkholdingPanel {
     /// The work frame the findings' text was written from, so that a change
     /// to Zero at X forgets them rather than show two zeros side by side.
     findings_frame: WorkFrame,
+    /// The content hash of the part file last seen (`None` before the first
+    /// look), so a replaced file forgets findings made from the old one
+    /// (issue #1262).
+    part_seen: Option<Option<String>>,
     refused: bool,
     message: Option<String>,
     /// The workholding the section's own Apply just stored: when the stored
@@ -163,10 +166,28 @@ fn check_inputs(app: &Application, setup: &Setup) -> String {
         })
         .collect();
     // The work zero too: a finding's text writes X from it (decision 0699).
+    // And the part file's content: the model is identified by its id, which
+    // a replaced file keeps, so its hash says the file is another (issue
+    // #1262).
     format!(
-        "{:?} {:?} {:?} {:?} {:?}",
-        setup.part, setup.frame.part_offset, setup.stock, tools, setup.frame.work_offset
+        "{:?} {:?} {:?} {:?} {:?} {:?}",
+        setup.part,
+        setup.frame.part_offset,
+        setup.stock,
+        tools,
+        setup.frame.work_offset,
+        part_hash(app, setup)
     )
+}
+
+/// The recorded content hash of `setup`'s part file, if it has a part.
+fn part_hash(app: &Application, setup: &Setup) -> Option<String> {
+    let id = setup.part?;
+    app.project()
+        .models()
+        .iter()
+        .find(|m| m.id == id)
+        .map(|m| m.hash.to_string())
 }
 
 /// What the part's facts depend on: the part as placed, the setup's part
@@ -285,6 +306,7 @@ impl WorkholdingPanel {
             checking: None,
             findings: Vec::new(),
             findings_frame: WorkFrame::of_setup(&setup.frame),
+            part_seen: None,
             refused: false,
             message: None,
             applied: None,
@@ -339,6 +361,18 @@ impl WorkholdingPanel {
             self.findings.clear();
             self.refused = false;
         }
+    }
+
+    /// Forgets what a check found when the part's file has been replaced: the
+    /// findings were made from the old file's shape and bounds, and the
+    /// model keeps its identity when its file is replaced (issue #1262).
+    pub fn follow_part(&mut self, app: &Application, setup: &Setup) {
+        let now = part_hash(app, setup);
+        if self.part_seen.as_ref().is_some_and(|seen| *seen != now) {
+            self.findings.clear();
+            self.refused = false;
+        }
+        self.part_seen = Some(now);
     }
 
     /// True while a check the section started is running.
@@ -556,6 +590,7 @@ impl WorkholdingPanel {
         context: &Context,
     ) -> Option<Command> {
         self.follow_project(setup);
+        self.follow_part(app, setup);
         self.poll_facts(ui.ctx(), app, setup);
         self.focused = None;
 
@@ -2273,6 +2308,58 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Issue #1262, NFR-12: a check made on the part's previous file is
+    /// stale. The file's content hash is one of the check's inputs, and the
+    /// findings of a check on the old file go when the file is replaced.
+    #[test]
+    fn req_ui_25_a_replaced_model_file_makes_a_check_and_its_findings_stale() {
+        let (dir, mut app, _, setup_id) = cube_project("workholding-replaced-file");
+        let setup = app.project().setup(setup_id).unwrap().clone();
+        let model_id = setup.part.unwrap();
+        let before = check_inputs(&app, &setup);
+        let mut panel = WorkholdingPanel::new(&setup);
+        panel.follow_part(&app, &setup);
+        panel.draft.edit().tabs = vec![tab(-2.0, 4.0, 6.0)];
+        assert!(
+            panel
+                .finish_check(
+                    Ok(vec![WorkholdingFinding {
+                        tab: Some(0),
+                        text: "Tab 1 is outside the head and tail zones.".to_owned(),
+                        refuses: true,
+                    }]),
+                    false,
+                    panel.draft.workholding().clone(),
+                    &setup
+                )
+                .is_none()
+        );
+        assert_eq!(panel.findings.len(), 1);
+        panel.follow_part(&app, &setup);
+        assert_eq!(panel.findings.len(), 1, "the same file keeps the findings");
+        // The file is replaced by another with the same name: the model's
+        // record takes the new content hash.
+        let model = app
+            .project()
+            .models()
+            .iter()
+            .find(|m| m.id == model_id)
+            .unwrap()
+            .clone();
+        let mut replaced = model.clone();
+        replaced.hash = openchuck_app::project::ContentHash::of_bytes(b"another file");
+        assert_ne!(replaced.hash, model.hash);
+        app.execute(Command::Replace(Item::Model(replaced))).unwrap();
+        assert_ne!(
+            before,
+            check_inputs(&app, &setup),
+            "the file's content is an input of the check"
+        );
+        panel.follow_part(&app, &setup);
+        assert!(panel.findings.is_empty(), "findings of the old file go");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn req_ui_25_a_tab_row_says_its_zone_its_facing_and_its_length_against_the_tools() {
         let (dir, app, _, setup_id) = cube_project("workholding-rows");
@@ -2360,8 +2447,14 @@ mod tests {
         let text = &panel.findings[0].text;
         assert!(text.contains("No short tab was found"), "{text}");
         assert!(!text.contains("wide"), "{text}");
+        // The check reports a short tab only where a tool is boxed in beside
+        // it, not for every tab shorter than the tool is wide (issue #1262).
         assert!(
-            CHECK_BUTTON_HOVER.contains("at least as long"),
+            CHECK_BUTTON_HOVER.contains("boxed in"),
+            "{CHECK_BUTTON_HOVER}"
+        );
+        assert!(
+            !CHECK_BUTTON_HOVER.contains("at least as long"),
             "{CHECK_BUTTON_HOVER}"
         );
         assert!(
