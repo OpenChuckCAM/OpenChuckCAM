@@ -115,9 +115,11 @@ fn fence_mask(lines: &[&str], commented: &[bool]) -> Vec<bool> {
             continue;
         }
         let trimmed = line.trim_start();
+        // A backtick fence's info string has no backtick: ```` ```x``` ```` is an inline code span.
         let marker = ['`', '~']
             .into_iter()
-            .find(|&c| trimmed.starts_with(&c.to_string().repeat(3)));
+            .find(|&c| trimmed.starts_with(&c.to_string().repeat(3)))
+            .filter(|&c| c != '`' || !trimmed.trim_start_matches('`').contains('`'));
         match (fence, marker) {
             (None, Some(c)) => fence = Some(c),
             (Some(open), Some(c)) if open == c => {

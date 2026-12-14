@@ -2084,3 +2084,14 @@ fn issue_1247_a_fenced_second_level_heading_does_not_end_the_version_section() {
     assert!(body.contains("cargo xtask check\n```"), "{body}");
     assert!(body.ends_with("Then read the warning."), "{body}");
 }
+
+#[test]
+fn issue_1247_a_one_line_triple_backtick_code_span_is_no_fence() {
+    let text = "# Release notes\n\n## Development version\n\n```cargo xtask check``` must pass first.\n\n## 1.2.3\n\n### Before you use it\n\n```cargo xtask check``` must pass first.\n\nRead on.\n\n## 1.2.2\n\nOlder.\n";
+    let lines: Vec<&str> = text.lines().collect();
+    let headings: Vec<String> = sections(&lines).into_iter().map(|s| s.heading).collect();
+    assert_eq!(headings, ["Development version", "1.2.3", "1.2.2"]);
+    let body = version_subsection(text, "1.2.3", "Before you use it").unwrap();
+    assert!(body.ends_with("Read on."), "{body}");
+    assert!(!body.contains("Older."), "{body}");
+}
