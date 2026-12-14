@@ -402,6 +402,8 @@ const NOT_YET: &[&str] = &[
     "for the project owner\u{2019}s review",
     "pending the project owner",
     "pending review",
+    "awaits the owner",
+    "awaits the project owner",
     "waits for the owner",
     "waiting for the owner",
     "waits for the project owner",
@@ -1038,11 +1040,21 @@ mod tests {
         }
         let waits = "Accepted by the project owner on 6 Dec 2026. **Added 13 Dec 2026:** the SE-4 sweep is proposed by SIMUL-EDGE and waits for the owner.";
         assert!(!status_of(waits).is_empty());
+        for awaits in [
+            "and awaits the owner.",
+            "and awaits the project owner's review.",
+        ] {
+            let status = format!(
+                "Accepted by the project owner on 6 Dec 2026. **Added 13 Dec 2026:** the SE-4 sweep is proposed by SIMUL-EDGE {awaits}"
+            );
+            assert!(!status_of(&status).is_empty(), "{awaits}");
+        }
         assert!(status_of(history).is_empty());
         let base = with_record("0277-x.md", OLD, "| [0277](0277-x.md) | T | Accepted |\n");
         for added in [
             "The split waits for the project owner.",
             "The cap is waiting for the owner.",
+            "This follow-up is proposed; the sweep awaits the owner.",
             "This follow-up waiting for the project owner to review.",
         ] {
             let head = with_record("0277-x.md", &format!("{OLD}\n{added}\n"), &base.index);
