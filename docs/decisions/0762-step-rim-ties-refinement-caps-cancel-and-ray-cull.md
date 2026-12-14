@@ -62,7 +62,9 @@ Environment: a 4-core Linux container, Rust 1.97.0, `cargo nextest`; the branch 
 | #1204 | `brep::tests::req_op_12_a_placement_refinement_stopped_at_its_caps_says_how_close_it_came`; `integration simultaneous_thorough::req_op_12_a_refinement_stopped_short_of_its_target_is_reported` | Pass. Written with the code, not seen failing first (the method did not exist). |
 | #1205 | `brep::tests::req_ui_09_a_cancel_during_a_refinement_stops_it_and_keeps_nothing` (a cancel at round 1: the refinement stops after that round, nothing is kept, a cancelled re-ask starts no round, and a later job builds the same mesh as an uncancelled one) | Pass. Written with the code, not seen failing first (the parameter did not exist). |
 
-**Suites.** `cargo nextest run -p openchuck-path`: all 1,388 tests pass. `cargo nextest run -p openchuck-app`: see below. `cargo clippy --workspace --all-targets`, `cargo fmt --all`, `cargo xtask deps`, `licences`, `records` and `trace` (107 of 107 P1) pass.
+**Suites.** `cargo nextest run -p openchuck-path`: all 1,388 tests pass. `cargo nextest run -p openchuck-app`: all 1,171 pass (1 skipped; the kernel test above run on its own).
+
+**Coverage** (`cargo llvm-cov nextest --profile coverage -p openchuck-path`, the new tests and the refinement tests): of the lines this change adds to `openchuck-path`, those not reached are the guard for a non-finite boundary point in the axis search (NFR-07), the cancel checks before a batch and before measuring (the test cancels at a round's start), and the one-line default and forward of `placement_shortfall` on `SurfaceSource` and `CompositeSurface`. `cargo clippy --workspace --all-targets`, `cargo fmt --all`, `cargo xtask deps`, `licences`, `records` and `trace` (107 of 107 P1) pass.
 
 **Cost of the rim pass.** 400 exact flat-end drops across the blisk (release build): 76 to 84 ms with or without the pass, about 0.2 ms a drop, the same answers summed; within noise.
 
