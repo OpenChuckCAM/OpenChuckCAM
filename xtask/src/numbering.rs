@@ -404,13 +404,23 @@ const NOT_YET: &[&str] = &[
     "pending review",
 ];
 
+/// Bold labels that start a dated follow-up appended to a Status line ("**Added 13 Dec 2026:**").
+const FOLLOW_UP_LABELS: &[&str] = &["**added", "**amended", "**updated", "**follow-up"];
+
 /// The lower-case text of a line without its history: what follows "Originally:" is what the
-/// record said before the owner accepted it.
+/// record said before the owner accepted it, up to a dated follow-up label, which is judged.
 fn current(text: &str) -> String {
     let lower = text.to_lowercase();
-    match lower.split_once("originally:") {
-        Some((now, _)) => now.to_owned(),
-        None => lower,
+    let Some((now, history)) = lower.split_once("originally:") else {
+        return lower;
+    };
+    let follow_up = FOLLOW_UP_LABELS
+        .iter()
+        .filter_map(|label| history.find(label))
+        .min();
+    match follow_up {
+        Some(at) => format!("{now}{}", &history[at..]),
+        None => now.to_owned(),
     }
 }
 
@@ -958,6 +968,20 @@ mod tests {
                 status_of(status)
             );
         }
+    }
+
+    #[test]
+    fn a_dated_follow_up_after_the_history_is_judged() {
+        let history = "Accepted by the project owner on 6 Dec 2026. Originally: Proposed by lane X; not yet reviewed.";
+        for tail in [
+            " **Added 13 Dec 2026:** *Verification (SE-4)*, Proposed by lane X; not yet reviewed by the project owner.",
+            " **Amended 7 Dec 2026:** the raise is Proposed by lane X.",
+        ] {
+            assert!(!status_of(&format!("{history}{tail}")).is_empty(), "{tail}");
+        }
+        let accepted =
+            " **Added 13 Dec 2026:** the sweep, accepted by the project owner on 14 Dec 2026.";
+        assert!(status_of(&format!("{history}{accepted}")).is_empty());
     }
 
     #[test]
