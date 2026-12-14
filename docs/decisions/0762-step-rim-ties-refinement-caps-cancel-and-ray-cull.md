@@ -43,11 +43,32 @@
 
 ## Consequences
 
-- A flat end, tapered ball or other outline with an exact drop, placed with Exact STEP surface contact on and the Thorough gouge check off, rests on an edge its rim lies on instead of sliding past it. Programs of such operations change only at those poses. With the check on, a flat end rests on the refined tessellation (decision 0729, Q-O2), not on the exact drop, as before.
+- A flat end, tapered ball or other outline with an exact drop (axial finishing and pencil clean-up, Exact STEP surface contact on) rests on an edge its rim lies on instead of sliding past it. Programs of such operations change only near such edges (see *Verification*). Simultaneous finishing drops only ball ends on the exact faces; with the Thorough gouge check on, its flat ends rest on the refined tessellation (decision 0729, Q-O2), as before.
 - The rim pass costs a second, boundary-only pass per outline drop; see *Verification* for its measured cost.
 - A refinement that stops short is said in a note; a cancel during refinement is seen within a batch of splits.
 - The ray cull keeps a near miss the solve accepts; ray results on the examples are unchanged.
 
 ## Verification
 
-To be completed with the results on this branch (see below).
+Environment: a 4-core Linux container, Rust 1.97.0, `cargo nextest`; the branch based on `main` at ee327ab. The STEP worker built with `cargo build -p openchuck-import --features kernel --bins`.
+
+**Tests, by issue** (written from the issues; those marked *seen failing* were run on the base first and failed as the issue describes):
+
+| Issue | Test | Result |
+| --- | --- | --- |
+| #1217 | `brep::tests::req_imp_02_the_ray_cull_keeps_a_near_miss_the_solve_accepts_on_a_large_face` (a 100,000 mm plane, a 0.01 mm knot span, a ray 7e-8 mm beside the cell) | Seen failing (culled); passes. |
+| #1203 | `integration brep_drop::req_op_12_a_flat_end_whose_rim_lies_on_a_part_edge_rests_on_the_edge` (the shouldered shaft: rims on the shoulder's edge and both end edges, at five angles; the exact drop within `DROP_TOLERANCE` of the edge; the exact, refined and import placements checked by the independent contact checker of `openchuck-testkit`) | Seen failing (7.99999 mm, the far side, against the edge at 12); passes. |
+| #1203 | `openchuck-app` `step_accuracy::req_op_12_an_exact_flat_end_drop_rests_on_the_edge_its_rim_lies_on` (`--features kernel-tests`; the public `blisk.step`, the two poses of the O2 trace) | Seen failing (`None`, and −8.9999 against +9.6818); passes in 16.7 s: offsets 8.999929 (import 8.997391) and 9.681829 (import 9.681829), both clear of the faces by the checker. |
+| #1204 | `brep::tests::req_op_12_a_placement_refinement_stopped_at_its_caps_says_how_close_it_came`; `integration simultaneous_thorough::req_op_12_a_refinement_stopped_short_of_its_target_is_reported` | Pass. Written with the code, not seen failing first (the method did not exist). |
+| #1205 | `brep::tests::req_ui_09_a_cancel_during_a_refinement_stops_it_and_keeps_nothing` (a cancel at round 1: the refinement stops after that round, nothing is kept, a cancelled re-ask starts no round, and a later job builds the same mesh as an uncancelled one) | Pass. Written with the code, not seen failing first (the parameter did not exist). |
+
+**Suites.** `cargo nextest run -p openchuck-path`: all 1,388 tests pass. `cargo nextest run -p openchuck-app`: see below. `cargo clippy --workspace --all-targets`, `cargo fmt --all`, `cargo xtask deps`, `licences`, `records` and `trace` (107 of 107 P1) pass.
+
+**Cost of the rim pass.** 400 exact flat-end drops across the blisk (release build): 76 to 84 ms with or without the pass, about 0.2 ms a drop, the same answers summed; within noise.
+
+**Whole jobs on the public blisk** (release CLI, `regenerate --post linuxcnc`, a 3 mm flat end, Exact STEP surface contact on; `main` at ee327ab against this branch):
+
+- Simultaneous finishing (exact contact applies to ball ends only there): byte-identical programs (84,138 lines), 81 s and 83 s.
+- Axial finishing (the exact outline drop): 212 s and 218 s. 153,714 lines against 153,728; with the feed words removed, 132 places differ, all where the tool's rim meets the blade edges (Z 19.74 to 20.00), by a few micrometres or one sample added or moved by the adaptive spacing; elsewhere only feed rates differ, by a few per cent, as the moves near them changed. Both runs stopped at the adaptive work limit with the same partial-path warning (2,763 places), as on `main`.
+
+**Not verified.** A cancel during refinement in the application (the flag's wiring in `operation.rs` and `selection.rs` is covered by the path tests only); the refinement caps on a real part (the test sets the triangle cap to 0; the examples refine to their targets). The axial program's changed places were not compared against a simulation.
