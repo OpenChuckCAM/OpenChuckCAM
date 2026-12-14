@@ -2095,3 +2095,36 @@ fn issue_1247_a_one_line_triple_backtick_code_span_is_no_fence() {
     assert!(body.ends_with("Read on."), "{body}");
     assert!(!body.contains("Older."), "{body}");
 }
+
+#[test]
+fn issue_1247_a_literal_comment_opener_in_a_fence_does_not_hide_the_closing_fence() {
+    let text = "# Release notes\n\n## 1.2.3\n\n### Before you use it\n\n```html\n<!-- an example\n```\n\nRead on.\n\n<!-- real comment -->\n\n## 1.2.2\n\nOlder.\n";
+    let lines: Vec<&str> = text.lines().collect();
+    let headings: Vec<String> = sections(&lines).into_iter().map(|s| s.heading).collect();
+    assert_eq!(headings, ["1.2.3", "1.2.2"]);
+    let body = version_subsection(text, "1.2.3", "Before you use it").unwrap();
+    assert!(body.contains("<!-- an example\n```\n\nRead on."), "{body}");
+    assert!(!body.contains("Older."), "{body}");
+}
+
+#[test]
+fn issue_1247_an_indented_code_line_with_backticks_is_no_fence_opener() {
+    let text = "# Release notes\n\n## 1.2.3\n\n### Before you use it\n\nExample:\n\n    ```\n\nRead on.\n\n## 1.2.2\n\nOlder.\n";
+    let lines: Vec<&str> = text.lines().collect();
+    let headings: Vec<String> = sections(&lines).into_iter().map(|s| s.heading).collect();
+    assert_eq!(headings, ["1.2.3", "1.2.2"]);
+    let body = version_subsection(text, "1.2.3", "Before you use it").unwrap();
+    assert!(body.ends_with("Read on."), "{body}");
+}
+
+#[test]
+fn issue_1247_a_closing_fence_matches_the_opener_in_length_and_has_no_text() {
+    // A shorter run, or a run with text after it, does not close a four-backtick fence.
+    let text = "# Release notes\n\n## 1.2.3\n\n### Before you use it\n\n````md\n```\n```text\n## inside\n````\n\nRead on.\n\n## 1.2.2\n\nOlder.\n";
+    let lines: Vec<&str> = text.lines().collect();
+    let headings: Vec<String> = sections(&lines).into_iter().map(|s| s.heading).collect();
+    assert_eq!(headings, ["1.2.3", "1.2.2"]);
+    let body = version_subsection(text, "1.2.3", "Before you use it").unwrap();
+    assert!(body.contains("## inside\n````\n\nRead on."), "{body}");
+    assert!(!body.contains("Older."), "{body}");
+}

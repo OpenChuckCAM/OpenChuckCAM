@@ -183,3 +183,11 @@ fn issue_1247_a_fenced_second_level_heading_line_stays_in_the_before_text() {
     let page = render(&template(), &inputs(&n, None)).unwrap();
     assert!(page.contains("## step 2\ncargo xtask check\n```\n\nThen read the warning."));
 }
+
+#[test]
+fn issue_1248_a_link_in_fenced_code_is_no_relative_link() {
+    let n = notes("Example:\n\n```md\n[x]: local.txt\nSee [it](start/limits.md).\n```\n\nRead it.");
+    assert!(render(&template(), &inputs(&n, None)).is_ok());
+    let n = notes("Example:\n\n```md\n[x]: local.txt\n```\n\nSee [it](start/limits.md).");
+    assert!(render(&template(), &inputs(&n, None)).is_err());
+}

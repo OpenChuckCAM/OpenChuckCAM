@@ -110,6 +110,8 @@ fn expand(template: &str, values: &[(&str, String)]) -> (String, Option<String>)
 /// Whether the text has a link, inline (`](x)`) or a reference definition (`[x]: y`), whose
 /// destination is not a full web address.
 fn has_relative_link(text: &str) -> bool {
+    // Fenced code is literal text, not a link.
+    let text = &changelog::without_fenced_code(text);
     let inline = text.split("](").skip(1).any(|t| !t.starts_with("http"));
     let reference = text.lines().any(|line| {
         let line = line.trim_start();
