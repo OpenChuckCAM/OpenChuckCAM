@@ -1,0 +1,957 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Numbering checks: decision record numbers, open item IDs, schema numbers and the version
+//! (decision 0130 and its follow-on, issue #1254).
+//!
+//! A pull request takes each of these numbers from the tree it branched from, so two pull
+//! requests open at the same time can take the same one, and a merge of the second keeps
+//! both without a conflict. These checks compare three trees: the pull request's head, the
+//! merge base, and the current tip of the target branch.
+//!
+//! - [`check_numbers`]: a record file or open item ID the branch adds (absent at the merge
+//!   base) must be absent on the target tip and above the highest there.
+//! - [`check_schemas`]: a schema constant or the workspace version that the branch raises must
+//!   be exactly one step above the **target tip's** value, never lowered, and a raised project
+//!   or machine schema comes with its migration step.
+//! - [`check_accepted`]: every decision record the branch adds or changes is accepted by the
+//!   project owner (its Status line, its added lines, its row in the decision index).
+//!
+//! The checks are pure functions of [`Tree`] snapshots, so the unit tests need no repository.
+//! The uniqueness of record numbers inside one tree is in `registers.rs`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+
+use crate::Findings;
+use crate::registers::{DECISION_INDEX, OPEN_ITEMS};
+
+/// The folder of the decision records.
+const DECISIONS: &str = "docs/decisions";
+
+/// The workspace manifest, which holds the version.
+const MANIFEST: &str = "Cargo.toml";
+
+/// Open item IDs from here up are provisional numbers a branch wrote before it had a real one
+/// (the register once held nine, OI-9921 to OI-9997); they are not part of the sequence.
+const PROVISIONAL_IDS: u32 = 9000;
+
+/// A schema constant raised by hand: what it is called in a message, where it is declared,
+/// its name, and the prefix of the migration step a raise needs (`schema_30_to_31`), if the
+/// migration is in the same file.
+struct SchemaConstant {
+    label: &'static str,
+    path: &'static str,
+    name: &'static str,
+    migration: Option<&'static str>,
+}
+
+const SCHEMAS: &[SchemaConstant] = &[
+    SchemaConstant {
+        label: "project schema",
+        path: "crates/openchuck-project/src/file.rs",
+        name: "SCHEMA",
+        migration: Some("schema"),
+    },
+    SchemaConstant {
+        label: "machine schema",
+        path: "crates/openchuck-project/src/machines.rs",
+        name: "MACHINE_SCHEMA",
+        migration: Some("machine"),
+    },
+    SchemaConstant {
+        label: "tool library schema",
+        path: "crates/openchuck-project/src/tools/library.rs",
+        name: "LIBRARY_SCHEMA",
+        migration: None,
+    },
+    SchemaConstant {
+        label: "tool set schema",
+        path: "crates/openchuck-project/src/tools/library.rs",
+        name: "TOOL_SET_SCHEMA",
+        migration: None,
+    },
+    SchemaConstant {
+        label: "tool profile schema",
+        path: "crates/openchuck-project/src/tools/profile_file.rs",
+        name: "PROFILE_SCHEMA",
+        migration: None,
+    },
+    SchemaConstant {
+        label: "post definition schema",
+        path: "crates/openchuck-post/src/definition.rs",
+        name: "SCHEMA",
+        migration: None,
+    },
+];
+
+/// The files of one tree that the checks read.
+#[derive(Default, Clone)]
+pub struct Tree {
+    /// Decision record files (`NNNN-title.md`) and their text.
+    pub records: BTreeMap<String, String>,
+    /// The decision index.
+    pub index: String,
+    /// The open-items register.
+    pub open_items: String,
+    /// The text of the files named in [`SCHEMAS`], and of the workspace manifest.
+    pub sources: BTreeMap<String, String>,
+}
+
+/// The four-digit number at the start of a record file name.
+fn record_number(file: &str) -> Option<u32> {
+    let (number, _) = file.split_once('-')?;
+    (number.len() == 4 && number.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| number.parse().ok())
+        .flatten()
+}
+
+fn is_record_file(name: &str) -> bool {
+    name.ends_with(".md") && record_number(name).is_some()
+}
+
+impl Tree {
+    /// The working tree under `root`.
+    pub fn from_dir(root: &Path) -> Result<Self> {
+        let read = |path: &str| {
+            std::fs::read_to_string(root.join(path)).with_context(|| format!("cannot read {path}"))
+        };
+        let mut tree = Self {
+            index: read(DECISION_INDEX)?,
+            open_items: read(OPEN_ITEMS)?,
+            ..Self::default()
+        };
+        let dir = root.join(DECISIONS);
+        for entry in std::fs::read_dir(&dir).with_context(|| format!("cannot read {DECISIONS}"))? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            if is_record_file(&name) {
+                tree.records
+                    .insert(name.clone(), read(&format!("{DECISIONS}/{name}"))?);
+            }
+        }
+        tree.read_sources(read)?;
+        Ok(tree)
+    }
+
+    /// The tree of commit `rev` in the repository at `root`.
+    pub fn from_git(root: &Path, rev: &str) -> Result<Self> {
+        let read = |path: &str| git(root, &["show", &format!("{rev}:{path}")]);
+        let mut tree = Self {
+            index: read(DECISION_INDEX)?,
+            open_items: read(OPEN_ITEMS)?,
+            ..Self::default()
+        };
+        let listing = git(
+            root,
+            &["ls-tree", "--name-only", rev, &format!("{DECISIONS}/")],
+        )?;
+        for line in listing.lines() {
+            let name = line.rsplit('/').next().unwrap_or(line);
+            if is_record_file(name) {
+                tree.records.insert(name.to_owned(), read(line)?);
+            }
+        }
+        tree.read_sources(read)?;
+        Ok(tree)
+    }
+
+    fn read_sources(&mut self, read: impl Fn(&str) -> Result<String>) -> Result<()> {
+        let mut paths: Vec<&str> = SCHEMAS.iter().map(|s| s.path).collect();
+        paths.push(MANIFEST);
+        paths.sort_unstable();
+        paths.dedup();
+        for path in paths {
+            // A file a tree does not have yet reads as missing, not as a failure.
+            if let Ok(text) = read(path) {
+                self.sources.insert(path.to_owned(), text);
+            }
+        }
+        Ok(())
+    }
+
+    /// The record numbers present, each with the first file that has it.
+    fn record_numbers(&self) -> BTreeMap<u32, &str> {
+        let mut numbers = BTreeMap::new();
+        for file in self.records.keys() {
+            if let Some(n) = record_number(file) {
+                numbers.entry(n).or_insert(file.as_str());
+            }
+        }
+        numbers
+    }
+
+    /// The numeric open item IDs with the line of each (the `OI-C` numbers of the first closed
+    /// items are not in the sequence).
+    fn item_ids(&self) -> BTreeMap<u32, usize> {
+        let mut ids = BTreeMap::new();
+        for (index, line) in self.open_items.lines().enumerate() {
+            let Some(rest) = line.strip_prefix("| OI-") else {
+                continue;
+            };
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            if let Ok(n) = digits.parse() {
+                ids.entry(n).or_insert(index + 1);
+            }
+        }
+        ids
+    }
+
+    /// The value of a schema constant, and its line.
+    fn schema(&self, constant: &SchemaConstant) -> Option<(i64, usize)> {
+        let text = self.sources.get(constant.path)?;
+        let wanted = format!("const {}:", constant.name);
+        text.lines().enumerate().find_map(|(index, line)| {
+            let line = line.trim_start();
+            let line = line.strip_prefix("pub ").unwrap_or(line);
+            if !line.starts_with(&wanted) {
+                return None;
+            }
+            let value = line.split_once('=')?.1.trim().trim_end_matches(';').trim();
+            Some((value.parse().ok()?, index + 1))
+        })
+    }
+
+    /// The workspace version, and its line.
+    fn version(&self) -> Option<(Version, usize)> {
+        let text = self.sources.get(MANIFEST)?;
+        let mut in_package = false;
+        for (index, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.starts_with('[') {
+                in_package = line == "[workspace.package]";
+            } else if in_package && line.starts_with("version") {
+                let value = line.split_once('=')?.1.trim().trim_matches('"');
+                return Some((Version::parse(value)?, index + 1));
+            }
+        }
+        None
+    }
+}
+
+/// A release version, `major.minor.patch`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Version(u64, u64, u64);
+
+impl Version {
+    fn parse(text: &str) -> Option<Self> {
+        let mut parts = text.split('.').map(|p| p.parse::<u64>());
+        let version = Self(
+            parts.next()?.ok()?,
+            parts.next()?.ok()?,
+            parts.next()?.ok()?,
+        );
+        parts.next().is_none().then_some(version)
+    }
+
+    /// The next patch, minor and major releases after this one.
+    fn next(self) -> [Self; 3] {
+        [
+            Self(self.0, self.1, self.2 + 1),
+            Self(self.0, self.1 + 1, 0),
+            Self(self.0 + 1, 0, 0),
+        ]
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+    }
+}
+
+/// Decision record numbers and open item IDs that the branch adds (checks 1 and 2 of the issue;
+/// the uniqueness of numbers inside one tree is checked by `registers.rs`).
+pub fn check_numbers(base: &Tree, head: &Tree, target: &Tree) -> Findings {
+    let mut findings = Findings::new();
+
+    let base_numbers = base.record_numbers();
+    let target_numbers = target.record_numbers();
+    let target_top = target_numbers.keys().next_back().copied().unwrap_or(0);
+    for (number, file) in head.record_numbers() {
+        if base_numbers.contains_key(&number) {
+            continue;
+        }
+        let next = target_top + 1;
+        if let Some(taken) = target_numbers.get(&number) {
+            findings.push(format!(
+                "{DECISIONS}/{file}: record number {number:04} is already taken on the target branch by {taken}; use {next:04}, the next free number"
+            ));
+        } else if number <= target_top {
+            findings.push(format!(
+                "{DECISIONS}/{file}: a new record number must be above the target branch's highest ({target_top:04}); use {next:04}, the next free number"
+            ));
+        }
+    }
+
+    let base_ids = base.item_ids();
+    let target_ids = target.item_ids();
+    // Provisional IDs (9000 and up) were never in the sequence, so they do not set its top.
+    let target_top = target_ids
+        .keys()
+        .rev()
+        .find(|id| **id < PROVISIONAL_IDS)
+        .copied()
+        .unwrap_or(0);
+    for (id, line) in head.item_ids() {
+        if base_ids.contains_key(&id) {
+            continue;
+        }
+        let next = target_top + 1;
+        if id >= PROVISIONAL_IDS {
+            findings.push(format!(
+                "{OPEN_ITEMS}:{line}: OI-{id} is a provisional ID; take the next free one, OI-{next}, from the sequence"
+            ));
+        } else if target_ids.contains_key(&id) {
+            findings.push(format!(
+                "{OPEN_ITEMS}:{line}: OI-{id} is already taken on the target branch; use OI-{next}, the next free ID"
+            ));
+        } else if id <= target_top {
+            findings.push(format!(
+                "{OPEN_ITEMS}:{line}: a new open item ID must be above the target branch's highest (OI-{target_top}); use OI-{next}, the next free ID"
+            ));
+        }
+    }
+    findings
+}
+
+/// Schema numbers and the version (check 4 of the issue): raised by one step from the target
+/// branch's value, never lowered, and a raised project or machine schema has its migration.
+pub fn check_schemas(base: &Tree, head: &Tree, target: &Tree) -> Findings {
+    let mut findings = Findings::new();
+    for constant in SCHEMAS {
+        let (Some((now, line)), Some((was, _))) = (head.schema(constant), base.schema(constant))
+        else {
+            continue;
+        };
+        if now == was {
+            continue;
+        }
+        let tip = target.schema(constant).map_or(was, |(v, _)| v);
+        let at = format!("{}:{line}", constant.path);
+        let label = constant.label;
+        if now < was {
+            findings.push(format!(
+                "{at}: {label} is lowered from {was} to {now}; a schema number only goes up"
+            ));
+        } else if now <= tip {
+            findings.push(format!(
+                "{at}: {label} {now} is already taken on the target branch; use {}",
+                tip + 1
+            ));
+        } else if now > tip + 1 {
+            findings.push(format!(
+                "{at}: {label} is raised from {tip} to {now}; raise it one step at a time, to {}",
+                tip + 1
+            ));
+        } else if let Some(prefix) = constant.migration {
+            let step = format!("fn {prefix}_{}_to_{now}(", now - 1);
+            if !head
+                .sources
+                .get(constant.path)
+                .is_some_and(|t| t.contains(&step))
+            {
+                findings.push(format!(
+                    "{at}: {label} {now} has no migration from {}: add `{}` and its test",
+                    now - 1,
+                    step.trim_start_matches("fn ").trim_end_matches('(')
+                ));
+            }
+        }
+    }
+
+    if let (Some((now, line)), Some((was, _))) = (head.version(), base.version())
+        && now != was
+    {
+        let tip = target.version().map_or(was, |(v, _)| v);
+        let at = format!("{MANIFEST}:{line}");
+        let options = tip.next().map(|v| v.to_string()).join(", ");
+        if now < was {
+            findings.push(format!(
+                "{at}: the workspace version is lowered from {was} to {now}; a version only goes up"
+            ));
+        } else if now <= tip {
+            findings.push(format!(
+                "{at}: version {now} is already taken on the target branch; use one of {options}"
+            ));
+        } else if !tip.next().contains(&now) {
+            findings.push(format!(
+                "{at}: version {now} is more than one release after the target branch's {tip}; use one of {options}"
+            ));
+        }
+    }
+    findings
+}
+
+/// Whether a line says the project owner accepted it.
+fn says_accepted(line: &str) -> bool {
+    line.to_ascii_lowercase()
+        .contains("accepted by the project owner")
+}
+
+/// Whether a status text is an accepted one: it starts with Accepted or Superseded by, or it
+/// says the project owner accepted it (for example "Proposed by lane X. Accepted by the project
+/// owner on ...").
+fn status_is_accepted(status: &str) -> bool {
+    let lower = status.trim().to_ascii_lowercase();
+    lower.starts_with("accepted") || lower.starts_with("superseded by") || says_accepted(status)
+}
+
+/// Whether an added line still waits for the project owner.
+fn awaits_owner(line: &str) -> bool {
+    let plain = line
+        .trim()
+        .trim_start_matches(['-', '*', ' '])
+        .trim_start_matches("Status:")
+        .trim_start_matches(['*', ' '])
+        .to_ascii_lowercase();
+    !says_accepted(line)
+        && (plain.starts_with("proposed")
+            || plain.contains("awaiting the project owner")
+            || plain.contains("for the project owner's review")
+            || plain.contains("for the project owner\u{2019}s review")
+            || plain.contains("not yet reviewed by the project owner"))
+}
+
+/// The Status line of a record and its line number.
+fn status_line(text: &str) -> Option<(usize, &str)> {
+    text.lines()
+        .enumerate()
+        .find_map(|(i, l)| Some((i + 1, l.strip_prefix("- **Status:**")?.trim())))
+}
+
+/// Every record the branch adds or changes is accepted (check 3 of the issue).
+pub fn check_accepted(base: &Tree, head: &Tree) -> Findings {
+    let mut findings = Findings::new();
+    for (file, text) in &head.records {
+        let before = base.records.get(file);
+        if before.is_some_and(|b| b == text) {
+            continue;
+        }
+        let at = |line: usize| format!("{DECISIONS}/{file}:{line}");
+        match status_line(text) {
+            Some((line, status)) if !status_is_accepted(status) => findings.push(format!(
+                "{}: the Status is not accepted yet; a pull request that adds or changes a record waits for the project owner to accept it (Status: \"Accepted by the project owner on <date>\")",
+                at(line)
+            )),
+            Some(_) => {}
+            None => findings.push(format!("{}: the record has no `- **Status:**` line", at(1))),
+        }
+        let first_status = status_line(text).map(|(line, _)| line);
+        let old: BTreeSet<&str> = before.map_or_else(BTreeSet::new, |b| b.lines().collect());
+        for (index, line) in text.lines().enumerate() {
+            if !old.contains(line) && awaits_owner(line) && Some(index + 1) != first_status {
+                findings.push(format!(
+                    "{}: an added line still waits for the project owner (\"{}\"); say \"Accepted by the project owner on <date>\" once they have",
+                    at(index + 1),
+                    line.trim().chars().take(60).collect::<String>()
+                ));
+            }
+        }
+        let Some(number) = record_number(file) else {
+            continue;
+        };
+        let prefix = format!("| [{number:04}](");
+        if let Some(row) = head.index.lines().find(|l| l.starts_with(&prefix)) {
+            let last = row
+                .trim_end()
+                .trim_end_matches('|')
+                .rsplit('|')
+                .next()
+                .unwrap_or("");
+            if !(last.contains("Accepted") || last.contains("Superseded")) {
+                findings.push(format!(
+                    "{DECISION_INDEX}: the row of record {number:04} does not say Accepted"
+                ));
+            }
+        }
+    }
+    findings
+}
+
+fn git(root: &Path, args: &[&str]) -> Result<String> {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .with_context(|| format!("running git {}", args.join(" ")))?;
+    if !out.status.success() {
+        bail!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The trees to compare: the head (the working tree unless `head` names a commit), the merge
+/// base of the head and `target`, and the tip of `target`. On a push to the target itself (the
+/// head is the merge base) the previous commit stands for both. `None` when `target` is not
+/// available, as in a checkout without it.
+pub fn trees(root: &Path, head: Option<&str>, target: &str) -> Result<Option<[Tree; 3]>> {
+    let rev = |name: &str| {
+        git(
+            root,
+            &["rev-parse", "--verify", &format!("{name}^{{commit}}")],
+        )
+    };
+    let Ok(tip) = rev(target) else {
+        return Ok(None);
+    };
+    let tip = tip.trim().to_owned();
+    let head_rev = rev(head.unwrap_or("HEAD"))?.trim().to_owned();
+    let mut base = git(root, &["merge-base", &head_rev, &tip])?
+        .trim()
+        .to_owned();
+    let mut tip_rev = tip;
+    if head.is_some() && base == head_rev {
+        let Ok(parent) = rev(&format!("{head_rev}^")) else {
+            return Ok(None);
+        };
+        base = parent.trim().to_owned();
+        tip_rev = base.clone();
+    }
+    let head_tree = match head {
+        Some(_) => Tree::from_git(root, &head_rev)?,
+        None => Tree::from_dir(root)?,
+    };
+    Ok(Some([
+        Tree::from_git(root, &base)?,
+        head_tree,
+        Tree::from_git(root, &tip_rev)?,
+    ]))
+}
+
+/// The record numbers, open item IDs, schema numbers and version of the head against the base and
+/// the target tip.
+pub fn check(root: &Path, head: Option<&str>, target: &str) -> Result<Findings> {
+    let Some([base, head, tip]) = trees(root, head, target)? else {
+        eprintln!("numbering: {target} is not available here, so the history checks are skipped");
+        return Ok(Findings::new());
+    };
+    let mut findings = check_numbers(&base, &head, &tip);
+    findings.extend(check_schemas(&base, &head, &tip));
+    Ok(findings)
+}
+
+/// Every record the head adds or changes (against the merge base) is accepted.
+pub fn check_records_accepted(root: &Path, head: Option<&str>, target: &str) -> Result<Findings> {
+    let Some([base, head, _]) = trees(root, head, target)? else {
+        eprintln!("accepted: {target} is not available here, so the records are not compared");
+        return Ok(Findings::new());
+    };
+    Ok(check_accepted(&base, &head))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(records: &[u32], ois: &[u32], schema: i64, version: &str) -> Tree {
+        let mut t = Tree::default();
+        for n in records {
+            t.records.insert(
+                format!("{n:04}-title.md"),
+                format!("# {n:04}\n\n- **Status:** Accepted by the project owner on 1 Dec 2026.\n"),
+            );
+            t.index
+                .push_str(&format!("| [{n:04}]({n:04}-title.md) | T | Accepted |\n"));
+        }
+        t.open_items = ois
+            .iter()
+            .map(|n| format!("| OI-{n} | An item | 0001 | open | | |\n"))
+            .collect();
+        t.sources.insert(
+            "crates/openchuck-project/src/file.rs".into(),
+            format!(
+                "pub const SCHEMA: i64 = {schema};\nfn schema_{}_to_{schema}(x: u8) {{}}\n",
+                schema - 1
+            ),
+        );
+        t.sources.insert(
+            MANIFEST.into(),
+            format!("[workspace]\n[workspace.package]\nversion = \"{version}\"\n"),
+        );
+        t
+    }
+
+    // A new record number that main has given out since the branch started.
+    #[test]
+    fn a_new_record_number_main_already_has_is_found() {
+        let base = tree(&[759], &[], 31, "0.90.0");
+        let mut head = base.clone();
+        head.records.insert("0760-x.md".into(), String::new());
+        let target = tree(&[759, 760], &[], 31, "0.90.0");
+        let f = check_numbers(&base, &head, &target);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("0760-x.md"), "{f:?}");
+        assert!(
+            f[0].contains("already taken") && f[0].contains("use 0761"),
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn a_new_record_number_below_mains_highest_is_found() {
+        let base = tree(&[759], &[], 31, "0.90.0");
+        let mut head = base.clone();
+        head.records.insert("0755-x.md".into(), String::new());
+        let target = tree(&[759, 761], &[], 31, "0.90.0");
+        let f = check_numbers(&base, &head, &target);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("above the target branch's highest (0761)") && f[0].contains("0762"));
+    }
+
+    #[test]
+    fn a_new_record_above_mains_highest_and_an_old_one_pass() {
+        let base = tree(&[758, 759], &[], 31, "0.90.0");
+        let mut head = base.clone();
+        head.records.insert("0760-x.md".into(), String::new());
+        // Main has moved on without taking 0760; a record of the base need not be above anything.
+        let target = tree(&[758, 759], &[], 31, "0.90.0");
+        assert!(check_numbers(&base, &head, &target).is_empty());
+        let target = tree(&[758, 759, 760], &[], 31, "0.90.0");
+        let head = base.clone();
+        assert!(check_numbers(&base, &head, &target).is_empty());
+    }
+
+    #[test]
+    fn a_new_open_item_main_has_or_is_below_its_highest_is_found() {
+        let base = tree(&[], &[2345], 31, "0.90.0");
+        let mut head = tree(&[], &[2345, 2346], 31, "0.90.0");
+        let target = tree(&[], &[2345, 2346], 31, "0.90.0");
+        let f = check_numbers(&base, &head, &target);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("OI-2346 is already taken") && f[0].contains("use OI-2347"));
+        head = tree(&[], &[2345, 9921], 31, "0.90.0");
+        assert!(
+            check_numbers(&base, &head, &target)
+                .iter()
+                .all(|m| m.contains("9921"))
+        );
+        let head = tree(&[], &[2345, 2300], 31, "0.90.0");
+        let f = check_numbers(&base, &head, &target);
+        assert!(
+            f[0].contains("above the target branch's highest (OI-2346)"),
+            "{f:?}"
+        );
+        let head = tree(&[], &[2345, 2347], 31, "0.90.0");
+        assert!(check_numbers(&base, &head, &target).is_empty());
+    }
+
+    #[test]
+    fn a_new_oi_above_main_with_the_c_numbers_ignored() {
+        let base = tree(&[], &[5], 31, "0.90.0");
+        let mut head = base.clone();
+        head.open_items
+            .push_str("| OI-C1 | Adoption | 0002 | d | e |\n| OI-6 | n | 1 | open | | |\n");
+        assert!(check_numbers(&base, &head, &base).is_empty());
+    }
+
+    #[test]
+    fn a_schema_raised_by_one_from_main_passes() {
+        let base = tree(&[], &[], 31, "0.90.0");
+        let head = tree(&[], &[], 32, "0.90.0");
+        assert!(check_schemas(&base, &head, &base).is_empty());
+        // Unchanged on the branch while main moved: pass.
+        let target = tree(&[], &[], 32, "0.90.0");
+        assert!(check_schemas(&base, &base, &target).is_empty());
+    }
+
+    #[test]
+    fn a_schema_main_overtook_is_found() {
+        let base = tree(&[], &[], 31, "0.90.0");
+        let head = tree(&[], &[], 32, "0.90.0");
+        let target = tree(&[], &[], 32, "0.90.0");
+        let f = check_schemas(&base, &head, &target);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("project schema 32 is already taken") && f[0].contains("use 33"));
+        assert!(f[0].starts_with("crates/openchuck-project/src/file.rs:1:"));
+        // Bumping to 33 with its migration passes.
+        let head = tree(&[], &[], 33, "0.90.0");
+        assert!(check_schemas(&base, &head, &target).is_empty());
+    }
+
+    #[test]
+    fn a_schema_lowered_or_skipped_is_found() {
+        let base = tree(&[], &[], 31, "0.90.0");
+        let f = check_schemas(&base, &tree(&[], &[], 30, "0.90.0"), &base);
+        assert!(f[0].contains("lowered from 31 to 30"), "{f:?}");
+        let f = check_schemas(&base, &tree(&[], &[], 33, "0.90.0"), &base);
+        assert!(
+            f[0].contains("raised from 31 to 33") && f[0].contains("to 32"),
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn a_raised_schema_needs_its_migration() {
+        let base = tree(&[], &[], 31, "0.90.0");
+        let mut head = tree(&[], &[], 32, "0.90.0");
+        let file = head
+            .sources
+            .get_mut("crates/openchuck-project/src/file.rs")
+            .unwrap();
+        *file = "pub const SCHEMA: i64 = 32;\n".into();
+        let f = check_schemas(&base, &head, &base);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("no migration from 31") && f[0].contains("schema_31_to_32"));
+    }
+
+    #[test]
+    fn the_other_schema_constants_are_read_from_their_files() {
+        let mut base = Tree::default();
+        let text = |n: i64| {
+            format!("const TOOL_SET_SCHEMA: i64 = {n};\npub const LIBRARY_SCHEMA: i64 = 3;\n")
+        };
+        base.sources.insert(
+            "crates/openchuck-project/src/tools/library.rs".into(),
+            text(1),
+        );
+        let mut head = base.clone();
+        head.sources.insert(
+            "crates/openchuck-project/src/tools/library.rs".into(),
+            text(3),
+        );
+        let f = check_schemas(&base, &head, &base);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(
+            f[0].contains("tool set schema is raised from 1 to 3"),
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn the_version_goes_one_release_up_from_main() {
+        let base = tree(&[], &[], 31, "0.90.0");
+        for ok in ["0.90.1", "0.91.0", "1.0.0"] {
+            let head = tree(&[], &[], 31, ok);
+            assert!(check_schemas(&base, &head, &base).is_empty(), "{ok}");
+        }
+        let f = check_schemas(&base, &tree(&[], &[], 31, "0.92.0"), &base);
+        assert!(
+            f[0].contains("more than one release") && f[0].contains("0.91.0"),
+            "{f:?}"
+        );
+        let f = check_schemas(&base, &tree(&[], &[], 31, "0.89.0"), &base);
+        assert!(f[0].contains("lowered"), "{f:?}");
+        // A bump made against a stale base: main took 0.91.0 meanwhile.
+        let target = tree(&[], &[], 31, "0.91.0");
+        let f = check_schemas(&base, &tree(&[], &[], 31, "0.91.0"), &target);
+        assert!(
+            f[0].contains("already taken") && f[0].contains("0.92.0"),
+            "{f:?}"
+        );
+        assert!(check_schemas(&base, &tree(&[], &[], 31, "0.92.0"), &target).is_empty());
+    }
+
+    #[test]
+    fn a_tree_without_the_files_is_not_a_failure() {
+        let empty = Tree::default();
+        assert!(check_schemas(&empty, &empty, &empty).is_empty());
+        assert_eq!(Version::parse("1.2"), None);
+        assert_eq!(Version::parse("1.2.3.4"), None);
+        assert_eq!(Version::parse("1.x.3"), None);
+    }
+
+    fn with_record(file: &str, text: &str, row: &str) -> Tree {
+        let mut t = Tree::default();
+        t.records.insert(file.into(), text.into());
+        t.index = row.into();
+        t
+    }
+
+    const OLD: &str = "# 0277\n\n- **Status:** Accepted by the project owner on 1 Dec 2026.\n";
+
+    #[test]
+    fn an_added_record_that_is_proposed_is_found() {
+        let base = Tree::default();
+        let head = with_record(
+            "0761-x.md",
+            "# 0761\n\n- **Status:** Proposed by lane X.\n",
+            "| [0761](0761-x.md) | T | Proposed |\n",
+        );
+        let f = check_accepted(&base, &head);
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("docs/decisions/0761-x.md:3:")),
+            "{f:?}"
+        );
+        assert!(
+            f.iter()
+                .any(|m| m.contains("row of record 0761 does not say Accepted")),
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn a_proposed_note_with_the_owners_acceptance_passes() {
+        let head = with_record(
+            "0761-x.md",
+            "# 0761\n\n- **Status:** Proposed by lane X. Accepted by the project owner on 11 Dec 2026.\n",
+            "| [0761](0761-x.md) | T | Accepted by the project owner on 11 Dec 2026 (proposed by lane X) |\n",
+        );
+        assert!(check_accepted(&Tree::default(), &head).is_empty());
+        let head = with_record(
+            "0761-x.md",
+            "# 0761\n\n- **Status:** Accepted by the project owner on 11 Dec 2026.\n",
+            "| [0761](0761-x.md) | T | Superseded by 0770 |\n",
+        );
+        assert!(check_accepted(&Tree::default(), &head).is_empty());
+        let head = with_record(
+            "0761-x.md",
+            "# 0761\n\n- **Status:** Superseded by [0770](0770-y.md).\n",
+            "| [0761](0761-x.md) | T | Superseded by 0770 |\n",
+        );
+        assert!(check_accepted(&Tree::default(), &head).is_empty());
+    }
+
+    #[test]
+    fn a_follow_up_to_an_accepted_record_that_awaits_the_owner_is_found() {
+        let base = with_record("0277-x.md", OLD, "| [0277](0277-x.md) | T | Accepted |\n");
+        let text = format!(
+            "{OLD}\n## Follow-up\n\nProposed, awaiting the project owner's review. Branch x.\n"
+        );
+        let head = with_record("0277-x.md", &text, &base.index);
+        let f = check_accepted(&base, &head);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].starts_with("docs/decisions/0277-x.md:7:"), "{f:?}");
+        // The same follow-up, accepted.
+        let text = format!(
+            "{OLD}\n## Follow-up\n\nProposed. Accepted by the project owner on 11 Dec 2026. Branch x.\n"
+        );
+        let head = with_record("0277-x.md", &text, &base.index);
+        assert!(check_accepted(&base, &head).is_empty());
+        // A status line of the follow-up that waits is found too.
+        let text = format!(
+            "{OLD}\n## Follow-up\n\n- **Status:** proposed on 6 Dec 2026, for the project owner's review.\n"
+        );
+        let head = with_record("0277-x.md", &text, &base.index);
+        let f = check_accepted(&base, &head);
+        assert!(f.iter().any(|m| m.contains("0277-x.md:7:")), "{f:?}");
+    }
+
+    #[test]
+    fn a_record_the_branch_does_not_touch_is_not_checked() {
+        let proposed = "# 0001\n\n- **Status:** Proposed by lane X.\n";
+        let base = with_record(
+            "0001-x.md",
+            proposed,
+            "| [0001](0001-x.md) | T | Proposed |\n",
+        );
+        assert!(check_accepted(&base, &base.clone()).is_empty());
+        // A record with no Status line is found.
+        let head = with_record("0002-x.md", "# 0002\n", "");
+        assert!(check_accepted(&base, &head)[0].contains("no `- **Status:**` line"));
+    }
+
+    fn git_ok(root: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn write_repo(root: &Path, record: Option<&str>, schema: i64) {
+        let write = |path: &str, text: &str| {
+            let p = root.join(path);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        write(MANIFEST, "[workspace.package]\nversion = \"0.90.0\"\n");
+        write(
+            "crates/openchuck-project/src/file.rs",
+            &format!(
+                "pub const SCHEMA: i64 = {schema};\nfn schema_{}_to_{schema}(){{}}\n",
+                schema - 1
+            ),
+        );
+        write(OPEN_ITEMS, "| OI-1 | i | s | open | | |\n");
+        write(
+            &format!("{DECISIONS}/0001-a.md"),
+            "- **Status:** Accepted by the project owner on 1 Dec 2026.\n",
+        );
+        let mut index = String::from("| [0001](0001-a.md) | T | Accepted |\n");
+        if let Some(name) = record {
+            write(
+                &format!("{DECISIONS}/{name}"),
+                "- **Status:** Accepted by the project owner on 1 Dec 2026.\n",
+            );
+            index.push_str(&format!("| [{}]({name}) | T | Accepted |\n", &name[..4]));
+        }
+        write(DECISION_INDEX, &index);
+    }
+
+    // The trees come from git: a branch from main, main moves on, the head is the branch tip.
+    #[test]
+    fn trees_come_from_the_merge_base_the_head_and_the_target_tip() {
+        let root = std::env::temp_dir().join(format!("xtask-numbering-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        git_ok(&root, &["init", "-q", "-b", "main"]);
+        git_ok(&root, &["config", "user.name", "t"]);
+        git_ok(&root, &["config", "user.email", "t@example.com"]);
+        write_repo(&root, None, 31);
+        git_ok(&root, &["add", "-A"]);
+        git_ok(&root, &["commit", "-q", "-m", "base"]);
+        git_ok(&root, &["checkout", "-q", "-b", "branch"]);
+        write_repo(&root, Some("0002-branch.md"), 32);
+        git_ok(&root, &["add", "-A"]);
+        git_ok(&root, &["commit", "-q", "-m", "branch"]);
+        git_ok(&root, &["checkout", "-q", "main"]);
+        write_repo(&root, Some("0002-main.md"), 32);
+        git_ok(&root, &["add", "-A"]);
+        git_ok(&root, &["commit", "-q", "-m", "main"]);
+
+        let findings = check(&root, Some("branch"), "main").unwrap();
+        let text = findings.join("\n");
+        assert!(
+            text.contains("0002-branch.md") && text.contains("use 0003"),
+            "{text}"
+        );
+        assert!(
+            text.contains("project schema 32 is already taken"),
+            "{text}"
+        );
+        // On main itself, the previous commit stands for the base and the target.
+        let on_main = check(&root, Some("main"), "main").unwrap();
+        assert!(on_main.is_empty(), "{on_main:?}");
+        // The working tree as the head: a clean checkout of main compares with its own tip.
+        assert!(check(&root, None, "main").unwrap().is_empty());
+        assert!(
+            check_records_accepted(&root, Some("branch"), "main")
+                .unwrap()
+                .is_empty()
+        );
+        // A target that does not exist skips the history checks.
+        assert!(check(&root, None, "origin/nowhere").unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_repository_trees_read() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let tree = Tree::from_dir(&root).unwrap();
+        assert!(tree.record_numbers().len() > 300);
+        assert!(tree.item_ids().contains_key(&1));
+        for constant in SCHEMAS {
+            assert!(
+                tree.schema(constant).is_some(),
+                "{} is not found",
+                constant.name
+            );
+        }
+        assert!(tree.version().is_some());
+        // The checks on the tree against itself pass.
+        assert!(check_numbers(&tree, &tree, &tree).is_empty());
+        assert!(check_schemas(&tree, &tree, &tree).is_empty());
+        assert!(check_accepted(&tree, &tree).is_empty());
+    }
+}

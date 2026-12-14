@@ -1,6 +1,6 @@
-# 0752: Plan for progress reporting and predicted time (plan only)
+# 0751: Plan for progress reporting and predicted time (plan only)
 
-- **Status:** Proposed by lane progress-time on 6 Dec 2026. Plan only: nothing is built, and nothing here changes a requirement or the architecture.
+- **Status:** Accepted by the project owner on 11 Dec 2026. Originally: Proposed by lane progress-time on 6 Dec 2026. Plan only: nothing is built, and nothing here changes a requirement or the architecture.
 - **Number:** 0751, the next free number across `main` and the unmerged branches (0750 the highest). No schema number, no spike.
 - **Open items:** OI-890 and OI-1720 are open and are what this plan would settle; no new item.
 - **Requirements:** UI-09, INT-04, NFR-04, SIM-08 (P2), SET-08, GC-06, GC-12.

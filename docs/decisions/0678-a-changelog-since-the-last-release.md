@@ -6,7 +6,7 @@
 - **Builds on:** [decision 0023](0023-nightly-builds.md) (nightly builds), [decision 0091](0091-release-workflow-and-gate.md) (the release workflow and gate), [decision 0400](0400-user-documentation-site.md) section R (the release checks of the user guide), [decision 0052](0052-ci-speed-up.md) (the draft gate: Fast checks run on a draft), [decision 0055](0055-push-discipline-and-draft-pull-requests.md) (one push; drafts), [decision 0516](0516-ci-architecture.md) and [docs/ci-performance.md](../ci-performance.md) (the CI budget), and the owner's rules that release notes carry no decision, open item or requirement numbers and that a lane drafts the release notes (`docs/releasing.md`, 1 Nov 2026).
 - **Open items:** adds and closes OI-2193 (the owner's acceptance of this record and its rule text). Issue #833 (the generated release page text) stays a separate follow-up (the coordinator's answer 3).
 
-Numbering: the coordinator assigned record 0678 and OI-2193 when the pull request was released (provisionally CHANGELOG-FLOW-A and OI-9961; numbers in merge order), checked free on `main` `57c873c`. No project schema number and no library API change.
+Numbering: the coordinator assigned record 0678 and OI-2193 when the pull request was released (provisionally CHANGELOG-FLOW-A and OI-2352; numbers in merge order), checked free on `main` `57c873c`. No project schema number and no library API change.
 
 ## Context
 

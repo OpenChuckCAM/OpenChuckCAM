@@ -10,7 +10,7 @@
 - **Runs after:** step 2 of the plan is merged (the placement of a flat end on a STEP part's checked surface, and the fitter's reading at the contact), so that the STEP cases' moves can be proven at all.
 - **Builds on:** decision 0729 (the Thorough gouge check, its plan step 4) and accepted [decision 0255](0255-bounded-tool-contact-checker.md) (the independent checker). Amends nothing.
 - **Open items:** adds OI-2311 (listed under *Open items* below).
-- **Number:** 0730, assigned by the coordinator on 29 Nov 2026 (rechecked at release). Until then the record was named after the lane (SIMUL-EDGE-2). Its open item had the provisional number OI-9978 until release; the coordinator assigned OI-2311 on 1 Dec 2026.
+- **Number:** 0730, assigned by the coordinator on 29 Nov 2026 (rechecked at release). Until then the record was named after the lane (SIMUL-EDGE-2). Its open item had the provisional number OI-2354 until release; the coordinator assigned OI-2311 on 1 Dec 2026.
 
 ## Context
 

@@ -79,7 +79,7 @@ Environment: managed Linux x86_64 container, Rust 1.97.0, debug builds, branch `
 
 - `cargo nextest run -p openchuck-ui -p openchuck-app`: 1841 of 1841 passed, 2 skipped, in 1391 s.
 - `cargo clippy -p openchuck-ui -p openchuck-app --all-targets`: no warnings. `cargo xtask deps`, `licences`, `records` and `trace` pass.
-  - The rebase had re-added a stale open row for OI-9921, which `main` had closed, through the union merge of the register. `records` found it and the row was deleted.
+  - The rebase had re-added a stale open row for OI-2348, which `main` had closed, through the union merge of the register. `records` found it and the row was deleted.
 - **Coverage**, run on the tests that reach the changed code. This is a lower bound, and the whole crate is measured nightly:
 
   ```

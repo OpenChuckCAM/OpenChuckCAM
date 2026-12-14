@@ -17,7 +17,7 @@
   - [decision 0677](0677-keyboard-focus-tooltips-and-tool-windows.md) (focus, reading order, tooltips on focus).
 - **Open items:** adds OI-2243 (dropping on a Wayland desktop; sev3 ticket #901) and OI-2244 (the owner's acceptance of this record, closed on 26 Nov 2026).
 
-Numbering: assigned by the coordinator at release (26 Nov 2026), in merge order, and checked free on `main` `b2f1550` and every unmerged branch: record 0697 (was PROJUX-A-1), OI-2243 (was OI-9961) and OI-2244 (was OI-9966). No project schema number: the recent list is a per-user setting that already exists. No library-family change (`openchuck-app` and `openchuck-ui` are not in the family), so there is no version bump.
+Numbering: assigned by the coordinator at release (26 Nov 2026), in merge order, and checked free on `main` `b2f1550` and every unmerged branch: record 0697 (was PROJUX-A-1), OI-2243 (was OI-2352) and OI-2244 (was OI-9966). No project schema number: the recent list is a per-user setting that already exists. No library-family change (`openchuck-app` and `openchuck-ui` are not in the family), so there is no version bump.
 
 ## Context
 

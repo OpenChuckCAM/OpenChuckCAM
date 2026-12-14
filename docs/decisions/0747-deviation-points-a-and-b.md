@@ -1,10 +1,10 @@
 # 0747: Generate current deviation data, points A and B, the compact form and a memory cap (SIM-04, SIM-05, NFR-04, NFR-07; issue #454; lane SIM-UX, A1b)
 
-- **Status:** Proposed by lane SIM-UX. It builds the rest of the project owner's decisions of 26 Nov 2026 on deviation data, relayed by the coordinator (decision 0049), which [decision 0740](0740-only-the-final-cut-part-is-coloured.md) (accepted) left as OI-9961: the owner's option Y ("Generate current deviation data"), points A and B, the compact form with refinement on screen, and the cap "Memory for deviation data". The owner has not yet reviewed this record.
+- **Status:** Accepted by the project owner on 6 Dec 2026. Originally: Proposed by lane SIM-UX. It builds the rest of the project owner's decisions of 26 Nov 2026 on deviation data, relayed by the coordinator (decision 0049), which [decision 0740](0740-only-the-final-cut-part-is-coloured.md) (accepted) left as OI-2352: the owner's option Y ("Generate current deviation data"), points A and B, the compact form with refinement on screen, and the cap "Memory for deviation data". The owner has not yet reviewed this record.
 - **Date:** 5 Dec 2026.
 - **Requirements:** SIM-04 (the stock at any point of the program), SIM-05 (the deviation colours), NFR-04 (never block, use the cores and the memory well), NFR-07 (a memory cap, never a crash), NFR-06 (the same colours at any thread count).
 - **Amends:** [decision 0238](0238-simulate-display-and-operation-navigation.md) item 4 and [decision 0322](0322-simulate-playback-frame-cost.md) item 8, as decision 0740 did: deviation values on the cut part are now those of a measurement made for that stock (the end of a setup's program, or a point the user generated), never of another stock projected onto it. Rewords the line under "Deviation colours" from decision 0740 item 7 ("Colours show the finished result at the end of the program.") to say what has data. Edits the [UI specification](../ui-design/ui-specification.md) sections 11.5 (the points, the lozenge texts, the scale), 13 (the setting) and 16 (the keys "[" and "]").
-- **Open items:** closes OI-9961. Adds OI-9978 (what this record leaves for later) and OI-9979 (the owner check below).
+- **Open items:** closes OI-2352. Adds OI-2354 (what this record leaves for later) and OI-2355 (the owner check below).
 
 No project schema number: the setting is a per-user settings field read as its default from an older file. No library-family change. Record number 0747 taken as the next free one across `main` and the unmerged branches (0746 is on a branch).
 
@@ -14,7 +14,7 @@ Decision 0740 colours only the cut part at the end of a setup's program. The own
 
 ## Decision
 
-1. **"Generate current deviation data"** (a button in the playback dock, in a row "Deviation data:" under "Go to move"). `Application::start_current_deviation(playback, cursor)` takes the stock at the live cursor (a pause in the middle of a move included, so the point is found where the cut part on screen is, and its chip returns to exactly that cursor), reads the setup's part as the run did (a part file changed since the run is refused, decision 0492), builds the same deviation target (the part with the setup's held regions and tabs), runs `compare_classified` of the stock against it, builds the sample index of that comparison, and holds the result. It is a job ("generate deviation data", Jobs tab) and a stopped one holds nothing. The comparison has no reach classes (the enclosed and too-small classes of the run's comparison, which need the tool and a longer search): generated data has overcut, on the surface, material left and not measured only (OI-9978).
+1. **"Generate current deviation data"** (a button in the playback dock, in a row "Deviation data:" under "Go to move"). `Application::start_current_deviation(playback, cursor)` takes the stock at the live cursor (a pause in the middle of a move included, so the point is found where the cut part on screen is, and its chip returns to exactly that cursor), reads the setup's part as the run did (a part file changed since the run is refused, decision 0492), builds the same deviation target (the part with the setup's held regions and tabs), runs `compare_classified` of the stock against it, builds the sample index of that comparison, and holds the result. It is a job ("generate deviation data", Jobs tab) and a stopped one holds nothing. The comparison has no reach classes (the enclosed and too-small classes of the run's comparison, which need the tool and a longer search): generated data has overcut, on the surface, material left and not measured only (OI-2354).
 2. **Two points, A and B.** The result takes the free place, A first; with both held, a third replaces the older one (the one held first). A × on a chip lets that point go first, so both can be kept. A new toolpath run discards both: they live in the `StockPlayback`, which a run replaces. Generating turns Deviation colours on, since the user asked to see them.
 3. **The compact form.** A held point keeps its comparison's sample index and its cut part coloured by whole triangles, with no picker (`StockSurface` with the picker off): the form of a frame shown while playing. `start_held_surface(playback, mark, refine)` gives it.
 4. **Refinement on screen.** When the cursor stands on a held point and playback is still, the compact form is shown at once and then the full form (faces across a band's edge in pieces, and the picker for the probe) is made under the lozenge ("Refining the colours… N%", no Stop). The full form is not kept: it is dropped when the cursor leaves, and made again from the samples when the cursor returns.
@@ -28,7 +28,7 @@ Decision 0740 colours only the cut part at the end of a setup's program. The own
 
 - **Keep three or more points.** Rejected by the owner's decision: two points, and a third replaces the older.
 - **Hold the full form.** About 400 MB on the baluster for the final cut part alone; the compact form with refinement on screen is the owner's choice, and the cap exists for it.
-- **Classify reach for a generated point.** A larger search for each point; left to OI-9978.
+- **Classify reach for a generated point.** A larger search for each point; left to OI-2354.
 
 ## Consequences
 
@@ -36,7 +36,7 @@ Decision 0740 colours only the cut part at the end of a setup's program. The own
 - `openchuck-ui`: the "Deviation data:" row, the marks, "[" and "]", the lozenge states, the scale title and rows, the setting.
 - User guide: *Simulation and deviation colours*, *Settings* and *Keyboard and shortcuts*; the release notes.
 
-## Not built, kept as OI-9978
+## Not built, kept as OI-2354
 
 The held points dimmed while the run is out of date, and kept when a new run shares the comparison (they are discarded with the playback); reach classes on a generated point; the lozenge's Stop reached by Tab after the view toolbar as its own stop (it is a button of the shell's view overlay as in decision 0740).
 

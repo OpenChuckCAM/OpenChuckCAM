@@ -1,6 +1,6 @@
 # 0749: Links between adjacent passes stay down where a straight move is proven safe (OP-14, OP-12, SET-09, NFR-06, NFR-07, NFR-12, GC-07; issues #1171 and #1160; lane toolpath-quality)
 
-- **Status:** Proposed by lane toolpath-quality. Not accepted: it changes the link rule of [0496](0496-low-links-between-finishing-passes.md) and [0033](0033-slice-14-rotary-roughing.md) item 6, and rotary roughing's output with it, so the project owner reads it before the pull request is merged.
+- **Status:** Accepted by the project owner on 11 Dec 2026. Originally: Proposed by lane toolpath-quality. It changes the link rule of [0496](0496-low-links-between-finishing-passes.md) and [0033](0033-slice-14-rotary-roughing.md) item 6, and rotary roughing's output with it, the project owner read it before the pull request was merged.
 - **Date:** 6 Dec 2026.
 - **Issues:** #1171 (simultaneous finishing retracts many times round a plain cylinder), #1160 (axial roughing wastes time with small retractions and moves).
 - **Amends:** 0496 item 1 and 0521 item 1 (what `low` does), and 0033 item 6 (roughing's lowered links).

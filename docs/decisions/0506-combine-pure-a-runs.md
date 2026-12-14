@@ -103,7 +103,7 @@ Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decisi
 
 ## Follow-up, 6 Dec 2026: the blisk's refused simultaneous finish was the same defect (issue #916, OI-2233)
 
-- **Status:** proposed on 6 Dec 2026, for the project owner's review. It records a cause and adds a test; it changes no rule of this decision and no product code.
+- **Status:** Accepted by the project owner on 11 Dec 2026 (proposed on 6 Dec 2026). It records a cause and adds a test; it changes no rule of this decision and no product code.
 
 **What was reported.** On `main` at `d1674b7` (0.63.0) the Makera Z1 program of the STL blisk's simultaneous finish in the axial pattern was refused by gate 2 with "line 180683: rotary counter reset is not at a reached declared boundary or does not match the controller", while the LinuxCNC program of the same toolpath was written and its replay matched ([decision 0695](0695-finishing-edges-points-and-ramps.md), Context; OI-2233).
 
