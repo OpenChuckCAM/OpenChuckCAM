@@ -2076,14 +2076,28 @@ impl Application {
         run: &crate::Regeneration,
         operation: OperationId,
     ) -> bool {
-        let chained = |project: &Project| {
-            status_keys(project)
-                .into_iter()
-                .find(|(id, _)| *id == operation)
-                .map(|(_, key)| key.chained)
-        };
-        let now = chained(self.project());
-        now.is_none() || now != chained(&run.project)
+        let now = self.chained_key_now(operation);
+        now.is_none() || now != self.chained_key_of_run(run, operation)
+    }
+
+    /// The chained key of `operation` in the project as it is: the keys are
+    /// kept per revision, so a repeat draw builds none (issue #1187).
+    fn chained_key_now(&self, operation: OperationId) -> Option<Key> {
+        self.status_keys()
+            .iter()
+            .find(|(id, _)| *id == operation)
+            .map(|(_, key)| key.chained)
+    }
+
+    /// The chained key of `operation` in the project `run` was made from:
+    /// the keys are kept by that project, so they are built once per run.
+    fn chained_key_of_run(&self, run: &crate::Regeneration, operation: OperationId) -> Option<Key> {
+        self.memo
+            .run_status_keys
+            .get(&run.project, || status_keys(&run.project))
+            .iter()
+            .find(|(id, _)| *id == operation)
+            .map(|(_, key)| key.chained)
     }
 
     /// The areas `operation`'s strategy could not reach in `run`, while the
@@ -2098,14 +2112,8 @@ impl Application {
         run: &'a crate::Regeneration,
         operation: OperationId,
     ) -> &'a [openchuck_path::Unreached] {
-        let chained = |project: &Project| {
-            status_keys(project)
-                .into_iter()
-                .find(|(id, _)| *id == operation)
-                .map(|(_, key)| key.chained)
-        };
-        let now = chained(self.project());
-        if now.is_none() || now != chained(&run.project) {
+        let now = self.chained_key_now(operation);
+        if now.is_none() || now != self.chained_key_of_run(run, operation) {
             return &[];
         }
         run.groups
@@ -3650,6 +3658,47 @@ mod tests {
             op
         ));
         assert!(app.operation_summary_is_outdated(&run, OperationId::new()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Issue #1187, NFR-04: the inspector asks whether a summary is outdated
+    /// on every draw. With the project and the run unchanged, no status keys
+    /// are made after the first draw: the project's are kept by revision and
+    /// the run's by the project it was made from. An edit still reads as
+    /// outdated, and a new run is keyed afresh.
+    #[test]
+    fn req_nfr_04_req_sim_13_the_summary_checks_build_no_status_keys_on_a_repeat_draw() {
+        let (mut app, op, dir) = one_operation_app("summary-keys-once");
+        let run = crate::Regeneration {
+            project: std::sync::Arc::new(app.project().clone()),
+            ..crate::Regeneration::default()
+        };
+        assert!(!app.operation_summary_is_outdated(&run, op));
+        assert!(app.operation_unreached(&run, op).is_empty());
+        let before = crate::cache::status_keys_made();
+        for _ in 0..5 {
+            assert!(!app.operation_summary_is_outdated(&run, op));
+            assert!(app.operation_unreached(&run, op).is_empty());
+        }
+        assert_eq!(
+            crate::cache::status_keys_made() - before,
+            0,
+            "no key vector is built for an unchanged project and run"
+        );
+        app.set_parameter(
+            op,
+            "feed",
+            Some(openchuck_project::ParameterValue::Number(321.0)),
+        )
+        .unwrap();
+        assert!(app.operation_summary_is_outdated(&run, op));
+        assert!(app.operation_summary_is_outdated(&run, op));
+        let next = crate::Regeneration {
+            project: std::sync::Arc::new(app.project().clone()),
+            ..crate::Regeneration::default()
+        };
+        assert!(!app.operation_summary_is_outdated(&next, op));
+        assert!(app.operation_summary_is_outdated(&run, op), "the old run");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -39,6 +39,9 @@ pub(crate) struct Answers {
     pub(crate) export_keys: Memo<u64, KeysAnswer>,
     /// The cache keys of the project a run was made from, with that project.
     pub(crate) run_keys: ByProject<KeysAnswer>,
+    /// The status keys of the project a run was made from, with that
+    /// project (issue #1187).
+    pub(crate) run_status_keys: ByProject<Vec<(OperationId, StatusKey)>>,
 }
 
 /// One answer and the stamp it was made at.

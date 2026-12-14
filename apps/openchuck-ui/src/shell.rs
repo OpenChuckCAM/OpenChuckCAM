@@ -300,6 +300,8 @@ pub struct Shell {
     #[cfg(test)]
     logged_clicks: Vec<String>,
     edit_guard: pending::Guard,
+    /// The inspector's kept summary of the selected operation (issue #1186).
+    summary_cache: inspector::SummaryCache,
     app: Option<Application>,
     /// The computer's physical memory, read once, which caps the memory for
     /// playback checkpoints at a quarter (decision record 0322 item 5).
@@ -550,6 +552,7 @@ impl Shell {
             #[cfg(test)]
             logged_clicks: Vec::new(),
             edit_guard: pending::Guard::default(),
+            summary_cache: inspector::SummaryCache::default(),
             app: None,
             physical_memory: crate::memory::physical(),
             sent_title: String::new(),

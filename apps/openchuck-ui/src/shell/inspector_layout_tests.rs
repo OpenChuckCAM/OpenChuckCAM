@@ -651,3 +651,56 @@ fn req_ui_14_a_sets_name_comes_before_its_remove_button_in_tab_order() {
     }
     assert_eq!(order, [name, cross]);
 }
+
+/// Issue #1186, NFR-04: the inspector keeps the selected operation's summary
+/// per run and operation, so repainting does not walk the operation's
+/// segments again; another operation or a new run works it out afresh.
+#[test]
+fn req_nfr_04_req_sim_13_the_inspector_keeps_the_operation_summary_between_repaints() {
+    use openchuck_app::project::id::OperationId;
+    let mut rig = super::pending_edit_tests::generated("inspector-summary-cache");
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    let first = rig.shell.summary_cache.computed();
+    assert!(first >= 1, "the first draw works the summary out");
+    for _ in 0..5 {
+        rig.frame(Vec::new());
+    }
+    assert_eq!(
+        rig.shell.summary_cache.computed(),
+        first,
+        "repainting with the run and selection unchanged works nothing out"
+    );
+    // Editing the project dims the figures but keeps the summary.
+    rig.shell
+        .app
+        .as_mut()
+        .unwrap()
+        .set_parameter(
+            op,
+            "stepover",
+            Some(openchuck_app::project::ParameterValue::Number(0.9)),
+        )
+        .unwrap();
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    let run = rig.shell.run.last().unwrap().clone();
+    assert!(
+        rig.shell
+            .app
+            .as_ref()
+            .unwrap()
+            .operation_summary_is_outdated(&run, op),
+        "the retained figures are marked outdated after an edit"
+    );
+    assert_eq!(rig.shell.summary_cache.computed(), first);
+    // Another operation, then a new run, recompute (the cache itself).
+    let mut cache = super::inspector::SummaryCache::default();
+    assert!(cache.get(&run, op).is_some());
+    assert!(cache.get(&run, op).is_some());
+    assert_eq!(cache.computed(), 1);
+    assert!(cache.get(&run, OperationId::new()).is_none());
+    assert_eq!(cache.computed(), 2, "another operation");
+    let another = std::sync::Arc::new((*run).clone());
+    assert!(cache.get(&another, op).is_some());
+    assert_eq!(cache.computed(), 3, "a new run");
+}
