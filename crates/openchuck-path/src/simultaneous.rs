@@ -1682,12 +1682,32 @@ fn run(
     } else {
         relief.passes
     };
+    // After every drop: the placement's refinement is built by then.
+    notes.extend(placement_note(input.surface));
     Ok(StrategyOutput {
         passes,
         notices: crate::strategy::notices(warnings, notes),
         unreached: found.unreached.into_iter().chain(gouged).collect(),
         shank_breaks,
     })
+}
+
+/// The note for drops placed on a tessellation refined to a target that the
+/// refinement stopped short of, at its limits (issue #1204): how close the
+/// refined surface came to the part's exact faces. `None` when it met its
+/// target or there is none.
+fn placement_note(surface: &dyn crate::surface::SurfaceSource) -> Option<Notice> {
+    let short = surface.placement_shortfall()?;
+    Some(
+        Notice::information(format!(
+            "the part's faces were refined to within {reached:.4} mm, not the {target:.4} mm \
+             asked, before refining reached its limits: in places the tool rests up to \
+             {reached:.4} mm from the exact faces, and the gouge check allows for that",
+            reached = short.reached,
+            target = short.target,
+        ))
+        .about(topic::TESSELLATION),
+    )
 }
 
 /// Where a layer move the Thorough gouge check could not prove starts: X,

@@ -817,7 +817,8 @@ fn generate_unnamed(
             Arc::new(
                 crate::surface_share::surface(brep, Some(&choice.faces))?
                     .with_exact_drops(exact)
-                    .with_refined_placement(refined),
+                    .with_refined_placement(refined)
+                    .with_cancel(context.cancel.clone()),
             )
         }
         (Some(brep), _) => Arc::new(
@@ -840,7 +841,8 @@ fn generate_unnamed(
                     }
                 })?
                 .with_exact_drops(exact)
-                .with_refined_placement(refined),
+                .with_refined_placement(refined)
+                .with_cancel(context.cancel.clone()),
         ),
         (None, _) => Arc::new(MeshSurface::new(mesh)?),
     };
@@ -953,7 +955,10 @@ fn generate_unnamed(
             model,
             file_hash,
             mesh,
-            Some(&crate::selection::FaceTriangles::of(brep, exact, refined)),
+            Some(
+                &crate::selection::FaceTriangles::of(brep, exact, refined)
+                    .with_cancel(context.cancel),
+            ),
         )?,
         _ => None,
     };

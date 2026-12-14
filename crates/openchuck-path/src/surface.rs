@@ -142,6 +142,17 @@ pub trait ParametricFace: Send + Sync + std::fmt::Debug {
     }
 }
 
+/// A refined placement that stopped short of its target
+/// ([`SurfaceSource::placement_shortfall`]), mm.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlacementShortfall {
+    /// The error each triangle of the placement's tessellation was to be
+    /// within of its face.
+    pub target: f64,
+    /// The largest error a triangle of it reached, above `target`.
+    pub reached: f64,
+}
+
 /// The selected surfaces of a part, as the strategies see them.
 ///
 /// Every query is in the model frame, whose X axis is the rotary axis.
@@ -236,6 +247,19 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
     /// face is held and one on an avoided face is recognised.
     fn contact_accuracy(&self) -> f64 {
         self.drop_accuracy()
+    }
+
+    /// For a source that places its drops on a tessellation refined to a
+    /// target error (decision record 0729, Q-O2), whether that refinement
+    /// stopped at its limits (on triangles, rounds or side length) with a
+    /// triangle still further from its face than the target: the target
+    /// and the error reached (issue #1204). `None` when the refinement met
+    /// its target, when the source places no drops so, or when no such
+    /// refinement has been built; asking builds none. A strategy that drops
+    /// on the source says so in a note after its drops. A wrapper forwards
+    /// it.
+    fn placement_shortfall(&self) -> Option<PlacementShortfall> {
+        None
     }
 
     /// The tool gap (decision record 0729, Q2; OP-12): how far the

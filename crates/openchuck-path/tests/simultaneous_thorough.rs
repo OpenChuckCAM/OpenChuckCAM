@@ -830,3 +830,113 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_on_the_axis_is_proven() {
         );
     }
 }
+
+/// The tube as a surface whose drops are placed on a tessellation refined
+/// to a target that the refinement stopped short of (issue #1204), as a
+/// STEP part's is where refining reached its limits.
+#[derive(Debug)]
+struct ShortOfTarget {
+    inner: MeshSurface,
+    short: Option<openchuck_path::surface::PlacementShortfall>,
+}
+
+impl SurfaceSource for ShortOfTarget {
+    fn bounds(&self) -> Aabb {
+        self.inner.bounds()
+    }
+    fn project(&self, point: Point3) -> Option<SurfacePoint> {
+        self.inner.project(point)
+    }
+    fn distance(&self, point: Point3) -> Option<f64> {
+        self.inner.distance(point)
+    }
+    fn within(&self, point: Point3, max_distance: f64) -> bool {
+        self.inner.within(point, max_distance)
+    }
+    fn cast_ray(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<RayHit> {
+        self.inner.cast_ray(origin, direction, max_distance)
+    }
+    fn tessellation(&self) -> &TriangleMesh {
+        self.inner.tessellation()
+    }
+    fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.inner.drop_tool(profile, line)
+    }
+    fn drop_tool_above(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: f64,
+    ) -> Option<Contact> {
+        self.inner.drop_tool_above(profile, line, at_least)
+    }
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &GapQuery,
+    ) -> Option<ToolGap> {
+        self.inner.tool_gap(profile, line, query)
+    }
+    fn drop_on_part(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.inner.drop_on_part(profile, line)
+    }
+    fn placement_shortfall(&self) -> Option<openchuck_path::surface::PlacementShortfall> {
+        self.short
+    }
+}
+
+#[test]
+fn req_op_12_a_refinement_stopped_short_of_its_target_is_reported() {
+    // Issue #1204: with the Thorough gouge check on, a flat end or bull nose
+    // on a STEP part rests on the part refined to within a target of its
+    // exact faces. Where refining stops at its limits first, the operation
+    // says how close the refined surface came, so the user is not told the
+    // tool rests closer than it does. A surface that met its target, or
+    // has none, adds nothing.
+    use openchuck_path::surface::PlacementShortfall;
+    let generate_on = |short: Option<PlacementShortfall>| {
+        let f = Fixture::new(MeshSurface::new(&tube(1.0)).unwrap(), 9.0, &ball(3.0));
+        let surface = ShortOfTarget {
+            inner: MeshSurface::new(&tube(1.0)).unwrap(),
+            short,
+        };
+        let input = StrategyInput {
+            surface: &surface,
+            ..f.input()
+        };
+        let mut v: BTreeMap<String, ParameterValue> = [
+            (names::STEPOVER, 2.0),
+            (names::TOLERANCE, TOLERANCE),
+            (names::FEED, 300.0),
+            (names::PLUNGE_FEED, 100.0),
+        ]
+        .into_iter()
+        .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
+        .collect();
+        v.insert(
+            parameter::THOROUGH_CHECK.to_owned(),
+            ParameterValue::Flag(true),
+        );
+        run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap()
+    };
+    let about = |path: &GeneratedPath| {
+        path.notices
+            .iter()
+            .filter(|n| n.text.contains("refined"))
+            .map(|n| n.text.clone())
+            .collect::<Vec<_>>()
+    };
+    let short = generate_on(Some(PlacementShortfall {
+        target: 0.003_125,
+        reached: 0.0054,
+    }));
+    let said = about(&short);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("0.0054 mm") && said[0].contains("0.0031 mm"),
+        "{}",
+        said[0]
+    );
+    assert!(about(&generate_on(None)).is_empty());
+}

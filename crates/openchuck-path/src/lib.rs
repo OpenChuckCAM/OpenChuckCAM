@@ -160,8 +160,8 @@ pub use strategy::{
     StrategyInput, StrategyOutput, generate, generate_in_region, generate_in_zones,
 };
 pub use surface::{
-    FaceClosest, FacePosition, FaceRef, MeshSurface, ParametricFace, RayHit, SurfacePoint,
-    SurfaceSource, Uv,
+    FaceClosest, FacePosition, FaceRef, MeshSurface, ParametricFace, PlacementShortfall, RayHit,
+    SurfacePoint, SurfaceSource, Uv,
 };
 pub use swarf::Swarf;
 pub use words::{counted, settle};

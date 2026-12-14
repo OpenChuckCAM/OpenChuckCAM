@@ -1250,3 +1250,141 @@ fn req_imp_02_the_ray_cull_keeps_a_near_miss_the_solve_accepts_on_a_large_face()
     };
     assert_eq!(bits(&got), bits(&grid), "the culled query differs");
 }
+
+/// UI-09 (issue #1205): a cancel while a STEP part's refined tessellation is
+/// built is seen within the refinement, not when it ends: the refinement
+/// stops at the next round (or batch of splits), gives nothing, and keeps
+/// nothing, so a later job over the same base builds the whole mesh, the
+/// same as one never cancelled.
+#[test]
+fn req_ui_09_a_cancel_during_a_refinement_stops_it_and_keeps_nothing() {
+    use super::BrepSurface;
+    use crate::refine::TEST_ROUND;
+    use openchuck_types::job::CancelToken;
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let model = openchuck_testkit::brep::shouldered_shaft(8);
+    let target = 0.0025;
+    let rounds = Rc::new(Cell::new(0_u32));
+    let counted = Rc::clone(&rounds);
+    let set_hook = |f: Option<Box<dyn FnMut(u32)>>| TEST_ROUND.with(|h| *h.borrow_mut() = f);
+    // The reference, never cancelled, and how many rounds it takes.
+    set_hook(Some(Box::new(move |_| counted.set(counted.get() + 1))));
+    let whole = BrepSurface::new(&model)
+        .unwrap()
+        .refined_for(target)
+        .unwrap();
+    set_hook(None);
+    let full_rounds = rounds.get();
+    assert!(
+        full_rounds >= 3,
+        "the fixture refines in {full_rounds} rounds"
+    );
+    // A job cancelled as its second round starts.
+    let cancel = CancelToken::new();
+    let surface = BrepSurface::new(&model)
+        .unwrap()
+        .with_cancel(cancel.clone());
+    let later = BrepSurface::from_base(surface.base());
+    surface.gap_data();
+    rounds.set(0);
+    let counted = Rc::clone(&rounds);
+    set_hook(Some(Box::new(move |round| {
+        counted.set(counted.get() + 1);
+        if round == 1 {
+            cancel.cancel();
+        }
+    })));
+    let got = surface.refined_for(target);
+    set_hook(None);
+    assert!(got.is_none(), "a cancelled refinement gave a mesh");
+    assert_eq!(rounds.get(), 2, "it went on after the cancel");
+    assert!(
+        surface.shared.refined.lock().unwrap().is_empty(),
+        "a cancelled refinement was kept"
+    );
+    // Asked again once cancelled, it starts no work.
+    rounds.set(0);
+    let counted = Rc::clone(&rounds);
+    set_hook(Some(Box::new(move |_| counted.set(counted.get() + 1))));
+    assert!(surface.refined_for(target).is_none());
+    set_hook(None);
+    assert_eq!(rounds.get(), 0);
+    // A later job over the same base builds the whole mesh.
+    let again = later.refined_for(target).unwrap();
+    assert_eq!(again.0.mesh, whole.0.mesh);
+    assert_eq!(
+        again
+            .0
+            .errors
+            .iter()
+            .map(|e| e.to_bits())
+            .collect::<Vec<_>>(),
+        whole
+            .0
+            .errors
+            .iter()
+            .map(|e| e.to_bits())
+            .collect::<Vec<_>>()
+    );
+}
+
+/// Issue #1204: where refinement stops at its caps with a triangle still
+/// further from its face than the placement's target, the surface says so,
+/// with the error the refined tessellation reached; once refined within the
+/// target, or before any refinement was built, it says nothing. Asking
+/// builds nothing.
+#[test]
+fn req_op_12_a_placement_refinement_stopped_at_its_caps_says_how_close_it_came() {
+    use super::BrepSurface;
+    use crate::cutter::ToolLine;
+    use crate::refine::TEST_MAX_TRIANGLES;
+    use crate::surface::SurfaceSource;
+    use openchuck_types::geometry::{UnitVec3, Vec3};
+    use openchuck_types::tool::profile::{ProfilePoint, ProfileSegment, ToolProfile};
+    let target = 0.003_125;
+    let model = openchuck_testkit::brep::banded_cylinder(10.0, 30.0, &[10.0, 20.0]);
+    let flat = ToolProfile {
+        segments: vec![
+            ProfileSegment::Line {
+                to: ProfilePoint::new(1.5, 0.0),
+            },
+            ProfileSegment::Line {
+                to: ProfilePoint::new(1.5, 16.0),
+            },
+        ],
+    }
+    .validate()
+    .unwrap();
+    let line = ToolLine {
+        origin: Point3::new(15.0, 0.0, 30.0),
+        axis: UnitVec3::new(Vec3::new(0.0, 0.0, -1.0)).unwrap(),
+    };
+    let with_cap = |cap: Option<usize>| {
+        TEST_MAX_TRIANGLES.with(|c| c.set(cap));
+        let part = BrepSurface::new(&model)
+            .unwrap()
+            .with_refined_placement(Some(target));
+        let before = part.placement_shortfall();
+        assert!(part.drop_tool(&flat, &line).is_some());
+        let after = part.placement_shortfall();
+        TEST_MAX_TRIANGLES.with(|c| c.set(None));
+        (part, before, after)
+    };
+    // Capped before the first split: the import's chords, 0.0054 mm inside
+    // a cylinder of 96 sides of radius 10.
+    let (part, before, after) = with_cap(Some(0));
+    assert_eq!(before, None, "nothing was refined yet");
+    let short = after.expect("refinement stopped short and said nothing");
+    assert!(short.target.to_bits() == target.to_bits());
+    assert!(short.reached > target, "{short:?}");
+    assert!(part.contact_accuracy() >= short.reached);
+    // Uncapped, the same part meets its target and says nothing.
+    let (_, _, after) = with_cap(None);
+    assert_eq!(after, None);
+    // With no refined placement there is nothing to say.
+    assert_eq!(
+        BrepSurface::new(&model).unwrap().placement_shortfall(),
+        None
+    );
+}

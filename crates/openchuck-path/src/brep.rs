@@ -2576,6 +2576,9 @@ pub struct BrepSurface {
     /// The target error of the refined tessellation that drops are placed
     /// on, when the host asked for it ([`Self::with_refined_placement`]).
     placement: Option<f64>,
+    /// The job's cancel flag, which a refinement this surface starts
+    /// watches ([`Self::with_cancel`]).
+    cancel: Option<openchuck_types::job::CancelToken>,
 }
 
 /// The faces of a [`BrepSurface`], their tessellation and what is built from
@@ -2719,6 +2722,7 @@ impl BrepSurface {
             shared: base.0,
             exact_drops: false,
             placement: None,
+            cancel: None,
         }
     }
 
@@ -2772,6 +2776,7 @@ impl BrepSurface {
             }),
             exact_drops: false,
             placement: None,
+            cancel: None,
         })
     }
 
@@ -2785,6 +2790,11 @@ impl BrepSurface {
     /// base, which would take the lock again on the same thread. Two
     /// threads that miss together each build one and the first published
     /// is kept.
+    ///
+    /// A refinement watches this surface's cancel flag ([`Self::with_cancel`],
+    /// issue #1205): once it is set, `None` comes back within a batch of
+    /// splits and nothing is kept, so a later job over the same base builds
+    /// the whole mesh.
     fn refined_for(
         &self,
         target: f64,
@@ -2810,7 +2820,8 @@ impl BrepSurface {
             &gap.errors,
             target,
             self.shared.deflection,
-        );
+            self.cancel.as_ref(),
+        )?;
         let surface = MeshSurface::new(&r.mesh).ok()?;
         let made = std::sync::Arc::new((r, surface));
         let mut kept = self.shared.refined.lock().ok()?;
@@ -2901,6 +2912,18 @@ impl BrepSurface {
     #[must_use]
     pub fn with_exact_drops(mut self, exact: bool) -> Self {
         self.exact_drops = exact;
+        self
+    }
+
+    /// This source with the job's cancel flag: a refined tessellation it
+    /// builds ([`Self::with_refined_placement`], and the tool gap's) stops
+    /// soon after the flag is set and is not kept (issue #1205). The
+    /// queries that needed it then answer on the import's tessellation;
+    /// the job, being cancelled, discards what they answer. A host sets it
+    /// on every surface of a job that can be cancelled.
+    #[must_use]
+    pub fn with_cancel(mut self, cancel: openchuck_types::job::CancelToken) -> Self {
+        self.cancel = Some(cancel);
         self
     }
 
@@ -3588,5 +3611,16 @@ impl SurfaceSource for BrepSurface {
             .placement_mesh()
             .map_or_else(|| self.gap_data().largest, |r| r.0.largest);
         target.max(reached).max(self.drop_accuracy())
+    }
+
+    fn placement_shortfall(&self) -> Option<crate::surface::PlacementShortfall> {
+        // The refinement the drops were placed on, if one was built: asking
+        // builds none (a drop placed on the import's tessellation, which
+        // met the target, built none either).
+        let target = self.placement?;
+        let kept = self.shared.refined.lock().ok()?;
+        let (_, refined) = kept.iter().find(|(k, _)| *k == target.to_bits())?;
+        let reached = refined.0.largest;
+        (reached > target).then_some(crate::surface::PlacementShortfall { target, reached })
     }
 }
