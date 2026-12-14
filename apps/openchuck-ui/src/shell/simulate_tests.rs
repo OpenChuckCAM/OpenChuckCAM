@@ -2460,3 +2460,68 @@ fn req_ui_10_the_locate_moved_project_dialog_pauses_playback() {
         "closing the dialog does not resume playback"
     );
 }
+
+/// Whether the footer draws the units switch (its "in" button).
+fn footer_units(rig: &Rig) -> bool {
+    rig.visible_text_rects()
+        .into_iter()
+        .any(|(text, rect)| text == "in" && rect.top() > rig.size.y - 48.0)
+}
+
+/// Issue #1260 (UI-10, UI-14): the width the footer's full row needs is
+/// measured again when what it holds changes. Going compact on Simulate
+/// (two actions), then switching to Setup at a width where Setup's shorter
+/// row fits, draws the units switch again, with no stale
+/// width keeping them hidden, and no control cut off takes a Tab stop.
+#[test]
+fn req_ui_10_req_ui_14_the_footer_leaves_compact_when_the_new_step_fits() {
+    let mut rig = simulated("focus-footer-remeasured");
+    rig.size.x = 1600.0;
+    rig.settle();
+    assert!(footer_units(&rig), "Simulate's full row at a wide window");
+    // Narrow the window until Simulate's footer goes compact.
+    let mut width = 1600.0;
+    while footer_units(&rig) {
+        width -= 10.0;
+        assert!(width > 300.0, "Simulate's footer never went compact");
+        rig.size.x = width;
+        rig.settle();
+    }
+    // Setup's row is shorter: at this width it fits and is drawn whole.
+    rig.shell.open_step(Step::Setup);
+    rig.settle();
+    assert!(
+        footer_units(&rig),
+        "Setup's full row fits at {width}: the units switch is drawn again"
+    );
+    let mut units = false;
+    for _ in 0..200 {
+        rig.tab(false);
+        if crate::focus::focused_region(&rig.ctx) != Some(("main window", 8)) {
+            continue;
+        }
+        if let Some(r) = rig.focused() {
+            assert!(
+                r.rect.left() >= 0.0 && r.rect.right() <= rig.size.x,
+                "Tab stops on {:?}, outside the window",
+                r.rect
+            );
+            units |= r.rect.height() > 0.0;
+        }
+    }
+    assert!(units, "Tab reaches the footer");
+    // Back on Simulate the row does not fit again: compact, with no flicker
+    // from one frame to the next.
+    rig.shell.open_step(Step::Simulate);
+    rig.settle();
+    let mut states = Vec::new();
+    for _ in 0..6 {
+        rig.frame(Vec::new());
+        states.push(footer_units(&rig));
+    }
+    assert!(
+        states.windows(2).all(|w| w[0] == w[1]),
+        "no oscillation between compact and full: {states:?}"
+    );
+    assert!(!states[0], "Simulate is compact again");
+}
