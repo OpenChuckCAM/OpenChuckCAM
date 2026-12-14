@@ -1035,8 +1035,10 @@ type Proof = (f64, Option<Point3>, Option<(f64, Option<u32>)>, bool);
 
 /// The deepest surface point a failed check found on the part, if it found
 /// one: a gap with a real value (a finite upper bound) is at a point of a
-/// face; one without is at the tool's tip ([`crate::gap::ToolGap::at`]),
-/// which is not on the part.
+/// face; one without may be at the tool's tip, which is not on the part, or
+/// at the face point under a value found whose upper bound is unbounded
+/// ([`crate::gap::ToolGap::at`] says both), so the infinite upper bound is
+/// taken for no witness and the point is not used.
 fn surface_witness(g: &crate::gap::ToolGap) -> Option<Point3> {
     g.upper.is_finite().then_some(g.at)
 }
