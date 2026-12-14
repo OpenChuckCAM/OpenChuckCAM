@@ -3018,7 +3018,7 @@ impl<'a> Plan<'a> {
         {
             let dropped = self.input.surface.drop_tool(self.drop_profile, &line);
             if let Some(contact) = dropped
-                && let Some(drive) = self.drive_of_round_tip(track, x, th, &line, contact)
+                && let Some(drive) = self.drive_of_round_tip(track, th, &line, contact)
             {
                 return Some(drive);
             }
@@ -3050,7 +3050,6 @@ impl<'a> Plan<'a> {
     fn drive_of_round_tip(
         &self,
         track: &Track,
-        x: f64,
         th: f64,
         line: &ToolLine,
         first: Contact,
