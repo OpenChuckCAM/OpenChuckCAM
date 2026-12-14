@@ -78,10 +78,16 @@ struct Section {
 fn sections(lines: &[&str]) -> Vec<Section> {
     // A `## ` line inside an HTML comment is no heading.
     let commented = comment_mask(lines);
+    // Nor is one inside a fenced code block.
+    let fenced = fence_mask(lines, &commented);
     let starts: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter(|(i, l)| !commented.get(*i).copied().unwrap_or(false) && l.starts_with("## "))
+        .filter(|(i, l)| {
+            !commented.get(*i).copied().unwrap_or(false)
+                && !fenced.get(*i).copied().unwrap_or(false)
+                && l.starts_with("## ")
+        })
         .map(|(i, _)| i)
         .collect();
     starts
@@ -98,6 +104,36 @@ fn sections(lines: &[&str]) -> Vec<Section> {
             end: starts.get(k + 1).copied().unwrap_or(lines.len()),
         })
         .collect()
+}
+
+/// The lines inside a fenced code block, the fence lines included; fences in comments are ignored.
+fn fence_mask(lines: &[&str], commented: &[bool]) -> Vec<bool> {
+    let mut mask = vec![false; lines.len()];
+    let mut fence: Option<char> = None;
+    for (i, line) in lines.iter().enumerate() {
+        if commented.get(i).copied().unwrap_or(false) {
+            continue;
+        }
+        let trimmed = line.trim_start();
+        let marker = ['`', '~']
+            .into_iter()
+            .find(|&c| trimmed.starts_with(&c.to_string().repeat(3)));
+        match (fence, marker) {
+            (None, Some(c)) => fence = Some(c),
+            (Some(open), Some(c)) if open == c => {
+                if let Some(flag) = mask.get_mut(i) {
+                    *flag = true;
+                }
+                fence = None;
+                continue;
+            }
+            _ => {}
+        }
+        if let (Some(_), Some(flag)) = (fence, mask.get_mut(i)) {
+            *flag = true;
+        }
+    }
+    mask
 }
 
 fn dev_section(lines: &[&str]) -> Option<Section> {
@@ -1558,6 +1594,7 @@ pub fn start_release_file(root: &Path, version: &str, into_existing: bool) -> Re
 pub fn version_subsection(text: &str, version: &str, heading: &str) -> Option<String> {
     let lines: Vec<&str> = text.lines().collect();
     let commented = comment_mask(&lines);
+    let fenced = fence_mask(&lines, &commented);
     let section = sections(&lines)
         .into_iter()
         .find(|s| heading_version(&s.heading) == Some(version))?;
@@ -1567,22 +1604,12 @@ pub fn version_subsection(text: &str, version: &str, heading: &str) -> Option<St
             && lines.get(i).is_some_and(|l| l.trim() == wanted)
     })?;
     let mut body = Vec::new();
-    let mut fence: Option<char> = None;
     for i in start + 1..section.end {
         if commented.get(i).copied().unwrap_or(false) {
             continue;
         }
         let line = lines.get(i).copied().unwrap_or("");
-        let trimmed = line.trim_start();
-        let marker = ['`', '~']
-            .into_iter()
-            .find(|&c| trimmed.starts_with(&c.to_string().repeat(3)));
-        match (fence, marker) {
-            (None, Some(c)) => fence = Some(c),
-            (Some(open), Some(c)) if open == c => fence = None,
-            _ => {}
-        }
-        if fence.is_none() && marker.is_none() && line.starts_with('#') {
+        if !fenced.get(i).copied().unwrap_or(false) && line.starts_with('#') {
             break;
         }
         body.push(line);

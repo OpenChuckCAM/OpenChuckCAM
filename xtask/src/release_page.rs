@@ -114,6 +114,7 @@ fn has_relative_link(text: &str) -> bool {
     let reference = text.lines().any(|line| {
         let line = line.trim_start();
         line.starts_with('[')
+            && !line.starts_with("[^")
             && line.split_once("]:").is_some_and(|(label, dest)| {
                 !label.contains(']') && {
                     let dest = dest.trim_start().trim_start_matches('<');

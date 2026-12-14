@@ -586,6 +586,7 @@ fn workflow_step(workflow: &str, name: &str) -> Option<String> {
 fn live_lines(step: &str) -> String {
     step.lines()
         .filter(|l| !l.trim_start().starts_with('#'))
+        .map(|l| l.split_once(" #").map_or(l, |(code, _)| code))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -642,7 +643,7 @@ fn req_nfr_02_every_windows_build_checks_its_installer_and_a_release_runs_the_up
 
     // The release workflow passes its own kind (release or dry-run), never a literal nightly, so
     // a release and a dry run reach the update test.
-    let release = workflow("release.yml");
+    let release = live_lines(&workflow("release.yml"));
     assert!(release.contains("uses: ./.github/workflows/build-archives.yml"));
     assert!(release.contains("kind: ${{ needs.plan.outputs.kind }}"));
     assert!(release.contains("kind=release") && release.contains("kind=dry-run"));
@@ -678,4 +679,16 @@ fn req_nfr_02_a_commented_out_installer_command_does_not_count() {
         two.contains("cargo xtask windows-installer check "),
         "{two}"
     );
+}
+
+/// Comments of any kind do not change what the workflow test sees (issue #1251): a command or a
+/// `kind=` assignment that is only in a comment is not there, and a comment that mentions
+/// `kind: nightly` does not put it there.
+#[test]
+fn req_nfr_02_comments_in_a_workflow_do_not_count_whole_line_or_trailing() {
+    let text = "      # kind=dry-run is set below\n      run: echo kind=release # kind=dry-run\n      # kind: nightly was removed\n";
+    let live = live_lines(text);
+    assert!(live.contains("kind=release"), "{live}");
+    assert!(!live.contains("kind=dry-run"), "{live}");
+    assert!(!live.contains("kind: nightly"), "{live}");
 }

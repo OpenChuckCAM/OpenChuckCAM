@@ -168,3 +168,18 @@ fn issue_1247_dry_run_preview_links_notes_at_the_commit_when_there_is_no_tag() {
     let step = &step[..end];
     assert!(step.contains("--tag \"${TAG:-$SHA}\""), "{step}");
 }
+
+#[test]
+fn issue_1247_a_footnote_definition_is_no_relative_link() {
+    let n = notes("Values are unconfirmed[^1].\n\n[^1]: Measured on one machine only.");
+    assert!(render(&template(), &inputs(&n, None)).is_ok());
+    let n = notes("Values are unconfirmed[^1].\n\n[^1]: See [it](start/limits.md).");
+    assert!(render(&template(), &inputs(&n, None)).is_err());
+}
+
+#[test]
+fn issue_1247_a_fenced_second_level_heading_line_stays_in_the_before_text() {
+    let n = notes("Run:\n\n```sh\n## step 2\ncargo xtask check\n```\n\nThen read the warning.");
+    let page = render(&template(), &inputs(&n, None)).unwrap();
+    assert!(page.contains("## step 2\ncargo xtask check\n```\n\nThen read the warning."));
+}

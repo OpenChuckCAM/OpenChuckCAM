@@ -2076,3 +2076,11 @@ fn issue_1247_version_subsection_keeps_a_fenced_shell_comment() {
     assert!(body.contains("Then read the warning."), "{body}");
     assert!(!body.contains("Known limitations"), "{body}");
 }
+
+#[test]
+fn issue_1247_a_fenced_second_level_heading_does_not_end_the_version_section() {
+    let text = "# Release notes\n\n## 1.2.3\n\n### Before you use it\n\n```sh\n## step 2\ncargo xtask check\n```\n\nThen read the warning.\n\n## 1.2.2\n\nOlder.\n";
+    let body = version_subsection(text, "1.2.3", "Before you use it").unwrap();
+    assert!(body.contains("cargo xtask check\n```"), "{body}");
+    assert!(body.ends_with("Then read the warning."), "{body}");
+}
