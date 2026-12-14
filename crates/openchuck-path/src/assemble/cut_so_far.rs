@@ -15,8 +15,12 @@
 //! through, so it can see more material than is left, never less:
 //!
 //! - **Positions.** Each cutting move is sampled at most a quarter of the
-//!   tool radius apart, in the machine's coordinates, as the move is posted.
-//!   What the tool sweeps between two samples is not counted.
+//!   tool radius apart, in the machine's coordinates, as the move is posted,
+//!   except that one move is given at most `MOST_PER_MOVE` (10,000) samples,
+//!   which takes precedence on a very long move with a small tool (a 0.2 mm
+//!   tool, a move over 250 mm): its samples are then wider apart. What the
+//!   tool sweeps between two samples is not counted, so a wider spacing
+//!   only counts less as cut and a ramp can only start higher than needed.
 //! - **The tool.** Its cutting part only, up to the flute length (the
 //!   profile's top), not the shank. Inside it, a stack of cylinders round
 //!   the axis: the one of radius `r` starts at the profile's height at `r`.
@@ -64,7 +68,10 @@ const PROFILE_SAMPLES: u32 = 4096;
 /// Positions sampled per tool radius along a cutting move.
 const PER_RADIUS: f64 = 4.0;
 
-/// The most positions sampled along one move.
+/// The most positions sampled along one move. It bounds the record's size
+/// and takes precedence over [`PER_RADIUS`]: on a move longer than
+/// `MOST_PER_MOVE` quarter radii the spacing is wider, which counts less
+/// as cut and so is safe (decision 0750).
 const MOST_PER_MOVE: usize = 10_000;
 
 /// The most steps along one probe line.
@@ -182,6 +189,39 @@ fn arc(a: Point3, b: Point3) -> Arc {
     }
 }
 
+/// Pushes the points of `profile` strictly between `from` and `to`, at radii
+/// that halve the interval, until no two neighbours differ in height by
+/// more than `step`. The profile does not fall outwards, so only the
+/// heights need splitting; the radius never needs more than the halves.
+fn subdivide(
+    profile: &RevolvedProfile,
+    from: (f64, f64),
+    to: (f64, f64),
+    step: f64,
+    out: &mut Vec<(f64, f64)>,
+) -> Option<()> {
+    /// Halvings of one sample interval, far below any rounding of the radius.
+    const DEPTH: u32 = 40;
+    fn go(
+        profile: &RevolvedProfile,
+        from: (f64, f64),
+        to: (f64, f64),
+        step: f64,
+        depth: u32,
+        out: &mut Vec<(f64, f64)>,
+    ) -> Option<()> {
+        if to.1 - from.1 <= step || depth == 0 {
+            return Some(());
+        }
+        let r = 0.5 * (from.0 + to.0);
+        let mid = (r, profile.height_at(r)?);
+        go(profile, from, mid, step, depth - 1, out)?;
+        out.push(mid);
+        go(profile, mid, to, step, depth - 1, out)
+    }
+    go(profile, from, to, step, DEPTH, out)
+}
+
 fn wrap(sector: i64) -> u16 {
     sector.rem_euclid(i64::from(SECTORS)) as u16
 }
@@ -208,9 +248,19 @@ impl CutSoFar {
         let mut rings: Vec<(f64, f64)> = Vec::new();
         let mut last: Option<(f64, f64)> = None;
         let mut previous = (0.0, profile.height_at(0.0)?);
+        let mut samples: Vec<(f64, f64)> = Vec::new();
         for i in 1..=PROFILE_SAMPLES {
             let r = radius * f64::from(i) / f64::from(PROFILE_SAMPLES);
-            let floor = profile.height_at(r)?;
+            let next = (r, profile.height_at(r)?);
+            // Near the rim of a ball the profile is almost vertical: two
+            // neighbouring samples can differ in height by more than a step
+            // (issue #1269), so that interval is subdivided.
+            subdivide(profile, previous, next, step, &mut samples)?;
+            samples.push(next);
+            previous = next;
+        }
+        let mut previous = (0.0, profile.height_at(0.0)?);
+        for (r, floor) in samples {
             // The height of a convex profile never falls outwards; a floor
             // that did would not be within the tool.
             if floor < previous.1 - 1e-9 {
@@ -1123,6 +1173,59 @@ mod tests {
         assert!(spans.is_empty(), "{spans:?}");
         cut.covered(origin, down, (0.0, 25.0), &mut spans);
         assert!(!spans.is_empty());
+    }
+
+    #[test]
+    fn req_op_11_req_op_12_a_move_is_sampled_a_quarter_radius_apart_up_to_the_cap() {
+        // Issue #1270: a 0.2 mm ball is sampled every 0.025 mm, so a move of
+        // 200 mm takes 8,000 samples, and one of 400 mm would take 16,000
+        // but is held to the cap, the samples then wider than a quarter of
+        // the radius. The module's documentation says so.
+        use crate::strategy::CutPoint;
+        use openchuck_types::machine::MachineProfile;
+        let rotary = RotaryMapping::of_profile(&MachineProfile::example_x_rotary());
+        let profile = ball(0.2);
+        let along = |x: f64| CutPoint {
+            tip: rotary.to_model(
+                AxisPosition {
+                    along: x,
+                    across: 0.0,
+                    height: 0.0,
+                },
+                Degrees(0.0),
+            ),
+            a: Degrees(0.0),
+            contact: Point3::new(x, 0.0, 0.0),
+        };
+        let mut cut = CutSoFar::new(&profile).unwrap();
+        cut.add_pass(&rotary, &[along(0.0), along(200.0)], &[]);
+        assert_eq!(cut.positions.len(), 1 + 8_000);
+        let mut cut = CutSoFar::new(&profile).unwrap();
+        cut.add_pass(&rotary, &[along(0.0), along(400.0)], &[]);
+        assert_eq!(cut.positions.len(), 1 + MOST_PER_MOVE);
+    }
+
+    #[test]
+    fn req_op_11_req_op_12_a_ball_ends_cylinders_differ_by_at_most_the_step_at_the_rim() {
+        // Issue #1269: near a ball's rim the profile is almost vertical, so
+        // two neighbouring samples of it can differ in height by more than a
+        // 48th of the radius (0.066 mm against 0.0625 for a 6 mm ball).
+        // The stack is refined there, and every cylinder lies in the tool.
+        for diameter in [6.0, 3.0, 12.0] {
+            let profile = ball(diameter);
+            let cut = record(&profile, &[]);
+            let step = cut.radius / 48.0 + 1e-9;
+            let mut before = (0.0, profile.height_at(0.0).unwrap());
+            for &(r, floor) in &cut.rings {
+                assert!(r - before.0 <= step, "{diameter}: radius {before:?} {r}");
+                assert!(floor - before.1 <= step, "{diameter}: height {before:?} {floor}");
+                // Within the tool: no higher than the profile at its radius.
+                assert!(floor <= profile.height_at(r).unwrap() + 1e-9);
+                before = (r, floor);
+            }
+            // The full-radius cylinder is kept.
+            assert_eq!(cut.rings.last().map(|&(r, _)| r), Some(diameter / 2.0));
+        }
     }
 
     #[test]
