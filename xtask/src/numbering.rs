@@ -424,6 +424,7 @@ fn current(text: &str) -> String {
         .iter()
         .filter_map(|label| history.find(label))
         .chain(plain_follow_up(history))
+        .chain(second_proposed(history))
         .min();
     match follow_up {
         Some(at) => format!("{now}{}", &history[at..]),
@@ -449,6 +450,15 @@ fn plain_follow_up(history: &str) -> Option<usize> {
         })
         .map(|(at, _)| at)
         .min()
+}
+
+/// Where a second "Proposed by lane" starts in the history text. The first one is the record's
+/// original Status; a second one is a follow-up that was added later, whatever it is labelled.
+fn second_proposed(history: &str) -> Option<usize> {
+    history
+        .match_indices("proposed by lane")
+        .nth(1)
+        .map(|(at, _)| at)
 }
 
 fn says_not_yet(lower: &str) -> bool {
@@ -1060,6 +1070,22 @@ mod tests {
             let head = with_record("0277-x.md", &format!("{OLD}\n{added}\n"), &base.index);
             assert!(!check_accepted(&base, &head).is_empty(), "{added}");
         }
+    }
+
+    #[test]
+    fn a_second_proposed_after_the_history_is_a_pending_follow_up() {
+        let history = "Accepted by the project owner on 6 Dec 2026, relayed (decision 0049). Originally: Proposed by lane SIM-UX.";
+        for tail in [
+            " New 13 Dec 2026: Verification (SE-4), Proposed by lane X.",
+            " Verification (SE-4) Proposed by lane X",
+        ] {
+            assert!(!status_of(&format!("{history}{tail}")).is_empty(), "{tail}");
+        }
+        assert!(status_of(history).is_empty());
+        let base = with_record("0277-x.md", OLD, "| [0277](0277-x.md) | T | Accepted |\n");
+        let added = format!("{OLD} Originally: Proposed by lane A. New 1 Dec: Proposed by lane B.");
+        let head = with_record("0277-x.md", &format!("{OLD}\n{added}\n"), &base.index);
+        assert!(!check_accepted(&base, &head).is_empty());
     }
 
     #[test]
