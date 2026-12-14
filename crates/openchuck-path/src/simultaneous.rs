@@ -3844,10 +3844,14 @@ impl<'a> Plan<'a> {
                     }
                     // A raised tool where the region forbids cutting is no
                     // cut point (issue #1222): the move is kept unraised
-                    // only within the tolerance, and otherwise the pass
-                    // breaks there, as at the region's edge.
+                    // only where it neither cuts in past the tolerance nor
+                    // jumps further than the tool's reach (read at its
+                    // middle alone, a move that jumps is not tested away
+                    // from it, as a move with no middle is not, issue
+                    // #1009), and otherwise the pass breaks there, as at the
+                    // region's edge.
                     let forbidden = raise && mid_drop.is_some_and(|c| self.forbids(&mid_line, &c));
-                    if error > self.tolerance && forbidden {
+                    if forbidden && (error > self.tolerance || jumps) {
                         out.points.push(None);
                         broken = true;
                     } else if error > self.tolerance && !self.thorough {
@@ -6834,5 +6838,75 @@ mod tests {
                 assert_eq!(from.map(|n| n.t.to_bits()), Some(b.t.to_bits()));
             }
         }
+    }
+
+    /// Issue #1222, a move that jumps. Along the face Y 5 of the square
+    /// bar, from X 4 to X 8 at 30 degrees, the tip travels 4 mm, further
+    /// than the tool's reach, and the straight move's middle rests on the
+    /// face within the tolerance, at X 6, where the region is not selected.
+    /// After the last halving such a move is kept only through the raised
+    /// tool; the region forbids it, and a move that jumps is read at its
+    /// middle alone, so it is not fed across: the pass breaks there, with
+    /// the Thorough gouge check off. Before, it was kept as one cut.
+    #[test]
+    fn req_op_12_a_move_that_jumps_past_a_forbidden_raise_breaks_the_pass() {
+        let square = [(-5.0, -5.0), (5.0, -5.0), (5.0, 5.0), (-5.0, 5.0)];
+        let surface =
+            crate::MeshSurface::new(&openchuck_testkit::parts::prism(&square, 0.0, 12.0, 24))
+                .unwrap();
+        let selected = crate::MeshSurface::new(&bar_less_a_strip()).unwrap();
+        let region = RegionConstraint {
+            region: Some(&selected),
+            ..RegionConstraint::default()
+        };
+        let ball = ball_of(1.5);
+        let fixture = Fixture::new(9.0, -1.0, 13.0);
+        let input = fixture.input(&surface, &ball);
+        let zones = crate::section::zones(&surface, 0.0, 12.0, 8.0, 0.01);
+        let cancel = CancelToken::new();
+        let track = Track {
+            x0: 4.0,
+            x1: 8.0,
+            th0: 30.0,
+            th1: 30.0,
+            seeds: 2,
+            samples: 48,
+            zone: 0,
+            contour: None,
+        };
+        let whole = plan_of(&input, &zones, None, &cancel, 9.0);
+        let axis = whole.axis_plan(&track, 0.0, 10.0, &mut Findings::default());
+        let mid = whole.node(&track, &axis, 0.5).unwrap();
+        let plan = plan_of(&input, &zones, Some(&region), &cancel, 9.0);
+        let a = plan.node(&track, &axis, 0.0).unwrap();
+        let b = plan.node(&track, &axis, 1.0).unwrap();
+        assert!(plan.travel(&a, &b) > plan.reach);
+        assert!(!plan.wall_move(&a, &b));
+        let mut out = Refined {
+            gouge_splits: GOUGE_SPLITS,
+            ..Refined::default()
+        };
+        plan.refine_from(
+            &track,
+            &axis,
+            &a,
+            &b,
+            MAX_DEPTH,
+            Some((Some(mid), None)),
+            &mut out,
+        )
+        .unwrap();
+        assert!(
+            out.points.first().is_some_and(Option::is_none),
+            "the move was kept: {:?}",
+            out.points
+                .iter()
+                .map(|p| p.map(|n| n.contact.contact))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            out.points.last().copied().flatten().map(|n| n.t.to_bits()),
+            Some(b.t.to_bits())
+        );
     }
 }
