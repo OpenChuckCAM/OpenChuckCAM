@@ -321,6 +321,9 @@ pub(super) struct Search<'t> {
     pub looked: usize,
     /// A face with no exact drop (a B-spline face without its cells).
     pub unsupported: bool,
+    /// The rim pass ([`Self::rim_pass`]): parts within [`RIM_SLACK`] of the
+    /// rim are searched, not passed over.
+    rim: bool,
 }
 
 impl<'t> Search<'t> {
@@ -341,6 +344,30 @@ impl<'t> Search<'t> {
             unresolved: f64::NEG_INFINITY,
             looked: 0,
             unsupported: false,
+            rim: false,
+        }
+    }
+
+    /// Turns the rim pass on or off (issue #1203). The search passes over a
+    /// part that reaches the tool only within [`RIM_SLACK`] of its rim;
+    /// where the rim lies on an edge of the part, the edge is where the tool
+    /// first touches it, and passing it over drops the tool on past the
+    /// face that ends there (to the far side of the part, or off it). With
+    /// the rim pass on, the faces' boundaries are searched out to the rim
+    /// itself, to rounding, for a contact above the best found: a 1-D
+    /// search, so a face grazing the rim keeps it no longer than a boundary
+    /// does.
+    pub fn rim_pass(&mut self, on: bool) {
+        self.rim = on;
+    }
+
+    /// The radius out to which a part is searched: [`RIM_SLACK`] inside the
+    /// rim, or, in the rim pass, the rim widened by rounding.
+    fn edge(&self) -> f64 {
+        if self.rim {
+            self.tool.reach()
+        } else {
+            self.tool.radius - RIM_SLACK
         }
     }
 
@@ -367,7 +394,13 @@ impl<'t> Search<'t> {
     fn lift(&self, p: Point3) -> Option<f64> {
         let (z, perp) = self.line.split(p);
         let rho = perp.length();
-        if !at_most(rho, self.tool.radius) {
+        // In the rim pass, a point on the rim to rounding counts.
+        let limit = if self.rim {
+            self.tool.reach()
+        } else {
+            self.tool.radius
+        };
+        if !at_most(rho, limit) {
             return None;
         }
         self.tool.h(rho).map(|h| z - h)
@@ -518,7 +551,7 @@ impl<'t> Search<'t> {
     fn ball_top(&self, c: Point3, q: f64) -> Option<f64> {
         let (z, perp) = self.line.split(c);
         let rho = (perp.length() - q).max(0.0);
-        if !at_most(rho, self.tool.radius - RIM_SLACK) {
+        if !at_most(rho, self.edge()) {
             return None;
         }
         Some(z + q - self.tool.h(rho)? + 1e-12 * (1.0 + z.abs() + q))
@@ -538,11 +571,11 @@ impl<'t> Search<'t> {
         }
         // The exact least distance only where it can pass the box over: a
         // box whose middle is within reach reaches.
-        let rho_min = if rho_c <= tool.radius - RIM_SLACK {
+        let rho_min = if rho_c <= self.edge() {
             (rho_c - reach).max(0.0)
         } else {
             let (lo, _) = self.rho_range(b);
-            if !at_most(lo, tool.radius - RIM_SLACK) {
+            if !at_most(lo, self.edge()) {
                 return None;
             }
             lo.max((rho_c - reach).max(0.0))
@@ -751,7 +784,7 @@ impl<'t> Search<'t> {
         let (rho_c, perp, reach) = self.spread(b);
         let (rho_lo, rho_far) = ((rho_c - reach).max(0.0), rho_c + reach);
         let rho_hi = rho_far.min(tool.radius);
-        if !at_most(rho_lo, tool.radius - RIM_SLACK) {
+        if !at_most(rho_lo, self.edge()) {
             return false;
         }
         // Around the axis: how far the box turns about it from its middle.
@@ -896,6 +929,12 @@ impl ExactFace {
         }
     }
 
+    /// The rim pass of the drop on this face ([`Search::rim_pass`]): its
+    /// boundary searched out to the rim.
+    pub(super) fn outline_rim(&self, search: &mut Search<'_>) {
+        self.outline_boundary(search);
+    }
+
     fn outline_boundary(&self, search: &mut Search<'_>) {
         let floor = search.floor();
         let mut order: Vec<(f64, usize)> = Vec::new();
@@ -972,6 +1011,9 @@ impl ExactFace {
                 self.edge_crossings(search, (lo, plo), (m, pm), &at_t);
                 self.edge_crossings(search, (m, pm), (hi, phi), &at_t);
                 if speed * w <= DROP_TOLERANCE {
+                    if search.rim {
+                        self.nearest_to_axis(search, lo, hi, &at_t);
+                    }
                     search.leave(top);
                     continue;
                 }
@@ -1001,6 +1043,54 @@ impl ExactFace {
             search.looked += 1;
             let m = 0.5 * (lo + hi);
             fresh.extend([(lo, m, plo, pm), (m, hi, pm, phi)]);
+        }
+    }
+
+    /// Offers the point of the loop's image between `t0` and `t1` nearest
+    /// the tool's axis, found by golden section (the piece is the search's
+    /// finest, so short enough that its distance from the axis has one
+    /// least). In the rim pass, where an edge only touches the rim (tangent
+    /// to it, so it never crosses it), this is the touching point, which a
+    /// midpoint would miss (issue #1203).
+    fn nearest_to_axis(
+        &self,
+        search: &mut Search<'_>,
+        t0: f64,
+        t1: f64,
+        at_t: &impl Fn(f64) -> (Point3, Uv),
+    ) {
+        let line = search.line;
+        let rho = |t: f64| {
+            let (p, _) = at_t(t);
+            if p.is_finite() {
+                line.split(p).1.length()
+            } else {
+                f64::INFINITY
+            }
+        };
+        // Golden section to the last bits of the piece.
+        let g = 0.5 * (5.0_f64.sqrt() - 1.0);
+        let (mut a, mut b) = (t0.min(t1), t0.max(t1));
+        let (mut c, mut d) = (b - g * (b - a), a + g * (b - a));
+        let (mut fc, mut fd) = (rho(c), rho(d));
+        for _ in 0..80 {
+            if fc <= fd {
+                (b, d, fd) = (d, c, fc);
+                c = b - g * (b - a);
+                fc = rho(c);
+            } else {
+                (a, c, fc) = (c, d, fd);
+                d = a + g * (b - a);
+                fd = rho(d);
+            }
+            if b - a <= 1e-15 * (1.0 + a.abs()) {
+                break;
+            }
+        }
+        let t = if fc <= fd { c } else { d };
+        let (p, uv) = at_t(t);
+        if p.is_finite() {
+            search.offer(p, self.number, uv);
         }
     }
 

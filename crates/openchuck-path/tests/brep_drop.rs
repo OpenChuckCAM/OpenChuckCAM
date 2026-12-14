@@ -914,3 +914,76 @@ fn req_op_02_req_op_12_a_set_of_exact_faces_holds_a_contact_on_the_refined_tesse
     assert!(!region.allows(c.contact, c.tip, &flat, &line), "{c:?}");
     assert!(avoid.allows(c.contact, c.tip, &flat, &line), "{c:?}");
 }
+
+/// Issue #1203: a flat end whose rim lies exactly on an edge of a STEP part,
+/// the tool beside the face that ends there. The tool first touches the
+/// part at the edge, where the rim meets it; the exact drop passed over a
+/// part within 0.0001 mm of the rim, so it slid on past the edge and hung
+/// beside the face, or past the part altogether (finding nothing, or the far
+/// side). On the shouldered shaft the tool's side is level with the shoulder
+/// at X = 12 (the edge at radius 12, the bar of radius 8 under the tool) and
+/// with the bar's ends at X = 0 and 40 (the edge at radius 8, nothing under
+/// the tool), its axis across the bar at angles that put the touching point
+/// between the trim loop's corners. The exact drop (Exact STEP surface
+/// contact on, the Thorough gouge check off) rests on the edge. The other
+/// placements, on the refined tessellation (the check on) and on the
+/// import's (both off), are within their own accuracy of the exact faces by
+/// the independent checker: never into the part, and touching it.
+#[test]
+fn req_op_12_a_flat_end_whose_rim_lies_on_a_part_edge_rests_on_the_edge() {
+    use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+    let model = openchuck_testkit::brep::shouldered_shaft(8);
+    let tool = flat_end();
+    let checker = Geometry::of_faces(&model).unwrap();
+    let convex = ConvexTool::new(&tool).unwrap();
+    let settings = Settings {
+        margin: 0.5,
+        tolerance: 0.0005,
+        budget: 4_000_000,
+    };
+    let exact = BrepSurface::new(&model).unwrap().with_exact_drops(true);
+    let target = 0.003_125;
+    let refined = BrepSurface::from_base(exact.base()).with_refined_placement(Some(target));
+    let import = BrepSurface::from_base(exact.base());
+    // (tip X, the edge's radius): the shoulder, and the bar's two ends.
+    let ties = [(10.5, 12.0), (41.5, 8.0), (-1.5, 8.0)];
+    let mut found = 0;
+    for (x, radius) in ties {
+        for degrees in [7.3_f64, 41.0, 123.4, 200.9, 311.7] {
+            let (s, c) = degrees.to_radians().sin_cos();
+            let line = ToolLine {
+                origin: p3(x, 0.0, 0.0),
+                axis: UnitVec3::new(Vec3::new(0.0, c, s)).unwrap(),
+            };
+            let at = format!("tip X {x}, {degrees} degrees");
+            let d = exact
+                .drop_exact(&tool, &line)
+                .unwrap_or_else(|| panic!("{at}: the exact drop found nothing"));
+            assert!(
+                (d.contact.offset - radius).abs() <= DROP_TOLERANCE,
+                "{at}: the exact drop rests at {} not on the edge at {radius}",
+                d.contact.offset
+            );
+            found += 1;
+            // Through the surface as an operation drops: exact contact on
+            // with the check off, the check on, and both off.
+            for (name, surface, within) in [
+                ("exact", &exact, DROP_TOLERANCE),
+                ("refined", &refined, target),
+                ("import", &import, import.tool_gap_accuracy()),
+            ] {
+                let rest = surface.drop_tool(&tool, &line).unwrap();
+                let gap = checker
+                    .clearance(&convex, rest.tip, line.axis.get(), &settings)
+                    .unwrap();
+                let slack = within + settings.tolerance;
+                assert!(
+                    gap.lower >= -slack && gap.upper <= slack,
+                    "{at}: the {name} placement at {} is {gap:?} from the exact faces",
+                    rest.offset
+                );
+            }
+        }
+    }
+    assert_eq!(found, 15);
+}

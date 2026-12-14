@@ -3135,6 +3135,27 @@ impl BrepSurface {
                 return None;
             }
         }
+        // The rim pass (issue #1203): an edge of the part within the rim's
+        // slack, where the tool first touches the part, is looked for along
+        // the faces' boundaries above what was found.
+        search.rim_pass(true);
+        let mut rim: Vec<(f64, usize)> = self
+            .shared
+            .faces
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| f.outline_top(&search).map(|t| (t, i)))
+            .collect();
+        rim.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (top, i) in rim {
+            if top <= search.floor() {
+                break;
+            }
+            if let Some(f) = self.shared.faces.get(i) {
+                f.outline_rim(&mut search);
+            }
+        }
+        search.rim_pass(false);
         let best = search.best?;
         let offset = best.s.max(search.unresolved);
         Some(ExactDrop {
