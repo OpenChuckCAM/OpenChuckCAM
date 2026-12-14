@@ -12,6 +12,8 @@ One file per decision, named `NNNN-short-title.md` (four digits, starting at `00
 - **Alternatives considered:** with reasons, including any spike results.
 - **Consequences:** documents or code that must change, and any rule exceptions (for example an entry in the `xtask` dependency allow-list, which also needs the NFR-14 justification).
 
+A record that explains a complex or geometrical concept or method includes diagrams that support the explanation: a Mermaid block for flows and relationships, and a small SVG file committed beside the record, linked with `![description](NNNN-name.svg)`, for geometry. A simple choice needs no diagram. The register checks read only the `NNNN-title.md` files, so an SVG beside a record needs no index row.
+
 When a record is accepted, update the affected document in the same pull request.
 
 ## Index
