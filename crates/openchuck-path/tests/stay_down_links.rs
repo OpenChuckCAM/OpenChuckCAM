@@ -430,3 +430,29 @@ fn req_op_14_req_op_12_req_sim_06_a_column_the_ends_clear_but_the_middle_cuts_st
     let (from, _) = first_link(&blocked);
     assert_eq!(from, a, "the first link starts where it did");
 }
+
+#[test]
+fn req_op_14_req_sim_06_a_link_on_uneven_stock_that_cuts_no_more_in_the_middle_stays_down() {
+    // Issue #1215: the same 0.05 mm column, now 0.1 mm from the start of
+    // the first link, where the tool cuts it. The middle cuts no more than the start
+    // does, so the link stays down: the ends are read with bands a fraction
+    // of the tolerance high, not 0.1 mm, so uneven stock does not refuse a
+    // link only for the width of the bands.
+    let f = fixture(&cylinder(), PART);
+    let bar = |column| Left {
+        bar: f.stock,
+        column,
+        discs: true,
+    };
+    let clear = on_a_bar(&f, &bar(None));
+    let (a, b) = first_link(&clear);
+    // 0.1 mm along the arc from the start, between the rays of its footprint.
+    let at = a.z.atan2(a.y) - 0.1 / PART;
+    let column = Some((b.x, (at.cos(), at.sin()), (PART - 1.0, PART + 0.05)));
+    let on_it = on_a_bar(&f, &bar(column));
+    assert!(
+        links(&on_it).iter().all(|(_, r)| *r <= PART + 0.05),
+        "{:?}",
+        links(&on_it)
+    );
+}

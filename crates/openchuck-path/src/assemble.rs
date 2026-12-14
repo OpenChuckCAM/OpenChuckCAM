@@ -1540,6 +1540,42 @@ fn banded_entry(
     max_distance: f64,
     known: Option<f64>,
 ) -> Option<f64> {
+    banded_entry_in(
+        stock,
+        profile,
+        tip,
+        up,
+        max_distance,
+        known,
+        Bands {
+            rise: BAND_RISE,
+            most: MAX_BANDS,
+            spread: 0.0,
+        },
+    )
+}
+
+/// How [`banded_entry_in`] reads the stock: bands that each rise at most
+/// `rise` (at most `most` of them, then more than `rise` each), the bound
+/// being early by at most a band's rise, so finer bands read it closer; and
+/// each disc `spread` wider, so the answer holds for the cutter anywhere
+/// within `spread` of `tip`, such as between two samples of a move.
+#[derive(Clone, Copy)]
+struct Bands {
+    rise: f64,
+    most: usize,
+    spread: f64,
+}
+
+fn banded_entry_in(
+    stock: &dyn crate::stock::StockModel,
+    profile: &openchuck_types::tool::profile::RevolvedProfile,
+    tip: Point3,
+    up: openchuck_types::geometry::Vec3,
+    max_distance: f64,
+    known: Option<f64>,
+    reading: Bands,
+) -> Option<f64> {
     let axis = openchuck_types::geometry::UnitVec3::new(up).ok()?;
     let radius = profile.cutting_radius();
     // The tool's lowest point anywhere is the start of its profile.
@@ -1548,7 +1584,7 @@ fn banded_entry(
     // cuts a column only where the cutter meets its centre line, so the
     // discs are read that much narrower (issue #801).
     let margin = stock.top_over_disc_margin().max(0.0);
-    let disc = |r: f64| stock.top_over_disc(tip, axis, (r - margin).max(0.0));
+    let disc = |r: f64| stock.top_over_disc(tip, axis, (r - margin + reading.spread).max(0.0));
     let whole = disc(radius)?;
     if !whole.is_finite() {
         return None;
@@ -1561,8 +1597,9 @@ fn banded_entry(
     let mut bands: Vec<(f64, f64)> = Vec::new();
     let mut start = lowest;
     let mut low = lowest;
-    let step = (profile.height_at(radius).unwrap_or(lowest) - lowest).max(0.0) / MAX_BANDS as f64;
-    let rise = BAND_RISE.max(step);
+    let step =
+        (profile.height_at(radius).unwrap_or(lowest) - lowest).max(0.0) / reading.most as f64;
+    let rise = reading.rise.max(step);
     for k in 1..=BAND_SAMPLES {
         let r = radius * k as f64 / BAND_SAMPLES as f64;
         let h = profile.height_at(r).unwrap_or(low);
@@ -1840,7 +1877,10 @@ fn stay_down_link(
     } else {
         (0.0, 1.0)
     };
-    let top_at = |k: usize, side: f64| {
+    // The cutter at a sample stands for every position within half the
+    // spacing of it along the move (a turn of A included).
+    let between = 0.5 * (reach + turn) / steps as f64;
+    let top_at = |k: usize, side: f64, fine: Option<(bool, f64)>| {
         let f = k as f64 / steps as f64;
         let a = Degrees(a0.0 + f * (a1.0 - a0.0));
         let height = from.height + f * (to.height - from.height);
@@ -1849,44 +1889,65 @@ fn stay_down_link(
             across: from.across + f * (to.across - from.across) + side * 0.25 * radius * ny,
             height: probe,
         };
-        footprint_entry(b, wide, at, a, probe, probe.abs() + 2.0 * radius + 1.0)
-            .map_or(f64::NEG_INFINITY, |d| probe - d)
-            - height
-    };
-    let tops: Vec<f64> = (0..=steps).map(|k| top_at(k, 0.0)).collect();
-    let mut ends = tops
-        .first()
-        .copied()
-        .unwrap_or(f64::NEG_INFINITY)
-        .max(tops.last().copied().unwrap_or(f64::NEG_INFINITY));
-    if earlier {
-        // The tops above bound the stock from above, by up to a band's rise
-        // (about 0.1 mm) beyond what is there: an end read too high would
-        // let through an interior that cuts more than either end does. What
-        // the ends are held to is what the lines found there certainly
-        // stands, a bound from below (issue #1215).
-        let lines = |k: usize| {
-            let f = k as f64 / steps as f64;
-            let a = Degrees(a0.0 + f * (a1.0 - a0.0));
-            let at = AxisPosition {
-                along: from.along + f * (to.along - from.along),
-                across: from.across + f * (to.across - from.across),
-                height: probe,
-            };
-            let tip = rotary.to_model(at, a);
-            let down = openchuck_types::geometry::UnitVec3::new(-rotary.tool_axis(a).get()).ok();
-            let height = from.height + f * (to.height - from.height);
+        let travel = probe.abs() + 2.0 * radius + 1.0;
+        let entry = if let (true, Some((fine, spread))) = (earlier, fine) {
+            // Stock earlier operations left is read from above in bands of
+            // the profile's rise, which can stand a band too high. Where the
+            // ends and a doubtful sample are compared, the bands are fine: a
+            // fraction of the tolerance, not 0.1 mm (issue #1215).
+            let (tip, down) = (
+                rotary.to_model(at, a),
+                openchuck_types::geometry::UnitVec3::new(-rotary.tool_axis(a).get()).ok(),
+            );
             down.and_then(|d| {
-                swept_lines(stock, b.profile, tip, d, probe.abs() + 2.0 * radius + 1.0)
+                let lines = swept_lines(stock, b.profile, tip, d, travel);
+                let fine = banded_entry_in(
+                    stock,
+                    b.profile,
+                    tip,
+                    -d.get(),
+                    travel,
+                    lines,
+                    Bands {
+                        rise: if fine { 0.25 * tolerance } else { BAND_RISE },
+                        most: if fine { BAND_SAMPLES } else { MAX_BANDS },
+                        spread,
+                    },
+                );
+                match (lines, fine) {
+                    (Some(l), Some(e)) => Some(l.min(e)),
+                    (l, e) => l.or(e),
+                }
             })
-            .map_or(f64::NEG_INFINITY, |d| probe - d)
-                - height
+        } else {
+            footprint_entry(b, wide, at, a, probe, travel)
         };
-        ends = ends.min(lines(0).max(lines(steps)));
-    }
-    if tops.iter().any(|&t| t > ends + tolerance)
-        || (!earlier
-            && (0..=steps).any(|k| [-1.0, 1.0].iter().any(|&s| top_at(k, s) > ends + tolerance)))
+        entry.map_or(f64::NEG_INFINITY, |d| probe - d) - height
+    };
+    let tops: Vec<f64> = (0..=steps)
+        .map(|k| top_at(k, 0.0, Some((false, between))))
+        .collect();
+    // Where the stock is not convex the ends are read with fine bands, so
+    // an end is not read a band too high and an interior that cuts more
+    // than it let through; an interior sample the coarse read finds higher
+    // is read again with fine bands before the link is declined.
+    let ends = if earlier {
+        top_at(0, 0.0, Some((true, 0.0))).max(top_at(steps, 0.0, Some((true, 0.0))))
+    } else {
+        tops.first()
+            .copied()
+            .unwrap_or(f64::NEG_INFINITY)
+            .max(tops.last().copied().unwrap_or(f64::NEG_INFINITY))
+    };
+    if tops.iter().enumerate().any(|(k, &t)| {
+        t > ends + tolerance
+            && !(earlier && top_at(k, 0.0, Some((true, between))) <= ends + tolerance)
+    }) || (!earlier
+        && (0..=steps).any(|k| {
+            [-1.0, 1.0]
+                .iter()
+                .any(|&s| top_at(k, s, None) > ends + tolerance)
+        }))
     {
         return Ok(StayDown::Declined);
     }
