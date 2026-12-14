@@ -823,6 +823,7 @@ impl Shell {
         // specification section 9), from the project checks.
         self.selection.clear();
         self.run.clear();
+        self.summary_cache.clear();
         self.export.clear();
         self.play.clear();
         self.simulate_camera = None;

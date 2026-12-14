@@ -66,6 +66,12 @@ impl SummaryCache {
         summary
     }
 
+    /// Lets go of the kept run, so a cleared run or a closed project is not
+    /// held alive by it.
+    pub(super) fn clear(&mut self) {
+        self.kept = None;
+    }
+
     /// How many summaries were worked out.
     #[cfg(test)]
     pub(super) fn computed(&self) -> usize {

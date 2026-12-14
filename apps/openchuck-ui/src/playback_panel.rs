@@ -1096,11 +1096,19 @@ impl PlaybackPanel {
         // stopping silently at the window's edge (issue #1180).
         if let Some(window) = self.playback.window() {
             let last_move = data.timeline.move_count().saturating_sub(1);
-            let done = cursor.done.min(last_move);
-            if done < window.first || done > window.last {
+            // The window's end, with no part of the next move done, holds
+            // the cursor: only a point in a later move, or part way into the
+            // move after the window, is outside it.
+            let needed_last = if cursor.fraction > 0.0 {
+                cursor.done
+            } else {
+                cursor.done.saturating_sub(1)
+            }
+            .min(last_move);
+            if cursor.done < window.first || needed_last > window.last {
                 self.set_window(Some(MoveWindow {
-                    first: window.first.min(done),
-                    last: window.last.max(done),
+                    first: window.first.min(cursor.done),
+                    last: window.last.max(needed_last),
                 }));
             }
         }
@@ -3508,7 +3516,8 @@ mod tests {
             }),
             "the window grows down to the point and keeps its other end"
         );
-        // A window before the point: its last move is widened.
+        // A window before the point: its last move is widened only as far as
+        // the cursor needs.
         let before = MoveWindow {
             first: 0,
             last: at.done.saturating_sub(2),
@@ -3520,8 +3529,9 @@ mod tests {
             panel.window(),
             Some(MoveWindow {
                 first: 0,
-                last: at.done
-            })
+                last: at.done - 1
+            }),
+            "just far enough: the cursor rests at the window's end"
         );
         // A point inside the window leaves it as it is.
         let around = MoveWindow {
@@ -3531,6 +3541,40 @@ mod tests {
         panel.set_window(Some(around));
         panel.jump_to_point(Mark::A);
         assert_eq!(panel.window(), Some(around));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Going to a point at the window's end, where the cursor rests when
+    /// playback reaches the end of the window, leaves the window as it is;
+    /// a point further on widens it only as far as the cursor needs
+    /// (issue #1180).
+    #[test]
+    fn req_sim_05_a_point_at_the_end_of_the_window_does_not_widen_it() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-window-end");
+        let data = panel.data.clone().unwrap();
+        let moves = data.timeline.move_count();
+        assert!(moves >= 12);
+        let last = moves / 2;
+        let window = MoveWindow { first: 1, last };
+        panel.set_window(Some(window));
+        let at = Cursor {
+            done: last + 1,
+            fraction: 0.0,
+        };
+        panel.playback.set_cursor(&data.timeline, at);
+        assert_eq!(panel.playback.cursor(), at, "the window's end is reachable");
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        panel.playback.set_cursor(
+            &data.timeline,
+            Cursor {
+                done: 2,
+                fraction: 0.0,
+            },
+        );
+        panel.jump_to_point(Mark::A);
+        assert_eq!(panel.playback.cursor(), at);
+        assert_eq!(panel.window(), Some(window), "the window is as it was");
         let _ = std::fs::remove_dir_all(dir);
     }
 

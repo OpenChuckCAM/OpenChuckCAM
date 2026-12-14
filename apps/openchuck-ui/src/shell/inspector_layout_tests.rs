@@ -704,3 +704,22 @@ fn req_nfr_04_req_sim_13_the_inspector_keeps_the_operation_summary_between_repai
     assert!(cache.get(&another, op).is_some());
     assert_eq!(cache.computed(), 3, "a new run");
 }
+
+/// Issue #1186 review: the kept summary must not keep an old run alive. When
+/// the project is replaced the run is cleared, and the inspector's cache lets
+/// go of it too (NFR-04).
+#[test]
+fn req_nfr_04_the_summary_cache_lets_go_of_the_run_when_the_project_is_replaced() {
+    let mut rig = super::pending_edit_tests::generated("inspector-summary-release");
+    assert!(rig.shell.summary_cache.computed() >= 1);
+    let weak = std::sync::Arc::downgrade(rig.shell.run.last().unwrap());
+    let (dir, other, _, _) = crate::testing::cube_project("inspector-summary-release-other");
+    rig.shell.set_app(other);
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    assert!(
+        weak.upgrade().is_none(),
+        "the old run is released once the project is replaced"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
