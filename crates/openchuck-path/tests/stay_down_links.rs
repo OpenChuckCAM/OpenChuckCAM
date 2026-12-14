@@ -456,3 +456,34 @@ fn req_op_14_req_sim_06_a_link_on_uneven_stock_that_cuts_no_more_in_the_middle_s
         links(&on_it)
     );
 }
+
+#[test]
+fn req_op_14_req_sim_06_stock_beside_the_path_that_the_cutter_never_reaches_does_not_lift_the_link()
+{
+    // Issue #1215: a column 0.1 mm over the bar, a millimetre beside the
+    // first link, in the middle of it. The ball (radius 3) rises 0.17 mm
+    // within a millimetre of its axis, so it never reaches the column, and
+    // the link stays down. Allowing for the cutter between two samples by
+    // widening every disc all round (half the spacing, 0.75 mm) took the
+    // column for stock the cutter reaches, and lifted the link; a doubtful
+    // sample is read again at closer positions along the move.
+    let f = fixture(&cylinder(), PART);
+    let bar = |column| Left {
+        bar: f.stock,
+        column,
+        discs: true,
+    };
+    let clear = on_a_bar(&f, &bar(None));
+    let (a, b) = first_link(&clear);
+    let (t0, t1) = (a.z.atan2(a.y), b.z.atan2(b.y));
+    let turn =
+        (t1 - t0 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    let mid = t0 + 0.5 * turn;
+    let column = Some((b.x + 1.0, (mid.cos(), mid.sin()), (PART - 1.0, PART + 0.1)));
+    let beside = on_a_bar(&f, &bar(column));
+    assert!(
+        links(&beside).iter().all(|(_, r)| *r <= PART + 0.05),
+        "{:?}",
+        links(&beside)
+    );
+}

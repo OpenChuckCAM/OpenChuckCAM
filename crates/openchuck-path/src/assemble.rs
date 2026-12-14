@@ -1880,8 +1880,8 @@ fn stay_down_link(
     // The cutter at a sample stands for every position within half the
     // spacing of it along the move (a turn of A included).
     let between = 0.5 * (reach + turn) / steps as f64;
-    let top_at = |k: usize, side: f64, fine: Option<(bool, f64)>| {
-        let f = k as f64 / steps as f64;
+    let top_at = |k: f64, side: f64, fine: Option<(bool, f64)>| {
+        let f = k / steps as f64;
         let a = Degrees(a0.0 + f * (a1.0 - a0.0));
         let height = from.height + f * (to.height - from.height);
         let at = AxisPosition {
@@ -1925,29 +1925,43 @@ fn stay_down_link(
         entry.map_or(f64::NEG_INFINITY, |d| probe - d) - height
     };
     let tops: Vec<f64> = (0..=steps)
-        .map(|k| top_at(k, 0.0, Some((false, between))))
+        .map(|k| top_at(k as f64, 0.0, Some((false, between))))
         .collect();
     // Where the stock is not convex the ends are read with fine bands, so
     // an end is not read a band too high and an interior that cuts more
     // than it let through; an interior sample the coarse read finds higher
     // is read again with fine bands before the link is declined.
     let ends = if earlier {
-        top_at(0, 0.0, Some((true, 0.0))).max(top_at(steps, 0.0, Some((true, 0.0))))
+        top_at(0.0, 0.0, Some((true, 0.0))).max(top_at(steps as f64, 0.0, Some((true, 0.0))))
     } else {
         tops.first()
             .copied()
             .unwrap_or(f64::NEG_INFINITY)
             .max(tops.last().copied().unwrap_or(f64::NEG_INFINITY))
     };
-    if tops.iter().enumerate().any(|(k, &t)| {
-        t > ends + tolerance
-            && !(earlier && top_at(k, 0.0, Some((true, between))) <= ends + tolerance)
-    }) || (!earlier
-        && (0..=steps).any(|k| {
-            [-1.0, 1.0]
-                .iter()
-                .any(|&s| top_at(k, s, None) > ends + tolerance)
-        }))
+    // A doubtful sample, one the coarse read puts above the ends, is read
+    // again at closer positions along the move: the interval it stands for
+    // (half the spacing either side) in `SUB` parts, each read in fine bands
+    // with a disc wider only by half of its own length, so stock beside the
+    // path that the cutter never reaches is not taken for stock it reaches
+    // (issue #1215).
+    const SUB: usize = 4;
+    let cleared = |k: usize| {
+        (0..SUB).all(|j| {
+            let at = (k as f64 + (j as f64 + 0.5) / SUB as f64 - 0.5).clamp(0.0, steps as f64);
+            top_at(at, 0.0, Some((true, between / SUB as f64))) <= ends + tolerance
+        })
+    };
+    if tops
+        .iter()
+        .enumerate()
+        .any(|(k, &t)| t > ends + tolerance && !(earlier && cleared(k)))
+        || (!earlier
+            && (0..=steps).any(|k| {
+                [-1.0, 1.0]
+                    .iter()
+                    .any(|&s| top_at(k as f64, s, None) > ends + tolerance)
+            }))
     {
         return Ok(StayDown::Declined);
     }
