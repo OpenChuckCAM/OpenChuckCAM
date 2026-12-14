@@ -18,7 +18,7 @@
 //! The checks are pure functions of [`Tree`] snapshots, so the unit tests need no repository.
 //! The uniqueness of record numbers inside one tree is in `registers.rs`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
@@ -145,9 +145,15 @@ impl Tree {
         };
         let listing = git(
             root,
-            &["ls-tree", "--name-only", rev, &format!("{DECISIONS}/")],
+            &[
+                "ls-tree",
+                "-z",
+                "--name-only",
+                rev,
+                &format!("{DECISIONS}/"),
+            ],
         )?;
-        for line in listing.lines() {
+        for line in listing.split('\0').filter(|l| !l.is_empty()) {
             let name = line.rsplit('/').next().unwrap_or(line);
             if is_record_file(name) {
                 tree.records.insert(name.to_owned(), read(line)?);
@@ -200,6 +206,19 @@ impl Tree {
 
     /// The value of a schema constant, and its line.
     fn schema(&self, constant: &SchemaConstant) -> Option<(i64, usize)> {
+        let (value, line) = self.schema_text(constant)?;
+        Some((value?, line))
+    }
+
+    /// The line of a schema constant that is declared but whose value cannot be read.
+    fn schema_unreadable(&self, constant: &SchemaConstant) -> Option<usize> {
+        let (value, line) = self.schema_text(constant)?;
+        value.is_none().then_some(line)
+    }
+
+    /// The declaration of a schema constant: its value up to the first `;` (`None` when it is
+    /// not a number), and its line.
+    fn schema_text(&self, constant: &SchemaConstant) -> Option<(Option<i64>, usize)> {
         let text = self.sources.get(constant.path)?;
         let wanted = format!("const {}:", constant.name);
         text.lines().enumerate().find_map(|(index, line)| {
@@ -208,25 +227,33 @@ impl Tree {
             if !line.starts_with(&wanted) {
                 return None;
             }
-            let value = line.split_once('=')?.1.trim().trim_end_matches(';').trim();
-            Some((value.parse().ok()?, index + 1))
+            let value = line
+                .split_once('=')
+                .map(|(_, rest)| rest.split(';').next().unwrap_or("").trim());
+            Some((value.and_then(|v| v.parse().ok()), index + 1))
         })
     }
 
-    /// The workspace version, and its line.
-    fn version(&self) -> Option<(Version, usize)> {
+    /// The workspace version (`None` inside when it cannot be read) and its line; `None` when
+    /// the manifest has no workspace version at all.
+    fn version(&self) -> Option<(Option<Version>, usize)> {
         let text = self.sources.get(MANIFEST)?;
+        let Ok(table) = text.parse::<toml::Table>() else {
+            return Some((None, 1));
+        };
+        let value = table.get("workspace")?.get("package")?.get("version")?;
         let mut in_package = false;
-        for (index, line) in text.lines().enumerate() {
-            let line = line.trim();
-            if line.starts_with('[') {
-                in_package = line == "[workspace.package]";
-            } else if in_package && line.starts_with("version") {
-                let value = line.split_once('=')?.1.trim().trim_matches('"');
-                return Some((Version::parse(value)?, index + 1));
-            }
-        }
-        None
+        let line = text
+            .lines()
+            .position(|line| {
+                let line = line.trim();
+                if line.starts_with('[') {
+                    in_package = line == "[workspace.package]";
+                }
+                in_package && line.starts_with("version")
+            })
+            .map_or(1, |index| index + 1);
+        Some((value.as_str().and_then(Version::parse), line))
     }
 }
 
@@ -308,6 +335,25 @@ pub fn check_numbers(base: &Tree, head: &Tree, target: &Tree) -> Findings {
     findings
 }
 
+/// The Rust text without its `//` and `/* */` comments (strings are not told apart; the
+/// migration names searched for are not in strings).
+fn strip_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("//").into_iter().chain(rest.find("/*")).min() {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        if rest.starts_with("//") {
+            rest = rest.find('\n').map_or("", |end| &rest[end..]);
+        } else {
+            rest = rest.find("*/").map_or("", |end| &rest[end + 2..]);
+            out.push(' ');
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Whether the list `name` (a `const` array in `text`) holds `step`.
 fn registers(text: &str, name: &str, step: &str) -> bool {
     let Some(at) = text.find(&format!("const {name}")) else {
@@ -323,6 +369,13 @@ fn registers(text: &str, name: &str, step: &str) -> bool {
 pub fn check_schemas(base: &Tree, head: &Tree, target: &Tree) -> Findings {
     let mut findings = Findings::new();
     for constant in SCHEMAS {
+        if let Some(line) = head.schema_unreadable(constant) {
+            findings.push(format!(
+                "{}:{line}: {} is declared but its value cannot be read; write it as `= <number>;`",
+                constant.path, constant.label
+            ));
+            continue;
+        }
         let (Some((now, line)), Some((was, _))) = (head.schema(constant), base.schema(constant))
         else {
             continue;
@@ -349,7 +402,8 @@ pub fn check_schemas(base: &Tree, head: &Tree, target: &Tree) -> Findings {
             ));
         } else if let Some((prefix, list)) = constant.migration {
             let step = format!("{prefix}_{}_to_{now}", now - 1);
-            let text = head.sources.get(constant.path).map_or("", String::as_str);
+            let text = strip_comments(head.sources.get(constant.path).map_or("", String::as_str));
+            let text = text.as_str();
             if !text.contains(&format!("fn {step}(")) {
                 findings.push(format!(
                     "{at}: {label} {now} has no migration from {}: add `{step}` and its test",
@@ -363,10 +417,15 @@ pub fn check_schemas(base: &Tree, head: &Tree, target: &Tree) -> Findings {
         }
     }
 
-    if let (Some((now, line)), Some((was, _))) = (head.version(), base.version())
+    let head_version = head.version();
+    if let Some((None, line)) = head_version {
+        findings.push(format!(
+            "{MANIFEST}:{line}: the workspace version cannot be read; write it as `version = \"major.minor.patch\"`"
+        ));
+    } else if let (Some((Some(now), line)), Some((Some(was), _))) = (head_version, base.version())
         && now != was
     {
-        let tip = target.version().map_or(was, |(v, _)| v);
+        let tip = target.version().and_then(|(v, _)| v).unwrap_or(was);
         let at = format!("{MANIFEST}:{line}");
         let options = tip.next().map(|v| v.to_string()).join(", ");
         if now < was {
@@ -543,9 +602,19 @@ pub fn check_accepted(base: &Tree, head: &Tree) -> Findings {
             None => findings.push(format!("{}: the record has no `- **Status:**` line", at(1))),
         }
         let first_status = status_line(text).map(|(line, _)| line);
-        let old: BTreeSet<&str> = before.map_or_else(BTreeSet::new, |b| b.lines().collect());
+        // A line is added when it occurs more often than before, so a new line equal to a
+        // historical one is still checked.
+        let mut old: BTreeMap<&str, usize> = BTreeMap::new();
+        for line in before.map_or("", String::as_str).lines() {
+            *old.entry(line).or_default() += 1;
+        }
         for (index, line) in text.lines().enumerate() {
-            if !old.contains(line) && awaits_owner(line) && Some(index + 1) != first_status {
+            let known = old.get_mut(line).is_some_and(|n| {
+                let seen = *n > 0;
+                *n = n.saturating_sub(1);
+                seen
+            });
+            if !known && awaits_owner(line) && Some(index + 1) != first_status {
                 findings.push(format!(
                     "{}: an added line still waits for the project owner (\"{}\"); say \"Accepted by the project owner on <date>\" once they have",
                     at(index + 1),
@@ -564,7 +633,8 @@ pub fn check_accepted(base: &Tree, head: &Tree) -> Findings {
                 .rsplit('|')
                 .next()
                 .unwrap_or("");
-            if !(last.contains("Accepted") || last.contains("Superseded")) {
+            let lower = last.to_lowercase();
+            if !(last.contains("Accepted") || last.contains("Superseded")) || says_not_yet(&lower) {
                 findings.push(format!(
                     "{DECISION_INDEX}: the row of record {number:04} does not say Accepted"
                 ));
@@ -728,10 +798,11 @@ mod tests {
         assert_eq!(f.len(), 1, "{f:?}");
         assert!(f[0].contains("OI-2346 is already taken") && f[0].contains("use OI-2347"));
         head = tree(&[], &[2345, 9921], 31, "0.90.0");
+        let f = check_numbers(&base, &head, &target);
+        assert_eq!(f.len(), 1, "{f:?}");
         assert!(
-            check_numbers(&base, &head, &target)
-                .iter()
-                .all(|m| m.contains("9921"))
+            f[0].contains("OI-9921") && f[0].contains("provisional"),
+            "{f:?}"
         );
         // Below main's highest but unused on main: allowed.
         let head = tree(&[], &[2345, 2300], 31, "0.90.0");
@@ -1214,6 +1285,146 @@ mod tests {
         // A target that does not exist skips the history checks.
         assert!(check(&root, None, "origin/nowhere").unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const PROJECT_FILE: &str = "crates/openchuck-project/src/file.rs";
+
+    #[test]
+    fn a_schema_value_with_a_trailing_comment_is_still_checked() {
+        let base = tree(&[], &[], 31, "0.90.0");
+        let mut head = tree(&[], &[], 33, "0.90.0");
+        head.sources.insert(
+            PROJECT_FILE.into(),
+            "pub const SCHEMA: i64 = 33; // bump\nconst MIGRATIONS: &[Migration] = &[schema_32_to_33];\nfn schema_32_to_33() {}\n".into(),
+        );
+        let f = check_schemas(&base, &head, &base);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("raised from 31 to 33"), "{f:?}");
+    }
+
+    #[test]
+    fn a_declared_schema_that_cannot_be_read_is_found() {
+        let base = tree(&[], &[], 31, "0.90.0");
+        let mut head = tree(&[], &[], 32, "0.90.0");
+        head.sources.insert(
+            PROJECT_FILE.into(),
+            "pub const SCHEMA: i64 = NEXT;\n".into(),
+        );
+        let f = check_schemas(&base, &head, &base);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("cannot be read"), "{f:?}");
+    }
+
+    #[test]
+    fn a_commented_out_migration_is_not_a_migration() {
+        let base = tree(&[], &[], 31, "0.90.0");
+        let mut head = tree(&[], &[], 32, "0.90.0");
+        let source = |list: &str, function: &str| {
+            format!(
+                "pub const SCHEMA: i64 = 32;\nconst MIGRATIONS: &[Migration] = &[\n    schema_30_to_31,\n    {list}\n];\n{function}\n"
+            )
+        };
+        head.sources.insert(
+            PROJECT_FILE.into(),
+            source("schema_31_to_32,", "fn schema_31_to_32() {}"),
+        );
+        assert!(check_schemas(&base, &head, &base).is_empty());
+        for list in ["// schema_31_to_32,", "/* schema_31_to_32, */"] {
+            head.sources
+                .insert(PROJECT_FILE.into(), source(list, "fn schema_31_to_32() {}"));
+            let f = check_schemas(&base, &head, &base);
+            assert_eq!(f.len(), 1, "{list}: {f:?}");
+            assert!(f[0].contains("does not list it"), "{list}: {f:?}");
+        }
+        head.sources.insert(
+            PROJECT_FILE.into(),
+            source("schema_31_to_32,", "// fn schema_31_to_32() {}"),
+        );
+        let f = check_schemas(&base, &head, &base);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("no migration from 31"), "{f:?}");
+    }
+
+    #[test]
+    fn a_version_with_a_trailing_comment_is_read_and_a_bad_one_is_found() {
+        let base = tree(&[], &[], 31, "0.90.0");
+        let mut head = base.clone();
+        head.sources.insert(
+            MANIFEST.into(),
+            "[workspace]\n[workspace.package]\nversion = \"0.92.0\" # next release\n".into(),
+        );
+        let f = check_schemas(&base, &head, &base);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(
+            f[0].contains("0.92.0")
+                && f[0].contains("more than one release")
+                && f[0].contains(":3:"),
+            "{f:?}"
+        );
+        head.sources.insert(
+            MANIFEST.into(),
+            "[workspace]\n[workspace.package]\nversion = \"next\"\n".into(),
+        );
+        let f = check_schemas(&base, &head, &base);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("cannot be read"), "{f:?}");
+    }
+
+    #[test]
+    fn a_new_pending_line_equal_to_a_historical_one_is_checked() {
+        let old = "# 0277\n\n- **Status:** Accepted by the project owner on 1 Dec 2026.\n\n## History\n\nProposed by lane X.\n";
+        let base = with_record("0277-x.md", old, "| [0277](0277-x.md) | T | Accepted |\n");
+        let text = format!("{old}\n## Follow-up\n\nProposed by lane X.\n");
+        let head = with_record("0277-x.md", &text, &base.index);
+        let f = check_accepted(&base, &head);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("still waits"), "{f:?}");
+        // The historical line alone, unchanged, is not added.
+        let head = with_record("0277-x.md", &format!("{old}\nA typo fix.\n"), &base.index);
+        assert!(check_accepted(&base, &head).is_empty());
+    }
+
+    #[test]
+    fn an_index_status_that_says_not_accepted_is_found() {
+        let base = with_record("0277-x.md", OLD, "| [0277](0277-x.md) | T | Accepted |\n");
+        for cell in [
+            "Not Accepted",
+            "Not yet accepted",
+            "Accepted by lane X, not yet reviewed",
+        ] {
+            let index = format!("| [0277](0277-x.md) | T | {cell} |\n");
+            let head = with_record("0277-x.md", &format!("{OLD}\nA fix.\n"), &index);
+            let f = check_accepted(&base, &head);
+            assert_eq!(f.len(), 1, "{cell}: {f:?}");
+            assert!(f[0].contains("does not say Accepted"), "{cell}: {f:?}");
+        }
+        // A row that mentions "Proposed" in the past is accepted.
+        let index = "| [0277](0277-x.md) | T | Accepted (Proposed by lane X first) |\n";
+        let head = with_record("0277-x.md", &format!("{OLD}\nA fix.\n"), index);
+        assert!(check_accepted(&base, &head).is_empty());
+    }
+
+    #[test]
+    fn non_ascii_record_file_names_are_read_from_git() {
+        let root =
+            std::env::temp_dir().join(format!("xtask-numbering-utf8-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        git_ok(&root, &["init", "-q", "-b", "main"]);
+        git_ok(&root, &["config", "user.name", "t"]);
+        git_ok(&root, &["config", "user.email", "t@example.com"]);
+        write_repo(&root, None, 31);
+        let name = "0999-D\u{e9}cision caf\u{e9}.md";
+        std::fs::write(
+            root.join(DECISIONS).join(name),
+            "- **Status:** Accepted by the project owner on 1 Dec 2026.\n",
+        )
+        .unwrap();
+        git_ok(&root, &["add", "-A"]);
+        git_ok(&root, &["commit", "-q", "-m", "base"]);
+        let tree = Tree::from_git(&root, "HEAD").unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(tree.records.contains_key(name), "{:?}", tree.records.keys());
     }
 
     #[test]
