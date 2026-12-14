@@ -385,4 +385,110 @@ impl StockModel for HeightStock {
     fn max_radius(&self) -> Option<f64> {
         Some(self.r_max)
     }
+
+    /// The highest material over the disc of `radius` about the line through
+    /// `centre` along `axis`, as `dot(p - centre, axis)`; negative infinity
+    /// where there is none. Each cell is read as the material
+    /// [`StockModel::contains`] holds there: the sector of its X slab and A
+    /// span out to the largest top of it and its four neighbours. A cell
+    /// counts where its slab comes within `radius` of the centre along X and
+    /// its sector within `radius` of the line across it, and stands no
+    /// higher along the axis than its top times the cosine of the nearest
+    /// angle of its span to the axis's, or no higher than the rotary axis
+    /// where the whole span is behind it, so the read is never below the
+    /// material (low links of rotary roughing, issue #1236). `None` for an
+    /// axis along the rotary axis in part, or a centre, axis or radius that
+    /// is not a finite number (NFR-07).
+    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
+        let a = axis.get();
+        if !centre.is_finite() || !a.is_finite() || !radius.is_finite() || radius < 0.0 {
+            return None;
+        }
+        if a.x.abs() > 1e-9 {
+            return None;
+        }
+        // The A whose tool axis is `axis`, and the centre in its frame.
+        let phi = a.z.atan2(a.y).to_degrees();
+        let beta = (self.rotary.sense.sign() * (90.0 - phi)).rem_euclid(360.0);
+        let c = self.rotary.to_axis(centre, Degrees(beta));
+        let da = self.da_degrees();
+        let ix_lo = ((c.along - radius - self.x0) / self.dx).floor().max(0.0) as usize;
+        let ix_hi = ((((c.along + radius - self.x0) / self.dx).floor()).max(-1.0) + 1.0)
+            .min(self.nx as f64) as usize;
+        let mut best = f64::NEG_INFINITY;
+        for ix in ix_lo..ix_hi {
+            // How far the cell's X slab is from the centre along X.
+            let x_lo = self.x0 + ix as f64 * self.dx;
+            let gap_x = (x_lo - c.along).max(c.along - x_lo - self.dx).max(0.0);
+            for ia in 0..self.na {
+                let t = self.dilated_top(ix, ia);
+                if t <= 0.0 {
+                    continue;
+                }
+                // The span's angles from the axis's, the start within
+                // -180..180 and the end `da` on.
+                let d1 = (ia as f64 * da - beta + 180.0).rem_euclid(360.0) - 180.0;
+                let d2 = d1 + da;
+                let (s1, s2) = (d1.to_radians().sin(), d2.to_radians().sin());
+                let mut lo = 0.0_f64.min(s1).min(s2);
+                let mut hi = 0.0_f64.max(s1).max(s2);
+                let holds =
+                    |deg: f64| (d1..=d2).contains(&deg) || (d1..=d2).contains(&(deg - 360.0));
+                if holds(90.0) {
+                    hi = 1.0;
+                }
+                if holds(-90.0) {
+                    lo = -1.0;
+                }
+                // Across the axis: the sector covers `across_sign * r * sin`
+                // for r up to the top.
+                let (w0, w1) = if self.across_sign >= 0.0 {
+                    (t * lo, t * hi)
+                } else {
+                    (-t * hi, -t * lo)
+                };
+                // The cell's material lies over the rectangle of its slab
+                // and its sector's span across: it meets the disc where the
+                // rectangle's nearest point is within the radius.
+                let gap = (w0 - c.across).max(c.across - w1).max(0.0);
+                if gap_x.hypot(gap) > radius {
+                    continue;
+                }
+                // The highest the sector stands under the disc: along a ray
+                // at `delta` from the axis's angle, the material within the
+                // disc's span across reaches out to `room / |sin delta|`, at a
+                // height of that times `cos delta`, both falling as `delta`
+                // moves from 0; so the angle of the span nearest 0 bounds it.
+                let height = if holds(0.0) {
+                    t
+                } else {
+                    let near = if d1.abs() < d2.abs() { d1 } else { d2 };
+                    let (sin, cos) = near.to_radians().sin_cos();
+                    let span = (radius * radius - gap_x * gap_x).max(0.0).sqrt();
+                    let room = if self.across_sign * sin > 0.0 {
+                        c.across + span
+                    } else {
+                        span - c.across
+                    };
+                    if room < 0.0 {
+                        continue;
+                    }
+                    // A sector wholly behind the rotary axis, seen along the
+                    // axis, still meets the disc: its material stands no
+                    // higher than the rotary axis.
+                    if cos <= 0.0 {
+                        0.0
+                    } else {
+                        t.min(room / sin.abs()) * cos
+                    }
+                };
+                best = best.max(height.max(0.0));
+            }
+        }
+        Some(if best == f64::NEG_INFINITY {
+            best
+        } else {
+            best - c.height
+        })
+    }
 }
