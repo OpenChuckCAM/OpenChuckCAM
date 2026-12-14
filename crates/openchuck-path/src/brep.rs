@@ -2579,6 +2579,11 @@ pub struct BrepSurface {
     /// The job's cancel flag, which a refinement this surface starts
     /// watches ([`Self::with_cancel`]).
     cancel: Option<openchuck_types::job::CancelToken>,
+    /// The largest error of the refined tessellation drops were placed on,
+    /// set when [`Self::placement_mesh`] first gets it: kept here, not only
+    /// in the base's cache, which may drop that refinement for other
+    /// targets (issue #1204).
+    placed_on: std::sync::OnceLock<f64>,
 }
 
 /// The faces of a [`BrepSurface`], their tessellation and what is built from
@@ -2723,6 +2728,7 @@ impl BrepSurface {
             exact_drops: false,
             placement: None,
             cancel: None,
+            placed_on: std::sync::OnceLock::new(),
         }
     }
 
@@ -2777,6 +2783,7 @@ impl BrepSurface {
             exact_drops: false,
             placement: None,
             cancel: None,
+            placed_on: std::sync::OnceLock::new(),
         })
     }
 
@@ -2947,6 +2954,7 @@ impl BrepSurface {
     #[must_use]
     pub fn with_refined_placement(mut self, target: Option<f64>) -> Self {
         self.placement = target.filter(|t| t.is_finite() && *t > 0.0);
+        self.placed_on = std::sync::OnceLock::new();
         self
     }
 
@@ -2965,7 +2973,9 @@ impl BrepSurface {
         if self.gap_data().largest <= target {
             return None;
         }
-        self.refined_for(target)
+        let refined = self.refined_for(target)?;
+        self.placed_on.get_or_init(|| refined.0.largest);
+        Some(refined)
     }
 
     /// The faces, in model order.
@@ -3635,13 +3645,12 @@ impl SurfaceSource for BrepSurface {
     }
 
     fn placement_shortfall(&self) -> Option<crate::surface::PlacementShortfall> {
-        // The refinement the drops were placed on, if one was built: asking
-        // builds none (a drop placed on the import's tessellation, which
+        // The refinement the drops were placed on, as this surface saw it
+        // when it got it: asking builds none, and reads no cache that may
+        // have dropped it (a drop placed on the import's tessellation, which
         // met the target, built none either).
         let target = self.placement?;
-        let kept = self.shared.refined.lock().ok()?;
-        let (_, refined) = kept.iter().find(|(k, _)| *k == target.to_bits())?;
-        let reached = refined.0.largest;
+        let reached = *self.placed_on.get()?;
         (reached > target).then_some(crate::surface::PlacementShortfall { target, reached })
     }
 }

@@ -1388,3 +1388,65 @@ fn req_op_12_a_placement_refinement_stopped_at_its_caps_says_how_close_it_came()
         None
     );
 }
+
+/// Issue #1204: the shortfall is still reported once the placement's
+/// refinement has left the base's cache (the gap queries of this or another
+/// operation over the same base refine to their own targets, and the base
+/// keeps only the last few), and asking for it builds nothing again.
+#[test]
+fn req_op_12_a_placement_shortfall_outlives_its_refinement_in_the_cache() {
+    use super::{BrepSurface, KEPT_REFINEMENTS};
+    use crate::cutter::ToolLine;
+    use crate::refine::{TEST_MAX_TRIANGLES, TEST_ROUND};
+    use crate::surface::SurfaceSource;
+    use openchuck_types::geometry::{UnitVec3, Vec3};
+    use openchuck_types::tool::profile::{ProfilePoint, ProfileSegment, ToolProfile};
+    let target = 0.003_125;
+    let model = openchuck_testkit::brep::banded_cylinder(10.0, 30.0, &[10.0, 20.0]);
+    let flat = ToolProfile {
+        segments: vec![
+            ProfileSegment::Line {
+                to: ProfilePoint::new(1.5, 0.0),
+            },
+            ProfileSegment::Line {
+                to: ProfilePoint::new(1.5, 16.0),
+            },
+        ],
+    }
+    .validate()
+    .unwrap();
+    let line = ToolLine {
+        origin: Point3::new(15.0, 0.0, 30.0),
+        axis: UnitVec3::new(Vec3::new(0.0, 0.0, -1.0)).unwrap(),
+    };
+    TEST_MAX_TRIANGLES.with(|c| c.set(Some(0)));
+    let part = BrepSurface::new(&model)
+        .unwrap()
+        .with_refined_placement(Some(target));
+    assert!(part.drop_tool(&flat, &line).is_some());
+    // Another surface over the same base refines to other targets, as the
+    // gap queries do, until the placement's refinement is dropped.
+    let other = BrepSurface::from_base(part.base());
+    for k in 0..KEPT_REFINEMENTS {
+        assert!(other.refined_for(0.002 / (k as f64 + 1.0)).is_some());
+    }
+    assert!(
+        !part
+            .shared
+            .refined
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(k, _)| *k == target.to_bits()),
+        "the placement's refinement is still kept"
+    );
+    let rounds = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let seen = std::rc::Rc::clone(&rounds);
+    TEST_ROUND.with(|h| *h.borrow_mut() = Some(Box::new(move |_| seen.set(seen.get() + 1))));
+    let short = part.placement_shortfall();
+    TEST_ROUND.with(|h| *h.borrow_mut() = None);
+    TEST_MAX_TRIANGLES.with(|c| c.set(None));
+    let short = short.expect("the shortfall was lost with the cached refinement");
+    assert!(short.reached > target, "{short:?}");
+    assert_eq!(rounds.get(), 0, "asking refined again");
+}
