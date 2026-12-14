@@ -780,16 +780,19 @@ mod tests {
             "{bounds}"
         );
         assert!(!bounds.contains("Start X"), "{bounds}");
-        // The held regions are measured from the stock's ends and the
-        // automatic tabs from the part, so they move with this stock; only
-        // tabs placed by hand and the work zero stay.
+        // The held regions are measured from the stock's ends, so they move
+        // with this stock. The automatic tabs do not move: they are worked
+        // out again between the part and the held region, so a tab's length
+        // changes (issue #1264). Tabs placed by hand and the work zero stay.
         assert!(
             bounds.contains(
-                "the held regions and the automatic tabs move with it; tabs you placed by hand \
-                 and the work zero stay where they are"
+                "the held regions move with it; the automatic tabs are recalculated between the \
+                 part and the held region; tabs you placed by hand and the work zero stay where \
+                 they are"
             ),
             "{bounds}"
         );
+        assert!(!bounds.contains("automatic tabs move"), "{bounds}");
         // Positions in the setup are the work frame's (decision record 0699),
         // as in the help for the other stock shapes.
         assert!(!bounds.contains("rotary reference point"), "{bounds}");
@@ -801,14 +804,16 @@ mod tests {
         assert_eq!(help(None), crate::setup_form::PART_OFFSET_EXPLAINED);
     }
 
-    /// Issue #1131: the Offset along X help for a cylinder stock, and for no
-    /// stock, says what moves. The stock and the held regions stay where they
-    /// are. The automatic tabs are worked out from the part, so they move with
-    /// it (`req_op_21_req_gc_07_an_automatic_tab_follows_the_part_offset_into_the_target`
-    /// in openchuck-app's workholding tests); tabs placed by hand and the work
-    /// zero stay where they are.
+    /// Issues #1131 and #1264: the Offset along X help for a cylinder stock,
+    /// and for no stock, says what moves. The stock and the held regions stay
+    /// where they are. The automatic tabs do not move with the part: they are
+    /// recalculated between the part and the stock or the held region, so
+    /// their stock-side end stays and only their length changes
+    /// (`req_op_21_req_gc_07_an_automatic_tab_follows_the_part_offset_into_the_target`
+    /// in openchuck-app's workholding tests); tabs placed by hand and the
+    /// work zero stay where they are.
     #[test]
-    fn req_set_05_req_op_21_the_offset_help_says_the_automatic_tabs_move() {
+    fn req_set_05_req_op_21_the_offset_help_says_the_automatic_tabs_are_recalculated() {
         let cylinder = Stock::Cylinder {
             diameter: Millimetres(24.0),
             length: Millimetres(63.0),
@@ -817,11 +822,13 @@ mod tests {
         let mut setup =
             openchuck_project::Setup::new(openchuck_project::id::SetupId::new(), "Setup 1");
         let wanted = "The stock and the held regions stay where they are. The automatic tabs \
-             move with the part; tabs you placed by hand and the work zero stay where they are";
+             are recalculated between the part and the stock or the held region; tabs you placed \
+             by hand and the work zero stay where they are";
         for stock in [Some(cylinder), None] {
             setup.stock = stock;
             let help = crate::setup_form::part_position_rows(&setup)[0].description;
             assert!(help.contains(wanted), "{help}");
+            assert!(!help.contains("automatic tabs move"), "{help}");
             assert!(
                 !help.contains("the held regions and tabs and the work zero"),
                 "{help}"

@@ -1405,7 +1405,8 @@ impl Shell {
         // another row, so this frame draws the full row and measures it
         // again, and the frame is drawn once more in the right mode (issue
         // #1260). Without it a compact footer kept the width of a wider row.
-        let contents = self.footer_contents(primary.as_ref().map(|p| (&p.label, p.blocked.is_some())));
+        let contents =
+            self.footer_contents(primary.as_ref().map(|p| (&p.label, p.blocked.is_some())));
         let contents_id = egui::Id::unique("footer right contents");
         let remeasure = ui.data(|d| d.get_temp::<u64>(contents_id)) != Some(contents);
         if remeasure {

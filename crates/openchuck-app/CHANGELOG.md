@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (UI minors)
+
+- **Fixed:** the Offset along X help (`setup_form::PART_OFFSET_EXPLAINED` and `PART_OFFSET_EXPLAINED_BOUNDS`) says that automatic tabs are recalculated between the part and the stock or the held region, not that they move with the part (issue #1264). `Application::operation_summary_is_outdated` and `operation_unreached` keep the status keys of the current project by revision and of a run's project by that project, instead of building both on every call (issue #1187).
+
 ## Unreleased (PROJECT-UX-B, B2b; issue #704; decision 0737)
 
 - **Added:** `SheetUnits` (`Millimetres`, the default, or `Inches`), `SetupSheet::with_parts_in` and the `SetupSheet::units` field, `Application::set_sheet_units` and `sheet_units`. An inch sheet opens with a Units section, gives every length with its unit and the millimetres of the values entered at the machine in brackets. The unit is an input of the sheet's bytes: the same project, version and unit give the same bytes. The default sheet and its snapshots are unchanged. G-code is unchanged.

@@ -2349,7 +2349,8 @@ mod tests {
         let mut replaced = model.clone();
         replaced.hash = openchuck_app::project::ContentHash::of_bytes(b"another file");
         assert_ne!(replaced.hash, model.hash);
-        app.execute(Command::Replace(Item::Model(replaced))).unwrap();
+        app.execute(Command::Replace(Item::Model(replaced)))
+            .unwrap();
         assert_ne!(
             before,
             check_inputs(&app, &setup),

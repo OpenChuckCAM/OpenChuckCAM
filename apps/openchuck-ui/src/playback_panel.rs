@@ -3566,9 +3566,7 @@ mod tests {
         // when Stop is pressed, so the point is shown. A second job on the
         // one-worker pool ends only after the first has delivered its result.
         let done = pool.submit("committed point", events.clone(), |_| Ok(Mark::B));
-        pool.submit("after", events, |_| Ok(()))
-            .wait()
-            .unwrap();
+        pool.submit("after", events, |_| Ok(())).wait().unwrap();
         panel.stock.generating = Some((done, cursor));
         panel.stock.wait = Some((WaitKind::GeneratingPoint, Instant::now()));
         panel.stop_colouring(&mut viewport);
