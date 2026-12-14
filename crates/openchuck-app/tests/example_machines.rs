@@ -189,7 +189,7 @@ fn req_set_01_req_tl_07_the_example_projects_hold_the_current_machine_and_tools(
     use openchuck_project::tools::{SnapshotStatus, ToolLibrary, compare_snapshot};
     let dir = std::env::temp_dir().join(format!("openchuck-example-tools-{}", std::process::id()));
     // A directory left by an earlier run would keep its old tools, so start empty.
-    std::fs::remove_dir_all(&dir).ok();
+    clear_dir(&dir).unwrap_or_else(|e| panic!("cannot clear {}: {e}", dir.display()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut library = ToolLibrary::open(&dir).unwrap();
     library.install_defaults().unwrap();
@@ -209,5 +209,35 @@ fn req_set_01_req_tl_07_the_example_projects_hold_the_current_machine_and_tools(
             );
         }
     }
-    std::fs::remove_dir_all(&dir).ok();
+    clear_dir(&dir).unwrap_or_else(|e| panic!("cannot clear {}: {e}", dir.display()));
+}
+
+/// Removes `dir` and all it holds. A directory that is not there is cleared already; any other
+/// failure is an error, because a part-cleared library would let the tool comparison pass
+/// without comparing (`NotInLibrary`).
+fn clear_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// An incomplete clear of the temporary tool library is an error, not a pass (issue #1258).
+#[test]
+fn req_tl_07_clearing_the_temporary_tool_library_fails_when_it_cannot_complete() {
+    let base = std::env::temp_dir().join(format!("openchuck-clear-dir-{}", std::process::id()));
+    std::fs::create_dir_all(&base).unwrap();
+    // Nothing there: cleared already.
+    assert!(clear_dir(&base.join("absent")).is_ok());
+    // A directory with files is removed.
+    let full = base.join("full");
+    std::fs::create_dir_all(&full).unwrap();
+    std::fs::write(full.join("tool.json"), "{}").unwrap();
+    assert!(clear_dir(&full).is_ok());
+    assert!(!full.exists());
+    // A path that is a file cannot be cleared as a directory: an error, not ignored.
+    let file = base.join("file");
+    std::fs::write(&file, "x").unwrap();
+    assert!(clear_dir(&file).is_err());
+    std::fs::remove_dir_all(&base).unwrap();
 }

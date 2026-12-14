@@ -77,11 +77,16 @@ struct Section {
 
 fn sections(lines: &[&str]) -> Vec<Section> {
     // A `## ` line inside an HTML comment is no heading.
-    let commented = comment_mask(lines);
+    // Nor is one inside a fenced code block.
+    let (commented, fenced) = masks(lines);
     let starts: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter(|(i, l)| !commented.get(*i).copied().unwrap_or(false) && l.starts_with("## "))
+        .filter(|(i, l)| {
+            !commented.get(*i).copied().unwrap_or(false)
+                && !fenced.get(*i).copied().unwrap_or(false)
+                && l.starts_with("## ")
+        })
         .map(|(i, _)| i)
         .collect();
     starts
@@ -98,6 +103,82 @@ fn sections(lines: &[&str]) -> Vec<Section> {
             end: starts.get(k + 1).copied().unwrap_or(lines.len()),
         })
         .collect()
+}
+
+/// A fence marker line: its character, its run length and whether only blanks follow the run.
+/// None when the line is indented four or more columns (indented code) or has no run of three.
+fn fence_marker(line: &str) -> Option<(char, usize, bool)> {
+    let indent = line.chars().take_while(|&c| c == ' ').count();
+    if indent > 3 {
+        return None;
+    }
+    let rest = line.get(indent..)?;
+    let c = rest.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let run = rest.chars().take_while(|&x| x == c).count();
+    if run < 3 {
+        return None;
+    }
+    let after = rest.get(run..).unwrap_or("");
+    Some((c, run, after.trim().is_empty()))
+}
+
+/// Whether a line opens a fence; a backtick fence's info string has no backtick, so
+/// ```` ```x``` ```` is an inline code span.
+fn fence_opener(line: &str) -> Option<(char, usize)> {
+    let (c, run, _) = fence_marker(line)?;
+    let after = line.trim_start().get(run..).unwrap_or("");
+    (c != '`' || !after.contains('`')).then_some((c, run))
+}
+
+/// For each line, whether it is in an HTML comment and whether it is in a fenced code block (the
+/// fence lines included). Both are read in one pass because each hides the other's markers: `<!--`
+/// in a fence is code, and a fence in a comment is no fence. A closing fence has the opener's
+/// character, at least its length and only blanks after it.
+fn masks(lines: &[&str]) -> (Vec<bool>, Vec<bool>) {
+    let mut commented = vec![false; lines.len()];
+    let mut fenced = vec![false; lines.len()];
+    let mut fence: Option<(char, usize)> = None;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines.get(i).copied().unwrap_or("");
+        if let Some((open, len)) = fence {
+            if let Some(flag) = fenced.get_mut(i) {
+                *flag = true;
+            }
+            if fence_marker(line).is_some_and(|(c, run, bare)| c == open && run >= len && bare) {
+                fence = None;
+            }
+            i += 1;
+        } else if opens_comment(line) {
+            let end = comment_end(lines, i, lines.len());
+            for flag in commented.iter_mut().take(end + 1).skip(i) {
+                *flag = true;
+            }
+            i = end + 1;
+        } else {
+            if let Some(opener) = fence_opener(line) {
+                fence = Some(opener);
+                if let Some(flag) = fenced.get_mut(i) {
+                    *flag = true;
+                }
+            }
+            i += 1;
+        }
+    }
+    (commented, fenced)
+}
+
+/// The text without its fenced code blocks (the fence lines included); fenced text is literal code.
+pub fn without_fenced_code(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let (_, fenced) = masks(&lines);
+    lines
+        .iter()
+        .zip(fenced)
+        .filter(|(_, f)| !f)
+        .map(|(l, _)| *l)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn dev_section(lines: &[&str]) -> Option<Section> {
@@ -1346,23 +1427,12 @@ fn known_headings(
         .collect()
 }
 
-/// For each line, whether it is part of an HTML comment (the opening line, the lines between and the
-/// closing line): a line there that starts with `#` is no heading.
+/// For each line, whether it is hidden from the heading and entry lookups: part of an HTML comment
+/// (the opening line, the lines between and the closing line) or of a fenced code block. A line
+/// there that starts with `#` is no heading.
 fn comment_mask(lines: &[&str]) -> Vec<bool> {
-    let mut mask = vec![false; lines.len()];
-    let mut i = 0;
-    while i < lines.len() {
-        if opens_comment(lines.get(i).copied().unwrap_or("")) {
-            let end = comment_end(lines, i, lines.len());
-            for flag in mask.iter_mut().take(end + 1).skip(i) {
-                *flag = true;
-            }
-            i = end + 1;
-        } else {
-            i += 1;
-        }
-    }
-    mask
+    let (commented, fenced) = masks(lines);
+    commented.iter().zip(fenced).map(|(c, f)| *c || f).collect()
 }
 
 /// The generated line of a version section that has no entries (see [`start_release`]).
@@ -1557,7 +1627,7 @@ pub fn start_release_file(root: &Path, version: &str, into_existing: bool) -> Re
 /// heading, without HTML comments; None when the section or the heading is missing.
 pub fn version_subsection(text: &str, version: &str, heading: &str) -> Option<String> {
     let lines: Vec<&str> = text.lines().collect();
-    let commented = comment_mask(&lines);
+    let (commented, fenced) = masks(&lines);
     let section = sections(&lines)
         .into_iter()
         .find(|s| heading_version(&s.heading) == Some(version))?;
@@ -1572,12 +1642,29 @@ pub fn version_subsection(text: &str, version: &str, heading: &str) -> Option<St
             continue;
         }
         let line = lines.get(i).copied().unwrap_or("");
-        if line.starts_with('#') {
+        if !fenced.get(i).copied().unwrap_or(false) && line.starts_with('#') {
             break;
         }
         body.push(line);
     }
-    Some(body.join("\n").trim().to_string())
+    Some(trim_blank_edges(&body.join("\n")))
+}
+
+/// The text without its blank lines at both ends; the indentation of its first line stays, since
+/// four spaces before backticks make indented code, not a fence.
+pub fn trim_blank_edges(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let first = lines.iter().position(|l| !l.trim().is_empty());
+    let last = lines.iter().rposition(|l| !l.trim().is_empty());
+    match (first, last) {
+        (Some(a), Some(b)) => lines
+            .get(a..=b)
+            .unwrap_or(&[])
+            .join("\n")
+            .trim_end()
+            .to_string(),
+        _ => String::new(),
+    }
 }
 
 /// `check-release` on the page at `root`.
