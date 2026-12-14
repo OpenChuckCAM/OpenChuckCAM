@@ -58,11 +58,11 @@ impl SummaryCache {
             && std::sync::Arc::ptr_eq(kept, run)
             && *id == operation
         {
-            return summary.clone();
+            return *summary;
         }
         self.computed += 1;
         let summary = run.operation_summary(operation);
-        self.kept = Some((std::sync::Arc::clone(run), operation, summary.clone()));
+        self.kept = Some((std::sync::Arc::clone(run), operation, summary));
         summary
     }
 
