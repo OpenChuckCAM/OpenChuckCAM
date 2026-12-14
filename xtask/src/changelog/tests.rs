@@ -2067,3 +2067,12 @@ fn changelog_flow_guide_the_message_says_what_to_do() {
         "{problems}"
     );
 }
+
+#[test]
+fn issue_1247_version_subsection_keeps_a_fenced_shell_comment() {
+    let text = "# Release notes\n\n## 1.2.3\n\n### Before you use it\n\nRun:\n\n```sh\n# check first\ncargo xtask check\n```\n\nThen read the warning.\n\n### Known limitations\n\n- A thing.\n";
+    let body = version_subsection(text, "1.2.3", "Before you use it").unwrap();
+    assert!(body.contains("# check first"), "{body}");
+    assert!(body.contains("Then read the warning."), "{body}");
+    assert!(!body.contains("Known limitations"), "{body}");
+}

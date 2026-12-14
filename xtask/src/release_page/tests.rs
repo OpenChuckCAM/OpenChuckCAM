@@ -121,3 +121,50 @@ fn issue_833_template_without_the_notice_is_refused() {
     let problems = render("{{WHAT}} {{BEFORE}}", &inputs(&n, None)).unwrap_err();
     assert!(problems.iter().any(|p| p.contains("notice")));
 }
+
+#[test]
+fn issue_1247_reference_style_relative_link_in_before_text_is_refused() {
+    let n = notes("See [the limits][limits].\n\n[limits]: start/limitations.md");
+    let problems = render(&template(), &inputs(&n, None)).unwrap_err();
+    assert!(problems.iter().any(|p| p.contains("full web address")));
+}
+
+#[test]
+fn issue_1247_reference_style_absolute_link_in_before_text_is_kept() {
+    let n = notes("See [the limits][limits].\n\n[limits]: https://example.org/limits");
+    let page = render(&template(), &inputs(&n, None)).unwrap();
+    assert!(page.contains("[limits]: https://example.org/limits"));
+}
+
+#[test]
+fn issue_1247_placeholder_text_in_before_text_is_not_expanded() {
+    let n = notes("Write {{VERSION}} and {{NAME}} as typed.");
+    let page = render(&template(), &inputs(&n, None)).unwrap();
+    assert!(page.contains("Write {{VERSION}} and {{NAME}} as typed."));
+}
+
+#[test]
+fn issue_1247_placeholder_text_in_the_notice_is_not_expanded_either() {
+    let n = notes("Unconfirmed values.");
+    let mut i = inputs(&n, None);
+    i.notice = "Verify G-code {{VERSION}}.";
+    let page = render("{{NOTICE}} {{WHAT}}", &i).unwrap();
+    assert!(page.starts_with("Verify G-code {{VERSION}}."));
+}
+
+#[test]
+fn issue_1247_dry_run_preview_links_notes_at_the_commit_when_there_is_no_tag() {
+    let yml = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(".github/workflows/release.yml"),
+    )
+    .unwrap();
+    let start = yml.find("- name: Release page text").unwrap();
+    let step = &yml[start..];
+    let end = step[1..]
+        .find("      - name:")
+        .map_or(step.len(), |e| e + 1);
+    let step = &step[..end];
+    assert!(step.contains("--tag \"${TAG:-$SHA}\""), "{step}");
+}

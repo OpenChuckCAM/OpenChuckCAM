@@ -222,19 +222,22 @@ fn req_nfr_07_a_label_with_a_special_character_is_refused() {
     assert!(defs.iter().any(|d| d.starts_with("-DICON_FILE=")));
 }
 
-/// The script compiles for both channels with `makensis` (skipped where NSIS is not installed),
-/// and the same inputs give the same installer, byte for byte (NFR-06). Where the 7-Zip lister that
-/// `check` reads the installer with is missing, only the listing of the installer is left out.
-#[test]
-fn req_nfr_06_the_installer_builds_for_both_channels_and_the_same_inputs_give_the_same_bytes() {
+/// Whether NSIS is installed; the compile tests are skipped where it is not.
+fn have_makensis() -> bool {
     if Command::new("makensis").arg("-VERSION").output().is_err() {
         eprintln!("makensis is not installed: the compile test is skipped");
-        return;
+        return false;
     }
-    let lister = std::env::var("SEVENZIP").unwrap_or_else(|_| "7z".to_owned());
-    let have_lister = Command::new(&lister).output().is_ok();
-    if !have_lister {
-        eprintln!("{lister} is not installed: the installer's listing is not checked");
+    true
+}
+
+/// The script compiles for both channels with `makensis` (skipped where NSIS is not installed),
+/// and the same inputs give the same installer, byte for byte (NFR-06). This test never lists the
+/// installer, so it does not need 7-Zip.
+#[test]
+fn req_nfr_06_the_installer_builds_for_both_channels_and_the_same_inputs_give_the_same_bytes() {
+    if !have_makensis() {
+        return;
     }
     let scratch = Scratch::new("build");
     let mut sizes = Vec::new();
@@ -253,13 +256,6 @@ fn req_nfr_06_the_installer_builds_for_both_channels_and_the_same_inputs_give_th
         assert!(bytes_a.starts_with(b"MZ"));
         assert_eq!(bytes_a, bytes_b, "{channel:?} is not reproducible");
         sizes.push(bytes_a.len());
-        // The checks pass on what was built.
-        let stage = scratch.0.join("stage");
-        let mut findings = check(&root(), &stage, &a, "0.79.0").unwrap();
-        if !have_lister {
-            findings.retain(|f| !f.starts_with("cannot list"));
-        }
-        assert!(findings.is_empty(), "{findings:?}");
     }
     assert_ne!(sizes[0], 0);
     // A different version is a different installer.
@@ -269,6 +265,32 @@ fn req_nfr_06_the_installer_builds_for_both_channels_and_the_same_inputs_give_th
     let c = build(&root(), &other).unwrap();
     let a = scratch.0.join("release-a.exe");
     assert_ne!(std::fs::read(c).unwrap(), std::fs::read(a).unwrap());
+}
+
+/// The checks pass on an installer built for each channel. They list the installer with 7-Zip
+/// (`SEVENZIP`, default `7z`), so this test is skipped where that lister is missing; the
+/// reproducibility test above does not depend on it.
+#[test]
+fn req_nfr_02_the_checks_pass_on_the_installers_built_for_both_channels() {
+    if !have_makensis() {
+        return;
+    }
+    let lister = std::env::var("SEVENZIP").unwrap_or_else(|_| "7z".to_owned());
+    if Command::new(&lister).output().is_err() {
+        eprintln!("{lister} is not installed: the installer's listing is not checked");
+        return;
+    }
+    let scratch = Scratch::new("build-check");
+    for channel in [Channel::Release, Channel::Prerelease] {
+        let a = build(
+            &root(),
+            &options(&scratch.0, channel, &format!("{}.exe", channel.word())),
+        )
+        .unwrap();
+        let stage = scratch.0.join("stage");
+        let findings = check(&root(), &stage, &a, "0.79.0").unwrap();
+        assert!(findings.is_empty(), "{channel:?}: {findings:?}");
+    }
 }
 
 /// `check` reports a staged folder that lacks a file and an installer that is not a program.
@@ -559,6 +581,15 @@ fn workflow_step(workflow: &str, name: &str) -> Option<String> {
     Some(step.join("\n"))
 }
 
+/// The lines of a step that are not comments: a command that is only mentioned in a `#` comment
+/// does not run, so the workflow test must not count it.
+fn live_lines(step: &str) -> String {
+    step.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn workflow(name: &str) -> String {
     std::fs::read_to_string(root().join(".github/workflows").join(name)).unwrap()
 }
@@ -573,6 +604,7 @@ fn req_nfr_02_every_windows_build_checks_its_installer_and_a_release_runs_the_up
 
     let build = workflow_step(&archives, "Build the installer (Windows)")
         .expect("build-archives.yml has no step that builds the installer");
+    let build = live_lines(&build);
     assert!(
         build.contains("if: runner.os == 'Windows'\n"),
         "the installer is built on every Windows build, nightly included:\n{build}"
@@ -592,6 +624,7 @@ fn req_nfr_02_every_windows_build_checks_its_installer_and_a_release_runs_the_up
         "Test installing, updating and removing (Windows, not nightly)",
     )
     .expect("build-archives.yml has no step that runs the update test");
+    let update = live_lines(&update);
     assert!(
         update.contains("if: runner.os == 'Windows' && inputs.kind != 'nightly'\n"),
         "the update test runs on every Windows build that is not a nightly:\n{update}"
@@ -630,4 +663,19 @@ fn req_nfr_02_a_workflow_step_is_read_from_its_name_to_the_next_step() {
         "{two}"
     );
     assert!(workflow_step(text, "Three").is_none());
+}
+
+/// A command that is only in a comment does not run: the live lines of a step leave comment lines
+/// out, so the workflow test fails when a command is commented out (issue #1251).
+#[test]
+fn req_nfr_02_a_commented_out_installer_command_does_not_count() {
+    let text = "jobs:\n  a:\n    steps:\n      - name: One\n        run: |\n          # cargo xtask windows-installer check --installer x.exe\n            # cargo xtask windows-installer build\n          echo hi\n      - name: Two\n        run: |\n          cargo xtask windows-installer check --installer x.exe\n";
+    let one = live_lines(&workflow_step(text, "One").unwrap());
+    assert!(!one.contains("cargo xtask windows-installer"), "{one}");
+    assert!(one.contains("echo hi"));
+    let two = live_lines(&workflow_step(text, "Two").unwrap());
+    assert!(
+        two.contains("cargo xtask windows-installer check "),
+        "{two}"
+    );
 }

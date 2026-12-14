@@ -1567,12 +1567,22 @@ pub fn version_subsection(text: &str, version: &str, heading: &str) -> Option<St
             && lines.get(i).is_some_and(|l| l.trim() == wanted)
     })?;
     let mut body = Vec::new();
+    let mut fence: Option<char> = None;
     for i in start + 1..section.end {
         if commented.get(i).copied().unwrap_or(false) {
             continue;
         }
         let line = lines.get(i).copied().unwrap_or("");
-        if line.starts_with('#') {
+        let trimmed = line.trim_start();
+        let marker = ['`', '~']
+            .into_iter()
+            .find(|&c| trimmed.starts_with(&c.to_string().repeat(3)));
+        match (fence, marker) {
+            (None, Some(c)) => fence = Some(c),
+            (Some(open), Some(c)) if open == c => fence = None,
+            _ => {}
+        }
+        if fence.is_none() && marker.is_none() && line.starts_with('#') {
             break;
         }
         body.push(line);
