@@ -380,12 +380,14 @@ impl Bound {
     }
 
     /// The stretch of the ray from `o` along the unit vector `d`, up to
-    /// `max`, that lies in both boxes: its entry and exit distances, or
-    /// `None` when the ray misses them. The cell's surface lies in both
-    /// boxes, so a ray that misses them crosses no part of the cell.
-    pub fn ray_span(&self, o: Point3, d: Vec3, max: f64) -> Option<(f64, f64)> {
+    /// `max`, that lies in both boxes widened by `pad` on every side: its
+    /// entry and exit distances, or `None` when the ray misses them. The
+    /// cell's surface lies in both boxes, so a ray that misses them passes
+    /// no point of the cell within `pad` (issue #1217: a ray solve's
+    /// tolerance, which a near miss of that size meets).
+    pub fn ray_span(&self, o: Point3, d: Vec3, max: f64, pad: f64) -> Option<(f64, f64)> {
         let size = (self.aabb.max - self.aabb.min).length() + o.to_vec().length();
-        let hair = 1e-9 * (1.0 + size);
+        let hair = 1e-9 * (1.0 + size) + pad.max(0.0);
         let (mut t0, mut t1) = (0.0_f64, max);
         let mut slab = |at: f64, rate: f64, lo: f64, hi: f64| -> bool {
             if rate.abs() < 1e-300 {
@@ -741,11 +743,13 @@ impl HullTree {
     }
 
     /// Whether the ray from `o` along the unit vector `d`, up to `max`,
-    /// passes through the boxes of a leaf cell: false only when it crosses
-    /// no part of the surface the tree covers. The ray is taken a micrometre
+    /// passes through the boxes of a leaf cell, each widened by `tol` (the
+    /// residual a ray solve accepts as a crossing): false only when it
+    /// passes no point of the surface the tree covers within `tol`, so no
+    /// solve could take it as a crossing. The ray is taken a micrometre
     /// longer at both ends, so a crossing found a little before its start
     /// or past its end (within a solve's tolerance) still counts.
-    pub fn meets_ray(&self, o: Point3, d: Vec3, max: f64) -> bool {
+    pub fn meets_ray(&self, o: Point3, d: Vec3, max: f64, tol: f64) -> bool {
         const MORE: f64 = 1e-3;
         let (o, max) = (o + d * -MORE, max + 2.0 * MORE);
         let mut stack = vec![self.root];
@@ -753,7 +757,7 @@ impl HullTree {
             let Some(node) = self.nodes.get(i as usize) else {
                 continue;
             };
-            if node.bound.ray_span(o, d, max).is_none() {
+            if node.bound.ray_span(o, d, max, tol).is_none() {
                 continue;
             }
             match node.children {

@@ -553,7 +553,7 @@ fn req_imp_02_a_ray_cast_on_a_b_spline_face_gives_the_grids_crossings() {
         rays += 1;
         crossed += usize::from(!grid.is_empty());
         let tree = f.hull.as_ref().expect("a B-spline face has cells");
-        missed += usize::from(!tree.meets_ray(o, dir, max));
+        missed += usize::from(!tree.meets_ray(o, dir, max, f.ray_tolerance()));
     });
     // Both kinds of ray are asked about.
     assert!(crossed > 150, "only {crossed} of {rays} rays cross a face");
@@ -571,7 +571,7 @@ fn req_imp_02_a_ray_beside_a_b_spline_face_starts_no_solve() {
             panic!("a B-spline face");
         };
         let tree = f.hull.as_ref().expect("a B-spline face has cells");
-        if tree.meets_ray(o, dir, max) {
+        if tree.meets_ray(o, dir, max, f.ray_tolerance()) {
             return;
         }
         rays += 1;
@@ -595,7 +595,7 @@ fn req_imp_02_a_ray_that_misses_the_cells_misses_the_surface() {
     let mut checked = 0usize;
     rays_at_faces(|f, o, dir, max| {
         let tree = f.hull.as_ref().expect("a B-spline face has cells");
-        if tree.meets_ray(o, dir, max) {
+        if tree.meets_ray(o, dir, max, f.ray_tolerance()) {
             return;
         }
         let m = 64;
@@ -1174,4 +1174,79 @@ fn req_op_02_req_op_12_an_avoid_set_refuses_a_contact_where_refinement_stopped_s
     );
     assert!(middle.contact_accuracy() >= reached);
     TEST_MAX_TRIANGLES.with(|c| c.set(None));
+}
+
+/// IMP-02, GC-07 (issue #1217): the ray cull pads every box by the grid
+/// solve's own tolerance. On a face 100,000 mm across with a 0.01 mm knot
+/// span at its corner, the solve accepts a crossing whose residual is up to
+/// about 1.4e-7 mm (its tolerance grows with the face), while the corner
+/// cell's boxes were padded by only about 2e-9 mm (they grow with the cell).
+/// A ray passing 7e-8 mm beside the corner was culled although the grid
+/// solve finds it crossing: the culled query gives the grid's crossings.
+#[test]
+fn req_imp_02_the_ray_cull_keeps_a_near_miss_the_solve_accepts_on_a_large_face() {
+    use openchuck_types::brep::{BrepFace, FaceId, Surface};
+    use openchuck_types::geometry::Vec3;
+    let side = 100_000.0;
+    // A plane at z = 0, of degree 1, with a knot 0.01 mm in from its corner
+    // along both directions.
+    let at = [0.0, 0.01, side];
+    let mut poles = Vec::new();
+    for x in at {
+        for y in at {
+            poles.push(Point3::new(x, y, 0.0));
+        }
+    }
+    let knots = vec![0.0, 0.0, 0.01 / side, 1.0, 1.0];
+    let geometry = Surface::BSpline(BSplinePatch {
+        degree_u: 1,
+        degree_v: 1,
+        knots_u: knots.clone(),
+        knots_v: knots,
+        poles_u: 3,
+        poles_v: 3,
+        poles,
+        weights: vec![1.0; 9],
+    });
+    let face = super::ExactFace::new(&BrepFace {
+        id: FaceId(3),
+        surface: geometry.kind(),
+        body: 0,
+        edges: vec![],
+        geometry,
+        reversed: false,
+        uv_bounds: [0.0, 1.0, 0.0, 1.0],
+        trims: vec![],
+        tessellation: openchuck_types::mesh::TriangleMesh {
+            vertices: vec![
+                Point3::new(0.0, 0.0, 0.0),
+                Point3::new(side, 0.0, 0.0),
+                Point3::new(side, side, 0.0),
+                Point3::new(0.0, side, 0.0),
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        },
+    })
+    .unwrap();
+    let super::Geometry::Nurbs(n, g) = &face.geometry else {
+        panic!("a B-spline face");
+    };
+    // Down past the corner, 5e-8 mm outside both of its edges.
+    let miss = 5e-8;
+    let (o, dir, max) = (
+        Point3::new(-miss, -miss, 1.0),
+        Vec3::new(0.0, 0.0, -1.0),
+        2.0,
+    );
+    let grid = face.nurbs_ray_from_grid(n, g, o, dir, max);
+    // The premise: the grid's solve takes the near miss as a crossing.
+    assert_eq!(grid.len(), 1, "the grid's solve finds {grid:?}");
+    assert!(face.ray_tolerance() > miss * std::f64::consts::SQRT_2);
+    let got = face.nurbs_ray(n, g, o, dir, max);
+    let bits = |v: &[(f64, f64, f64, Point3)]| {
+        v.iter()
+            .map(|h| [h.0, h.1, h.2, h.3.x, h.3.y, h.3.z].map(f64::to_bits))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bits(&got), bits(&grid), "the culled query differs");
 }

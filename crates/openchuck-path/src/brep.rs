@@ -2251,9 +2251,10 @@ impl ExactFace {
     /// A ray that misses the boxes of every hull cell of the face crosses no
     /// part of it, so no solve is started (issue #1014): each cell's surface
     /// lies in its boxes, and the cells cover the search box the solves are
-    /// held in. The boxes are widened by more than a solve's tolerance, so a
-    /// crossing the grid would find is never in a cell the ray is found to
-    /// miss, and the result is the grid's, unchanged.
+    /// held in. The boxes are widened by a solve's tolerance (issue #1217),
+    /// so a crossing the grid would find, a near miss within that tolerance
+    /// included, is never in a cell the ray is found to miss, and the
+    /// result is the grid's, unchanged.
     fn nurbs_ray(
         &self,
         n: &Nurbs,
@@ -2263,7 +2264,7 @@ impl ExactFace {
         max: f64,
     ) -> Vec<(f64, f64, f64, Point3)> {
         if let Some(tree) = &self.hull
-            && !tree.meets_ray(o, d, max)
+            && !tree.meets_ray(o, d, max, self.ray_tolerance())
         {
             return Vec::new();
         }
@@ -2281,7 +2282,7 @@ impl ExactFace {
         max: f64,
     ) -> Vec<(f64, f64, f64, Point3)> {
         let s = self.search;
-        let tol = 1e-10 + 1e-12 * self.scale;
+        let tol = self.ray_tolerance();
         let mut hits: Vec<(f64, f64, f64, Point3)> = Vec::new();
         for (idx, p) in g.pts.iter().enumerate() {
             let reach = g.reach.get(idx).copied().unwrap_or(0.0);
@@ -2314,6 +2315,13 @@ impl ExactFace {
             hits.push((t, u, v, p));
         }
         hits
+    }
+
+    /// The residual a ray solve accepts as a crossing, mm: the distance
+    /// between the face point and the ray point it stops at, which grows
+    /// with the whole face's size.
+    fn ray_tolerance(&self) -> f64 {
+        1e-10 + 1e-12 * self.scale
     }
 
     /// Damped Newton on `S(u, v) - o - t d = 0`, clamped to the search box.
