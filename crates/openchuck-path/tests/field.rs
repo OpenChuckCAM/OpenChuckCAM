@@ -412,3 +412,80 @@ fn req_op_14_req_nfr_12_the_field_bounds_a_thin_pin_over_a_disc() {
     let top = read(15.0, 31.0, 3.0, 1.0);
     assert!(top <= -20.0 + 5.0 + 0.3, "{top}");
 }
+
+/// Stock with material only behind the rotary axis from a tool at A 0: a
+/// thin pin at X 15 and A 180, from 2 to 6 mm out.
+#[derive(Debug)]
+struct Behind(RotaryMapping);
+
+impl StockModel for Behind {
+    fn contains(&self, p: Point3) -> bool {
+        let q = self.0.to_axis(p, openchuck_types::units::Degrees(180.0));
+        (q.along - 15.0).abs() <= 0.3 && q.across.abs() <= 0.3 && (2.0..=6.0).contains(&q.height)
+    }
+
+    fn ray_entry(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<f64> {
+        let n = (max_distance / 0.01).ceil() as usize;
+        (0..=n)
+            .map(|i| (i as f64 * 0.01).min(max_distance))
+            .find(|&t| self.contains(origin + direction.get() * t))
+    }
+
+    fn max_radius(&self) -> Option<f64> {
+        Some(6.1)
+    }
+}
+
+/// Review of #1236: material that meets a disc only behind the rotary axis,
+/// seen from the tool, is still material under the disc. A tool at A 0 over
+/// a pin at A 180 has the pin within its disc, every point of it below the
+/// rotary axis along the tool's axis. The read must say there is material,
+/// no lower than any of it, not that there is none.
+#[test]
+fn req_op_14_req_nfr_12_the_field_reads_material_behind_the_rotary_axis() {
+    let rotary = RotaryMapping::of_profile(&machine());
+    let f = HeightStock::from_stock(&Behind(rotary), rotary, (-5.0, 35.0), 6.5, 2.0, 0.5).unwrap();
+    let deg = openchuck_types::units::Degrees;
+    let centre = rotary.to_model(
+        openchuck_path::rotary::AxisPosition {
+            along: 15.0,
+            across: 0.0,
+            height: 20.0,
+        },
+        deg(0.0),
+    );
+    let axis = rotary.tool_axis(deg(0.0));
+    let top = f.top_over_disc(centre, axis, 1.0).unwrap();
+    assert!(top.is_finite(), "material behind the axis reads as {top}");
+    let mut highest = f64::NEG_INFINITY;
+    for ix in 0..=20 {
+        let x = 14.0 + 0.1 * f64::from(ix);
+        for ia in 0..=200 {
+            let a = 170.0 + 0.1 * f64::from(ia);
+            for ir in 0..=70 {
+                let r = 0.1 * f64::from(ir) + 0.05;
+                let p = rotary.to_model(
+                    openchuck_path::rotary::AxisPosition {
+                        along: x,
+                        across: 0.0,
+                        height: r,
+                    },
+                    deg(a),
+                );
+                if !f.contains(p) {
+                    continue;
+                }
+                let v = p - centre;
+                let h = v.dot(axis.get());
+                if (v - axis.get() * h).length() <= 1.0 {
+                    highest = highest.max(h);
+                }
+            }
+        }
+    }
+    assert!(highest.is_finite(), "the pin is under the disc");
+    assert!(
+        highest <= top + 1e-9,
+        "material {highest} over the read {top}"
+    );
+}

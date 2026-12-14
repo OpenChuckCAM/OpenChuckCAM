@@ -394,7 +394,8 @@ impl StockModel for HeightStock {
     /// counts where its slab comes within `radius` of the centre along X and
     /// its sector within `radius` of the line across it, and stands no
     /// higher along the axis than its top times the cosine of the nearest
-    /// angle of its span to the axis's, so the read is never below the
+    /// angle of its span to the axis's, or no higher than the rotary axis
+    /// where the whole span is behind it, so the read is never below the
     /// material (low links of rotary roughing, issue #1236). `None` for an
     /// axis along the rotary axis in part, or a centre, axis or radius that
     /// is not a finite number (NFR-07).
@@ -469,10 +470,17 @@ impl StockModel for HeightStock {
                     } else {
                         span - c.across
                     };
-                    if room < 0.0 || cos <= 0.0 {
+                    if room < 0.0 {
                         continue;
                     }
-                    t.min(room / sin.abs()) * cos
+                    // A sector wholly behind the rotary axis, seen along the
+                    // axis, still meets the disc: its material stands no
+                    // higher than the rotary axis.
+                    if cos <= 0.0 {
+                        0.0
+                    } else {
+                        t.min(room / sin.abs()) * cos
+                    }
                 };
                 best = best.max(height.max(0.0));
             }

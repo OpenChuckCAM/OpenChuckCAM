@@ -2222,10 +2222,13 @@ impl Sweep {
     /// point no further from the rotary axis than `reach` by at most
     /// `reach * phi`. So a point within the tool's radius at any position of
     /// the part lies within the radius widened by `widen` at the middle. A
-    /// turn by `psi` takes a point at height `h` and `w` across the middle
-    /// position's axis to a height of `h cos psi + w sin psi` in the turned
-    /// position, which is at most `h + |w| phi` where `h` is not negative;
-    /// with `|w|` no more than the widened radius, that is the lift added.
+    /// turn by `psi` is about the rotary axis, so it takes a point at height
+    /// `h` and `w` across the rotary axis, in the middle position's frame, to
+    /// a height of `h cos psi + w sin psi` in the turned position, which is
+    /// at most `h + |w| phi` where `h` is not negative. A point within the
+    /// widened radius of the middle position's axis, which is `at.across`
+    /// across the rotary axis, has `|w|` no more than `|at.across|` and the
+    /// widened radius: that, times `phi`, is the lift added.
     fn part_top(
         &self,
         rotary: &RotaryMapping,
@@ -2237,13 +2240,13 @@ impl Sweep {
         let half = 0.5 * (f1 - f0);
         let phi = half * self.turn;
         let widen = half * self.shift + self.reach * phi;
-        let lift = (self.radius + widen) * phi;
         let a = Degrees(self.a.0 + f * (self.a.1 - self.a.0));
         let at = AxisPosition {
             along: self.from.along + f * (self.to.along - self.from.along),
             across: self.from.across + f * (self.to.across - self.from.across),
             height: self.height,
         };
+        let lift = (self.radius + widen + at.across.abs()) * phi;
         let centre = rotary.to_model(at, a);
         let radius = (self.radius + widen - self.margin).max(0.0);
         let top = stock.top_over_disc(centre, rotary.tool_axis(a), radius)?;
@@ -3784,6 +3787,18 @@ mod tests {
         to: (f64, f64, f64),
         run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R,
     ) -> R {
+        link_between_across(diameter, 0.0, from, to, run)
+    }
+
+    /// As [`link_between`], with the tool's axis `across` the rotary axis at
+    /// both ends of the link.
+    fn link_between_across<R>(
+        diameter: f64,
+        across: f64,
+        from: (f64, f64, f64),
+        to: (f64, f64, f64),
+        run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R,
+    ) -> R {
         let machine = MachineProfile::example_x_rotary();
         let rotary = RotaryMapping::of_profile(&machine);
         let profile = Tool {
@@ -3803,7 +3818,7 @@ mod tests {
             rotary.to_model(
                 AxisPosition {
                     along: x,
-                    across: 0.0,
+                    across,
                     height: h,
                 },
                 Degrees(a),
@@ -4290,6 +4305,52 @@ mod tests {
                 }
             }
         });
+    }
+
+    /// Review of #1236: a part's read bounds every position of a tool whose
+    /// axis is off the rotary axis. The turn is about the rotary axis, so a
+    /// point under the tool `across` it is lifted by up to that distance and
+    /// the tool's radius, times the turn. A 2 mm ball 8 mm across the rotary
+    /// axis turns 40 degrees and moves 3 mm along X at a link height of
+    /// 20 mm, over a pin at X 0.4 from 8.5 to 9.5 mm out, placed in turn
+    /// every 3 degrees from -90 to 90, with stock elsewhere reaching 19 mm.
+    /// The tool is placed at 201 positions along each part; every pin point
+    /// within its radius, at its height along the tool's axis there, must be
+    /// no higher than the part's read.
+    #[test]
+    fn req_op_14_req_sim_06_req_nfr_12_an_off_axis_turning_link_bounds_every_position() {
+        let across = 8.0;
+        link_between_across(
+            2.0,
+            across,
+            (0.0, 10.0, 0.0),
+            (3.0, 10.0, 40.0),
+            |b, head, _| {
+                let rotary = b.rotary;
+                for k in 0..=60 {
+                    let a = f64::from(k) * 3.0 - 90.0;
+                    let pins = Pins(vec![(0.4, a, 8.5, 9.5), (30.0, 0.0, 18.0, 19.0)]);
+                    let points = pins.points();
+                    let sweep = Sweep::new(b, &pins, head, 20.0);
+                    for (f0, f1) in [(0.0, 0.5), (0.5, 1.0), (0.0, 1.0), (0.1, 0.35)] {
+                        let (top, _) = sweep.part_top(&rotary, &pins, f0, f1).unwrap();
+                        for k in 0..=200 {
+                            let f = f0 + (f1 - f0) * f64::from(k) / 200.0;
+                            let turn = Degrees(40.0 * f);
+                            for q in &points {
+                                let p = rotary.to_axis(*q, turn);
+                                let off = (p.along - 3.0 * f).hypot(p.across - across);
+                                assert!(
+                                    off > 1.0 || p.height <= top + 1e-9,
+                                    "part {f0}..{f1}, pin at A {a}: a point at {p:?} \
+                                     stands over the read {top}"
+                                );
+                            }
+                        }
+                    }
+                }
+            },
+        );
     }
 
     /// A 6 mm ball with 10 mm flutes, a builder for it, and a record of
