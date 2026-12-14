@@ -367,3 +367,40 @@ fn req_op_14_req_op_11_req_sim_06_a_thin_column_between_the_rays_stops_a_link_st
     );
     assert!(links(&unbounded).iter().any(|(_, r)| *r > PART + 0.5));
 }
+
+#[test]
+fn req_op_14_req_op_12_req_sim_06_a_column_the_ends_clear_but_the_middle_cuts_stops_a_link_staying_down()
+ {
+    // Issue #1215: a column 0.05 mm over the bar, a fifth of the way along
+    // the first link, 0.6 mm from its start. The ball's profile there is
+    // 0.06 mm above its tip, so the start clears the column, and the tool
+    // cuts 0.05 mm of it where it passes. The tops over discs, read in bands
+    // of about 0.1 mm of the profile's rise, put the column in the start's
+    // first band and read the start as cutting 0.05 mm as well, so the
+    // link was kept down. The ends are held to what the rays certainly find
+    // there, which is nothing.
+    let f = fixture(&cylinder(), PART);
+    let bar = |column| Left {
+        bar: f.stock,
+        column,
+        discs: true,
+    };
+    let clear = on_a_bar(&f, &bar(None));
+    assert!(
+        links(&clear).iter().all(|(_, r)| *r <= PART + 0.05),
+        "{:?}",
+        links(&clear)
+    );
+    let (a, b) = first_link(&clear);
+    let (t0, t1) = (a.z.atan2(a.y), b.z.atan2(b.y));
+    let turn =
+        (t1 - t0 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    let at = t0 + 0.2 * turn;
+    let column = Some((b.x, (at.cos(), at.sin()), (PART - 1.0, PART + 0.05)));
+    let blocked = on_a_bar(&f, &bar(column));
+    assert!(
+        links(&blocked).iter().any(|(_, r)| *r > PART + 0.5),
+        "the link ran through the column: {:?}",
+        links(&blocked)
+    );
+}

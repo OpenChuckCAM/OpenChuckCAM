@@ -4222,7 +4222,8 @@ fn long_step_across_the_axis() -> BrepModel {
 }
 
 #[test]
-fn req_op_28_req_op_20_the_across_the_axis_note_leaves_out_a_face_whose_passes_shortest_cut_removed() {
+fn req_op_28_req_op_20_the_across_the_axis_note_leaves_out_a_face_whose_passes_shortest_cut_removed()
+ {
     // Issue #1241: the wall's passes (10 mm long) are all shorter than the
     // Shortest cut, the floor's (30 mm) are not. The per-face note says no
     // wall pass cuts, so the across-the-axis note must not name the wall.
@@ -4237,7 +4238,10 @@ fn req_op_28_req_op_20_the_across_the_axis_note_leaves_out_a_face_whose_passes_s
         .join("\n")
     };
     let kept = run(0.0);
-    assert!(kept.contains("face 1 lies across the rotary axis"), "{kept}");
+    assert!(
+        kept.contains("face 1 lies across the rotary axis"),
+        "{kept}"
+    );
     let cut = run(12.0);
     assert!(
         cut.contains("face 1 is cut from its guide") && cut.contains("0 of them cut"),

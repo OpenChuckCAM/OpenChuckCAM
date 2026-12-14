@@ -1218,7 +1218,10 @@ mod tests {
             let mut before = (0.0, profile.height_at(0.0).unwrap());
             for &(r, floor) in &cut.rings {
                 assert!(r - before.0 <= step, "{diameter}: radius {before:?} {r}");
-                assert!(floor - before.1 <= step, "{diameter}: height {before:?} {floor}");
+                assert!(
+                    floor - before.1 <= step,
+                    "{diameter}: height {before:?} {floor}"
+                );
                 // Within the tool: no higher than the profile at its radius.
                 assert!(floor <= profile.height_at(r).unwrap() + 1e-9);
                 before = (r, floor);

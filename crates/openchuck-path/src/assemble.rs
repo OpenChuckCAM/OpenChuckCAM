@@ -1854,11 +1854,36 @@ fn stay_down_link(
             - height
     };
     let tops: Vec<f64> = (0..=steps).map(|k| top_at(k, 0.0)).collect();
-    let ends = tops
+    let mut ends = tops
         .first()
         .copied()
         .unwrap_or(f64::NEG_INFINITY)
         .max(tops.last().copied().unwrap_or(f64::NEG_INFINITY));
+    if earlier {
+        // The tops above bound the stock from above, by up to a band's rise
+        // (about 0.1 mm) beyond what is there: an end read too high would
+        // let through an interior that cuts more than either end does. What
+        // the ends are held to is what the lines found there certainly
+        // stands, a bound from below (issue #1215).
+        let lines = |k: usize| {
+            let f = k as f64 / steps as f64;
+            let a = Degrees(a0.0 + f * (a1.0 - a0.0));
+            let at = AxisPosition {
+                along: from.along + f * (to.along - from.along),
+                across: from.across + f * (to.across - from.across),
+                height: probe,
+            };
+            let tip = rotary.to_model(at, a);
+            let down = openchuck_types::geometry::UnitVec3::new(-rotary.tool_axis(a).get()).ok();
+            let height = from.height + f * (to.height - from.height);
+            down.and_then(|d| {
+                swept_lines(stock, b.profile, tip, d, probe.abs() + 2.0 * radius + 1.0)
+            })
+            .map_or(f64::NEG_INFINITY, |d| probe - d)
+                - height
+        };
+        ends = ends.min(lines(0).max(lines(steps)));
+    }
     if tops.iter().any(|&t| t > ends + tolerance)
         || (!earlier
             && (0..=steps).any(|k| [-1.0, 1.0].iter().any(|&s| top_at(k, s) > ends + tolerance)))
