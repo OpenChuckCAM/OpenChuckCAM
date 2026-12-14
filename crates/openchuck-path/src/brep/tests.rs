@@ -1259,7 +1259,7 @@ fn req_imp_02_the_ray_cull_keeps_a_near_miss_the_solve_accepts_on_a_large_face()
 #[test]
 fn req_ui_09_a_cancel_during_a_refinement_stops_it_and_keeps_nothing() {
     use super::BrepSurface;
-    use crate::refine::TEST_ROUND;
+    use crate::refine::{RoundHook, TEST_ROUND};
     use openchuck_types::job::CancelToken;
     use std::cell::Cell;
     use std::rc::Rc;
@@ -1267,7 +1267,7 @@ fn req_ui_09_a_cancel_during_a_refinement_stops_it_and_keeps_nothing() {
     let target = 0.0025;
     let rounds = Rc::new(Cell::new(0_u32));
     let counted = Rc::clone(&rounds);
-    let set_hook = |f: Option<Box<dyn FnMut(u32)>>| TEST_ROUND.with(|h| *h.borrow_mut() = f);
+    let set_hook = |f: Option<RoundHook>| TEST_ROUND.with(|h| *h.borrow_mut() = f);
     // The reference, never cancelled, and how many rounds it takes.
     set_hook(Some(Box::new(move |_| counted.set(counted.get() + 1))));
     let whole = BrepSurface::new(&model)

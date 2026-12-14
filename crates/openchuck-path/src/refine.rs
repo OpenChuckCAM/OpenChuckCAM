@@ -75,9 +75,13 @@ thread_local! {
 
     /// What a test runs at the start of each round of splitting on this
     /// thread, given the round's number (from 0).
-    pub(crate) static TEST_ROUND: std::cell::RefCell<Option<Box<dyn FnMut(u32)>>> =
+    pub(crate) static TEST_ROUND: std::cell::RefCell<Option<RoundHook>> =
         const { std::cell::RefCell::new(None) };
 }
+
+/// A test's hook at the start of each round ([`TEST_ROUND`]).
+#[cfg(test)]
+pub(crate) type RoundHook = Box<dyn FnMut(u32)>;
 
 /// Runs a test's [`TEST_ROUND`] at the start of a round.
 #[cfg(test)]
