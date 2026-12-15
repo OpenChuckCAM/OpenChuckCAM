@@ -76,6 +76,12 @@ pub fn basis(estimate: &MachiningEstimate) -> String {
     )
 }
 
+/// A time as the setup sheet writes it, `h:mm:ss` or `m:ss`.
+#[must_use]
+pub fn time_text(seconds: f64) -> String {
+    crate::setup_sheet::clock(seconds)
+}
+
 /// A value without trailing zeros.
 fn plain(v: f64) -> String {
     let text = format!("{v:.3}");

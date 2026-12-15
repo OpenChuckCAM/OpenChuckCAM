@@ -10,8 +10,10 @@
 //! Rows are 28 high: a drag handle and an enable box for operations, the
 //! status mark, an icon or swatch, the name and a chip. An operation's chip
 //! is its tool's number, with the tool's name and what it is in a tooltip on
-//! hover and while the row has the keyboard (issue #790). A right click (or
-//! the menu key) opens the row's menu.
+//! hover and while the row has the keyboard (issue #790). Once generated, an
+//! operation shows its estimated machining time beside the chip, and the
+//! Operations header the total (SIM-08). A right click (or the menu key)
+//! opens the row's menu.
 
 use crate::focus::KeepFocus as _;
 use crate::focus::Tip as _;
@@ -73,6 +75,98 @@ struct Row<'a> {
     /// A linked model: the link mark is drawn after the name (decision record
     /// 0307 item 8).
     linked: bool,
+    /// An operation's estimated time and whether the operation has changed
+    /// since the run that made it (SIM-08).
+    time: Option<(String, bool)>,
+}
+
+/// The estimated times of a run, by operation, and its total (SIM-08).
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct RunTimes {
+    /// Each generated operation's estimated time, seconds.
+    pub(super) by_operation:
+        std::collections::BTreeMap<openchuck_app::project::id::OperationId, f64>,
+    /// The whole run's estimated time, seconds.
+    pub(super) total: f64,
+    /// What the estimate includes, for the tooltip.
+    pub(super) basis: String,
+}
+
+/// The estimated times of the last run, kept so a repaint does not walk
+/// every segment again (NFR-04). Keyed by the run, held weakly.
+#[derive(Default)]
+pub(super) struct EstimateCache {
+    kept: Option<(
+        std::sync::Weak<openchuck_app::Regeneration>,
+        std::sync::Arc<RunTimes>,
+    )>,
+    /// How many estimates were worked out (tests count them).
+    computed: usize,
+}
+
+impl EstimateCache {
+    /// The times of `run`, worked out only when it is not the run kept.
+    pub(super) fn get(
+        &mut self,
+        run: &std::sync::Arc<openchuck_app::Regeneration>,
+    ) -> std::sync::Arc<RunTimes> {
+        if let Some((kept, times)) = &self.kept
+            && kept
+                .upgrade()
+                .is_some_and(|kept| std::sync::Arc::ptr_eq(&kept, run))
+        {
+            return std::sync::Arc::clone(times);
+        }
+        self.computed += 1;
+        let estimate = run.machining_estimate();
+        let by_operation = run
+            .project
+            .operations()
+            .iter()
+            .filter_map(|o| {
+                estimate
+                    .operation(&o.id.to_string())
+                    .map(|t| (o.id, t.time.total()))
+            })
+            .collect();
+        let times = std::sync::Arc::new(RunTimes {
+            by_operation,
+            total: estimate.total().total(),
+            basis: openchuck_app::machining_time::basis(&estimate),
+        });
+        self.kept = Some((
+            std::sync::Arc::downgrade(run),
+            std::sync::Arc::clone(&times),
+        ));
+        times
+    }
+
+    /// Lets go of the kept run.
+    pub(super) fn clear(&mut self) {
+        self.kept = None;
+    }
+
+    /// How many estimates were worked out.
+    #[cfg(test)]
+    pub(super) fn computed(&self) -> usize {
+        self.computed
+    }
+}
+
+/// Draws an operation's estimated time, muted, and dimmed further while the
+/// operation has changed since the run (SIM-08, UI-11).
+fn draw_time(ui: &mut egui::Ui, text: &str, stale: bool) {
+    let mut label = RichText::new(text).small().color(DARK.muted);
+    if stale {
+        label = label.italics();
+    }
+    let response = ui.add(egui::Label::new(label).selectable(false));
+    let tip = if stale {
+        "Estimated time from the last generation; this operation has changed since"
+    } else {
+        super::ESTIMATED_TIME_TIP
+    };
+    response.on_hover_text(tip);
 }
 
 /// What an operation row's tool chip shows (issue #790; decision record
@@ -218,7 +312,11 @@ fn row(ui: &mut egui::Ui, r: Row<'_>, before: impl FnOnce(&mut egui::Ui)) -> egu
     if let Some(tool) = &r.tool {
         let chip = child
             .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                draw_tool_chip(ui, tool, &response)
+                let chip = draw_tool_chip(ui, tool, &response);
+                if let Some((text, stale)) = &r.time {
+                    draw_time(ui, text, *stale);
+                }
+                chip
             })
             .inner;
         #[cfg(test)]
@@ -447,6 +545,7 @@ impl Shell {
                             chip: linked.then(|| LINKED_CHIP.to_owned()),
                             tool: None,
                             linked,
+                            time: None,
                         },
                         |_| {},
                     );
@@ -486,6 +585,7 @@ impl Shell {
                                 chip,
                                 tool: None,
                                 linked: false,
+                                time: None,
                             },
                             |_| {},
                         );
@@ -533,6 +633,7 @@ impl Shell {
                             chip: Some(s.frame.work_offset.register.to_string()),
                             tool: None,
                             linked: false,
+                            time: None,
                         },
                         |_| {},
                     );
@@ -559,6 +660,7 @@ impl Shell {
                                 chip,
                                 tool: None,
                                 linked: false,
+                                time: None,
                             },
                             |_| {},
                         );
@@ -589,6 +691,7 @@ impl Shell {
                             chip: Some(s.counted()),
                             tool: None,
                             linked: false,
+                            time: None,
                         },
                         |_| {},
                     );
@@ -603,9 +706,27 @@ impl Shell {
                 let ids: Vec<_> = project.operations().iter().map(|o| o.id).collect();
                 let hidden = ids.iter().filter(|id| !project.path_shown(**id)).count();
                 let mut all = None;
+                // The estimated times of the last run (SIM-08).
+                let times = self
+                    .run
+                    .last()
+                    .map(|run| (std::sync::Arc::clone(run), self.estimate_cache.get(run)));
                 if header_with(ui, Group::Operations, count, true, None, |ui| {
                     if count > 0 {
                         all = all_eyes(ui, hidden, count);
+                    }
+                    if let Some((_, t)) = &times
+                        && !t.by_operation.is_empty()
+                    {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(openchuck_app::machining_time::time_text(t.total))
+                                    .small()
+                                    .color(DARK.muted),
+                            )
+                            .selectable(false),
+                        )
+                        .on_hover_text(&t.basis);
                     }
                 }) {
                     actions.push(TreeAction::Add(Group::Operations));
@@ -642,6 +763,14 @@ impl Shell {
                             chip: None,
                             tool: Some(tool),
                             linked: false,
+                            time: times.as_ref().and_then(|(run, t)| {
+                                t.by_operation.get(&id).map(|seconds| {
+                                    (
+                                        openchuck_app::machining_time::time_text(*seconds),
+                                        app.operation_summary_is_outdated(run, id),
+                                    )
+                                })
+                            }),
                         },
                         |ui| {
                             let handle = ui

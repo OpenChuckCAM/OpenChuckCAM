@@ -1326,9 +1326,14 @@ fn members(
     }
 }
 
-/// The "Result summary" grid of an operation (SIM-13): the five values in
-/// large numbers, two by three, as the last generation made them. While the
+/// The "Result summary" grid of an operation (SIM-13): the five values and
+/// the estimated time (SIM-08) in large numbers, two by three, as the last
+/// generation made them. While the
 /// operation has changed since, it is dimmed under a line saying so (UI-11).
+/// The tooltip of an operation's estimated time (SIM-08).
+pub(crate) const ESTIMATED_TIME_TIP: &str = "The programmed time, with the rotary acceleration and \
+     the tool changes the machine profile gives; an estimate, not the machine's real time";
+
 fn result_summary(
     ui: &mut egui::Ui,
     id: OperationId,
@@ -1343,7 +1348,7 @@ fn result_summary(
                 .color(DARK.warning),
         );
     }
-    let cells: [(&str, String, &str); 5] = [
+    let cells: [(&str, String, &str); 6] = [
         (
             "Moves",
             summary.moves.to_string(),
@@ -1368,6 +1373,11 @@ fn result_summary(
             "Programmed time",
             summary.programmed_time_text(),
             "The moves at their programmed feeds; not the machine's real time",
+        ),
+        (
+            "Estimated time",
+            summary.estimated_time_text(),
+            ESTIMATED_TIME_TIP,
         ),
     ];
     ui.scope(|ui| {

@@ -748,3 +748,42 @@ fn req_nfr_04_the_summary_cache_does_not_keep_a_superseded_run_alive() {
     assert!(cache.get(&second, op).is_some());
     assert_eq!(cache.computed(), 2, "a new run is worked out afresh");
 }
+
+/// SIM-08, NFR-04: once generated, the tree shows the run's estimated times,
+/// worked out once per run however often it repaints, and the operation's
+/// summary gives the same estimate; a new run works them out afresh, and the
+/// cache holds the run weakly.
+#[test]
+fn req_sim_08_req_nfr_04_the_tree_keeps_the_estimated_times_between_repaints() {
+    let mut rig = super::pending_edit_tests::generated("tree-estimate-cache");
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    let first = rig.shell.estimate_cache.computed();
+    assert_eq!(first, 1, "the first draw works the times out");
+    for _ in 0..5 {
+        rig.frame(Vec::new());
+    }
+    assert_eq!(rig.shell.estimate_cache.computed(), first);
+    let run = std::sync::Arc::clone(rig.shell.run.last().unwrap());
+    let times = rig.shell.estimate_cache.get(&run);
+    let seconds = times.by_operation[&op];
+    assert!(seconds > 0.0);
+    let summary = run.operation_summary(op).unwrap();
+    assert!((summary.estimated_seconds - seconds).abs() < 1e-9);
+    assert!(times.total >= seconds);
+    assert!(
+        times.basis.contains("not the machine's real time"),
+        "{}",
+        times.basis
+    );
+
+    let mut cache = super::tree::EstimateCache::default();
+    let another = std::sync::Arc::new((*run).clone());
+    let _ = cache.get(&another);
+    let _ = cache.get(&another);
+    assert_eq!(cache.computed(), 1, "kept for the same run");
+    let weak = std::sync::Arc::downgrade(&another);
+    drop(another);
+    assert!(weak.upgrade().is_none(), "held weakly");
+    let _ = cache.get(&run);
+    assert_eq!(cache.computed(), 2, "a new run is worked out afresh");
+}
