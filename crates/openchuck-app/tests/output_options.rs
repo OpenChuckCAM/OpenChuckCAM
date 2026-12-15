@@ -707,7 +707,7 @@ fn req_gc_12_req_sim_08_times_come_from_the_toolpath_and_are_labelled_as_estimat
     let html = sheet.to_html();
     assert!(html.contains("Estimated time"));
     assert!(html.contains("Programmed time"));
-    assert!(html.contains("not the machine's real time"));
+    assert!(html.contains("It is an estimate, not the machine&#39;s real time"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
