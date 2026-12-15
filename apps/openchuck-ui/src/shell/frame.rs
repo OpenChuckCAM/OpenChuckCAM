@@ -1401,7 +1401,18 @@ impl Shell {
         // #1120).
         let needed_id = egui::Id::unique("footer right width needed");
         let needed = ui.data(|d| d.get_temp::<f32>(needed_id)).unwrap_or(0.0);
-        let compact = needed > full.width();
+        // What the full row holds: when it changes, the measurement is of
+        // another row, so this frame draws the full row and measures it
+        // again, and the frame is drawn once more in the right mode (issue
+        // #1260). Without it a compact footer kept the width of a wider row.
+        let contents =
+            self.footer_contents(primary.as_ref().map(|p| (&p.label, p.blocked.is_some())));
+        let contents_id = egui::Id::unique("footer right contents");
+        let remeasure = ui.data(|d| d.get_temp::<u64>(contents_id)) != Some(contents);
+        if remeasure {
+            ui.data_mut(|d| d.insert_temp(contents_id, contents));
+        }
+        let compact = needed > full.width() && !remeasure;
         let gap = ui.spacing().item_spacing.x;
         let left = egui::Rect::from_min_max(
             full.min,
@@ -1546,12 +1557,35 @@ impl Shell {
             .width();
         if !compact && (drawn - needed).abs() > 0.5 {
             ui.data_mut(|d| d.insert_temp(needed_id, drawn));
+            if remeasure && drawn > full.width() {
+                ui.ctx()
+                    .request_discard("the footer's full row was measured again");
+            }
         }
         if (drawn - right).abs() > 0.5 {
             ui.data_mut(|d| d.insert_temp(width_id, drawn));
             ui.ctx()
                 .request_discard("the footer's right-hand items were measured");
         }
+    }
+
+    /// A fingerprint of what the footer's right-hand row holds, so the width
+    /// it needs is measured again when that changes (issue #1260).
+    pub(super) fn footer_contents(&self, primary: Option<(&String, bool)>) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!(
+            "{:?}|{:?}|{:?}|{}|{:?}|{:?}|{:?}",
+            self.step,
+            self.overview.machine_warnings,
+            self.footer_tolerance().map(f64::to_bits),
+            self.run.is_running(),
+            self.settings.units,
+            primary,
+            self.overview.simulation_action().label,
+        )
+        .hash(&mut hasher);
+        hasher.finish()
     }
 
     /// Simulate's two footer actions in fixed places, in workflow order:

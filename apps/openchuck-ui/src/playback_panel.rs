@@ -218,6 +218,10 @@ struct StockState {
     background_done: bool,
     /// A deviation point being generated, and where (decision 0747).
     generating: Option<(JobHandle<Mark>, Cursor)>,
+    /// A point's job that Stop has asked to end. The worker's own outcome
+    /// decides: a point it had already committed is shown when its result
+    /// arrives, and one it had not is dropped (issue #1181).
+    stopping: Option<JobHandle<Mark>>,
     /// Whether the cut part job running is the refinement of a held point,
     /// and which point the job running, and the cut part on screen, are of.
     refining: bool,
@@ -672,6 +676,22 @@ impl PlaybackPanel {
         })
     }
 
+    /// A generated point is held: show it, with colours on.
+    fn point_generated(bands_on: &mut bool, stock: &mut StockState, mark: Mark) {
+        *bands_on = true;
+        stock.selected_point = Some(mark);
+        // A cut part asked for before the point existed is plain: drop it, so
+        // it cannot be published over the point's colours.
+        if let Some((job, _)) = stock.mesh.take() {
+            job.cancel();
+            stock.pending_point = None;
+            stock.refining = false;
+        }
+        // Only the colours are out of date: the cursor on screen stays with
+        // the surface until the new one comes, and the next frame asks for it.
+        stock.shown_colours = None;
+    }
+
     /// The lozenge's Stop: ends the colouring and turns Deviation colours
     /// off, so the tick box shows what happened and the colouring does not
     /// start again on the next frame (the owner's Q1 B on issue #454). The
@@ -684,6 +704,17 @@ impl PlaybackPanel {
         {
             job.cancel();
             self.stock.wait = None;
+            // One ordering with the worker (issue #1181): the worker decides
+            // at its last cancel check, just before it changes a slot. A
+            // result that has already arrived is shown now. Otherwise the job
+            // is kept until it ends: a point committed in the meantime is
+            // shown, one that was not leaves the slots and colours as they
+            // were.
+            match job.try_result() {
+                Some(Ok(mark)) => Self::point_generated(&mut self.bands_on, &mut self.stock, mark),
+                Some(Err(_)) => {}
+                None => self.stock.stopping = Some(job),
+            }
             return;
         }
         if self.stock.pending_colours == Some(true)
@@ -1069,6 +1100,27 @@ impl PlaybackPanel {
             return;
         };
         self.stock.selected_point = Some(mark);
+        // A point outside the playback window widens the window just far
+        // enough to hold it, so the jump reaches the point instead of
+        // stopping silently at the window's edge (issue #1180).
+        if let Some(window) = self.playback.window() {
+            let last_move = data.timeline.move_count().saturating_sub(1);
+            // The window's end, with no part of the next move done, holds
+            // the cursor: only a point in a later move, or part way into the
+            // move after the window, is outside it.
+            let needed_last = if cursor.fraction > 0.0 {
+                cursor.done
+            } else {
+                cursor.done.saturating_sub(1)
+            }
+            .min(last_move);
+            if cursor.done < window.first || needed_last > window.last {
+                self.set_window(Some(MoveWindow {
+                    first: window.first.min(cursor.done),
+                    last: window.last.max(needed_last),
+                }));
+            }
+        }
         self.playback.set_cursor(&data.timeline, cursor);
     }
 
@@ -1474,6 +1526,18 @@ impl PlaybackPanel {
                 }
             }
         }
+        if let Some(job) = &stock.stopping {
+            match job.try_result() {
+                None => busy = true,
+                Some(result) => {
+                    busy = true;
+                    stock.stopping = None;
+                    if let Ok(mark) = result {
+                        Self::point_generated(&mut self.bands_on, stock, mark);
+                    }
+                }
+            }
+        }
         if let Some((job, _)) = &stock.generating {
             match job.try_result() {
                 None => busy = true,
@@ -1481,23 +1545,7 @@ impl PlaybackPanel {
                     busy = true;
                     stock.generating = None;
                     match result {
-                        Ok(mark) => {
-                            // The point is held: show it, with colours on.
-                            self.bands_on = true;
-                            stock.selected_point = Some(mark);
-                            // A cut part asked for before the point existed
-                            // is plain: drop it, so it cannot be published
-                            // over the point's colours.
-                            if let Some((job, _)) = stock.mesh.take() {
-                                job.cancel();
-                                stock.pending_point = None;
-                                stock.refining = false;
-                            }
-                            // Only the colours are out of date: the cursor on
-                            // screen stays with the surface until the new one
-                            // comes, and the next frame asks for it.
-                            stock.shown_colours = None;
-                        }
+                        Ok(mark) => Self::point_generated(&mut self.bands_on, stock, mark),
                         Err(e) if e.is_cancelled() => {}
                         Err(e) => self.error = Some(e.to_string()),
                     }
@@ -3454,6 +3502,187 @@ mod tests {
         panel.playback.jump_to_move(&data.timeline, moves / 4);
         panel.jump_to_point(Mark::A);
         assert_eq!(panel.playback.cursor(), at, "back to exactly the point");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A held point outside the playback window: going to it widens the
+    /// window just far enough to hold it, so the cursor reaches the point
+    /// (issue #1180). A point inside the window leaves the window alone.
+    #[test]
+    fn req_sim_05_going_to_a_point_outside_the_window_widens_the_window() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-window");
+        let data = panel.data.clone().unwrap();
+        let moves = data.timeline.move_count();
+        assert!(moves >= 8, "the test piece has moves enough");
+        let at = Cursor {
+            done: moves / 4,
+            fraction: 0.0,
+        };
+        panel.playback.set_cursor(&data.timeline, at);
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        // A window after the point: the point is before its first move.
+        let after = MoveWindow {
+            first: moves / 2,
+            last: moves - 1,
+        };
+        panel.set_window(Some(after));
+        panel.jump_to_point(Mark::A);
+        assert_eq!(panel.playback.cursor(), at, "the cursor reaches the point");
+        assert_eq!(
+            panel.window(),
+            Some(MoveWindow {
+                first: at.done,
+                last: moves - 1
+            }),
+            "the window grows down to the point and keeps its other end"
+        );
+        // A window before the point: its last move is widened only as far as
+        // the cursor needs.
+        let before = MoveWindow {
+            first: 0,
+            last: at.done.saturating_sub(2),
+        };
+        panel.set_window(Some(before));
+        panel.jump_to_point(Mark::A);
+        assert_eq!(panel.playback.cursor(), at);
+        assert_eq!(
+            panel.window(),
+            Some(MoveWindow {
+                first: 0,
+                last: at.done - 1
+            }),
+            "just far enough: the cursor rests at the window's end"
+        );
+        // A point inside the window leaves it as it is.
+        let around = MoveWindow {
+            first: 1,
+            last: moves - 2,
+        };
+        panel.set_window(Some(around));
+        panel.jump_to_point(Mark::A);
+        assert_eq!(panel.window(), Some(around));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Going to a point at the window's end, where the cursor rests when
+    /// playback reaches the end of the window, leaves the window as it is;
+    /// a point further on widens it only as far as the cursor needs
+    /// (issue #1180).
+    #[test]
+    fn req_sim_05_a_point_at_the_end_of_the_window_does_not_widen_it() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-window-end");
+        let data = panel.data.clone().unwrap();
+        let moves = data.timeline.move_count();
+        assert!(moves >= 12);
+        let last = moves / 2;
+        let window = MoveWindow { first: 1, last };
+        panel.set_window(Some(window));
+        let at = Cursor {
+            done: last + 1,
+            fraction: 0.0,
+        };
+        panel.playback.set_cursor(&data.timeline, at);
+        assert_eq!(panel.playback.cursor(), at, "the window's end is reachable");
+        panel.generate_point(&app);
+        settle_points(&app, &mut panel, &mut viewport);
+        panel.playback.set_cursor(
+            &data.timeline,
+            Cursor {
+                done: 2,
+                fraction: 0.0,
+            },
+        );
+        panel.jump_to_point(Mark::A);
+        assert_eq!(panel.playback.cursor(), at);
+        assert_eq!(panel.window(), Some(window), "the window is as it was");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Stop and a point being generated have one defined ordering (issue
+    /// #1181): a result that has already arrived wins and is shown; otherwise
+    /// Stop wins and nothing changes. The worker is held on a gate, so
+    /// neither case depends on scheduling.
+    #[test]
+    fn req_sim_05_stop_and_a_committed_point_have_one_ordering() {
+        let (_app, mut panel, mut viewport, dir) = simulating("points-stop-ordering");
+        let pool = openchuck_app::JobManager::new(openchuck_app::Threads::Exactly(1)).unwrap();
+        let (events, _) = std::sync::mpsc::channel();
+        let cursor = panel.playback.cursor();
+
+        // Stop first: the worker has not committed (it is held), so Stop wins
+        // and the slots and the colours stay as they were.
+        let (open, gate) = std::sync::mpsc::channel::<()>();
+        let held = pool.submit("held point", events.clone(), move |context| {
+            let _ = gate.recv();
+            context.check_cancelled()?;
+            Ok(Mark::A)
+        });
+        panel.stock.generating = Some((held, cursor));
+        panel.stock.wait = Some((WaitKind::GeneratingPoint, Instant::now()));
+        panel.stop_colouring(&mut viewport);
+        let _ = open.send(());
+        assert!(panel.stock.generating.is_none());
+        assert!(panel.stock.wait.is_none());
+        assert_eq!(panel.stock.selected_point, None, "Stop won: no point shown");
+        assert!(!panel.bands_on, "Stop won: the colours are as they were");
+
+        // The result first: the worker has finished and committed its point
+        // when Stop is pressed, so the point is shown. A second job on the
+        // one-worker pool ends only after the first has delivered its result.
+        let done = pool.submit("committed point", events.clone(), |_| Ok(Mark::B));
+        pool.submit("after", events, |_| Ok(())).wait().unwrap();
+        panel.stock.generating = Some((done, cursor));
+        panel.stock.wait = Some((WaitKind::GeneratingPoint, Instant::now()));
+        panel.stop_colouring(&mut viewport);
+        assert!(panel.stock.generating.is_none());
+        assert!(panel.stock.wait.is_none());
+        assert_eq!(
+            panel.stock.selected_point,
+            Some(Mark::B),
+            "the committed point is shown"
+        );
+        assert!(panel.bands_on, "its colours are on");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Issue #1181, review: a worker that has committed its slot but not yet
+    /// delivered its result when Stop is pressed is not forgotten. Stop asks it
+    /// to stop; its own outcome decides, so the committed point is shown once
+    /// the result arrives, and a point that was not committed is dropped.
+    #[test]
+    fn req_sim_05_stop_shows_a_point_committed_but_not_yet_delivered() {
+        let (app, mut panel, mut viewport, dir) = simulating("points-stop-committed");
+        let pool = openchuck_app::JobManager::new(openchuck_app::Threads::Exactly(1)).unwrap();
+        let (events, _) = std::sync::mpsc::channel();
+        let cursor = panel.playback.cursor();
+        // The worker has committed (its cancel check is behind it) and waits
+        // on the gate before it returns, as in the interval between the slot
+        // change and the result's delivery.
+        let (committed_tx, committed) = std::sync::mpsc::channel::<()>();
+        let (open, gate) = std::sync::mpsc::channel::<()>();
+        let job = pool.submit("committed point", events, move |context| {
+            context.check_cancelled()?;
+            let _ = committed_tx.send(());
+            let _ = gate.recv();
+            Ok(Mark::A)
+        });
+        committed.recv().unwrap();
+        panel.stock.generating = Some((job, cursor));
+        panel.stock.wait = Some((WaitKind::GeneratingPoint, Instant::now()));
+        panel.stop_colouring(&mut viewport);
+        assert!(panel.stock.wait.is_none(), "Stop ends the wait at once");
+        assert_eq!(panel.stock.selected_point, None, "not delivered yet");
+        let _ = open.send(());
+        let mut frames = 0;
+        while panel.stock.selected_point.is_none() {
+            panel.frame(&app, &mut viewport, 0.0);
+            frames += 1;
+            assert!(frames < 2000, "the committed point is never shown");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(panel.stock.selected_point, Some(Mark::A));
+        assert!(panel.bands_on, "its colours are on");
         let _ = std::fs::remove_dir_all(dir);
     }
 
