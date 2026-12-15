@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.92.0
+## 0.91.0
 
-- **Family release (0.92.0; machining time estimate; issue #1001):** no change to this crate; `openchuck-types` gains the machine profile's rotary acceleration and tool-change time and the `timing` module, and `openchuck-post` the `timing` option.
+- **Family release (0.91.0; machining time estimate; issue #1001):** no change to this crate; `openchuck-types` gains the machine profile's rotary acceleration and tool-change time and the `timing` module, and `openchuck-post` the `timing` option.
 
 ## 0.90.0
 
