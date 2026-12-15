@@ -1450,3 +1450,46 @@ fn req_op_12_a_placement_shortfall_outlives_its_refinement_in_the_cache() {
     assert!(short.reached > target, "{short:?}");
     assert_eq!(rounds.get(), 0, "asking refined again");
 }
+
+/// UI-09 (issue #1205): a cancel that comes while the refinement measures
+/// its last round or finishes its mesh gives nothing too, and nothing is
+/// kept; with no cancel the same refinement is kept as before.
+#[test]
+fn req_ui_09_a_cancel_during_the_last_measure_keeps_nothing() {
+    use super::BrepSurface;
+    use crate::refine::{FINISHED, TEST_ROUND};
+    use openchuck_types::job::CancelToken;
+    let model = openchuck_testkit::brep::shouldered_shaft(8);
+    let target = 0.0025;
+    let cancel = CancelToken::new();
+    let surface = BrepSurface::new(&model)
+        .unwrap()
+        .with_cancel(cancel.clone());
+    let later = BrepSurface::from_base(surface.base());
+    let finished = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = std::rc::Rc::clone(&finished);
+    TEST_ROUND.with(|h| {
+        *h.borrow_mut() = Some(Box::new(move |round| {
+            if round == FINISHED {
+                seen.set(true);
+                cancel.cancel();
+            }
+        }));
+    });
+    let got = surface.refined_for(target);
+    TEST_ROUND.with(|h| *h.borrow_mut() = None);
+    assert!(finished.get(), "the refinement never finished");
+    assert!(
+        got.is_none(),
+        "a refinement cancelled as it finished gave a mesh"
+    );
+    assert!(
+        surface.shared.refined.lock().unwrap().is_empty(),
+        "a refinement cancelled as it finished was kept"
+    );
+    // With no cancel flag, the refinement is kept.
+    assert!(later.refined_for(target).is_some());
+    let kept = later.shared.refined.lock().unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].0, target.to_bits());
+}

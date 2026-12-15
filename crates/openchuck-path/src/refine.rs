@@ -74,10 +74,16 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 
     /// What a test runs at the start of each round of splitting on this
-    /// thread, given the round's number (from 0).
+    /// thread, given the round's number (from 0), and once more with
+    /// [`FINISHED`] after the last measure and the finish.
     pub(crate) static TEST_ROUND: std::cell::RefCell<Option<RoundHook>> =
         const { std::cell::RefCell::new(None) };
 }
+
+/// The round number [`TEST_ROUND`] is given once the refinement has
+/// measured and finished its mesh, before it returns it.
+#[cfg(test)]
+pub(crate) const FINISHED: u32 = u32::MAX;
 
 /// A test's hook at the start of each round ([`TEST_ROUND`]).
 #[cfg(test)]
@@ -216,7 +222,15 @@ fn refine_with(
         work.measure(faces, fallback);
     }
     let placed = work.placed;
-    Some((work.finish(), placed))
+    let refined = work.finish();
+    #[cfg(test)]
+    round_hook(FINISHED);
+    // A cancel during the last measure or the finish gives nothing too, so
+    // the caller keeps nothing (issue #1205).
+    if cancelled() {
+        return None;
+    }
+    Some((refined, placed))
 }
 
 /// The mesh being refined.

@@ -987,3 +987,80 @@ fn req_op_12_a_flat_end_whose_rim_lies_on_a_part_edge_rests_on_the_edge() {
     }
     assert_eq!(found, 15);
 }
+
+/// OP-12 (issue #1203): the rim pass raises a drop only to a part the tool
+/// can reach. A flat end of radius 1.5 straight down Z rests on a plane at
+/// z = 0; a wall at x = 1.5 + 5e-12, from z = 10 to 11, lies just beyond
+/// the rim (outside the tool's reach, its radius widened by rounding), so
+/// the tool passes beside it and the drop stays on the plane, not on the
+/// wall's top bound.
+#[test]
+fn req_op_12_the_rim_pass_never_rests_a_flat_end_on_a_wall_beyond_its_rim() {
+    let plane_face = |id: u32, frame: Frame, (u0, u1, v0, v1): (f64, f64, f64, f64)| {
+        let at = |u: f64, v: f64| {
+            Point3::new(
+                frame.origin.x + u * frame.x.x + v * frame.y.x,
+                frame.origin.y + u * frame.x.y + v * frame.y.y,
+                frame.origin.z + u * frame.x.z + v * frame.y.z,
+            )
+        };
+        BrepFace {
+            id: FaceId(id),
+            surface: openchuck_types::brep::SurfaceKind::Plane,
+            body: 0,
+            edges: Vec::new(),
+            geometry: Surface::Plane { frame },
+            reversed: false,
+            uv_bounds: [u0, u1, v0, v1],
+            trims: vec![TrimLoop(vec![
+                UvPoint { u: u0, v: v0 },
+                UvPoint { u: u1, v: v0 },
+                UvPoint { u: u1, v: v1 },
+                UvPoint { u: u0, v: v1 },
+            ])],
+            tessellation: TriangleMesh {
+                vertices: vec![at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)],
+                triangles: vec![[0, 1, 2], [0, 2, 3]],
+            },
+        }
+    };
+    let floor = plane_face(
+        0,
+        Frame {
+            origin: p3(0.0, 0.0, 0.0),
+            x: Vec3::new(1.0, 0.0, 0.0),
+            y: Vec3::new(0.0, 1.0, 0.0),
+            z: Vec3::new(0.0, 0.0, 1.0),
+        },
+        (-5.0, 5.0, -5.0, 5.0),
+    );
+    let wall = plane_face(
+        1,
+        Frame {
+            origin: p3(1.5 + 5e-12, 0.0, 0.0),
+            x: Vec3::new(0.0, 1.0, 0.0),
+            y: Vec3::new(0.0, 0.0, 1.0),
+            z: Vec3::new(1.0, 0.0, 0.0),
+        },
+        (-5.0, 5.0, 10.0, 11.0),
+    );
+    let model = BrepModel {
+        faces: vec![floor, wall],
+        edges: Vec::new(),
+        vertices: Vec::new(),
+        tessellation: Default::default(),
+    };
+    let exact = BrepSurface::new(&model).unwrap().with_exact_drops(true);
+    let line = ToolLine {
+        origin: p3(0.0, 0.0, 0.0),
+        axis: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+    };
+    let d = exact
+        .drop_exact(&flat_end(), &line)
+        .expect("the tool rests on the plane");
+    assert!(
+        d.contact.offset.abs() <= DROP_TOLERANCE,
+        "the drop rests at {}, not on the plane at 0",
+        d.contact.offset
+    );
+}

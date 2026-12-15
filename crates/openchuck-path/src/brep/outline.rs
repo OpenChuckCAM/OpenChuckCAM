@@ -1011,10 +1011,12 @@ impl ExactFace {
                 self.edge_crossings(search, (lo, plo), (m, pm), &at_t);
                 self.edge_crossings(search, (m, pm), (hi, phi), &at_t);
                 if speed * w <= DROP_TOLERANCE {
-                    if search.rim {
-                        self.nearest_to_axis(search, lo, hi, &at_t);
+                    // In the rim pass a piece with no point within the
+                    // tool's reach holds no contact, so its bound must not
+                    // raise the drop.
+                    if !search.rim || self.nearest_to_axis(search, lo, hi, &at_t) {
+                        search.leave(top);
                     }
-                    search.leave(top);
                     continue;
                 }
                 order += 1;
@@ -1051,14 +1053,16 @@ impl ExactFace {
     /// finest, so short enough that its distance from the axis has one
     /// least). In the rim pass, where an edge only touches the rim (tangent
     /// to it, so it never crosses it), this is the touching point, which a
-    /// midpoint would miss (issue #1203).
+    /// midpoint would miss (issue #1203). Whether that point is within the
+    /// tool's reach: when it is not, no point of the piece is, and the piece
+    /// holds no contact.
     fn nearest_to_axis(
         &self,
         search: &mut Search<'_>,
         t0: f64,
         t1: f64,
         at_t: &impl Fn(f64) -> (Point3, Uv),
-    ) {
+    ) -> bool {
         let line = search.line;
         let rho = |t: f64| {
             let (p, _) = at_t(t);
@@ -1089,9 +1093,11 @@ impl ExactFace {
         }
         let t = if fc <= fd { c } else { d };
         let (p, uv) = at_t(t);
-        if p.is_finite() {
-            search.offer(p, self.number, uv);
+        if !p.is_finite() {
+            return false;
         }
+        search.offer(p, self.number, uv);
+        at_most(line.split(p).1.length(), search.tool.reach())
     }
 
     /// Offers the points where the loop's image between `t0` and `t1`
