@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 /// A saved project `name`, registered for recovery, whose last session ended
 /// unexpectedly with one checkpoint named "`name` checkpoint".
-fn crashed(folder: &Path, config: &Path, name: &str) {
+pub(super) fn crashed(folder: &Path, config: &Path, name: &str) {
     file::save(&Project::new(format!("{name} saved")), folder).unwrap();
     let mut session = Session::open(folder.to_owned(), config.to_owned(), 3).unwrap();
     // A hang guard only (issue #941): on a loaded runner the session took over 60 s to
@@ -30,14 +30,20 @@ fn crashed(folder: &Path, config: &Path, name: &str) {
         .iter()
         .any(|n| matches!(n, Notice::Ready))
     {
-        assert!(Instant::now() < deadline);
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the recovery writer of {name} to be ready"
+        );
         std::thread::sleep(Duration::from_millis(1));
     }
     drop(session);
     // Its own deadline, so a slow readiness above cannot spend this one's budget (issue #1033).
     let deadline = Instant::now() + crate::testing::wait_limit(300);
     while Catalog::read(folder).unwrap().live {
-        assert!(Instant::now() < deadline);
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the recovery writer of {name} to release its folder"
+        );
         std::thread::sleep(Duration::from_millis(1));
     }
     let mut store = Store::open(folder).unwrap();
@@ -49,18 +55,43 @@ fn crashed(folder: &Path, config: &Path, name: &str) {
     store.publish(&snapshot).unwrap();
 }
 
-fn launch(root: &Path, config: &Path, folder: Option<PathBuf>) -> Rig {
+pub(super) fn launch(root: &Path, config: &Path, folder: Option<PathBuf>) -> Rig {
     Rig::new(
         Shell::with_settings(false, folder, Some(SettingsFile::in_folder(config))),
         vec![root.to_owned()],
     )
 }
 
-fn until(rig: &mut Rig, what: &str, mut done: impl FnMut(&Rig) -> bool) {
+/// Frames with no recovery work in flight before a wait is called stalled:
+/// with the 2 ms pause between frames, at least half a second.
+const STALLED_FRAMES: u32 = 250;
+
+/// Run frames until `done`. A wait fails in one of two ways, and says which:
+/// stalled, when no recovery work has been in flight for [`STALLED_FRAMES`]
+/// frames, so that nothing is left that could bring `what` (a hang in the
+/// logic fails within seconds, with the recovery state; issue #1283); or
+/// timed out, when work was still in flight at the limit (a slow machine or
+/// a worker that never finishes).
+pub(super) fn until(rig: &mut Rig, what: &str, mut done: impl FnMut(&Rig) -> bool) {
     let deadline = Instant::now() + crate::testing::wait_limit(300);
+    let mut idle = 0;
     while !done(rig) {
         rig.frame(Vec::new());
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        idle = if rig.shell.recovery.in_flight() {
+            0
+        } else {
+            idle + 1
+        };
+        assert!(
+            idle < STALLED_FRAMES,
+            "stalled waiting for {what}: no recovery work is in flight, so it cannot come ({})",
+            rig.shell.recovery.summary()
+        );
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {what} with recovery work still in flight ({})",
+            rig.shell.recovery.summary()
+        );
         std::thread::sleep(Duration::from_millis(2));
     }
     rig.frame(Vec::new());
@@ -467,6 +498,20 @@ fn req_prj_08_req_nfr_07_a_failed_keep_saved_still_keeps_the_requested_project()
         "Bravo saved"
     );
     assert_eq!(Catalog::read(&b).unwrap().snapshots.len(), 1);
+}
+
+/// A wait that nothing can end fails at once and says so, instead of running
+/// to the 300 s limit as the stuck offer of issue #1283 did.
+#[test]
+#[should_panic(expected = "stalled waiting for something that never comes")]
+fn req_prj_08_a_wait_with_no_recovery_work_in_flight_fails_fast() {
+    let root = temp("open-recovery-stalled-wait");
+    let config = root.join("config");
+    let b = root.join("b");
+    file::save(&Project::new("Bravo saved"), &b).unwrap();
+    let mut rig = launch(&root, &config, Some(b));
+    until(&mut rig, "the writer", writer_ready);
+    until(&mut rig, "something that never comes", |_| false);
 }
 
 /// Damage the saved project so that it cannot be loaded.
