@@ -1,4 +1,4 @@
-# 0761: Simultaneous finishing reads its contacts where they are: the gap's face normal, the probe where a ray misses, raised tools in the region, and the contact angle (OP-05, OP-06, OP-12; issues #1206, #1221, #1222, #1223, #1224)
+# 0763: Simultaneous finishing reads its contacts where they are: the gap's face normal, the probe where a ray misses, raised tools in the region, and the contact angle (OP-05, OP-06, OP-12; issues #1206, #1221, #1222, #1223, #1224)
 
 - **Status:** Accepted by the project owner on 2026-12-14, relayed by the coordinator (decision 0049).
 - **Date:** 14 Dec 2026.
@@ -18,7 +18,7 @@ Five review findings on `crates/openchuck-path/src/simultaneous.rs`, each a plac
 4. **#1223.** The mesh case of `req_op_05_seed_is_continuous_over_a_sharp_edge_of_a_mesh` checked only that each contact is not outside the bar, so a contact inside it passed. The comments on `ray_line` and `rolling_seed` said the placed tool is continuous because its line is; the shoulder of `req_op_12_a_long_move_with_no_tool_at_its_middle_is_not_fed_across` shows two tools as close as wanted on the track more than 4 mm apart.
 5. **#1224.** For a round tip on a mesh the drive's normal is smoothed from four rays about the contact (`smoothed_normal`), cast at the contact's X about the section's centre there (OP-26). The contact's polar angle was taken about the centre at the drive ray's X, so where the centre moves along X the four rays straddled another point.
 
-![The three geometric cases: the face normal at a mesh edge, a round tip resting on a rim where its ray misses, and the contact angle about the centre at the contact's X](0761-simultaneous-contact-and-spacing-fixes.svg)
+![The three geometric cases: the face normal at a mesh edge, a round tip resting on a rim where its ray misses, and the contact angle about the centre at the contact's X](0763-simultaneous-contact-and-spacing-fixes.svg)
 
 ## Decision
 

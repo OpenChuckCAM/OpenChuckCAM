@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.91.0 (issues #1206, #1221, #1222, #1223 and #1224; decision 0761, proposed; breaking, output change)
+## 0.91.0 (issues #1206, #1221, #1222, #1223 and #1224; decision 0763, accepted; breaking, output change)
 
 - **Changed (breaking):** `ToolGap` gains `normal: Option<UnitVec3>`, the outward unit normal of the face its found value was measured along (a triangle of the surface's tessellation), so the tool point found is `at + normal * upper`; `None` with no real value. `ToolGap::min` keeps it with its point. A host that builds a `ToolGap` literal adds the field (`normal: None` where it has no real value).
 - **Fixed, warning wording only (simultaneous finishing, the Thorough gouge check on; issue #1206):** a cut the check found is confirmed as a gouge from the tool point rebuilt along the face normal the gap carries, not along the normal `project` gives at the face point, which at a mesh's edge is a mean of the faces meeting there: a move left out at an edge could be listed as a cut into the part with a depth when its tool point was on the face beside. Programs are unchanged.
