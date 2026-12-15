@@ -1279,8 +1279,7 @@ fn result_block(
                 ui.label(&o.name);
                 ui.label(RichText::new(o.moves.to_string()).monospace());
                 ui.label(RichText::new(format!("{:.0}", o.removed)).monospace());
-                ui.label(RichText::new(time_text(o.estimated_seconds)).monospace())
-                    .tip(crate::shell::ESTIMATED_TIME_TIP);
+                ui.label(RichText::new(time_text(o.estimated_seconds)).monospace());
                 if o.rapid_cuts > 0 {
                     ui.colored_label(DARK.error, format!("{} rapid cut(s)", o.rapid_cuts));
                 } else {
@@ -1290,15 +1289,21 @@ fn result_block(
             }
         });
     if let Some(total) = r.estimated_seconds() {
-        let response = ui
-            .horizontal(|ui| {
-                ui.label(RichText::new("Estimated time").color(DARK.muted));
-                ui.label(RichText::new(time_text(Some(total))).strong().monospace());
-            })
-            .response;
-        if !r.time_basis.is_empty() {
-            response.tip(&r.time_basis);
-        }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Estimated time").color(DARK.muted));
+            // A Tab stop, so what the estimate includes opens on keyboard
+            // focus too (UI-14).
+            let value = ui.add(
+                egui::Label::new(RichText::new(time_text(Some(total))).strong().monospace())
+                    .sense(crate::focus::info_sense()),
+            );
+            crate::focus::focus_ring(ui, &value);
+            value.tip(if r.time_basis.is_empty() {
+                crate::shell::ESTIMATED_TIME_TIP
+            } else {
+                r.time_basis.as_str()
+            });
+        });
     }
     removal_rate_block(ui, r, go_to);
 }

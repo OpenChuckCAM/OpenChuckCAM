@@ -153,20 +153,15 @@ impl EstimateCache {
     }
 }
 
-/// Draws an operation's estimated time, muted, and dimmed further while the
-/// operation has changed since the run (SIM-08, UI-11).
+/// Draws an operation's estimated time, muted, and in italics while the
+/// operation has changed since the run (SIM-08, UI-11). It is not a Tab
+/// stop: the inspector's Result summary gives the figure with its tooltip.
 fn draw_time(ui: &mut egui::Ui, text: &str, stale: bool) {
     let mut label = RichText::new(text).small().color(DARK.muted);
     if stale {
         label = label.italics();
     }
-    let response = ui.add(egui::Label::new(label).selectable(false));
-    let tip = if stale {
-        "Estimated time from the last generation; this operation has changed since"
-    } else {
-        super::ESTIMATED_TIME_TIP
-    };
-    response.on_hover_text(tip);
+    ui.add(egui::Label::new(label).selectable(false));
 }
 
 /// What an operation row's tool chip shows (issue #790; decision record
@@ -725,8 +720,7 @@ impl Shell {
                                     .color(DARK.muted),
                             )
                             .selectable(false),
-                        )
-                        .on_hover_text(&t.basis);
+                        );
                     }
                 }) {
                     actions.push(TreeAction::Add(Group::Operations));
