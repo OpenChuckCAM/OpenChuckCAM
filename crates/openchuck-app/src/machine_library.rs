@@ -136,6 +136,8 @@ fn blank_profile() -> MachineProfile {
         },
         max_tool_number: 99,
         min_clearance_radius: None,
+        max_rotary_acceleration: None,
+        tool_change_time: None,
         min_spindle_rpm: None,
         max_spindle_rpm: None,
         min_block_ms: 0.0,

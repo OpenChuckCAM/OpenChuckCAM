@@ -44,7 +44,9 @@ use crate::file::{FileKind, MachineFile, parse, to_text};
 ///   0317).
 /// - 8: optional `min_clearance_radius`, the radius that clears the chuck,
 ///   jaws, headstock and tailstock (decision record 0495).
-pub const MACHINE_SCHEMA: i64 = 8;
+/// - 9: optional `max_rotary_acceleration` (SET-08) and `tool_change_time`,
+///   which only the time estimate uses (SIM-08, decision record 0751).
+pub const MACHINE_SCHEMA: i64 = 9;
 
 /// Profile file migrations, oldest first (see `file::MIGRATIONS`).
 const MACHINE_MIGRATIONS: &[crate::file::Migration] = &[
@@ -55,7 +57,35 @@ const MACHINE_MIGRATIONS: &[crate::file::Migration] = &[
     machine_5_to_6,
     machine_6_to_7,
     machine_7_to_8,
+    machine_8_to_9,
 ];
+
+/// Schema 9 adds the optional rotary acceleration and tool-change time,
+/// which a schema 8 file does not have, so it needs no change but its number.
+fn machine_8_to_9(_kind: FileKind, table: &mut toml::Table) -> Result<(), String> {
+    premature_time_estimate(table, 8, 9)
+}
+
+/// Refuses a machine file of schema `schema` that already holds
+/// `max_rotary_acceleration` or `tool_change_time`, which schema
+/// `introduced` added (decision record 0751).
+pub(crate) fn premature_time_estimate(
+    table: &toml::Table,
+    schema: i64,
+    introduced: i64,
+) -> Result<(), String> {
+    let machine = table.get("machine").and_then(toml::Value::as_table);
+    match ["max_rotary_acceleration", "tool_change_time"]
+        .into_iter()
+        .find(|f| machine.is_some_and(|m| m.contains_key(*f)))
+    {
+        Some(field) => Err(format!(
+            "this schema {schema} file has `{field}`, a field schema {introduced} introduced; \
+             remove it, or set `schema = {introduced}` if the file was written for it"
+        )),
+        None => Ok(()),
+    }
+}
 
 /// Schema 8 adds the optional minimum clearance radius, which a schema 7
 /// file does not have, so it needs no change but its number.
@@ -509,7 +539,16 @@ mod tests {
         assert_eq!(z1.a_sense, ASense::Positive);
         // Every field says where it came from, the minimum clearance radius
         // included since the owner measured it (decision 0649; OI-1780).
-        for field in ProfileField::ALL {
+        // The Z1 gives no rotary acceleration (OI-107) and no tool-change
+        // time (OI-2357), so those two are unset and unmarked.
+        assert_eq!(z1.max_rotary_acceleration, None);
+        assert_eq!(z1.tool_change_time, None);
+        for field in ProfileField::ALL.into_iter().filter(|f| {
+            !matches!(
+                f,
+                ProfileField::RotaryAcceleration | ProfileField::ToolChangeTime
+            )
+        }) {
             assert!(z1.provenance.contains_key(&field), "{field} is not marked");
         }
         // The owner confirmed the axis, direction, range and feed limits from
@@ -1039,6 +1078,32 @@ mod tests {
             .to_string();
         assert!(
             err.contains("min_clearance_radius") && err.contains("schema 8"),
+            "{err}"
+        );
+    }
+
+    /// A library profile's rotary acceleration and tool-change time need
+    /// profile schema 9; a schema 8 file reads with neither, and one that
+    /// already has one is refused (SET-08, SIM-08; decision 0751).
+    #[test]
+    fn req_set_08_req_sim_08_the_time_estimate_values_need_profile_schema_9() {
+        use openchuck_types::units::{RotaryAcceleration, Seconds};
+        let mut z1 = builtin(MAKERA_Z1).unwrap().unwrap();
+        assert_eq!(z1.max_rotary_acceleration, None);
+        assert_eq!(z1.tool_change_time, None);
+        let text = render_profile(&z1).unwrap();
+        let old = text.replace(&format!("schema = {MACHINE_SCHEMA}"), "schema = 8");
+        assert_eq!(parse_profile(Path::new("z1.toml"), &old).unwrap(), z1);
+        z1.max_rotary_acceleration = Some(RotaryAcceleration(900.0));
+        z1.tool_change_time = Some(Seconds(12.5));
+        let text = render_profile(&z1).unwrap();
+        assert_eq!(parse_profile(Path::new("z1.toml"), &text).unwrap(), z1);
+        let old = text.replace(&format!("schema = {MACHINE_SCHEMA}"), "schema = 8");
+        let err = parse_profile(Path::new("z1.toml"), &old)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("max_rotary_acceleration") && err.contains("schema 9"),
             "{err}"
         );
     }

@@ -150,7 +150,10 @@ use openchuck_types::workholding::Workholding;
 /// - 31: each cutting-data entry of a tool gains the optional
 ///   `largest_cut_section` (mm²), written only when set; an entry without it
 ///   takes the fallback rule of decision record 0698.
-pub const SCHEMA: i64 = 31;
+/// - 32: the machine copy gains the optional `max_rotary_acceleration`
+///   (SET-08) and `tool_change_time`, written only when set; only the time
+///   estimate uses them (SIM-08, decision record 0751).
+pub const SCHEMA: i64 = 32;
 
 /// Name of the machine profile file in the project folder.
 pub const MACHINE_FILE: &str = "machine.toml";
@@ -195,6 +198,7 @@ const MIGRATIONS: &[Migration] = &[
     schema_28_to_29,
     schema_29_to_30,
     schema_30_to_31,
+    schema_31_to_32,
 ];
 
 /// The strategies whose operations gained `exact_contact` in schema 27 on,
@@ -314,6 +318,16 @@ fn schema_30_to_31(kind: FileKind, table: &mut toml::Table) -> Result<(), String
              introduced; remove it, or set `schema = 31` if the file was written for schema 31"
                 .to_owned(),
         );
+    }
+    Ok(())
+}
+
+/// Schema 32 adds the machine copy's optional rotary acceleration and
+/// tool-change time, which an older file does not have; one that already
+/// holds one is refused (decision record 0751).
+fn schema_31_to_32(kind: FileKind, table: &mut toml::Table) -> Result<(), String> {
+    if kind == FileKind::Machine {
+        crate::machines::premature_time_estimate(table, 31, 32)?;
     }
     Ok(())
 }

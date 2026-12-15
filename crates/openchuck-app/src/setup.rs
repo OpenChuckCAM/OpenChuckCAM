@@ -1410,6 +1410,8 @@ pub fn profile_field_label(field: ProfileField) -> &'static str {
         ProfileField::SpindleToAxis => "spindle-to-axis distance",
         ProfileField::RecommendedMinSafeZ => "recommended minimum safe Z",
         ProfileField::MinClearanceRadius => "minimum clearance radius",
+        ProfileField::RotaryAcceleration => "rotary acceleration",
+        ProfileField::ToolChangeTime => "tool-change time",
     }
 }
 
@@ -1436,6 +1438,8 @@ pub(crate) fn differing_fields(a: &MachineProfile, b: &MachineProfile) -> Vec<&'
         spindle_to_axis,
         recommended_min_safe_z,
         min_clearance_radius,
+        max_rotary_acceleration,
+        tool_change_time,
         provenance,
     } = a;
     let checks = [
@@ -1488,6 +1492,11 @@ pub(crate) fn differing_fields(a: &MachineProfile, b: &MachineProfile) -> Vec<&'
             "minimum clearance radius",
             *min_clearance_radius == b.min_clearance_radius,
         ),
+        (
+            "rotary acceleration",
+            *max_rotary_acceleration == b.max_rotary_acceleration,
+        ),
+        ("tool-change time", *tool_change_time == b.tool_change_time),
         ("which values are confirmed", *provenance == b.provenance),
     ];
     checks

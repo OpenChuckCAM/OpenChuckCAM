@@ -17,7 +17,9 @@ use openchuck_types::machine::{
     ARange, ASense, Confirmation, MachineProfile, ProfileField, Provenance, RotaryAxis,
     RotaryInFeed, ShortBlockMode,
 };
-use openchuck_types::units::{Degrees, FeedRate, Millimetres, RotaryFeedRate, SpindleSpeed};
+use openchuck_types::units::{
+    Degrees, FeedRate, Millimetres, RotaryAcceleration, RotaryFeedRate, Seconds, SpindleSpeed,
+};
 
 use crate::form::FieldKind;
 
@@ -74,6 +76,10 @@ pub mod fields {
     pub const RAPID_ROTARY: &str = "max_feeds.rapid_rotary";
     /// How the controller counts A in the feed word.
     pub const ROTARY_IN_FEED: &str = "max_feeds.rotary_in_feed";
+    /// Highest A acceleration (SET-08).
+    pub const MAX_ROTARY_ACCELERATION: &str = "max_rotary_acceleration";
+    /// The time of one tool change (SIM-08).
+    pub const TOOL_CHANGE_TIME: &str = "tool_change_time";
     /// Safe cylinder radius.
     pub const CLEARANCE_RADIUS: &str = "clearance.radius";
     /// Safe Z above the axis.
@@ -374,6 +380,14 @@ const SPECS: &[Spec] = &[
         Some(P::MaxFeeds),
     ),
     spec(
+        f::MAX_ROTARY_ACCELERATION,
+        "Rotary acceleration",
+        "The highest acceleration of the A axis; blank when it is not known, and then no \
+         limit is assumed. Only the time estimate uses it; the G-code does not change.",
+        G::Feeds,
+        Some(P::RotaryAcceleration),
+    ),
+    spec(
         f::CLEARANCE_RADIUS,
         "Safe cylinder radius",
         "The default radius about the axis that retracts and rapid links stay outside. \
@@ -404,6 +418,14 @@ const SPECS: &[Spec] = &[
         "The highest tool number the controller accepts.",
         G::ToolsAndSpindle,
         None,
+    ),
+    spec(
+        f::TOOL_CHANGE_TIME,
+        "Tool-change time",
+        "How long one tool change takes on the machine; blank when it is not known. Only the \
+         time estimate uses it: each tool change the program makes adds it.",
+        G::ToolsAndSpindle,
+        Some(P::ToolChangeTime),
     ),
     spec(
         f::MIN_SPINDLE_RPM,
@@ -507,6 +529,8 @@ fn kind_of(name: &str) -> FieldKind {
             max: crate::machine_edit::HIGHEST_TOOL_NUMBER,
         },
         MIN_SPINDLE_RPM | MAX_SPINDLE_RPM => number_kind("rpm", Some(0.0), true),
+        MAX_ROTARY_ACCELERATION => number_kind("deg/s\u{b2}", Some(0.0), true),
+        TOOL_CHANGE_TIME => number_kind("s", Some(0.0), true),
         MIN_BLOCK_MS => number_kind("ms", Some(0.0), false),
         BLOCK_WINDOW => FieldKind::Integer { min: 1, max: 4096 },
         SHORT_BLOCK_MODE => choice(&["off", "report", "slow_down"]),
@@ -588,6 +612,8 @@ fn value_of(profile: &MachineProfile, name: &str) -> Option<ParameterValue> {
         SPINDLE_TO_AXIS => Number(profile.spindle_to_axis?.0),
         RECOMMENDED_MIN_SAFE_Z => Number(profile.recommended_min_safe_z?.0),
         MIN_CLEARANCE_RADIUS => Number(profile.min_clearance_radius?.0),
+        MAX_ROTARY_ACCELERATION => Number(profile.max_rotary_acceleration?.0),
+        TOOL_CHANGE_TIME => Number(profile.tool_change_time?.0),
         _ => return None,
     })
 }
@@ -613,6 +639,8 @@ pub fn machine_form(profile: &MachineProfile) -> Vec<MachineField> {
                     | SPINDLE_TO_AXIS
                     | RECOMMENDED_MIN_SAFE_Z
                     | MIN_CLEARANCE_RADIUS
+                    | MAX_ROTARY_ACCELERATION
+                    | TOOL_CHANGE_TIME
             ),
             provenance: s.provenance,
             applies: limited || !matches!(s.name, A_MIN | A_MAX),
@@ -814,6 +842,10 @@ pub fn set_machine_field(
             p.max_tool_number = u32::try_from(whole(1, crate::machine_edit::HIGHEST_TOOL_NUMBER)?)
                 .unwrap_or(u32::MAX);
         }
+        MAX_ROTARY_ACCELERATION => {
+            p.max_rotary_acceleration = optional_positive()?.map(RotaryAcceleration);
+        }
+        TOOL_CHANGE_TIME => p.tool_change_time = optional_positive()?.map(Seconds),
         MIN_SPINDLE_RPM => p.min_spindle_rpm = optional_positive()?.map(SpindleSpeed),
         MAX_SPINDLE_RPM => p.max_spindle_rpm = optional_positive()?.map(SpindleSpeed),
         MIN_BLOCK_MS => {

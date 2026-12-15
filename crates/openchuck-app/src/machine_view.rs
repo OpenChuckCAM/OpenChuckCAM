@@ -77,6 +77,12 @@ pub fn how_to_confirm(field: ProfileField) -> &'static str {
         ProfileField::SpindleRange => {
             "Check the spindle's lowest and highest speed in the machine's documents or controller settings."
         }
+        ProfileField::RotaryAcceleration => {
+            "Take it from the controller's A-axis acceleration setting or the machine's documents. Only the time estimate uses it."
+        }
+        ProfileField::ToolChangeTime => {
+            "Time a tool change on the machine, from the end of one cut to the start of the next. Only the time estimate uses it."
+        }
     }
 }
 
@@ -117,7 +123,8 @@ fn degrees(v: f64) -> String {
 
 /// The values of the machine section, in the order of 11.3: rotary axis, A
 /// range, A+ direction, axis height, then travel, the maximum feeds and,
-/// when the profile gives one, the spindle speed range (collapsed).
+/// when the profile gives them, the spindle speed range, the rotary
+/// acceleration and the tool-change time (collapsed).
 pub fn machine_values(profile: &MachineProfile) -> Vec<MachineValue> {
     let value = |field, label, value: String, collapsed| MachineValue {
         field,
@@ -193,6 +200,24 @@ pub fn machine_values(profile: &MachineProfile) -> Vec<MachineValue> {
             ProfileField::SpindleRange,
             "Spindle speed",
             range,
+            true,
+        ));
+    }
+    // The time estimate's values (SET-08, SIM-08), shown when the profile
+    // gives them.
+    if let Some(a) = profile.max_rotary_acceleration {
+        values.push(value(
+            ProfileField::RotaryAcceleration,
+            "Rotary acceleration",
+            format!("{} \u{b0}/s\u{b2}", a.0),
+            true,
+        ));
+    }
+    if let Some(t) = profile.tool_change_time {
+        values.push(value(
+            ProfileField::ToolChangeTime,
+            "Tool-change time",
+            format!("{} s", t.0),
             true,
         ));
     }
