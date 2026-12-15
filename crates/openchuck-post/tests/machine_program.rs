@@ -75,6 +75,7 @@ fn options(rule: FeedRule) -> ConvertOptions<MachineProfile> {
         operation_names: BTreeMap::new(),
         operation_spindle: BTreeMap::new(),
         combine_rotary_runs: false,
+        timing: Default::default(),
     }
 }
 
@@ -464,4 +465,60 @@ fn req_nfr_07_a_feed_too_small_to_write_is_refused() {
     o.feed_decimals = Some(1);
     let e = to_machine_program(&toolpath, &o).unwrap_err();
     assert!(e.to_string().contains("too small to write"), "{e}");
+}
+
+/// The comment texts of a program, in order.
+fn comments(program: &openchuck_post::MachineProgram) -> Vec<String> {
+    program
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Comment { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// GC-06, SIM-08: each operation's comment gives its estimated time. By
+/// hand: the first group turns A 90 degrees in 3 s (30 deg/s) at 60 deg/s²,
+/// which loses 0.25 s starting and 0.25 s stopping, and starts with a tool
+/// change of 20 s: 3 + 0.5 + 20 = 23.5, written as 24 s. The second group,
+/// with the same tool, moves only in X for 4 s: 4 s, no tool change. With no
+/// timing values the comments give the moves alone, 3 s and 4 s.
+#[test]
+fn req_gc_06_req_sim_08_the_operation_comment_gives_the_estimated_time() {
+    let mut toolpath = path(vec![seg(
+        MoveKind::Cutting,
+        pose(0.0, 0.0, 30.0, 90.0),
+        3.0,
+    )]);
+    let mut second = toolpath.groups[0].clone();
+    second.tags.operation = "op2".into();
+    second.start = pose(0.0, 0.0, 30.0, 90.0);
+    second.segments = vec![seg(MoveKind::Cutting, pose(10.0, 0.0, 30.0, 90.0), 4.0)];
+    toolpath.groups.push(second);
+
+    let plain = to_machine_program(&toolpath, &options(FeedRule::Linuxcnc)).unwrap();
+    let texts = comments(&plain);
+    assert!(texts[0].ends_with(", about 3 s"), "{texts:?}");
+    assert!(texts[1].ends_with(", about 4 s"), "{texts:?}");
+
+    let mut timed = options(FeedRule::Linuxcnc);
+    timed.timing = openchuck_types::timing::TimeLimits {
+        rotary_acceleration: Some(openchuck_types::units::RotaryAcceleration(60.0)),
+        tool_change: Some(Seconds(20.0)),
+    };
+    let estimated = to_machine_program(&toolpath, &timed).unwrap();
+    let texts = comments(&estimated);
+    assert!(texts[0].ends_with(", about 24 s"), "{texts:?}");
+    assert!(texts[1].ends_with(", about 4 s"), "{texts:?}");
+    // The estimate is written in a comment only: every move is the same.
+    let moves = |p: &openchuck_post::MachineProgram| {
+        p.steps
+            .iter()
+            .filter(|s| !matches!(s, Step::Comment { .. }))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(moves(&plain), moves(&estimated));
 }

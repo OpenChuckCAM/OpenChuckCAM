@@ -82,6 +82,7 @@ fn job() -> PostJob {
         revision: Some("abc1234".into()),
         generator: Some("OpenChuckCAM 0.0.0".into()),
         work_offset: None,
+        timing: Default::default(),
     }
 }
 

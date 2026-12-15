@@ -932,6 +932,7 @@ pub(crate) fn post_toolpath_with(
             revision: None,
             generator: Some(generator_comment()),
             work_offset: Some(format!("{:?}", setup.frame.work_offset.register)),
+            timing: openchuck_types::timing::TimeLimits::of(machine),
         };
         let part = crate::connections::assemble(project, groups, &run.groups, context)?;
         // The certificate's 0.002 mm linear allowance covers decimal

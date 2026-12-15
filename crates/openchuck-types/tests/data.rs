@@ -516,7 +516,10 @@ fn req_set_08_req_sim_08_a_profile_can_give_a_rotary_acceleration_and_a_tool_cha
     let text = serde_json::to_string(&plain).unwrap();
     assert!(!text.contains("max_rotary_acceleration"), "{text}");
     assert!(!text.contains("tool_change_time"), "{text}");
-    for field in [ProfileField::RotaryAcceleration, ProfileField::ToolChangeTime] {
+    for field in [
+        ProfileField::RotaryAcceleration,
+        ProfileField::ToolChangeTime,
+    ] {
         assert!(ProfileField::ALL.contains(&field));
         assert!(!plain.fields().contains(&field));
     }
@@ -531,7 +534,10 @@ fn req_set_08_req_sim_08_a_profile_can_give_a_rotary_acceleration_and_a_tool_cha
     m.tool_change_time = Some(Seconds(0.0));
     m.validate().unwrap();
     assert!(m.fields().contains(&ProfileField::RotaryAcceleration));
-    assert!(m.unconfirmed_fields().contains(&ProfileField::ToolChangeTime));
+    assert!(
+        m.unconfirmed_fields()
+            .contains(&ProfileField::ToolChangeTime)
+    );
     let back: MachineProfile = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
     assert_eq!(back, m);
 }

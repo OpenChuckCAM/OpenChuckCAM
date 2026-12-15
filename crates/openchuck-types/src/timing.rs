@@ -263,7 +263,10 @@ mod tests {
         let with = limits(None, Some(12.0));
         assert!(close(group_time(&g, &with, true).total(), 14.0));
         assert!(close(group_time(&g, &with, false).total(), 2.0));
-        assert!(close(group_time(&g, &limits(None, None), true).total(), 2.0));
+        assert!(close(
+            group_time(&g, &limits(None, None), true).total(),
+            2.0
+        ));
     }
 
     /// SIM-08: an acceleration that is not positive is no limit.
