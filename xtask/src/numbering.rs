@@ -219,7 +219,7 @@ impl Tree {
     /// The declaration of a schema constant: its value up to the first `;` (`None` when it is
     /// not a number), and its line.
     fn schema_text(&self, constant: &SchemaConstant) -> Option<(Option<i64>, usize)> {
-        let text = self.sources.get(constant.path)?;
+        let text = strip_comments(self.sources.get(constant.path)?);
         let wanted = format!("const {}:", constant.name);
         text.lines().enumerate().find_map(|(index, line)| {
             let line = line.trim_start();
@@ -295,12 +295,17 @@ pub fn check_numbers(base: &Tree, head: &Tree, target: &Tree) -> Findings {
 
     let base_numbers = base.record_numbers();
     let target_numbers = target.record_numbers();
+    let head_numbers = head.record_numbers();
     let target_top = target_numbers.keys().next_back().copied().unwrap_or(0);
-    for (number, file) in head.record_numbers() {
+    for (number, file) in &head_numbers {
+        let number = *number;
         if base_numbers.contains_key(&number) {
             continue;
         }
-        let next = target_top + 1;
+        // The next number that neither the target nor the branch uses.
+        let next = (target_top + 1..)
+            .find(|n| !head_numbers.contains_key(n))
+            .unwrap_or(target_top + 1);
         if let Some(taken) = target_numbers.get(&number) {
             findings.push(format!(
                 "{DECISIONS}/{file}: record number {number:04} is already taken on the target branch by {taken}; use {next:04}, the next free number"
@@ -317,11 +322,15 @@ pub fn check_numbers(base: &Tree, head: &Tree, target: &Tree) -> Findings {
         .find(|id| **id < PROVISIONAL_IDS)
         .copied()
         .unwrap_or(0);
-    for (id, line) in head.item_ids() {
+    let head_ids = head.item_ids();
+    for (id, line) in &head_ids {
+        let (id, line) = (*id, *line);
         if base_ids.contains_key(&id) {
             continue;
         }
-        let next = target_top + 1;
+        let next = (target_top + 1..)
+            .find(|n| !head_ids.contains_key(n))
+            .unwrap_or(target_top + 1);
         if id >= PROVISIONAL_IDS {
             findings.push(format!(
                 "{OPEN_ITEMS}:{line}: OI-{id} is a provisional ID; take the next free one, OI-{next}, from the sequence"
@@ -329,6 +338,23 @@ pub fn check_numbers(base: &Tree, head: &Tree, target: &Tree) -> Findings {
         } else if target_ids.contains_key(&id) {
             findings.push(format!(
                 "{OPEN_ITEMS}:{line}: OI-{id} is already taken on the target branch; use OI-{next}, the next free ID"
+            ));
+        }
+    }
+    // An ID whose digits do not fit a number is reported, not dropped from the checks.
+    let base_lines: std::collections::BTreeSet<&str> = base.open_items.lines().collect();
+    for (index, line) in head.open_items.lines().enumerate() {
+        if base_lines.contains(line) {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("| OI-") else {
+            continue;
+        };
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if !digits.is_empty() && digits.parse::<u32>().is_err() {
+            findings.push(format!(
+                "{OPEN_ITEMS}:{}: OI-{digits} is not a usable ID (too many digits); take the next free one from the sequence",
+                index + 1
             ));
         }
     }
@@ -346,7 +372,10 @@ fn strip_comments(text: &str) -> String {
         if rest.starts_with("//") {
             rest = rest.find('\n').map_or("", |end| &rest[end..]);
         } else {
-            rest = rest.find("*/").map_or("", |end| &rest[end + 2..]);
+            let end = rest.find("*/").map_or(rest.len(), |end| end + 2);
+            // Keep the line breaks so that line numbers still match the file.
+            out.extend(rest[..end].chars().filter(|c| *c == '\n'));
+            rest = &rest[end..];
             out.push(' ');
         }
     }
@@ -354,14 +383,27 @@ fn strip_comments(text: &str) -> String {
     out
 }
 
-/// Whether the list `name` (a `const` array in `text`) holds `step`.
+/// Whether the last entry of the list `name` (a `const` array in `text`, comments already
+/// removed) is `step`: the newest migration comes last, so a step prepended to the list, or
+/// listed anywhere but at the end, is not registered in the order that migrates old files.
 fn registers(text: &str, name: &str, step: &str) -> bool {
     let Some(at) = text.find(&format!("const {name}")) else {
         return false;
     };
-    let list = text[at..].split("];").next().unwrap_or("");
-    list.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .any(|word| word == step)
+    let declaration = text[at..].split("];").next().unwrap_or("");
+    let Some((_, list)) = declaration.split_once('=') else {
+        return false;
+    };
+    let list = list.split_once('[').map_or(list, |(_, inner)| inner);
+    list.rsplit(',')
+        .map(str::trim)
+        .find(|entry| !entry.is_empty())
+        .and_then(|entry| {
+            entry
+                .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .find(|word| !word.is_empty())
+        })
+        == Some(step)
 }
 
 /// Schema numbers and the version (check 4 of the issue): raised by one step from the target
@@ -411,7 +453,7 @@ pub fn check_schemas(base: &Tree, head: &Tree, target: &Tree) -> Findings {
                 ));
             } else if !registers(text, list, &step) {
                 findings.push(format!(
-                    "{at}: {label} {now} has `{step}` but {list} does not list it, so old files would not be migrated"
+                    "{at}: {label} {now} has `{step}` but {list} does not list it as its last entry, so old files would not be migrated in order"
                 ));
             }
         }
@@ -636,6 +678,11 @@ fn drop_attributions(text: &str, accepted_on: (u32, u32, u32)) -> String {
 /// "Originally:" is not judged.
 fn awaits_owner(line: &str) -> bool {
     let lower = current(line);
+    // A Markdown heading marker is not part of what the heading says.
+    let lower = match lower.trim_start().strip_prefix('#') {
+        Some(rest) => rest.trim_start_matches('#').trim_start().to_owned(),
+        None => lower,
+    };
     let plain = lower
         .trim()
         .trim_start_matches(['-', '*', ' '])
@@ -970,6 +1017,135 @@ mod tests {
             unlisted.replace("schema_30_to_31,", "schema_30_to_31,\n    schema_31_to_32,"),
         );
         assert!(check_schemas(&base, &head, &base).is_empty());
+    }
+
+    #[test]
+    fn a_new_migration_must_be_the_last_entry_of_each_list() {
+        let cases = [
+            (
+                "crates/openchuck-project/src/file.rs",
+                "SCHEMA",
+                "MIGRATIONS",
+                "schema",
+            ),
+            (
+                "crates/openchuck-project/src/machines.rs",
+                "MACHINE_SCHEMA",
+                "MACHINE_MIGRATIONS",
+                "machine",
+            ),
+            (
+                "crates/openchuck-project/src/tools/library.rs",
+                "LIBRARY_SCHEMA",
+                "LIBRARY_MIGRATIONS",
+                "library",
+            ),
+        ];
+        for (path, constant, list, prefix) in cases {
+            let source = |n: i64, entries: &str| {
+                format!(
+                    "pub const {constant}: i64 = {n};\nconst {list}: &[Migration] = &[{entries}];\nfn {prefix}_{}_to_{n}() {{}}\n",
+                    n - 1
+                )
+            };
+            let old = format!("{prefix}_1_to_2, {prefix}_2_to_3");
+            let mut base = Tree::default();
+            base.sources.insert(path.into(), source(3, &old));
+            let mut head = base.clone();
+            let new = format!("{prefix}_3_to_4");
+            head.sources
+                .insert(path.into(), source(4, &format!("{new}, {old}")));
+            let f = check_schemas(&base, &head, &base);
+            assert_eq!(f.len(), 1, "{prefix} prepended: {f:?}");
+            assert!(f[0].contains("last entry"), "{f:?}");
+            head.sources
+                .insert(path.into(), source(4, &format!("{old}, {new}")));
+            assert!(check_schemas(&base, &head, &base).is_empty(), "{prefix}");
+            head.sources
+                .insert(path.into(), source(4, &format!("{old},\n    {new},\n")));
+            assert!(
+                check_schemas(&base, &head, &base).is_empty(),
+                "{prefix} trailing comma"
+            );
+        }
+    }
+
+    #[test]
+    fn a_commented_out_schema_declaration_is_not_the_schema() {
+        let base = tree(&[], &[], 31, "0.90.0");
+        let mut head = tree(&[], &[], 32, "0.90.0");
+        head.sources.insert(
+            PROJECT_FILE.into(),
+            "// pub const SCHEMA: i64 = 99;\n/* pub const SCHEMA: i64 = 98;\n*/\npub const SCHEMA: i64 = 32; // live\nconst MIGRATIONS: &[Migration] = &[schema_31_to_32];\nfn schema_31_to_32() {}\n".into(),
+        );
+        assert!(check_schemas(&base, &head, &base).is_empty());
+        // The line number is the live declaration's line in the file.
+        head.sources.insert(
+            PROJECT_FILE.into(),
+            "// pub const SCHEMA: i64 = 99;\n/* a\nb */\npub const SCHEMA: i64 = 40;\n".into(),
+        );
+        let f = check_schemas(&base, &head, &base);
+        assert!(f[0].contains("file.rs:4:"), "{f:?}");
+    }
+
+    #[test]
+    fn a_suggested_number_is_unused_in_the_branch_too() {
+        let base = tree(&[759], &[], 31, "0.90.0");
+        let mut head = base.clone();
+        head.records.insert("0760-x.md".into(), String::new());
+        head.records.insert("0761-y.md".into(), String::new());
+        let target = tree(&[759, 760], &[], 31, "0.90.0");
+        let f = check_numbers(&base, &head, &target);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("use 0762"), "{f:?}");
+
+        let base = tree(&[], &[10], 31, "0.90.0");
+        let head = tree(&[], &[10, 11, 12], 31, "0.90.0");
+        let target = tree(&[], &[10, 11], 31, "0.90.0");
+        let f = check_numbers(&base, &head, &target);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(
+            f[0].contains("OI-11") && f[0].contains("use OI-13"),
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn an_open_item_id_too_large_for_a_number_is_reported() {
+        let base = tree(&[], &[10], 31, "0.90.0");
+        let mut head = base.clone();
+        head.open_items.push_str(
+            "| OI-99999999999 | Huge | 0001 | open | | |\n| OI-C12 | Old | 0001 | closed | | |\n",
+        );
+        let f = check_numbers(&base, &head, &base);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(
+            f[0].contains("OI-99999999999") && f[0].contains(":2:"),
+            "{f:?}"
+        );
+        // Already in the base: not reported again.
+        assert!(check_numbers(&head, &head, &head).is_empty());
+    }
+
+    #[test]
+    fn a_proposed_markdown_heading_on_an_accepted_record_is_pending() {
+        let base = with_record("0277-x.md", OLD, "| [0277](0277-x.md) | T | Accepted |\n");
+        for added in [
+            "## Proposed",
+            "### Proposed by lane X",
+            "# Proposed follow-up",
+        ] {
+            let head = with_record("0277-x.md", &format!("{OLD}\n{added}\n"), &base.index);
+            assert_eq!(check_accepted(&base, &head).len(), 1, "{added}");
+        }
+        for added in [
+            "## Verification",
+            "### The rule proposed by the coordinator",
+            "# Accepted by the project owner on 1 Dec 2026",
+        ] {
+            let head = with_record("0277-x.md", &format!("{OLD}\n{added}\n"), &base.index);
+            assert!(check_accepted(&base, &head).is_empty(), "{added}");
+        }
     }
 
     #[test]
