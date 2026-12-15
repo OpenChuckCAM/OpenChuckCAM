@@ -678,7 +678,8 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           TARGET: origin/${{ github.base_ref || 'main' }}
-        run: cargo xtask numbering --head "$HEAD_SHA" --target "$TARGET"
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: cargo xtask numbering --head "$HEAD_SHA" --target "$TARGET" --before "$BEFORE"
       # Red on a draft until the project owner has accepted the record (decision 0055): a pull
       # request that adds or changes a decision record is not merged with it Proposed.
       - name: Decision records accepted (red on a draft until the project owner accepts)
@@ -687,7 +688,8 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           TARGET: origin/${{ github.base_ref || 'main' }}
-        run: cargo xtask accepted --head "$HEAD_SHA" --target "$TARGET"
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: cargo xtask accepted --head "$HEAD_SHA" --target "$TARGET" --before "$BEFORE"
       - name: Traceability report
         id: trace
         if: always() && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.records == 'true')

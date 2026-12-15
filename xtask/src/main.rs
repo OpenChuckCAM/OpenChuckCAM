@@ -95,6 +95,10 @@ enum Check {
         /// The branch the pull request goes into.
         #[arg(long, default_value = "origin/main")]
         target: String,
+        /// On a push, the commit the branch stood at before it (the event's `before`): the
+        /// comparison base for a push of several commits.
+        #[arg(long)]
+        before: Option<String>,
     },
     /// Every decision record the branch adds or changes is accepted by the project owner:
     /// its Status line, its added lines and its row in the decision index. Red on a draft
@@ -106,6 +110,10 @@ enum Check {
         /// The branch the pull request goes into.
         #[arg(long, default_value = "origin/main")]
         target: String,
+        /// On a push, the commit the branch stood at before it (the event's `before`): the
+        /// comparison base for a push of several commits.
+        #[arg(long)]
+        before: Option<String>,
     },
     /// Make `fuzz/Cargo.lock` agree with the product's versions, then check it (issue #876):
     /// the fuzz workspace's own crates updated, then each drifted crate moved to the product's
@@ -401,15 +409,23 @@ fn run() -> Result<bool> {
         Check::Messages => vec![("messages", messages::check(&root)?)],
         Check::Licences => vec![("licences", licences::check(&root)?)],
         Check::Records => vec![("records", records::check(&root)?)],
-        Check::Numbering { head, target } => {
+        Check::Numbering {
+            head,
+            target,
+            before,
+        } => {
             vec![(
                 "numbering",
-                numbering::check(&root, head.as_deref(), &target)?,
+                numbering::check(&root, head.as_deref(), &target, before.as_deref())?,
             )]
         }
-        Check::Accepted { head, target } => vec![(
+        Check::Accepted {
+            head,
+            target,
+            before,
+        } => vec![(
             "accepted",
-            numbering::check_records_accepted(&root, head.as_deref(), &target)?,
+            numbering::check_records_accepted(&root, head.as_deref(), &target, before.as_deref())?,
         )],
         Check::FuzzLock => vec![("fuzz-lock", fuzz_lock::refresh(&root)?)],
         Check::Trace { tests_from, report } => {

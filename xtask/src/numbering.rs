@@ -8,7 +8,7 @@
 //! merge base, and the current tip of the target branch.
 //!
 //! - [`check_numbers`]: a record file or open item ID the branch adds (absent at the merge
-//!   base) must be absent on the target tip (a number below its highest that is still unused is allowed).
+//!   base) must be absent on the target tip and above its highest number (issue #1254, check 2).
 //! - [`check_schemas`]: a schema constant or the workspace version that the branch raises must
 //!   be exactly one step above the **target tip's** value, never lowered, and a raised project
 //!   or machine schema comes with its migration step.
@@ -310,6 +310,10 @@ pub fn check_numbers(base: &Tree, head: &Tree, target: &Tree) -> Findings {
             findings.push(format!(
                 "{DECISIONS}/{file}: record number {number:04} is already taken on the target branch by {taken}; use {next:04}, the next free number"
             ));
+        } else if number <= target_top {
+            findings.push(format!(
+                "{DECISIONS}/{file}: record number {number:04} is not above the target branch's highest, {target_top:04}; use {next:04}, the next free number"
+            ));
         }
     }
 
@@ -338,6 +342,10 @@ pub fn check_numbers(base: &Tree, head: &Tree, target: &Tree) -> Findings {
         } else if target_ids.contains_key(&id) {
             findings.push(format!(
                 "{OPEN_ITEMS}:{line}: OI-{id} is already taken on the target branch; use OI-{next}, the next free ID"
+            ));
+        } else if id <= target_top {
+            findings.push(format!(
+                "{OPEN_ITEMS}:{line}: OI-{id} is not above the target branch's highest, OI-{target_top}; use OI-{next}, the next free ID"
             ));
         }
     }
@@ -796,7 +804,12 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
 /// base of the head and `target`, and the tip of `target`. On a push to the target itself (the
 /// head is the merge base) the previous commit stands for both. `None` when `target` is not
 /// available, as in a checkout without it.
-pub fn trees(root: &Path, head: Option<&str>, target: &str) -> Result<Option<[Tree; 3]>> {
+pub fn trees(
+    root: &Path,
+    head: Option<&str>,
+    target: &str,
+    before: Option<&str>,
+) -> Result<Option<[Tree; 3]>> {
     let rev = |name: &str| {
         git(
             root,
@@ -812,7 +825,20 @@ pub fn trees(root: &Path, head: Option<&str>, target: &str) -> Result<Option<[Tr
         .trim()
         .to_owned();
     let mut tip_rev = tip;
-    if head.is_some() && base == head_rev {
+    // A push to the target: the commit the branch stood at before the push is the base and the
+    // tip, so every commit of a multi-commit push is checked, not only the last one. A new
+    // branch (all-zero `before`) or a commit this clone lacks falls back to the parent.
+    let before = before.filter(|b| !b.is_empty() && !b.bytes().all(|c| c == b'0'));
+    let before = before
+        .and_then(|b| rev(b).ok())
+        .map(|b| b.trim().to_owned());
+    if head.is_some()
+        && let Some(before) = before
+        && before != head_rev
+    {
+        base = before.clone();
+        tip_rev = before;
+    } else if head.is_some() && base == head_rev {
         let Ok(parent) = rev(&format!("{head_rev}^")) else {
             return Ok(None);
         };
@@ -832,8 +858,13 @@ pub fn trees(root: &Path, head: Option<&str>, target: &str) -> Result<Option<[Tr
 
 /// The record numbers, open item IDs, schema numbers and version of the head against the base and
 /// the target tip.
-pub fn check(root: &Path, head: Option<&str>, target: &str) -> Result<Findings> {
-    let Some([base, head, tip]) = trees(root, head, target)? else {
+pub fn check(
+    root: &Path,
+    head: Option<&str>,
+    target: &str,
+    before: Option<&str>,
+) -> Result<Findings> {
+    let Some([base, head, tip]) = trees(root, head, target, before)? else {
         eprintln!("numbering: {target} is not available here, so the history checks are skipped");
         return Ok(Findings::new());
     };
@@ -843,8 +874,13 @@ pub fn check(root: &Path, head: Option<&str>, target: &str) -> Result<Findings> 
 }
 
 /// Every record the head adds or changes (against the merge base) is accepted.
-pub fn check_records_accepted(root: &Path, head: Option<&str>, target: &str) -> Result<Findings> {
-    let Some([base, head, _]) = trees(root, head, target)? else {
+pub fn check_records_accepted(
+    root: &Path,
+    head: Option<&str>,
+    target: &str,
+    before: Option<&str>,
+) -> Result<Findings> {
+    let Some([base, head, _]) = trees(root, head, target, before)? else {
         eprintln!("accepted: {target} is not available here, so the records are not compared");
         return Ok(Findings::new());
     };
@@ -900,12 +936,17 @@ mod tests {
     }
 
     #[test]
-    fn a_new_record_number_below_mains_highest_is_allowed_while_unused() {
+    fn a_new_record_number_below_mains_highest_is_found_even_if_unused() {
         let base = tree(&[759], &[], 31, "0.90.0");
         let mut head = base.clone();
         head.records.insert("0755-x.md".into(), String::new());
         let target = tree(&[759, 761], &[], 31, "0.90.0");
-        assert!(check_numbers(&base, &head, &target).is_empty());
+        let f = check_numbers(&base, &head, &target);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(
+            f[0].contains("not above") && f[0].contains("0761") && f[0].contains("use 0762"),
+            "{f:?}"
+        );
     }
 
     #[test]
@@ -936,9 +977,14 @@ mod tests {
             f[0].contains("OI-9921") && f[0].contains("provisional"),
             "{f:?}"
         );
-        // Below main's highest but unused on main: allowed.
+        // Below main's highest, though unused on main: not above the highest.
         let head = tree(&[], &[2345, 2300], 31, "0.90.0");
-        assert!(check_numbers(&base, &head, &target).is_empty());
+        let f = check_numbers(&base, &head, &target);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(
+            f[0].contains("OI-2300 is not above") && f[0].contains("use OI-2347"),
+            "{f:?}"
+        );
         let head = tree(&[], &[2345, 2347], 31, "0.90.0");
         assert!(check_numbers(&base, &head, &target).is_empty());
     }
@@ -1526,7 +1572,7 @@ mod tests {
         git_ok(&root, &["add", "-A"]);
         git_ok(&root, &["commit", "-q", "-m", "main"]);
 
-        let findings = check(&root, Some("branch"), "main").unwrap();
+        let findings = check(&root, Some("branch"), "main", None).unwrap();
         let text = findings.join("\n");
         assert!(
             text.contains("0002-branch.md") && text.contains("use 0003"),
@@ -1537,17 +1583,54 @@ mod tests {
             "{text}"
         );
         // On main itself, the previous commit stands for the base and the target.
-        let on_main = check(&root, Some("main"), "main").unwrap();
+        let on_main = check(&root, Some("main"), "main", None).unwrap();
         assert!(on_main.is_empty(), "{on_main:?}");
         // The working tree as the head: a clean checkout of main compares with its own tip.
-        assert!(check(&root, None, "main").unwrap().is_empty());
+        assert!(check(&root, None, "main", None).unwrap().is_empty());
         assert!(
-            check_records_accepted(&root, Some("branch"), "main")
+            check_records_accepted(&root, Some("branch"), "main", None)
+                .unwrap()
+                .is_empty()
+        );
+        // A push of two commits to main: the second does not touch what the first added.
+        git_ok(&root, &["checkout", "-q", "main"]);
+        let before = String::from_utf8(
+            Command::new("git")
+                .current_dir(&root)
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        let before = before.trim();
+        write_repo(&root, Some("0002-main.md"), 34);
+        git_ok(&root, &["add", "-A"]);
+        git_ok(&root, &["commit", "-q", "-m", "skips 33"]);
+        git_ok(&root, &["commit", "-q", "--allow-empty", "-m", "second"]);
+        // Against the parent alone the second commit looks unchanged.
+        assert!(check(&root, Some("main"), "main", None).unwrap().is_empty());
+        // Against the push's before commit the skipped schema is found.
+        let f = check(&root, Some("main"), "main", Some(before))
+            .unwrap()
+            .join("\n");
+        assert!(
+            f.contains("project schema") && f.contains("one step at a time"),
+            "{f}"
+        );
+        // An all-zero before (a new branch) falls back to the parent.
+        let zeros = "0".repeat(40);
+        assert!(
+            check(&root, Some("main"), "main", Some(&zeros))
                 .unwrap()
                 .is_empty()
         );
         // A target that does not exist skips the history checks.
-        assert!(check(&root, None, "origin/nowhere").unwrap().is_empty());
+        assert!(
+            check(&root, None, "origin/nowhere", None)
+                .unwrap()
+                .is_empty()
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
