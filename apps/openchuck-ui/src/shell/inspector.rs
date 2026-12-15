@@ -31,6 +31,57 @@ use crate::model_panel::ModelPanel;
 use crate::theme::DARK;
 use crate::workholding_panel::WorkholdingPanel;
 
+/// The summary of the selected operation in the last run, kept so a repaint
+/// does not walk every segment of a large operation again (issue #1186).
+/// It is keyed by the run and the operation; whether the figures are out of
+/// date is asked afresh each draw, so an edit still dims them. The run is
+/// held weakly, so a replaced run is never kept alive by it.
+#[derive(Default)]
+pub(super) struct SummaryCache {
+    kept: Option<(
+        std::sync::Weak<openchuck_app::Regeneration>,
+        OperationId,
+        Option<openchuck_app::operation_summary::OperationSummary>,
+    )>,
+    /// How many summaries were worked out (tests count them).
+    computed: usize,
+}
+
+impl SummaryCache {
+    /// The summary of `operation` in `run`, worked out only when the run or
+    /// the operation is not the one kept.
+    pub(super) fn get(
+        &mut self,
+        run: &std::sync::Arc<openchuck_app::Regeneration>,
+        operation: OperationId,
+    ) -> Option<openchuck_app::operation_summary::OperationSummary> {
+        if let Some((kept, id, summary)) = &self.kept
+            && kept
+                .upgrade()
+                .is_some_and(|kept| std::sync::Arc::ptr_eq(&kept, run))
+            && *id == operation
+        {
+            return *summary;
+        }
+        self.computed += 1;
+        let summary = run.operation_summary(operation);
+        self.kept = Some((std::sync::Arc::downgrade(run), operation, summary));
+        summary
+    }
+
+    /// Lets go of the kept run, so a cleared run or a closed project is not
+    /// held alive by it.
+    pub(super) fn clear(&mut self) {
+        self.kept = None;
+    }
+
+    /// How many summaries were worked out.
+    #[cfg(test)]
+    pub(super) fn computed(&self) -> usize {
+        self.computed
+    }
+}
+
 /// The key of the header's name in the form state.
 const NAME: &str = "\u{0}name";
 
@@ -935,7 +986,7 @@ impl Shell {
         // changed since (SIM-13), worked out before the header borrows self.
         let result = self.run.last().and_then(|r| {
             Some((
-                r.operation_summary(id)?,
+                self.summary_cache.get(r, id)?,
                 app.operation_summary_is_outdated(r, id),
             ))
         });

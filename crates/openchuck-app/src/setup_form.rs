@@ -281,9 +281,10 @@ pub const PLACEMENT_EXPLAINED: &str = "The placement puts the model on the rotar
 /// What the setup's offset along X does (decision record 0201).
 pub const PART_OFFSET_EXPLAINED: &str = "Moves the part along the rotary axis in this setup \
      only, from where the Model step's placement puts it. The stock and the held regions stay \
-     where they are. The automatic tabs move with the part; tabs you placed by hand and the \
-     work zero stay where they are, so the toolpaths and the G-code move with the part. Use it \
-     to choose where the part sits in the stock. To move the part in every \
+     where they are. The automatic tabs are recalculated between the part and the stock or the \
+     held region; tabs you placed by hand and the work zero stay where they are, so the \
+     toolpaths and the G-code move with the part. Use it to choose where the part sits in the \
+     stock. To move the part in every \
      setup, change the placement in the Model step instead. To move the stock, change its Start \
      X (X from and X to for a box).";
 
@@ -291,10 +292,11 @@ pub const PART_OFFSET_EXPLAINED: &str = "Moves the part along the rotary axis in
 /// which follows the placed part (issue #850; decision record 0201).
 pub const PART_OFFSET_EXPLAINED_BOUNDS: &str = "Moves the part along the rotary axis in this \
      setup only, from where the Model step's placement puts it. A bounding-box stock follows \
-     the part, so it moves with it; the held regions and the automatic tabs move with it; tabs \
-     you placed by hand and the work zero stay where they are, so the toolpaths and the G-code \
-     move with the part. To move the part in every setup, change the placement in the Model \
-     step instead.";
+     the part, so it moves with it; the held regions move with it; the automatic tabs are \
+     recalculated between the part and the held region, or the stock end where there is no held \
+     region; tabs you placed by hand and the work zero stay where they are, so the toolpaths \
+     and the G-code move with the part. To move the part in every setup, change the placement \
+     in the Model step instead.";
 
 /// What the read-only position row shows (decision record 0201).
 pub const POSITION_EXPLAINED: &str = "Where the part is along the rotary axis in this setup: \

@@ -75,6 +75,58 @@ fn before_text(release_notes: &str, version: &str) -> Result<String, String> {
         })
 }
 
+/// Fills each `{{NAME}}` of `template` in one pass over the template itself, so a placeholder-like
+/// text inside an inserted value stays as written. Returns the text, and the first placeholder of
+/// the template that no value fills (the rest of its line).
+fn expand(template: &str, values: &[(&str, String)]) -> (String, Option<String>) {
+    let mut out = String::new();
+    let mut unfilled = None;
+    let mut rest = template;
+    while let Some(open) = rest.find("{{") {
+        out.push_str(rest.get(..open).unwrap_or(""));
+        let from = rest.get(open..).unwrap_or("");
+        let value = from.find("}}").and_then(|close| {
+            let name = from.get(2..close)?;
+            values
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| (close + 2, v))
+        });
+        if let Some((len, v)) = value {
+            out.push_str(v);
+            rest = from.get(len..).unwrap_or("");
+        } else {
+            if unfilled.is_none() {
+                unfilled = Some(from.lines().next().unwrap_or("").to_string());
+            }
+            out.push_str("{{");
+            rest = from.get(2..).unwrap_or("");
+        }
+    }
+    out.push_str(rest);
+    (out, unfilled)
+}
+
+/// Whether the text has a link, inline (`](x)`) or a reference definition (`[x]: y`), whose
+/// destination is not a full web address.
+fn has_relative_link(text: &str) -> bool {
+    // Fenced code is literal text, not a link.
+    let text = &changelog::without_fenced_code(text);
+    let inline = text.split("](").skip(1).any(|t| !t.starts_with("http"));
+    let reference = text.lines().any(|line| {
+        let line = line.trim_start();
+        line.starts_with('[')
+            && !line.starts_with("[^")
+            && line.split_once("]:").is_some_and(|(label, dest)| {
+                !label.contains(']') && {
+                    let dest = dest.trim_start().trim_start_matches('<');
+                    !dest.is_empty() && !dest.starts_with("http")
+                }
+            })
+    });
+    inline || reference
+}
+
 /// The page, or what is wrong with its inputs.
 pub fn render(template: &str, inputs: &Inputs) -> Result<String, Findings> {
     let mut problems = Findings::new();
@@ -85,7 +137,7 @@ pub fn render(template: &str, inputs: &Inputs) -> Result<String, Findings> {
             String::new()
         }
     };
-    if before.contains("](") && before.split("](").skip(1).any(|t| !t.starts_with("http")) {
+    if has_relative_link(&before) {
         problems.push(
             "the `Before you use it` text has a link that is not a full web address; the release page is not \
              inside the guide"
@@ -99,18 +151,19 @@ pub fn render(template: &str, inputs: &Inputs) -> Result<String, Findings> {
         changelog::NOTES_PATH
     );
     let candidate = inputs.candidate.unwrap_or("");
-    let page = conditional(template, inputs.candidate.is_some())
-        .replace("{{WHAT}}", &what(inputs))
-        .replace("{{NOTICE}}", inputs.notice)
-        .replace("{{BEFORE}}", before.trim())
-        .replace("{{NOTES_URL}}", &notes_url)
-        .replace("{{NAME}}", inputs.name)
-        .replace("{{VERSION}}", inputs.version)
-        .replace("{{CANDIDATE}}", candidate);
-    if let Some(left) = page.find("{{") {
+    let values = [
+        ("WHAT", what(inputs)),
+        ("NOTICE", inputs.notice.to_string()),
+        ("BEFORE", changelog::trim_blank_edges(&before)),
+        ("NOTES_URL", notes_url),
+        ("NAME", inputs.name.to_string()),
+        ("VERSION", inputs.version.to_string()),
+        ("CANDIDATE", candidate.to_string()),
+    ];
+    let (page, unfilled) = expand(&conditional(template, inputs.candidate.is_some()), &values);
+    if let Some(left) = unfilled {
         problems.push(format!(
-            "the template has a placeholder that nothing fills: {}",
-            page.get(left..).unwrap_or("").lines().next().unwrap_or("")
+            "the template has a placeholder that nothing fills: {left}"
         ));
     }
     if let Some(number) = changelog::internal_number(&page) {

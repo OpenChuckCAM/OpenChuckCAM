@@ -300,6 +300,8 @@ pub struct Shell {
     #[cfg(test)]
     logged_clicks: Vec<String>,
     edit_guard: pending::Guard,
+    /// The inspector's kept summary of the selected operation (issue #1186).
+    summary_cache: inspector::SummaryCache,
     app: Option<Application>,
     /// The computer's physical memory, read once, which caps the memory for
     /// playback checkpoints at a quarter (decision record 0322 item 5).
@@ -550,6 +552,7 @@ impl Shell {
             #[cfg(test)]
             logged_clicks: Vec::new(),
             edit_guard: pending::Guard::default(),
+            summary_cache: inspector::SummaryCache::default(),
             app: None,
             physical_memory: crate::memory::physical(),
             sent_title: String::new(),
@@ -820,6 +823,7 @@ impl Shell {
         // specification section 9), from the project checks.
         self.selection.clear();
         self.run.clear();
+        self.summary_cache.clear();
         self.export.clear();
         self.play.clear();
         self.simulate_camera = None;
@@ -2395,6 +2399,7 @@ impl Shell {
             return;
         };
         panel.follow_project(&setup);
+        panel.follow_part(app, &setup);
         let Some(command) = panel.poll_apply(ctx, app, &setup) else {
             return;
         };
@@ -2444,9 +2449,12 @@ impl Shell {
     }
 
     /// Whether a dialog or a floating window (export, results, add operation)
-    /// is in front of the view.
+    /// is in front of the view: the Unconfirmed changes dialog and the
+    /// recovery dialogs count too (issues #1257, #1271).
     fn window_open(&self) -> bool {
         self.dialog.is_some()
+            || self.edit_guard.active()
+            || self.recovery.blocks_input()
             || self.export.is_open()
             || self.run.has_window()
             || self.import.is_some()

@@ -252,6 +252,7 @@ jobs:
       # The text of the release page (.github/release-page.md and the release notes' "Before you use
       # it" text), shown on the run's summary so a dry run lets the owner read it before the tag. A
       # failure (no such text, an internal number in it) stops a publishing run, as the step above does.
+      # A dry run on a branch has no tag, so the notes link points at the commit.
       - name: Release page text
         if: needs.plan.outputs.app == 'true'
         continue-on-error: ${{ needs.plan.outputs.publish != 'true' }}
@@ -264,7 +265,7 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           cargo xtask release-page --version "$VERSION" --candidate "$CANDIDATE" --sha "$SHA" \
-            --name "$NAME" --repo "$REPO" --tag "$TAG" --out release-page.md
+            --name "$NAME" --repo "$REPO" --tag "${TAG:-$SHA}" --out release-page.md
           {
             echo "### Release page text"
             echo
