@@ -529,7 +529,16 @@ pub(crate) fn operation_key(
         setup
     });
     feed(&mut bytes, "setup", &setup)?;
-    feed(&mut bytes, "machine", &project.machine())?;
+    // The rotary acceleration and the tool-change time are read only by the
+    // time estimate (SIM-08), which is worked out from the path when shown:
+    // changing them leaves every path as it was.
+    let machine = project.machine().map(|machine| {
+        let mut machine = machine.clone();
+        machine.max_rotary_acceleration = None;
+        machine.tool_change_time = None;
+        machine
+    });
+    feed(&mut bytes, "machine", &machine)?;
     feed(&mut bytes, "simulation", &project.simulation())?;
     let tool = operation
         .tool

@@ -11,16 +11,17 @@
 //! - **tool change:** the profile's tool-change time, once when the group
 //!   starts with a tool change. Unset, a tool change takes no time.
 //!
-//! The rotary part follows a trapezoidal speed profile: the A axis never
-//! moves faster than a move's own speed, so where the speed rises it reaches
-//! the new speed only after the move starts, and where it falls it has
-//! slowed before the move ends. A change from speed `lo` to `hi` (same
-//! direction, `hi` the faster) loses `(hi − lo)² / (2 α hi)` seconds; a
-//! reversal passes through rest and loses `(|ω₁| + |ω₂|) / (2 α)`. A group
-//! starts and ends at rest. Each change is assumed to fit within the moves
-//! beside it, so a very short move between two large speed changes may be
-//! given more time than the machine takes. Linear accelerations are not in
-//! the profile and are not modelled.
+//! The rotary part follows a trapezoidal speed profile, planned over the
+//! group as a controller's look-ahead does: the A axis never moves faster
+//! than a move's own speed, so where the speed rises it reaches the new
+//! speed only after the move starts, and where it falls it has slowed
+//! before the move ends. Where the ramps fit, a change from speed `lo` to
+//! `hi` (same direction, `hi` the faster) loses `(hi − lo)² / (2 α hi)`
+//! seconds and a reversal, through rest, `(|ω₁| + |ω₂|) / (2 α)`. A move too
+//! short for its ramp never reaches its speed: it is given the time of the
+//! speed it does reach, so a run of short moves is not charged a whole ramp
+//! at each junction. A group starts and ends at rest. Linear accelerations
+//! are not in the profile and are not modelled.
 //!
 //! Every figure is a plain function of the toolpath and the profile, so the
 //! same input always gives the same time (GC-07, NFR-06). It is an estimate,
@@ -97,47 +98,85 @@ pub fn group_time(group: &ToolpathGroup, limits: &TimeLimits, changes_tool: bool
 /// The time the A axis loses through `group` accelerating at most
 /// `acceleration`, from rest at the group's start to rest at its end. Zero
 /// for an acceleration that is not finite and positive (no limit).
+///
+/// The speeds are planned as a controller's look-ahead does: the A speed
+/// where two moves meet is at most the slower of their speeds (zero where
+/// the direction reverses or one of them does not turn A), and at most what
+/// the acceleration reaches over the moves before it (a forward pass) and
+/// can still stop or slow from over the moves after it (a backward pass).
+/// Each move then takes the time of a trapezoidal (or, where it is too short
+/// to reach its speed, triangular) speed profile between those speeds, never
+/// faster than its own speed; what it takes beyond its programmed time is
+/// lost. A move too short for a whole ramp is so charged only for what it
+/// really takes, not for the whole ramp.
 #[must_use]
 pub fn rotary_acceleration_seconds(group: &ToolpathGroup, acceleration: RotaryAcceleration) -> f64 {
     let alpha = acceleration.0;
     if !(alpha.is_finite() && alpha > 0.0) {
         return 0.0;
     }
-    let mut lost = 0.0;
-    let mut speed = 0.0;
+    // Each timed move: its A travel (degrees), its signed speed (deg/s) and
+    // its programmed time. A move that takes no time sets no speed.
+    let mut moves: Vec<(f64, f64, f64)> = Vec::with_capacity(group.segments.len());
     let mut a = group.start.a.0;
     for segment in &group.segments {
         let turn = segment.end.a.0 - a;
         a = segment.end.a.0;
         let t = segment.duration.0;
-        if !(t.is_finite() && t > 0.0) {
-            // A move that takes no time sets no speed.
+        if !(t.is_finite() && t > 0.0 && turn.is_finite()) {
             continue;
         }
-        let next = turn / t;
-        lost += speed_change_seconds(speed, next, alpha);
-        speed = next;
+        moves.push((turn.abs(), turn / t, t));
     }
-    lost + speed_change_seconds(speed, 0.0, alpha)
+    // The highest speed at each junction: the first is the group's start and
+    // the last its end, both at rest.
+    let mut v: Vec<f64> = std::iter::once(0.0)
+        .chain(moves.windows(2).map(|pair| match pair {
+            [before, after] if before.1 * after.1 > 0.0 => before.1.abs().min(after.1.abs()),
+            _ => 0.0,
+        }))
+        .chain(std::iter::once(0.0))
+        .collect();
+    // Forward: no faster than the moves before can reach.
+    let mut before = 0.0;
+    for (m, cap) in moves.iter().zip(v.iter_mut().skip(1)) {
+        *cap = cap.min(reach(before, m.0, alpha));
+        before = *cap;
+    }
+    // Backward: no faster than the moves after can still slow from.
+    let mut after = 0.0;
+    for (m, cap) in moves.iter().rev().zip(v.iter_mut().rev().skip(1)) {
+        *cap = cap.min(reach(after, m.0, alpha));
+        after = *cap;
+    }
+    moves
+        .iter()
+        .zip(v.windows(2))
+        .filter(|(m, _)| m.0 > 0.0)
+        .map(|(&(length, speed, t), ends)| match ends {
+            [v0, v1] => (profile_seconds(length, *v0, *v1, speed.abs(), alpha) - t).max(0.0),
+            _ => 0.0,
+        })
+        .sum()
 }
 
-/// The time lost changing the A speed from `from` to `to` (deg/s) at `alpha`.
-fn speed_change_seconds(from: f64, to: f64, alpha: f64) -> f64 {
-    if !(from.is_finite() && to.is_finite()) {
-        return 0.0;
-    }
-    if from * to < 0.0 {
-        return (from.abs() + to.abs()) / (2.0 * alpha);
-    }
-    let (lo, hi) = if from.abs() <= to.abs() {
-        (from.abs(), to.abs())
+/// The speed reached from `from` over `length` degrees at `alpha`.
+fn reach(from: f64, length: f64, alpha: f64) -> f64 {
+    (from * from + 2.0 * alpha * length).sqrt()
+}
+
+/// The time to turn `length` degrees entering at `v0` and leaving at `v1`,
+/// never faster than `top`, accelerating and slowing at `alpha`; `v0` and
+/// `v1` are at most `top` and reachable from each other over `length`.
+fn profile_seconds(length: f64, v0: f64, v1: f64, top: f64, alpha: f64) -> f64 {
+    let peak = ((2.0 * alpha * length + v0 * v0 + v1 * v1) / 2.0).sqrt();
+    if peak <= top {
+        // Too short to reach its speed: up to the peak and down again.
+        (2.0 * peak - v0 - v1) / alpha
     } else {
-        (to.abs(), from.abs())
-    };
-    if hi == 0.0 {
-        return 0.0;
+        let ramps = (top * top - v0 * v0 + top * top - v1 * v1) / (2.0 * alpha);
+        (top - v0) / alpha + (top - v1) / alpha + (length - ramps) / top
     }
-    (hi - lo).powi(2) / (2.0 * alpha * hi)
 }
 
 #[cfg(test)]
@@ -232,8 +271,9 @@ mod tests {
     }
 
     /// SIM-08: moves at one steady speed lose time only at the start and the
-    /// stop, however many moves the turn is split into; a linear move (no A)
-    /// and a move that takes no time leave the speed where it was.
+    /// stop, however many moves the turn is split into; a move that takes no
+    /// time leaves the speed where it was, and a linear move (no A) loses
+    /// nothing.
     #[test]
     fn req_sim_08_a_steady_turn_loses_only_at_its_ends() {
         let one = group(0.0, vec![turn(90.0, 3.0)]);
@@ -253,6 +293,67 @@ mod tests {
         ));
         let linear = group(10.0, vec![turn(10.0, 2.0)]);
         assert!(close(rotary_acceleration_seconds(&linear, a), 0.0));
+    }
+
+    /// SIM-08: a move too short to reach its speed is charged only what it
+    /// takes. Turning 1 degree in 0.01 s (100 deg/s) from rest to rest at
+    /// 100 deg/s²: the axis peaks at √(100 · 1) = 10 deg/s halfway, so the
+    /// move takes 2 · 10 / 100 = 0.2 s and loses 0.19 s, not the whole ramps'
+    /// 100 / 200 + 100 / 200 = 1 s.
+    #[test]
+    fn req_sim_08_a_move_too_short_for_its_ramps_is_charged_what_it_takes() {
+        let g = group(0.0, vec![turn(1.0, 0.01)]);
+        let lost = rotary_acceleration_seconds(&g, RotaryAcceleration(100.0));
+        assert!((lost - 0.19).abs() < 1e-9, "{lost}");
+    }
+
+    /// SIM-08: short moves alternating between 20 and 40 deg/s (0.1 degree
+    /// in 5 ms, then 0.2 degree in 5 ms) at 500 deg/s². Where they meet the
+    /// axis is at 20 deg/s; over 0.2 degree it peaks at
+    /// √((2 · 500 · 0.2 + 20² + 20²) / 2) = √500 deg/s, so the fast move
+    /// takes (2√500 − 40) / 500 s and the slow one its 5 ms. Every pair after
+    /// the first takes that, and the first pair and the stop are each one
+    /// ramp to or from rest. In all it is less than holding a steady 20 deg/s
+    /// (15 ms a pair) with its two ramps (20 / 1000 s each), and more than
+    /// the programmed 10 ms a pair: a whole ramp is not charged at each
+    /// junction (that would be 30 ms a pair).
+    #[test]
+    fn req_sim_08_short_alternating_moves_are_not_charged_a_ramp_at_each_junction() {
+        let pairs = 100;
+        let mut segments = Vec::new();
+        let mut a = 0.0;
+        for _ in 0..pairs {
+            a += 0.1;
+            segments.push(turn(a, 0.005));
+            a += 0.2;
+            segments.push(turn(a, 0.005));
+        }
+        let g = group(0.0, segments);
+        let alpha = 500.0;
+        let lost = rotary_acceleration_seconds(&g, RotaryAcceleration(alpha));
+        let total = lost + 0.01 * f64::from(pairs);
+        let fast = (2.0 * 500.0_f64.sqrt() - 40.0) / alpha;
+        let middle = f64::from(pairs - 2) * (fast + 0.005);
+        assert!(total > middle, "{total}");
+        assert!(
+            total < 0.015 * f64::from(pairs) + 2.0 * 20.0 / 1000.0,
+            "{total}"
+        );
+        assert!(total > 0.01 * f64::from(pairs), "{total}");
+        // The pairs in the middle take exactly the hand figure each.
+        let one_more = {
+            let mut longer = g.segments.clone();
+            let last = longer.last().map_or(0.0, |s| s.end.a.0);
+            longer.push(turn(last + 0.1, 0.005));
+            longer.push(turn(last + 0.3, 0.005));
+            group(0.0, longer)
+        };
+        let more = rotary_acceleration_seconds(&one_more, RotaryAcceleration(alpha)) + 0.01;
+        assert!(
+            (more - lost - (fast + 0.005)).abs() < 1e-9,
+            "{}",
+            more - lost
+        );
     }
 
     /// SIM-08: the tool change is added once, only to a group that starts

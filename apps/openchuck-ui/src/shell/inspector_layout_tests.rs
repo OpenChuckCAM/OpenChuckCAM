@@ -787,3 +787,58 @@ fn req_sim_08_req_nfr_04_the_tree_keeps_the_estimated_times_between_repaints() {
     let _ = cache.get(&run);
     assert_eq!(cache.computed(), 2, "a new run is worked out afresh");
 }
+
+/// Each painted estimated time in the project panel (left of x 260) with
+/// whether it is in italics, top to bottom.
+fn panel_times(rig: &Rig, text: &str) -> Vec<bool> {
+    fn walk(shape: &egui::Shape, text: &str, out: &mut Vec<(f32, bool)>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == text && t.pos.x < 260.0 => out.push((
+                t.pos.y,
+                t.galley.job.sections.iter().any(|s| s.format.italics),
+            )),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    rig.shapes
+        .iter()
+        .for_each(|s| walk(&s.shape, text, &mut out));
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.into_iter().map(|(_, italic)| italic).collect()
+}
+
+/// SIM-08, UI-11: the Operations header's total and an operation's time are
+/// in italics once they no longer hold: after the machine's estimate values
+/// change (both), or after an operation is turned off (the total; the other
+/// operations' times still hold).
+#[test]
+fn req_sim_08_the_tree_marks_an_estimate_that_no_longer_holds() {
+    let mut rig = super::pending_edit_tests::generated("tree-estimate-stale");
+    let run = std::sync::Arc::clone(rig.shell.run.last().unwrap());
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    let total = openchuck_app::machining_time::time_text(rig.shell.estimate_cache.get(&run).total);
+    rig.frame(Vec::new());
+    // One operation: the header's total and the operation's row.
+    assert_eq!(panel_times(&rig, &total), [false, false]);
+
+    let app = rig.shell.app.as_mut().unwrap();
+    let mut machine = app.project().machine().unwrap().clone();
+    machine.tool_change_time = Some(openchuck_app::machining_time::Seconds(12.0));
+    app.execute(Command::SetMachine(Some(Box::new(machine))))
+        .unwrap();
+    rig.frame(Vec::new());
+    assert_eq!(panel_times(&rig, &total), [true, true]);
+
+    let app = rig.shell.app.as_mut().unwrap();
+    app.undo().unwrap();
+    let mut operation = app.project().operation(op).unwrap().clone();
+    operation.enabled = false;
+    app.execute(Command::Replace(openchuck_app::project::Item::Operation(
+        operation,
+    )))
+    .unwrap();
+    rig.frame(Vec::new());
+    assert_eq!(panel_times(&rig, &total).first(), Some(&true), "the total");
+}

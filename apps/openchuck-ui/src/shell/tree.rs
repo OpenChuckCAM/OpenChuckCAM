@@ -153,8 +153,9 @@ impl EstimateCache {
     }
 }
 
-/// Draws an operation's estimated time, muted, and in italics while the
-/// operation has changed since the run (SIM-08, UI-11). It is not a Tab
+/// Draws an estimated time, muted, and in italics once it no longer holds:
+/// the operation (or, for the total, any operation) or the machine's
+/// estimate values have changed since the run (SIM-08, UI-11). It is not a Tab
 /// stop: the inspector's Result summary gives the figure with its tooltip.
 fn draw_time(ui: &mut egui::Ui, text: &str, stale: bool) {
     let mut label = RichText::new(text).small().color(DARK.muted);
@@ -710,16 +711,15 @@ impl Shell {
                     if count > 0 {
                         all = all_eyes(ui, hidden, count);
                     }
-                    if let Some((_, t)) = &times
+                    if let Some((run, t)) = &times
                         && !t.by_operation.is_empty()
                     {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(openchuck_app::machining_time::time_text(t.total))
-                                    .small()
-                                    .color(DARK.muted),
-                            )
-                            .selectable(false),
+                        // In italics, as an operation's, once the total no
+                        // longer holds for the operations as they are.
+                        draw_time(
+                            ui,
+                            &openchuck_app::machining_time::time_text(t.total),
+                            app.estimated_total_is_outdated(run),
                         );
                     }
                 }) {
@@ -761,7 +761,7 @@ impl Shell {
                                 t.by_operation.get(&id).map(|seconds| {
                                     (
                                         openchuck_app::machining_time::time_text(*seconds),
-                                        app.operation_summary_is_outdated(run, id),
+                                        app.estimated_time_is_outdated(run, id),
                                     )
                                 })
                             }),

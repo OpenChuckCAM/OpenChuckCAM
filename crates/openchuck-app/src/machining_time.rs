@@ -13,6 +13,8 @@
 use openchuck_project::id::OperationId;
 use openchuck_sim::MachiningEstimate;
 use openchuck_types::timing::TimeLimits;
+/// The units of the machine's estimate values (SET-08), for the UI.
+pub use openchuck_types::units::{RotaryAcceleration, Seconds};
 
 use crate::pipeline::Regeneration;
 
@@ -21,7 +23,7 @@ impl Regeneration {
     /// profile the run was made with (no limits without one).
     #[must_use]
     pub fn machining_estimate(&self) -> MachiningEstimate {
-        estimate(&self.toolpath, self.project.machine().map(TimeLimits::of))
+        estimate(&self.toolpath, limits_of(&self.project))
     }
 
     /// The estimated time of an operation in this run, in seconds, or `None`
@@ -32,6 +34,50 @@ impl Regeneration {
             .operation(&operation.to_string())
             .map(|o| o.time.total())
     }
+}
+
+impl crate::Application {
+    /// Whether the machine's estimate values (rotary acceleration and
+    /// tool-change time, SET-08) have changed since `run` was made. They are
+    /// not inputs to any path, so changing them leaves every operation up to
+    /// date, but `run`'s estimate was worked out with the old values.
+    #[must_use]
+    pub fn estimate_limits_changed(&self, run: &Regeneration) -> bool {
+        limits_of(self.project()) != limits_of(&run.project)
+    }
+
+    /// Whether `run`'s estimate of `operation` is out of date: the operation
+    /// or something before it has changed since the run (as its summary,
+    /// SIM-13), or the machine's estimate values have.
+    #[must_use]
+    pub fn estimated_time_is_outdated(&self, run: &Regeneration, operation: OperationId) -> bool {
+        self.estimate_limits_changed(run) || self.operation_summary_is_outdated(run, operation)
+    }
+
+    /// Whether `run`'s estimated total no longer holds for the project as it
+    /// is: an operation was added, deleted, turned on or off, or changed
+    /// since the run, or the machine's estimate values were.
+    #[must_use]
+    pub fn estimated_total_is_outdated(&self, run: &Regeneration) -> bool {
+        let enabled = |p: &openchuck_project::Project| -> Vec<OperationId> {
+            p.operations()
+                .iter()
+                .filter(|o| o.enabled)
+                .map(|o| o.id)
+                .collect()
+        };
+        let now = enabled(self.project());
+        now != enabled(&run.project)
+            || self.estimate_limits_changed(run)
+            || now
+                .iter()
+                .any(|id| self.operation_summary_is_outdated(run, *id))
+    }
+}
+
+/// The estimate values of `project`'s machine (none without one).
+fn limits_of(project: &openchuck_project::Project) -> Option<TimeLimits> {
+    project.machine().map(TimeLimits::of)
 }
 
 /// The estimate of `toolpath` under `limits` (none: no limits).
