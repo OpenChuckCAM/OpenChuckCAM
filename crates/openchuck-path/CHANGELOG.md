@@ -38,10 +38,6 @@
 - **Added:** `SurfaceSource::contact_accuracy`, a provided method: how far a contact `drop_tool` places may lie off the surface as `within` measures it. It defaults to `drop_accuracy`; a `BrepSurface` with a refined placement (`with_refined_placement`) gives the largest of that, the placement's target and the error its refined tessellation reached, which is more than the target where refinement stopped short. `CompositeSurface` passes on its model's.
 - **Changed:** `RegionConstraint::allows` measures a contact against the region, outside and avoid surfaces within their `contact_accuracy`, and a check surface's touch within twice it, so a set built from the exact faces with the part's refined placement holds that placement's contacts. The simultaneous finishing report of hidden areas does the same. Output changes only where a set surface has a refined placement.
 
-## 0.91.0
-
-- **Family release (0.91.0; machining time estimate; issue #1001):** no change to this crate; `openchuck-types` gains the machine profile's rotary acceleration and tool-change time and the `timing` module, and `openchuck-post` the `timing` option.
-
 ## 0.90.0
 
 - **Family release (0.90.0; TOOL-LOAD, TL-1b; issue #844):** no change to this crate; `openchuck-types` gains `CuttingData::largest_cut_section`.
