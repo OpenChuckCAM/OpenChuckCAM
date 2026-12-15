@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The summary of one generated operation (SIM-13): its moves, cut length, A
 //! travel, A unwinds and programmed time, each a sum over the operation's
-//! moves in the run's toolpath.
+//! moves in the run's toolpath, and beside them the estimated time (SIM-08).
 //!
 //! The summary is read from the run's canonical toolpath groups, so it is the
 //! figure of the generation that made them. Programmed time is the sum of
 //! the moves' own durations: the moves at their programmed feeds, as
-//! playback and the setup sheet total them (SIM-08), not the machine's real
-//! time. Tool-change time is in no estimate.
+//! playback total them, not the machine's real time. The estimated time adds
+//! the rotary acceleration and the tool changes the machine profile gives
+//! (SIM-08, [`crate::machining_time`]).
 
 use openchuck_project::id::OperationId;
 use openchuck_types::ir::{MoveKind, ToolpathGroup};
@@ -30,6 +31,10 @@ pub struct OperationSummary {
     pub a_unwinds: usize,
     /// The sum of the moves' durations, in seconds.
     pub programmed_seconds: f64,
+    /// The estimated machining time, in seconds (SIM-08): the programmed
+    /// time with the rotary acceleration and tool changes the machine
+    /// profile gives.
+    pub estimated_seconds: f64,
 }
 
 impl OperationSummary {
@@ -53,6 +58,8 @@ impl OperationSummary {
             }
             sum.a_unwinds += group.rotary_reset_after.len();
         }
+        // With no machine values the estimate is the moves' own time.
+        sum.estimated_seconds = sum.programmed_seconds;
         sum
     }
 }
@@ -64,16 +71,25 @@ impl OperationSummary {
         crate::setup_sheet::clock(self.programmed_seconds)
     }
 
-    /// The five values on one line, as the command-line report prints them.
+    /// The estimated time as `h:mm:ss` or `m:ss`, as the setup sheet writes it.
+    #[must_use]
+    pub fn estimated_time_text(&self) -> String {
+        crate::setup_sheet::clock(self.estimated_seconds)
+    }
+
+    /// The five values and the estimated time on one line, as the
+    /// command-line report prints them.
     #[must_use]
     pub fn line(&self) -> String {
         format!(
-            "{}, cut length {:.1} mm, A travel {:.1} deg, {}, programmed time {}",
+            "{}, cut length {:.1} mm, A travel {:.1} deg, {}, programmed time {}, \
+             estimated time {}",
             openchuck_path::counted(self.moves, "move", "moves"),
             self.cut_length_mm,
             self.a_travel_deg,
             openchuck_path::counted(self.a_unwinds, "A unwind", "A unwinds"),
-            self.programmed_time_text()
+            self.programmed_time_text(),
+            self.estimated_time_text()
         )
     }
 }
@@ -90,7 +106,14 @@ impl Regeneration {
             .filter(|(info, _)| info.operation == operation)
             .map(|(_, group)| group)
             .collect();
-        (!groups.is_empty()).then(|| OperationSummary::of_groups(groups))
+        if groups.is_empty() {
+            return None;
+        }
+        let mut summary = OperationSummary::of_groups(groups);
+        if let Some(seconds) = self.estimated_seconds(operation) {
+            summary.estimated_seconds = seconds;
+        }
+        Some(summary)
     }
 }
 
@@ -162,6 +185,7 @@ mod tests {
         assert!((s.a_travel_deg - 80.0).abs() < 1e-12);
         assert_eq!(s.a_unwinds, 2);
         assert!((s.programmed_seconds - 6.0).abs() < 1e-12);
+        assert!((s.estimated_seconds - 6.0).abs() < 1e-12);
     }
 
     /// SIM-13: a first move that turns A counts from the group's start pose.
@@ -176,19 +200,22 @@ mod tests {
 mod line_tests {
     use super::*;
 
-    /// SIM-13: the command-line line carries all five values.
+    /// SIM-13, SIM-08: the command-line line carries all five values and
+    /// the estimated time.
     #[test]
-    fn req_sim_13_the_line_names_the_five_values() {
+    fn req_sim_13_req_sim_08_the_line_names_the_five_values_and_the_estimate() {
         let s = OperationSummary {
             moves: 3,
             cut_length_mm: 12.34,
             a_travel_deg: 720.0,
             a_unwinds: 2,
             programmed_seconds: 75.0,
+            estimated_seconds: 83.0,
         };
         assert_eq!(
             s.line(),
-            "3 moves, cut length 12.3 mm, A travel 720.0 deg, 2 A unwinds, programmed time 1:15"
+            "3 moves, cut length 12.3 mm, A travel 720.0 deg, 2 A unwinds, programmed time 1:15, \
+             estimated time 1:23"
         );
     }
 }
