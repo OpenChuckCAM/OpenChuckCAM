@@ -1136,6 +1136,12 @@ mod tests {
             until(&mut rig, "the offer", |r| {
                 r.shows("Recover project changes")
             });
+            // Startup discovery is a separate read: let it land too, so that
+            // nothing but the answer is in flight below.
+            until(&mut rig, "the background reads", |r| {
+                !r.shell.recovery.reading()
+            });
+            assert!(rig.shows("Recover project changes"), "{name}");
             let folder = b.canonicalize().unwrap();
             let session = Session::open(folder.clone(), config.clone(), 3).unwrap();
             // The writer has stopped once it no longer takes an answer. It
@@ -1157,7 +1163,11 @@ mod tests {
                 "{name}: the offer stayed open after its writer stopped: {}",
                 recovery.summary()
             );
-            assert!(!recovery.in_flight(), "{name}: {}", recovery.summary());
+            assert!(
+                recovery.review_session.is_none() && recovery.choice.is_none(),
+                "{name}: the stopped writer or its answer was kept: {}",
+                recovery.summary()
+            );
             // The writer's own reason is the warning, as when it fails after
             // taking the answer.
             let problem = recovery.problem.clone().unwrap_or_default();
