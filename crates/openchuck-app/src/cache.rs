@@ -536,6 +536,14 @@ pub(crate) fn operation_key(
         let mut machine = machine.clone();
         machine.max_rotary_acceleration = None;
         machine.tool_change_time = None;
+        // Nor whether they were changed or confirmed (the editor records that
+        // in the provenance).
+        for field in [
+            openchuck_types::machine::ProfileField::RotaryAcceleration,
+            openchuck_types::machine::ProfileField::ToolChangeTime,
+        ] {
+            machine.provenance.remove(&field);
+        }
         machine
     });
     feed(&mut bytes, "machine", &machine)?;

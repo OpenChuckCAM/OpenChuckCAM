@@ -1724,9 +1724,28 @@ fn req_sim_08_req_set_08_the_estimate_values_leave_the_paths_up_to_date() {
     assert!(!f.app.estimated_total_is_outdated(&run));
     assert!(!f.app.estimated_time_is_outdated(&run, one));
 
-    let mut machine = f.app.project().machine().unwrap().clone();
-    machine.tool_change_time = Some(openchuck_types::units::Seconds(12.0));
-    machine.max_rotary_acceleration = Some(openchuck_types::units::RotaryAcceleration(500.0));
+    // Set through the machine editor, which also records each value as
+    // changed by the user in the profile's provenance.
+    use openchuck_app::machine_edit::{confirm_value, fields, set_machine_field};
+    let machine = f.app.project().machine().unwrap().clone();
+    let machine = set_machine_field(
+        &machine,
+        fields::TOOL_CHANGE_TIME,
+        Some(&ParameterValue::Number(12.0)),
+    )
+    .unwrap();
+    let machine = set_machine_field(
+        &machine,
+        fields::MAX_ROTARY_ACCELERATION,
+        Some(&ParameterValue::Number(500.0)),
+    )
+    .unwrap();
+    assert!(
+        machine
+            .provenance
+            .contains_key(&openchuck_types::machine::ProfileField::ToolChangeTime),
+        "the editor records the change"
+    );
     f.app
         .execute(Command::SetMachine(Some(Box::new(machine))))
         .unwrap();
@@ -1742,6 +1761,22 @@ fn req_sim_08_req_set_08_the_estimate_values_leave_the_paths_up_to_date() {
     assert!(again.generated.is_empty());
     assert_eq!(again.reused, [one, two]);
     assert_eq!(again.toolpath, run.toolpath);
+    assert!(!f.app.estimated_total_is_outdated(&again));
+
+    // Confirming a value on the machine changes only its provenance: still up
+    // to date, and the estimate still holds.
+    let machine = confirm_value(
+        f.app.project().machine().unwrap(),
+        openchuck_types::machine::ProfileField::ToolChangeTime,
+        "timed on the machine",
+    )
+    .unwrap();
+    f.app
+        .execute(Command::SetMachine(Some(Box::new(machine))))
+        .unwrap();
+    let o = f.overview();
+    assert_eq!(f.state(&o, one), ItemState::UpToDate);
+    assert!(o.stale.is_empty());
     assert!(!f.app.estimated_total_is_outdated(&again));
     assert!(
         again.machining_estimate().total().total() > run.machining_estimate().total().total(),
