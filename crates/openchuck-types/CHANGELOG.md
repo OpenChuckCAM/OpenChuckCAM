@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.91.0
+
+- **Family release (0.91.0; issue #1206):** no change to this crate; `openchuck-path`'s `ToolGap` gains `normal`, the normal of the face its found value was measured along.
+
 ## 0.90.0 (TOOL-LOAD, TL-1b; issue #844; decision 0698, accepted)
 
 - **Added (breaking):** the optional `CuttingData::largest_cut_section` (mm²), the most material the tool should remove per millimetre it travels in a material. It is written only when set, must be finite and above zero (`CuttingData::validate` names `<field>.largest_cut_section`), and an entry without it takes the fallback rule of the record. The struct's fields are public, so a literal of `CuttingData` needs the new field.

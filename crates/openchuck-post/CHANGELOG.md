@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.91.0
+
+- **Family release (0.91.0; issue #1206):** no change to this crate; `openchuck-path`'s `ToolGap` gains `normal`, the normal of the face its found value was measured along.
+
 ## Unreleased (posting speed; issue #698)
 
 - **Changed:** the built-in posts (`makera-z1`, `linuxcnc`) write a move with fewer template operations, so rendering a large program takes about 40 % less time; the G-code is byte-identical. No API change.
