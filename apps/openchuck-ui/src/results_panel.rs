@@ -1271,9 +1271,22 @@ fn result_block(
         .num_columns(5)
         .striped(true)
         .show(ui, |ui| {
-            for h in ["Operation", "Moves", "Removed mm³", "Time", "Status"] {
+            for h in ["Operation", "Moves", "Removed mm³"] {
                 ui.label(RichText::new(h).small().color(DARK.muted));
             }
+            // A Tab stop, so what the estimate includes opens on keyboard
+            // focus too (UI-14).
+            let time = ui.add(
+                egui::Label::new(RichText::new("Time").small().color(DARK.muted))
+                    .sense(crate::focus::info_sense()),
+            );
+            crate::focus::focus_ring(ui, &time);
+            time.tip(if r.time_basis.is_empty() {
+                crate::shell::ESTIMATED_TIME_TIP
+            } else {
+                r.time_basis.as_str()
+            });
+            ui.label(RichText::new("Status").small().color(DARK.muted));
             ui.end_row();
             for o in &r.operations {
                 ui.label(&o.name);
@@ -1287,24 +1300,21 @@ fn result_block(
                 }
                 ui.end_row();
             }
+            // One operation's time is the setup's: the total row is only
+            // drawn for more than one.
+            if r.operations.len() > 1 {
+                ui.label(RichText::new("Total").strong());
+                ui.label("");
+                ui.label("");
+                ui.label(
+                    RichText::new(time_text(r.estimated_seconds()))
+                        .strong()
+                        .monospace(),
+                );
+                ui.label("");
+                ui.end_row();
+            }
         });
-    if let Some(total) = r.estimated_seconds() {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Estimated time").color(DARK.muted));
-            // A Tab stop, so what the estimate includes opens on keyboard
-            // focus too (UI-14).
-            let value = ui.add(
-                egui::Label::new(RichText::new(time_text(Some(total))).strong().monospace())
-                    .sense(crate::focus::info_sense()),
-            );
-            crate::focus::focus_ring(ui, &value);
-            value.tip(if r.time_basis.is_empty() {
-                crate::shell::ESTIMATED_TIME_TIP
-            } else {
-                r.time_basis.as_str()
-            });
-        });
-    }
     removal_rate_block(ui, r, go_to);
 }
 

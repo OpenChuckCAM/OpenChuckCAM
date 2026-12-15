@@ -938,6 +938,7 @@ fn scroll_to(rig: &mut Rig, label: &str) {
                 && r.bottom() < rig.ctx.content_rect().bottom() - 120.0
         });
         if visible {
+            settle(rig, label);
             return;
         }
         let down = rig
@@ -958,4 +959,24 @@ fn scroll_to(rig: &mut Rig, label: &str) {
         draw(rig);
     }
     panic!("{label:?} was not scrolled into view");
+}
+
+/// Draws until `label` stops moving: a wheel scroll eases over several frames, and a click on
+/// a row that is still moving lands on the row beside it.
+fn settle(rig: &mut Rig, label: &str) {
+    let at = |rig: &Rig| {
+        rig.text_rects()
+            .iter()
+            .find(|(t, _)| t.trim() == label)
+            .map(|(_, r)| r.center())
+    };
+    let mut last = at(rig);
+    for _ in 0..20 {
+        draw(rig);
+        let now = at(rig);
+        if now == last {
+            return;
+        }
+        last = now;
+    }
 }
