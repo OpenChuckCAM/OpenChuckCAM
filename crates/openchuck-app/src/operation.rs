@@ -817,7 +817,8 @@ fn generate_unnamed(
             Arc::new(
                 crate::surface_share::surface(brep, Some(&choice.faces))?
                     .with_exact_drops(exact)
-                    .with_refined_placement(refined),
+                    .with_refined_placement(refined)
+                    .with_cancel(context.cancel.clone()),
             )
         }
         (Some(brep), _) => Arc::new(
@@ -840,7 +841,8 @@ fn generate_unnamed(
                     }
                 })?
                 .with_exact_drops(exact)
-                .with_refined_placement(refined),
+                .with_refined_placement(refined)
+                .with_cancel(context.cancel.clone()),
         ),
         (None, _) => Arc::new(MeshSurface::new(mesh)?),
     };
@@ -953,15 +955,21 @@ fn generate_unnamed(
             model,
             file_hash,
             mesh,
-            Some(&crate::selection::FaceTriangles::of(brep, exact, refined)),
+            Some(
+                &crate::selection::FaceTriangles::of(brep, exact, refined)
+                    .with_cancel(context.cancel),
+            ),
         )?,
         _ => None,
     };
     // Swarf on a STEP part is limited by face sets (decision 0176).
     let brep_limits = match (&placed.brep, &brep_choice) {
-        (Some(brep), Some(choice)) => {
-            BrepLimits::of(brep, choice, operation.strategy == swarf::NAME)?
-        }
+        (Some(brep), Some(choice)) => BrepLimits::of(
+            brep,
+            choice,
+            operation.strategy == swarf::NAME,
+            context.cancel,
+        )?,
         _ => None,
     };
     let watch = brep_limits
@@ -1850,11 +1858,20 @@ struct BrepLimits {
 
 impl BrepLimits {
     /// `None` when `choice` has no boundary, avoid or check sets and, for
-    /// swarf (`swarf`), its face set has no face next to it.
-    fn of(brep: &BrepModel, choice: &BrepChoice, swarf: bool) -> Result<Option<Self>, AppError> {
+    /// swarf (`swarf`), its face set has no face next to it. Each surface
+    /// watches the job's `cancel` flag, so a refinement its gap queries
+    /// start stops on a cancel (issue #1205).
+    fn of(
+        brep: &BrepModel,
+        choice: &BrepChoice,
+        swarf: bool,
+        cancel: &openchuck_types::job::CancelToken,
+    ) -> Result<Option<Self>, AppError> {
         let surface = |faces: &[FaceId]| {
             (!faces.is_empty())
-                .then(|| BrepSurface::with_faces(brep, faces))
+                .then(|| {
+                    BrepSurface::with_faces(brep, faces).map(|s| s.with_cancel(cancel.clone()))
+                })
                 .transpose()
         };
         let neighbours = if swarf {
@@ -5385,5 +5402,74 @@ mod tests {
         let mesh = fixture_with(face_flow::NAME, &[], &[], "blank.stl");
         let err = mesh.run_on(true).unwrap_err().to_string();
         assert!(err.contains("STEP"), "{err}");
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod limits_cancel {
+    //! The avoid, check, watched and neighbour surfaces of a swarf
+    //! operation's limits watch the job's cancel flag (issue #1205).
+
+    use super::{BrepChoice, BrepLimits, LimitSet};
+    use openchuck_path::SurfaceSource;
+    use openchuck_project::{BoundaryOptions, OnBreak};
+    use openchuck_types::brep::FaceId;
+    use openchuck_types::job::CancelToken;
+
+    /// The triangles a gap query with a limit fine enough to refine reads on
+    /// each surface of the limits, with the job cancelled or not.
+    fn gap_triangles(cancelled: bool) -> Vec<usize> {
+        // Swarf on the fillet (face 5), its neighbours the shoulder ring and
+        // the bar; the sets on the cylinders (faces 1, 3 and 6), whose
+        // facets are further from their faces than the query's quarter.
+        let model = openchuck_testkit::brep::shouldered_shaft(8);
+        let ids: Vec<FaceId> = model.faces.iter().map(|f| f.id).collect();
+        let set = |name: &str, face: FaceId, on_break| LimitSet {
+            name: name.to_owned(),
+            faces: vec![face],
+            boundary: BoundaryOptions::default(),
+            on_break,
+        };
+        let choice = BrepChoice {
+            faces: vec![ids[5]],
+            edges: Vec::new(),
+            boundary: None,
+            avoid: vec![set("avoid", ids[1], OnBreak::CutShort)],
+            check: vec![
+                set("check", ids[6], OnBreak::CutShort),
+                set("watched", ids[3], OnBreak::Warn),
+            ],
+        };
+        let cancel = CancelToken::new();
+        if cancelled {
+            cancel.cancel();
+        }
+        let limits = BrepLimits::of(&model, &choice, true, &cancel)
+            .unwrap()
+            .expect("the sets limit the pass");
+        let mut surfaces = vec![
+            limits.avoid.as_ref().expect("avoid"),
+            limits.check.as_ref().expect("check"),
+            limits.neighbours.as_ref().expect("neighbours"),
+        ];
+        surfaces.extend(limits.watched.iter().map(|(_, _, s)| s));
+        surfaces
+            .into_iter()
+            .map(|s| s.gap_triangles(0.001).unwrap().mesh.triangles.len())
+            .collect()
+    }
+
+    #[test]
+    fn req_ui_09_a_cancel_stops_the_refinement_of_every_limit_set() {
+        let refined = gap_triangles(false);
+        let cancelled = gap_triangles(true);
+        assert_eq!(refined.len(), 4);
+        for (r, c) in refined.iter().zip(&cancelled) {
+            assert!(
+                c < r,
+                "a cancelled job still refined a limit set: {cancelled:?} against {refined:?}"
+            );
+        }
     }
 }

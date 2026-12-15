@@ -2251,9 +2251,10 @@ impl ExactFace {
     /// A ray that misses the boxes of every hull cell of the face crosses no
     /// part of it, so no solve is started (issue #1014): each cell's surface
     /// lies in its boxes, and the cells cover the search box the solves are
-    /// held in. The boxes are widened by more than a solve's tolerance, so a
-    /// crossing the grid would find is never in a cell the ray is found to
-    /// miss, and the result is the grid's, unchanged.
+    /// held in. The boxes are widened by a solve's tolerance (issue #1217),
+    /// so a crossing the grid would find, a near miss within that tolerance
+    /// included, is never in a cell the ray is found to miss, and the
+    /// result is the grid's, unchanged.
     fn nurbs_ray(
         &self,
         n: &Nurbs,
@@ -2263,7 +2264,7 @@ impl ExactFace {
         max: f64,
     ) -> Vec<(f64, f64, f64, Point3)> {
         if let Some(tree) = &self.hull
-            && !tree.meets_ray(o, d, max)
+            && !tree.meets_ray(o, d, max, self.ray_tolerance())
         {
             return Vec::new();
         }
@@ -2281,7 +2282,7 @@ impl ExactFace {
         max: f64,
     ) -> Vec<(f64, f64, f64, Point3)> {
         let s = self.search;
-        let tol = 1e-10 + 1e-12 * self.scale;
+        let tol = self.ray_tolerance();
         let mut hits: Vec<(f64, f64, f64, Point3)> = Vec::new();
         for (idx, p) in g.pts.iter().enumerate() {
             let reach = g.reach.get(idx).copied().unwrap_or(0.0);
@@ -2314,6 +2315,13 @@ impl ExactFace {
             hits.push((t, u, v, p));
         }
         hits
+    }
+
+    /// The residual a ray solve accepts as a crossing, mm: the distance
+    /// between the face point and the ray point it stops at, which grows
+    /// with the whole face's size.
+    fn ray_tolerance(&self) -> f64 {
+        1e-10 + 1e-12 * self.scale
     }
 
     /// Damped Newton on `S(u, v) - o - t d = 0`, clamped to the search box.
@@ -2568,6 +2576,14 @@ pub struct BrepSurface {
     /// The target error of the refined tessellation that drops are placed
     /// on, when the host asked for it ([`Self::with_refined_placement`]).
     placement: Option<f64>,
+    /// The job's cancel flag, which a refinement this surface starts
+    /// watches ([`Self::with_cancel`]).
+    cancel: Option<openchuck_types::job::CancelToken>,
+    /// The largest error of the refined tessellation drops were placed on,
+    /// set when [`Self::placement_mesh`] first gets it: kept here, not only
+    /// in the base's cache, which may drop that refinement for other
+    /// targets (issue #1204).
+    placed_on: std::sync::OnceLock<f64>,
 }
 
 /// The faces of a [`BrepSurface`], their tessellation and what is built from
@@ -2711,6 +2727,8 @@ impl BrepSurface {
             shared: base.0,
             exact_drops: false,
             placement: None,
+            cancel: None,
+            placed_on: std::sync::OnceLock::new(),
         }
     }
 
@@ -2764,6 +2782,8 @@ impl BrepSurface {
             }),
             exact_drops: false,
             placement: None,
+            cancel: None,
+            placed_on: std::sync::OnceLock::new(),
         })
     }
 
@@ -2777,6 +2797,11 @@ impl BrepSurface {
     /// base, which would take the lock again on the same thread. Two
     /// threads that miss together each build one and the first published
     /// is kept.
+    ///
+    /// A refinement watches this surface's cancel flag ([`Self::with_cancel`],
+    /// issue #1205): once it is set, `None` comes back within a batch of
+    /// splits and nothing is kept, so a later job over the same base builds
+    /// the whole mesh.
     fn refined_for(
         &self,
         target: f64,
@@ -2802,7 +2827,8 @@ impl BrepSurface {
             &gap.errors,
             target,
             self.shared.deflection,
-        );
+            self.cancel.as_ref(),
+        )?;
         let surface = MeshSurface::new(&r.mesh).ok()?;
         let made = std::sync::Arc::new((r, surface));
         let mut kept = self.shared.refined.lock().ok()?;
@@ -2896,6 +2922,18 @@ impl BrepSurface {
         self
     }
 
+    /// This source with the job's cancel flag: a refined tessellation it
+    /// builds ([`Self::with_refined_placement`], and the tool gap's) stops
+    /// soon after the flag is set and is not kept (issue #1205). The
+    /// queries that needed it then answer on the import's tessellation;
+    /// the job, being cancelled, discards what they answer. A host sets it
+    /// on every surface of a job that can be cancelled.
+    #[must_use]
+    pub fn with_cancel(mut self, cancel: openchuck_types::job::CancelToken) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+
     /// Whether drops use the exact faces.
     pub fn exact_drops(&self) -> bool {
         self.exact_drops
@@ -2916,6 +2954,7 @@ impl BrepSurface {
     #[must_use]
     pub fn with_refined_placement(mut self, target: Option<f64>) -> Self {
         self.placement = target.filter(|t| t.is_finite() && *t > 0.0);
+        self.placed_on = std::sync::OnceLock::new();
         self
     }
 
@@ -2934,7 +2973,9 @@ impl BrepSurface {
         if self.gap_data().largest <= target {
             return None;
         }
-        self.refined_for(target)
+        let refined = self.refined_for(target)?;
+        self.placed_on.get_or_init(|| refined.0.largest);
+        Some(refined)
     }
 
     /// The faces, in model order.
@@ -3104,6 +3145,27 @@ impl BrepSurface {
                 return None;
             }
         }
+        // The rim pass (issue #1203): an edge of the part within the rim's
+        // slack, where the tool first touches the part, is looked for along
+        // the faces' boundaries above what was found.
+        search.rim_pass(true);
+        let mut rim: Vec<(f64, usize)> = self
+            .shared
+            .faces
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| f.outline_top(&search).map(|t| (t, i)))
+            .collect();
+        rim.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (top, i) in rim {
+            if top <= search.floor() {
+                break;
+            }
+            if let Some(f) = self.shared.faces.get(i) {
+                f.outline_rim(&mut search);
+            }
+        }
+        search.rim_pass(false);
         let best = search.best?;
         let offset = best.s.max(search.unresolved);
         Some(ExactDrop {
@@ -3580,5 +3642,15 @@ impl SurfaceSource for BrepSurface {
             .placement_mesh()
             .map_or_else(|| self.gap_data().largest, |r| r.0.largest);
         target.max(reached).max(self.drop_accuracy())
+    }
+
+    fn placement_shortfall(&self) -> Option<crate::surface::PlacementShortfall> {
+        // The refinement the drops were placed on, as this surface saw it
+        // when it got it: asking builds none, and reads no cache that may
+        // have dropped it (a drop placed on the import's tessellation, which
+        // met the target, built none either).
+        let target = self.placement?;
+        let reached = *self.placed_on.get()?;
+        (reached > target).then_some(crate::surface::PlacementShortfall { target, reached })
     }
 }

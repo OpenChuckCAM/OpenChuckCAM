@@ -1221,6 +1221,8 @@ pub(crate) struct FaceTriangles<'a> {
     faces: BTreeSet<FaceId>,
     owner: Vec<FaceId>,
     exact: Option<ExactSets<'a>>,
+    /// The job's cancel flag, which a set's refined tessellation watches.
+    cancel: Option<openchuck_types::job::CancelToken>,
 }
 
 /// How a set of exact faces drops the tool: as the part does.
@@ -1245,7 +1247,16 @@ impl<'a> FaceTriangles<'a> {
                 drops: exact,
                 placement,
             }),
+            cancel: None,
         }
+    }
+
+    /// These sets with the job's cancel flag: a refined tessellation a set
+    /// of exact faces builds stops soon after it is set (issue #1205).
+    #[must_use]
+    pub(crate) fn with_cancel(mut self, cancel: &openchuck_types::job::CancelToken) -> Self {
+        self.cancel = Some(cancel.clone());
+        self
     }
 
     /// The faces the triangles belong to, in order.
@@ -1376,11 +1387,15 @@ pub(crate) fn resolve(
     // placement, as the part drops, otherwise its triangles.
     let of_triangles = |t: &TriangleSet| -> Result<Box<dyn SurfaceSource>, AppError> {
         match faces.and_then(|f| f.exact.map(|e| (f, e))) {
-            Some((map, e)) => Ok(Box::new(
-                BrepSurface::with_faces(e.brep, &map.faces_of(t))?
+            Some((map, e)) => {
+                let set = BrepSurface::with_faces(e.brep, &map.faces_of(t))?
                     .with_exact_drops(e.drops)
-                    .with_refined_placement(e.placement),
-            )),
+                    .with_refined_placement(e.placement);
+                Ok(Box::new(match &map.cancel {
+                    Some(cancel) => set.with_cancel(cancel.clone()),
+                    None => set,
+                }))
+            }
             None => Ok(Box::new(MeshSurface::new(&select::submesh(mesh, t)?)?)),
         }
     };
