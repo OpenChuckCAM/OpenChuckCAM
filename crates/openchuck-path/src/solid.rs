@@ -531,6 +531,13 @@ impl Solid {
     /// tool would not touch it anywhere on the line.
     pub fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
         if let Form::Mesh(m) = &self.form {
+            // A tool whose side is only level with the solid's box does not
+            // land on it. Left to the triangles, a side level with the end
+            // of a held blank landed or not by rounding, angle by angle
+            // (decision record 0766 item 5; NFR-06).
+            if box_line_gap(self.bounds(), line) > profile.cutting_radius() - MESH_TOUCH_SLACK {
+                return None;
+            }
             return m.surface().drop_tool(profile, line);
         }
         if let Form::Box(b) = self.form {
@@ -653,6 +660,11 @@ impl Solid {
         self.e1 * theta.cos() + self.e2 * theta.sin()
     }
 }
+
+/// How far a tool's side must reach over the box of a mesh solid before it
+/// can land on the solid, mm: far above the rounding of the distances
+/// involved, and far below anything a machine resolves.
+const MESH_TOUCH_SLACK: f64 = 1e-7;
 
 /// Rounding allowed for in the reach test of a box, mm: far above the
 /// rounding of the distances involved.

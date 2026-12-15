@@ -1181,3 +1181,81 @@ fn req_set_09_a_blank_is_cut_through_its_vertices_as_well_as_between_them() {
         assert_eq!(held, Solid::between(&blank, a, b).unwrap());
     }
 }
+
+/// A chamfered square bar along X from `x0` to `x1`, 58 mm across its
+/// flats, turned `turn` degrees about the axis.
+fn chamfered_bar(x0: f64, x1: f64, turn: f64) -> openchuck_types::mesh::TriangleMesh {
+    let (h, ch) = (29.0, 10.0);
+    let outline = [
+        (h, -h + ch),
+        (h, h - ch),
+        (h - ch, h),
+        (-h + ch, h),
+        (-h, h - ch),
+        (-h, -h + ch),
+        (-h + ch, -h),
+        (h - ch, -h),
+    ];
+    let (s, c) = turn.to_radians().sin_cos();
+    let mut vertices = Vec::new();
+    for x in [x0, x1] {
+        for (y, z) in outline {
+            vertices.push(Point3::new(x, y * c - z * s, y * s + z * c));
+        }
+    }
+    let mut triangles = Vec::new();
+    for i in 0..8_u32 {
+        let j = (i + 1) % 8;
+        triangles.push([i, j, j + 8]);
+        triangles.push([i, j + 8, i + 8]);
+    }
+    for i in 1..7_u32 {
+        triangles.push([0, i + 1, i]);
+        triangles.push([8, 8 + i, 8 + i + 1]);
+    }
+    openchuck_types::mesh::TriangleMesh {
+        vertices,
+        triangles,
+    }
+}
+
+/// A tool whose side only touches the end of the held length of an imported
+/// blank does not land on it, at any angle about the axis (SET-09, NFR-06;
+/// decision record 0766 item 5). Roughing's first cut beside a grip is there:
+/// the tool is kept 0.5 mm from the grip and is grown by its stock to leave,
+/// 0.5 mm by default, so the grown tool's side is level with the grip's end.
+/// Whether it landed then turned on rounding, angle by angle, and the bar's
+/// corners beside the chuck were left standing. A tool that reaches a
+/// hundredth of a millimetre over the end lands at every angle.
+#[test]
+fn req_set_09_req_nfr_06_a_tool_level_with_the_end_of_a_held_mesh_does_not_land_on_it() {
+    let bar = chamfered_bar(30.0, 186.0, 45.0);
+    let held = Solid::between(&bar, 30.0, 35.0).unwrap();
+    let radius = 1.5875 + 0.5;
+    let grown = profile(ToolShape::FlatEnd, 2.0 * radius);
+    let line = |x: f64, a: f64| {
+        let (s, c) = a.to_radians().sin_cos();
+        ToolLine {
+            origin: Point3::new(x, 0.0, 0.0),
+            axis: dir(0.0, -s, c),
+        }
+    };
+    let (mut level, mut over) = (Vec::new(), Vec::new());
+    for k in 0..99 {
+        let a = f64::from(k) * 360.0 / 99.0;
+        if held.drop_tool(&grown, &line(35.0 + radius, a)).is_some() {
+            level.push(a);
+        }
+        if held
+            .drop_tool(&grown, &line(35.0 + radius - 0.01, a))
+            .is_none()
+        {
+            over.push(a);
+        }
+    }
+    assert!(
+        level.is_empty(),
+        "landed when level with the end: {level:?}"
+    );
+    assert!(over.is_empty(), "missed when over the end: {over:?}");
+}
