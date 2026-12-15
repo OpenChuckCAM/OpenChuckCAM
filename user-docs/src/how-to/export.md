@@ -62,6 +62,6 @@ Then press **Write G-code**. If it is greyed out, the line above it says why. If
 
 The **Export result** window lists the files **Written**, any that **Failed** with the reason, and any **Not attempted**, with **Copy paths**. You can open it again later from Messages with **Show result**.
 
-The setup sheet lists the project, the machine, the stock, the tools and the operations, and each program file with its SHA-256 hash. Before you run a file on the machine, compute its hash and compare it with the sheet: `certutil -hashfile <file> SHA256` on Windows, `shasum -a 256 <file>` on macOS, `sha256sum <file>` on Linux. A file whose hash differs is not the file the sheet describes.
+The setup sheet lists the project, the machine, the stock, the tools and the operations with their [estimated times](../concepts/simulation.md#estimated-machining-time), the estimated and the programmed total, and each program file with its SHA-256 hash. Its notes say what the estimate includes. Before you run a file on the machine, compute its hash and compare it with the sheet: `certutil -hashfile <file> SHA256` on Windows, `shasum -a 256 <file>` on macOS, `sha256sum <file>` on Linux. A file whose hash differs is not the file the sheet describes.
 
 From the command line, `openchuck-cli regenerate` does the same; see [Command line](../reference/command-line.md).

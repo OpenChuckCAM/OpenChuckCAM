@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" font-family="sans-serif" font-size="12">
+  <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+  <title>A-axis speed through three moves: programmed (dashed) and with the acceleration limit (solid)</title>
+  <rect width="640" height="300" fill="#ffffff"/>
+  <!-- axes -->
+  <line x1="50" y1="250" x2="620" y2="250" stroke="#333"/>
+  <line x1="50" y1="250" x2="50" y2="20" stroke="#333"/>
+  <text x="600" y="270">time</text>
+  <text x="8" y="30">A speed</text>
+  <!-- move boundaries -->
+  <line x1="200" y1="250" x2="200" y2="30" stroke="#bbb" stroke-dasharray="3 3"/>
+  <line x1="380" y1="250" x2="380" y2="30" stroke="#bbb" stroke-dasharray="3 3"/>
+  <text x="105" y="285">move 1: ω₁</text>
+  <text x="265" y="285">move 2: ω₂ &gt; ω₁</text>
+  <text x="440" y="285">move 3: reversal, −ω₃</text>
+  <!-- programmed speeds (instant changes) -->
+  <polyline fill="none" stroke="#1f6fb2" stroke-width="2" stroke-dasharray="6 4"
+            points="50,250 50,170 200,170 200,90 380,90 380,250"/>
+  <polyline fill="none" stroke="#1f6fb2" stroke-width="2" stroke-dasharray="6 4"
+            points="380,250 380,290"/>
+  <!-- limited speeds: ramp up from rest, ramp after the junction, stop before reversal -->
+  <polyline fill="none" stroke="#c0392b" stroke-width="2.5"
+            points="50,250 90,170 200,170 250,90 340,90 380,250"/>
+  <!-- lost areas -->
+  <polygon points="50,250 50,170 90,170" fill="#c0392b" fill-opacity="0.18"/>
+  <polygon points="200,170 200,90 250,90" fill="#c0392b" fill-opacity="0.18"/>
+  <polygon points="340,90 380,90 380,250" fill="#c0392b" fill-opacity="0.18"/>
+  <!-- labels -->
+  <text x="56" y="160">ω₁/(2α)</text>
+  <text x="206" y="80">(ω₂−ω₁)²/(2αω₂)</text>
+  <text x="300" y="80">ω₂/(2α) to rest</text>
+  <text x="420" y="60" fill="#1f6fb2">dashed: programmed speed</text>
+  <text x="420" y="78" fill="#c0392b">solid: at most α deg/s²</text>
+  <text x="420" y="96" fill="#c0392b">shaded: distance late, so time lost</text>
+</svg>

@@ -70,7 +70,7 @@ Work offset
 : The setup's work offset register, `G54` to `G59`. It replaces the post's own. The program writes every move relative to it, and you set where its zero is on the machine, with the controller: on the rotary axis, at the setup's **Zero at X**. On the Makera Z1 you can set X0 anywhere along the axis when you set G54.
 
 Operation
-: Each operation starts with a comment that names it, its tool and its programmed time, for example `(operation Rough, tool T1 Z1 O-flute 3.175x25, about 1923 s)`.
+: Each operation starts with a comment that names it, its tool and its [estimated time](../concepts/simulation.md#estimated-machining-time), for example `(operation Rough, tool T1 Z1 O-flute 3.175x25, about 1923 s)`. The estimate is the moves at their feeds, plus the rotary acceleration and the tool change the machine profile gives; without those values it is the programmed time.
 
 Tool change
 : `M5` (spindle off), then `T<n> M6`, written when the tool changes. Neither post writes a tool length offset (`G43`). The Makera Z1 measures each tool on its tool setter.
