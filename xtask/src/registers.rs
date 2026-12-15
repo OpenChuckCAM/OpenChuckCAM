@@ -193,6 +193,22 @@ pub fn check_decision_index(text: &str, files: &[String]) -> Findings {
         }
     }
 
+    // Two record files with one number: the figures (`.svg`) share their record's number by
+    // design, but `files` holds the `.md` files only.
+    let mut first_file: BTreeMap<u32, &String> = BTreeMap::new();
+    for file in files {
+        let Some(number) = file.get(..4).and_then(|n| n.parse::<u32>().ok()) else {
+            continue;
+        };
+        if let Some(first) = first_file.get(&number) {
+            findings.push(format!(
+                "docs/decisions/{file}: record number {number:04} is also used by {first}; two records cannot share a number, so give one of them the next free number"
+            ));
+        } else {
+            first_file.insert(number, file);
+        }
+    }
+
     for file in files {
         let number = file.get(..4).and_then(|n| n.parse::<u32>().ok());
         if let Some(number) = number
@@ -374,6 +390,36 @@ mod tests {
         let findings = check_decision_index(&index(&[1, 3, 2]), &files(&[1, 2, 3]));
         assert_eq!(findings.len(), 1);
         assert!(findings[0].contains("record 0002 is after record 0003"));
+    }
+
+    #[test]
+    fn two_record_files_with_one_number_are_found() {
+        let both = vec![
+            "0002-a.md".to_owned(),
+            "0002-b.md".to_owned(),
+            "0003-title.md".to_owned(),
+        ];
+        let findings = check_decision_index(&index(&[2, 3]), &both);
+        assert!(
+            findings.iter().any(|f| f.starts_with(
+                "docs/decisions/0002-b.md: record number 0002 is also used by 0002-a.md"
+            )),
+            "{findings:?}"
+        );
+    }
+
+    #[test]
+    fn a_figure_beside_its_record_is_not_a_second_record() {
+        let dir = std::env::temp_dir().join(format!("xtask-figures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["0001-title.md", "0001-figure.svg", "README.md"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        let files = record_files(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(files, ["0001-title.md"]);
+        assert!(check_decision_index(&index(&[1]), &files).is_empty());
     }
 
     #[test]

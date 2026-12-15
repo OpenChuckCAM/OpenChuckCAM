@@ -1,6 +1,6 @@
 # 0737: Lengths and feeds are shown and typed in inches as a user setting, a unit can be typed with a value, and the setup sheet can be written in inches (UI-18, UI-26, NFR-05, NFR-07, GC-07, GC-12, NFR-12; issue #704; lane PROJECT-UX-B)
 
-- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Proposed by lane PROJECT-UX-B on 27 Nov 2026. It was built as the project owner answered on 25 Nov 2026, relayed by the coordinator (decision 0049): Q2a C (inches everywhere in the interface and on the setup sheet; messages and results text stay in millimetres), Q2b A (the units that can be typed), and Q2c A, A, A (the sheet's unit is chosen in the export dialog, defaulting to the display unit, with `--sheet-units` on the command line defaulting to mm; millimetres in brackets on the values entered at the machine, with a banner; no units comment in the G-code). The acceptance closes OI-2317.
+- **Status:** Accepted by the project owner on 29 Nov 2026, relayed by the coordinator (decision 0049). Originally: Proposed by lane PROJECT-UX-B on 27 Nov 2026. It was built as the project owner answered on 25 Nov 2026, relayed by the coordinator (decision 0049): Q2a C (inches everywhere in the interface and on the setup sheet; messages and results text stay in millimetres), Q2b A (the units that can be typed), and Q2c A, A, A (the sheet's unit is chosen in the export dialog, defaulting to the display unit, with `--sheet-units` on the command line defaulting to mm; millimetres in brackets on the values entered at the machine, with a banner; no units comment in the G-code). The acceptance closes OI-2317.
 - **Date:** 27 Nov 2026.
 - **Requirements:** UI-18 (inch display and entry as a user setting; a unit typed with a value; values stored in millimetres, P2), UI-26 (number boxes read a sum), NFR-05 (millimetres internally), NFR-07 (a clear refusal), GC-07 and NFR-06 (deterministic output), GC-12 (the setup sheet), NFR-12 (the user verifies the program).
 - **Builds on:** [decision 0206](0206-math-in-number-boxes.md) (sums in number boxes), [decision 0233](0233-unconfirmed-edits-before-leaving-a-form.md) (the guard on unconfirmed fields), [decision 0267](0267-output-file-names-sheet-hashes-and-staged-writes.md) (per-user choices that are inputs of the written files), [decision 0677](0677-keyboard-focus-tooltips-and-tool-windows.md) (keyboard).
@@ -79,7 +79,7 @@ Environment: managed Linux x86_64 container, Rust 1.97.0, debug builds, branch `
 
 - `cargo nextest run -p openchuck-ui -p openchuck-app`: 1841 of 1841 passed, 2 skipped, in 1391 s.
 - `cargo clippy -p openchuck-ui -p openchuck-app --all-targets`: no warnings. `cargo xtask deps`, `licences`, `records` and `trace` pass.
-  - The rebase had re-added a stale open row for OI-9921, which `main` had closed, through the union merge of the register. `records` found it and the row was deleted.
+  - The rebase had re-added a stale open row for OI-2348, which `main` had closed, through the union merge of the register. `records` found it and the row was deleted.
 - **Coverage**, run on the tests that reach the changed code. This is a lower bound, and the whole crate is measured nightly:
 
   ```

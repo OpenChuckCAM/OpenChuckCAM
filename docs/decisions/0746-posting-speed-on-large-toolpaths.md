@@ -1,10 +1,10 @@
 # 0746: Posting is faster on large toolpaths, with the G-code byte-identical (GC-07, NFR-04, NFR-06; issue #698 part 2)
 
-- **Status:** Proposed by the posting-speed work on issue #698, 6 Dec 2026. The owner released the work on 5 Dec 2026 (the go-ahead OI-1993 waited for).
+- **Status:** Accepted by the project owner on 11 Dec 2026. Originally: Proposed by the posting-speed work on issue #698, 6 Dec 2026. The owner released the work on 5 Dec 2026 (the go-ahead OI-1993 waited for).
 - **Date:** 6 Dec 2026.
 - **Requirements:** GC-07 (the same project, post and version give byte-identical G-code), NFR-04, NFR-06.
 - **Amends:** nothing. It builds the options A and C of OI-1993 on [decision 0710](0710-posted-files-reused-when-nothing-changed.md) (part 1). Option B, a native writer that would amend [decision 0019](0019-sp-10-template-engine.md), is not needed.
-- **Open items:** closes OI-1993; adds OI-9997 (the owner's review of this record).
+- **Open items:** closes OI-1993; adds OI-2356 (the owner's review of this record).
 
 ## Context
 

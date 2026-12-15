@@ -1,6 +1,6 @@
 # 0506: Consecutive pure-A moves written as one block (GC-04, GC-07, GC-08, GC-10, GC-17, NFR-06, NFR-07, NFR-12; issue #503; lane A-MOVES)
 
-- **Status:** accepted by the project owner on 3 Nov 2026, including item 6 (the GC-17 reading) and the regenerated first-cut goldens, relayed by the coordinator (decision 0049). Written as 0648; renumbered 0506 at the release of #517 by the Merge Manager (the next number after main's highest when it merges). Proposed by lane A-MOVES on 2 Nov 2026. Item 1 (build it now, before the air cut confirms the cause; on in both built-in posts; off for a post file without the key) is the owner's choice D1, relayed by the coordinator on 2 Nov 2026.
+- **Status:** accepted by the project owner on 3 Nov 2026, including item 6 (the GC-17 reading) and the regenerated first-cut goldens, relayed by the coordinator (decision 0049). Written as 0648; renumbered 0506 at the release of #517 by the Merge Manager (the next number after main's highest when it merges). Originally: Proposed by lane A-MOVES on 2 Nov 2026. Item 1 (build it now, before the air cut confirms the cause; on in both built-in posts; off for a post file without the key) is the owner's choice D1, relayed by the coordinator on 2 Nov 2026.
 - **Date:** 2 Nov 2026.
 - **Issue:** #503, severity proposal sev3 (Tier 2 bug).
 - **Builds on:** [0007](0007-sp-12-z1-conventions.md) (the Z1's feed rule, A-only moves included), [0222](0222-short-moves-minimum-block-time.md) and [0245](0245-short-block-report-and-slowdown.md) (GC-17: Report and Slow down; Merge deferred), [0161](0161-tools-keep-clear-of-the-gripped-length.md) (the end turn at a held region), [0390](0390-helical-finishing-in-rings.md), [0420](0420-rings-for-rest-roughing-and-round-facing.md) and [0497](0497-rings-for-the-simultaneous-spiral.md) (rings), [0241](0241-continuous-rotary-operation-boundaries.md) and [0247](0247-long-operation-rotary-accumulation.md) (counter resets at declared boundaries), the [first-cut tail investigation](0245-short-block-report-and-slowdown.md#first-cut-far-end-tab-underflow-like-motion-at-100-override-oi-993-owner-report-25-oct-2026) (OI-993).
@@ -103,7 +103,7 @@ Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decisi
 
 ## Follow-up, 6 Dec 2026: the blisk's refused simultaneous finish was the same defect (issue #916, OI-2233)
 
-- **Status:** proposed on 6 Dec 2026, for the project owner's review. It records a cause and adds a test; it changes no rule of this decision and no product code.
+- **Status:** Accepted by the project owner on 11 Dec 2026 (proposed on 6 Dec 2026). It records a cause and adds a test; it changes no rule of this decision and no product code.
 
 **What was reported.** On `main` at `d1674b7` (0.63.0) the Makera Z1 program of the STL blisk's simultaneous finish in the axial pattern was refused by gate 2 with "line 180683: rotary counter reset is not at a reached declared boundary or does not match the controller", while the LinuxCNC program of the same toolpath was written and its replay matched ([decision 0695](0695-finishing-edges-points-and-ramps.md), Context; OI-2233).
 

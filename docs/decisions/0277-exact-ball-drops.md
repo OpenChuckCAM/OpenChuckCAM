@@ -1,6 +1,6 @@
 # 0277: Exact ball drops on STEP parts for helical, indexed, rest and simultaneous finishing (lane STEPALL-X2; issue #349)
 
-- **Status:** accepted by the project owner on 30 Oct 2026 (Europe/London). The owner read the condensed record in the coordinator session and approved it there; the acceptance was relayed to this lane session by the coordinator session (session_01CFw3bzew7zizFQ91L5tvT7), as decision 0049 allows. Proposed 29 Oct 2026.
+- **Status:** accepted by the project owner on 30 Oct 2026 (Europe/London). The owner read the condensed record in the coordinator session and approved it there; the acceptance was relayed to this lane session by the coordinator session (session_01CFw3bzew7zizFQ91L5tvT7), as decision 0049 allows. Originally: Proposed 29 Oct 2026.
 - **Date:** 29 Oct 2026 (Europe/London).
 - **Lane:** STEPALL-X2, branch `claude/lane-stepall-x2-ball-drops`, from `main` at `d5d0a74` (library family 0.26.0), with `main` at `f100c14` (0.27.0) merged once before the pull request. Issue #349 (STEPALL-0211 step 4 of 6), parent #257.
 - **Requirements:** IMP-02, OP-02, OP-04, OP-05, OP-11, OP-12, OP-21, OP-23, SET-09, GC-07, NFR-04, NFR-05, NFR-06, NFR-07, NFR-12. Verification plan 4.1 (the 0.005 mm tessellation share of the 0.01 mm toolpath tolerance) and the *Exact surfaces* note of section 5.
@@ -204,7 +204,7 @@ Accepted by the project owner on 29 Nov 2026 (relayed by the coordinator, decisi
 
 ## Follow-up, 30 Nov 2026: a ray that meets a face on its edge meets the face (issue #1043, lane SE-PERF)
 
-Proposed. Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049). Branch `claude/lane-se-perf-1043-ray-on-edge`, from `main` at `61b2f777`. Requirements IMP-02 and OP-20.
+Accepted by the project owner on 30 Nov 2026, relayed by the coordinator (decision 0049). Branch `claude/lane-se-perf-1043-ray-on-edge`, from `main` at `61b2f777`. Requirements IMP-02 and OP-20.
 
 **The defect.** `BrepSurface::cast_ray` keeps a crossing of a face's surface when the even-odd trim test puts its (u, v) inside the face's loops. On a loop that test's answer is a matter of rounding, and a loop's points carry the kernel's rounding. On the propeller of issue #801 the hub is one closed cylinder face (u from 0 to a whole turn) with its seam in its outer loop: the edge at a whole turn is exact, and the edge at 0 runs from (0, 0) to (4.14e-13, 10). That leaves a sliver up to 4e-13 of a radian wide (2e-12 mm on the part) that is outside the loop from both sides of the seam: wrapped to a whole turn a point there is on the far edge, which the strict comparison does not count as inside, and at 0 it is short of the leaning edge. A ray aimed at the seam itself (u = -3.6e-16) fell in it and found nothing between the outside and the part's middle.
 
@@ -246,7 +246,7 @@ Raw output: [docs/archive/0277-issue-1043-ray-on-an-edge/](../archive/0277-issue
 
 ## Follow-up, 7 Dec 2026: a ray beside a B-spline face starts no solve, and a face's points are evaluated alone (issue #1014)
 
-Proposed, awaiting the project owner's review. Branch `claude/lane-step-performance-5i7687`, from `main` at `4590a2f1` (family version 0.90.0). Requirements IMP-02, GC-07, NFR-04 and UI-12.
+Accepted by the project owner on 11 Dec 2026 (proposed on 7 Dec 2026). Branch `claude/lane-step-performance-5i7687`, from `main` at `4590a2f1` (family version 0.90.0). Requirements IMP-02, GC-07, NFR-04 and UI-12.
 
 **Where the time went on `main`.** The propeller of issue #801 (the public Subby example's "Propeller tips", nine B-spline faces, 3 mm ball, exact contact on, 4 threads) now finishes on `main`: 1,688 s and 1.0 GB, 52,571 lines. Stack samples ([profile](../archive/0277-issue-1014-ray-skip/profile-main.txt)) put 59% of the busy time in ray casts on B-spline faces (`ExactFace::nurbs_ray`, its Newton solves `lm_ray`), from the drive's section centres and from each seed's drive point, and 40% in the exact drop. None was in the shank check: pull request #1057 removed the repeated seed drops OI-2286 counted. `nurbs_ray` starts a solve from every grid point near the ray, and most rays that come near a face do not cross it.
 

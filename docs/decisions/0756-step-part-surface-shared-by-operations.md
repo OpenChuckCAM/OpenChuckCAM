@@ -1,6 +1,6 @@
 # 0756: the exact surface of a STEP part is shared by the operations that machine it, and a stay-down link's proof is tried in parallel (issue #1161)
 
-- **Status:** Proposed on 8 Dec 2026. Not yet reviewed by the project owner.
+- **Status:** Accepted by the project owner on 11 Dec 2026. Originally: Proposed on 8 Dec 2026.
 - **Number:** 0756, the next free number across `main` (8cfae47a) and the unmerged branches (0755 the highest). No schema number, no spike.
 - **Open items:** OI-2342 to OI-2345 (raised here). OI-2337 (the closest-point start from the parent triangle) is unchanged and is the larger part of what is left.
 - **Date:** 8 Dec 2026.

@@ -666,6 +666,30 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: cargo xtask changelog check-pr --base "$BASE"
+      # Numbers taken once (decision 0130, issue #1254): a record number, open item ID, schema
+      # number or version that the branch adds or raises is compared with the merge base and with
+      # the tip of the target branch, fetched with the whole history above. A pull request is
+      # checked at its own head (the checkout is the merge with the target, which would hide a
+      # number two branches both took); a push to `main` against its previous commit. Quick:
+      # git reads a few files from three commits.
+      - name: Record numbers, open item IDs, schema numbers and version taken once
+        id: numbering
+        if: always() && (github.event_name == 'pull_request' || github.event_name == 'push') && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.records == 'true')
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          TARGET: origin/${{ github.base_ref || 'main' }}
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: cargo xtask numbering --head "$HEAD_SHA" --target "$TARGET" --before "$BEFORE"
+      # Red on a draft until the project owner has accepted the record (decision 0055): a pull
+      # request that adds or changes a decision record is not merged with it Proposed.
+      - name: Decision records accepted (red on a draft until the project owner accepts)
+        id: accepted
+        if: always() && (github.event_name == 'pull_request' || github.event_name == 'push') && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.records == 'true')
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          TARGET: origin/${{ github.base_ref || 'main' }}
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: cargo xtask accepted --head "$HEAD_SHA" --target "$TARGET" --before "$BEFORE"
       - name: Traceability report
         id: trace
         if: always() && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.records == 'true')
@@ -741,6 +765,8 @@ jobs:
           ABOUT: ${{ steps.about.outcome }}
           SEMVER: ${{ steps.semver.outcome }}
           CHANGELOG: ${{ steps.changelog.outcome }}
+          NUMBERING: ${{ steps.numbering.outcome }}
+          ACCEPTED: ${{ steps.accepted.outcome }}
         run: |
           bad=""
           # check NAME DUE OUTCOME: DUE is "true" when the check should have run.
@@ -764,6 +790,10 @@ jobs:
           check "cargo semver-checks" "$semver" "$SEMVER"
           pr=false; if [ "$EVENT" = pull_request ]; then pr=true; fi
           check "changelog" "$pr" "$CHANGELOG"
+          numbered=false
+          if [ "$repo" = true ] && { [ "$EVENT" = pull_request ] || [ "$EVENT" = push ]; }; then numbered=true; fi
+          check "xtask numbering" "$numbered" "$NUMBERING"
+          check "xtask accepted" "$numbered" "$ACCEPTED"
           if [ -n "$bad" ]; then
             echo "::error title=Fast checks did not pass::${bad#, }"
             exit 1
