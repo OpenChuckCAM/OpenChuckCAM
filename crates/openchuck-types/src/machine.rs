@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result, require_finite, require_positive};
 use crate::geometry::{Aabb, Point3};
-use crate::units::{Degrees, FeedRate, Millimetres, RotaryFeedRate, SpindleSpeed};
+use crate::units::{
+    Degrees, FeedRate, Millimetres, RotaryAcceleration, RotaryFeedRate, Seconds, SpindleSpeed,
+};
 
 /// The machine axis the rotary axis is parallel to.
 ///
@@ -207,11 +209,15 @@ pub enum ProfileField {
     RecommendedMinSafeZ,
     /// [`MachineProfile::min_clearance_radius`].
     MinClearanceRadius,
+    /// [`MachineProfile::max_rotary_acceleration`].
+    RotaryAcceleration,
+    /// [`MachineProfile::tool_change_time`].
+    ToolChangeTime,
 }
 
 impl ProfileField {
     /// Every field, in order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::RotaryAxis,
         Self::ASense,
         Self::RotaryOrigin,
@@ -227,6 +233,8 @@ impl ProfileField {
         Self::SpindleToAxis,
         Self::RecommendedMinSafeZ,
         Self::MinClearanceRadius,
+        Self::RotaryAcceleration,
+        Self::ToolChangeTime,
     ];
 
     /// The field's name in the profile file.
@@ -247,6 +255,8 @@ impl ProfileField {
             Self::SpindleToAxis => "spindle_to_axis",
             Self::RecommendedMinSafeZ => "recommended_min_safe_z",
             Self::MinClearanceRadius => "min_clearance_radius",
+            Self::RotaryAcceleration => "max_rotary_acceleration",
+            Self::ToolChangeTime => "tool_change_time",
         }
     }
 }
@@ -411,6 +421,16 @@ pub struct MachineProfile {
     /// checks warn against, never a limit that changes the G-code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_clearance_radius: Option<Millimetres>,
+    /// The highest acceleration of the rotary axis, when given (SET-08). The
+    /// time estimate (SIM-08) uses it; unset, no limit is assumed. It never
+    /// changes the G-code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rotary_acceleration: Option<RotaryAcceleration>,
+    /// The time one tool change takes on the machine, when given: the time
+    /// estimate (SIM-08) adds it for each tool change the program makes;
+    /// unset, tool changes take no time in the estimate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_change_time: Option<Seconds>,
     /// Where each value came from, and whether it is confirmed on the
     /// machine. A field not listed is treated as unconfirmed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -489,6 +509,18 @@ impl MachineProfile {
                 require_positive(field, v.0)?;
             }
         }
+        if let Some(a) = self.max_rotary_acceleration {
+            require_positive("machine.max_rotary_acceleration", a.0)?;
+        }
+        if let Some(t) = self.tool_change_time {
+            require_finite("machine.tool_change_time", t.0)?;
+            if t.0 < 0.0 {
+                return Err(Error::invalid(
+                    "machine.tool_change_time",
+                    "must be at least 0 seconds",
+                ));
+            }
+        }
         for (field, value) in [
             ("machine.min_spindle_rpm", self.min_spindle_rpm),
             ("machine.max_spindle_rpm", self.max_spindle_rpm),
@@ -531,8 +563,8 @@ impl MachineProfile {
     /// The mode is software policy and never a machine-confirmable field.
     /// Tool length measurement and the spindle-to-axis distance are present
     /// when the machine measures tool lengths (the distance even while it is
-    /// not known), the recommended minimum safe Z and the minimum clearance
-    /// radius when given.
+    /// not known), the recommended minimum safe Z, the minimum clearance
+    /// radius, the rotary acceleration and the tool-change time when given.
     pub fn fields(&self) -> Vec<ProfileField> {
         let spindle = self.min_spindle_rpm.is_some() || self.max_spindle_rpm.is_some();
         let block_time = self.min_block_ms > 0.0 && self.short_block_mode != ShortBlockMode::Off;
@@ -547,6 +579,8 @@ impl MachineProfile {
                 }
                 ProfileField::RecommendedMinSafeZ => self.recommended_min_safe_z.is_some(),
                 ProfileField::MinClearanceRadius => self.min_clearance_radius.is_some(),
+                ProfileField::RotaryAcceleration => self.max_rotary_acceleration.is_some(),
+                ProfileField::ToolChangeTime => self.tool_change_time.is_some(),
                 _ => true,
             })
             .collect()
@@ -609,6 +643,8 @@ impl MachineProfile {
             spindle_to_axis: None,
             recommended_min_safe_z: None,
             min_clearance_radius: None,
+            max_rotary_acceleration: None,
+            tool_change_time: None,
             clearance: Clearance {
                 radius: Millimetres(40.0),
                 safe_z: Millimetres(50.0),

@@ -12,7 +12,8 @@
 //! - the machine profile ([`machine`]), the setup's part and work offset
 //!   positions and its checks ([`setup`]), and the one shared
 //!   forward-kinematics implementation ([`kinematics`]),
-//! - the neutral toolpath IR ([`ir`], GC-01),
+//! - the neutral toolpath IR ([`ir`], GC-01) and the machining time of its
+//!   groups ([`timing`], SIM-08),
 //! - the job context ([`job`]) and typed errors ([`Error`]).
 //!
 //! It depends on no other OpenChuckCAM crate and names no controller, axis
@@ -47,6 +48,7 @@ pub mod position;
 pub mod setup;
 pub mod simulation;
 pub mod stock;
+pub mod timing;
 pub mod tool;
 pub mod transform;
 pub mod units;

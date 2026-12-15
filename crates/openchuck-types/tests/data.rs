@@ -193,8 +193,9 @@ fn req_gc_14_req_nfr_12_a_profile_spindle_range_is_a_limit() {
     assert!(!m.unconfirmed_fields().contains(&ProfileField::SpindleRange));
     // The block-time pair, the software policy and the three spindle-height
     // fields (decision 0317) and the minimum clearance radius (decision
-    // 0495) are off too.
-    assert_eq!(m.fields().len(), ProfileField::ALL.len() - 8);
+    // 0495), the rotary acceleration and the tool-change time (SET-08,
+    // SIM-08) are off too.
+    assert_eq!(m.fields().len(), ProfileField::ALL.len() - 10);
     m.max_spindle_rpm = Some(SpindleSpeed(13000.0));
     m.validate().unwrap();
     assert!(m.unconfirmed_fields().contains(&ProfileField::SpindleRange));
@@ -498,5 +499,56 @@ fn req_nfr_07_a_bad_minimum_clearance_radius_is_refused() {
         m.min_clearance_radius = Some(Millimetres(value));
         let e = m.validate().unwrap_err().to_string();
         assert!(e.contains("min_clearance_radius"), "{value}: {e}");
+    }
+}
+
+/// A profile can give the rotary axis's highest acceleration (SET-08) and the
+/// time of one tool change (SIM-08), each with its provenance. Unset, neither
+/// is written or listed, so an existing profile reads and writes as before
+/// (GC-07).
+#[test]
+fn req_set_08_req_sim_08_a_profile_can_give_a_rotary_acceleration_and_a_tool_change_time() {
+    use openchuck_types::machine::ProfileField;
+    use openchuck_types::units::{RotaryAcceleration, Seconds};
+    let plain = MachineProfile::example_x_rotary();
+    assert_eq!(plain.max_rotary_acceleration, None);
+    assert_eq!(plain.tool_change_time, None);
+    let text = serde_json::to_string(&plain).unwrap();
+    assert!(!text.contains("max_rotary_acceleration"), "{text}");
+    assert!(!text.contains("tool_change_time"), "{text}");
+    for field in [ProfileField::RotaryAcceleration, ProfileField::ToolChangeTime] {
+        assert!(ProfileField::ALL.contains(&field));
+        assert!(!plain.fields().contains(&field));
+    }
+    assert_eq!(
+        ProfileField::RotaryAcceleration.name(),
+        "max_rotary_acceleration"
+    );
+    assert_eq!(ProfileField::ToolChangeTime.name(), "tool_change_time");
+
+    let mut m = plain.clone();
+    m.max_rotary_acceleration = Some(RotaryAcceleration(600.0));
+    m.tool_change_time = Some(Seconds(0.0));
+    m.validate().unwrap();
+    assert!(m.fields().contains(&ProfileField::RotaryAcceleration));
+    assert!(m.unconfirmed_fields().contains(&ProfileField::ToolChangeTime));
+    let back: MachineProfile = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+    assert_eq!(back, m);
+}
+
+#[test]
+fn req_nfr_07_a_bad_rotary_acceleration_or_tool_change_time_is_refused() {
+    use openchuck_types::units::{RotaryAcceleration, Seconds};
+    for value in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let mut m = MachineProfile::example_x_rotary();
+        m.max_rotary_acceleration = Some(RotaryAcceleration(value));
+        let e = m.validate().unwrap_err().to_string();
+        assert!(e.contains("max_rotary_acceleration"), "{value}: {e}");
+    }
+    for value in [-1.0, f64::NAN, f64::INFINITY] {
+        let mut m = MachineProfile::example_x_rotary();
+        m.tool_change_time = Some(Seconds(value));
+        let e = m.validate().unwrap_err().to_string();
+        assert!(e.contains("tool_change_time"), "{value}: {e}");
     }
 }
