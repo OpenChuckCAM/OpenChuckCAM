@@ -6,7 +6,7 @@
 //! plane for every tool shape, and determinism at every thread count.
 
 use super::*;
-use openchuck_testkit::contact::{ConvexTool, Geometry, Settings};
+use openchuck_testkit::contact::{ContactError, ConvexTool, Geometry, Settings};
 use openchuck_types::tool::{Tool, ToolShape};
 use openchuck_types::units::{Degrees, Millimetres};
 use proptest::prelude::*;
@@ -493,85 +493,275 @@ fn pick_shape(k: usize, radius: f64) -> RevolvedProfile {
         .unwrap()
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(24))]
+/// How much deeper than the allowance a reading may be before it counts as
+/// deeper, mm: the checker's own interval (its settings' tolerance, 1e-3)
+/// with room to spare.
+const READING_SLACK: f64 = 2e-3;
 
-    /// OP-12, soundness (decision record 0752): of the moves the proof
-    /// proves, none has a pose the independent checker reads deeper than the
-    /// allowance in measure C (decision 0255's `face_gap`), within the
-    /// checker's interval. A shaft with a shoulder, tools of every shape, a
-    /// move with a shift and a turn about the rotary axis.
-    #[test]
-    fn req_op_12_a_proven_move_has_no_pose_the_checker_reads_deeper(
-        shape in 0usize..5,
-        radius in 0.5f64..2.5,
+/// The poses read along each proven move: its ends and 23 between.
+const POSES_PER_MOVE: u32 = 24;
+
+/// The most pieces the checker examines for one pose of the soundness test
+/// before it answers with the interval it has (issue #1200). A pose of a
+/// flat end tilted over a curved wall can take the checker minutes to
+/// settle; a budget, unlike a clock, gives the same answer on every
+/// machine, and one pose that reaches it is counted unsettled without
+/// keeping the others of its move from being read.
+const POSE_BUDGET: usize = 200_000;
+
+/// The share of the poses read that may end unsettled across a run of the
+/// soundness test (issue #1200): more fails the test, so poses are never
+/// left out of it unnoticed in numbers.
+const MOST_UNSETTLED: f64 = 0.05;
+
+/// What the checker reads at one pose of a move the proof proves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Reading {
+    /// No deeper than the allowance and [`READING_SLACK`]: settled.
+    Within,
+    /// Deeper than that: the checker read this depth, mm (for a pose it
+    /// settled, the most its interval allows; for one it did not, a point it
+    /// found that deep inside the tool).
+    Deeper(f64),
+    /// Not settled within [`POSE_BUDGET`]: the depth lies between these,
+    /// mm, an interval that holds the allowance.
+    Unsettled(f64, f64),
+}
+
+/// What the checker reads at the pose a fraction `f` along `m`, with at most
+/// `budget` pieces: measure C, down to the layer, the allowance below each
+/// convex neighbour (decision 0255's `face_gap`). A pose it settles is
+/// judged on the lower end of its interval, as [`checker_depth`] reads it;
+/// one it does not is deeper only if a point it found is deeper.
+fn checker_reading(
+    geometry: &Geometry,
+    convex: &ConvexTool,
+    m: &Motion,
+    f: f64,
+    allowed: f64,
+    budget: usize,
+) -> Reading {
+    let (tip, axis) = at(m, f);
+    let limit = allowed + READING_SLACK;
+    let settings = Settings {
+        budget,
+        ..settings()
+    };
+    match geometry.face_gap(
+        convex,
+        tip,
+        axis,
+        LAYER_FACTOR * allowed,
+        allowed,
+        &settings,
+    ) {
+        Ok(b) if -b.lower <= limit => Reading::Within,
+        Ok(b) => Reading::Deeper(-b.lower),
+        Err(ContactError::Budget { lower, .. }) if -lower <= limit => Reading::Within,
+        Err(ContactError::Budget { upper, .. }) if -upper > limit => Reading::Deeper(-upper),
+        Err(ContactError::Budget { lower, upper, .. }) => Reading::Unsettled(-upper, -lower),
+        Err(e) => panic!("the checker failed: {e:?}"),
+    }
+}
+
+/// One case of the soundness test: a shaft with a shoulder, a tool of one of
+/// the five shapes, and a move with a shift and a turn about the rotary
+/// axis, as [`soundness_cases`] draws them.
+#[derive(Debug, Clone)]
+struct SoundnessCase {
+    shape: usize,
+    radius: f64,
+    x: f64,
+    height: f64,
+    around: f64,
+    lean: f64,
+    sweep_x: f64,
+    sweep_h: f64,
+    angle: f64,
+}
+
+fn soundness_cases() -> impl Strategy<Value = SoundnessCase> {
+    (
+        0usize..5,
+        0.5f64..2.5,
         // Clear of the open ends of the shaft, whatever the sweep and the
         // tool's radius: past an end the checker takes minutes to bound the
         // gap.
-        x in 5.0f64..15.0,
-        height in -0.03f64..0.6,
-        around in 0.0f64..std::f64::consts::TAU,
-        lean in 0.0f64..0.9,
-        sweep_x in -2.0f64..2.0,
-        sweep_h in -0.3f64..0.3,
-        angle in -0.25f64..0.25,
-    ) {
-        let allowed = 0.01;
-        let profile = pick_shape(shape, radius);
-        let proof = MoveProof::new(&shaft(), &cover(&profile), allowed, LAYER_FACTOR * allowed);
-        // The tip above the shaft's radius at `x`, at the angle `around`
-        // about X, the axis leaning along its radial direction.
-        let r = if x < 10.0 { 5.0 } else { 8.0 };
-        let radial = Vec3::new(0.0, around.cos(), around.sin());
-        let tangent = Vec3::new(0.0, -around.sin(), around.cos());
-        let axis = unit(radial * lean.cos() + tangent * lean.sin() * 0.7 + Vec3::new(lean.sin() * 0.3, 0.0, 0.0)).unwrap();
-        let tip = Point3::new(x, 0.0, 0.0) + radial * (r + height);
-        let sweep = Vec3::new(sweep_x, 0.0, 0.0) + radial * sweep_h;
-        let m = Motion {
-            t0: tip,
-            sweep,
-            axis,
-            turn: Some(turn_about_x(angle)),
-            reach: shaft_reach(allowed, sweep.length()),
-            travel: sweep.length() + angle.abs() * (r + 2.0 * radius + 16.0),
-        };
-        if proof.proves(&m, &never) == Proven::Yes {
-            // The checker reads the poses on a worker with a deadline for
-            // each: it has poses (a flat end tilted over a curved wall)
-            // that take minutes to settle, and a pose it cannot read in
-            // time is left out, not waited for.
-            let (tx, rx) = std::sync::mpsc::channel();
-            let worker_profile = profile.clone();
-            let worker = std::thread::spawn(move || {
-                let convex = ConvexTool::new(&worker_profile).unwrap();
-                let geometry = Geometry::of_mesh(&shaft().mesh).unwrap();
-                for k in 0..=24 {
-                    let f = f64::from(k) / 24.0;
-                    let depth = checker_depth(&geometry, &convex, &m, f, allowed);
-                    if tx.send((k, depth)).is_err() {
-                        break;
-                    }
-                }
-            });
-            loop {
-                match rx.recv_timeout(std::time::Duration::from_secs(10)) {
-                    Ok((k, depth)) => {
-                        prop_assert!(
-                            depth <= allowed + 2e-3,
-                            "shape {shape} pose {k}/24: the checker reads {depth}"
-                        );
-                    }
-                    // A pose not read in time is left out, as above.
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
-                    // The worker has ended: all poses read, or it panicked.
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                        prop_assert!(worker.join().is_ok(), "the checker's worker panicked");
-                        break;
-                    }
-                }
+        5.0f64..15.0,
+        -0.03f64..0.6,
+        0.0f64..std::f64::consts::TAU,
+        0.0f64..0.9,
+        -2.0f64..2.0,
+        -0.3f64..0.3,
+        -0.25f64..0.25,
+    )
+        .prop_map(
+            |(shape, radius, x, height, around, lean, sweep_x, sweep_h, angle)| SoundnessCase {
+                shape,
+                radius,
+                x,
+                height,
+                around,
+                lean,
+                sweep_x,
+                sweep_h,
+                angle,
+            },
+        )
+}
+
+/// How many poses a run of the soundness test read, and how many of them the
+/// checker did not settle within its budget.
+#[derive(Debug, Default)]
+struct Read {
+    poses: usize,
+    unsettled: usize,
+}
+
+/// One case of the soundness test: when the proof proves the move, every
+/// one of its poses is read on its own, each within [`POSE_BUDGET`], and
+/// none may be read deeper than the allowance. Gives the poses read and
+/// those left unsettled (none when the move is not proven).
+fn sound_case(c: &SoundnessCase, budget: usize) -> std::result::Result<Read, TestCaseError> {
+    use rayon::prelude::*;
+    let allowed = 0.01;
+    let profile = pick_shape(c.shape, c.radius);
+    let proof = MoveProof::new(&shaft(), &cover(&profile), allowed, LAYER_FACTOR * allowed);
+    // The tip above the shaft's radius at `x`, at the angle `around` about
+    // X, the axis leaning along its radial direction.
+    let r = if c.x < 10.0 { 5.0 } else { 8.0 };
+    let radial = Vec3::new(0.0, c.around.cos(), c.around.sin());
+    let tangent = Vec3::new(0.0, -c.around.sin(), c.around.cos());
+    let axis = unit(
+        radial * c.lean.cos()
+            + tangent * c.lean.sin() * 0.7
+            + Vec3::new(c.lean.sin() * 0.3, 0.0, 0.0),
+    )
+    .unwrap();
+    let tip = Point3::new(c.x, 0.0, 0.0) + radial * (r + c.height);
+    let sweep = Vec3::new(c.sweep_x, 0.0, 0.0) + radial * c.sweep_h;
+    let m = Motion {
+        t0: tip,
+        sweep,
+        axis,
+        turn: Some(turn_about_x(c.angle)),
+        reach: shaft_reach(allowed, sweep.length()),
+        travel: sweep.length() + c.angle.abs() * (r + 2.0 * c.radius + 16.0),
+    };
+    if proof.proves(&m, &never) != Proven::Yes {
+        return Ok(Read::default());
+    }
+    let convex = ConvexTool::new(&profile).unwrap();
+    let geometry = Geometry::of_mesh(&shaft().mesh).unwrap();
+    // Each pose on its own: one the checker cannot settle keeps none of
+    // the others from being read. A panic in the checker fails the test.
+    let readings: Vec<(u32, Reading)> = (0..=POSES_PER_MOVE)
+        .into_par_iter()
+        .map(|k| {
+            let f = f64::from(k) / f64::from(POSES_PER_MOVE);
+            (
+                k,
+                checker_reading(&geometry, &convex, &m, f, allowed, budget),
+            )
+        })
+        .collect();
+    let mut read = Read::default();
+    for (k, reading) in readings {
+        read.poses += 1;
+        match reading {
+            Reading::Within => {}
+            Reading::Deeper(depth) => {
+                return Err(TestCaseError::fail(format!(
+                    "{c:?} pose {k}/{POSES_PER_MOVE}: the checker reads {depth}"
+                )));
+            }
+            Reading::Unsettled(low, high) => {
+                eprintln!(
+                    "{c:?} pose {k}/{POSES_PER_MOVE}: not settled within {budget} pieces, \
+                     between {low} and {high} mm deep"
+                );
+                read.unsettled += 1;
             }
         }
     }
+    Ok(read)
+}
+
+/// OP-12, soundness (decision record 0752): of the moves the proof proves,
+/// none has a pose the independent checker reads deeper than the allowance
+/// in measure C (decision 0255's `face_gap`), within the checker's
+/// interval. A shaft with a shoulder, tools of every shape, a move with a
+/// shift and a turn about the rotary axis, 24 cases from a fixed seed (so
+/// every run reads the same poses). Every pose of a proven move is read
+/// (issue #1200): each within a budget of work rather than a deadline, one
+/// that is not settled in it does not stop the others being read, the
+/// unsettled poses are printed and counted, and the test fails if more than
+/// [`MOST_UNSETTLED`] of the poses read are unsettled or if none was read.
+#[test]
+fn req_op_12_a_proven_move_has_no_pose_the_checker_reads_deeper() {
+    use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
+    let mut runner = TestRunner::new_with_rng(
+        Config {
+            cases: 24,
+            failure_persistence: None,
+            ..Config::default()
+        },
+        TestRng::deterministic_rng(RngAlgorithm::ChaCha),
+    );
+    let total = std::cell::RefCell::new(Read::default());
+    runner
+        .run(&soundness_cases(), |c| {
+            let read = sound_case(&c, POSE_BUDGET)?;
+            let mut total = total.borrow_mut();
+            total.poses += read.poses;
+            total.unsettled += read.unsettled;
+            Ok(())
+        })
+        .unwrap();
+    let total = total.into_inner();
+    eprintln!(
+        "{} poses of proven moves read, {} not settled within {POSE_BUDGET} pieces",
+        total.poses, total.unsettled
+    );
+    assert!(total.poses > 0, "no proven move was read");
+    assert!(
+        total.unsettled as f64 <= MOST_UNSETTLED * total.poses as f64,
+        "{} of {} poses were not settled within {POSE_BUDGET} pieces",
+        total.unsettled,
+        total.poses
+    );
+}
+
+/// Issue #1200: a pose the checker cannot settle within its budget is
+/// counted unsettled, not passed and not failed, and the poses after it on
+/// the same move are still read: with a budget of one piece every pose of a
+/// proven move near the shoulder is read, and those not settled are
+/// counted.
+#[test]
+fn req_op_12_an_unsettled_pose_is_counted_and_the_rest_are_still_read() {
+    let c = SoundnessCase {
+        shape: 2,
+        radius: 1.5,
+        x: 9.0,
+        height: 0.3,
+        around: 0.4,
+        lean: 0.5,
+        sweep_x: 0.5,
+        sweep_h: 0.0,
+        angle: 0.1,
+    };
+    let full = sound_case(&c, POSE_BUDGET).unwrap();
+    assert_eq!(full.poses, POSES_PER_MOVE as usize + 1, "{full:?}");
+    let starved = sound_case(&c, 1).unwrap();
+    assert_eq!(starved.poses, full.poses, "{starved:?}");
+    assert!(
+        starved.unsettled > full.unsettled,
+        "{starved:?} against {full:?}"
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
 
     /// OP-12: a move the checker reads clear by a margin at every sampled
     /// pose over a plane is proven, whatever the shape (the proof is not

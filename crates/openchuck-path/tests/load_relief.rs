@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use openchuck_path::finishing::parameter::{FINISH_ALLOWANCE, FINISHING_LAYERS, STEPDOWN};
 use openchuck_path::load_relief::DEFAULT_RELIEF_POINTS;
@@ -13,13 +13,14 @@ use openchuck_path::{
     AnalyticStock, AxialFinishing, GeneratedPath, HelicalFinishing, IndexedFinishing, MeshSurface,
     ParameterKind, ParameterValue, RotaryRoughing, SimultaneousFinishing, StockModel, Strategy,
 };
+use openchuck_testkit::contact::Geometry;
 use openchuck_testkit::parts::{Cylinder, RadialPart};
 use openchuck_types::geometry::{Point3, UnitVec3};
-use openchuck_types::ir::MoveKind;
+use openchuck_types::ir::{MoveKind, ToolPose};
 use openchuck_types::tool::ToolShape;
 
 mod support;
-use support::{Fixture, generate, run, tool};
+use support::{Fixture, ball, deepest_of, fed_moves, generate, run, tool};
 
 /// The tolerance the paths are made to, mm.
 const TOLERANCE: f64 = 0.01;
@@ -890,4 +891,61 @@ fn req_op_29_req_op_26_simultaneous_layers_with_the_thorough_check_are_proven_an
     assert!(notes.contains("Limit tool load cut"), "{notes}");
     assert!(!notes.contains("did not cut any layers"), "{notes}");
     assert!(!notes.contains("left out"), "{notes}");
+}
+
+/// Issue #1173 (decision record 0765): with the Thorough gouge check off,
+/// Limit tool load's layers are tested as the strategy's own moves are. A
+/// groove round the axis, wider at its bottom (radius 6, X 10 to 20) than at
+/// its opening (X 11 to 19), in stock of radius 14 with a 3.175 mm ball: the
+/// lips overhang the groove's bottom, and the stock over a pass there is read
+/// through them, so a layer raised from such a pass along the tool's axis
+/// would cut into a lip. Every fed move the layers add (those not in the
+/// path made with Limit tool load off) is read by the independent checker
+/// (`openchuck_testkit::contact`) at its end and its quarter, middle and
+/// three-quarter points: none cuts into the part beyond the tolerance, and
+/// the layer moves left out are named in a warning.
+#[test]
+fn req_op_29_req_op_12_with_the_check_off_no_layer_cuts_under_an_overhang() {
+    let profile = [
+        (0.0, 10.0),
+        (11.0, 10.0),
+        (10.0, 6.0),
+        (20.0, 6.0),
+        (19.0, 10.0),
+        (30.0, 10.0),
+    ];
+    let mesh = openchuck_testkit::parts::revolve(&profile, 360);
+    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 14.0, &ball(3.175));
+    let off = [("thorough_check", ParameterValue::Flag(false))];
+    let mut with = limited(3.0);
+    with.extend(off.clone());
+    let plain = made(&f, &SimultaneousFinishing, &off).unwrap();
+    let relieved = made(&f, &SimultaneousFinishing, &with).unwrap();
+    let key = |(from, to): &(ToolPose, ToolPose)| {
+        [
+            from.tip.x, from.tip.y, from.tip.z, from.a.0, to.tip.x, to.tip.y, to.tip.z, to.a.0,
+        ]
+        .map(f64::to_bits)
+    };
+    let before: HashSet<_> = fed_moves(&plain).iter().map(key).collect();
+    let added: Vec<(ToolPose, ToolPose)> = fed_moves(&relieved)
+        .into_iter()
+        .filter(|m| !before.contains(&key(m)))
+        .collect();
+    let notes: String = relieved.notices.iter().map(|n| n.text.clone()).collect();
+    assert!(notes.contains("Limit tool load cut"), "{notes}");
+    assert!(!added.is_empty(), "the layers add moves");
+    let geometry = Geometry::of_mesh(&mesh).unwrap();
+    let (deepest, worst) = deepest_of(&f, &geometry, &added, TOLERANCE);
+    assert!(
+        deepest <= TOLERANCE + 2e-3,
+        "a layer move cuts {deepest:.4} mm into the part: {worst:?}"
+    );
+    assert!(
+        relieved.warnings().iter().any(|w| w
+            .text
+            .contains("stands over the pass along the tool's axis")),
+        "{:?}",
+        relieved.warnings()
+    );
 }

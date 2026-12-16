@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Test support: a stub strategy that uses only the public API (OP-16), and
 //! the standard inputs.
-#![allow(dead_code, clippy::unwrap_used)]
+#![allow(dead_code, clippy::unwrap_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 
+use openchuck_path::GeneratedPath;
 use openchuck_path::params::names;
 use openchuck_path::{
     AcceptAll, AnalyticStock, CutPoint, MeshSurface, ParameterKind, ParameterSchema, ParameterSpec,
     ParameterValue, Parameters, Pass, Result, RotaryMapping, Strategy, StrategyInput,
     SurfaceSource, Unit, parallel,
 };
+use openchuck_testkit::contact::{ContactError, ConvexTool, Geometry, Settings};
 use openchuck_types::ir::{PathTags, ToolPose};
 use openchuck_types::job::{CancelToken, JobContext, NoProgress};
 use openchuck_types::machine::{Clearance, MachineProfile};
 use openchuck_types::tool::{RevolvedProfile, Tool, ToolShape};
 use openchuck_types::units::{Degrees, Millimetres};
+use rayon::prelude::*;
 
 /// Rings: at X stations `stepover` apart from `x_start` to `x_end`, a full
 /// turn of A with the tool `across` from the axis, dropped onto the surface
@@ -464,4 +467,90 @@ pub fn entries_by_pass(
         i = k;
     }
     out
+}
+
+/// The pose a fraction `s` along the machine's straight move from `from` to
+/// `to`: X, Y, Z and A each move in proportion.
+pub fn station(f: &Fixture, from: &ToolPose, to: &ToolPose, s: f64) -> ToolPose {
+    let (p, q) = (
+        f.rotary.to_axis(from.tip, from.a),
+        f.rotary.to_axis(to.tip, to.a),
+    );
+    let mut m = p;
+    m.along += (q.along - p.along) * s;
+    m.across += (q.across - p.across) * s;
+    m.height += (q.height - p.height) * s;
+    let a = Degrees(from.a.0 + (to.a.0 - from.a.0) * s);
+    ToolPose {
+        tip: f.rotary.to_model(m, a),
+        axis: f.rotary.tool_axis(a),
+        a,
+    }
+}
+
+/// How deep the independent checker (`openchuck_testkit::contact`, measure
+/// C down to 1.25 times `tolerance`) proves the tool at `pose` may cut
+/// into `geometry`, mm: the lower end of its interval, so an unsettled pose
+/// only makes a test stricter.
+pub fn checked_depth(
+    geometry: &Geometry,
+    cutter: &ConvexTool,
+    pose: &ToolPose,
+    tolerance: f64,
+) -> f64 {
+    let settings = Settings {
+        margin: 0.05,
+        tolerance: 1e-3,
+        budget: 400_000,
+    };
+    match geometry.face_gap(
+        cutter,
+        pose.tip,
+        pose.axis.get(),
+        1.25 * tolerance,
+        tolerance,
+        &settings,
+    ) {
+        Ok(b) => -b.lower,
+        Err(ContactError::Budget { lower, .. }) => -lower,
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// The fed moves of `path`, `(from, to)`.
+pub fn fed_moves(path: &GeneratedPath) -> Vec<(ToolPose, ToolPose)> {
+    let mut out = Vec::new();
+    let mut from = path.group.start;
+    for s in &path.group.segments {
+        if s.kind.is_fed() {
+            out.push((from, s.end));
+        }
+        from = s.end;
+    }
+    out
+}
+
+/// The deepest the checker proves any of `moves` cuts into `geometry`, at
+/// its end and its quarter, middle and three-quarter points, mm, and the
+/// move.
+pub fn deepest_of(
+    f: &Fixture,
+    geometry: &Geometry,
+    moves: &[(ToolPose, ToolPose)],
+    tolerance: f64,
+) -> (f64, Option<(ToolPose, ToolPose)>) {
+    let cutter = ConvexTool::new(&f.tool).unwrap();
+    moves
+        .par_iter()
+        .map(|(from, to)| {
+            let deepest = [1.0, 0.25, 0.5, 0.75]
+                .iter()
+                .map(|&s| checked_depth(geometry, &cutter, &station(f, from, to, s), tolerance))
+                .fold(f64::NEG_INFINITY, f64::max);
+            (deepest, Some((*from, *to)))
+        })
+        .reduce(
+            || (f64::NEG_INFINITY, None),
+            |a, b| if b.0 > a.0 { b } else { a },
+        )
 }

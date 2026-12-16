@@ -1684,11 +1684,19 @@ fn run(
             plan.cancel.check()?;
             Ok(failed.is_none())
         };
-        let (passes, left_out) = proven_layers(relief.passes, &relief.layered, &mut prove)?;
+        let (passes, left_out) = proven_layers(relief.passes, &relief.layered, true, &mut prove)?;
         warnings.extend(layers_left_out_warning(&left_out));
         passes
     } else {
-        relief.passes
+        // With the check off, each layer move is tested as the strategy's
+        // own moves are, by dropping the tool along its axis, at its ends
+        // and its middle: a move where the part stands over it, which
+        // raising the tool from its pass would cut into, is left out and
+        // its layer breaks there (decision record 0765, issue #1173).
+        let mut clear = plan.layer_check();
+        let (passes, left_out) = proven_layers(relief.passes, &relief.layered, false, &mut clear)?;
+        warnings.extend(layers_under_the_part_warning(&left_out));
+        passes
     };
     // After every drop: the placement's refinement is built by then.
     notes.extend(placement_note(input.surface));
@@ -1722,17 +1730,20 @@ fn placement_note(surface: &dyn crate::surface::SurfaceSource) -> Option<Notice>
 /// mm, and A, degrees.
 type LeftOut = (f64, f64);
 
-/// Limit tool load's layers (`layered` marks them among `passes`) with the
-/// Thorough gouge check on (decision record 0755): each move of a layer is
-/// proven by `prove`, as the strategy's own moves are, and one it cannot
-/// prove is left out, the layer breaking there, so the stock there is cut by
-/// the next layer or the pass itself. The layers' pieces come back marked
-/// proven, so assembly keeps their points as they are; a piece after a break
-/// is linked as the strategy links its passes. Also gives where each move
-/// left out starts: X and A, degrees.
+/// Limit tool load's layers (`layered` marks them among `passes`), each move
+/// of a layer tested by `prove` as the strategy's own moves are: with the
+/// Thorough gouge check on, its proof (decision record 0755); off, the drop
+/// along the tool's axis (decision record 0765). A move it does not pass is
+/// left out, the layer breaking there, so the stock there is cut by the next
+/// layer or the pass itself. With `proven` (the check on) the layers' pieces
+/// come back marked proven, so assembly keeps their points as they are; off,
+/// they are as the relief made them. A piece after a break is linked as the
+/// strategy links its passes. Also gives where each move left out starts: X
+/// and A, degrees.
 fn proven_layers(
     passes: Vec<Pass>,
     layered: &[bool],
+    proven: bool,
     prove: &mut dyn FnMut(&CutPoint, &CutPoint) -> Result<bool>,
 ) -> Result<(Vec<Pass>, Vec<LeftOut>)> {
     let mut out = Vec::with_capacity(passes.len());
@@ -1744,7 +1755,7 @@ fn proven_layers(
         }
         let template = Pass {
             points: Vec::new(),
-            proven: true,
+            proven: proven || pass.proven,
             ..pass.clone()
         };
         let mut piece: Vec<CutPoint> = Vec::new();
@@ -1797,6 +1808,25 @@ fn layers_left_out_warning(left_out: &[LeftOut]) -> Option<Notice> {
         ))
         .about(topic::TOOL_LOAD)
         .with_setting(parameter::THOROUGH_CHECK),
+    )
+}
+
+/// The warning for layer moves of Limit tool load left out with the
+/// Thorough gouge check off because the part stands over them along the
+/// tool's axis (decision record 0765): how many, and where the first is.
+/// `None` when none was left out.
+fn layers_under_the_part_warning(left_out: &[LeftOut]) -> Option<Notice> {
+    let (x, a) = *left_out.first()?;
+    Some(
+        Notice::warning(format!(
+            "Limit tool load left out {} of its layers where the part stands over the pass along \
+             the tool's axis, the first at {}, A {a:.1}°: raised there, the tool would cut into \
+             the part. The next layer or the pass itself cuts that stock, so the load there may \
+             be above the limit",
+            crate::counted(left_out.len(), "move", "moves"),
+            crate::words::x(x),
+        ))
+        .about(topic::TOOL_LOAD),
     )
 }
 
@@ -3510,6 +3540,56 @@ impl<'a> Plan<'a> {
         self.body.is_some() && self.shank_clashes_over(contact, line, None)
     }
 
+    /// The test of a Limit tool load layer's move from `p` to `q` with the
+    /// Thorough gouge check off (decision record 0765): the tool is
+    /// [clear over](Self::clear_over) both ends and the move's middle on the
+    /// machine's straight move, as the strategy tests its own moves at
+    /// their middles. Each point is dropped on once where one move ends
+    /// where the next starts.
+    fn layer_check(&self) -> impl FnMut(&CutPoint, &CutPoint) -> Result<bool> + '_ {
+        let mut last: Option<(Point3, bool)> = None;
+        move |p: &CutPoint, q: &CutPoint| {
+            let from = match last {
+                Some((tip, clear)) if tip == p.tip => clear,
+                _ => self.clear_over(p),
+            };
+            let to = self.clear_over(q);
+            last = Some((q.tip, to));
+            self.cancel.check()?;
+            Ok(from
+                && to
+                && self.clear_over(&crate::load_relief::blend(&self.input.rotary, p, q, 0.5)))
+        }
+    }
+
+    /// Whether the tool at the cut point `p` (a point of a Limit tool load
+    /// layer) is clear of the part as the strategy's own poses are with the
+    /// Thorough gouge check off: the (grown) tool dropped along its axis
+    /// there comes to rest no more than the allowance above `p`, and so
+    /// does the shank, where it is wider than the cutting part (decision
+    /// record 0765). A layer point is its pass's raised along the tool's
+    /// axis, so it is clear wherever nothing of the part stands over the
+    /// pass; where something does (an overhang), the drop rests on it.
+    fn clear_over(&self, p: &CutPoint) -> bool {
+        let axis = self.input.rotary.tool_axis(p.a);
+        let line = ToolLine {
+            origin: p.tip + axis.get() * (-self.leave),
+            axis,
+        };
+        let surface = self.input.surface;
+        let rests_above =
+            |c: Option<Contact>, slack: f64| c.is_some_and(|c| c.offset > self.allowed + slack);
+        if rests_above(surface.drop_tool(self.drop_profile, &line), 0.0) {
+            return false;
+        }
+        !self.body.is_some_and(|body| {
+            rests_above(
+                surface.drop_tool_tessellated(body, &line, None),
+                hidden::SHANK_SLACK * self.tolerance,
+            )
+        })
+    }
+
     /// [`Self::deviation`] from the straight move's `line` at `at` and the
     /// cutting part's drop `contact` on it.
     fn deviation_of(
@@ -4766,7 +4846,7 @@ mod tests {
         let mut prove =
             |p: &CutPoint, _: &CutPoint| -> Result<bool> { Ok((p.tip.x - 2.0).abs() > 1e-9) };
         let (out, left_out) =
-            proven_layers(vec![layer, own.clone()], &[true, false], &mut prove).unwrap();
+            proven_layers(vec![layer, own.clone()], &[true, false], true, &mut prove).unwrap();
         assert_eq!(left_out, vec![(2.0, 5.0)]);
         assert_eq!(out.len(), 3);
         let xs = |p: &Pass| p.points.iter().map(|c| c.tip.x).collect::<Vec<_>>();
@@ -4779,6 +4859,91 @@ mod tests {
         assert!(warning.text.contains("1 move"), "{}", warning.text);
         assert!(warning.text.contains("A 5.0°"), "{}", warning.text);
         assert!(layers_left_out_warning(&[]).is_none());
+    }
+
+    /// Issue #1173, decision record 0765: with the Thorough gouge check
+    /// off, a Limit tool load layer's move is tested by dropping the tool
+    /// along its axis at its ends and middle. A layer at 5 mm from the
+    /// rotary axis, from X 0 to X 10, runs under a block of the part that
+    /// stands 8 to 10 mm out over X 4 to 6: raised from a pass there, the
+    /// tool (a 1.5 mm ball) would cut into the block. The moves whose tool
+    /// reaches under it (its tip within the ball's radius of X 4 to 6) are
+    /// left out, the layer breaking there and nothing marked proven; those
+    /// in the open are kept, and the warning names the moves and where the
+    /// first is.
+    #[test]
+    fn req_op_29_req_op_12_with_the_check_off_a_layer_move_under_the_part_is_left_out() {
+        let fixture = Fixture::new(12.0, -1.0, 11.0);
+        let rotary = crate::rotary::RotaryMapping::of_profile(&fixture.machine);
+        let up = rotary.tool_axis(Degrees(0.0)).get();
+        let across = Vec3::new(0.0, -up.z, up.y);
+        let corner = |s: f64, t: f64| {
+            let p = up * s + across * t;
+            (p.y, p.z)
+        };
+        let block = openchuck_testkit::parts::prism(
+            &[
+                corner(8.0, -3.0),
+                corner(10.0, -3.0),
+                corner(10.0, 3.0),
+                corner(8.0, 3.0),
+            ],
+            4.0,
+            6.0,
+            2,
+        );
+        let surface = crate::MeshSurface::new(&block).unwrap();
+        let ball = ball_of(1.5);
+        let input = fixture.input(&surface, &ball);
+        let zones = crate::section::zones(&surface, -1.0, 11.0, 12.0, 0.01);
+        let cancel = CancelToken::new();
+        let plan = plan_of(&input, &zones, None, &cancel, 20.0);
+        let at = |x: f64| {
+            let tip = Point3::new(x, 0.0, 0.0) + up * 5.0;
+            CutPoint {
+                tip,
+                a: Degrees(0.0),
+                contact: tip,
+            }
+        };
+        // Under the block, and in the open beside it.
+        assert!(!plan.clear_over(&at(5.0)));
+        assert!(!plan.clear_over(&at(3.0)));
+        assert!(plan.clear_over(&at(2.0)));
+        assert!(plan.clear_over(&at(8.0)));
+        let layer = Pass {
+            points: (0..=10).map(|k| at(f64::from(k))).collect(),
+            low_link: true,
+            helical_pass_start: true,
+            ..Pass::default()
+        };
+        let own = Pass {
+            points: vec![at(0.0), at(10.0)],
+            ..Pass::default()
+        };
+        let mut check = plan.layer_check();
+        let (out, left_out) =
+            proven_layers(vec![layer, own.clone()], &[true, false], false, &mut check).unwrap();
+        let starts: Vec<f64> = left_out.iter().map(|&(x, _)| x).collect();
+        assert_eq!(starts, vec![2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
+        let xs = |p: &Pass| p.points.iter().map(|c| c.tip.x).collect::<Vec<_>>();
+        assert_eq!(out.len(), 3);
+        assert_eq!(xs(&out[0]), vec![0.0, 1.0, 2.0]);
+        assert!(!out[0].proven && out[0].low_link && out[0].helical_pass_start);
+        assert_eq!(xs(&out[1]), vec![8.0, 9.0, 10.0]);
+        assert!(!out[1].proven && !out[1].low_link && !out[1].helical_pass_start);
+        // The strategy's own pass is not the layers' to test.
+        assert_eq!(out[2], own);
+        let warning = layers_under_the_part_warning(&left_out).unwrap();
+        assert!(warning.is_warning());
+        assert!(warning.text.contains("6 moves"), "{}", warning.text);
+        assert!(
+            warning.text.contains("stands over the pass"),
+            "{}",
+            warning.text
+        );
+        assert!(warning.text.contains("A 0.0°"), "{}", warning.text);
+        assert!(layers_under_the_part_warning(&[]).is_none());
     }
 
     /// An area left uncut marks points on the part: its ends' contacts and

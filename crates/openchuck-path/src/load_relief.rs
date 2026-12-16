@@ -940,7 +940,7 @@ fn stations(
 /// blended there, not along the chord in the part: on a large radius a
 /// chord point lies inside the surface (CodeRabbit on #1169). A move with A
 /// fixed is the same either way.
-fn blend(rotary: &RotaryMapping, p: &CutPoint, q: &CutPoint, t: f64) -> CutPoint {
+pub(crate) fn blend(rotary: &RotaryMapping, p: &CutPoint, q: &CutPoint, t: f64) -> CutPoint {
     // `q`'s A may be any whole-turn equivalent: blend towards the one
     // nearest `p`'s, or 5 and 365 degrees would meet at 185 (CodeRabbit on
     // #1169).

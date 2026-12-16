@@ -5,7 +5,7 @@
 //! the check: it asks the surface no gap and reports no gouge or thin wall.
 //! On, every kept move is proven within the tolerance for the whole cutting part,
 //! and the places that cannot be are left out and listed.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,14 +17,16 @@ use openchuck_path::{
     SimultaneousFinishing, Strategy, StrategyInput, SurfacePoint, SurfaceSource, ToolGap, ToolLine,
     UnreachedReason,
 };
+use openchuck_testkit::contact::Geometry;
 use openchuck_types::geometry::{Aabb, Point3, UnitVec3};
 use openchuck_types::ir::MoveKind;
+use openchuck_types::ir::ToolPose;
 use openchuck_types::job::{CancelToken, JobContext, NoProgress};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::RevolvedProfile;
 
 mod support;
-use support::{Fixture, ball, generate, run};
+use support::{Fixture, ball, deepest_of, fed_moves, generate, run};
 
 const TOLERANCE: f64 = 0.01;
 
@@ -829,6 +831,150 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_on_the_axis_is_proven() {
             "{pattern}: the cutting moves at the shoulder turn {turned:.1} degrees"
         );
     }
+}
+
+/// A part whose tool drops do not see all of it: drops, rays and
+/// projections answer on `seen`, while the gap queries and the triangles
+/// the proof of a move separates the tool from answer on `whole`. So a path
+/// made by dropping the tool runs through what only `whole` has, and only
+/// the Thorough gouge check can keep it off (issue #1193).
+#[derive(Debug)]
+struct Unseen {
+    seen: MeshSurface,
+    whole: MeshSurface,
+}
+
+impl SurfaceSource for Unseen {
+    fn bounds(&self) -> Aabb {
+        self.seen.bounds()
+    }
+    fn project(&self, point: Point3) -> Option<SurfacePoint> {
+        self.seen.project(point)
+    }
+    fn distance(&self, point: Point3) -> Option<f64> {
+        self.seen.distance(point)
+    }
+    fn within(&self, point: Point3, max_distance: f64) -> bool {
+        self.seen.within(point, max_distance)
+    }
+    fn cast_ray(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<RayHit> {
+        self.seen.cast_ray(origin, direction, max_distance)
+    }
+    fn tessellation(&self) -> &TriangleMesh {
+        self.whole.tessellation()
+    }
+    fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.seen.drop_tool(profile, line)
+    }
+    fn drop_tool_above(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: f64,
+    ) -> Option<Contact> {
+        self.seen.drop_tool_above(profile, line, at_least)
+    }
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &GapQuery,
+    ) -> Option<ToolGap> {
+        self.whole.tool_gap(profile, line, query)
+    }
+    fn gap_triangles(&self, limit: f64) -> Option<openchuck_path::GapTriangles> {
+        self.whole.gap_triangles(limit)
+    }
+}
+
+/// Issue #1193 (OP-12, OP-04; the owner's answer Q-FACETURN A): with the
+/// Thorough gouge check on, the moves of a face's turn are checked, not
+/// only kept. The stepped shaft of the test above, with a small block 0.2
+/// mm proud of the small diameter where the tool turns at the shoulder (X
+/// 8.2 to 8.8, 40 to 50 degrees round), which the tool's drops do not see:
+/// the turn, made by dropping the tool, runs through it. With the check
+/// off, a move of the turn (both its ends at the turn's X) is read cutting
+/// into the block by the independent checker, so the case reaches the
+/// turn. With it on, no fed move of the path is read deeper than the
+/// tolerance: the turn's moves through the block are split or left out,
+/// and the place is listed. If face turns were kept without the check, the
+/// turn's move through the block would be kept and this test fails.
+#[test]
+fn req_op_12_req_op_04_with_the_check_on_a_face_turn_move_into_the_part_is_not_kept() {
+    let profile = [(0.0, 5.0), (10.0, 5.0), (10.0, 8.0), (20.0, 8.0)];
+    let shaft = openchuck_testkit::parts::revolve(&profile, 180);
+    let corner = |r: f64, deg: f64| {
+        let t = deg.to_radians();
+        (r * t.cos(), r * t.sin())
+    };
+    let block = openchuck_testkit::parts::prism(
+        &[
+            corner(4.5, 40.0),
+            corner(5.2, 40.0),
+            corner(5.2, 50.0),
+            corner(4.5, 50.0),
+        ],
+        8.2,
+        8.8,
+        2,
+    );
+    let whole = openchuck_testkit::parts::join(&[shaft.clone(), block]);
+    let f = Fixture::new(MeshSurface::new(&shaft).unwrap(), 18.0, &ball(3.0));
+    let geometry = Geometry::of_mesh(&whole).unwrap();
+    let make = |thorough: bool| {
+        let surface = Unseen {
+            seen: MeshSurface::new(&shaft).unwrap(),
+            whole: MeshSurface::new(&whole).unwrap(),
+        };
+        let input = StrategyInput {
+            surface: &surface,
+            ..f.input()
+        };
+        let v: BTreeMap<String, ParameterValue> = [
+            (names::STEPOVER, ParameterValue::Number(1.0)),
+            (names::TOLERANCE, ParameterValue::Number(TOLERANCE)),
+            (names::FEED, ParameterValue::Number(300.0)),
+            (names::PLUNGE_FEED, ParameterValue::Number(100.0)),
+            (parameter::THOROUGH_CHECK, ParameterValue::Flag(thorough)),
+        ]
+        .into_iter()
+        .map(|(k, x)| (k.to_owned(), x))
+        .collect();
+        run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap()
+    };
+    let at_turn =
+        |m: &(ToolPose, ToolPose)| (m.0.tip.x - 8.5).abs() < 0.1 && (m.1.tip.x - 8.5).abs() < 0.1;
+    // Off: the turn runs through the block.
+    let off = make(false);
+    let turn: Vec<_> = fed_moves(&off).into_iter().filter(at_turn).collect();
+    assert!(!turn.is_empty(), "the path turns at the shoulder");
+    let (deepest, _) = deepest_of(&f, &geometry, &turn, TOLERANCE);
+    assert!(
+        deepest > 0.1,
+        "with the check off the turn cuts {deepest:.4} mm into the block"
+    );
+    // On: nothing kept cuts into the block, and the turn is still cut
+    // either side of it.
+    let on = make(true);
+    let moves = fed_moves(&on);
+    let (deepest, worst) = deepest_of(&f, &geometry, &moves, TOLERANCE);
+    assert!(
+        deepest <= TOLERANCE + 2e-3,
+        "with the check on a kept move cuts {deepest:.4} mm in: {worst:?}"
+    );
+    let turned: f64 = moves
+        .iter()
+        .filter(|m| at_turn(m))
+        .map(|(from, to)| (to.a.0 - from.a.0).abs())
+        .sum();
+    assert!(turned >= 180.0, "the turn goes {turned:.1} degrees round");
+    assert!(
+        on.unreached
+            .iter()
+            .any(|u| u.points.iter().any(|p| (p.x - 8.5).abs() < 1.5)),
+        "the block's place is listed: {:?}",
+        on.unreached
+    );
 }
 
 /// The tube as a surface whose drops are placed on a tessellation refined
