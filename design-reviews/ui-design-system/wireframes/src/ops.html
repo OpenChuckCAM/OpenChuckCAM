@@ -29,6 +29,6 @@ const pops = q.has('pops') ? `
   <div style="padding:6px 12px 2px;border-top:1px solid var(--line);margin-top:4px;font:400 12px/1.35 var(--cond);color:var(--text-3)">Choose a step to go back to it. The view, what is shown and your selection are not part of history. A new edit after going back discards the steps above it.</div>
 </div>
 <span class="pin" style="left:1294px;top:84px">1</span><span class="pin" style="left:1534px;top:420px">2</span><span class="pin" style="left:284px;top:1049px">3</span>` : '';
-const pins = q.has('pins') ? [[150,46,1],[1044,44,2],[1700,46,3],[200,560,4],[790,47,5],[924,300,6],[924,1014,7],[1880,300,8],[440,1049,9],[1768,1031,10]].map(([x,y,n]) => `<span class="pin" style="left:${x}px;top:${y}px">${n}</span>`).join('') : '';
+const pins = q.has('pins') ? [[150,46,1],[600,9,2],[1700,46,3],[200,560,4],[1060,47,5],[924,300,6],[924,1014,7],[1880,300,8],[440,1049,9],[1768,1031,10]].map(([x,y,n]) => `<span class="pin" style="left:${x}px;top:${y}px">${n}</span>`).join('') : '';
 mount(pins + pops + `<div class="frame">${topBar({ ws: 'ops', states: { model: 'ok', setup: 'ok', ops: 'stale', sim: 'stale' }, narrow })}<div class="mid">${left}${view}${opInspector({ open: 3 })}</div>${bot}</div>`, (q.get('theme') || '') + ' ' + (q.get('density') || '') + (narrow ? ' narrow' : ''));
 </script></body></html>

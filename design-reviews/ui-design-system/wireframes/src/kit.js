@@ -91,8 +91,8 @@ function strip(ws, extra = '') {
   const L = t => nar ? '' : t;
   if (nar) extra = extra.replace(/<\/svg>[^<]+<\/span>/g, '</svg></span>');
   return `<div class="strip">
-    <div class="g"><span class="tb on">${I('shaded')}</span><span class="tb">${I('wire')}</span><span class="tb">${I('edges')}</span></div>
-    <div class="g"><span class="tb on">${I('persp')}</span><span class="tb">${I('ortho')}</span></div>
+    <div class="g"><span class="tb on">${I('shaded')}${L('Shaded')}</span><span class="tb">${I('wire')}${L('Wire')}</span><span class="tb">${I('edges')}${L('Edges')}</span></div>
+    <div class="g"><span class="tb on">${I('persp')}${L('Perspective')}</span><span class="tb">${I('ortho')}${L('Flat')}</span></div>
     <div class="g"><span class="tb">${I('cube')}${L('Views')}${I('down', 's')}</span><span class="tb">${I('fit')}${L('Fit')}</span></div>
     <div class="g"><span class="tb">${I('eye')}${L('Show')}${I('down', 's')}</span></div>
     <div class="right">${extra}<span class="tb">${I('measure')}${L('Measure')}</span><span class="tb">${I('section')}${L('Section')}</span><span class="tb">${I('turn')}${L('Turn to A')}</span></div>

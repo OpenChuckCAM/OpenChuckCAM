@@ -1,17 +1,18 @@
 # The interface design system: design review
 
-An overall review of the OpenChuckCAM window (layout, how workspaces are reached, look and feel) and a proposed design system for it, written on 16 Dec 2026. It builds on the Setup review (issue [#1274](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1274)) and the Operations review (issue [#1286](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1286)); the Simulation review was still in progress.
+An overall review of the OpenChuckCAM window (layout, how workspaces are reached, look and feel) and a proposed design system for it, written on 16 Dec 2026. It builds on the Setup review (issue [#1274](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1274)) and the Operations review (issue [#1286](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1286)); the Simulation review was still in progress. It was revised the same day, after the research report came back; the specification's section *What the research changed* lists the fourteen changes.
 
-This is a design exercise. It changes no code and no project document, and it is not a source of truth: the accepted documents in `docs/` stand until the owner decides otherwise. The specification lists thirteen open questions for the owner, each naming the document or decision it touches. The folder is kept on this branch so it can be linked to; it is not meant to be merged as it stands.
+This is a design exercise. It changes no code and no project document, and it is not a source of truth: the accepted documents in `docs/` stand until the owner decides otherwise. The specification lists seventeen open questions for the owner, each naming the document or decision it touches. The folder is kept on this branch so it can be linked to; it is not meant to be merged as it stands.
 
 ## What is here
 
 | File | What it is |
 | --- | --- |
-| `design-system-specification.pdf` | The specification, 47 pages, exported on 16 Dec 2026 |
+| `design-system-specification.pdf` | The specification after the research revision, 57 pages on A4, exported on 16 Dec 2026 |
 | `design-system-specification.md` | The same text as Markdown, with the wireframes linked from `wireframes/` |
 | `research-prompt.md` | A prompt for an agent with wider internet access: what users like and dislike in CAD and CAM interfaces, and design-system practice. It asks the agent to test twenty statements (H1 to H20), each of which maps to a choice made in the specification |
-| `provisional-research.md` | The research the specification could draw on so far: 27 web searches, read from search summaries only, findings R1 to R34 with sources. Treat each as a lead, not as evidence |
+| `research-report.md` | The report that prompt produced, as the owner supplied it on 16 Dec 2026: 43 searches, 10 pages opened, most sources read from the search extract only, nothing from Reddit, YouTube or Discord. Ranked praise and complaints, pages on SolidCraft and MitCad, verdicts on H1 to H20, and the full list of sources |
+| `provisional-research.md` | The earlier notes: 27 web searches, read from search summaries only, findings R1 to R34 with sources. Kept for their sources; where they disagree with the report, the report wins |
 | `tokens.draft.json` | The colour, size, shape and font values of the wireframes as draft tokens (semantic tier, both themes, both densities) |
 | `wireframes/*.png` | Fourteen boards at 1920 px wide (one at 1366 by 768) |
 | `wireframes/src/` | The HTML, CSS and JavaScript the boards are drawn from, and the script that renders them |
@@ -54,4 +55,5 @@ The kit expects seven IBM Plex font files in `wireframes/src/fonts/`, named as i
 - Every board was rendered and looked at; layout faults found that way were fixed and the boards rendered again.
 - Contrast was computed from the token values with the WCAG 2 formula (the figures are in the specification and on `tokens.png`). Nothing was measured on a screen.
 - No user was observed. The persona tests in the specification are walkthroughs in character.
+- The research report was not checked against its sources here: this container cannot reach most of them. Its own grades and its list of gaps are carried into the specification.
 - No cargo or xtask check was run, because no code or project document was changed.

@@ -19,9 +19,9 @@ It is a design and specification exercise. No code, requirement or architecture 
 | Behaviour | Decided screen by screen | Three kinds of change with one rule each; undo that says what it did; a mode bar; one search | The same question gets the same answer everywhere |
 | Growth | Each feature brings its layout | A table of places, a tokens file, a component gallery and a ten-question check | New features fit without a new pattern |
 
-The evidence is thinner than the design. The two finished reviews are solid inputs. The web research behind this document is provisional (search summaries only), no user was observed, and the Simulation review is not finished. The research prompt delivered with this document asks an agent with wider access to test twenty statements, each of which maps to a choice made here.
+The evidence is thinner than the design. The two finished reviews are solid inputs. A research report of 16 December 2026 (43 searches, 10 pages opened) tested the twenty statements this design rests on: it supports ten, supports five in part, is mixed on one and found no direct evidence for four. It contradicts none, and it changed the design in fourteen places, listed under *What the research changed*. No user was observed, the report could not reach Reddit, YouTube or Discord, and the Simulation review is not finished.
 
-Thirteen points need the owner’s decision before any of this becomes a specification change; they are listed under *Open questions*.
+Seventeen points need the owner’s decision before any of this becomes a specification change; they are listed under *Open questions*.
 
 ## Scope, inputs and limits
 
@@ -39,14 +39,16 @@ Thirteen points need the owner’s decision before any of this becomes a specifi
 | Requirements UI-10 to UI-23, PRJ-08, VC-01 to VC-06, NFR-09, NFR-12 | What must hold, and what is planned at P2 |
 | The current build’s screenshots in the user guide | The audit under *The window today* |
 | Provisional web research: 27 searches, findings R1 to R34 | What users praise and dislike in other CAD and CAM programs, and design-system practice |
+| Research report of 16 December 2026 (research-report.md): 43 searches, 10 pages opened | Praise and complaints ranked and graded, pages on SolidCraft and MitCad, verdicts on the twenty statements, and design-system guidance for an immediate-mode toolkit |
 
 **Limits, stated plainly.**
 
 - No user was observed. The persona tests are walkthroughs done in character, not usability tests.
-- The web research was read from search-result summaries, not from the pages, and could not open Reddit, YouTube, Discord, Facebook groups or several vendor forums. Each finding is graded and should be treated as a lead. `research-prompt.md` is written to replace it.
-- SolidCraft and MitCad were confirmed to exist and to be the programs the owner meant (the second is spelled MitCad). What is said about them here is from search summaries only.
+- The research report is one session: 43 searches and 10 pages opened, with most sources read from the search extract only. It could not reach Reddit, YouTube or Discord, so beginners and Makera owners are under-represented. Its grades are A for many independent sources, B for several, and C for one or two.
+- The earlier provisional notes (findings R1 to R34) are kept for their sources. Where the two disagree, the report wins.
+- SolidCraft and MitCad exist and are as described, and both change fast: MitCad went from version 0.12.0 to 0.87.0 between 18 October and 12 December 2026. SolidCraft is built on egui and wgpu. MitCad is built on Qt 6 Widgets, so only SolidCraft is evidence about egui.
 - The Simulation review is in progress. The Simulate wireframe shows how the frame would hold it, not what it should contain.
-- The wireframes are HTML drawings at 1920 by 1080, not egui. Three things need a short spike before they are promised: a condensed font cut at 11 to 12.5 px, a custom-painted workspace bar, and focus handling in popovers.
+- The wireframes are HTML drawings at 1920 by 1080, not egui. Seven things need a short spike before they are promised; phase 1 under *Delivery* lists them.
 - Contrast figures were computed from the token values with the WCAG 2 formula; nothing was measured on a screen.
 
 ## Who it is for
@@ -82,7 +84,7 @@ The structure of the current window is sound and is kept: a project tree on the 
 | --- | --- | --- |
 | 1 | A workflow bar under the menu bar: numbered circles, a dot or triangle per step, an underline, and an amber line under the whole bar | Two bars say where you are, and four signals carry one fact |
 | 2 | Duplicate, New operation, Tool library and a “Needs attention” badge at the top right | Actions sit in three places: here, in the inspector (Delete) and at the bottom right. The badge says something is wrong but not what |
-| 3 | The view toolbar: text buttons in boxed groups, 44 px high | It reads as a web toolbar and spends height on words that icons with tooltips carry |
+| 3 | The view toolbar: text buttons in boxed groups, 44 px high | The boxed groups and the 44 px of height make it read as a web toolbar. The words are worth keeping; the boxes are not |
 | 4 | A tree that shows structure: “Placement · 1 step”, “Work offset and clearance · G54” | Sam cannot read the job from it. Every section is always open, and the operations, which are worked on most, get two rows at the bottom |
 | 5 | A legend of seven states, three rows high | Two of the seven are on screen. It is the largest fixed block in the panel |
 | 6 | Uppercase, letter-spaced section headers: PROJECT, INSPECTOR, GEOMETRY, TOOL AND FEEDS | Hierarchy by capitals instead of by size and weight. It is the most recognisable mark of a generated interface |
@@ -92,7 +94,7 @@ The structure of the current window is sound and is kept: a project tree on the 
 | 10 | A sentence in the footer: “Enter confirms; leaving a form asks about unconfirmed changes; undo with Ctrl Z” | A rule that needs a permanent sentence on screen is a rule to simplify |
 | 11 | Blue fills on the open step, the view toggles, the selected row, the open dock tab and the primary button | Blue means five things, so the one action that moves the job forward does not stand out |
 
-**Why it reads as generic.** Put together, these are the defaults a model or a template reaches for: a blue-tinted dark slate, a single bright blue accent, small uppercase labels, every group in a bordered box, equal weight everywhere, and nothing drawn from the subject. The provisional research found the same list named in several places (R27), together with a warning that the fashionable alternative, cream with terracotta, is becoming the next default (R28).
+**Why it reads as generic.** Put together, these are the defaults a model or a template reaches for: a blue-tinted dark slate, a single bright blue accent, small uppercase labels, every group in a bordered box, equal weight everywhere, and nothing drawn from the subject. The research report found the same list named by several writers (AI1, AI2, AI6), and notes that a dark window with one blue accent overlaps the dark-dashboard pattern they describe. The earlier notes add a warning that the fashionable alternative, cream with terracotta, is becoming the next default (R28).
 
 **What works and is kept.** The familiar six-region layout; state shown by shape as well as colour; the primary action at the bottom right; the colours of the part, stock and paths in the view; the view tools as a strip and not an overlay; the line “Verify G-code before running it”; the Messages, Results and Jobs tabs; IBM Plex as the typeface.
 
@@ -121,7 +123,7 @@ One frame holds every workspace. It has six regions, and each has one job. Sizes
 
 ![The proposed frame in the Operations workspace with ten numbered pins](wireframes/frame-anatomy.png)
 
-*The frame, shown in Operations at 1920 by 1080 in the Iron theme. Pins match the table below.*
+*The frame, shown in Operations at 1920 by 1080 in the Iron theme. Pins match the table below. The view strip keeps a word beside each icon.*
 
 | Pin | Region | Size | Holds | Never holds |
 | --- | --- | --- | --- | --- |
@@ -138,16 +140,18 @@ One frame holds every workspace. It has six regions, and each has one job. Sizes
 - The title bar and the workflow bar become one top bar. The actions that sat at the right of the workflow bar go to where their object is: “Add” in the Operations group heading, Duplicate and Delete in the item’s own menu, the tool library in the Tools menu and in search.
 - The “Needs attention” badge is replaced by three things that say more: a mark on each workspace, the error and warning counts in the bottom bar, and the “Next:” line. Decision 0282 item 6 describes the badge, so this is a change for the owner to decide.
 - The Auto-save switch of decision 0738 moves from the title bar into a small popover that opens from the save state, with Save now and the recovery checkpoints. Also a change to decide.
-- The view toolbar loses 8 px and its text buttons; each icon has a tooltip with its name and shortcut, and every tool is also in the View menu (UI-14).
+- The view toolbar loses 8 px and its boxed groups, and keeps its words: each tool is an icon with a short label, its tooltip adds the shortcut, and every tool is also in the View menu (UI-14). Single-colour icons without labels drew some of the longest complaints the research found (BL4), and labels are praised where they are kept (MT5).
 - The tray is closed to its rail by default, except where its first tab is the workspace’s instrument and there is something to show (Playback in Simulate, Setup checks in Setup). A new error does not open it: the count in the bottom bar changes and can be clicked.
 - The legend strip under the view on Model and Setup is replaced by the key overlay in the view.
 
 **Rules that hold in every workspace.**
 
 - Panels resize by their splitters and collapse with Ctrl 1, Ctrl 2 and Ctrl 3, as today. Sizes and collapsed states are kept per user (UI-15).
+- Panels stay in their places. They do not float over the view and do not detach. A collapsed panel always leaves a rail to click, and View > Reset layout puts every panel back at its default size. Floating panels slowed Figma’s daily users until it went back to fixed ones (FG1, FG2), and a panel that has vanished is among the most common reports about Fusion, FreeCAD, BobCAD and Rhino 8 (FU8, FR1).
 - The primary action is the only filled button on the screen and is always the right-most control of the bottom bar. A second action sits to its left, unfilled. Decision 0282 item 2 fixes the two on Simulate.
 - The “Next:” line names the earliest thing the job still needs, in the words of the button that does it. It is a hint, never a gate.
 - In a window narrower than about 1500 px, the menus fold into one Menu button, the view strip drops its labels, and the side panels take 264 and 340 px. Below the 1366 by 768 threshold the existing rule applies: the tray collapses, then the inspector. Nothing smaller is promised (UI-16).
+- On macOS the menus are also in the system menu bar, and Settings is where the system puts it. SolidCraft was asked for this the day after its first wide coverage (SC7, SC8). It needs a native menu crate, so it is an open question.
 
 ![The Operations workspace in a 1366 by 768 window](wireframes/operations-1366.png)
 
@@ -191,6 +195,11 @@ Tool windows keep the rule of decision 0029 item 17: their own operating-system 
 5. Is it another way to see the whole project? It is a panel tab.
 6. Only if it is a stage of the job with its own view of the part is it a workspace.
 
+**Two rules for places, from the research.**
+
+- A task that needs the user to see or click the part is never a sheet over the view. It is a card in the inspector or a mode. Dialogs that cover the model are a long-running complaint about Onshape, Creo, NX, SOLIDWORKS and Rhino 8 (ON2, DG1), and no complaint was found about a docked panel. A tool window that previews in the view, such as Import, opens beside the view.
+- A tab looks like a tab: the open one joins the content beneath it. Fusion’s 2019 toolbar was tabbed without looking it, and users asked Autodesk to make that obvious (FU2).
+
 **Home.** Three columns and nothing else: start (new project, open, import a model, recent projects); learn (example projects that open ready to simulate, and the first job in five steps); and “New in this version”, which lists what moved or was renamed. Search also knows the old names, so a tutorial written for an earlier version still leads somewhere. Home is the UI-23 start page. It reads no network (NFR-09): everything on it ships with the program.
 
 **The Guide tab.** The second tab of the project panel shows the job as steps with their state, and the guide page for whatever is selected, from the user guide that ships with the program. It is how Sam follows an order without a wizard taking over the window, and Priya never has to open it.
@@ -218,7 +227,9 @@ The idea in one line: **the frame is the instrument, the part is the light.** Th
 - Surfaces are warm neutral greys in five steps. Regions are separated by a step of tone and a 1 px gap, not by boxes.
 - Blue has one family of jobs: the single primary action, the selected row, the keyboard focus and links. Toggles, open tabs and the open workspace are shown by tone and weight, not by blue.
 - State colours (green, amber, red, light blue) only ever appear with their shape.
-- The view keeps its own cool gradient and the role colours of specification section 7.4 in both themes, so a path is the same colour in a screenshot whatever the theme, and the part sits in its own light.
+- The view has its own group of tokens: its background and the role colours of specification section 7.4. The role colours are the same in both themes, so a path is the same colour in a screenshot whatever the theme, and the part sits in its own light.
+- How dark the view’s background is belongs to the user, as a setting apart from the theme. Dark geometry on a dark background is hard to see and users ask for a neutral grey (FU18); SolidCraft keeps the two apart for the same reason (SC24).
+- A high-contrast set is the answer for users with low vision, who ask for stronger colours they control (FU18). It is not drawn here. The token tiers make it a third set of values and not a redesign.
 
 | Pair | Iron | Paper | Needed |
 | --- | --- | --- | --- |
@@ -234,21 +245,29 @@ The idea in one line: **the frame is the instrument, the part is the light.** Th
 
 The check changed the first draft: caption text was 4.0 : 1 and was lightened, field outlines were 2.0 : 1 and got their own token, and Paper’s green was darkened. The white-on-blue pair in Iron has no margin and must not be made lighter.
 
-**Type.** IBM Plex stays, bundled as today. Three cuts, each with one job: **Sans** for names, headings and running text; **Sans Condensed** for the one-line answers, captions and dense labels, where it fits more words into the same width; **Mono** for every number, code and key. Sizes are 15 (the selected item’s name), 13 (everything else) and 12 or 11 (captions and codes). Headings are sentence case in semibold. There are no uppercase labels and no letter-spacing anywhere. The condensed cut is new to the bundle and is an open question.
+The figures are held to WCAG 2.2. APCA is used only as a second check on colours that already pass, because the contrast method of the WCAG 3 draft is undecided (DS6).
+
+**Type.** IBM Plex stays, bundled as today. Three cuts, each with one job: **Sans** for names, headings and running text; **Sans Condensed** for the one-line answers, captions and dense labels, where it fits more words into the same width; **Mono** for every number, code and key. Sizes are 15 (the selected item’s name), 13 (everything else) and 12 or 11 (captions and codes). Headings are sentence case in semibold. There are no uppercase labels and no letter-spacing anywhere, and Mono is never used for a label or a heading: small monospace labels over headings are among the named marks of a generated interface (AI2). The condensed cut is new to the bundle and is an open question.
 
 **Shape and space.** Corners are 2 px, 3 px on a sheet. Lines are 1 px. There are no shadows inside the frame; only a popover or a sheet, which really is above the window, has one. Spacing is on a grid of 4. Chips are rectangles, never pills.
 
-**Density.** Two settings, kept per user: *Comfortable* (30 px rows, 28 px controls, 13 px text) and *Compact* (24, 24, 12). Compact is not a different layout; it is the same tokens at smaller values. Density is a new setting with no requirement behind it yet.
+**Density.** Two settings, kept per user: *Comfortable* (30 px rows, 28 px controls, 13 px text) and *Compact* (24, 24, 12). Compact is not a different layout; it is the same tokens at smaller values. Density is a new setting with no requirement behind it yet. Experienced users ask for it where it is missing: JetBrains added a compact mode in answer to complaints about its new interface (DS8, DS9).
 
 ![The Operations workspace in the Paper theme at compact density](wireframes/operations-light-compact.png)
 
 *Operations in Paper at Compact density. The view keeps its own light.*
 
-**Icons.** One set, drawn on a 20 px grid with a 1.5 px stroke and square ends, in the text colour. An icon stands alone only in the view strip and the top bar, always with a tooltip that gives its name and shortcut. Elsewhere a word sits beside it. Each strategy has a small glyph that draws its pattern (a helix, rings, a zigzag), so a plan can be read down its left edge.
+**Icons.** One set, drawn on a 20 px grid with a 1.5 px stroke and square ends. Three rules come from the research, where single-colour icons that differ only in fine detail are one of the best-documented complaints (BL4) and labels are valued wherever they are kept (MT5, DS8).
+
+1. A word sits beside every icon by default, in the view strip as elsewhere. Labels drop only in a narrow window or when the user turns them off, and the tooltip always gives the name and the shortcut. An icon stands alone only where its mark is universal: Undo, Redo, History, collapse, add, show or hide, and an item’s menu.
+2. Each icon is recognisable by its outline at 16 px. The gallery shows the whole set side by side so that two that look alike are caught.
+3. An icon may carry one second colour from the view’s roles where that colour is its meaning: amber for a cut path, cyan for the axis. These two-tone icons are specified here and not yet drawn.
+
+Each strategy has a small glyph that draws its pattern (a helix, rings, a zigzag), so a plan can be read down its left edge.
 
 **Numbers.** A quantity always shows its unit. Lengths show three decimals in a field and as few as tell the truth in an answer (“0.45 apart”). Thousands are grouped (“18,507 moves”). Where a value came from is said in small text inside the field (“from the tool”), never joined to the number.
 
-**Motion.** Nothing moves to decorate. A panel opens at once; a popover fades in 120 ms; progress is drawn on a scale. Nothing the user must wait for is animated.
+**Motion.** Nothing moves to decorate. A panel opens at once; a popover fades in 120 ms; progress is drawn on a scale. Nothing the user must wait for is animated. Pointing at a control changes its tone by one step and moves nothing (BL7).
 
 **What is deliberately avoided, and why.**
 
@@ -259,8 +278,12 @@ The check changed the first draft: caption text was 4.0 : 1 and was lightened, f
 | Cards with rounded corners and shadows, and cards inside cards | Boxes replace hierarchy; height is lost to padding |
 | Pills and badges for facts | They look pressable and are not |
 | Gradients, glass and glow in the frame | They compete with the part |
-| Icons with no label and no tooltip | Sam cannot guess, and Priya cannot search for a picture |
+| Icons without labels, or told apart only by fine detail in one colour | Sam cannot guess, and Priya cannot search for a picture |
 | Cream with terracotta, or any other look of the moment | It would only swap one default for the next (R28) |
+| Small monospace labels over headings | A named mark of a generated interface (AI2). Mono is for numbers, codes and keys |
+| Panels that float over the view, and dialogs over the part | Slower for people who use the program all day (FG1), and resented where the dialog hides what must be clicked (ON2) |
+| A value that changes when the mouse wheel passes over it | A silent edit with no record of the old value; disliked in every program that has it (FR8, SW1) |
+| A message that fades, or that is shown only far from the work | It is missed (MT12) |
 
 ## Components
 
@@ -275,8 +298,8 @@ Every screen is built from the parts below, and a screen that needs something el
 | Answer card | One question about the selected item, with its settings inside | Title is the question’s subject (“Where to cut”). Closed, it shows the answer as one line built from the values. A number when the order matters (Setup’s parts), an icon when it does not. One card is open at a time unless the user pins more. A warning or error mark sits by the title when something inside needs it |
 | Outcome strip | What the last run produced and whether it still matches | Always directly under the item’s name and kind. A mark, a state in words with the reason (“Stale · stepover changed”), the figures in mono, and the one action that fixes it |
 | Needs line | Something missing that stops the item being used | Amber, one line, says what is missing and has a link that goes to it. Never used for advice |
-| Note | Something the program cannot do or check | A dashed outline and a short title: “At the machine” for what the user must do there, “Not checked” for where the checking stops. The same two titles everywhere (NFR-12) |
-| Field | One value | Label left, value in mono, unit at the right. Small text in the field says where the value came from. A dot before the label marks a value changed from its default, with reset in its menu (UI-19). States: focus, needs an answer, error with the reason beneath, worked out (dashed, not typeable), not applicable (dimmed, with why) |
+| Note | Something the program cannot do or check | A dashed outline and a short title in semibold Sans: “At the machine” for what the user must do there, “Not checked” for where the checking stops. The same two titles everywhere (NFR-12) |
+| Field | One value | Label left, value in mono, unit at the right. Small text in the field says where the value came from. A dot before the label marks a value changed from its default, with reset in its menu (UI-19). States: focus, needs an answer, error with the reason beneath, worked out (dashed, not typeable), not applicable (dimmed, with why). The mouse wheel never changes a value; over a field it scrolls the panel (FR8, SW1) |
 | Segmented choice | Two or three exclusive choices | Words, not icons. Four or more become a list |
 | Level switch and settings search | How much of the cards is shown | “Basic” and “All”, then a search of this item’s settings. A setting that is changed, in error or needed is shown whatever the switch says. “+ n more settings” at the foot of a card opens the rest of that card only |
 | Help foot | What the focused setting means | A small picture and two sentences at the foot of the open card, for the field that has the focus. Follows the keyboard as well as the pointer (UI-14) |
@@ -284,12 +307,12 @@ Every screen is built from the parts below, and a screen that needs something el
 | Chip | A short fact beside a name | Mono for codes (T204, G54), condensed for words. Rectangular. Not pressable |
 | Status mark | The state of an item | Seven states, each with its own shape: up to date, stale, running, finalising, warning, error, off (UI-11). The same seven in the panel, the workspace bar, the tray and the outcome strip |
 | Project row | An item in the project panel | Name, a second line that answers “what is it”, a time or chip, a mark. Operations add a checkbox, a strategy glyph and a drag handle. Tool changes are drawn as dashed separators between rows |
-| Tray tabs and message row | Lists under the view | A mark, the item’s name in bold, what happened in plain words, and “Show”. Counts are plain numbers beside the tab’s name |
+| Tray tabs and message row | Lists under the view | A mark, the item’s name in bold, what happened in plain words, and “Show”. The open tab joins the list beneath it, so it reads as a tab. Counts are plain numbers beside the tab’s name |
 | The rule | Anything with a length in time or distance | Segments for operations above, ticks beneath, the datum mark at the current place |
 | Mode bar | A mode in the view | Centred at the top of the view, in the action blue: what a click does, a count where it helps, Done with Enter, Cancel with Esc |
 | Readout | Positions and measurements in the view | Axis letters keep their axis colours; a caption says what is being read and in which work offset |
 | Popover | A short list from one control | Rows of 30 px with the shortcut at the right. Closes on a choice, a click outside or Esc |
-| Sheet | The contents of a tool window | Title names the task. One filled button, at the right of the foot, named for what it does (“Write G-code”, never “OK”). Cancel beside it. What will happen first is said in the body (“1 operation is stale and will be generated first”) |
+| Sheet | The contents of a tool window | Only for a task that does not need the part in sight. Title names the task. One filled button, at the right of the foot, named for what it does (“Write G-code”, never “OK”). Cancel beside it. What will happen first is said in the body (“1 operation is stale and will be generated first”) |
 | Bottom bar job | Work in progress | A running mark, what is being done, progress on a scale with a percentage, and Stop as the filled button while it runs |
 
 **States every interactive component has:** rest, pointer over, pressed, keyboard focus (a 1 px ring in the link blue, never removed), disabled (dimmed, with the reason in its tooltip), and where it applies selected, changed, needed and error. The provisional research found a complaint in SolidCraft’s tracker that buttons gave no feedback when pointed at or pressed (R6); the gallery described under *Growing the program* exists so that every state can be seen and checked.
@@ -318,8 +341,8 @@ The question “did that take effect, and can I take it back?” has one answer 
 The undo history of decision 0712 is kept as it is: a popover from the top bar or Ctrl H, newest first, the current step marked (here with the datum mark), undone steps in italics, and a green line at the last save. This adds the rules around it.
 
 - **What is in history:** every project edit. Model, setup, operation, selection-set and project-tool changes; adding, deleting, reordering, renaming, switching on and off.
-- **What is not:** the camera, what is shown or hidden, the selection, the open workspace, panel sizes, display units, preferences. Generating and simulating are not steps either: results follow the settings, so undoing a setting marks its result stale again.
-- **Undo never moves the user.** If the change being undone is in another workspace, the user stays where they are. The bottom bar says what happened, “Undid: Set stepover (2 Finish)”, with Show and Redo. Complaints elsewhere are that undo does not say what it will undo (R24); the Undo button’s tooltip names the step for the same reason.
+- **What is not:** the camera, what is shown or hidden, the selection, the open workspace, panel sizes, display units, preferences. Generating and simulating are not steps either: results follow the settings, so undoing a setting marks its result stale again. Users of drafting programs ask repeatedly for view changes to stay out of undo (UN1).
+- **Undo never moves the user.** If the change being undone is in another workspace, the user stays where they are. The bottom bar says what happened, “Undid: Set stepover (2 Finish)”, with Show and Redo. One poster argues the other way: record the view, so that the user sees what is being undone (UN2). Saying what was undone, with Show beside it, answers that without putting the camera in history. Complaints elsewhere are that undo does not say what it will undo (R24); the Undo button’s tooltip names the step for the same reason.
 - **No “are you sure” for what undo restores.** Deleting an operation, a setup or a selection set just happens and is announced with Undo beside it.
 - **Questions are kept for what cannot be undone:** overwriting a file on disk, discarding recovery data, closing with unsaved changes, deleting a library entry that projects use.
 - **Libraries** (tools, machines) are outside the project, so their edits are drafts in their own window and are not in the project’s history.
@@ -330,8 +353,9 @@ The undo history of decision 0712 is kept as it is: a popover from the top bar o
 
 ### Saving and recovery
 
-- The top bar always shows the project’s name and “Saved” or “Edited, not saved”. Nothing saves by itself unless Auto-save is on (decision 0738, unchanged).
-- Recovery checkpoints follow PRJ-08 and decision 0243, unchanged. One rule is added from the research: checkpoints carry on while a sheet is open or a job runs. Fusion’s autosave stops while a command dialog is open, by Autodesk’s own account, and lost work is the result users report most (R25).
+- The top bar always shows the project’s name and “Saved” or “Edited, not saved”, and says whether Auto-save is on. Nothing saves by itself unless Auto-save is on (decision 0738, unchanged). Lost work is the complaint users are angriest about (grade A), and the Fusion user who lost eight hours had assumed the program saved by itself (FU14).
+- Recovery checkpoints follow PRJ-08 and decision 0243, unchanged. One rule is added: checkpoints carry on while a sheet is open or a job runs. Fusion’s recovery save does not run while a command is active (FU15).
+- A project that has never been saved needs recovery too. Fusion keeps no recovery copy for one (FU16). PRJ-08 keeps its checkpoints in a folder inside the project, so this case is an open question for the owner and not a rule made here.
 - Saving does not clear history (a complaint about other programs, R24).
 - Written files are outside undo. The export sheet says what it will replace before it writes (decision 0240).
 
@@ -345,6 +369,7 @@ The undo history of decision 0712 is kept as it is: a popover from the top bar o
 ### Problems
 
 - A problem is never a dialog. It is a mark on its item, a needs line or an error in the inspector, and a row in Messages (the specification’s principle 5).
+- A refusal is shown where the user is working as well as listed. A refused value is marked in its field with the reason. An action that cannot run says why in the status line beside it, and the line stays until the next action. MitCad’s fading message was missed (MT12), so nothing that matters is shown only for a moment or only in the tray.
 - The counts of errors and warnings are in the bottom bar in every workspace. Clicking one opens the tray on Messages.
 - A message says what happened to which item in plain words, and has “Show”, which opens the workspace, selects the item, opens the card and puts the cursor in the field (decision 0536).
 - A message leaves the list when it no longer applies. An accepted warning stays, listed as accepted.
@@ -368,6 +393,12 @@ One field in the top bar, Ctrl K, searches four things and groups the results un
 
 Choosing a setting goes to it and puts the cursor in its field. UI-17 asks for command search only; settings, other programs’ names and guide pages go beyond it and need the owner’s agreement. The programs looked at in the provisional research each have a command search (R2, R10, R20), and FreeCAD added a search of its preferences in 1.1 (R16).
 
+Three points come from the research report.
+
+- Search crosses workspaces. A Fusion user asked for exactly that when its search was tied to the open workspace (FU21).
+- Each command in the results has “Where is this?”, which opens its menu or panel and points at it, as SOLIDWORKS does (SW5). It teaches the place while it saves the trip, and it is the map for anything a later version moves.
+- Experienced users live in such a search (FU22), and MitCad and Zoo search settings as well as commands (MT3, ZO1). Whether it helps a real beginner was not established, so nothing Sam needs may be reachable by search alone.
+
 ### Help
 
 Help comes in four sizes, smallest first: the one-line answer on a closed card; the help foot for the focused field; “About this strategy” or “About this” as a link that opens the guide page in the Guide tab; and the user guide. None needs the network (NFR-09). There is no tour that takes over the window.
@@ -382,7 +413,7 @@ The shortcut table of specification section 16 is kept whole. Added: every icon�
 
 ### Moving the view
 
-Orbit, pan and zoom should offer presets that match what the user’s hands already know (this program’s own, and those of the common CAD programs), chosen in Settings and offered once on Home. The research found presets expected everywhere (R19). This is a new setting with no requirement behind it and is listed for the owner.
+Orbit, pan and zoom offer presets named after the programs users come from (this program’s own, Fusion, SOLIDWORKS, Onshape, Blender), each with a trackpad variant. They are chosen in Settings and offered once at first run, on Home. Autodesk calls navigation the biggest learning curve in Fusion (FU10, the vendor’s own statement). Five programs in the research ship such presets (FU11, MT3, VC1); one added them after reports that the mouse would not orbit (VC1), and Blender offers its keymaps on its first screen (BL1). This is a new setting with no requirement behind it and is listed for the owner.
 
 ### Settings
 
@@ -543,18 +574,23 @@ Values live in one place, in three tiers, and nothing in the interface code name
 | Component | `card.answer.gap`, `field.height`, `rule.tick.major` | One component, where it needs a value of its own |
 
 - **One file.** The tokens are kept as one JSON file in the Design Tokens Community Group format, whose first stable version was published in October 2025 (R29). A repository check written in xtask confirms that the theme the program builds matches the file, and can print the contrast table above. Rerun’s egui interface keeps its tokens in a comparable way (R30).
-- **Roles in the view** are tokens too, but are the same in every theme.
+- **One function applies them.** A single function sets the whole egui style from the tokens, so that no default egui colour or spacing survives (SC31).
+- **Resolved once, not every frame.** In an immediate-mode interface every widget asks for its colours on every frame. SolidCraft measured that at 24% of a frame, and fixed it by keeping the resolved tokens until the theme changes (SC24, one pull request).
+- **Checked by the build.** The xtask check also fails when a colour is written outside the token files, as a related project’s does (SC32), and when a text pair falls under its contrast figure (SC36). There is no stylesheet to audit, so the check is the audit.
+- **Reloaded while running,** in development builds, so that a token can be tuned on the real window (DS5).
+- **Roles in the view** are tokens too, in their own group, and are the same in every theme.
 - A new colour or size is a new token with a name that says what it is for, never a literal in a screen.
 
 ### One kit, one gallery
 
 - Each component is one function in the interface crate. A screen calls `answer_card`, `outcome_strip`, `field`; it does not lay out its own. SolidCraft, which is also built on egui and wgpu, went the same way and rejects screens that paint their own containers (R3).
 - **A component gallery** is a window in development builds that shows every component in every state, in both themes and both densities. It is where a contributor looks first, where states are checked, and a source for the user guide’s pictures. SolidCraft publishes one (R4).
+- **The kit owns what a custom-drawn interface gets reported for.** SolidCraft’s tracker shows that the reports are not about looking native. They are about missing glyphs drawn as empty boxes (SC13), system file dialogs that froze the program when called synchronously (SC11), and a shortcut recorder that took the first key event (SC15). So the kit has a font fallback for symbols and non-Latin text, calls the system’s file dialogs without blocking the window, and has one tested control for capturing a key.
 - The egui and wgpu rule of the architecture is unchanged: only the interface and viewport crates use them.
 
 ### The check for a new screen
 
-1. Which place is it (workspace, panel tab, tray tab, mode, tool window, popover)?
+1. Which place is it (workspace, panel tab, tray tab, mode, tool window, popover)? If it is a sheet, can the task be done without the part in sight?
 2. Is it built only from the components? If not, which component is being proposed, and does the gallery show it?
 3. Does every item say what it is on one line?
 4. Is the outcome above the settings?
@@ -576,7 +612,7 @@ Each task below was walked through on the wireframes twice, once as Sam and once
 | No. | Task | As Sam | As Priya | Result |
 | --- | --- | --- | --- | --- |
 | 1 | From first launch to a G-code file | Opens an example from Home, sees a finished job with four green marks, then starts their own and follows “Next:” | Ignores Home’s middle column, drops a model on the window, works along the bar with Alt 1 to 4 | Holds. Home needed the example column to be first for Sam and skippable for Priya, which three columns give |
-| 2 | Find a setting known by another name | Types “how deep” and finds nothing useful; types “depth” and finds “Depth of cut” | Types “stepdown” and “lead-in” and is taken to our names | Holds for Priya only because search knows other programs’ names. Plain-language questions (“how deep”) are not promised |
+| 2 | Find a setting known by another name | Types “how deep” and finds nothing useful; types “depth” and finds “Depth of cut” | Types “stepdown” and “lead-in” and is taken to our names | Holds for Priya only because search knows other programs’ names. Plain-language questions (“how deep”) are not promised, and the research could not show that search helps beginners, so Sam’s route also has to work by reading the cards |
 | 3 | Change the stepover, see the effect, change their mind | Sees the dot, the amber diamond and “Stale · stepover changed”; presses the filled button; later presses Undo and reads what was undone | Wants the old and new time side by side before regenerating | Holds for Sam. For Priya the outcome strip shows “Last run” figures but no comparison after the new run: noted for the Operations work |
 | 4 | A problem appears while in another workspace | Notices the count in the bottom bar change; clicks it; presses Show; lands on the field | Reads the message, presses Show, fixes it by keyboard | Holds. It is the reason for the rule that undo and messages never move the user without being asked |
 | 5 | Work on a 1366 by 768 laptop in a bright garage | Switches to Paper; the labels leave the view strip and the icons need their tooltips | Uses Compact; collapses the project panel with Ctrl 1 | Holds, after two changes: the narrow layout was overflowing in the first draft, and the light theme’s caption and green were too faint |
@@ -605,26 +641,83 @@ Each task below was walked through on the wireframes twice, once as Sam and once
 - Priya has no way to customise shortcuts or the view strip, and no comparison of a result before and after a change.
 - Nothing here was tried by a person. The first build of the frame should be put in front of one newcomer and one machinist before the components are multiplied.
 
+## What the research changed
+
+The research report of 16 December 2026 contradicts none of the twenty statements this design rests on, and it changed the specification in fourteen places. It supports ten statements, supports five in part, is mixed on one and found no direct evidence for four. Grades are the report’s: A for many independent sources, B for several, C for one or two. The codes lead to the sources at the end.
+
+### Changes made
+
+| No. | What the report found | Grade | Change made here | Section |
+| --- | --- | --- | --- | --- |
+| 1 | Single-colour icons that differ in fine detail are hard to tell apart, and labels are valued (BL4, MT5, DS8) | A for Blender, B overall | The view strip keeps its labels; icons must differ in outline; one second colour is allowed where it is the meaning | The window; Visual language |
+| 2 | A mouse wheel that changes a value while the user scrolls a panel is disliked everywhere (FR8, SW1) | A | The wheel never changes a value | Components |
+| 3 | Panels vanish, and “reset layout” does not always bring them back (FU8, FR1) | A | Panels stay in their places, a collapsed panel leaves a rail, and View > Reset layout exists | The window |
+| 4 | Floating panels slow people who use a program all day (FG1, FG2) | A | Nothing floats over the view by default; stated as a rule | The window; Visual language |
+| 5 | Dialogs over the model are a long-running irritation (ON2, DG1) | B | A task that needs the part in sight is never a sheet | Workspaces; Components |
+| 6 | Lost work is what users are angriest about; recovery was missing while a command was active and for files never saved (FU14, FU15, FU16) | A | The save state says whether Auto-save is on; checkpoints run while a sheet is open; the never-saved case goes to the owner | Saving and recovery |
+| 7 | Small monospace labels over headings are a named mark of a generated interface (AI2) | B | Note titles changed from Mono to Sans in every wireframe; Mono is kept for numbers, codes and keys | Visual language; Components |
+| 8 | Dark geometry on a dark view is hard to see, and users with low vision ask for colours they control (FU18, SC24) | A for demand, B for the caveat | The view’s background is a setting apart from the theme; a high-contrast set is planned | Visual language |
+| 9 | On macOS a custom-drawn program is asked for the system menu bar at once (SC7, SC8) | C, one product | A platform rule and an open question | The window |
+| 10 | Redesigns land best with a long opt-in period, a way back and a map from old to new (DS8, FG4, RH2) | B | The current look stays selectable for a period; “Where is this?” in search; an opt-in period for the frame goes to the owner | Delivery; Search |
+| 11 | A message that fades, or sits far from the work, is missed (MT12) | C | Refusals are shown where the user is working as well as listed | Problems |
+| 12 | In egui the costs are token lookups on every frame, fonts, file dialogs and key capture (SC24, SC13, SC11, SC15) | B, one product | Token rules, three duties for the kit, and four more items in the spike | Growing the program; Delivery |
+| 13 | Navigation presets named after other programs are expected (FU11, VC1, BL1) | B | Presets are named by program and offered at first run | Moving the view |
+| 14 | Search is how experienced users reach commands; its help to beginners is unproven (FU22, FU21) | B, C for beginners | Search crosses workspaces; nothing Sam needs is reachable by search alone | Search; Persona tests |
+
+### The twenty statements
+
+| No. | Statement, shortened | Verdict | Grade | What it means here |
+| --- | --- | --- | --- | --- |
+| H1 | A visible order helps beginners and does not bother experts, if every stage opens at any time | No direct evidence; supported indirectly | C | The workspace bar and “Next:” stay. This is the first thing to test with people |
+| H2 | Undo, save, view and search in fixed places are valued | Supported | C | One top bar in every workspace |
+| H3 | A tree on the left, the model in the middle and properties on the right is expected | Supported | B | The six regions are kept |
+| H4 | Docked panels with a live preview are preferred to dialogs over the model | Supported | B | Change 5 |
+| H5 | Command search serves experienced users and helps beginners | Supported for experienced users; unproven for beginners | B, C | Search stays and is never the only route |
+| H6 | Navigation differences are a leading early complaint; presets are praised | Supported | B | Change 13 |
+| H7 | Icon-only toolbars hurt beginners; labels with a way to hide them are preferred | Supported in part | B | Change 1 |
+| H8 | A hobby user who sees no toolpath in fifteen minutes gives up | No evidence for the figure; the direction is supported | C | Examples on Home stay; no time is promised |
+| H9 | Experts want density, beginners fewer controls; hide settings, never commands | First half supported; nothing on the second | B, none | Compact stays. Basic and All rests on the Operations review, not on this research |
+| H10 | Backlash follows what moved without a map | Supported | B | Change 10 |
+| H11 | Undo covers project edits and not the camera; a visible history is valued | Mostly supported for the camera; nothing on history lists | B, none | The undo rules stay. The History popover rests on decision 0712 |
+| H12 | Lost work is among the most damaging experiences | Supported | A | Change 6 |
+| H13 | Floating toolbars look modern and cost discoverability | Supported | A | Change 4 |
+| H14 | Fixed regions that collapse and resize, with a reset, are enough | Mixed: a two-monitor minority asks firmly for panels that detach | B | Change 3; detaching is an open question |
+| H15 | A lasting “what next” hint helps beginners and irritates experts | No evidence | none | “Next:” stays one quiet line. Whether it can be switched off is left to testing |
+| H16 | One list of problems with links is preferred to pop-ups and consoles | Weakly supported | C | The list stays, with change 11 |
+| H17 | Quiet interface colours let the model and the paths stand out | Supported | B | Principle 5 |
+| H18 | Familiar structure matters more than familiar looks | Supported for structure; thin for looks | B, C | The look may be ours. Places do not move without a reason |
+| H19 | A custom-drawn interface is accepted if text is sharp, shortcuts follow the platform and file dialogs are the system’s | Supported, from one product | B | Changes 9 and 12 |
+| H20 | Showing the simulated result and naming what is not checked builds trust | No direct evidence | none | The two notes stay because NFR-12 asks for them, not because research proves trust |
+
+### Still unproven
+
+- **Beginners were not heard.** The report reached no Reddit, YouTube or Discord page, and little from Makera owners. What Sam needs rests on the two reviews and on walkthroughs.
+- **Whether the Datum look will be liked.** The report supports quiet colours and familiar structure. It also found that a distinctive look is praised mainly where it follows conventions its users know, and that Figma’s rounded floating panels were disliked as “purely aesthetic” (FG4). Each of the three devices has to carry meaning every time it is used.
+- **Polish ahead of substance.** Readers of SolidCraft’s coverage distrusted a polished surface they thought hid problems, and tied it to machine-written code and documentation (SC3). A better-looking window raises what users expect of the checking behind it.
+- **The filled primary button.** JetBrains removed a bright blue fill from a routine button after feedback (DS8, one source). The fill is kept here for the one action that moves the job forward; it should be watched in the first tests.
+- **The order of work, the “Next:” line and levels of settings** (H1, H15 and the second half of H9) have no evidence either way.
+
 ## Delivery
 
-Nothing below has started, and none of it starts without the owner’s decisions. The order is chosen so that each phase leaves the program whole and the earliest phases carry the least risk.
+Only the research of phase 0 is done. Nothing else has started, and none of it starts without the owner’s decisions. The order is chosen so that each phase leaves the program whole and the earliest phases carry the least risk.
 
 | Phase | What | Changes for users | Risk |
 | --- | --- | --- | --- |
-| 0 | Run the research prompt with a wider-access agent; the owner answers the open questions; revise this document | None | None |
-| 1 | A decision record for the direction; a spike for the three egui unknowns (condensed cut, painted workspace bar, popover focus) | None | Low |
-| 2 | Tokens only: the tokens file, the xtask check, Iron’s colours, sentence-case headings, the corner and line rules. No layout change | The window looks different and works the same | Low. Most of the “generic” impression goes here |
-| 3 | The frame: one top bar, the view strip as icons, the tray rail, the bottom bar, the status line | Things move; “New in this version” and search by old names ship in the same release | Medium |
+| 0 | The research report and the revision that follows it (both done, 16 December 2026); the owner answers the open questions | None | None |
+| 1 | A decision record for the direction; a spike for the seven egui unknowns (the condensed cut at small sizes, the painted workspace bar, popover focus, the mouse wheel over number fields, glyph fallback, system file dialogs called without blocking, the macOS menu bar) | None | Low |
+| 2 | Tokens only: the tokens file, the xtask check, Iron’s colours, sentence-case headings, the corner and line rules. No layout change | The window looks different and works the same. The current look stays selectable as a theme for a period | Low. Most of the “generic” impression goes here |
+| 3 | The frame: one top bar, the view strip with labelled icons, the tray rail, the bottom bar, the status line | Things move; “New in this version” and search by old names ship in the same release, after an opt-in period if the owner agrees | Medium |
 | 4 | The components and the gallery: answer card, outcome strip, needs line, note, fields. Setup (#1274) and Operations (#1286) adopt them as that work is built | The reviews’ layouts arrive in one style | Medium |
 | 5 | Search over settings and other names; the Guide tab; Home | New ways in | Medium |
 | 6 | Paper (issue #727), Compact, and the accessibility work the components prepare for (issue #579) | Choice of theme and density | Low to medium |
 
-**Documents an accepted version would touch.** The UI specification’s sections 2 to 10 and 14 to 16, and its section 20 mockups; requirements only where the owner agrees new ones (density, navigation presets, the wider search, the Guide tab); the user guide’s pictures and its pages on the window, which would need recapturing in the same change as phases 2 and 3; and a decision record for each of the points below that the owner accepts. The decisions named under *Open questions* would be amended, not contradicted.
+**Documents an accepted version would touch.** The UI specification’s sections 2 to 10 and 14 to 16, and its section 20 mockups; requirements only where the owner agrees new ones (density, navigation presets, the wider search, the Guide tab, the view background); the user guide’s pictures and its pages on the window, which would need recapturing in the same change as phases 2 and 3; and a decision record for each of the points below that the owner accepts. The decisions named under *Open questions* would be amended, not contradicted.
 
 **Risks.**
 
-- *Users who know the current window.* Redesigns that moved things cost Fusion, Blender and Mastercam goodwill (R13, R17, R18). The answer is in phase 3: move things once, say where they went, and let search find old names.
-- *egui.* Everything drawn here is ordinary immediate-mode drawing, but three items are unproven and are the phase 1 spike.
+- *Users who know the current window.* Redesigns that moved things cost Fusion, Blender, Mastercam and Rhino goodwill (R13, R17, R18, RH1). Those that went well gave a long opt-in period, a way back and a map. JetBrains made its new interface the default for existing users only when 87% had already chosen it (DS8), and Figma kept a switch back to the old one (FG4). The answer is in phases 2 and 3: keep the old look selectable for a time, move things once, say where they went, and let search find old names and show where a command lives.
+- *egui.* Everything drawn here is ordinary immediate-mode drawing, but seven items are unproven and are the phase 1 spike. SolidCraft’s reception shows where the reports come from: fonts, file dialogs and key capture, not a window that does not look native (SC2, SC3).
+- *Polish ahead of substance.* A window that looks finished raises what users expect of the checking behind it (SC3). Principle 4, the two notes and plain wording have to keep pace with the look.
 - *Two descriptions.* If the specification and the tokens file disagree, the system has failed. The xtask check and the gallery exist to prevent that.
 - *Scope.* A design system invites polishing. The measure of each phase is the persona tasks, not the pixels.
 
@@ -643,10 +736,14 @@ Each point departs from an accepted document or adds something no requirement as
 | 7 | Apply a valid value when its field is left, with no Keep, Discard or Cancel question, and make the workholding draft ordinary edits? | Decision 0233; specification sections 8 and 11.7 | Yes, but only after checking the cases that led to 0233 (issue 304) against the undo rule |
 | 8 | Does a one-line legend of the marks on screen, with “All marks” beside it, meet “a legend that stays visible”? | UI-11 | Yes |
 | 9 | Add IBM Plex Sans Condensed to the bundled fonts? | Bundle size; the fonts’ licence is the same as the Plex cuts already shipped | Yes, if the spike shows it reads well at 12 px in egui; otherwise Sans at 12 with shorter answers |
-| 10 | Which of these get a requirement: a density setting; navigation presets; search over settings, other programs’ names and guide pages; the Guide tab; sums typed into fields? | Requirements, UI group | Density, presets and the wider search, yes. The Guide tab after Home. Sums, no |
+| 10 | Which of these get a requirement: a density setting; navigation presets; search over settings, other programs’ names and guide pages; the Guide tab; the view background as a setting of its own; a high-contrast theme; sums typed into fields? | Requirements, UI group | Density, presets, the wider search and the view background, yes. The Guide tab after Home. High contrast with the accessibility work. Sums, no |
 | 11 | Search (UI-17), levels of settings (UI-19) and the light theme (UI-20) are P2, and this system leans on the first two. Raise them? | Requirements priorities | Raise UI-17 and UI-19. Leave UI-20 |
 | 12 | Keep tokens in one file in the Design Tokens format with an xtask check, and build a component gallery into development builds? | Architecture section 12 (repository layout); decision 0678 for the check | Yes |
-| 13 | What happens next: who runs the research prompt, when the Simulation review folds in, and whether this stays a design review on its branch or becomes a pull request with a decision record? | Process | Research first, then one revision, then a decision record for points 1 to 12 |
+| 13 | What happens next: when the Simulation review folds in, whether a second research pass goes after the voices this one missed (Reddit, YouTube, Makera owners), and whether this stays a design review on its branch or becomes a pull request with a decision record? | Process | A decision record for points 1 to 12 and 14 to 17. Then put the first build of the frame in front of one newcomer and one machinist, which will say more than another desk study |
+| 14 | On macOS, put the menus in the system menu bar as well, and Settings where the system puts it? | A native menu crate that is not in the crate selection (NFR-14); specification section 3 | Yes, after the spike. The menus in the window stay on Windows and Linux |
+| 15 | Keep the current look selectable while the new tokens settle, and offer the new frame as an opt-in for one release before it becomes the default? | Delivery phases 2 and 3; two frames to maintain for that release | The old look as a theme, yes: it costs one set of tokens. The opt-in frame only if the spike shows both frames can share the components |
+| 16 | Should panels detach into their own windows for users with two monitors? | Specification section 3; UI-15 | Not at first. The research is mixed: lost panels are common, and a two-monitor minority asks firmly. Revisit when users ask |
+| 17 | Does a project that has never been saved get recovery checkpoints? | PRJ-08; decision 0243, which keeps checkpoints in a folder inside the project | Check what happens today. If there are none, either keep them in a per-user folder until the first save, or have the save state say “Not saved yet: no recovery” |
 
 ## Sources
 
@@ -655,9 +752,9 @@ Each point departs from an accepted document or adds something no requirement as
 - Issues: [#1274 Setup review](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1274), [#1286 Operations review](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1286), [#1162](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1162), [#989](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/989), [#727](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/727), [#579](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/579).
 - Review reports: `design-reviews/1274-setup-placement/` at commit `847f475` and `design-reviews/1286-operations-workflow/` at commit `a4ee531`.
 - `docs/ui-design/ui-specification.md`; `docs/requirements.md`; decisions 0029, 0038, 0127, 0173, 0233, 0240, 0243, 0282, 0536, 0706, 0711, 0712, 0737 and 0738 in `docs/decisions/`.
-- This review’s folder, `design-reviews/ui-design-system/`: the research prompt, the provisional research notes with all 34 findings, the wireframes and their HTML sources.
+- This review’s folder, `design-reviews/ui-design-system/`: the research prompt, the research report of 16 December 2026 with its full list of sources, the provisional research notes with all 34 findings, the wireframes and their HTML sources.
 
-**On the web (provisional: read from search summaries, not from the pages).** Only the findings this document cites are listed; the folder has the rest.
+**From the earlier provisional notes (R codes; read from search summaries, not from the pages).** Only the findings this document cites are listed; the folder has the rest.
 
 | Ref | Finding | Source |
 | --- | --- | --- |
@@ -674,3 +771,28 @@ Each point departs from an accepted document or adds something no requirement as
 | R27, R28 | The marks of a generated interface, and the next default | [925 Studios](https://www.925studios.co/blog/ai-slop-design-tells), [StrictThemes](https://strictthemes.com/guides/ai-slop-ui-tells/), [audit tool](https://github.com/funboy322/avoid-ai-design) |
 | R29 | Design Tokens format, first stable version, 28 October 2025 | [specification](https://www.designtokens.org/tr/2025.10/) |
 | R30 | Rerun’s design tokens for egui | [re\_ui](https://docs.rs/re_ui) |
+
+**From the research report of 16 December 2026 (letter codes).** One research session; most pages were read from the search extract and not opened. Only the sources this document cites are listed. `research-report.md` in the folder has all of them and says which pages were opened.
+
+| Code | What it supports | Source |
+| --- | --- | --- |
+| FG1, FG2, FG4 | Figma UI3: floating panels found slower for daily users and made fixed again; a switch back to the old interface; panels disliked as “purely aesthetic” | [FG1](https://www.figma.com/blog/our-approach-to-designing-ui3/), [FG2](https://forum.figma.com/suggest-a-feature-11/launched-fixed-panels-are-back-23789), [FG4](https://forum.figma.com/t/ui3-feedback/77610/14) |
+| FU8, FR1 | Panels that vanish in Fusion and FreeCAD, and resets that fail | [FU8](https://forums.autodesk.com/t5/fusion-support/browser-keeps-disappearing/td-p/10899809), [FR1](https://forum.allaboutcircuits.com/threads/free-cad-windows-lost-wrong-size.185236/) |
+| FU14, FU15, FU16 | Fusion: eight hours of work lost; no recovery save while a command is active; none for a file never saved | [FU14](https://forums.autodesk.com/t5/fusion-design-validate-document/latest-fusion-360-is-unstable-lost-over-8-hours-worth-of-work/m-p/7983172), [FU15](https://forums.autodesk.com/t5/fusion-360-design-validate/autosave-not-working/td-p/6798679), [FU16](https://forums.autodesk.com/t5/fusion-design-validate-document/why-is-auto-recovery-not-working-at-all/m-p/13297875) |
+| FU18, SC24 | Dark mode wanted, with the contrast caveats; SolidCraft keeps the view’s darkness apart from the theme and caches resolved tokens | [FU18](https://forums.autodesk.com/t5/fusion-360-design-validate/dark-mode/td-p/6254347), [SC24](https://github.com/tangency-labs/solidcraft/pull/8935) |
+| FU2, FU21, FU22 | Fusion: tabs that did not look like tabs; search tied to the open workspace; a trainer who rarely uses the toolbar | [FU2](https://forums.autodesk.com/t5/fusion-360-design-validate/the-new-ui-why/td-p/8969869), [FU21](https://forums.autodesk.com/t5/fusion-360-ideastation-archived/shortcut-fo-the-novice/idi-p/5967873), [FU22](https://www.lynda.com/Fusion-360-tutorials/key/2810401/2825307-4.html) |
+| SW5, ZO1, MT3 | Search that shows where a command lives (SOLIDWORKS); search over settings (Zoo, and MitCad’s user guide) | [SW5](https://help.solidworks.com/2025/English/SolidWorks/Sldworks/t_searching_commands.htm), [ZO1](https://docs.zoo.dev/docs/zoo-design-studio/features/workspace/command-bar), [MT3](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md) |
+| FU10, FU11, VC1, BL1 | Navigation as the biggest learning curve (Autodesk’s statement); presets named after other programs; Blender’s keymaps on its first screen | [FU10](https://www.autodesk.com/products/fusion-360/blog/understanding-navigation-and-preferences-in-autodesk-fusion/), [FU11](https://www.autodesk.com/products/fusion-360/blog/quick-tip-pan-zoom-orbit-preferences/), [VC1](https://github.com/muni-works/vcad/pull/1203), [BL1](https://wiki.blender.org/release_notes/2.80/ui/) |
+| BL4, MT5 | Blender 2.8’s single-colour icons; labels under icons in MitCad | [BL4](https://blenderartists.org/t/i-completely-hate-the-new-monochrome-buttons/1148225), [MT5](https://github.com/mitcad/Mitcad/issues/476) |
+| DS8, DS9 | JetBrains: the opt-in rollout and its 87% figure, tool-window names, a bright button removed, compact mode | [DS8](https://blog.jetbrains.com/blog/2024/07/08/the-new-ui-becomes-the-default-in-2024-2/), [DS9](https://blog.jetbrains.com/idea/2023/03/new-ui-enhancements-in-intellij-idea-2023-1/) |
+| BL7 | Blender’s guidelines: keep the interface calm | [BL7](https://developer.blender.org/docs/features/interface/human_interface_guidelines/best_practices/) |
+| FR8, SW1 | The mouse wheel changing values: FreeCAD’s report, and Bambu Studio after removing it | [FR8](https://tracker.freecad.org/view.php?id=377), [SW1](https://forum.bambulab.com/t/feature-request-disable-scroll-wheel-in-prepare-menu/2618) |
+| ON2, DG1 | Dialogs that cover the model in Onshape and Creo | [ON2](https://forum.onshape.com/discussion/5965/more-intelligent-pop-up-window-placement), [DG1](https://community.ptc.com/creo-modeling-questions-5/dialog-boxes-cover-toolbar-19269) |
+| RH1, RH2 | Rhino 8 for Mac: a redesign with no map from old to new | [RH1](https://discourse.mcneel.com/t/rhino-8-for-mac-is-a-massive-regression-in-ui-ux-and-function/175114), [RH2](https://discourse.mcneel.com/t/rhino-8-mac-docking-floating-containers-not-working/168865) |
+| UN1, UN2 | View changes in undo: the request to keep them out, and the dissent | [UN1](https://forum.bricsys.com/discussion/34304), [UN2](https://forum.bricsys.com/discussion/comment/15853) |
+| MT12 | MitCad: a fading message that was missed | [MT12](https://github.com/mitcad/Mitcad/issues/1576) |
+| SC2, SC3 | How SolidCraft was received on Hacker News and Hackaday | [SC2](https://news.ycombinator.com/item?id=50064840), [SC3](https://hackaday.com/2026/10/17/solidcraft-is-parametric-automation-friendly-cad-for-desktop-and-browser/) |
+| SC7, SC8, SC11, SC13, SC15 | SolidCraft’s tracker: the macOS menu bar, system file dialogs, missing glyphs, shortcut capture | [SC7](https://github.com/tangency-labs/solidcraft/issues/2361), [SC8](https://github.com/tangency-labs/solidcraft/pull/4531), [SC11](https://github.com/tangency-labs/solidcraft/pull/1114), [SC13](https://github.com/tangency-labs/solidcraft/pull/2956), [SC15](https://github.com/tangency-labs/solidcraft/issues/5394) |
+| SC31, SC32, SC36, DS5 | One function that applies the tokens; a build that fails on a colour outside them; contrast tested in code; token reload in Rerun | [SC31](https://github.com/wdunn001/pcbcraft/pull/48), [SC32](https://github.com/UCS-Care-Group/projectcraft/pull/21), [SC36](https://github.com/tangency-labs/fieldcraft/pull/869), [DS5](https://docs.rs/crate/re_ui/latest/source/src/hot_reload_design_tokens.rs) |
+| AI1, AI2, AI6 | The named marks of a generated interface | [AI1](https://world.hey.com/kostac/spot-the-slop-a-ui-designer-s-guide-to-fixing-ai-defaults-4c448c9c), [AI2](https://aiweekly.co/alerts/gist-names-eight-llm-ui-smells-blames-rlhf-and-training-data), [AI6](https://cdn.jsdelivr.net/npm/pixelslop@0.3.8/dist/skill/resources/ai-slop-patterns.md) |
+| DS6 | WCAG 2.2 as the standard, APCA as a second check | [DS6](https://adrianroselli.com/2026/04/wcag3-contrast-as-of-april-2026.html) |
