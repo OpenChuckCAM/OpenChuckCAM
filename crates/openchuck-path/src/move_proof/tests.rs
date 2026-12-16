@@ -665,8 +665,19 @@ fn sound_case(c: &SoundnessCase, budget: usize) -> std::result::Result<Read, Tes
             )
         })
         .collect();
+    tally(c, &readings, budget)
+}
+
+/// The readings of the poses of one proven move, in order: every pose is
+/// counted, one not settled is printed and counted, and one read deeper than
+/// the allowance fails the case, whatever was read before it.
+fn tally(
+    c: &SoundnessCase,
+    readings: &[(u32, Reading)],
+    budget: usize,
+) -> std::result::Result<Read, TestCaseError> {
     let mut read = Read::default();
-    for (k, reading) in readings {
+    for &(k, reading) in readings {
         read.poses += 1;
         match reading {
             Reading::Within => {}
@@ -733,31 +744,37 @@ fn req_op_12_a_proven_move_has_no_pose_the_checker_reads_deeper() {
 }
 
 /// Issue #1200: a pose the checker cannot settle within its budget is
-/// counted unsettled, not passed and not failed, and the poses after it on
-/// the same move are still read: with a budget of one piece every pose of a
-/// proven move near the shoulder is read, and those not settled are
-/// counted.
+/// counted unsettled, not passed and not failed, and the poses after it are
+/// still read and judged: one read deeper after it still fails the case.
+/// And every pose of a proven move is read: a move the seeded run draws
+/// (rounded) gives a reading for each of its poses.
 #[test]
 fn req_op_12_an_unsettled_pose_is_counted_and_the_rest_are_still_read() {
     let c = SoundnessCase {
-        shape: 2,
-        radius: 1.5,
-        x: 9.0,
-        height: 0.3,
-        around: 0.4,
-        lean: 0.5,
-        sweep_x: 0.5,
-        sweep_h: 0.0,
-        angle: 0.1,
+        shape: 4,
+        radius: 2.22,
+        x: 14.45,
+        height: 0.008,
+        around: 5.36,
+        lean: 0.15,
+        sweep_x: -0.62,
+        sweep_h: 0.22,
+        angle: 0.21,
     };
     let full = sound_case(&c, POSE_BUDGET).unwrap();
     assert_eq!(full.poses, POSES_PER_MOVE as usize + 1, "{full:?}");
-    let starved = sound_case(&c, 1).unwrap();
-    assert_eq!(starved.poses, full.poses, "{starved:?}");
-    assert!(
-        starved.unsettled > full.unsettled,
-        "{starved:?} against {full:?}"
-    );
+    let readings = [
+        (0, Reading::Within),
+        (1, Reading::Unsettled(-0.02, 0.03)),
+        (2, Reading::Within),
+        (3, Reading::Unsettled(-0.01, 0.05)),
+        (4, Reading::Within),
+    ];
+    let read = tally(&c, &readings, 1).unwrap();
+    assert_eq!((read.poses, read.unsettled), (5, 2), "{read:?}");
+    let mut deeper = readings.to_vec();
+    deeper.push((5, Reading::Deeper(0.04)));
+    assert!(tally(&c, &deeper, 1).is_err());
 }
 
 proptest! {

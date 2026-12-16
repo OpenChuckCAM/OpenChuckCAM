@@ -4551,7 +4551,7 @@ impl<'a> Plan<'a> {
                     match step {
                         Some(n) => push(&n, &mut points),
                         None => {
-                            if !points.is_empty() {
+                            if self.keeps(&points) {
                                 passes.push(Pass {
                                     turn_above: None,
                                     proven: self.thorough,
@@ -4563,6 +4563,7 @@ impl<'a> Plan<'a> {
                                     plunge_fed: Vec::new(),
                                 });
                             }
+                            points.clear();
                         }
                     }
                 }
@@ -4570,7 +4571,7 @@ impl<'a> Plan<'a> {
             findings.under = findings.under.max(under);
             findings.shank_breaks.extend(breaks);
             findings.gouges.extend(gouges);
-            if !points.is_empty() {
+            if self.keeps(&points) {
                 passes.push(Pass {
                     turn_above: None,
                     proven: self.thorough,
@@ -4584,6 +4585,16 @@ impl<'a> Plan<'a> {
             }
         }
         Ok(passes)
+    }
+
+    /// Whether the points of a piece of a track make a pass. With the
+    /// Thorough gouge check on, a pass needs a move the check has proven,
+    /// so two points: a lone point between two moves left out was proven by
+    /// none, and kept it would be entered and left with nothing cut, the
+    /// tool resting there unchecked (issue #1193; decision record 0765).
+    /// Off, any point is kept, as before.
+    fn keeps(&self, points: &[CutPoint]) -> bool {
+        points.len() >= if self.thorough { 2 } else { 1 }
     }
 
     /// The lean from the normal of a tool on a hidden surface (OP-20).

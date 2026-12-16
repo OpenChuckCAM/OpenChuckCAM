@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Test support: a stub strategy that uses only the public API (OP-16), and
 //! the standard inputs.
-#![allow(dead_code, clippy::unwrap_used, clippy::panic)]
+#![allow(dead_code, clippy::unwrap_used)]
 
 use std::collections::BTreeMap;
 
@@ -18,7 +18,6 @@ use openchuck_types::job::{CancelToken, JobContext, NoProgress};
 use openchuck_types::machine::{Clearance, MachineProfile};
 use openchuck_types::tool::{RevolvedProfile, Tool, ToolShape};
 use openchuck_types::units::{Degrees, Millimetres};
-use rayon::prelude::*;
 
 /// Rings: at X stations `stepover` apart from `x_start` to `x_end`, a full
 /// turn of A with the tool `across` from the axis, dropped onto the surface
@@ -488,35 +487,6 @@ pub fn station(f: &Fixture, from: &ToolPose, to: &ToolPose, s: f64) -> ToolPose 
     }
 }
 
-/// How deep the independent checker (`openchuck_testkit::contact`, measure
-/// C down to 1.25 times `tolerance`) proves the tool at `pose` may cut
-/// into `geometry`, mm: the lower end of its interval, so an unsettled pose
-/// only makes a test stricter.
-pub fn checked_depth(
-    geometry: &Geometry,
-    cutter: &ConvexTool,
-    pose: &ToolPose,
-    tolerance: f64,
-) -> f64 {
-    let settings = Settings {
-        margin: 0.05,
-        tolerance: 1e-3,
-        budget: 400_000,
-    };
-    match geometry.face_gap(
-        cutter,
-        pose.tip,
-        pose.axis.get(),
-        1.25 * tolerance,
-        tolerance,
-        &settings,
-    ) {
-        Ok(b) => -b.lower,
-        Err(ContactError::Budget { lower, .. }) => -lower,
-        Err(e) => panic!("{e}"),
-    }
-}
-
 /// The fed moves of `path`, `(from, to)`.
 pub fn fed_moves(path: &GeneratedPath) -> Vec<(ToolPose, ToolPose)> {
     let mut out = Vec::new();
@@ -528,29 +498,4 @@ pub fn fed_moves(path: &GeneratedPath) -> Vec<(ToolPose, ToolPose)> {
         from = s.end;
     }
     out
-}
-
-/// The deepest the checker proves any of `moves` cuts into `geometry`, at
-/// the fractions `stations` along each (1 is its end), mm, and the move.
-pub fn deepest_of(
-    f: &Fixture,
-    geometry: &Geometry,
-    moves: &[(ToolPose, ToolPose)],
-    stations: &[f64],
-    tolerance: f64,
-) -> (f64, Option<(ToolPose, ToolPose)>) {
-    let cutter = ConvexTool::new(&f.tool).unwrap();
-    moves
-        .par_iter()
-        .map(|(from, to)| {
-            let deepest = stations
-                .iter()
-                .map(|&s| checked_depth(geometry, &cutter, &station(f, from, to, s), tolerance))
-                .fold(f64::NEG_INFINITY, f64::max);
-            (deepest, Some((*from, *to)))
-        })
-        .reduce(
-            || (f64::NEG_INFINITY, None),
-            |a, b| if b.0 > a.0 { b } else { a },
-        )
 }

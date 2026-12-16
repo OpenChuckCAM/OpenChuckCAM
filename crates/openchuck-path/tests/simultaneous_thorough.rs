@@ -17,16 +17,16 @@ use openchuck_path::{
     SimultaneousFinishing, Strategy, StrategyInput, SurfacePoint, SurfaceSource, ToolGap, ToolLine,
     UnreachedReason,
 };
-use openchuck_testkit::contact::Geometry;
-use openchuck_types::geometry::{Aabb, Point3, UnitVec3};
+use openchuck_types::geometry::{Aabb, Point3, UnitVec3, Vec3};
 use openchuck_types::ir::MoveKind;
 use openchuck_types::ir::ToolPose;
 use openchuck_types::job::{CancelToken, JobContext, NoProgress};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::RevolvedProfile;
+use rayon::prelude::*;
 
 mod support;
-use support::{Fixture, ball, deepest_of, fed_moves, generate, run};
+use support::{Fixture, ball, fed_moves, generate, run, station};
 
 const TOLERANCE: f64 = 0.01;
 
@@ -892,13 +892,18 @@ impl SurfaceSource for Unseen {
 /// only kept. The stepped shaft of the test above, with a small block 0.2
 /// mm proud of the small diameter where the tool turns at the shoulder (X
 /// 8.2 to 8.8, 40 to 50 degrees round), which the tool's drops do not see:
-/// the turn, made by dropping the tool, runs through it. With the check
-/// off, a move of the turn (both its ends at the turn's X) is read cutting
-/// into the block by the independent checker, so the case reaches the
-/// turn. With it on, no fed move of the path is read deeper than the
-/// tolerance: the turn's moves through the block are split or left out,
-/// and the place is listed. If face turns were kept without the check, the
-/// turn's move through the block would be kept and this test fails.
+/// the turn, made by dropping the tool, runs through it. The depth of the
+/// ball in the block is read in closed form (points of the ball, each by its
+/// distances inside the block's six planes), sharing nothing with the
+/// strategy. With the check off, a move of the turn (both its ends at the
+/// turn's X) puts the ball more than 0.1 mm into the block, so the case
+/// reaches the turn. With it on, no fed move of the path puts it in deeper
+/// than the tolerance: the turn's moves through the block are split or left
+/// out, and the place is listed. If face turns were kept without the check,
+/// the turn's move through the block would be kept and this test fails (it
+/// does with the proof skipped on a turn's track). It also failed before a
+/// lone point between two moves left out stopped being kept as a pass of
+/// its own: the tool was plunged to it, 0.18 mm into the block, unchecked.
 #[test]
 fn req_op_12_req_op_04_with_the_check_on_a_face_turn_move_into_the_part_is_not_kept() {
     let profile = [(0.0, 5.0), (10.0, 5.0), (10.0, 8.0), (20.0, 8.0)];
@@ -920,7 +925,6 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_move_into_the_part_is_not_k
     );
     let whole = openchuck_testkit::parts::join(&[shaft.clone(), block]);
     let f = Fixture::new(MeshSurface::new(&shaft).unwrap(), 18.0, &ball(3.0));
-    let geometry = Geometry::of_mesh(&whole).unwrap();
     let make = |thorough: bool| {
         let surface = Unseen {
             seen: MeshSurface::new(&shaft).unwrap(),
@@ -948,7 +952,52 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_move_into_the_part_is_not_k
     let off = make(false);
     let turn: Vec<_> = fed_moves(&off).into_iter().filter(at_turn).collect();
     assert!(!turn.is_empty(), "the path turns at the shoulder");
-    let (deepest, _) = deepest_of(&f, &geometry, &turn, &[1.0, 0.25, 0.5, 0.75], TOLERANCE);
+    // Read in closed form: the deepest a point of the ball (radius 1.5,
+    // centre 1.5 up the axis from the tip) lies inside the block, a convex
+    // prism, is the least of its distances inside the prism's six planes.
+    let block_depth = |p: Point3| {
+        let (y, z) = (p.y, p.z);
+        let inside_line = |(ay, az): (f64, f64), (by, bz): (f64, f64)| {
+            // The section is counter-clockwise: inside is to the left.
+            let (dy, dz) = (by - ay, bz - az);
+            (dy * (z - az) - dz * (y - ay)) / dy.hypot(dz)
+        };
+        let ring = [
+            corner(4.5, 40.0),
+            corner(5.2, 40.0),
+            corner(5.2, 50.0),
+            corner(4.5, 50.0),
+        ];
+        (0..4)
+            .map(|k| inside_line(ring[k], ring[(k + 1) % 4]))
+            .fold(f64::min(p.x - 8.2, 8.8 - p.x), f64::min)
+    };
+    // The deepest any of `moves` puts the ball into the block, at its
+    // quarter, middle, three-quarter and end points.
+    let into_block = |moves: &[(ToolPose, ToolPose)]| {
+        moves
+            .par_iter()
+            .flat_map_iter(|(from, to)| [0.25, 0.5, 0.75, 1.0].map(|s| station(&f, from, to, s)))
+            .map(|pose| {
+                let centre = pose.tip + pose.axis.get() * 1.5;
+                let mut deepest = f64::NEG_INFINITY;
+                for i in 0..=40 {
+                    for j in 0..80 {
+                        let polar = std::f64::consts::PI * f64::from(i) / 40.0;
+                        let around = std::f64::consts::TAU * f64::from(j) / 80.0;
+                        let d = Vec3::new(
+                            polar.cos(),
+                            polar.sin() * around.cos(),
+                            polar.sin() * around.sin(),
+                        );
+                        deepest = deepest.max(block_depth(centre + d * 1.5));
+                    }
+                }
+                deepest
+            })
+            .reduce(|| f64::NEG_INFINITY, f64::max)
+    };
+    let deepest = into_block(&turn);
     assert!(
         deepest > 0.1,
         "with the check off the turn cuts {deepest:.4} mm into the block"
@@ -957,10 +1006,10 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_move_into_the_part_is_not_k
     // either side of it.
     let on = make(true);
     let moves = fed_moves(&on);
-    let (deepest, worst) = deepest_of(&f, &geometry, &moves, &[1.0, 0.25, 0.5, 0.75], TOLERANCE);
+    let deepest = into_block(&moves);
     assert!(
-        deepest <= TOLERANCE + 2e-3,
-        "with the check on a kept move cuts {deepest:.4} mm in: {worst:?}"
+        deepest <= TOLERANCE,
+        "with the check on a kept move puts the tool {deepest:.4} mm into the block"
     );
     let turned: f64 = moves
         .iter()
