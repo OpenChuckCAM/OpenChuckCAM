@@ -948,7 +948,7 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_move_into_the_part_is_not_k
     let off = make(false);
     let turn: Vec<_> = fed_moves(&off).into_iter().filter(at_turn).collect();
     assert!(!turn.is_empty(), "the path turns at the shoulder");
-    let (deepest, _) = deepest_of(&f, &geometry, &turn, TOLERANCE);
+    let (deepest, _) = deepest_of(&f, &geometry, &turn, &[1.0, 0.25, 0.5, 0.75], TOLERANCE);
     assert!(
         deepest > 0.1,
         "with the check off the turn cuts {deepest:.4} mm into the block"
@@ -957,7 +957,7 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_move_into_the_part_is_not_k
     // either side of it.
     let on = make(true);
     let moves = fed_moves(&on);
-    let (deepest, worst) = deepest_of(&f, &geometry, &moves, TOLERANCE);
+    let (deepest, worst) = deepest_of(&f, &geometry, &moves, &[1.0, 0.25, 0.5, 0.75], TOLERANCE);
     assert!(
         deepest <= TOLERANCE + 2e-3,
         "with the check on a kept move cuts {deepest:.4} mm in: {worst:?}"

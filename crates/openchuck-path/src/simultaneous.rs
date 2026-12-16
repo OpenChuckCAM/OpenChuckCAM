@@ -1688,11 +1688,11 @@ fn run(
         warnings.extend(layers_left_out_warning(&left_out));
         passes
     } else {
-        // With the check off, each layer move is tested as the strategy's
-        // own moves are, by dropping the tool along its axis, at its ends
-        // and its middle: a move where the part stands over it, which
-        // raising the tool from its pass would cut into, is left out and
-        // its layer breaks there (decision record 0765, issue #1173).
+        // With the check off, each layer move is tested at its ends and its
+        // middle, by the surface's gap query at each pose: a move where the
+        // part stands over its pass, which raising the tool would cut into,
+        // is left out and its layer breaks there (decision record 0765,
+        // issue #1173).
         let mut clear = plan.layer_check();
         let (passes, left_out) = proven_layers(relief.passes, &relief.layered, false, &mut clear)?;
         warnings.extend(layers_under_the_part_warning(&left_out));
@@ -1812,17 +1812,17 @@ fn layers_left_out_warning(left_out: &[LeftOut]) -> Option<Notice> {
 }
 
 /// The warning for layer moves of Limit tool load left out with the
-/// Thorough gouge check off because the part stands over them along the
-/// tool's axis (decision record 0765): how many, and where the first is.
+/// Thorough gouge check off because they would cut into the part, where it
+/// stands over their pass along the tool's axis (decision record 0765): how many, and where the first is.
 /// `None` when none was left out.
 fn layers_under_the_part_warning(left_out: &[LeftOut]) -> Option<Notice> {
     let (x, a) = *left_out.first()?;
     Some(
         Notice::warning(format!(
-            "Limit tool load left out {} of its layers where the part stands over the pass along \
-             the tool's axis, the first at {}, A {a:.1}°: raised there, the tool would cut into \
-             the part. The next layer or the pass itself cuts that stock, so the load there may \
-             be above the limit",
+            "Limit tool load left out {} of its layers that would cut into the part, the first \
+             at {}, A {a:.1}°: there the part stands over the pass along the tool's axis. The \
+             next layer or the pass itself cuts that stock, so the load there may be above the \
+             limit",
             crate::counted(left_out.len(), "move", "moves"),
             crate::words::x(x),
         ))
@@ -3542,52 +3542,49 @@ impl<'a> Plan<'a> {
 
     /// The test of a Limit tool load layer's move from `p` to `q` with the
     /// Thorough gouge check off (decision record 0765): the tool is
-    /// [clear over](Self::clear_over) both ends and the move's middle on the
-    /// machine's straight move, as the strategy tests its own moves at
-    /// their middles. Each point is dropped on once where one move ends
-    /// where the next starts.
+    /// [clear](Self::layer_pose_clear) at both ends and at the move's middle
+    /// on the machine's straight move, as the strategy tests its own moves
+    /// at their middles. Each point is asked once where one move ends where
+    /// the next starts.
     fn layer_check(&self) -> impl FnMut(&CutPoint, &CutPoint) -> Result<bool> + '_ {
         let mut last: Option<(Point3, bool)> = None;
         move |p: &CutPoint, q: &CutPoint| {
             let from = match last {
                 Some((tip, clear)) if tip == p.tip => clear,
-                _ => self.clear_over(p),
+                _ => self.layer_pose_clear(p),
             };
-            let to = self.clear_over(q);
+            let to = self.layer_pose_clear(q);
             last = Some((q.tip, to));
             self.cancel.check()?;
             Ok(from
                 && to
-                && self.clear_over(&crate::load_relief::blend(&self.input.rotary, p, q, 0.5)))
+                && self.layer_pose_clear(&crate::load_relief::blend(&self.input.rotary, p, q, 0.5)))
         }
     }
 
     /// Whether the tool at the cut point `p` (a point of a Limit tool load
-    /// layer) is clear of the part as the strategy's own poses are with the
-    /// Thorough gouge check off: the (grown) tool dropped along its axis
-    /// there comes to rest no more than the allowance above `p`, and so
-    /// does the shank, where it is wider than the cutting part (decision
-    /// record 0765). A layer point is its pass's raised along the tool's
-    /// axis, so it is clear wherever nothing of the part stands over the
-    /// pass; where something does (an overhang), the drop rests on it.
-    fn clear_over(&self, p: &CutPoint) -> bool {
+    /// layer) is proven to cut no deeper into the part than the allowance:
+    /// the surface's gap query for the (grown) cutting part at that one pose,
+    /// with the shank where it is wider than the cutting part, counted to
+    /// the layer below each face, as the Thorough gouge check measures a
+    /// sample (decision record 0765). A layer point is its pass's raised
+    /// along the tool's axis; where the part stands over the pass (an
+    /// overhang), the raised tool can meet it. A pose the query does not
+    /// settle within [`SAMPLE_PIECES`] counts as not clear.
+    fn layer_pose_clear(&self, p: &CutPoint) -> bool {
         let axis = self.input.rotary.tool_axis(p.a);
         let line = ToolLine {
             origin: p.tip + axis.get() * (-self.leave),
             axis,
         };
-        let surface = self.input.surface;
-        let rests_above =
-            |c: Option<Contact>, slack: f64| c.is_some_and(|c| c.offset > self.allowed + slack);
-        if rests_above(surface.drop_tool(self.drop_profile, &line), 0.0) {
-            return false;
-        }
-        !self.body.is_some_and(|body| {
-            rests_above(
-                surface.drop_tool_tessellated(body, &line, None),
-                hidden::SHANK_SLACK * self.tolerance,
-            )
-        })
+        let profile = self.body.unwrap_or(self.drop_profile);
+        let query = GapQuery::pose(LAYER * self.allowed)
+            .accept_above(-self.allowed)
+            .within_pieces(SAMPLE_PIECES);
+        self.input
+            .surface
+            .tool_gap(profile, &line, &query)
+            .is_none_or(|g| proven(&g, self.allowed))
     }
 
     /// [`Self::deviation`] from the straight move's `line` at `at` and the
@@ -4862,8 +4859,8 @@ mod tests {
     }
 
     /// Issue #1173, decision record 0765: with the Thorough gouge check
-    /// off, a Limit tool load layer's move is tested by dropping the tool
-    /// along its axis at its ends and middle. A layer at 5 mm from the
+    /// off, a Limit tool load layer's move is tested by the surface's gap
+    /// query at its ends and middle. A layer at 5 mm from the
     /// rotary axis, from X 0 to X 10, runs under a block of the part that
     /// stands 8 to 10 mm out over X 4 to 6: raised from a pass there, the
     /// tool (a 1.5 mm ball) would cut into the block. The moves whose tool
@@ -4907,10 +4904,10 @@ mod tests {
             }
         };
         // Under the block, and in the open beside it.
-        assert!(!plan.clear_over(&at(5.0)));
-        assert!(!plan.clear_over(&at(3.0)));
-        assert!(plan.clear_over(&at(2.0)));
-        assert!(plan.clear_over(&at(8.0)));
+        assert!(!plan.layer_pose_clear(&at(5.0)));
+        assert!(!plan.layer_pose_clear(&at(3.0)));
+        assert!(plan.layer_pose_clear(&at(2.0)));
+        assert!(plan.layer_pose_clear(&at(8.0)));
         let layer = Pass {
             points: (0..=10).map(|k| at(f64::from(k))).collect(),
             low_link: true,

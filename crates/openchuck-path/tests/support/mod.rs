@@ -531,19 +531,19 @@ pub fn fed_moves(path: &GeneratedPath) -> Vec<(ToolPose, ToolPose)> {
 }
 
 /// The deepest the checker proves any of `moves` cuts into `geometry`, at
-/// its end and its quarter, middle and three-quarter points, mm, and the
-/// move.
+/// the fractions `stations` along each (1 is its end), mm, and the move.
 pub fn deepest_of(
     f: &Fixture,
     geometry: &Geometry,
     moves: &[(ToolPose, ToolPose)],
+    stations: &[f64],
     tolerance: f64,
 ) -> (f64, Option<(ToolPose, ToolPose)>) {
     let cutter = ConvexTool::new(&f.tool).unwrap();
     moves
         .par_iter()
         .map(|(from, to)| {
-            let deepest = [1.0, 0.25, 0.5, 0.75]
+            let deepest = stations
                 .iter()
                 .map(|&s| checked_depth(geometry, &cutter, &station(f, from, to, s), tolerance))
                 .fold(f64::NEG_INFINITY, f64::max);

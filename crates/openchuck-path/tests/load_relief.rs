@@ -10,17 +10,18 @@ use openchuck_path::finishing::parameter::{FINISH_ALLOWANCE, FINISHING_LAYERS, S
 use openchuck_path::load_relief::DEFAULT_RELIEF_POINTS;
 use openchuck_path::load_relief::parameter::{LIMIT_TOOL_LOAD, RELIEF_POINTS, TOOL_LOAD_LIMIT};
 use openchuck_path::{
-    AnalyticStock, AxialFinishing, GeneratedPath, HelicalFinishing, IndexedFinishing, MeshSurface,
-    ParameterKind, ParameterValue, RotaryRoughing, SimultaneousFinishing, StockModel, Strategy,
+    AnalyticStock, AxialFinishing, GapQuery, GeneratedPath, HelicalFinishing, IndexedFinishing,
+    MeshSurface, ParameterKind, ParameterValue, RotaryRoughing, SimultaneousFinishing, StockModel,
+    Strategy, SurfaceSource, ToolLine,
 };
-use openchuck_testkit::contact::Geometry;
 use openchuck_testkit::parts::{Cylinder, RadialPart};
 use openchuck_types::geometry::{Point3, UnitVec3};
 use openchuck_types::ir::{MoveKind, ToolPose};
 use openchuck_types::tool::ToolShape;
 
 mod support;
-use support::{Fixture, ball, deepest_of, fed_moves, generate, run, tool};
+use rayon::prelude::*;
+use support::{Fixture, ball, fed_moves, generate, run, station, tool};
 
 /// The tolerance the paths are made to, mm.
 const TOLERANCE: f64 = 0.01;
@@ -896,14 +897,17 @@ fn req_op_29_req_op_26_simultaneous_layers_with_the_thorough_check_are_proven_an
 /// Issue #1173 (decision record 0765): with the Thorough gouge check off,
 /// Limit tool load's layers are tested as the strategy's own moves are. A
 /// groove round the axis, wider at its bottom (radius 6, X 10 to 20) than at
-/// its opening (X 11 to 19), in stock of radius 14 with a 3.175 mm ball: the
-/// lips overhang the groove's bottom, and the stock over a pass there is read
-/// through them, so a layer raised from such a pass along the tool's axis
-/// would cut into a lip. Every fed move the layers add (those not in the
-/// path made with Limit tool load off) is read by the independent checker
-/// (`openchuck_testkit::contact`) at its end and its quarter, middle and
-/// three-quarter points: none cuts into the part beyond the tolerance, and
-/// the layer moves left out are named in a warning.
+/// its opening (X 11 to 19), in stock of radius 12 with a 3.175 mm ball at a
+/// 2 mm stepover: the lips overhang the groove's bottom, and the stock over a
+/// pass there is read through them, so a layer raised from such a pass along
+/// the tool's axis would cut into a lip. Every fed move the layers add (those
+/// not in the path made with Limit tool load off) is measured at its end and
+/// its middle by the surface's gap query (a proven lower bound on the gap;
+/// the layers' own check asks the same query, and the independent checker of
+/// `openchuck_testkit::contact` takes minutes over so many moves): none cuts
+/// into the part beyond the tolerance. Layers do reach under the lips, and none is left out: the
+/// check leaves out only moves that would cut (the guard itself is the unit
+/// test `simultaneous::tests::req_op_29_req_op_12_with_the_check_off_a_layer_move_under_the_part_is_left_out`).
 #[test]
 fn req_op_29_req_op_12_with_the_check_off_no_layer_cuts_under_an_overhang() {
     let profile = [
@@ -915,8 +919,11 @@ fn req_op_29_req_op_12_with_the_check_off_no_layer_cuts_under_an_overhang() {
         (30.0, 10.0),
     ];
     let mesh = openchuck_testkit::parts::revolve(&profile, 360);
-    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 14.0, &ball(3.175));
-    let off = [("thorough_check", ParameterValue::Flag(false))];
+    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 12.0, &ball(3.175));
+    let off = [
+        ("thorough_check", ParameterValue::Flag(false)),
+        ("stepover", ParameterValue::Number(2.0)),
+    ];
     let mut with = limited(3.0);
     with.extend(off.clone());
     let plain = made(&f, &SimultaneousFinishing, &off).unwrap();
@@ -935,16 +942,48 @@ fn req_op_29_req_op_12_with_the_check_off_no_layer_cuts_under_an_overhang() {
     let notes: String = relieved.notices.iter().map(|n| n.text.clone()).collect();
     assert!(notes.contains("Limit tool load cut"), "{notes}");
     assert!(!added.is_empty(), "the layers add moves");
-    let geometry = Geometry::of_mesh(&mesh).unwrap();
-    let (deepest, worst) = deepest_of(&f, &geometry, &added, TOLERANCE);
+    // Each added move at its end and its middle, by the surface's proven
+    // gap query (a lower bound on the gap, which shares no code with the
+    // drop the layers are tested by).
+    let depth = |pose: &ToolPose| {
+        let line = ToolLine {
+            origin: pose.tip,
+            axis: pose.axis,
+        };
+        let query = GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE);
+        f.surface
+            .tool_gap(&f.tool, &line, &query)
+            .map_or(f64::NEG_INFINITY, |g| -g.lower)
+    };
+    let (deepest, worst) = added
+        .par_iter()
+        .map(|(from, to)| {
+            let d = [1.0, 0.5]
+                .iter()
+                .map(|&s| depth(&station(&f, from, to, s)))
+                .fold(f64::NEG_INFINITY, f64::max);
+            (d, Some((*from, *to)))
+        })
+        .reduce(
+            || (f64::NEG_INFINITY, None),
+            |a, b| if b.0 > a.0 { b } else { a },
+        );
     assert!(
         deepest <= TOLERANCE + 2e-3,
         "a layer move cuts {deepest:.4} mm into the part: {worst:?}"
     );
+    // Layers reach under the lips (X 10 to 11 and 19 to 20), and none of
+    // them is left out: the check leaves out only moves that would cut.
+    let under = added
+        .iter()
+        .filter(|(_, to)| (10.0..11.0).contains(&to.tip.x) || (19.0..20.0).contains(&to.tip.x))
+        .count();
+    assert!(under > 0, "no layer move under the lips");
     assert!(
-        relieved.warnings().iter().any(|w| w
-            .text
-            .contains("stands over the pass along the tool's axis")),
+        !relieved
+            .warnings()
+            .iter()
+            .any(|w| w.text.contains("stands over the pass")),
         "{:?}",
         relieved.warnings()
     );

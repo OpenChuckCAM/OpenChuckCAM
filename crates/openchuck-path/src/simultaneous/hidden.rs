@@ -71,7 +71,7 @@ const SEARCH_HALVINGS: u32 = 6;
 
 /// How far the shank may rest above the cutting part's drop before it is
 /// taken as touching, as a share of the tolerance.
-pub(super) const SHANK_SLACK: f64 = 0.1;
+const SHANK_SLACK: f64 = 0.1;
 
 /// The fewest points of an area worth reporting: one or two are where a
 /// grazing ray happens to miss.
