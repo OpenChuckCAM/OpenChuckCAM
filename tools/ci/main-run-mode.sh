@@ -104,6 +104,17 @@ libs=$rust
 WIN_SHARDS=8 UBU_SHARDS=6 MAC_SHARDS=2
 pre=false
 if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then pre=true; fi
+# Each library alone (decision 0766): its shares per system. `tools/ci/library-share.sh` gives
+# share 1 the long tests and deals the rest over the others, so a count here is at least 2.
+LIB_WIN_SHARES=4 LIB_UBU_SHARES=3
+# lib_legs OS N: the matrix entries of a system's shares 1..N, so no share can be left out.
+lib_legs() {
+  local k out=""
+  for k in $(seq 1 "$2"); do out="$out${out:+,}{\"os\":\"$1\",\"share\":$k,\"shares\":$2}"; done
+  printf '%s' "$out"
+}
+lib_pr="$(lib_legs windows-latest "$LIB_WIN_SHARES"),$(lib_legs ubuntu-latest "$LIB_UBU_SHARES")"
+lib_mac=$(lib_legs macos-latest 1)
 # list N: the share numbers 1..N as a JSON array ("[0]" for none, so a matrix is never empty).
 list() { if [ "$1" -gt 0 ]; then printf '[%s]' "$(seq -s, 1 "$1")"; else printf '[0]'; fi; }
 if [ "$mode" = light ]; then
@@ -111,14 +122,14 @@ if [ "$mode" = light ]; then
   # Ubuntu is built (clippy, doctests, examples, and the build cache pull requests restore) but
   # its test shares are not run again (decision 0757, item 2).
   win="" ubu=0 mac=$MAC_SHARDS
-  libs_matrix='{"include":[{"os":"macos-latest","share":1,"shares":1}]}'
+  libs_matrix="{\"include\":[$lib_mac]}"
   others=false step=false gate3=false
 elif [ "$pre" = true ]; then
   win=$WIN_SHARDS ubu=$UBU_SHARDS mac=0
-  libs_matrix='{"include":[{"os":"windows-latest","share":1,"shares":2},{"os":"windows-latest","share":2,"shares":2},{"os":"ubuntu-latest","share":1,"shares":2},{"os":"ubuntu-latest","share":2,"shares":2}]}'
+  libs_matrix="{\"include\":[$lib_pr]}"
 else
   win=$WIN_SHARDS ubu=$UBU_SHARDS mac=$MAC_SHARDS
-  libs_matrix='{"include":[{"os":"windows-latest","share":1,"shares":2},{"os":"windows-latest","share":2,"shares":2},{"os":"ubuntu-latest","share":1,"shares":2},{"os":"ubuntu-latest","share":2,"shares":2},{"os":"macos-latest","share":1,"shares":1}]}'
+  libs_matrix="{\"include\":[$lib_pr,$lib_mac]}"
 fi
 win_list="" ubu_list="" mac_list=""
 [ -n "$win" ] && win_list=$(list "$win")

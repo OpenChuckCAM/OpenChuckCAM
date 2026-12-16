@@ -123,11 +123,13 @@ out="$work/out"; : > "$out"
     GITHUB_OUTPUT=$out RUNNER_TEMP=$work PATH="$work/bin:$PATH" FAKE_PRS=$good_prs FAKE_TREE=tree1 FAKE_RUNS=$good_runs \
     FAKE_ARTIFACTS=$good_arts FAKE_ZIP=$work/good.zip FAKE_SHA=$sha FAKE_HEAD=$head FAKE_QUEUE_RUNS=$no_runs; bash "$here/main-run-mode.sh" > /dev/null )
 line() { sed -n "s/^$1=//p" "$out"; }
+# libs OS: the Each library alone shares of a system as [share, shares] pairs, in matrix order.
+libs() { line libs_matrix | jq -c --arg os "$1" '[.include[] | select(.os == $os) | [.share, .shares]]'; }
 grep -qx 'others=false' "$out" && grep -qx 'step=false' "$out" && grep -qx 'gate3=false' "$out" && grep -qx 'rust=true' "$out" \
   && [ -z "$(line win_shards)" ] && [ "$(line ubu_shards)" = 0 ] && [ "$(line ubu_list)" = '[0]' ] \
   && [ "$(line mac_shards)" = 2 ] \
-  && [ "$(line mac_list)" = '[1,2]' ] && line libs_matrix | grep -q macos && ! line libs_matrix | grep -q windows \
-  && ! line libs_matrix | grep -q ubuntu \
+  && [ "$(line mac_list)" = '[1,2]' ] && [ "$(libs macos-latest)" = '[[1,1]]' ] && [ "$(libs windows-latest)" = '[]' ] \
+  && [ "$(libs ubuntu-latest)" = '[]' ] \
   && echo "ok   light run leaves out the other jobs and Windows, builds Ubuntu without its tests, and runs the macOS tests" \
   || { echo "FAIL light run outputs"; cat "$out"; fail=1; }
 : > "$out"
@@ -135,18 +137,21 @@ grep -qx 'others=false' "$out" && grep -qx 'step=false' "$out" && grep -qx 'gate
 grep -qx 'others=true' "$out" && grep -qx 'step=true' "$out" && grep -qx 'gate3=true' "$out" \
   && [ "$(line win_shards)" = 8 ] && [ "$(line win_list)" = '[1,2,3,4,5,6,7,8]' ] \
   && [ "$(line ubu_shards)" = 6 ] && [ "$(line ubu_list)" = '[1,2,3,4,5,6]' ] \
-  && [ "$(line mac_shards)" = 2 ] && line libs_matrix | grep -q macos \
+  && [ "$(line mac_shards)" = 2 ] && [ "$(libs macos-latest)" = '[[1,1]]' ] \
+  && [ "$(libs windows-latest)" = '[[1,4],[2,4],[3,4],[4,4]]' ] && [ "$(libs ubuntu-latest)" = '[[1,3],[2,3],[3,3]]' ] \
+  && [ "$(line libs_matrix | jq '.include | length')" = 8 ] \
   && echo "ok   scheduled run is due everywhere, macOS tests included" || { echo "FAIL scheduled outputs"; cat "$out"; fail=1; }
-# A pull request: Windows and Ubuntu test shares, macOS built only (decision 0516, option C).
+# A pull request: Windows and Ubuntu test shares, macOS built only (decision 0516, option C). Each
+# library alone: every share 1..N of a system once, Windows 4 and Ubuntu 3 (decision 0766).
 : > "$out"
 ( export EVENT=pull_request REPO=o/r SHA=$sha F_RUST=true F_STEP=true F_GATE3=true F_FUZZ=true F_RECORDS=true F_ANY=true \
     F_IMAGE=false GITHUB_OUTPUT=$out; bash "$here/main-run-mode.sh" > /dev/null )
 grep -qx 'mode=full' "$out" && grep -qx 'others=true' "$out" && grep -qx 'libs=true' "$out" \
   && [ "$(line win_shards)" = 8 ] && [ "$(line ubu_shards)" = 6 ] \
   && [ "$(line mac_shards)" = 0 ] && [ "$(line mac_list)" = '[0]' ] \
-  && ! line libs_matrix | grep -q macos && [ "$(line libs_matrix | jq -r '.include[0].os')" = windows-latest ] \
-  && [ "$(line libs_matrix | jq '[.include[] | select(.os == "windows-latest")] | length')" = 2 ] \
-  && [ "$(line libs_matrix | jq '[.include[] | select(.os == "ubuntu-latest")] | length')" = 2 ] \
+  && [ "$(libs macos-latest)" = '[]' ] && [ "$(line libs_matrix | jq -r '.include[0].os')" = windows-latest ] \
+  && [ "$(libs windows-latest)" = '[[1,4],[2,4],[3,4],[4,4]]' ] && [ "$(libs ubuntu-latest)" = '[[1,3],[2,3],[3,3]]' ] \
+  && [ "$(line libs_matrix | jq '.include | length')" = 7 ] \
   && echo "ok   pull request runs the Windows and Ubuntu shares, Windows first, and builds macOS only" \
   || { echo "FAIL pull request outputs"; cat "$out"; fail=1; }
 # A merge queue run is a ready pull request run: the same shares, never light (decision 0498).
