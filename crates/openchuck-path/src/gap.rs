@@ -3179,7 +3179,7 @@ mod tests {
         // point under the value, not the tool's tip.
         let tip = Point3::new(1.0, 2.0, 3.0);
         let at = Point3::new(0.0, 0.0, 0.0);
-        let gap = ended(Some((-0.01, at, f64::INFINITY)), -0.012, 0.0125, tip).unwrap();
+        let gap = ended(Some((-0.01, at, f64::INFINITY)), None, -0.012, 0.0125, tip).unwrap();
         assert_eq!(gap.at, at);
         assert!(gap.upper.is_infinite() && gap.upper > 0.0, "{gap:?}");
         assert!((gap.lower + 0.012).abs() < 1e-12, "{gap:?}");
