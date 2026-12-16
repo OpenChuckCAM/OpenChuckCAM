@@ -1701,7 +1701,7 @@ fn run(
             plan.cancel.check()?;
             Ok(failed.is_none())
         };
-        let (passes, left_out) = proven_layers(relief.passes, &relief.layered, true, &mut prove)?;
+        let (passes, left_out) = proven_layers(relief.passes, &relief.layered, &mut prove)?;
         warnings.extend(layers_left_out_warning(&left_out));
         passes
     } else {
@@ -1711,7 +1711,7 @@ fn run(
         // is left out and its layer breaks there (decision record 0765,
         // issue #1173).
         let mut clear = plan.layer_check();
-        let (passes, left_out) = proven_layers(relief.passes, &relief.layered, false, &mut clear)?;
+        let (passes, left_out) = proven_layers(relief.passes, &relief.layered, &mut clear)?;
         warnings.extend(layers_under_the_part_warning(&left_out));
         passes
     };
@@ -1752,15 +1752,14 @@ type LeftOut = (f64, f64);
 /// Thorough gouge check on, its proof (decision record 0755); off, the drop
 /// along the tool's axis (decision record 0765). A move it does not pass is
 /// left out, the layer breaking there, so the stock there is cut by the next
-/// layer or the pass itself. With `proven` (the check on) the layers' pieces
-/// come back marked proven, so assembly keeps their points as they are; off,
-/// they are as the relief made them. A piece after a break is linked as the
-/// strategy links its passes. Also gives where each move left out starts: X
-/// and A, degrees.
+/// layer or the pass itself. The layers' pieces come back marked proven,
+/// check on or off, so assembly keeps their points as they are: a move
+/// merged from several at a wall would be one `prove` did not test. A piece
+/// after a break is linked as the strategy links its passes. Also gives
+/// where each move left out starts: X and A, degrees.
 fn proven_layers(
     passes: Vec<Pass>,
     layered: &[bool],
-    proven: bool,
     prove: &mut dyn FnMut(&CutPoint, &CutPoint) -> Result<bool>,
 ) -> Result<(Vec<Pass>, Vec<LeftOut>)> {
     let mut out = Vec::with_capacity(passes.len());
@@ -1772,7 +1771,7 @@ fn proven_layers(
         }
         let template = Pass {
             points: Vec::new(),
-            proven: proven || pass.proven,
+            proven: true,
             ..pass.clone()
         };
         let mut piece: Vec<CutPoint> = Vec::new();
@@ -3564,10 +3563,9 @@ impl<'a> Plan<'a> {
     /// at their middles. Each point is asked once where one move ends where
     /// the next starts.
     fn layer_check(&self) -> impl FnMut(&CutPoint, &CutPoint) -> Result<bool> + '_ {
-        let shank = self.shank_disc();
         let mut last: Option<(Point3, bool)> = None;
         move |p: &CutPoint, q: &CutPoint| {
-            let clear = |c: &CutPoint| self.layer_pose_clear(c, shank.as_ref());
+            let clear = |c: &CutPoint| self.layer_pose_clear(c);
             let from = match last {
                 Some((tip, was)) if tip == p.tip => was,
                 _ => clear(p),
@@ -3579,13 +3577,6 @@ impl<'a> Plan<'a> {
         }
     }
 
-    /// The shank where wider than the cutting part, for
-    /// [`Self::layer_pose_clear`]: see [`hidden::shank_disc`].
-    fn shank_disc(&self) -> Option<(RevolvedProfile, f64)> {
-        self.body?;
-        hidden::shank_disc(self.drop_profile, self.input.shank, self.leave)
-    }
-
     /// Whether the tool at the cut point `p` (a point of a Limit tool load
     /// layer) is proven to cut no deeper into the part than the allowance:
     /// the surface's gap query for the (grown) cutting part at that one pose,
@@ -3594,13 +3585,13 @@ impl<'a> Plan<'a> {
     /// sample (decision record 0765). A layer point is its pass's raised
     /// along the tool's axis; where the part stands over the pass (an
     /// overhang), the raised tool can meet it. A pose the query does not
-    /// settle within [`SAMPLE_PIECES`] counts as not clear. `shank` is the
-    /// shank where wider than the cutting part and where it starts
-    /// ([`Self::shank_disc`]): it is asked on its own, as a flat cylinder
-    /// from that height up, not as one cylinder of its radius down to the
-    /// tip, which would meet the walls of a groove narrower than the shank
-    /// that the cutting part fits in.
-    fn layer_pose_clear(&self, p: &CutPoint, shank: Option<&(RevolvedProfile, f64)>) -> bool {
+    /// settle within [`SAMPLE_PIECES`] counts as not clear. The shank, where
+    /// wider than the cutting part, is asked on its own
+    /// ([`hidden::shank_disc`]): a flat cylinder from where it starts up to
+    /// the part's far side along the axis, not one cylinder of its radius
+    /// down to the tip, which would meet the walls of a groove narrower than
+    /// the shank that the cutting part fits in.
+    fn layer_pose_clear(&self, p: &CutPoint) -> bool {
         let axis = self.input.rotary.tool_axis(p.a);
         let origin = p.tip + axis.get() * (-self.leave);
         let query = GapQuery::pose(LAYER * self.allowed)
@@ -3612,8 +3603,32 @@ impl<'a> Plan<'a> {
                 .tool_gap(profile, &ToolLine { origin, axis }, &query)
                 .is_none_or(|g| proven(&g, self.allowed))
         };
-        clear(self.drop_profile, origin)
-            && shank.is_none_or(|(disc, height)| clear(disc, origin + axis.get() * *height))
+        if !clear(self.drop_profile, origin) {
+            return false;
+        }
+        let shank = self.body.and(self.input.shank);
+        let Some(start) =
+            shank.map(|s| (s.height + self.leave).max(self.drop_profile.end().height.0))
+        else {
+            return true;
+        };
+        let base = origin + axis.get() * start;
+        // The part's extent above where the shank starts: its bounds'
+        // farthest corner along the axis, with the allowance to spare.
+        let b = self.input.surface.bounds();
+        let reach = [b.min.x, b.max.x]
+            .into_iter()
+            .flat_map(|x| [b.min.y, b.max.y].into_iter().map(move |y| (x, y)))
+            .flat_map(|(x, y)| {
+                [b.min.z, b.max.z]
+                    .into_iter()
+                    .map(move |z| Point3::new(x, y, z))
+            })
+            .map(|c| (c - base).dot(axis.get()))
+            .fold(f64::NEG_INFINITY, f64::max)
+            + self.allowed;
+        hidden::shank_disc(self.drop_profile, shank, self.leave, reach)
+            .is_none_or(|(disc, height)| clear(&disc, origin + axis.get() * height))
     }
 
     /// [`Self::deviation`] from the straight move's `line` at `at` and the
@@ -4883,7 +4898,7 @@ mod tests {
         let mut prove =
             |p: &CutPoint, _: &CutPoint| -> Result<bool> { Ok((p.tip.x - 2.0).abs() > 1e-9) };
         let (out, left_out) =
-            proven_layers(vec![layer, own.clone()], &[true, false], true, &mut prove).unwrap();
+            proven_layers(vec![layer, own.clone()], &[true, false], &mut prove).unwrap();
         assert_eq!(left_out, vec![(2.0, 5.0)]);
         assert_eq!(out.len(), 3);
         let xs = |p: &Pass| p.points.iter().map(|c| c.tip.x).collect::<Vec<_>>();
@@ -4905,7 +4920,8 @@ mod tests {
     /// stands 8 to 10 mm out over X 4 to 6: raised from a pass there, the
     /// tool (a 1.5 mm ball) would cut into the block. The moves whose tool
     /// reaches under it (its tip within the ball's radius of X 4 to 6) are
-    /// left out, the layer breaking there and nothing marked proven; those
+    /// left out, the layer breaking there and its pieces marked proven, so
+    /// assembly merges none of their moves; those
     /// in the open are kept, and the warning names the moves and where the
     /// first is.
     #[test]
@@ -4944,10 +4960,10 @@ mod tests {
             }
         };
         // Under the block, and in the open beside it.
-        assert!(!plan.layer_pose_clear(&at(5.0), None));
-        assert!(!plan.layer_pose_clear(&at(3.0), None));
-        assert!(plan.layer_pose_clear(&at(2.0), None));
-        assert!(plan.layer_pose_clear(&at(8.0), None));
+        assert!(!plan.layer_pose_clear(&at(5.0)));
+        assert!(!plan.layer_pose_clear(&at(3.0)));
+        assert!(plan.layer_pose_clear(&at(2.0)));
+        assert!(plan.layer_pose_clear(&at(8.0)));
         let layer = Pass {
             points: (0..=10).map(|k| at(f64::from(k))).collect(),
             low_link: true,
@@ -4960,15 +4976,17 @@ mod tests {
         };
         let mut check = plan.layer_check();
         let (out, left_out) =
-            proven_layers(vec![layer, own.clone()], &[true, false], false, &mut check).unwrap();
+            proven_layers(vec![layer, own.clone()], &[true, false], &mut check).unwrap();
         let starts: Vec<f64> = left_out.iter().map(|&(x, _)| x).collect();
         assert_eq!(starts, vec![2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
         let xs = |p: &Pass| p.points.iter().map(|c| c.tip.x).collect::<Vec<_>>();
         assert_eq!(out.len(), 3);
         assert_eq!(xs(&out[0]), vec![0.0, 1.0, 2.0]);
-        assert!(!out[0].proven && out[0].low_link && out[0].helical_pass_start);
+        // Marked proven: assembly keeps the tested moves, merging none at a
+        // wall into a move the check did not test.
+        assert!(out[0].proven && out[0].low_link && out[0].helical_pass_start);
         assert_eq!(xs(&out[1]), vec![8.0, 9.0, 10.0]);
-        assert!(!out[1].proven && !out[1].low_link && !out[1].helical_pass_start);
+        assert!(out[1].proven && !out[1].low_link && !out[1].helical_pass_start);
         // The strategy's own pass is not the layers' to test.
         assert_eq!(out[2], own);
         let warning = layers_under_the_part_warning(&left_out).unwrap();
@@ -4981,6 +4999,98 @@ mod tests {
         );
         assert!(warning.text.contains("A 0.0°"), "{}", warning.text);
         assert!(layers_under_the_part_warning(&[]).is_none());
+    }
+
+    /// The review of PR #1290 on `576dbc3`: the shank, where wider than the
+    /// cutting part, is measured up to the part's far side, not only one
+    /// shank radius above where it starts (the gap query measures nothing
+    /// above its profile's top). A 1.5 mm ball on a 5 mm shank that starts
+    /// 3 mm above the tip, its tip 5 mm out from the rotary axis at X 5,
+    /// under a block that stands 14 to 16 mm out over X 4 to 6: the ball is
+    /// far below the block and the shank's first 2.5 mm (to 10.5 mm out)
+    /// are clear of it, but the shank above them runs into it.
+    #[test]
+    fn req_op_29_req_op_12_with_the_check_off_the_shank_is_measured_to_the_part_s_far_side() {
+        let fixture = Fixture::new(20.0, -1.0, 11.0);
+        let rotary = crate::rotary::RotaryMapping::of_profile(&fixture.machine);
+        let up = rotary.tool_axis(Degrees(0.0)).get();
+        let across = Vec3::new(0.0, -up.z, up.y);
+        let corner = |s: f64, t: f64| {
+            let p = up * s + across * t;
+            (p.y, p.z)
+        };
+        let block = openchuck_testkit::parts::prism(
+            &[
+                corner(14.0, -3.0),
+                corner(16.0, -3.0),
+                corner(16.0, 3.0),
+                corner(14.0, 3.0),
+            ],
+            4.0,
+            6.0,
+            2,
+        );
+        let surface = crate::MeshSurface::new(&block).unwrap();
+        // The cutting part ends where the shank starts, 3 mm up.
+        let ball = {
+            use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
+            ToolProfile {
+                segments: vec![
+                    ProfileSegment::Arc {
+                        to: ProfilePoint::new(1.5, 1.5),
+                        centre: ProfilePoint::new(0.0, 1.5),
+                    },
+                    ProfileSegment::Line {
+                        to: ProfilePoint::new(1.5, 3.0),
+                    },
+                ],
+            }
+            .validate()
+            .unwrap()
+        };
+        let shank = crate::Shank {
+            radius: 2.5,
+            height: 3.0,
+        };
+        let input = StrategyInput {
+            shank: Some(shank),
+            ..fixture.input(&surface, &ball)
+        };
+        let zones = crate::section::zones(&surface, -1.0, 11.0, 20.0, 0.01);
+        let cancel = CancelToken::new();
+        let body = hidden::body(input.tool, input.shank, 0.0).unwrap();
+        let mut plan = plan_of(&input, &zones, None, &cancel, 20.0);
+        let at = |x: f64, out: f64| {
+            let tip = Point3::new(x, 0.0, 0.0) + up * out;
+            CutPoint {
+                tip,
+                a: Degrees(0.0),
+                contact: tip,
+            }
+        };
+        // Without the shank the ball is clear under the block.
+        assert!(plan.layer_pose_clear(&at(5.0, 5.0)));
+        plan.body = Some(&body);
+        // The shank's first radius (5 + 3 + 2.5 = 10.5 mm out) is clear of
+        // the block, so a disc that stopped there would pass this pose.
+        let (short, start) = hidden::shank_disc(input.tool, input.shank, 0.0, 2.5).unwrap();
+        let line = ToolLine {
+            origin: at(5.0, 5.0).tip + up * start,
+            axis: rotary.tool_axis(Degrees(0.0)),
+        };
+        let query = GapQuery::pose(LAYER * plan.allowed).accept_above(-plan.allowed);
+        assert!(
+            surface
+                .tool_gap(&short, &line, &query)
+                .is_none_or(|g| proven(&g, plan.allowed))
+        );
+        // Measured to the part's far side, it meets the block.
+        assert!(!plan.layer_pose_clear(&at(5.0, 5.0)));
+        // Beside the block, more than the shank's radius from it, it is
+        // clear.
+        assert!(plan.layer_pose_clear(&at(9.0, 5.0)));
+        // A disc with nothing to reach is none.
+        assert!(hidden::shank_disc(input.tool, input.shank, 0.0, 0.0).is_none());
     }
 
     /// An area left uncut marks points on the part: its ends' contacts and

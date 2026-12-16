@@ -522,19 +522,28 @@ pub(super) fn body(
 }
 
 /// The shank alone, where wider than the cutting part: a flat cylinder of
-/// the shank's radius (grown by `leave`), and the height above the tip
-/// where it starts, as [`body`] places it. A gap query of this profile on
-/// the tool's line raised by that height measures the shank where it is,
-/// where one of [`body`] (not convex at its step out) is measured as the
-/// cylinder of the shank's radius down to the tip (decision record 0765).
+/// the shank's radius (grown by `leave`) `reach` long, and the height above
+/// the tip where it starts, as [`body`] places it. A gap query of this
+/// profile on the tool's line raised by that height measures the shank
+/// where it is, where one of [`body`] (not convex at its step out) is
+/// measured as the cylinder of the shank's radius down to the tip (decision
+/// record 0765). The query measures nothing above the profile's top, so
+/// `reach` is the part's extent above where the shank starts: the shank is
+/// measured over all of the part it could meet. `None` without a shank
+/// wider than the cutting part, or with a `reach` that is not positive (no
+/// part above where the shank starts).
 pub(super) fn shank_disc(
     grown: &RevolvedProfile,
     shank: Option<Shank>,
     leave: f64,
+    reach: f64,
 ) -> Option<(RevolvedProfile, f64)> {
     let shank = shank?;
     let end = grown.end();
-    if !(shank.radius.is_finite() && shank.height.is_finite()) || shank.radius <= end.radius.0 {
+    if !(shank.radius.is_finite() && shank.height.is_finite() && reach.is_finite())
+        || shank.radius <= end.radius.0
+        || reach <= 0.0
+    {
         return None;
     }
     let radius = shank.radius + leave;
@@ -544,7 +553,7 @@ pub(super) fn shank_disc(
                 to: ProfilePoint::new(radius, 0.0),
             },
             ProfileSegment::Line {
-                to: ProfilePoint::new(radius, radius),
+                to: ProfilePoint::new(radius, reach),
             },
         ],
     }

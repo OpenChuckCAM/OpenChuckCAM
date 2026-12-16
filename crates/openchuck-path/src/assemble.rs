@@ -550,8 +550,9 @@ fn check_point(p: &CutPoint, pass: usize, point: usize) -> Result<()> {
 /// is: its rapids index its points, and its pecks run along the tool axis on
 /// purpose. A pass with plunge-fed points (an End facing side entry,
 /// decision record 0547) is left as it is too: those indices name its
-/// points. So is a pass the Thorough gouge check proved move by move: a
-/// merged move would be one it did not prove (decision record 0729, the
+/// points. So is a pass the Thorough gouge check proved move by move, or a
+/// Limit tool load layer tested move by move with it off: a merged move
+/// would be one it did not test (decision records 0729 and 0765, the
 /// review of 2 Dec 2026 on `c7fa6a09`).
 fn points_kept(
     rotary: &RotaryMapping,
