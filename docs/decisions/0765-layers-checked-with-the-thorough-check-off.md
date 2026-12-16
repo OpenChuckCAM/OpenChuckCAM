@@ -1,6 +1,6 @@
 # 0765: Limit tool load's layers are checked with the Thorough gouge check off, a lone point is no proven pass, and the soundness test reads every pose (OP-29, OP-12, OP-20, OP-04; issues #1173, #1193, #1200)
 
-- **Status:** Proposed by lane release-2026-2-backlog-05 on 16 Dec 2026.
+- **Status:** Accepted by the project owner on 2026-12-16, relayed by the coordinator (decision 0049). Originally: Proposed on 16 Dec 2026.
 - **Date:** 16 Dec 2026.
 - **Issues:** [#1173](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1173) (Limit tool load's layers are not checked with the Thorough gouge check off), [#1193](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1193) (no test shows that face turns are really checked), [#1200](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1200) (the soundness test passes when poses time out).
 - **Requirements:** OP-29 (Limit tool load), OP-12 (never cut into the model beyond the tolerance), OP-20 (hidden surfaces), OP-04 (face turns), NFR-06 and GC-07 (determinism), NFR-12. `docs/requirements.md` and `docs/architecture.md` are not edited.
@@ -30,12 +30,12 @@ Writing the face-turn test of #1193 found a defect with the check on: where two 
 
 ```mermaid
 flowchart LR
-  R[Relief: passes and layers] --> C{Thorough check?}
-  C -- on --> P[Prove each layer move: decision 0755]
-  C -- off --> G[Gap query at the ends and middle of each layer move]
-  P --> K[Keep proven moves; break the layer elsewhere]
+  R["Relief: passes and layers"] --> C{"Thorough check?"}
+  C -- on --> P["Prove each layer move (decision 0755)"]
+  C -- off --> G["Gap query at the ends and middle of each layer move"]
+  P --> K["Keep the moves that pass, break the layer at the others"]
   G --> K
-  K --> W[Tool load warning: how many left out, where the first is]
+  K --> W["Tool load warning: how many left out, where the first is"]
 ```
 
 ## Alternatives considered

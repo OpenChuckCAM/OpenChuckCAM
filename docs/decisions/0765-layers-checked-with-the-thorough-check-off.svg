@@ -1,27 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 300" width="520" height="300" font-family="sans-serif" font-size="12">
+  <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
   <title>Decision 0765: a layer point is its pass point raised along the tool axis</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#333333"/>
+    </marker>
+  </defs>
+  <!-- own opaque background so the drawing reads the same on a light or a dark page -->
+  <rect width="520" height="300" fill="#ffffff"/>
   <!-- part: groove bottom and an overhanging lip -->
-  <rect x="20" y="230" width="480" height="50" fill="#d9d9d9" stroke="#555"/>
-  <text x="30" y="270">part (groove bottom)</text>
-  <rect x="300" y="110" width="200" height="40" fill="#d9d9d9" stroke="#555"/>
-  <text x="360" y="135">lip (overhang)</text>
+  <rect x="20" y="230" width="480" height="50" fill="#d9d9d9" stroke="#555555"/>
+  <text x="30" y="270" fill="#222222">part (groove bottom)</text>
+  <rect x="300" y="110" width="200" height="40" fill="#d9d9d9" stroke="#555555"/>
+  <text x="410" y="135" fill="#222222">lip (overhang)</text>
   <!-- tool axis direction -->
-  <line x1="470" y1="70" x2="470" y2="20" stroke="#000" marker-end="url(#a)"/>
-  <text x="400" y="40">tool axis</text>
-  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker></defs>
+  <line x1="470" y1="70" x2="470" y2="22" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="400" y="40" fill="#222222">tool axis</text>
   <!-- pass A in the open: tool at pass, raised layer above, clear -->
   <circle cx="110" cy="214" r="16" fill="none" stroke="#1f77b4" stroke-width="2"/>
+  <line x1="110" y1="198" x2="110" y2="168" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
   <circle cx="110" cy="150" r="16" fill="none" stroke="#2ca02c" stroke-width="2"/>
-  <text x="135" y="154">layer point: clear</text>
-  <text x="40" y="80">gap at the pose (ends</text>
-  <text x="40" y="94">and middle): above -allowed</text>
+  <text x="135" y="154" fill="#1a7f37">layer point: clear</text>
+  <text x="40" y="80" fill="#1a7f37">gap at the pose (ends</text>
+  <text x="40" y="94" fill="#1a7f37">and middle): above -allowed</text>
   <!-- pass B under the lip -->
   <circle cx="380" cy="214" r="16" fill="none" stroke="#1f77b4" stroke-width="2"/>
-  <text x="250" y="210">pass under the lip</text>
+  <text x="250" y="210" fill="#222222">pass under the lip</text>
   <circle cx="380" cy="150" r="16" fill="#f4cccc" stroke="#d62728" stroke-width="2"/>
-  <text x="250" y="182" fill="#d62728">layer point: in the lip</text>
-  <line x1="380" y1="198" x2="380" y2="166" stroke="#000" marker-end="url(#a)"/>
-  <text x="388" y="190">raised</text>
-  <text x="250" y="84" fill="#d62728">gap at the pose: in the lip, deeper</text>
-  <text x="250" y="98" fill="#d62728">than allowed: move left out, warned</text>
+  <text x="250" y="182" fill="#b31d28">layer point: in the lip</text>
+  <line x1="380" y1="198" x2="380" y2="168" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="388" y="190" fill="#222222">raised</text>
+  <text x="250" y="84" fill="#b31d28">gap at the pose: in the lip, deeper</text>
+  <text x="250" y="98" fill="#b31d28">than allowed: move left out, warned</text>
 </svg>
