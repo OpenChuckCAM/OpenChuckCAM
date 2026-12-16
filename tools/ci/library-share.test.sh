@@ -23,21 +23,43 @@ plan() { DRY_RUN=1 LONG_TESTS="${3:-$here/library-long-tests.txt}" bash "$here/l
 count() { grep -c -E -- "$1" "$2" || true; }
 
 # located BINARY TEST: the line names a test where nextest would list it, read from the sources
-# (nothing is built here). `openchuck-path::integration MODULE::FN` is a function of
+# (nothing is built here). `openchuck-path::integration MODULE::...::FN` is a function of
 # tests/MODULE.rs, a module of tests/integration.rs. `openchuck-path M1::...::FN` is a function
 # of the unit tests: of the file of the longest module path that has one (src/M1/M2.rs or
-# src/M1/M2/mod.rs), the modules after it being written inside that file. Any other binary is
+# src/M1/M2/mod.rs). The modules after the file's must be the ones the function is written
+# inside in that file (`mod tests { ... }`), all of them and no other. Any other binary is
 # refused, because this check cannot tell where its tests are.
 crate="$root/crates/openchuck-path"
-has_fn() { grep -q -E "^[[:space:]]*(pub(\([a-z]+\))? )?fn $1\(" "$2"; }
+# inline_paths FN FILE: for each `fn FN(` in FILE, the `mod NAME { ... }` blocks it is inside,
+# joined by `::` (`-` for none). Blocks are followed by counting braces line by line.
+inline_paths() {
+  awk -v fn="$1" '
+    {
+      line = $0
+      if (match(line, /^[ \t]*(pub(\([a-z]+\))? )?mod [A-Za-z0-9_]+ *\{/)) {
+        name = line; sub(/^[ \t]*(pub(\([a-z]+\))? )?mod /, "", name); sub(/ *\{.*/, "", name)
+        n++; names[n] = name; opened[n] = depth
+      }
+      if (line ~ ("^[ \t]*(pub(\\([a-z]+\\))? )?(async )?fn " fn "\\(")) {
+        path = ""
+        for (i = 1; i <= n; i++) path = path (i > 1 ? "::" : "") names[i]
+        print (path == "" ? "-" : path)
+      }
+      opens = gsub(/\{/, "{", line); closes = gsub(/\}/, "}", line)
+      depth += opens - closes
+      while (n > 0 && depth <= opened[n]) n--
+    }' "$2"
+}
 located() {
   local binary=$1 test=$2 fn=${2##*::} mods dir file inner m
-  [ "$fn" != "$test" ] || return 1
-  mods=${test%::*}
+  case "$test" in *::*) mods=${test%::*} ;; *) mods="" ;; esac
   case "$binary" in
     openchuck-path::integration)
-      case "$mods" in *::*) return 1 ;; esac
-      grep -q -E "^[[:space:]]*mod $mods;" "$crate/tests/integration.rs" && [ -f "$crate/tests/$mods.rs" ] && has_fn "$fn" "$crate/tests/$mods.rs" ;;
+      [ -n "$mods" ] || return 1
+      m=${mods%%::*}
+      case "$mods" in *::*) inner=${mods#*::} ;; *) inner="" ;; esac
+      file="$crate/tests/$m.rs"
+      grep -q -E "^[[:space:]]*mod $m;" "$crate/tests/integration.rs" && [ -f "$file" ] || return 1 ;;
     openchuck-path)
       # Walk down the module path while a file exists; the rest must be inline modules there.
       dir="$crate/src" file="$crate/src/lib.rs" inner=$mods
@@ -46,11 +68,11 @@ located() {
         if [ -f "$dir/$m.rs" ]; then file="$dir/$m.rs"; elif [ -f "$dir/$m/mod.rs" ]; then file="$dir/$m/mod.rs"; else break; fi
         dir="$dir/$m"
         case "$inner" in *::*) inner=${inner#*::} ;; *) inner="" ;; esac
-      done
-      for m in ${inner//::/ }; do grep -q -E "^[[:space:]]*(pub(\([a-z]+\))? )?mod $m( |\{|$)" "$file" || return 1; done
-      has_fn "$fn" "$file" ;;
+      done ;;
     *) return 1 ;;
   esac
+  [ -f "$file" ] || return 1
+  inline_paths "$fn" "$file" | grep -q -x -F -- "${inner:--}"
 }
 
 # The list: `BINARY-ID TEST` lines, each once, each a test that exists in openchuck-path under
@@ -68,18 +90,37 @@ while read -r binary test extra; do
     bad "listed test not found under that binary and module in crates/openchuck-path (renamed, moved or removed?): $binary $test"
   fi
 done <<<"$entries"
-# The check itself: the right place passes, a wrong binary, module or name does not.
+# The check itself: the right place passes; a wrong binary, module or name does not, nor does a
+# path that leaves out, adds or misnames a module the function is written inside.
 long_fn=req_nfr_06_req_gc_07_roughing_adaptive_spacing_is_identical_at_1_2_and_n_threads
 unit_fn=req_nfr_06_the_same_work_gives_the_same_passes
-located openchuck-path::integration "adaptive::$long_fn" && ok "finds an integration test in its module" || bad "an integration test in its module is not found"
-located openchuck-path "adaptive::tests::$unit_fn" && ok "finds a unit test in its module" || bad "a unit test in its module is not found"
+mkdir -p "$work/crate/tests" "$work/crate/src/deep"
+printf 'mod top;\n' > "$work/crate/tests/integration.rs"
+printf 'fn outer() {\n    let s = format!("{}", 1);\n}\nmod property {\n    use x::{a, b};\n    fn inside() {\n        if true {\n        }\n    }\n    mod more {\n        fn deepest() {}\n    }\n    fn after() {}\n}\nfn last() {}\n' > "$work/crate/tests/top.rs"
+printf 'mod deep;\nfn root() {}\n' > "$work/crate/src/lib.rs"
+printf 'mod part;\n' > "$work/crate/src/deep.rs"
+printf 'fn plain() {}\n#[cfg(test)]\nmod tests {\n    fn unit() {}\n}\n' > "$work/crate/src/deep/part.rs"
+real=$crate
+for right in "openchuck-path::integration adaptive::$long_fn" "openchuck-path adaptive::tests::$unit_fn" \
+  "@openchuck-path::integration top::outer" "@openchuck-path::integration top::property::inside" \
+  "@openchuck-path::integration top::property::more::deepest" "@openchuck-path::integration top::property::after" \
+  "@openchuck-path::integration top::last" "@openchuck-path deep::part::tests::unit" "@openchuck-path deep::part::plain" "@openchuck-path root"; do
+  crate=$real; case "$right" in @*) crate="$work/crate" right=${right#@} ;; esac
+  # shellcheck disable=SC2086
+  if located $right; then ok "finds a test in its place: ${right:0:80}"; else bad "a test in its place is not found: $right"; fi
+done
 for wrong in "openchuck-path adaptive::$long_fn" "openchuck-path::integration walls::$long_fn" "openchuck-path::integration adaptive::tests::$long_fn" \
   "openchuck-path::integration nosuch::$long_fn" "openchuck-path::integration adaptive::${long_fn}_x" "openchuck-path::integration $long_fn" \
   "openchuck-path::other adaptive::$long_fn" "openchuck-path walls::tests::$unit_fn" "openchuck-path adaptive::other::$unit_fn" \
-  "openchuck-path::integration adaptive::$unit_fn"; do
+  "openchuck-path::integration adaptive::$unit_fn" "openchuck-path adaptive::$unit_fn" "openchuck-path tests::$unit_fn" \
+  "@openchuck-path::integration top::inside" "@openchuck-path::integration top::more::deepest" "@openchuck-path::integration top::property::deepest" \
+  "@openchuck-path::integration top::property::outer" "@openchuck-path::integration top::property::last" "@openchuck-path::integration top::more::property::deepest" \
+  "@openchuck-path deep::part::unit" "@openchuck-path deep::tests::unit" "@openchuck-path deep::part::tests::plain" "@openchuck-path part::tests::unit"; do
+  crate=$real; case "$wrong" in @*) crate="$work/crate" wrong=${wrong#@} ;; esac
   # shellcheck disable=SC2086
-  if located $wrong; then bad "accepted a test in the wrong place: $wrong"; else ok "refuses a test in the wrong place: ${wrong:0:70}"; fi
+  if located $wrong; then bad "accepted a test in the wrong place: $wrong"; else ok "refuses a test in the wrong place: ${wrong:0:80}"; fi
 done
+crate=$real
 
 # check_layout NAME LIST LONG-COUNT: shares 1..N of every N from 1 to 5.
 check_layout() {
