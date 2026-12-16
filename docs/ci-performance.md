@@ -29,6 +29,10 @@ A check moves off the pull request run only by an owner's decision recorded in a
   1. Find the longest test in that share (its nextest log lists each test's time). If it is over a few minutes, split it by case (below); this is what fixed the 31-minute Windows share (OI-2036).
   2. If no single test dominates, change that system's share count in `tools/ci/main-run-mode.sh` (`WIN_SHARDS`, `UBU_SHARDS`, `MAC_SHARDS`) and its test, which deals every test again. Each extra share costs about 2 min of runner time on Linux and 3 on Windows, plus a runner while it runs.
   3. Give the before and after times of the slowest and fastest shares in the pull request.
+- **Each library alone** has its own layout ([0766](decisions/0766-each-library-alone-gives-the-long-tests-their-own-share.md), issue #1287): Windows 4 shares, Ubuntu 3, macOS 1 (`LIB_WIN_SHARES` and `LIB_UBU_SHARES` in `tools/ci/main-run-mode.sh`). `tools/ci/library-share.sh` runs a share: share 1 runs only the tests of `openchuck-path` named in `tools/ci/library-long-tests.txt`, the other shares deal the rest of that crate by count, and the last share also runs the other three crates, every doc test, the `cargo hack check` and the publish dry run. `tools/ci/library-share.test.sh` (Fast checks) fails if the shares would not run every test and doc test exactly once, or if a listed test no longer exists.
+  - Times before, in two shares (median and longest of 23 runs, 13 to 15 Dec 2026): Windows 31 and 51 min (43 and 59), Ubuntu 29 and 35 (40 and 52). Predicted from the per-test times: Windows about 29, 25, 25 and 22 min, Ubuntu about 25, 24 and 24; the measured times replace these after the first full run.
+  - A share cannot be shorter than its longest test. List a test only while it takes about 10 minutes or more in CI (OI-2359 holds the two listed today); a test that is not listed runs in the shares by count, so a stale line costs balance, never a test. When the list is empty every share is a part by count: lower the counts then.
+  - To rebalance: read each share's time and its slowest tests in the last few runs, then change the list or a count (and the counts in `tools/ci/main-run-mode.test.sh`). Each extra share costs its own build of the crate's tests: about 3 min on Linux and 7 on Windows.
 - Windows is listed first in every matrix, and no Windows check may be removed.
 
 ## Test binaries
@@ -61,6 +65,7 @@ Before and after any CI change, give: the wall time of a full pull request run, 
 - [ ] A called workflow repeats the settings it needs (`env`, permissions): it does not see the caller's `env`.
 - [ ] A job that needs another system's job does not wait on a whole matrix job by accident (`needs` waits for every leg).
 - [ ] `tools/ci/main-run-mode.test.sh` passes, and the light, full, pull request and scheduled cases still give the jobs they should.
+- [ ] `tools/ci/library-share.test.sh` passes when the change touches Each library alone.
 - [ ] A new step that runs `apt-get update` on a hosted Ubuntu runner first removes the runner's `packages.microsoft.com` source, as the existing ones do: no job uses it, and when it is refused or unsigned the update fails (issue #983).
 - [ ] Permissions stay read-only except where a job must write (the issue jobs).
 - [ ] Windows stays first; no Windows check is removed; any check that leaves the pull request run has an owner's decision.

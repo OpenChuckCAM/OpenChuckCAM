@@ -1,0 +1,8 @@
+# Evidence for decision 0766: the shares of Each library alone
+
+Measurements cited by [decision 0766](../../decisions/0766-each-library-alone-gives-the-long-tests-their-own-share.md) (issue #1287), read on 15 and 16 Dec 2026 from the Actions API and the job logs of `ci.yml` runs, before the change (`main` at `17a8c72`; the two-share layout of decision 0516). Times are GitHub's hosted `windows-latest` and `ubuntu-latest` runners.
+
+- `job-times.tsv`: the four `Each library alone` jobs of the 23 pull request and scheduled runs of 13 to 15 Dec 2026 in which all four succeeded, in minutes (job start to end), with the median and the longest.
+- `phase-times.tsv`: the same jobs of the 10 newest of those runs, split by their log timestamps: set-up (with the `cargo hack check` in share 1), the test build, the `openchuck-path` test run and its test count, what followed it (in share 2 the `openchuck-path` doc tests and the other three crates), and the test count and summed nextest time of the other three crates.
+- `test-times.tsv`: every `openchuck-path` test that took 60 s or more on either system, with its median and longest time over those 10 runs, and the sum of all tests' medians. A test's time is nextest's, beside up to three other tests on a 4-vCPU runner.
+- `slowdown-trace.tsv`: the time of the two long tests in the Ubuntu job of one or two green pull request runs a day, 2 to 12 Dec 2026 (`adaptive` is `adaptive::req_nfr_06_req_gc_07_roughing_adaptive_spacing_is_identical_at_1_2_and_n_threads`, `finishing_links` is `finishing_links::req_gc_07_req_nfr_06_low_links_are_identical_at_1_2_and_n_threads`). These are pull request heads, so a change shows from the day its pull request ran, not from its merge.
