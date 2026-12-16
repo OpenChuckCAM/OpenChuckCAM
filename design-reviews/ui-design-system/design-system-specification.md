@@ -33,8 +33,8 @@ Eighteen points need the owner’s decision before any of this becomes a specifi
 
 | Input | What it gave |
 | --- | --- |
-| Setup review, issue #1274 and its report (50 pages) | The guided hybrid: four numbered parts, one-line answers, sizes and gaps in place of coordinates, a named program zero, the “At the machine” card, the read-only table of exact positions |
-| Operations review, issue #1286 and its report (149 pages) | Six question cards, levels of settings with a Basic and All switch, a search of settings, the outcome strip, picture help, the plan with tool-change separators, findings F1 to F14, and the personas Sam and Priya |
+| Setup review, issue #1274 and its report (50 pages as first written; revised on 16 December 2026 to follow this design system, 51 pages) | The guided hybrid: four numbered parts, one-line answers, sizes and gaps in place of coordinates, a named program zero, the “At the machine” card, the read-only table of exact positions |
+| Operations review, issue #1286 and its report (149 pages as first written; revised on 16 December 2026 to follow this design system, 118 pages at a smaller print scale) | Six question cards, levels of settings with a Basic and All switch, a search of settings, the outcome strip, picture help, the plan with tool-change separators, findings F1 to F14, and the personas Sam and Priya |
 | Issues #1162 (model import and placing), #989 (settings dialog), #579 (no screen-reader support), #727 (light theme) | Problems the frame has to leave room for |
 | `docs/ui-design/ui-specification.md` (accepted with decision 0038) | The current window, tokens, wording rules, keyboard table and its ten principles; this proposal builds on them |
 | Decisions 0282, 0233, 0712, 0738, 0706, 0127, 0029, 0173 | Four steps with export as an action; unconfirmed edits; undo history; auto-save; the 1920 by 1080 target; tools outside the project tree; tool windows; health marks |
@@ -592,6 +592,8 @@ A sheet over the window: machine, file, what will be written, what will be gener
 
 The two finished reviews reached the same idea from different ends: ask the user a small number of questions, show each answer on one line, and keep the detail one click away. The design system turns that idea into shared components, so the reviews’ layouts become instances of the system and not two separate inventions.
 
+**Both reviews are now aligned with this design system.** On 16 December 2026 the Setup and Operations reports, and the text of issues #1274 and #1286, were revised to follow it. Each report now draws its layout in the frame and with the components below, uses this document’s words, and has a section, *Fit with the interface design system*, with its own mapping table and a list of every change. What each review proposes is unchanged, and so are its research, its findings on today’s program and its appendices. The two tables below are the short form of the reports’ own.
+
 ### Setup (issue #1274, the guided hybrid)
 
 | In the review | In the design system | Where in the frame |
@@ -637,12 +639,22 @@ When the Simulation review reports, its layout should be checked against the com
 - **Model import and placing (issue #1162):** the Model workspace’s cards (file and units, on the rotary axis, mesh check), with Import as a sheet whose preview is the main view, as the specification already requires.
 - **Settings (issue #989):** a sheet of pages with a search, under the preference rule.
 
-### What the reviews would adjust to fit
+### What the reviews changed to fit
 
-- The Operations review names three levels; the system shows a two-position switch and treats the third as a group. The always-shown rule is unchanged.
-- Each review drew the selected item’s header in its own way. The system gives one: name, kind line with links, outcome strip, needs line.
-- The Setup review’s “At the machine” card becomes a component that Simulate and export also use, with the title fixed.
-- Any segmented choice with more than three options becomes a list.
+These are the changes made to the two reports and their issues on 16 December 2026.
+
+- **Both: the frame.** Every whole-window drawing is redrawn in the one frame: one top bar with the four workspaces and their marks, the project panel, the view strip, the tray and the bottom bar. The workflow bar and the “Needs attention” badge are gone from the drawings (open question 4).
+- **Both: one header for the selected item.** Each review had drawn it in its own way. Both now use the shared one: name, kind line with links, outcome strip, needs line.
+- **Both: words.** The design system’s words (workspace, project panel, tray, bottom bar, view) replace each review’s own, and captions inside the drawings are sentence case in the sans face.
+- **Setup: five numbered answer cards.** Clearance and tabs is card 5. “At the machine” is the shared note, outside the cards, with its title fixed; Simulate and export use the same component. The exact positions sit at the foot of the inspector as worked-out readings.
+- **Setup: actions moved out of the top bar.** “Arrange for me” sits beside the setup’s name. “Setup complete” is the workspace’s mark and the outcome line, not a badge.
+- **Setup: the stock shape is a list,** because a segmented choice holds at most three options. The front view has the X scale beneath it (open question 18).
+- **Operations: two positions on the level switch.** The review named three levels; Fine tuning is now the last group of a card under All, not a third position. The always-shown rule is unchanged.
+- **Operations: Generate sits in the operation’s outcome strip,** and the bottom bar carries the “Next:” line, the counts and “Generate stale”.
+
+Each review now asks the owner about its own layout only. The questions this document owns (the audience, the one top bar, the badge, how a typed value is applied, the X scale and the mode bar) are asked once, under *Open questions*, and both issues point to them.
+
+One point came out of the alignment and is put to the owner in #1286, question 5: in a window with no badge, an accepted warning would leave the row’s mark, the workspace’s mark and the bottom bar’s count, and stay only in Messages.
 
 ## Growing the program
 
@@ -812,7 +824,7 @@ Only the research of phase 0 is done. Nothing else has started, and none of it s
 | 1 | A decision record for the direction; a spike for the seven egui unknowns (the condensed cut at small sizes, the painted workspace bar, popover focus, the mouse wheel over number fields, glyph fallback, system file dialogs called without blocking, the macOS menu bar) | None | Low |
 | 2 | Tokens only: the tokens file, the xtask check, Iron’s colours, sentence-case headings, the corner and line rules. No layout change | The window looks different and works the same. The current look stays selectable as a theme for a period | Low. Most of the “generic” impression goes here |
 | 3 | The frame: one top bar, the view strip with labelled icons, the tray rail, the bottom bar, the status line | Things move; “New in this version” and search by old names ship in the same release, after an opt-in period if the owner agrees | Medium |
-| 4 | The components and the gallery: answer card, outcome strip, needs line, note, fields. Setup (#1274) and Operations (#1286) adopt them as that work is built | The reviews’ layouts arrive in one style | Medium |
+| 4 | The components and the gallery: answer card, outcome strip, needs line, note, fields. Setup (#1274) and Operations (#1286) are already drawn with them (both reports were revised on 16 December 2026) and adopt them as that work is built | The reviews’ layouts arrive in one style | Medium |
 | 5 | Search over settings and other names; the Guide tab; Home | New ways in | Medium |
 | 6 | Paper (issue #727), Compact, and the accessibility work the components prepare for (issue #579) | Choice of theme and density | Low to medium |
 
@@ -856,7 +868,7 @@ Each point departs from an accepted document or adds something no requirement as
 **In the repository.**
 
 - Issues: [#1274 Setup review](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1274), [#1286 Operations review](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1286), [#1162](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1162), [#989](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/989), [#727](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/727), [#579](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/579).
-- Review reports: `design-reviews/1274-setup-placement/` at commit `847f475` and `design-reviews/1286-operations-workflow/` at commit `a4ee531`.
+- Review reports, both revised on 16 December 2026 to follow this design system: `design-reviews/1274-setup-placement/` on branch `claude/elegant-maxwell-h4h3o1` at commit `cf172c4` (first edition at `847f475`), and `design-reviews/1286-operations-workflow/` on branch `claude/upbeat-mccarthy-fl8dh7` at commit `03f1f39` (first edition at `a4ee531`).
 - `docs/ui-design/ui-specification.md`; `docs/requirements.md`; decisions 0029, 0038, 0127, 0173, 0233, 0240, 0243, 0282, 0536, 0706, 0711, 0712, 0737 and 0738 in `docs/decisions/`.
 - This review’s folder, `design-reviews/ui-design-system/`: the research prompt, the research report of 16 December 2026 with its full list of sources, the provisional research notes with all 34 findings, the wireframes and their HTML sources.
 
