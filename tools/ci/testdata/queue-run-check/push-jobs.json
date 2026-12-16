@@ -1,0 +1,76 @@
+{
+  "jobs": [
+    {
+      "conclusion": "success",
+      "name": "Detect changes",
+      "status": "completed",
+      "id": 152917772327
+    },
+    {
+      "conclusion": "cancelled",
+      "name": "Each library alone (macos-latest, share 1 of 1)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Fast checks (rustfmt, xtask, deny, audit, notices, semver)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "cancelled",
+      "name": "macOS / Build (macos-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Ubuntu / Build (ubuntu-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "name": "Windows",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "name": "User guide",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "name": "Fuzz smoke, 1 minute per target (${{ matrix.group.name }})",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "name": "STEP kernel (${{ matrix.os }})",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "name": "Gate 3 (LinuxCNC simulator) (share ${{ matrix.shard }} of 5)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "name": "UI smoke test (${{ matrix.os }})",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "name": "Ubuntu / Tests (${{ inputs.os }}, share ${{ matrix.shard }} of ${{ inputs.shards }})",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "CI required checks",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "name": "macOS / Tests (${{ inputs.os }}, share ${{ matrix.shard }} of ${{ inputs.shards }})",
+      "status": "completed"
+    }
+  ],
+  "total_count": 14
+}

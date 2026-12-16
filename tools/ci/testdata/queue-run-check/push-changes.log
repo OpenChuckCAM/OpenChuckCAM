@@ -1,0 +1,5 @@
+2026-12-15T21:16:31.1862690Z Cache mode: write
+2026-12-15T21:16:32.4543437Z   sparse-checkout-cone-mode: true
+2026-12-15T21:16:35.7259472Z ##[group]Run bash tools/ci/main-run-mode.sh
+2026-12-15T21:16:38.1074018Z mode: light
+2026-12-15T21:16:38.2917586Z Set output 'mode'

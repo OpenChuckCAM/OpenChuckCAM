@@ -96,9 +96,15 @@ enum Check {
         #[arg(long, default_value = "origin/main")]
         target: String,
         /// On a push, the commit the branch stood at before it (the event's `before`): the
-        /// comparison base for a push of several commits.
+        /// comparison base for a push of several commits. On a merge queue run, the commit the
+        /// queue commit was built on (the event's `merge_group.base_sha`).
         #[arg(long)]
         before: Option<String>,
+        /// On a merge queue run, the queue branch (the event's `merge_group.head_ref`): the
+        /// queued pull request is checked at its own head against `--before`, which holds the
+        /// entries ahead of it (decision 0764). `--head` and `--target` are not used then.
+        #[arg(long)]
+        queue_ref: Option<String>,
     },
     /// Every decision record the branch adds or changes is accepted by the project owner:
     /// its Status line, its added lines and its row in the decision index. Red on a draft
@@ -413,11 +419,13 @@ fn run() -> Result<bool> {
             head,
             target,
             before,
+            queue_ref,
         } => {
-            vec![(
-                "numbering",
-                numbering::check(&root, head.as_deref(), &target, before.as_deref())?,
-            )]
+            let findings = match queue_ref.as_deref().filter(|r| !r.is_empty()) {
+                Some(queue_ref) => numbering::check_queued(&root, queue_ref, before.as_deref())?,
+                None => numbering::check(&root, head.as_deref(), &target, before.as_deref())?,
+            };
+            vec![("numbering", findings)]
         }
         Check::Accepted {
             head,
