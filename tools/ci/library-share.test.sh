@@ -6,7 +6,8 @@
 # every test of every library crate exactly once: the long tests in share 1, the rest of
 # openchuck-path dealt over the other shares by a filter that is the exact opposite of the long
 # tests' filter, and the other three crates and every doc test in the last share. It also checks
-# that each listed long test still exists, so a renamed test cannot stay on the list unnoticed.
+# that each listed long test exists under its binary and module path (read from the sources), so
+# a renamed or moved test cannot stay on the list unnoticed.
 # Usage: tools/ci/library-share.test.sh   (needs bash and grep)
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,22 +22,64 @@ plan() { DRY_RUN=1 LONG_TESTS="${3:-$here/library-long-tests.txt}" bash "$here/l
 # count PATTERN FILE: the lines of FILE that match.
 count() { grep -c -E -- "$1" "$2" || true; }
 
-# The list: `BINARY-ID TEST` lines, each once, each a test function that exists in openchuck-path.
+# located BINARY TEST: the line names a test where nextest would list it, read from the sources
+# (nothing is built here). `openchuck-path::integration MODULE::FN` is a function of
+# tests/MODULE.rs, a module of tests/integration.rs. `openchuck-path M1::...::FN` is a function
+# of the unit tests: of the file of the longest module path that has one (src/M1/M2.rs or
+# src/M1/M2/mod.rs), the modules after it being written inside that file. Any other binary is
+# refused, because this check cannot tell where its tests are.
+crate="$root/crates/openchuck-path"
+has_fn() { grep -q -E "^[[:space:]]*(pub(\([a-z]+\))? )?fn $1\(" "$2"; }
+located() {
+  local binary=$1 test=$2 fn=${2##*::} mods dir file inner m
+  [ "$fn" != "$test" ] || return 1
+  mods=${test%::*}
+  case "$binary" in
+    openchuck-path::integration)
+      case "$mods" in *::*) return 1 ;; esac
+      grep -q -E "^[[:space:]]*mod $mods;" "$crate/tests/integration.rs" && [ -f "$crate/tests/$mods.rs" ] && has_fn "$fn" "$crate/tests/$mods.rs" ;;
+    openchuck-path)
+      # Walk down the module path while a file exists; the rest must be inline modules there.
+      dir="$crate/src" file="$crate/src/lib.rs" inner=$mods
+      while [ -n "$inner" ]; do
+        m=${inner%%::*}
+        if [ -f "$dir/$m.rs" ]; then file="$dir/$m.rs"; elif [ -f "$dir/$m/mod.rs" ]; then file="$dir/$m/mod.rs"; else break; fi
+        dir="$dir/$m"
+        case "$inner" in *::*) inner=${inner#*::} ;; *) inner="" ;; esac
+      done
+      for m in ${inner//::/ }; do grep -q -E "^[[:space:]]*(pub(\([a-z]+\))? )?mod $m( |\{|$)" "$file" || return 1; done
+      has_fn "$fn" "$file" ;;
+    *) return 1 ;;
+  esac
+}
+
+# The list: `BINARY-ID TEST` lines, each once, each a test that exists in openchuck-path under
+# that binary and module path, so a renamed or misplaced test cannot stay on the list unnoticed.
 list="$here/library-long-tests.txt"
 entries=$(grep -v -E '^[[:space:]]*(#|$)' "$list")
 n_long=$(printf '%s' "$entries" | grep -c . || true)
 [ -z "$(printf '%s\n' "$entries" | sort | uniq -d)" ] && ok "no long test is listed twice" || bad "a long test is listed twice"
 while read -r binary test extra; do
   [ -n "$binary" ] || continue
-  fn=${test##*::}
   if [ -n "$extra" ] || [ -z "$test" ]; then bad "not a BINARY-ID TEST line: $binary $test $extra"; continue; fi
-  case "$binary" in openchuck-path | openchuck-path::*) ;; *) bad "$binary is not an openchuck-path test binary" ;; esac
-  if grep -r -q -E "^[[:space:]]*fn $fn\(" "$root/crates/openchuck-path/src" "$root/crates/openchuck-path/tests"; then
-    ok "listed test exists: $fn"
+  if located "$binary" "$test"; then
+    ok "listed test exists: $binary $test"
   else
-    bad "listed test not found in crates/openchuck-path (renamed or removed?): $fn"
+    bad "listed test not found under that binary and module in crates/openchuck-path (renamed, moved or removed?): $binary $test"
   fi
 done <<<"$entries"
+# The check itself: the right place passes, a wrong binary, module or name does not.
+long_fn=req_nfr_06_req_gc_07_roughing_adaptive_spacing_is_identical_at_1_2_and_n_threads
+unit_fn=req_nfr_06_the_same_work_gives_the_same_passes
+located openchuck-path::integration "adaptive::$long_fn" && ok "finds an integration test in its module" || bad "an integration test in its module is not found"
+located openchuck-path "adaptive::tests::$unit_fn" && ok "finds a unit test in its module" || bad "a unit test in its module is not found"
+for wrong in "openchuck-path adaptive::$long_fn" "openchuck-path::integration walls::$long_fn" "openchuck-path::integration adaptive::tests::$long_fn" \
+  "openchuck-path::integration nosuch::$long_fn" "openchuck-path::integration adaptive::${long_fn}_x" "openchuck-path::integration $long_fn" \
+  "openchuck-path::other adaptive::$long_fn" "openchuck-path walls::tests::$unit_fn" "openchuck-path adaptive::other::$unit_fn" \
+  "openchuck-path::integration adaptive::$unit_fn"; do
+  # shellcheck disable=SC2086
+  if located $wrong; then bad "accepted a test in the wrong place: $wrong"; else ok "refuses a test in the wrong place: ${wrong:0:70}"; fi
+done
 
 # check_layout NAME LIST LONG-COUNT: shares 1..N of every N from 1 to 5.
 check_layout() {
