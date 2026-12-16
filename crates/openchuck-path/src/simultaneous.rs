@@ -3608,7 +3608,10 @@ impl<'a> Plan<'a> {
         if !clear(self.drop_profile, origin) {
             return false;
         }
-        let shank = self.body.and(self.input.shank);
+        // The shank as given, not gated by the body: a shank the body drops
+        // because its radius or height is not finite reaches
+        // `ShankDisc::Invalid` below rather than passing as no shank.
+        let shank = self.input.shank;
         let Some(start) =
             shank.map(|s| (s.height + self.leave).max(self.drop_profile.end().height.0))
         else {
@@ -5075,7 +5078,11 @@ mod tests {
             }
         };
         // Without the shank the ball is clear under the block.
-        assert!(plan.layer_pose_clear(&at(5.0, 5.0)));
+        let bare = StrategyInput {
+            shank: None,
+            ..fixture.input(&surface, &ball)
+        };
+        assert!(plan_of(&bare, &zones, None, &cancel, 20.0).layer_pose_clear(&at(5.0, 5.0)));
         plan.body = Some(&body);
         // The shank's first radius (5 + 3 + 2.5 = 10.5 mm out) is clear of
         // the block, so a disc that stopped there would pass this pose.
@@ -5104,6 +5111,98 @@ mod tests {
             hidden::shank_disc(input.tool, input.shank, 0.0, 0.0),
             hidden::ShankDisc::None
         ));
+    }
+
+    /// Whether the pose 5 mm out at X 9 is clear for a 1.5 mm ball with
+    /// `shank`, beside a block 14 to 16 mm out over X 4 to 6 (more than a
+    /// 2.5 mm shank's radius from it: clear with a valid shank).
+    fn beside_the_block_clear(shank: crate::Shank) -> bool {
+        let fixture = Fixture::new(20.0, -1.0, 11.0);
+        let rotary = crate::rotary::RotaryMapping::of_profile(&fixture.machine);
+        let up = rotary.tool_axis(Degrees(0.0)).get();
+        let across = Vec3::new(0.0, -up.z, up.y);
+        let corner = |s: f64, t: f64| {
+            let p = up * s + across * t;
+            (p.y, p.z)
+        };
+        let block = openchuck_testkit::parts::prism(
+            &[
+                corner(14.0, -3.0),
+                corner(16.0, -3.0),
+                corner(16.0, 3.0),
+                corner(14.0, 3.0),
+            ],
+            4.0,
+            6.0,
+            2,
+        );
+        let surface = crate::MeshSurface::new(&block).unwrap();
+        let ball = {
+            use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
+            ToolProfile {
+                segments: vec![
+                    ProfileSegment::Arc {
+                        to: ProfilePoint::new(1.5, 1.5),
+                        centre: ProfilePoint::new(0.0, 1.5),
+                    },
+                    ProfileSegment::Line {
+                        to: ProfilePoint::new(1.5, 3.0),
+                    },
+                ],
+            }
+            .validate()
+            .unwrap()
+        };
+        let input = StrategyInput {
+            shank: Some(shank),
+            ..fixture.input(&surface, &ball)
+        };
+        let zones = crate::section::zones(&surface, -1.0, 11.0, 20.0, 0.01);
+        let cancel = CancelToken::new();
+        let body = hidden::body(input.tool, input.shank, 0.0);
+        let mut plan = plan_of(&input, &zones, None, &cancel, 20.0);
+        plan.body = body.as_ref();
+        let tip = Point3::new(9.0, 0.0, 0.0) + up * 5.0;
+        plan.layer_pose_clear(&CutPoint {
+            tip,
+            a: Degrees(0.0),
+            contact: tip,
+        })
+    }
+
+    /// The review of PR #1290 on `d96bc84`: a shank whose radius is not a
+    /// number has no body (`hidden::body` drops it), but the layer check
+    /// does not read that as "no shank": the pose is not proven clear
+    /// (NFR-07, no silent pass). A valid shank there is clear.
+    #[test]
+    fn req_op_29_req_op_12_nfr_07_with_the_check_off_a_shank_radius_not_a_number_is_not_clear() {
+        assert!(beside_the_block_clear(crate::Shank {
+            radius: 2.5,
+            height: 3.0,
+        }));
+        assert!(!beside_the_block_clear(crate::Shank {
+            radius: f64::NAN,
+            height: 3.0,
+        }));
+        assert!(!beside_the_block_clear(crate::Shank {
+            radius: f64::INFINITY,
+            height: 3.0,
+        }));
+    }
+
+    /// As above, for a shank height that is not a number or not finite:
+    /// the start, base and reach of the shank's disc stay well defined (no
+    /// panic) and the pose is not proven clear.
+    #[test]
+    fn req_op_29_req_op_12_nfr_07_with_the_check_off_a_shank_height_not_finite_is_not_clear() {
+        assert!(!beside_the_block_clear(crate::Shank {
+            radius: 2.5,
+            height: f64::NAN,
+        }));
+        assert!(!beside_the_block_clear(crate::Shank {
+            radius: 2.5,
+            height: f64::INFINITY,
+        }));
     }
 
     /// The review of PR #1290 on `80c5ca5`: a shank disc that cannot be
