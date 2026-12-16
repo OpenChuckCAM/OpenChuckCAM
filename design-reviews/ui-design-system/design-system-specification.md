@@ -541,7 +541,7 @@ The board below draws five flows: a job from start to finish, a change and what 
 | Step | The user’s question | Complete when | Leads on with |
 | --- | --- | --- | --- |
 | Home | Where do I start? | A project is open | An example, a recent project or a model file |
-| 1 Model | Is this the part, the right size, and sound? | There is a model and none is in error | Continue to Setup |
+| 1 Model | Is this the right part, at the right size, with no mesh problems? | There is a model and none is in error | Continue to Setup |
 | 2 Setup | How is it held, and where is zero? | There is a machine, stock and a part, and no setup check warns | Continue to Operations |
 | 3 Operations | What cuts, with which tool, in what order? | Every enabled operation is up to date | Generate stale, then Continue to Simulate |
 | 4 Simulate | Does the cut leave the part I drew? | Every enabled operation is simulated as it is now | Run simulation; Post and export |

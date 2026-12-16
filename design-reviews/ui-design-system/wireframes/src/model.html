@@ -2,7 +2,7 @@
 <script src="kit.js"></script><script src="parts.js"></script><script>
 const left = leftPanel(`<div class="scroll"><div class="grp"><div class="gh">${I('down', 's')}<span class="nm">Model</span><span class="cnt">1</span><span class="grow"></span><span class="btn sm">${I('plus', 's')}Import</span></div>
   <div class="tr sel">${I('model')}<span class="sb">baluster.stl</span><span class="grow"></span>${M('ok')}</div>
-  <div class="tr sub">On the rotary axis<span class="chip t">2 steps</span></div><div class="tr sub">Mesh check<span class="chip t">sound</span></div></div>
+  <div class="tr sub">On the rotary axis<span class="chip t">2 steps</span></div><div class="tr sub">Mesh check<span class="chip t">no problems</span></div></div>
   ${grpClosed('Setup', 'Not set up yet · needs a machine and stock', 'off')}${grpClosed('Operations', 'None yet', 'off')}</div>${legend([['ok', 'Up to date'], ['off', 'Not started']])}`);
 const body2 = `${choice('Lies along', ['File X', 'File Y', 'File Z'], 2, true).replace(/<\/div>$/, '<div class="hint">The file’s Z now runs along the rotary axis.</div></div>')}
   ${choice('Centred on', ['Outline', 'A face', 'Typed'], 0)}${choice('Held end', ['This end', 'Other end'], 0)}
@@ -14,7 +14,7 @@ const ins = `<div class="panel"><div class="ph"><h2>Model</h2><span class="grow"
   <div class="outcome ok">${M('ok')}<span><b class="sb">Ready to set up</b></span><span></span><div class="figs"><span><b>61.0 × 22.0 × 22.0</b> mm</span><span><b>48,212</b> triangles</span></div></div>
   ${card(1, 'File and units', 'Millimetres · 61.0 × 22.0 × 22.0')}
   ${card(2, 'On the rotary axis', '', { open: true, body: body2 })}
-  ${card(3, 'Mesh check', 'Sound · closed · no findings')}
+  ${card(3, 'Mesh check', 'Closed · no problems found')}
 </div></div></div>`;
 const view = `<div class="centre">${strip('model', `<span class="tb">${I('eye')}Show findings</span>`)}
   <div class="view">${scene({ bare: true, zeroLabel: '' })}${viewCube('Part')}${axesGadget}</div>

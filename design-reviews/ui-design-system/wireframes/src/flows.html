@@ -24,7 +24,7 @@ document.body.innerHTML = `<h1>High-level workflows<small>how a job moves throug
 <div class="fl"><h3>A · A job from start to finish</h3><p>Four workspaces in the order of the work, then one action. Any available workspace can be opened at any time, and one that is not available yet says what it needs. Marks say what is ready; the bottom bar names the earliest step that still needs an answer.</p>
 <div class="steps">
 ${st('', 'folder', 'Home', 'Start from an example, a recent project or a model file.', 'First-job steps and “New in this version” live here.', `${M('none')}No project open`)}${arrow}
-${st('1', 'model', 'Model', 'Is this the part, the right size, and sound?', 'Import, units, orientation, mesh check.', `${M('ok')}Model sound`)}${arrow}
+${st('1', 'model', 'Model', 'Is this the right part, at the right size, with no mesh problems?', 'Import, units, orientation, mesh check.', `${M('ok')}No problems found`)}${arrow}
 ${st('2', 'setup', 'Setup', 'How is it held, and where is zero?', 'Chuck, stock, part in the stock, program zero.', `${M('ok')}Setup complete`)}${arrow}
 ${st('3', 'ops', 'Operations', 'What cuts, with which tool, in what order?', 'Add, answer the cards, generate.', `${M('ok')}All generated`)}${arrow}
 ${st('4', 'sim', 'Simulate', 'Does the cut leave the part I drew?', 'Play, material left, overcut, tool load.', `${M('ok')}Matches the project`)}${arrow}

@@ -2,7 +2,7 @@
 // Pieces shared by several wireframes: the project panel in each workspace's focus, and the inspectors.
 
 const grpClosed = (name, ans, mark = 'ok') => `<div class="grp closed"><div class="gh">${I('right', 's')}<div class="grow"><div class="row"><span class="nm">${name}</span></div><div class="ans">${ans}</div></div>${M(mark)}</div></div>`;
-const MODEL_ANS = 'baluster.stl · 61.0 long, Ø22.0 · mesh sound';
+const MODEL_ANS = 'baluster.stl · 61.0 long, Ø22.0 · no mesh problems';
 const SETUP_ANS = 'Makera Z1 · Ø24 hardwood, 72 sticks out · zero on the machine’s 4th-axis zero';
 const OPS_ANS = '3 operations · 31 min programmed · 1 tool change';
 
