@@ -524,10 +524,15 @@ jobs:
       - name: Mutation run through the importer (NFR-07)
         run: cargo run --locked -p openchuck-import --features kernel --example step_mutations -- 150
 
-  # Windows and Ubuntu in two shares (decision 0516, option C; one share took 32.7 min on Ubuntu in
-  # run 41902118150): `openchuck-path`, most of the time, is split by nextest's `count` partition and
-  # the other three crates run in share 2. macOS runs on a push to
-  # `main` and on scheduled and manual runs, not on a pull request (tools/ci/main-run-mode.sh).
+  # Windows in four shares and Ubuntu in three (decision 0766, issue #1287; two each under decision
+  # 0516, option C). Share 1 runs only the long tests of `openchuck-path` named in
+  # `tools/ci/library-long-tests.txt`: a share cannot be shorter than its longest test, and the two
+  # listed took 31 and 47 min beside the others on Windows. The other shares deal the rest of
+  # `openchuck-path` by nextest's `count` partition, and the last one also runs the other three
+  # crates, every doc test and the checks that run once (`tools/ci/library-share.sh`, tested by
+  # `tools/ci/library-share.test.sh` in Fast checks). The share counts are in
+  # `tools/ci/main-run-mode.sh`. macOS is one share and runs on a push to `main` and on scheduled
+  # and manual runs, not on a pull request.
   libraries-alone:
     name: Each library alone (${{ matrix.os }}, share ${{ matrix.share }} of ${{ matrix.shares }})
     needs: changes
@@ -548,8 +553,9 @@ jobs:
           tool: cargo-hack,cargo-nextest
       # The library family builds and tests on its own, without the C++
       # toolchain, GPU libraries or application crates (architecture section 12).
+      # Once a system, in its last share (the shortest: share 1 is as long as its longest test).
       - name: Build each library crate on its own
-        if: matrix.share == 1
+        if: matrix.share == matrix.shares
         run: >
           cargo hack check --no-dev-deps
           --package openchuck-types --package openchuck-path
@@ -563,26 +569,11 @@ jobs:
         env:
           SHARE: ${{ matrix.share }}
           SHARES: ${{ matrix.shares }}
-        run: |
-          if [ "$SHARES" = 1 ]; then
-            crates="openchuck-types openchuck-path openchuck-post openchuck-gcode"
-          elif [ "$SHARE" = 1 ]; then
-            crates=""
-          else
-            crates="openchuck-types openchuck-post openchuck-gcode"
-          fi
-          # openchuck-path alone, its share of it (all of it when there is one share).
-          cargo nextest run --locked --no-fail-fast --no-tests=fail -p openchuck-path --partition "count:$SHARE/$SHARES"
-          if [ "$SHARE" = "$SHARES" ]; then cargo test --locked --doc -p openchuck-path; fi
-          for crate in $crates; do
-            [ "$crate" = openchuck-path ] && continue
-            cargo nextest run --locked --no-fail-fast --no-tests=fail -p "$crate"
-            cargo test --locked --doc -p "$crate"
-          done
+        run: bash tools/ci/library-share.sh "$SHARE" "$SHARES"
       # The library family packages and builds from its packages alone, as `cargo publish` would
       # (OI-302, decision 0138). Once is enough: packaging does not depend on the platform.
       - name: Publish dry run of the library family
-        if: matrix.os == 'ubuntu-latest' && matrix.share == 1
+        if: matrix.os == 'ubuntu-latest' && matrix.share == matrix.shares
         run: >
           cargo publish --dry-run --locked
           -p openchuck-types -p openchuck-gcode -p openchuck-path -p openchuck-post
@@ -654,6 +645,10 @@ jobs:
       # The first-run check of the merge queue, against a fake `gh` and recorded payloads (decision 0764).
       - name: Merge queue run check logic
         run: bash tools/ci/queue-run-check.test.sh
+        if: always() && needs.changes.outputs.rust == 'true'
+      # The shares of Each library alone run every test exactly once (decision 0766).
+      - name: Each library alone share logic
+        run: bash tools/ci/library-share.test.sh
         if: always() && needs.changes.outputs.rust == 'true'
       - name: Unresolved merge conflict markers
         id: conflicts
