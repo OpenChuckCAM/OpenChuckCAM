@@ -3590,7 +3590,9 @@ impl<'a> Plan<'a> {
     /// ([`hidden::shank_disc`]): a flat cylinder from where it starts up to
     /// the part's far side along the axis, not one cylinder of its radius
     /// down to the tip, which would meet the walls of a groove narrower than
-    /// the shank that the cutting part fits in.
+    /// the shank that the cutting part fits in. A shank whose disc cannot
+    /// be built (the part reaching further above it than a tool profile may
+    /// be long, or a reach that is not a number) counts as not clear.
     fn layer_pose_clear(&self, p: &CutPoint) -> bool {
         let axis = self.input.rotary.tool_axis(p.a);
         let origin = p.tip + axis.get() * (-self.leave);
@@ -3627,8 +3629,12 @@ impl<'a> Plan<'a> {
             .map(|c| (c - base).dot(axis.get()))
             .fold(f64::NEG_INFINITY, f64::max)
             + self.allowed;
-        hidden::shank_disc(self.drop_profile, shank, self.leave, reach)
-            .is_none_or(|(disc, height)| clear(&disc, origin + axis.get() * height))
+        match hidden::shank_disc(self.drop_profile, shank, self.leave, reach) {
+            hidden::ShankDisc::None => true,
+            hidden::ShankDisc::Disc(disc, height) => clear(&disc, origin + axis.get() * height),
+            // A shank that cannot be measured is not proven clear.
+            hidden::ShankDisc::Invalid => false,
+        }
     }
 
     /// [`Self::deviation`] from the straight move's `line` at `at` and the
@@ -5073,7 +5079,11 @@ mod tests {
         plan.body = Some(&body);
         // The shank's first radius (5 + 3 + 2.5 = 10.5 mm out) is clear of
         // the block, so a disc that stopped there would pass this pose.
-        let (short, start) = hidden::shank_disc(input.tool, input.shank, 0.0, 2.5).unwrap();
+        let hidden::ShankDisc::Disc(short, start) =
+            hidden::shank_disc(input.tool, input.shank, 0.0, 2.5)
+        else {
+            panic!("a shank wider than the ball has a disc");
+        };
         let line = ToolLine {
             origin: at(5.0, 5.0).tip + up * start,
             axis: rotary.tool_axis(Degrees(0.0)),
@@ -5090,7 +5100,98 @@ mod tests {
         // clear.
         assert!(plan.layer_pose_clear(&at(9.0, 5.0)));
         // A disc with nothing to reach is none.
-        assert!(hidden::shank_disc(input.tool, input.shank, 0.0, 0.0).is_none());
+        assert!(matches!(
+            hidden::shank_disc(input.tool, input.shank, 0.0, 0.0),
+            hidden::ShankDisc::None
+        ));
+    }
+
+    /// The review of PR #1290 on `80c5ca5`: a shank disc that cannot be
+    /// built is not read as "no shank". The part reaches more than
+    /// [`MAX_PROFILE_SIZE`](openchuck_types::tool::MAX_PROFILE_SIZE) above
+    /// where the shank starts, so the disc of that length is not a valid
+    /// tool profile; the layer move is rejected rather than passed with the
+    /// shank unchecked. The same 1.5 mm ball on a 5 mm shank, its tip 5 mm
+    /// out at X 5, under a block that stands from 14 mm out to 1100 mm out
+    /// over X 4 to 6: the shank meets it.
+    #[test]
+    fn req_op_29_req_op_12_with_the_check_off_a_shank_that_cannot_be_measured_rejects_the_move() {
+        let fixture = Fixture::new(20.0, -1.0, 11.0);
+        let rotary = crate::rotary::RotaryMapping::of_profile(&fixture.machine);
+        let up = rotary.tool_axis(Degrees(0.0)).get();
+        let across = Vec3::new(0.0, -up.z, up.y);
+        let corner = |s: f64, t: f64| {
+            let p = up * s + across * t;
+            (p.y, p.z)
+        };
+        let block = openchuck_testkit::parts::prism(
+            &[
+                corner(14.0, -3.0),
+                corner(1100.0, -3.0),
+                corner(1100.0, 3.0),
+                corner(14.0, 3.0),
+            ],
+            4.0,
+            6.0,
+            2,
+        );
+        let surface = crate::MeshSurface::new(&block).unwrap();
+        let ball = {
+            use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
+            ToolProfile {
+                segments: vec![
+                    ProfileSegment::Arc {
+                        to: ProfilePoint::new(1.5, 1.5),
+                        centre: ProfilePoint::new(0.0, 1.5),
+                    },
+                    ProfileSegment::Line {
+                        to: ProfilePoint::new(1.5, 3.0),
+                    },
+                ],
+            }
+            .validate()
+            .unwrap()
+        };
+        let input = StrategyInput {
+            shank: Some(crate::Shank {
+                radius: 2.5,
+                height: 3.0,
+            }),
+            ..fixture.input(&surface, &ball)
+        };
+        let zones = crate::section::zones(&surface, -1.0, 11.0, 20.0, 0.01);
+        let cancel = CancelToken::new();
+        let body = hidden::body(input.tool, input.shank, 0.0).unwrap();
+        let mut plan = plan_of(&input, &zones, None, &cancel, 20.0);
+        plan.body = Some(&body);
+        let at = |x: f64| {
+            let tip = Point3::new(x, 0.0, 0.0) + up * 5.0;
+            CutPoint {
+                tip,
+                a: Degrees(0.0),
+                contact: tip,
+            }
+        };
+        // The disc the part's reach asks for is longer than a tool can be.
+        assert!(matches!(
+            hidden::shank_disc(input.tool, input.shank, 0.0, 1100.0),
+            hidden::ShankDisc::Invalid
+        ));
+        // A reach that is not a number, with a shank, cannot be measured.
+        assert!(matches!(
+            hidden::shank_disc(input.tool, input.shank, 0.0, f64::NAN),
+            hidden::ShankDisc::Invalid
+        ));
+        // Without a shank there is nothing to measure: clear.
+        assert!(matches!(
+            hidden::shank_disc(input.tool, None, 0.0, f64::NAN),
+            hidden::ShankDisc::None
+        ));
+        // The pose under the block, and the layer move through it, are
+        // rejected.
+        assert!(!plan.layer_pose_clear(&at(5.0)));
+        let mut check = plan.layer_check();
+        assert!(!check(&at(4.8), &at(5.2)).unwrap());
     }
 
     /// An area left uncut marks points on the part: its ends' contacts and
