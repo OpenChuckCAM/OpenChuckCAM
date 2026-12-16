@@ -1,0 +1,11 @@
+{
+  "conclusion": "success",
+  "created_at": "2026-12-15T20:21:04Z",
+  "event": "pull_request",
+  "head_branch": "claude/lane-release-2026-2-backlog-06-3jv0h9",
+  "head_sha": "e79e2df26a4ee4b72f7029c25ce6c3d6c326333e",
+  "id": 49638373017,
+  "name": "CI",
+  "path": ".github/workflows/ci.yml",
+  "status": "completed"
+}

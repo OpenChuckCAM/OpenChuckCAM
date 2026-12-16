@@ -1,0 +1,195 @@
+{
+  "jobs": [
+    {
+      "conclusion": "success",
+      "name": "Detect changes",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "UI smoke test (ubuntu-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "UI smoke test (windows-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "User guide",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "UI smoke test (macos-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "STEP kernel (ubuntu-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "STEP kernel (windows-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "STEP kernel (macos-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Each library alone (ubuntu-latest, share 1 of 2)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Ubuntu / Build (ubuntu-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Each library alone (windows-latest, share 1 of 2)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Each library alone (windows-latest, share 2 of 2)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Fast checks (rustfmt, xtask, deny, audit, notices, semver)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Gate 3 (LinuxCNC simulator) (share 1 of 5)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Gate 3 (LinuxCNC simulator) (share 5 of 5)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Each library alone (ubuntu-latest, share 2 of 2)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Windows / Build (windows-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Gate 3 (LinuxCNC simulator) (share 2 of 5)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "macOS / Build (macos-latest)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Gate 3 (LinuxCNC simulator) (share 4 of 5)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Gate 3 (LinuxCNC simulator) (share 3 of 5)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "name": "Fuzz smoke, 1 minute per target (${{ matrix.group.name }})",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Ubuntu / Tests (ubuntu-latest, share 5 of 6)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Ubuntu / Tests (ubuntu-latest, share 6 of 6)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Ubuntu / Tests (ubuntu-latest, share 4 of 6)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Ubuntu / Tests (ubuntu-latest, share 1 of 6)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Ubuntu / Tests (ubuntu-latest, share 2 of 6)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Ubuntu / Tests (ubuntu-latest, share 3 of 6)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "name": "macOS / Tests (${{ inputs.os }}, share ${{ matrix.shard }} of ${{ inputs.shards }})",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Windows / Tests (windows-latest, share 5 of 8)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Windows / Tests (windows-latest, share 4 of 8)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Windows / Tests (windows-latest, share 2 of 8)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Windows / Tests (windows-latest, share 7 of 8)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Windows / Tests (windows-latest, share 8 of 8)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Windows / Tests (windows-latest, share 1 of 8)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Windows / Tests (windows-latest, share 3 of 8)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "Windows / Tests (windows-latest, share 6 of 8)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "CI required checks",
+      "status": "completed"
+    }
+  ],
+  "total_count": 38
+}

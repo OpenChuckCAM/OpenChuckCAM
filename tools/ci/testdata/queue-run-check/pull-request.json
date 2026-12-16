@@ -1,0 +1,12 @@
+{
+  "base": {
+    "ref": "main"
+  },
+  "head": {
+    "sha": "e79e2df26a4ee4b72f7029c25ce6c3d6c326333e"
+  },
+  "merge_commit_sha": "17a8c723d1735add5c8f1f1eb62f5a82d2af55ad",
+  "merged_at": "2026-12-15T21:16:24Z",
+  "number": 1281,
+  "state": "closed"
+}

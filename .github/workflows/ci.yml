@@ -12,10 +12,11 @@
 #   docs/dependencies.md, docs/open-items.md and docs/decisions/**), so Fast checks run on a
 #   Markdown-only pull request that changes one of those, and the heavy jobs do not.
 #
-# Light run on `main` (decision 0358, Option 4, as amended by decision 0757): a push to `main` whose
-# commit has exactly the git tree that a full, green pull request run already tested (the
-# `tested-tree` artifact of that run; green includes a run that failed only on macOS jobs waived by
-# decision 0745) runs only the fast checks, the Ubuntu build without its test shares (the pull
+# Light run on `main` (decision 0358, Option 4, as amended by decisions 0757 and 0764): a push to
+# `main` whose commit has exactly the git tree that a full, green run already tested (the
+# `tested-tree` artifact of the merge queue's run of that commit, or of the run of the merged pull
+# request's head; green includes a run that failed only on macOS jobs waived by decision 0745) runs
+# only the fast checks, the Ubuntu build without its test shares (the pull
 # request ran them on this tree), and the macOS build, tests and Each library alone (`mode` = light;
 # a pull request does not test on macOS, decision 0516, option C); every other push, and every
 # scheduled or manual run, runs the full matrix. Any error while deciding means full.
@@ -40,11 +41,12 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
-  # Ready for a GitHub merge queue (decision 0498; the queue is not used on this personal-account
-  # repository, decision 0499, docs/releasing.md "Up-to-date rule relaxed"): GitHub builds each queued pull
-  # request on top of `main` (and of the entries ahead of it) and waits for `CI required checks` on
-  # that commit. A merge_group run has no pull request, so `github.event.pull_request.draft` is empty
-  # and the heavy jobs run as on a ready pull request.
+  # The GitHub merge queue (decisions 0498 and 0764; docs/releasing.md "Merge queue"; these runs
+  # start when the owner enables the queue in the ruleset): GitHub builds each queued pull request on
+  # top of `main` (and of the entries ahead of it) and waits for `CI required checks` on that commit.
+  # A merge_group run has no pull request, so `github.event.pull_request.draft` is empty and the
+  # heavy jobs run as on a ready pull request. `tools/ci/queue-run-check.sh` compares such a run
+  # with the pull request's own.
   merge_group:
     types: [checks_requested]
   # The nightly full run on `main` (decision 0358, Option 4, OI-1413): a push to `main` may be a light run
@@ -93,7 +95,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      # The light-run check reads the pull request's CI runs and their `tested-tree` artifact.
+      # The light-run check reads the CI runs of the merge queue and of the pull request, and their
+      # `tested-tree` artifact.
       actions: read
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
@@ -227,9 +230,10 @@ jobs:
               - '!**/*.md'
 
       # Which run this is (decision 0358, Option 4). A scheduled run is full and due everywhere. A push to
-      # `main` is light only when the pushed commit's git tree is the tree a full green pull request run
-      # tested (green: `CI required checks` passed, decision 0757); every failure, ambiguity or missing
-      # piece below means full.
+      # `main` is light only when the pushed commit's git tree is the tree a full green run tested: the
+      # merge queue's run of that commit (decision 0764) or the run of the merged pull request's head
+      # (green: `CI required checks` passed, decision 0757); every failure, ambiguity or missing piece
+      # below means full.
       - name: Work out the run mode and the due jobs
         id: mode
         shell: bash
@@ -647,6 +651,10 @@ jobs:
       - name: Main-run mode logic (light or full)
         run: bash tools/ci/main-run-mode.test.sh
         if: always() && needs.changes.outputs.rust == 'true'
+      # The first-run check of the merge queue, against a fake `gh` and recorded payloads (decision 0764).
+      - name: Merge queue run check logic
+        run: bash tools/ci/queue-run-check.test.sh
+        if: always() && needs.changes.outputs.rust == 'true'
       - name: Unresolved merge conflict markers
         id: conflicts
         if: always()
@@ -670,25 +678,27 @@ jobs:
       # number or version that the branch adds or raises is compared with the merge base and with
       # the tip of the target branch, fetched with the whole history above. A pull request is
       # checked at its own head (the checkout is the merge with the target, which would hide a
-      # number two branches both took); a push to `main` against its previous commit. Quick:
-      # git reads a few files from three commits.
+      # number two branches both took); a push to `main` against its previous commit; a merge queue
+      # commit against the commit it was built on, which holds the entries ahead of it (decision
+      # 0764), so two queued pull requests that took one number do not both merge. Quick: git reads
+      # a few files from three commits.
       - name: Record numbers, open item IDs, schema numbers and version taken once
         id: numbering
-        if: always() && (github.event_name == 'pull_request' || github.event_name == 'push') && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.records == 'true')
+        if: always() && (github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'merge_group') && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.records == 'true')
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           TARGET: origin/${{ github.base_ref || 'main' }}
-          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || github.event.merge_group.base_sha || '' }}
         run: cargo xtask numbering --head "$HEAD_SHA" --target "$TARGET" --before "$BEFORE"
       # Red on a draft until the project owner has accepted the record (decision 0055): a pull
       # request that adds or changes a decision record is not merged with it Proposed.
       - name: Decision records accepted (red on a draft until the project owner accepts)
         id: accepted
-        if: always() && (github.event_name == 'pull_request' || github.event_name == 'push') && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.records == 'true')
+        if: always() && (github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'merge_group') && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.records == 'true')
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           TARGET: origin/${{ github.base_ref || 'main' }}
-          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || github.event.merge_group.base_sha || '' }}
         run: cargo xtask accepted --head "$HEAD_SHA" --target "$TARGET" --before "$BEFORE"
       - name: Traceability report
         id: trace
@@ -791,7 +801,7 @@ jobs:
           pr=false; if [ "$EVENT" = pull_request ]; then pr=true; fi
           check "changelog" "$pr" "$CHANGELOG"
           numbered=false
-          if [ "$repo" = true ] && { [ "$EVENT" = pull_request ] || [ "$EVENT" = push ]; }; then numbered=true; fi
+          if [ "$repo" = true ] && { [ "$EVENT" = pull_request ] || [ "$EVENT" = push ] || [ "$EVENT" = merge_group ]; }; then numbered=true; fi
           check "xtask numbering" "$numbered" "$NUMBERING"
           check "xtask accepted" "$numbered" "$ACCEPTED"
           if [ -n "$bad" ]; then
@@ -1139,10 +1149,11 @@ jobs:
           fi
           echo "All required jobs passed or were turned off by their path filters."
       # The tested tree for the light-run check on `main` (decision 0358, Option 4): written only by a
-      # pull request run that is not a draft and whose required jobs all passed (the step above fails
-      # otherwise). `full=true` only when the code jobs were due, so a docs-only run never counts.
+      # pull request run that is not a draft, or a merge queue run (decision 0764: its commit is the
+      # one `main` is moved to), whose required jobs all passed (the step above fails otherwise).
+      # `full=true` only when the code jobs were due, so a docs-only run never counts.
       - name: Record the tested tree
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
+        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.pull_request.draft != true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1157,7 +1168,7 @@ jobs:
           printf 'tree=%s\nfull=%s\n' "$tree" "$full" > tested-tree.txt
           cat tested-tree.txt
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
+        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.pull_request.draft != true
         with:
           name: tested-tree
           path: tested-tree.txt
