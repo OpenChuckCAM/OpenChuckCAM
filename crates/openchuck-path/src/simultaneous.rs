@@ -1638,6 +1638,23 @@ fn run(
     }
     let shank_breaks = places(std::mem::take(&mut findings.shank_breaks));
     let gouged = gouge_areas(std::mem::take(&mut findings.gouges), tolerance);
+    // With the check on, a part where no move can be proven (a wall thinner
+    // than the layer all round) gets no pass at all: the operation is
+    // refused with why, not with assembly's bare "no cut" (decision record
+    // 0765 item 4).
+    if plan.thorough && !gouged.is_empty() && passes.iter().all(|p| p.points.len() < 2) {
+        let why = thin_wall_warning(&gouged, tolerance)
+            .or_else(|| gouge_warning(&gouged, 2.0 * input.tool.cutting_radius(), max_lean))
+            .map(|n| n.text)
+            .unwrap_or_default();
+        return Err(PathError::refused(
+            topic::SIMULTANEOUS_FINISHING,
+            format!(
+                "the Thorough gouge check could prove no move of simultaneous finishing clear of \
+                 the part, so nothing is cut: {why}"
+            ),
+        ));
+    }
     let mut warnings: Vec<Notice> = unreached_warning(
         &found.unreached,
         2.0 * input.tool.cutting_radius(),

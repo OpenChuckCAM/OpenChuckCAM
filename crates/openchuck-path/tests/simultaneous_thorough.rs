@@ -146,11 +146,25 @@ fn tube(wall: f64) -> TriangleMesh {
     }
 }
 
-/// The tube with a wall 0.004 mm thick, finished on its outside with the
+/// The tube beside a solid bar (X 4 to 6, radius 8), so that with the check
+/// on some moves (the bar's) are proven and the operation cuts: where no
+/// move can be proven the operation is refused (decision record 0765).
+fn tube_and_bar(wall: f64) -> TriangleMesh {
+    openchuck_testkit::parts::join(&[
+        tube(wall),
+        openchuck_testkit::parts::revolve(&[(4.0, 8.0), (6.0, 8.0)], 96),
+    ])
+}
+
+/// The tube with a wall 0.004 mm thick, beside a bar, finished on its outside with the
 /// check as `thorough` says (`None`: not set), and how many gaps it asked.
 fn finish(thorough: Option<bool>) -> (GeneratedPath, u64) {
-    let f = Fixture::new(MeshSurface::new(&tube(0.004)).unwrap(), 9.0, &ball(3.0));
-    let counted = Counted::new(MeshSurface::new(&tube(0.004)).unwrap(), None);
+    let f = Fixture::new(
+        MeshSurface::new(&tube_and_bar(0.004)).unwrap(),
+        9.0,
+        &ball(3.0),
+    );
+    let counted = Counted::new(MeshSurface::new(&tube_and_bar(0.004)).unwrap(), None);
     let input = StrategyInput {
         surface: &counted,
         ..f.input()
@@ -349,10 +363,14 @@ fn req_op_12_req_nfr_07_a_cancel_stops_the_thorough_check_within_one_gap_query()
     // way through the queries a whole run asks.
     let (_, total) = finish(Some(true));
     assert!(total > 8, "{total}");
-    let f = Fixture::new(MeshSurface::new(&tube(0.004)).unwrap(), 9.0, &ball(3.0));
+    let f = Fixture::new(
+        MeshSurface::new(&tube_and_bar(0.004)).unwrap(),
+        9.0,
+        &ball(3.0),
+    );
     let token = CancelToken::new();
     let counted = Counted::new(
-        MeshSurface::new(&tube(0.004)).unwrap(),
+        MeshSurface::new(&tube_and_bar(0.004)).unwrap(),
         Some((total / 2, token.clone())),
     );
     let input = StrategyInput {

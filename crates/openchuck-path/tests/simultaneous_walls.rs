@@ -59,7 +59,14 @@ fn tube(outer: f64, wall: f64, length: f64, around: u32) -> TriangleMesh {
 fn finish(wall: f64) -> GeneratedPath {
     let outer = 8.0;
     let f = Fixture::new(
-        MeshSurface::new(&tube(outer, wall, 2.0, 96)).unwrap(),
+        MeshSurface::new(&openchuck_testkit::parts::join(&[
+            tube(outer, wall, 2.0, 96),
+            // A solid bar beside the tube, whose moves the check proves, so
+            // the operation cuts: where no move can be proven it is refused
+            // (decision record 0765).
+            openchuck_testkit::parts::revolve(&[(4.0, outer), (6.0, outer)], 96),
+        ]))
+        .unwrap(),
         outer + 1.0,
         &ball(3.0),
     );
@@ -117,7 +124,7 @@ fn req_op_12_a_wall_thinner_than_the_layer_is_reported_as_a_thin_wall_not_a_goug
         "{texts:#?}"
     );
     // The bore is hidden from the tool and reported as such; the outside's
-    // areas are all thin walls.
+    // areas are all thin walls (the bar's outside is proven).
     let outside: Vec<_> = path
         .unreached
         .iter()
@@ -164,4 +171,42 @@ fn req_op_12_a_wall_thicker_than_the_layer_gets_neither_warning() {
         "{:?}",
         path.unreached
     );
+}
+
+#[test]
+fn req_op_12_req_nfr_07_a_part_where_no_move_can_be_proven_is_refused_with_why() {
+    // The thin tube alone: with the check on no move is proven, so nothing
+    // is cut; the operation is refused, naming the check and the thin wall
+    // (decision record 0765), not with a bare "no cut", and no lone point
+    // between moves left out is plunged to.
+    let outer = 8.0;
+    let f = Fixture::new(
+        MeshSurface::new(&tube(outer, 0.004, 2.0, 96)).unwrap(),
+        outer + 1.0,
+        &ball(3.0),
+    );
+    let v: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, ParameterValue::Number(2.0)),
+        (names::TOLERANCE, ParameterValue::Number(TOLERANCE)),
+        (names::FEED, ParameterValue::Number(300.0)),
+        (names::PLUNGE_FEED, ParameterValue::Number(100.0)),
+        (
+            openchuck_path::simultaneous::parameter::THOROUGH_CHECK,
+            ParameterValue::Flag(true),
+        ),
+    ]
+    .into_iter()
+    .map(|(k, x)| (k.to_owned(), x))
+    .collect();
+    let result = run(|ctx| generate(&SimultaneousFinishing, &f.input(), &v, ctx));
+    match result {
+        Err(openchuck_path::PathError::Refused { text, .. }) => {
+            assert!(text.contains("could prove no move"), "{text}");
+            assert!(
+                text.contains("where a wall is thinner than 0.0125 mm"),
+                "{text}"
+            );
+        }
+        r => panic!("{r:?}"),
+    }
 }
