@@ -1,0 +1,46 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Home</title><link rel="stylesheet" href="kit.css">
+<style>
+.home { background: var(--panel); display: grid; grid-template-columns: 1fr 1fr; gap: 56px; padding: 56px max(64px, calc(50% - 620px)); align-content: start; overflow: hidden; }
+.home h1 { font: 600 22px/1.2 var(--sans); margin-bottom: 4px; } .home h3 { font: 600 13px var(--sans); margin: 28px 0 8px; display: flex; align-items: center; gap: 10px; }
+.home h3 .lnk { font-weight: 400; margin-left: auto; }
+.dropz { border: 1px dashed var(--line-strong); border-radius: 2px; padding: 16px; color: var(--text-2); display: flex; gap: 12px; align-items: center; margin-top: 16px; }
+.rec { display: grid; grid-template-columns: 1fr auto; padding: 8px 10px; border-top: 1px solid var(--line); }
+.rec:last-child { border-bottom: 1px solid var(--line); } .rec small { color: var(--text-3); font: 400 12px var(--cond); display: block; }
+.rec .when { color: var(--text-2); font-size: 12px; align-self: center; }
+.ex { display: grid; grid-template-columns: 148px 1fr auto; gap: 14px; align-items: center; background: var(--raised); border-radius: 2px; padding: 10px; margin-bottom: 8px; }
+.ex .pic { height: 64px; background: linear-gradient(var(--view-top), var(--view-bot)); border-radius: 2px; display: grid; place-items: center; }
+.ex p { color: var(--text-2); font: 400 12.5px/1.35 var(--cond); margin-top: 2px; }
+.steps { counter-reset: s; display: grid; gap: 0; }
+.steps div { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; height: 30px; border-top: 1px solid var(--line); color: var(--text-2); }
+.steps div b { color: var(--text); font-weight: 500; }
+.news li { margin: 0 0 6px 16px; color: var(--text-2); font: 400 12.5px/1.4 var(--cond); } .news b { color: var(--text); font-weight: 600; }
+</style></head><body>
+<script src="kit.js"></script><script>
+const mini = (d) => `<svg viewBox="0 0 148 64" width="148" height="64"><path d="M6 32H142" stroke="#35d0e0" stroke-dasharray="8 3 2 3" stroke-width="1"/>${d}</svg>`;
+const bal = mini('<path d="M22 22h8l4 5 10-8 18-3 16 6 10 8 8-6 12 1v14l-12 1-8-6-10 8-16 6-18-3-10-8-4 5h-8z" fill="#b7bfca" stroke="#e1e5ea"/>');
+const rec = (n, p, w) => `<div class="rec"><div><span class="sb">${n}</span><small>${p}</small></div><span class="when">${w}</span></div>`;
+mount(`<div class="frame">${topBar({ ws: '', states: { model: 'na', setup: 'na', ops: 'na', sim: 'na' }, noproject: true, out: 'Needs a project' })}
+<div class="home">
+  <div>
+    <h1>Start a project</h1><p class="t2">A project is a folder: the model, the setup, the operations and the tools you used.</p>
+    <div class="row" style="margin-top:16px"><span class="btn pri">${I('newdoc')}New project…</span><span class="btn">${I('folder')}Open project…</span></div>
+    <div class="dropz">${I('drop')}<span>Drop an STL or STEP file here to start a project with it, or a project folder to open it.</span></div>
+    <h3>Recent projects <span class="lnk">Clear list</span></h3>
+    ${rec('baluster', '~/cnc/projects', 'Just now')}${rec('chess-knight', '~/cnc/projects', 'Yesterday')}${rec('tool-handle-oak', '~/cnc/projects/handles', 'Tuesday')}${rec('finial-pair', 'D:\\work\\z1'.replace(/\\\\\\\\/g, '\\\\'), '12 Nov')}${rec('blisk-test', '~/cnc/experiments', '3 Nov')}
+    <p class="lnk" style="margin-top:8px">Show all 10</p>
+  </div>
+  <div>
+    <h1>Learn by cutting one</h1><p class="t2">Each example opens as a finished project you can change. Nothing here needs the internet.</p>
+    <h3>Examples</h3>
+    <div class="ex"><div class="pic">${bal}</div><div><span class="sb">Baluster</span><span class="chip t" style="margin-left:8px">the tutorial’s job</span><p>A turned spindle from round bar: one rough, one finish. About 30 min of cutting on a Makera Z1.</p></div><span class="btn">Open</span></div>
+    <div class="ex"><div class="pic">${mini('<path d="M30 20h70l14 12-14 12H30z" fill="#b7bfca" stroke="#e1e5ea"/><path d="M44 20v24M58 20v24M72 20v24M86 20v24" stroke="#5c6470"/>')}</div><div><span class="sb">Hex handle with flats</span><p>Cutting held at fixed angles, with retaining tabs at both ends.</p></div><span class="btn">Open</span></div>
+    <div class="ex"><div class="pic">${mini('<circle cx="74" cy="32" r="12" fill="#b7bfca" stroke="#e1e5ea"/><path d="M74 20 80 6M86 32l14 4M74 44l-6 14M62 32l-14-4M83 24l10-10M83 40l10 10M65 40 55 50M65 24 55 14" stroke="#e1e5ea" stroke-width="3"/>')}</div><div><span class="sb">Bladed disk from a STEP file</span><p>Picking faces, and finishing with the tool tilted as the part turns.</p></div><span class="btn">Open</span></div>
+    <h3>Your first job, step by step <span class="lnk">Open the guide</span></h3>
+    <div class="steps"><div><span class="num t3">1</span><b>Import a model and lay it along the axis</b><span class="t3 num">Model</span></div><div><span class="num t3">2</span><b>Say how the bar is held and how far it sticks out</b><span class="t3 num">Setup</span></div><div><span class="num t3">3</span><b>Add a rough and a finish, and generate them</b><span class="t3 num">Operations</span></div><div><span class="num t3">4</span><b>Watch the cut and read what is left</b><span class="t3 num">Simulate</span></div><div style="border-bottom:1px solid var(--line)"><span class="num t3">5</span><b>Write the G-code and the setup sheet, then check them</b><span class="t3 num">Post and export</span></div></div>
+    <h3>New in this version <span class="lnk">All release notes</span></h3>
+    <ul class="news"><li><b>Moved:</b> “Stay down between passes” is now under Entry and moves between passes. Search still finds it by its old place.</li><li><b>New:</b> a ramp entry is the default for new roughing operations.</li></ul>
+  </div>
+</div>
+${bottomBar({ next: 'Next: <b>start a project</b>, or open an example', counts: [0, 0], actions: '<span class="btn pri">New project…</span>' })}</div>`);
+document.querySelector('.frame').style.gridTemplateRows = '40px 1fr 40px';
+</script></body></html>

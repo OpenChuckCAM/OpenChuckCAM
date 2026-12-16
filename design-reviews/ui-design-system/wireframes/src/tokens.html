@@ -1,0 +1,64 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Tokens</title><link rel="stylesheet" href="kit.css">
+<style>body { overflow: hidden; } .board { grid-template-columns: 1fr 1fr; gap: 1px; background: #000; }</style></head><body>
+<script src="kit.js"></script><script>
+const SURF = [['window', 'Bars and the gaps between regions'], ['panel', 'Side panels, tray, sheets'], ['raised', 'Cards, buttons, the open tab'], ['hover', 'Pointer over a row or button'], ['field', 'Inputs and readouts'], ['line', 'Hairlines'], ['control', 'Outline of a field or tick box'], ['selected', 'The selected row']];
+const TEXT = [['text', 'Names, values, headings'], ['text-2', 'Labels, one-line answers'], ['text-3', 'Captions, units, placeholders'], ['accent-text', 'Links and the focus ring']];
+const STAT = [['ok', 'Up to date', 'ok'], ['warn', 'Stale, warning', 'stale'], ['err', 'Error', 'err'], ['info', 'Running, information', 'run']];
+const ROLE = [['r-part', 'Part'], ['r-stock', 'Stock'], ['r-axis', 'A axis'], ['r-cut', 'Cut'], ['r-link', 'Link'], ['r-rapid', 'Rapid'], ['r-entry', 'Entry and exit'], ['r-held', 'Held region'], ['r-x', 'X'], ['r-y', 'Y'], ['r-z', 'Z'], ['r-sel', 'Selection in the view']];
+const lum = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+const cr = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return ((x + .05) / (y + .05)); };
+function half(cls, title, sub) {
+  const el = document.createElement('div'); el.className = 'half ' + cls; document.querySelector('.board').appendChild(el);
+  const v = n => getComputedStyle(el).getPropertyValue('--' + n).trim();
+  const sw = ([n, use], extra = '') => `<div class="sw"><i style="background:var(--${n})"></i><div><b>${n}</b><em>${v(n)}</em>${extra}<br>${use}</div></div>`;
+  const ratio = (fg, bg) => { const r = cr(v(fg), v(bg)); return `<em> · ${r.toFixed(1)}:1 on ${bg}</em>`; };
+  window.RATIOS = window.RATIOS || {}; const R = window.RATIOS[title] = {};
+  [['text', 'panel'], ['text-2', 'panel'], ['text-3', 'panel'], ['text', 'raised'], ['text-2', 'raised'], ['text-3', 'raised'], ['text-3', 'field'], ['accent-text', 'panel'], ['accent-text', 'selected'], ['text', 'selected'], ['on-accent', 'accent'], ['ok', 'panel'], ['warn', 'panel'], ['err', 'panel'], ['info', 'panel'], ['warn-text', 'warn-bg'], ['err-text', 'err-bg'], ['control', 'panel'], ['control', 'raised'], ['text-3', 'window'], ['text-2', 'window'], ['ok', 'raised'], ['warn', 'raised'], ['err', 'raised']].forEach(([f, b]) => R[f + ' on ' + b] = +cr(v(f), v(b)).toFixed(2));
+  el.innerHTML = `<h1>${title}<small>${sub}</small></h1>
+  <div><h3>Surfaces<small>tone steps separate regions; boxes and shadows do not</small></h3><div class="sws">${SURF.map(s => sw(s)).join('')}</div></div>
+  <div><h3>Text<small>contrast measured against the panel</small></h3><div class="sws">${TEXT.map(s => sw(s, ratio(s[0], 'panel'))).join('')}</div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+    <div><h3>Action<small>one filled blue control per screen</small></h3><div class="sws" style="grid-template-columns:1fr 1fr">${sw(['accent', 'The primary action, the selected row’s bar'], ratio('on-accent', 'accent').replace('on accent', 'white text'))}<div class="sw"><div style="padding:12px 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="btn pri">Generate</span><span class="btn">Duplicate</span><span class="lnk">About this</span></div></div></div></div>
+    <div><h3>Status<small>shape first, colour second</small></h3><div class="sws" style="grid-template-columns:repeat(4,1fr)">${STAT.map(([n, use, m]) => `<div class="sw"><i style="background:var(--${n})"></i><div><b style="display:flex;gap:5px;align-items:center">${M(m)}${n}</b><em>${v(n)}</em><br>${use}</div></div>`).join('')}</div></div>
+  </div>
+  <div><h3>Roles in the view<small>the same in both themes: the view keeps its own light (ui-specification 7.4)</small></h3>
+    <div style="background:linear-gradient(var(--view-top),var(--view-bot));border:1px solid var(--line);border-radius:2px;padding:10px 12px;display:grid;grid-template-columns:repeat(6,1fr);gap:8px 10px;color:#e4e7eb;font:400 12px var(--cond)">${ROLE.map(([n, t]) => `<span style="display:flex;align-items:center;gap:7px"><i style="width:22px;border-top:3px solid var(--${n})"></i>${t}</span>`).join('')}</div></div>
+  <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:16px">
+    <div><h3>Type<small>IBM Plex, bundled; three cuts, each with one job</small></h3><div class="ty">
+      <span class="k">Sans 600 · 15</span><span style="font:600 15px var(--sans)">2 Finish</span>
+      <span class="k">Sans 600 · 13</span><span style="font:600 13px var(--sans)">Entry and moves between passes</span>
+      <span class="k">Sans 400 · 13</span><span>Towards the chuck</span>
+      <span class="k">Sans 500 · 12</span><span style="font:500 12px var(--sans);color:var(--text-2)">Messages · Results · Jobs</span>
+      <span class="k">Condensed 400 · 12.5</span><span style="font:400 12.5px var(--cond);color:var(--text-2)">Ramp in at 3° · retract to the safe cylinder</span>
+      <span class="k">Condensed 400 · 11</span><span style="font:400 11px var(--cond);color:var(--text-3)">tool change · T204 · ball end 3.175</span>
+      <span class="k">Mono 400 · 13</span><span class="num">0.450 mm · 12,000 rpm · 212.40°</span>
+      <span class="k">Mono 500 · 11</span><span style="font:500 11px var(--mono);color:var(--text-2)">T204 &nbsp; G54 &nbsp; Ctrl K</span>
+    </div></div>
+    <div><h3>Size and shape<small>two densities, one grid of 4</small></h3><div class="ty" style="grid-template-columns:118px 1fr">
+      <span class="k">Row</span><span><span class="num">30</span> comfortable · <span class="num">24</span> compact</span>
+      <span class="k">Control</span><span><span class="num">28</span> · <span class="num">24</span></span>
+      <span class="k">Text</span><span><span class="num">13</span> · <span class="num">12</span></span>
+      <span class="k">Space</span><span style="display:flex;gap:6px;align-items:flex-end">${[4, 8, 12, 16, 24].map(n => `<i style="width:${n}px;height:${n}px;background:var(--line-strong);display:inline-block"></i>`).join('')}<span class="num t3" style="font-size:11px">4 8 12 16 24</span></span>
+      <span class="k">Corner</span><span style="display:flex;gap:8px;align-items:center"><i style="width:34px;height:20px;border:1px solid var(--text-2);border-radius:2px;display:inline-block"></i><span class="num">2</span> everywhere, <span class="num">3</span> on sheets</span>
+      <span class="k">Line</span><span><span class="num">1</span> hairline; no shadows inside the frame</span>
+      <span class="k">Bars</span><span><span class="num">40</span> top · <span class="num">36</span> strip · <span class="num">28</span> tray rail · <span class="num">40</span> bottom</span>
+      <span class="k">Panels</span><span><span class="num">300</span> project · <span class="num">372</span> inspector</span>
+    </div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1.25fr;gap:16px">
+    <div><h3>Line styles<small>drafting convention, in panels as in the view</small></h3><div class="ty" style="grid-template-columns:86px 1fr">
+      ${[['solid', 'Actual: a cut, an edge, a value that is set', ''], ['dashed', 'A limit or the stock: where the tool may not pass', '6 4'], ['dotted', 'A rapid, or something only planned', '1.5 4'], ['chain', 'A centre line or axis', '12 4 2 4']].map(([n, t, d]) => `<svg width="80" height="10"><path d="M0 5H80" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="${d}" stroke-linecap="${n === 'dotted' ? 'round' : 'butt'}"/></svg><span style="font:400 12.5px var(--cond);color:var(--text-2)">${t}</span>`).join('')}
+      <svg width="80" height="14"><defs><pattern id="h${cls}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V5" stroke="var(--text-2)" stroke-width="1"/></pattern></defs><rect x=".5" y=".5" width="79" height="13" fill="url(#h${cls})" stroke="var(--text-2)"/></svg><span style="font:400 12.5px var(--cond);color:var(--text-2)">Held or kept clear: material the tool must leave</span>
+    </div></div>
+    <div><h3>Three devices<small>what makes the window ours</small></h3><div class="ty" style="grid-template-columns:86px 1fr;align-items:center">
+      <span style="font:600 12px var(--sans)">The readout</span><span style="display:flex;gap:10px;align-items:center"><span class="in" style="width:120px"><span>0.450</span><span class="u">mm</span></span><span style="font:400 12px var(--cond);color:var(--text-2)">Every number is set in mono, right-aligned to its unit, like a machine’s position display.</span></span>
+      <span style="font:600 12px var(--sans)">The scale</span><span style="display:flex;gap:10px;align-items:center"><span style="width:120px;height:12px;flex:none;background:repeating-linear-gradient(90deg,var(--text-3) 0 1px,transparent 1px 6px) bottom/100% 5px no-repeat,repeating-linear-gradient(90deg,var(--text-2) 0 1px,transparent 1px 30px) bottom/100% 11px no-repeat,linear-gradient(var(--text-3),var(--text-3)) bottom/100% 1px no-repeat"></span><span style="font:400 12px var(--cond);color:var(--text-2)">Anything with a length or an order is drawn on a graduated rule: workspaces, playback, progress, X in the view.</span></span>
+      <span style="font:600 12px var(--sans)">The datum mark</span><span style="display:flex;gap:10px;align-items:center"><span style="width:120px;flex:none;display:grid;place-items:center"><svg width="16" height="12"><path d="M8 1 15 11H1z" fill="var(--text)"/></svg></span><span style="font:400 12px var(--cond);color:var(--text-2)">A solid triangle means “you are here”: the open workspace, the move being played, the current step in history.</span></span>
+    </div></div>
+  </div>`;
+}
+document.body.innerHTML = '<div class="board"></div>';
+half('', 'Iron', 'the dark theme, the default');
+half('light', 'Paper', 'the light theme, for a bright workshop and for print');
+document.title = JSON.stringify(window.RATIOS);
+</script></body></html>

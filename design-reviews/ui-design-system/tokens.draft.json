@@ -1,0 +1,452 @@
+{
+  "$description": "Draft tokens for the OpenChuckCAM interface design system (design review; not product configuration). Generated from wireframes/src/kit.css on 16 Dec 2026. Semantic tier only. Written in the spirit of the Design Tokens Community Group format ($type, $value); to be made to conform to its 2025.10 version, with a primitive tier beneath, if the direction is accepted.",
+  "theme": {
+    "iron": {
+      "window": {
+        "$type": "color",
+        "$value": "#121211",
+        "$description": "Bars and the gaps between regions"
+      },
+      "panel": {
+        "$type": "color",
+        "$value": "#1c1c1a",
+        "$description": "Side panels, tray, sheets"
+      },
+      "raised": {
+        "$type": "color",
+        "$value": "#272725",
+        "$description": "Cards, buttons, the open tab"
+      },
+      "hover": {
+        "$type": "color",
+        "$value": "#31312e",
+        "$description": "Pointer over a row or button"
+      },
+      "field": {
+        "$type": "color",
+        "$value": "#111110",
+        "$description": "Inputs and readouts"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#34342f",
+        "$description": "Hairlines"
+      },
+      "line-strong": {
+        "$type": "color",
+        "$value": "#4d4d46",
+        "$description": "Ticks and chip outlines (decoration)"
+      },
+      "control": {
+        "$type": "color",
+        "$value": "#74746b",
+        "$description": "Outline of a field or tick box; 3:1 or better against panel and raised"
+      },
+      "text": {
+        "$type": "color",
+        "$value": "#ecebe6",
+        "$description": "Names, values, headings"
+      },
+      "text-2": {
+        "$type": "color",
+        "$value": "#b6b3aa",
+        "$description": "Labels, one-line answers"
+      },
+      "text-3": {
+        "$type": "color",
+        "$value": "#93908a",
+        "$description": "Captions, units, placeholders"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#3f6fe6",
+        "$description": "The primary action; the selected row's bar"
+      },
+      "accent-text": {
+        "$type": "color",
+        "$value": "#93b3ff",
+        "$description": "Links and the focus ring"
+      },
+      "selected": {
+        "$type": "color",
+        "$value": "#1f2d4f",
+        "$description": "The selected row"
+      },
+      "on-accent": {
+        "$type": "color",
+        "$value": "#ffffff",
+        "$description": "Text on the primary action"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#4cc38a",
+        "$description": "Up to date"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#f2b84b",
+        "$description": "Stale, warning"
+      },
+      "err": {
+        "$type": "color",
+        "$value": "#ff7b72",
+        "$description": "Error"
+      },
+      "info": {
+        "$type": "color",
+        "$value": "#7fb4ea",
+        "$description": "Running, information"
+      },
+      "warn-bg": {
+        "$type": "color",
+        "$value": "#2a2316",
+        "$description": "Needs line background"
+      },
+      "warn-line": {
+        "$type": "color",
+        "$value": "#6b5420",
+        "$description": "Needs line outline"
+      },
+      "warn-text": {
+        "$type": "color",
+        "$value": "#f2d28a",
+        "$description": "Needs line text"
+      },
+      "err-bg": {
+        "$type": "color",
+        "$value": "#2e1a1a",
+        "$description": "Error background"
+      },
+      "err-line": {
+        "$type": "color",
+        "$value": "#7a3330",
+        "$description": "Error outline"
+      },
+      "err-text": {
+        "$type": "color",
+        "$value": "#ffb4ae",
+        "$description": "Error text"
+      }
+    },
+    "paper": {
+      "window": {
+        "$type": "color",
+        "$value": "#e2e0da",
+        "$description": "Bars and the gaps between regions"
+      },
+      "panel": {
+        "$type": "color",
+        "$value": "#f3f2ee",
+        "$description": "Side panels, tray, sheets"
+      },
+      "raised": {
+        "$type": "color",
+        "$value": "#ffffff",
+        "$description": "Cards, buttons, the open tab"
+      },
+      "hover": {
+        "$type": "color",
+        "$value": "#e8e6e0",
+        "$description": "Pointer over a row or button"
+      },
+      "field": {
+        "$type": "color",
+        "$value": "#ffffff",
+        "$description": "Inputs and readouts"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#d2cfc7",
+        "$description": "Hairlines"
+      },
+      "line-strong": {
+        "$type": "color",
+        "$value": "#aeaaa0",
+        "$description": "Ticks and chip outlines (decoration)"
+      },
+      "control": {
+        "$type": "color",
+        "$value": "#85817a",
+        "$description": "Outline of a field or tick box; 3:1 or better against panel and raised"
+      },
+      "text": {
+        "$type": "color",
+        "$value": "#1b1a18",
+        "$description": "Names, values, headings"
+      },
+      "text-2": {
+        "$type": "color",
+        "$value": "#58554d",
+        "$description": "Labels, one-line answers"
+      },
+      "text-3": {
+        "$type": "color",
+        "$value": "#66625a",
+        "$description": "Captions, units, placeholders"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#2456d6",
+        "$description": "The primary action; the selected row's bar"
+      },
+      "accent-text": {
+        "$type": "color",
+        "$value": "#1b48bd",
+        "$description": "Links and the focus ring"
+      },
+      "selected": {
+        "$type": "color",
+        "$value": "#dbe5fb",
+        "$description": "The selected row"
+      },
+      "on-accent": {
+        "$type": "color",
+        "$value": "#ffffff",
+        "$description": "Text on the primary action"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#18774d",
+        "$description": "Up to date"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#8a5d00",
+        "$description": "Stale, warning"
+      },
+      "err": {
+        "$type": "color",
+        "$value": "#c22b2b",
+        "$description": "Error"
+      },
+      "info": {
+        "$type": "color",
+        "$value": "#1d5fa8",
+        "$description": "Running, information"
+      },
+      "warn-bg": {
+        "$type": "color",
+        "$value": "#fff4d6",
+        "$description": "Needs line background"
+      },
+      "warn-line": {
+        "$type": "color",
+        "$value": "#e0b44c",
+        "$description": "Needs line outline"
+      },
+      "warn-text": {
+        "$type": "color",
+        "$value": "#5c4300",
+        "$description": "Needs line text"
+      },
+      "err-bg": {
+        "$type": "color",
+        "$value": "#fde8e7",
+        "$description": "Error background"
+      },
+      "err-line": {
+        "$type": "color",
+        "$value": "#e59a95",
+        "$description": "Error outline"
+      },
+      "err-text": {
+        "$type": "color",
+        "$value": "#7a1d18",
+        "$description": "Error text"
+      }
+    }
+  },
+  "view": {
+    "$description": "Roles in the view (ui-specification section 7.4). The same in every theme.",
+    "part": {
+      "$type": "color",
+      "$value": "#b7bfca"
+    },
+    "stock": {
+      "$type": "color",
+      "$value": "#7fb4ea"
+    },
+    "axis": {
+      "$type": "color",
+      "$value": "#35d0e0"
+    },
+    "cut": {
+      "$type": "color",
+      "$value": "#ffb454"
+    },
+    "link": {
+      "$type": "color",
+      "$value": "#6fd3a8"
+    },
+    "rapid": {
+      "$type": "color",
+      "$value": "#9aa6b5"
+    },
+    "entry": {
+      "$type": "color",
+      "$value": "#e8b6ff"
+    },
+    "held": {
+      "$type": "color",
+      "$value": "#9d8df1"
+    },
+    "tab": {
+      "$type": "color",
+      "$value": "#d8b98a"
+    },
+    "clear": {
+      "$type": "color",
+      "$value": "#4cc38a"
+    },
+    "x": {
+      "$type": "color",
+      "$value": "#ff7b72"
+    },
+    "y": {
+      "$type": "color",
+      "$value": "#6fd3a8"
+    },
+    "z": {
+      "$type": "color",
+      "$value": "#6fb2ff"
+    },
+    "sel": {
+      "$type": "color",
+      "$value": "#3d8bff"
+    },
+    "background-top": {
+      "$type": "color",
+      "$value": "#2c3139"
+    },
+    "background-bottom": {
+      "$type": "color",
+      "$value": "#1b1e23"
+    }
+  },
+  "density": {
+    "comfortable": {
+      "row": {
+        "$type": "dimension",
+        "$value": "30px"
+      },
+      "ctl": {
+        "$type": "dimension",
+        "$value": "28px"
+      },
+      "fs": {
+        "$type": "dimension",
+        "$value": "13px"
+      },
+      "fs-s": {
+        "$type": "dimension",
+        "$value": "12px"
+      },
+      "fs-xs": {
+        "$type": "dimension",
+        "$value": "11px"
+      },
+      "gap": {
+        "$type": "dimension",
+        "$value": "8px"
+      },
+      "pad": {
+        "$type": "dimension",
+        "$value": "12px"
+      }
+    },
+    "compact": {
+      "row": {
+        "$type": "dimension",
+        "$value": "24px"
+      },
+      "ctl": {
+        "$type": "dimension",
+        "$value": "24px"
+      },
+      "fs": {
+        "$type": "dimension",
+        "$value": "12px"
+      },
+      "fs-s": {
+        "$type": "dimension",
+        "$value": "12px"
+      },
+      "fs-xs": {
+        "$type": "dimension",
+        "$value": "11px"
+      },
+      "gap": {
+        "$type": "dimension",
+        "$value": "6px"
+      },
+      "pad": {
+        "$type": "dimension",
+        "$value": "10px"
+      }
+    }
+  },
+  "shape": {
+    "corner": {
+      "$type": "dimension",
+      "$value": "2px"
+    },
+    "corner-sheet": {
+      "$type": "dimension",
+      "$value": "3px"
+    },
+    "hairline": {
+      "$type": "dimension",
+      "$value": "1px"
+    }
+  },
+  "frame": {
+    "top-bar": {
+      "$type": "dimension",
+      "$value": "40px"
+    },
+    "view-strip": {
+      "$type": "dimension",
+      "$value": "36px"
+    },
+    "tray-rail": {
+      "$type": "dimension",
+      "$value": "28px"
+    },
+    "tray-open": {
+      "$type": "dimension",
+      "$value": "260px"
+    },
+    "bottom-bar": {
+      "$type": "dimension",
+      "$value": "40px"
+    },
+    "project-panel": {
+      "$type": "dimension",
+      "$value": "300px"
+    },
+    "inspector": {
+      "$type": "dimension",
+      "$value": "372px"
+    }
+  },
+  "font": {
+    "sans": {
+      "$type": "fontFamily",
+      "$value": [
+        "IBM Plex Sans"
+      ]
+    },
+    "condensed": {
+      "$type": "fontFamily",
+      "$value": [
+        "IBM Plex Sans Condensed"
+      ]
+    },
+    "mono": {
+      "$type": "fontFamily",
+      "$value": [
+        "IBM Plex Mono"
+      ]
+    }
+  }
+}

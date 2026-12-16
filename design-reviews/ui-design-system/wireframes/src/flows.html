@@ -1,0 +1,67 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Workflows</title><link rel="stylesheet" href="kit.css">
+<style>
+body { overflow: hidden; padding: 20px 24px; }
+h1 { font: 600 20px/1.2 var(--sans); margin-bottom: 14px; } h1 small { font: 400 13px var(--cond); color: var(--text-2); margin-left: 10px; }
+.fl { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 12px 14px 14px; margin-bottom: 12px; }
+.fl > h3 { font: 600 14px var(--sans); } .fl > p { font: 400 12.5px/1.35 var(--cond); color: var(--text-2); margin: 2px 0 12px; }
+.steps { display: flex; align-items: stretch; gap: 0; }
+.st { flex: 1; min-width: 0; background: var(--raised); border-radius: 2px; padding: 9px 10px 10px; display: flex; flex-direction: column; gap: 4px; }
+.st.out { background: transparent; border: 1px dashed var(--line-strong); }
+.st .h { display: flex; align-items: center; gap: 7px; font-weight: 600; } .st .h .n { font: 500 11px var(--mono); color: var(--text-3); }
+.st .q { font: 400 12.5px/1.3 var(--cond); color: var(--text); } .st .d { font: 400 12px/1.3 var(--cond); color: var(--text-2); }
+.st .w { margin-top: auto; padding-top: 6px; display: flex; align-items: center; gap: 6px; font: 400 12px var(--cond); color: var(--text-2); border-top: 1px solid var(--line); }
+.ar { flex: none; width: 26px; display: grid; place-items: center; color: var(--text-3); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .two .fl { margin-bottom: 12px; }
+.rule2 { height: 7px; margin: 10px 0 0; background: repeating-linear-gradient(90deg, var(--line-strong) 0 1px, transparent 1px 12px) bottom/100% 4px no-repeat, linear-gradient(var(--line-strong), var(--line-strong)) bottom/100% 1px no-repeat; }
+table.k { border-collapse: collapse; width: 100%; font: 400 12.5px/1.3 var(--cond); } table.k th { text-align: left; font: 600 12px var(--sans); color: var(--text-2); padding: 0 10px 5px 0; border-bottom: 1px solid var(--line-strong); } table.k td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--text-2); } table.k td:first-child { color: var(--text); font: 600 12.5px var(--sans); white-space: nowrap; }
+.stat { display: inline-flex; align-items: center; gap: 6px; background: var(--window); padding: 3px 8px; border-radius: 2px; font: 400 12px var(--sans); color: var(--text); white-space: nowrap; }
+</style></head><body>
+<script src="kit.js"></script><script>
+const A = I('right', 's');
+const st = (n, ic, name, q, d, w, cls = '') => `<div class="st ${cls}"><div class="h">${n ? `<span class="n">${n}</span>` : ''}${ic ? I(ic) : ''}${name}</div><div class="q">${q}</div><div class="d">${d}</div><div class="w">${w}</div></div>`;
+const arrow = `<div class="ar">${I('right')}</div>`;
+document.body.innerHTML = `<h1>High-level workflows<small>how a job moves through the frame, and the behaviour that is the same in every workspace</small></h1>
+<div class="fl"><h3>A · A job from start to finish</h3><p>Four workspaces in the order of the work, then one action. Any available workspace can be opened at any time, and one that is not available yet says what it needs. Marks say what is ready; the bottom bar names the earliest step that still needs an answer.</p>
+<div class="steps">
+${st('', 'folder', 'Home', 'Start from an example, a recent project or a model file.', 'First-job steps and “New in this version” live here.', `${M('none')}No project open`)}${arrow}
+${st('1', 'model', 'Model', 'Is this the part, the right size, and sound?', 'Import, units, orientation, mesh check.', `${M('ok')}Model sound`)}${arrow}
+${st('2', 'setup', 'Setup', 'How is it held, and where is zero?', 'Chuck, stock, part in the stock, program zero.', `${M('ok')}Setup complete`)}${arrow}
+${st('3', 'ops', 'Operations', 'What cuts, with which tool, in what order?', 'Add, answer the cards, generate.', `${M('ok')}All generated`)}${arrow}
+${st('4', 'sim', 'Simulate', 'Does the cut leave the part I drew?', 'Play, material left, overcut, tool load.', `${M('ok')}Matches the project`)}${arrow}
+${st('', 'out', 'Post and export…', 'Which machine, which file?', 'An action, not a workspace: Ctrl E, the File menu, or the button on Simulate.', `${M('ok')}G-code written 14:07`)}${arrow}
+${st('', 'machine', 'At the machine', 'Outside the program.', 'The setup sheet repeats every “At the machine” note. Verify G-code before running it.', `${M('off')}Not checked by the program`, 'out')}
+</div><div class="rule2"></div></div>
+<div class="two">
+<div class="fl"><h3>B · A change, and what it makes stale</h3><p>Edits apply at once and never start work on their own. The marks show how far the change reaches; one button brings everything back up to date.</p>
+<div class="steps">
+${st('', '', 'Edit a setting', 'Stepover 0.454 → 0.450', 'Applied at once. One step in history.', `<span class="fr" style="min-height:0;display:inline-flex"><span class="dot" style="width:5px;height:5px;border-radius:50%;background:var(--accent-text);display:inline-block"></span></span>Changed from the default`)}${arrow}
+${st('', '', 'Marks follow', '2 Finish, Simulate and the export line turn stale.', 'The old toolpath stays on screen, dimmed, until replaced.', `${M('stale')}Stale · stepover changed`)}${arrow}
+${st('', '', 'Generate stale (1)', 'The one filled button, bottom right.', 'Runs in the background; the bottom bar shows progress and Stop.', `${M('run')}Generating 2 Finish · 46 %`)}${arrow}
+${st('', '', 'Up to date', 'The outcome strip shows the new time and moves.', 'Simulate stays stale until it is run again.', `${M('ok')}Up to date · 12 min`)}
+</div></div>
+<div class="fl"><h3>C · A problem, from notice to fix</h3><p>Problems are never shown in a dialog. They are counted in the bottom bar, listed in the tray, and each one can take the user to the setting that fixes it.</p>
+<div class="steps">
+${st('', '', 'Count', 'The bottom bar shows 1 error, 2 warnings in every workspace.', 'Click a count to open the tray.', `${M('err')}<span class="num">1</span>&nbsp;${M('warn')}<span class="num">2</span>`)}${arrow}
+${st('', '', 'Message', 'What happened, to which object, in plain words.', 'Each message has Show; some have a fix.', `<span class="lnk">Show</span>`)}${arrow}
+${st('', '', 'Show', 'Opens the workspace, selects the object, opens the card and puts the cursor in the field.', 'The view frames the place on the part.', `${M('warn')}Needs line names the gap`)}${arrow}
+${st('', '', 'Fixed', 'The message leaves the list by itself when it no longer applies.', 'Accepted warnings stay listed as accepted.', `${M('ok')}<span class="num">0</span> errors`)}
+</div></div>
+</div>
+<div class="two">
+<div class="fl" style="margin-bottom:0"><h3>D · Undo and redo</h3><p>Undo takes back the last change to the project, wherever it was made, and says what it did. It never moves the user to another workspace.</p>
+<div class="steps" style="margin-bottom:12px">
+${st('', '', 'Any project edit', 'A value, a choice, add, delete, reorder, rename.', 'One step each; values applied together are one step.', `<span class="stat">${M('ok')}Set stepover 0.450 mm (2 Finish)</span>`)}${arrow}
+${st('', '', 'Ctrl Z', 'The change is taken back, and its results turn stale.', 'Named in the bottom bar with Show and Redo.', `<span class="stat">Undid: Set stepover (2 Finish) · <span class="lnk">Show</span> · <span class="lnk">Redo</span></span>`)}${arrow}
+${st('', 'history', 'History', 'Every step since the project was opened, with the save point.', 'Choose a step to go back to it; the datum mark shows where you are.', `<svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1 9 5 1 9z" fill="var(--text)"/></svg>Current step`)}
+</div>
+<table class="k"><tr><th>In history</th><th>Not in history</th><th>Cannot be undone, so it asks first</th></tr>
+<tr><td style="font:400 12.5px/1.3 var(--cond);white-space:normal;color:var(--text-2)">Model, setup, operation, selection-set and tool-in-project edits. Deleting an operation or a setup (no “are you sure”).</td><td>The camera, what is shown, the selection, the open workspace, panel sizes, units shown, preferences. Generating and simulating: results follow the settings.</td><td>Overwriting a file on disk, discarding recovered work, closing with unsaved changes, deleting a library tool that projects use.</td></tr></table></div>
+<div class="fl" style="margin-bottom:0"><h3>E · Three kinds of change, and one rule for each</h3><p>The same question, “did that take effect, and can I take it back?”, has one answer per kind, everywhere in the program.</p>
+<table class="k"><tr><th>Kind</th><th>Where</th><th>Takes effect</th><th>Taken back with</th><th>How it looks</th></tr>
+<tr><td>Project edit</td><td>The inspector, the project panel, the view</td><td>At once, on Enter or leaving the field</td><td>Undo, History</td><td>No Apply button. A dot marks a value changed from its default.</td></tr>
+<tr><td>Draft</td><td>A sheet: export, import, add operation, a library entry</td><td>When the sheet’s one filled button is pressed</td><td>Cancel or Esc while open; Undo after, if it changed the project</td><td>A title that names the task; Cancel beside the filled button.</td></tr>
+<tr><td>Preference</td><td>Settings, panel layout, density, theme, navigation style</td><td>At once, for this user on this computer</td><td>“Reset” beside the setting; never Undo</td><td>Says “Kept on this computer, not in the project”.</td></tr>
+<tr><td>Running work</td><td>Generate, simulate, export</td><td>In the background; the window stays usable</td><td>Stop; the last good result is kept</td><td>Progress on a scale in the bottom bar, detail under Jobs.</td></tr></table>
+<p style="margin:10px 0 0">Saving: the top bar always says “Saved” or “Edited, not saved”. Nothing saves by itself unless Auto-save is on. Recovery checkpoints carry on while a sheet is open or a job runs.</p></div>
+</div>`;
+</script></body></html>

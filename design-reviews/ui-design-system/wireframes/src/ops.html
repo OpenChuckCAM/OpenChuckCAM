@@ -1,0 +1,34 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Operations workspace</title><link rel="stylesheet" href="kit.css"></head><body>
+<script src="kit.js"></script><script src="parts.js"></script><script>
+const q = new URLSearchParams(location.search);
+const narrow = q.has('narrow');
+const left = leftPanel(`<div class="scroll">${grpClosed('Model', MODEL_ANS)}${grpClosed('Setup', SETUP_ANS)}${opsGroup(2)}</div>${legend([['ok', 'Up to date'], ['stale', 'Stale']])}`);
+const view = `<div class="centre">${strip('ops', `<span class="tb">${I('pick')}Pick on the part</span>`)}
+  <div class="view">${scene({ path: 'helix' })}${pathKey}<div class="ov cube">${cubeSvg}</div>${dro('34.200', '0.000', '9.412', '212.40', 'Cursor on the surface · G54')}</div>
+  ${trayRail([`Messages <span class="num t3">2</span>`, `Results <span class="num t3">1</span>`, 'Jobs'])}</div></div>`;
+const bot = bottomBar({ job: q.has('pops') ? 'Undid: Set direction (2 Finish) · <span class="lnk">Show</span> · <span class="lnk">Redo</span>' : 'Ready', next: q.has('pops') ? '' : 'Next: <b>generate 1 stale operation</b> · about 4 min', counts: [0, 2], actions: `<span class="btn quiet">Regenerate all</span><span class="btn pri">Generate stale (1)</span>` });
+
+const pops = q.has('pops') ? `
+<div class="pop" style="left:1322px;top:36px;width:500px;padding-bottom:6px">
+  <div class="row" style="height:38px;padding:0 12px;border-bottom:1px solid var(--line)">${I('search', 's')}<span class="grow">ramp<span style="border-left:1.5px solid var(--accent-text);margin-left:1px">&nbsp;</span></span><span class="kbd">Esc</span></div>
+  <div class="ps">Settings in 2 Finish</div>
+  <div class="pi on"><span class="grow"><b class="sb">Ramp</b> angle</span><span class="t2" style="font:400 12px var(--cond)">Entry and moves between passes</span><span class="num t2">3.0°</span></div>
+  <div class="pi"><span class="grow">Entry · Plunge, <b class="sb">Ramp</b>, Helix</span><span class="t2" style="font:400 12px var(--cond)">Entry and moves between passes</span><span class="num t2">Ramp</span></div>
+  <div class="ps">Settings elsewhere</div>
+  <div class="pi"><span class="grow"><b class="sb">Ramp</b> start height</span><span class="t2" style="font:400 12px var(--cond)">1 Rough › Entry and moves</span><span class="num t2">1.0 mm</span></div>
+  <div class="ps">Commands</div>
+  <div class="pi"><span class="grow">Add operation…</span><span class="kbd">N</span></div>
+  <div class="ps">Also known as</div>
+  <div class="pi"><span class="grow">Lead-in <span class="t3">→</span> Entry: <b class="sb">Ramp</b></span><span class="t2" style="font:400 12px var(--cond)">the name in other programs</span></div>
+  <div class="ps">In the guide</div>
+  <div class="pi"><span>${I('book', 's')}</span><span class="grow">Ramp entry, and when a plunge is the better choice</span></div>
+</div>
+<div class="pop" style="left:1560px;top:412px;width:348px;padding:6px 0">
+  <div class="row" style="height:30px;padding:0 12px"><span class="sb">History</span><span class="grow"></span><span class="kbd">Ctrl H</span></div>
+  ${[['UNDONE', 'Set direction: away from the chuck (2 Finish)'], ['Set stepover 0.45 mm (2 Finish)', 'just now', 1], ['Set ramp angle 3.0° (2 Finish)', '1 min ago'], ['Set stock to leave 0.30 mm (1 Rough)', '3 min ago'], ['SAVED', '3 min ago'], ['Add operation ‘3 Face the free end’', '6 min ago'], ['Edit setup ‘Setup 1’', '11 min ago'], ['Opened the project', '14 min ago']].map(([t, w, cur]) => t === 'UNDONE' ? `<div class="pi" style="color:var(--text-3)"><span style="width:10px"></span><span class="grow ell" style="font-style:italic">${w}</span><span style="font:400 12px var(--cond)">undone</span></div>` : t === 'SAVED' ? `<div class="pi" style="height:20px;color:var(--ok);font:400 12px var(--cond)"><span style="flex:1;border-top:1px solid var(--ok);opacity:.6"></span>Saved ${w}<span style="flex:1;border-top:1px solid var(--ok);opacity:.6"></span></div>` : `<div class="pi ${cur ? 'on' : ''}"><span style="width:10px">${cur ? '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1 9 5 1 9z" fill="var(--text)"/></svg>' : ''}</span><span class="grow ell">${t}</span><span class="t3" style="font:400 12px var(--cond)">${w}</span></div>`).join('')}
+  <div style="padding:6px 12px 2px;border-top:1px solid var(--line);margin-top:4px;font:400 12px/1.35 var(--cond);color:var(--text-3)">Choose a step to go back to it. The view, what is shown and your selection are not part of history. A new edit after going back discards the steps above it.</div>
+</div>
+<span class="pin" style="left:1294px;top:84px">1</span><span class="pin" style="left:1534px;top:420px">2</span><span class="pin" style="left:284px;top:1049px">3</span>` : '';
+const pins = q.has('pins') ? [[150,46,1],[1044,44,2],[1700,46,3],[200,560,4],[790,47,5],[924,300,6],[924,1014,7],[1880,300,8],[440,1049,9],[1768,1031,10]].map(([x,y,n]) => `<span class="pin" style="left:${x}px;top:${y}px">${n}</span>`).join('') : '';
+mount(pins + pops + `<div class="frame">${topBar({ ws: 'ops', states: { model: 'ok', setup: 'ok', ops: 'stale', sim: 'stale' }, narrow })}<div class="mid">${left}${view}${opInspector({ open: 3 })}</div>${bot}</div>`, (q.get('theme') || '') + ' ' + (q.get('density') || '') + (narrow ? ' narrow' : ''));
+</script></body></html>

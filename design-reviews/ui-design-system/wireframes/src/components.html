@@ -1,0 +1,64 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Components</title><link rel="stylesheet" href="kit.css">
+<style>body { overflow: hidden; padding: 20px 24px; } .grid { display: grid; grid-template-columns: 372px 372px 1fr 1fr; gap: 12px; align-items: start; } .col { display: grid; gap: 12px; min-width: 0; }
+h1 { font: 600 20px/1.2 var(--sans); margin-bottom: 14px; } h1 small { font: 400 13px var(--cond); color: var(--text-2); margin-left: 10px; }
+.spec .tr, .spec .op, .spec .sep { margin: 0 -14px; } .mk { display: grid; grid-template-columns: 16px 86px 1fr; gap: 4px 8px; align-items: center; font-size: 12px; } .mk span:nth-child(3n) { color: var(--text-2); font-family: var(--cond); }</style></head><body>
+<script src="kit.js"></script><script src="parts.js"></script><script>
+const S = (t, p, body) => `<div class="spec"><h3>${t}</h3><p>${p}</p>${body}</div>`;
+const fr = (label, inner, hint = '', hc = '') => `<div class="fr"><label>${label}</label>${inner}${hint ? `<div class="hint ${hc}">${hint}</div>` : ''}</div>`;
+const col1 = [
+  S('Answer card', 'A question the user can answer. Closed, it shows the answer on one line; open, it shows the settings. A number where the order matters, an icon where it does not.',
+    `<div class="stack">${card(1, 'Where to cut', 'Whole part · stops 0.5 mm from the held end')}${card(2, 'Tool and cutting data', 'No tool chosen yet', { mark: 'warn' })}
+    ${card(3, 'Passes', '', { open: true, body: choice('Shape', ['Spiral', 'Rings'], 0) + field('Stepover', '0.450', 'mm', { dot: true, cls: 'focus', hint: '14 % of the tool · the tool’s data gives 0.454' }) + pickf('Direction', 'Towards the chuck') + `<div class="more"><span>+ 4 more settings</span><small>start angle, ring steps…</small></div><div class="help"><div class="pic"></div><p><b>Stepover</b>The distance between one pass and the next. Smaller is smoother and takes longer.</p></div>` })}
+    ${card(I('machine', 's'), 'Machine', 'Makera Z1 · 4th axis fitted')}</div>`),
+  S('Outcome strip', 'What the last run produced, and whether it still matches the settings. Always the first thing under the name.',
+    `<div class="stack">
+    <div class="outcome ok">${M('ok')}<span class="sb">Up to date</span><span></span><div class="figs"><span><b>12 min</b></span><span><b>18,507</b> moves</span><span><b>1</b> A unwind</span></div></div>
+    <div class="outcome warn">${M('stale')}<span><span class="sb">Stale</span> · stepover changed</span><span class="btn sm">Generate</span><div class="figs"><span>Last run: <b>12 min</b></span><span><b>18,507</b> moves</span></div></div>
+    <div class="outcome">${M('off')}<span class="sb">Not generated yet</span><span class="btn sm">Generate</span></div>
+    <div class="outcome err">${M('err')}<span><span class="sb">Failed</span> · the tool cannot reach the neck</span><span class="lnk">Show</span></div></div>`),
+  S('Needs line and notes', 'A needs line says what is missing and goes there. A dashed note is something the program cannot do or check for you.',
+    `<div class="stack"><div class="needs">${M('warn')}<span class="grow">Needs a tool before it can be generated</span><span class="lnk">Choose…</span></div>
+    <div class="note"><h4>At the machine</h4>Set G54 with the tool tip on the chuck face and on the axis. The program cannot see where your machine’s zero is.</div>
+    <div class="note"><h4>Not checked</h4>Clamps and the tailstock are not modelled, so moves near them are not tested.</div></div>`),
+].join('');
+const col2 = [
+  S('Fields', 'A label on the left, the value in mono, the unit at the right. Where the value came from is said in the field; a dot marks a value the user changed.',
+    `<div class="stack">${field('Feed', '500', 'mm/min', { src: 'from the tool' })}${field('Stepover', '0.450', 'mm', { dot: true })}${field('Stepover', '0.450', 'mm', { cls: 'focus' })}
+    ${field('Tool', 'Choose a tool', '', { cls: 'txt need', hint: '!Needed before this can be generated' })}
+    ${fr('Depth of cut', `<div class="in bad"><span>12.0</span><span class="u">mm</span></div>`, 'More than the flute length, 8.0 mm', 'bad')}
+    ${fr('Jaw front', `<div class="in ro"><span>X 18.000</span><span class="u">mm</span></div>`, 'Worked out from the setup; cannot be typed')}
+    ${fr('Ring steps', `<div class="in dis"><span>0.200</span><span class="u">mm</span></div>`, 'Applies when Shape is Rings')}
+    ${pickf('Direction', 'Towards the chuck')}${choice('Shape', ['Spiral', 'Rings'], 0)}
+    ${fr('Coolant', `<span class="row"><span class="cb">${I('check', 's')}</span>Air blast</span>`)}</div>`),
+  S('Buttons', 'One filled button per screen, bottom right. Everything else is quiet until pointed at.',
+    `<div class="line"><span class="btn pri">Generate stale (1)</span><span class="btn">Duplicate</span><span class="btn line">Browse…</span><span class="btn quiet">Regenerate all</span></div>
+    <div class="line"><span class="btn sm">${I('plus', 's')}Add</span><span class="btn sm dis">Generate</span><span class="ib">${I('undo')}</span><span class="ib on">${I('eye')}</span><span class="ib dis">${I('redo')}</span><span class="kbd">Ctrl K</span><span class="lnk">About this strategy</span></div>
+    <div class="line"><span class="seg"><span class="on">Basic</span><span>All</span></span><span class="find">${I('search', 's')}Search this operation’s settings</span></div>`),
+  S('Chips', 'Short facts beside a name. Mono for codes, condensed for words. Never rounded into pills.',
+    `<div class="line"><span class="chip">T204</span><span class="chip">G54</span><span class="chip">214 tri</span><span class="chip t">1 held</span><span class="chip t warn">2 warnings</span><span class="chip t ok">checked</span></div>`),
+  S('Status marks', 'Seven states, each with its own shape, so they read without colour. The legend lists only the marks on screen.',
+    `<div class="mk">${[['ok', 'Up to date', 'Matches the settings'], ['stale', 'Stale', 'A setting changed since the last run'], ['run', 'Running', 'Being worked out now'], ['fin', 'Finalising', 'Worked out; checks still running'], ['warn', 'Warning', 'Works, with something to read'], ['err', 'Error', 'Could not be worked out'], ['off', 'Off', 'Left out of the program']].map(([m, n, t]) => `${M(m)}<span>${n}</span><span>${t}</span>`).join('')}</div>`),
+].join('');
+const col3 = [
+  S('Project rows', 'One list for the whole job. A row is a name, a second line that answers “what is it”, a time or chip, and a mark. Tool changes are drawn between rows.',
+    `<div class="tr">${I('right', 's')}<span>Setup 1</span><span class="chip">G54</span>${M('ok')}</div><div class="tr sel">${I('down', 's')}<span class="sb">Stock</span><span class="chip t">Ø24 × 72</span>${M('ok')}</div><div class="tr sub">Sticks out 72.0 mm</div>
+    <div class="sep">T104 · flat end 3.175</div>${opRow(1, 'Rough', 'Rotary roughing · 1.6 deep, leaves 0.30', '14 min', 'ok', 'rough')}<div class="sep">tool change · T204 · ball end 3.175</div>${opRow(2, 'Finish', 'Helical finishing · passes 0.45 apart', '12 min', 'stale', 'helix', true)}${opRow(3, 'Engrave', 'Off · left out of the program', '', 'off', 'face', false, false)}`),
+  S('Tray', 'Under the view. The first tab is the open workspace’s own instrument; Messages, Results and Jobs follow in every workspace.',
+    `<div class="tray" style="margin:0 -14px"><div class="th"><span class="on">Playback</span><span>Messages <span class="num t3">2</span></span><span>Results <span class="num t3">1</span></span><span>Jobs</span><span class="right ib">${I('down', 's')}</span></div>
+    <div class="tb"><div class="rule"><div class="segs"><div class="done" style="flex:14">1 Rough</div><div class="done" style="flex:5">2 Finish</div><div style="flex:7"></div><div style="flex:5">3 Face the free end</div></div><div class="ticks"></div><div class="labs">${[0, 5, 10, 15, 20, 25, 30].map(n => `<span style="left:${n / 31 * 100}%">${n}</span>`).join('')}</div><div class="at" style="left:61%"></div></div>
+    <div style="margin-top:8px"><div class="msg">${M('warn')}<span><b>2 Finish</b> · the machine’s feed limits slowed 212 moves near the neck</span><span class="lnk">Show</span></div><div class="msg">${M('info')}<span><b>1 Rough</b> · generated in 38 s</span><span class="t3 num">14:02</span></div></div></div></div>`),
+  S('Mode bar', 'Shown at the top of the view whenever a click there means something other than “select”. It says what a click does and how to leave.',
+    `<div class="view" style="height:64px;margin:0 -14px -14px"><div class="mode">${I('pick', 's')}<span>Pick the faces to cut · 214 picked</span><span class="b">Done <span class="kbd">Enter</span></span><span class="b">Cancel <span class="kbd">Esc</span></span></div></div>`),
+].join('');
+const col4 = [
+  S('Readout', 'Position and measurements in the view. Axis letters keep the axis colours.',
+    `<div class="view" style="height:132px;margin:0 -14px -14px">${dro('34.200', '0.000', '9.412', '212.40', 'Cursor on the surface · G54')}<div class="ov key" style="font:400 12px var(--cond)"><div><i style="border-color:#ffb454"></i>Cut</div><div><i style="border-color:#6fd3a8;border-top-width:1px"></i>Link</div><div><i style="border-color:#9aa6b5;border-top-style:dotted"></i>Rapid</div></div></div>`),
+  S('Popover', 'A short list that belongs to the control it opens from. Closes on a choice, a click outside or Esc.',
+    `<div class="pop" style="position:relative;width:260px;padding:4px 0;box-shadow:none"><div class="pi"><span class="grow">Duplicate</span><span class="kbd">Ctrl D</span></div><div class="pi on"><span class="grow">Rename</span><span class="kbd">F2</span></div><div class="pi"><span class="grow">Save as a recipe…</span></div><div class="pi" style="border-top:1px solid var(--line)"><span class="grow">Delete</span><span class="kbd">Del</span></div></div>`),
+  S('Sheet', 'A task with an end: export, import, settings, the tool library. The title says the task, the foot has one filled button at the right, and Esc or Cancel leaves without change.',
+    `<div class="sheet" style="position:relative;box-shadow:none"><div class="sh">Post and export</div><div style="padding:12px 16px;display:grid;gap:6px">${pickf('Machine', 'Makera Z1 · 4th axis')}${field('File', 'baluster.nc', '', { cls: 'txt' })}<div class="needs">${M('stale')}<span class="grow">1 operation is stale and will be generated first</span></div></div><div class="sf"><span class="t2" style="font:400 12px var(--cond)">Verify G-code before running it</span><span class="grow"></span><span class="btn quiet">Cancel</span><span class="btn pri">Write G-code</span></div></div>`),
+  S('Bottom bar', 'What the program is doing, what to do next, and the one primary action.',
+    `<div style="margin:0 -14px -14px">${bottomBar({ job: 'Generating 2 Finish', pct: 46, next: '', counts: [0, 2], actions: '<span class="btn pri">Stop</span>' }).replace('<span>Verify G-code before running it</span>\n      <span class="vline"></span>', '')}</div>`),
+].join('');
+document.body.innerHTML = `<h1>Components<small>the parts every workspace is built from, in the dark theme at comfortable density</small></h1><div class="grid"><div class="col">${col1}</div><div class="col">${col2}</div><div class="col">${col3}</div><div class="col">${col4}</div></div>`;
+</script></body></html>

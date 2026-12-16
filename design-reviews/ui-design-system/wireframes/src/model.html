@@ -1,0 +1,23 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Model workspace</title><link rel="stylesheet" href="kit.css"></head><body>
+<script src="kit.js"></script><script src="parts.js"></script><script>
+const left = leftPanel(`<div class="scroll"><div class="grp"><div class="gh">${I('down', 's')}<span class="nm">Model</span><span class="cnt">1</span><span class="grow"></span><span class="btn sm">${I('plus', 's')}Import</span></div>
+  <div class="tr sel">${I('model')}<span class="sb">baluster.stl</span><span class="grow"></span>${M('ok')}</div>
+  <div class="tr sub">On the rotary axis<span class="chip t">2 steps</span></div><div class="tr sub">Mesh check<span class="chip t">sound</span></div></div>
+  ${grpClosed('Setup', 'Not set up yet · needs a machine and stock', 'off')}${grpClosed('Operations', 'None yet', 'off')}</div>${legend([['ok', 'Up to date'], ['off', 'Not started']])}`);
+const body2 = `${choice('Lies along', ['File X', 'File Y', 'File Z'], 2, true)}<div class="hint" style="margin-left:112px">The file’s Z now runs along the rotary axis.</div>
+  ${choice('Centred on', ['Outline', 'Picked face', 'Typed'], 0)}${choice('Held end', ['This end', 'Other end'], 0)}
+  <div class="more">+ 2 more settings <small>turn about the axis, move along the axis</small></div>
+  <div class="help"><div class="pic"><svg viewBox="0 0 96 56" width="96" height="56"><path d="M8 28h80" stroke="var(--r-axis)" stroke-dasharray="8 3 2 3"/><path d="M26 20h44v16H26z" fill="none" stroke="var(--text-2)"/><path d="M84 20a5 9 0 0 1 0 16" fill="none" stroke="var(--r-axis)"/></svg></div><p><b>On the rotary axis</b>The part turns about this line on the machine. Lay the model’s long direction along it.</p></div>`;
+const ins = `<div class="panel"><div class="ph"><h2>Model</h2><span class="grow"></span><span class="ib">${I('right2')}</span></div><div class="scroll"><div class="ins">
+  <div class="idrow"><span class="glyph">${I('model', 's')}</span><span class="name">baluster.stl</span><span class="ib">${I('more')}</span></div>
+  <div class="kind"><span>STL mesh · copied into the project</span><span class="lnk">Replace…</span></div>
+  <div class="outcome ok">${M('ok')}<span><b class="sb">Ready to set up</b></span><span></span><div class="figs"><span><b>61.0 × 22.0 × 22.0</b> mm</span><span><b>48,212</b> triangles</span></div></div>
+  ${card(1, 'File and units', 'Millimetres · 61.0 × 22.0 × 22.0')}
+  ${card(2, 'On the rotary axis', '', { open: true, body: body2 })}
+  ${card(3, 'Mesh check', 'Sound · closed · no findings')}
+</div></div></div>`;
+const view = `<div class="centre">${strip('model', `<span class="tb">${I('eye')}Show findings</span>`)}
+  <div class="view">${scene({ bare: true, zeroLabel: '' })}<div class="ov cube">${cubeSvg}</div></div>
+  ${trayRail(['Model check', `Messages <span class="num t3">0</span>`, 'Jobs'])}</div></div>`;
+mount(`<div class="frame">${topBar({ ws: 'model', states: { model: 'ok', setup: 'na', ops: 'na', sim: 'na' }, out: 'Not written' })}<div class="mid">${left}${view}${ins}</div>${bottomBar({ next: 'Next: <b>say how the bar is held</b> in Setup', counts: [0, 0], actions: '<span class="btn pri">Continue to Setup</span>' })}</div>`);
+</script></body></html>

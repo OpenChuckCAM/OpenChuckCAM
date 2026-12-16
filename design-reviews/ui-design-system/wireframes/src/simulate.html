@@ -1,0 +1,51 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Simulate workspace</title><link rel="stylesheet" href="kit.css">
+<style>.scale { left: 12px; top: 12px; padding: 8px 10px; font: 400 11.5px var(--cond); display: grid; gap: 2px; } .scale div { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: center; } .scale i { height: 12px; display: block; }
+.pb { display: flex; align-items: center; gap: 10px; }</style></head><body>
+<script src="kit.js"></script><script src="parts.js"></script><script>
+const q = new URLSearchParams(location.search), sheet = q.has('sheet');
+const left = leftPanel(`<div class="scroll">${grpClosed('Model', MODEL_ANS)}${grpClosed('Setup', SETUP_ANS)}${opsGroup(0, ['ok', 'ok', 'ok'])}</div>${legend([['ok', 'Up to date']])}`);
+const dev = `<div class="fr"><label>Most left</label><div class="row"><span class="num" style="white-space:nowrap">+0.31 mm</span><span class="t2" style="font:400 12px var(--cond);white-space:nowrap">X 41.2 · A 118°</span><span class="lnk">Go to</span></div></div>
+  <div class="fr"><label>Overcut</label><div class="row"><span class="num">0.000 mm</span><span class="t2" style="font:400 12px var(--cond)">none found</span></div></div>
+  <div class="fr"><label>Within 0.01</label><div class="row"><span class="num">96 %</span><span class="t2" style="font:400 12px var(--cond)">of the surface</span></div></div>
+  <div class="more">+ 3 more settings <small>colour by, thresholds, points A and B</small></div>`;
+const ins = `<div class="panel"><div class="ph"><h2>Simulation</h2><span class="grow"></span><span class="ib">${I('right2')}</span></div><div class="scroll"><div class="ins">
+  <div class="idrow"><span class="glyph">${I('sim', 's')}</span><span class="name">The cut, as simulated</span><span class="ib">${I('more')}</span></div>
+  <div class="kind"><span>3 operations · stock cells 0.100 mm</span></div>
+  <div class="outcome ok">${M('ok')}<span><b class="sb">Matches the project</b> · simulated 14:02</span><span></span><div class="figs"><span><b>31 min</b> programmed</span><span><b>41,930</b> moves</span><span><b>0</b> rapids in material</span></div></div>
+  <div class="row"><span class="seg"><span class="on">Basic</span><span>All</span></span><span class="find">${I('search', 's')}Search simulation settings</span></div>
+  ${card(I('eye', 's'), 'What is shown', 'Cut part, translucent · toolpaths · tool')}
+  ${card(I('measure', 's'), 'Material left and overcut', '', { open: true, body: dev })}
+  ${card(I('tool', 's'), 'Tool load', 'Largest cut section 4.1 mm² in 1 Rough · under the limit')}
+  ${card(I('gear', 's'), 'Accuracy of the simulation', 'Cells 0.100 mm · deviation good to about one cell')}
+  <div class="note"><h4>Not checked</h4>The holder, the collet and the machine are not in this simulation, and rapids are checked against the stock only. Verify the G-code before running it.</div>
+</div></div></div>`;
+const tray = `${trayRail(['Playback', `Messages <span class="num t3">1</span>`, `Results <span class="num t3">0</span>`, 'Jobs'], 0)}<div class="tb">
+  <div class="pb"><span class="ib">${I('stepb')}</span><span class="ib on">${I('play')}</span><span class="ib">${I('stepf')}</span>
+    <span class="seg"><span>1×</span><span>10×</span><span class="on">100×</span><span>1000×</span><span>Whole in 60 s</span></span>
+    <span class="grow"></span><span class="t2">Move</span><span class="in" style="width:84px;height:24px">24,137</span><span class="t2 num">of 41,930</span><span class="vline" style="width:1px;height:18px;background:var(--line)"></span><span class="num">0:19:40 / 0:31:10</span></div>
+  <div class="rule"><div class="segs"><div class="done" style="flex:14">1 Rough · T104</div><div class="done" style="flex:12;background:linear-gradient(90deg, color-mix(in srgb, var(--r-cut) 26%, var(--raised)) 47%, var(--raised) 47%)">2 Finish · T204</div><div style="flex:5">3 Face the free end</div></div>
+    <div class="ticks"></div><div class="labs"><span style="left:0;transform:none">0:00</span><span style="left:16.1%">0:05</span><span style="left:32.2%">0:10</span><span style="left:48.3%">0:15</span><span style="left:64.4%">0:20</span><span style="left:80.5%">0:25</span><span style="left:96.6%">0:30</span></div>
+    <div class="at" style="left:63.1%"></div></div></div></div>`;
+const scaleBox = `<div class="ov scale"><div><i style="background:#e05ad0"></i>Cut into the part</div><div><i style="background:#c9ced6"></i>Within 0.01 mm</div><div><i style="background:#8fc0ee"></i>Up to 0.10 mm left</div><div><i style="background:#3f86d6"></i>Up to 0.50 mm left</div><div><i style="background:#1c4f9c"></i>More than 0.50 mm left</div><div><i style="background:repeating-linear-gradient(45deg,#8e98a6 0 1px,transparent 1px 4px);border:1px solid #8e98a6"></i>Not measured</div></div>`;
+const view = `<div class="centre">${strip('sim')}
+  <div class="view">${scene({ path: 'helix', cut: .47, tool: .47 })}${scaleBox}<div class="ov cube">${cubeSvg}</div>${dro('64.668', '0.000', '9.741', '338.20', 'Tool at move 24,137 · G54')}</div>
+  ${tray}</div>`;
+const exportSheet = `<div class="scrim"></div><div class="sheet" style="left:50%;top:50%;width:1040px;height:700px;margin:-350px 0 0 -520px;display:grid;grid-template-rows:44px 1fr 52px">
+  <div class="sh">Post and export<span class="grow"></span><span class="ib" style="margin-left:auto">${I('x')}</span></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:14px 16px;min-height:0">
+    <div style="display:grid;gap:8px;align-content:start">
+      ${card(1, 'Post', 'Makera Z1 (firmware 1.1.3) · millimetres · A in degrees')}
+      ${card(2, 'Files', '', { open: true, body: `${choice('One file per', ['Project', 'Setup', 'Operation', 'Tool'], 1)}${field('Folder', '~/cnc/projects/baluster/out', '', { cls: 'txt' })}${field('Program name', '{n}-{contents}', '', { src: '· gives 1-setup-1.nc' })}` })}
+      ${card(3, 'Tool numbers', 'Keep as saved · T104, T204')}
+      ${card(4, 'Checks before writing', '6 pass · 1 to read', { mark: 'warn' })}
+      <div class="needs">${M('warn')}<span class="grow">7 machine values are not confirmed on the machine.</span><span class="lnk">Show</span></div>
+    </div>
+    <div style="display:grid;gap:8px;grid-template-rows:1fr auto auto;min-height:0">
+      <div style="background:var(--field);border:1px solid var(--line);border-radius:2px;padding:10px 12px;font:400 12px/1.5 var(--mono);color:var(--text-2);overflow:hidden"><div class="row" style="font-family:var(--sans);margin-bottom:6px"><span class="sb" style="color:var(--text)">1-setup-1.nc</span><span class="t3">41,962 lines · 31 min programmed</span></div>(baluster · Setup 1 · Makera Z1)<br>(VERIFY THIS PROGRAM BEFORE RUNNING IT)<br>G21 G90 G94<br>G54<br>T104 M6<br>S10000 M3<br>G0 Z45.000<br>G0 X98.500 A0.000<br>G1 Z13.600 F200<br>G1 X97.900 A12.000 F500<br>G1 X97.300 A24.000<br>…</div>
+      <div class="note"><h4>At the machine</h4>Bar out 72 mm past the jaws. 4th-axis origin on the controller; nothing to type. Tools: T104 flat 3.175, T204 ball 3.175.</div>
+      <div class="row"><span class="cb"></span><span>I will check this program before running it on the machine.</span></div>
+    </div>
+  </div>
+  <div class="sf"><span class="t2">Writes 1 program, a setup sheet (HTML and PDF)</span><span class="grow"></span><span class="btn quiet">Cancel</span><span class="btn pri dis">Write G-code</span></div></div>`;
+mount(`<div class="frame">${topBar({ ws: 'sim', states: { model: 'ok', setup: 'ok', ops: 'ok', sim: 'ok' } })}<div class="mid">${left}${view}${ins}</div>${bottomBar({ job: 'Playing', next: 'Next: <b>write the G-code</b>, then check it', counts: [0, 1], actions: '<span class="btn dis">Run simulation</span><span class="btn pri">Post and export…</span>' })}</div>${sheet ? exportSheet : ''}`);
+</script></body></html>

@@ -1,0 +1,33 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Setup workspace</title><link rel="stylesheet" href="kit.css">
+<style>.pos { width: 100%; border-collapse: collapse; font: 400 12px var(--mono); } .pos th { font: 500 11px var(--cond); color: var(--text-3); text-align: right; padding: 0 0 3px; } .pos th:first-child, .pos td:first-child { text-align: left; font-family: var(--cond); font-size: 12.5px; color: var(--text-2); } .pos td { text-align: right; padding: 3px 0; border-top: 1px solid var(--line); }
+.chk { display: grid; grid-template-columns: 14px 1fr; gap: 8px; padding: 4px 0; font-size: 12px; align-items: baseline; }</style></head><body>
+<script src="kit.js"></script><script src="parts.js"></script><script>
+const row = (n, t, a, sel) => `<div class="tr ${sel ? 'sel' : ''}" style="padding-left:30px"><span class="num t3" style="width:12px">${n}</span><span class="${sel ? 'sb' : ''}">${t}</span><span class="grow"></span><span class="t2 ell" style="font:400 12px var(--cond);max-width:130px">${a}</span></div>`;
+const left = leftPanel(`<div class="scroll">${grpClosed('Model', MODEL_ANS)}<div class="grp"><div class="gh">${I('down', 's')}<span class="nm">Setup</span><span class="cnt">Makera Z1</span><span class="grow"></span>${M('ok')}</div>
+  ${row(1, 'Chuck', 'supplied 3-jaw')}${row(2, 'Stock', 'Ø24, 72 out', true)}${row(3, 'Part in the stock', '1.0 from the free end')}${row(4, 'Program zero', '4th-axis zero · G54')}${row(5, 'Clearance and tabs', 'R45 · no tabs')}</div>
+  ${grpClosed('Operations', 'None yet', 'off')}</div>${legend([['ok', 'Up to date'], ['off', 'Not started']])}`);
+const stock = `${pickf('Shape', 'Round bar')}${field('Diameter', '24.0', 'mm')}
+  ${field('Sticks out', '72.0', 'mm', { cls: 'focus', dot: true, hint: 'Measured from the front of the jaws to the free end.' })}
+  ${pickf('Material', 'Hardwood')}
+  <div class="help"><div class="pic"><svg viewBox="0 0 96 56" width="96" height="56"><rect x="6" y="10" width="22" height="36" fill="none" stroke="var(--text-3)"/><rect x="28" y="20" width="58" height="16" fill="none" stroke="var(--r-stock)" stroke-dasharray="3 2"/><path d="M28 48h58M28 45v6M86 45v6" stroke="var(--text)"/></svg></div><p><b>Sticks out</b>Hold a rule from the jaws to the end of the bar. Nothing behind the jaws is cut, so the bar’s full length is not asked.</p></div>`;
+const ins = `<div class="panel"><div class="ph"><h2>Setup</h2><span class="grow"></span><span class="ib">${I('right2')}</span></div><div class="scroll"><div class="ins">
+  <div class="idrow"><span class="glyph">${I('setup', 's')}</span><span class="name">Setup 1</span><span class="ib">${I('more')}</span></div>
+  <div class="kind"><span>Makera Z1 · 4th axis</span><span class="lnk">Change machine…</span></div>
+  <div class="outcome ok">${M('ok')}<span><b class="sb">Setup complete</b> · 4 checks pass</span><span></span><div class="figs"><span><b>10.0</b> mm between jaws and part</span></div></div>
+  ${card(1, 'Chuck', 'Supplied 3-jaw · jaw front 26.0 from the headstock')}
+  ${card(2, 'Stock', '', { open: true, body: stock })}
+  ${card(3, 'Part in the stock', '1.0 mm from the free end')}
+  ${card(4, 'Program zero', 'The machine’s 4th-axis zero · nothing to touch off · G54')}
+  ${card(5, 'Clearance and tabs', 'Safe radius 45 · no tabs')}
+  <div class="note"><h4>At the machine</h4>Tighten the bar with at least 72 mm sticking out past the jaws; measure after tightening. On the controller choose the 4th-axis origin; nothing to type. Verify the G-code before running it.</div>
+  <div><div class="row" style="margin:2px 0 4px"><span class="sb">Exact positions</span><span class="t3" style="font:400 12px var(--cond)">read only</span></div>
+  <table class="pos"><tr><th>Along X</th><th>from X0</th><th>from the jaw front</th></tr><tr><td>Jaw front</td><td>26.0</td><td>0.0</td></tr><tr><td>Stock past the jaws</td><td>26.0 to 98.0</td><td>0.0 to 72.0</td></tr><tr><td>Part</td><td>36.0 to 97.0</td><td>10.0 to 71.0</td></tr></table></div>
+</div></div></div>`;
+const tray = `${trayRail([`Setup checks <span class="num t3">4</span>`, `Messages <span class="num t3">0</span>`, 'Jobs'], 0)}<div class="tb" style="display:grid;grid-template-columns:1fr 1fr;column-gap:32px">
+  <div class="chk">${M('ok')}<span>10.0 mm between the jaws and the part.</span></div><div class="chk">${M('ok')}<span>The part is inside the stock, with 1.0 mm or more all round.</span></div>
+  <div class="chk">${M('ok')}<span>Everything is inside the machine’s X travel.</span></div><div class="chk">${M('ok')}<span>The zero is the machine’s 4th-axis zero.</span></div></div></div>`;
+const view = `<div class="centre">${strip('setup')}
+  <div class="view">${scene({ dims: true, zeroLabel: 'X0 · the machine’s 4th-axis zero', rule: true, cy: 330 })}<div class="ov" style="left:12px;top:12px;padding:6px 10px;font:400 12px var(--cond)">Front view · click the chuck, the stock, the part or the zero to open its question</div><div class="ov cube">${cubeSvg}</div></div>
+  ${tray}</div>`;
+mount(`<div class="frame">${topBar({ ws: 'setup', states: { model: 'ok', setup: 'ok', ops: 'na', sim: 'na' }, out: 'Not written' })}<div class="mid">${left}${view}${ins}</div>${bottomBar({ next: 'Next: <b>add operations</b>', counts: [0, 0], actions: '<span class="btn pri">Continue to Operations</span>' })}</div>`);
+</script></body></html>
