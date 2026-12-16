@@ -1,6 +1,6 @@
 # 0766: Each library alone gives the long tests their own share, and deals the rest by count (issue #1287)
 
-- **Status:** Proposed on 16 Dec 2026.
+- **Status:** Proposed by lane CI-LIBSHARES on 16 Dec 2026.
 - **Date:** 16 Dec 2026.
 - **Issues:** [#1287](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1287) (the `Each library alone (windows-latest, share 2 of 2)` job takes 54 min and sets the length of a full run).
 - **Requirements:** none changed, and none behind the change: it is CI layout only. No test, golden file or build flag changes; GC-07 and NFR-06 are untouched. `docs/requirements.md` and `docs/architecture.md` are not edited.
