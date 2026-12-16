@@ -321,6 +321,70 @@
     "background-bottom": {
       "$type": "color",
       "$value": "#1b1e23"
+    },
+    "selection": {
+      "$type": "color",
+      "$value": "#3d8bff"
+    },
+    "avoid": {
+      "$type": "color",
+      "$value": "#ff7b72"
+    },
+    "hover": {
+      "$type": "color",
+      "$value": "#ffe066"
+    },
+    "edge-selected": {
+      "$type": "color",
+      "$value": "#ff6a00"
+    },
+    "unreachable-line": {
+      "$type": "color",
+      "$value": "#0c0e12"
+    },
+    "unreachable-casing": {
+      "$type": "color",
+      "$value": "#ffffff"
+    },
+    "marker": {
+      "$type": "color",
+      "$value": "#0c0e12"
+    },
+    "marker-text": {
+      "$type": "color",
+      "$value": "#ffffff"
+    },
+    "tool-tip": {
+      "$type": "color",
+      "$value": "#c9a6ff"
+    },
+    "deviation-overcut": {
+      "$type": "color",
+      "$value": "#df5230"
+    },
+    "deviation-within": {
+      "$type": "color",
+      "$value": "#9aa0a8"
+    },
+    "deviation-left-1": {
+      "$type": "color",
+      "$value": "#c6f9ff"
+    },
+    "deviation-left-2": {
+      "$type": "color",
+      "$value": "#4bb7fc"
+    },
+    "deviation-left-3": {
+      "$type": "color",
+      "$value": "#4e71ea"
+    },
+    "deviation-enclosed": {
+      "$type": "color",
+      "$value": "#b652ff"
+    },
+    "deviation-not-measured": {
+      "$type": "color",
+      "$value": "#5d6570"
     }
   },
   "density": {

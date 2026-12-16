@@ -52,7 +52,17 @@ const col3 = [
 ].join('');
 const col4 = [
   S('Readout', 'Position and measurements in the view. Axis letters keep the axis colours.',
-    `<div class="view" style="height:132px;margin:0 -14px -14px">${dro('34.200', '0.000', '9.412', '212.40', 'Cursor on the surface · G54')}<div class="ov key" style="font:400 12px var(--cond)"><div><i style="border-color:#ffb454"></i>Cut</div><div><i style="border-color:#6fd3a8;border-top-width:1px"></i>Link</div><div><i style="border-color:#9aa6b5;border-top-style:dotted"></i>Rapid</div></div></div>`),
+    `<div class="view" style="height:132px;margin:0 -14px -14px">${dro('34.200', '0.000', '9.412', '212.40', 'Cursor on the surface · G54')}${axesGadget}</div>`),
+  S('Marks in the view', 'Every mark has a legend row drawn as the mark is drawn. A finding with a place gets a numbered marker, and the number is the same in the view and in Messages. A chip says what is hidden.',
+    `<div class="view" style="height:236px;margin:0 -14px -14px">${viewKey({ off: ['Rapid'], rows: [[SW.sel, 'Selected'], [SW.avoid, 'Avoid'], [SW.held, 'Held region'], [SW.tab, 'Tab'], [SW.unreach, 'Unreachable (3 Rest)']] })}
+      <div class="vbanner" style="left:auto;right:12px;transform:none">Simulation out of date<span class="b">Run simulation again</span></div>
+      <div class="vbanner wait" style="left:auto;right:12px;top:50px;transform:none">Colouring the cut part… 46%<span class="b">Stop</span></div>
+      <svg style="position:absolute;right:12px;top:92px" width="196" height="64" viewBox="0 0 196 64"><defs><pattern id="cu" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="#b7bfca"/><line x1="4.5" y1="0" x2="4.5" y2="9" stroke="#fff" stroke-width="3.6"/><line x1="4.5" y1="0" x2="4.5" y2="9" stroke="#0c0e12" stroke-width="1.6"/></pattern></defs>
+        <rect x="0" y="6" width="196" height="52" fill="#b7bfca"/><rect x="34" y="6" width="26" height="52" fill="url(#cu)"/><rect x="126" y="6" width="22" height="52" fill="url(#cu)"/>
+        <g font-family="IBM Plex Mono" font-size="10.5" font-weight="600" text-anchor="middle"><circle cx="47" cy="32" r="9" fill="#0c0e12" stroke="#fff" stroke-width="2"/><text x="47" y="35.6" fill="#fff">1</text>
+        <circle cx="137" cy="32" r="15" fill="none" stroke="#fff" stroke-width="1.2" opacity=".7"/><circle cx="137" cy="32" r="9" fill="#0c0e12" stroke="#fff" stroke-width="2"/><text x="137" y="35.6" fill="#fff">2</text></g></svg>
+      <span class="chip warn t" style="position:absolute;right:12px;top:168px">Hidden: Rapid</span>
+      <div class="probe" style="right:12px;bottom:12px">+0.12 mm left · X 41.20 · A 118.0°</div></div>`),
   S('Popover', 'A short list that belongs to the control it opens from. Closes on a choice, a click outside or Esc.',
     `<div class="pop" style="position:relative;width:260px;padding:4px 0;box-shadow:none"><div class="pi"><span class="grow">Duplicate</span><span class="kbd">Ctrl D</span></div><div class="pi on"><span class="grow">Rename</span><span class="kbd">F2</span></div><div class="pi"><span class="grow">Save as a recipe…</span></div><div class="pi" style="border-top:1px solid var(--line)"><span class="grow">Delete</span><span class="kbd">Del</span></div></div>`),
   S('Sheet', 'A task with an end: export, import, settings, the tool library. The title says the task, the foot has one filled button at the right, and Esc or Cancel leaves without change.',

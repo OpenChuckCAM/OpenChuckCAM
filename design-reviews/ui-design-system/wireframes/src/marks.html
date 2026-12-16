@@ -1,0 +1,41 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Marks in the view</title><link rel="stylesheet" href="kit.css">
+<style>.pin.l { background: #e5347b; } .ar { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 4px 0; font-size: var(--fs-s); } .ar + .ar { border-top: 1px solid var(--line); }
+.nb { width: 18px; height: 18px; border-radius: 50%; background: #0c0e12; border: 2px solid #fff; color: #fff; font: 600 10.5px/14px var(--mono); text-align: center; box-sizing: border-box; display: inline-block; }</style></head><body>
+<script src="kit.js"></script><script src="parts.js"></script><script>
+// The Operations workspace with the marks the view draws today: an operation that could not reach two areas.
+const OP = '3 Rest in the coves';
+const ops = `<div class="grp"><div class="gh">${I('down', 's')}<span class="nm">Operations</span><span class="cnt" style="white-space:nowrap">3 · 31 min</span><span class="grow"></span><span class="ib">${I('eye')}</span><span class="btn sm">${I('plus', 's')}Add</span></div>
+  <div class="sep">T104 · flat end 3.175</div>${opRow(1, 'Rough', 'Rotary roughing · 1.6 deep, leaves 0.30', '14 min', 'ok', 'rough')}
+  <div class="sep">tool change · T204 · ball end 3.175</div>${opRow(2, 'Finish', 'Helical finishing · passes 0.45 apart', '12 min', 'warn', 'helix')}
+  <div class="sep">tool change · T301 · ball end 2.0</div>${opRow(3, 'Rest in the coves', 'Rest machining · 2 areas not reached', '5 min', 'warn', 'helix', true)}
+  <div class="tr" style="margin-top:4px"><span class="t2 sb" style="font-size:12px">Selections</span><span class="cnt t3 num" style="font-size:11px">2</span><span class="grow"></span><span class="ib">${I('plus')}</span></div>
+  <div class="tr sub" style="padding-left:var(--pad)"><span style="width:12px;height:12px;background:#e0a23a;border:1px solid #15171a"></span>Beads<span class="chip" style="margin-left:auto">214 tri</span></div>
+  <div class="tr sub" style="padding-left:var(--pad)"><span style="width:12px;height:12px;background:#5cc8b8;border:1px solid #15171a"></span>Keep clear of the tenon<span class="chip" style="margin-left:auto">38 tri</span></div></div>`;
+const left = leftPanel(`<div class="scroll">${grpClosed('Model', MODEL_ANS)}${grpClosed('Setup', SETUP_ANS)}${ops}</div>${legend([['ok', 'Up to date'], ['warn', 'Warning']])}`);
+const areas = `<div class="ar"><span class="nb">1</span><span>X 41.2 to 42.4 · 2.6 mm²</span><span class="lnk">Show in view</span></div><div class="ar"><span class="nb">2</span><span>X 80.8 to 82.4 · 1.5 mm²</span><span class="lnk">Show in view</span></div>
+  <div class="t2" style="margin-top:6px;font:400 12px/1.3 var(--cond)">The numbers are the same in the view and in Messages. A smaller tool, or leaving these areas as they are, is your choice.</div>`;
+const ins = `<div class="panel"><div class="ph"><h2>Operation</h2><span class="grow"></span><span class="ib">${I('right2')}</span></div><div class="scroll"><div class="ins">
+  <div class="idrow"><span class="glyph">${I('helix', 's')}</span><span class="name">${OP}</span><span class="ib">${I('more')}</span></div>
+  <div class="kind"><span>Rest machining</span><span class="lnk">Change…</span><span class="lnk">About this strategy</span></div>
+  <div class="outcome warn">${M('warn')}<span><b class="sb">Up to date</b> · 2 areas not reached</span><span></span>
+    <div class="figs"><span><b>5 min</b></span><span><b>6,214</b> moves</span><span><b>4.1 mm²</b> not reached</span></div></div>
+  <div class="row"><span class="seg"><span class="on">Basic</span><span>All</span></span><span class="find">${I('search', 's')}Search this operation’s settings</span></div>
+  ${card(1, 'Where to cut', 'What the earlier operations left · whole part · keeps clear of 1 set')}
+  ${card(2, 'Tool and cutting data', 'T301 ball end 2.0 · hardwood · 14,000 rpm · 300 mm/min')}
+  ${card(3, 'Passes', 'Follows the material left · passes 0.25 mm apart')}
+  ${card(4, 'Finish and accuracy', 'Cuts to size · within 0.01 mm')}
+  ${card(5, 'Entry and moves between passes', 'Ramp in at 3° · retract to the safe cylinder')}
+  ${card(6, 'Limits and checks', '', { open: true, mark: 'warn', body: `<div><div class="sb" style="font-size:var(--fs-s);margin-bottom:2px">Areas the tool cannot reach</div>${areas}</div>` })}
+</div></div></div>`;
+const tray = `${trayRail([`Messages <span class="num t3">2</span>`, `Results <span class="num t3">1</span>`, 'Jobs'], 0)}<div class="tb" style="min-height:112px">
+  <div class="msg">${M('warn')}<span><b>${OP}</b> · rest machining cannot reach 2 areas of the part where material is left. They are hatched in the view.</span><span class="row" style="gap:14px"><span class="lnk">Show in view 1</span><span class="lnk sb">Show in view 2</span></span></div>
+  <div class="msg">${M('warn')}<span><b>2 Finish</b> · the machine’s feed limits slowed 212 moves near the neck</span><span class="lnk">Show</span></div></div></div>`;
+const view = `<div class="centre">${strip('ops', `<span class="chip warn t">Hidden: Rapid</span><span class="tb">${I('pick')}Pick on the part</span>`).replace('<div class="right">', '<div class="right">')}
+  <div class="view">${scene({ path: 'helix', spans: [[.06, .25], [.6, .87]], unreached: [[.085, .105], [.735, .76]], pulse: 2, avoid: [.955, 1], a0: true })}
+    ${viewKey({ off: ['Rapid'], rows: [[SW.avoid, 'Avoid'], [SW.held, 'Held region'], [SW.unreach, `Unreachable (${OP})`]] })}${viewCube('Part')}${axesGadget}${dro('82.104', '0.000', '4.310', '90.00', 'Cursor on the surface · G54')}</div>
+  ${tray}</div>`;
+const bot = bottomBar({ job: 'Ready', next: 'Next: <b>read 2 warnings</b>, then simulate', counts: [0, 2], actions: `<span class="btn quiet">Regenerate all</span><span class="btn pri">Continue to Simulate</span>` });
+const PINS = [[552, 92, 1], [826, 388, 2], [1218, 396, 3], [1048, 47, 4], [1326, 925, 5], [1790, 598, 6], [1424, 372, 7], [1436, 170, 8], [372, 842, 9]];
+const pins = PINS.map(([x, y, n]) => `<span class="pin l" style="left:${x}px;top:${y}px">${n}</span>`).join('');
+mount(pins + `<div class="frame">${topBar({ ws: 'ops', states: { model: 'ok', setup: 'ok', ops: 'warn', sim: 'stale' } })}<div class="mid">${left}${view}${ins}</div>${bot}</div>`);
+</script></body></html>

@@ -136,6 +136,8 @@ function scene(o = {}) {
     <linearGradient id="sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8d95a1"/><stop offset=".28" stop-color="#d5dae1"/><stop offset=".55" stop-color="#b3bbc6"/><stop offset="1" stop-color="#5c6470"/></linearGradient>
     <linearGradient id="mt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5058"/><stop offset=".3" stop-color="#6a717b"/><stop offset="1" stop-color="#30353c"/></linearGradient>
     <pattern id="hx" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0 7 7 0M0 0l7 7" stroke="#9d8df1" stroke-width="1"/></pattern>
+    <pattern id="uh" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="rgba(12,14,18,.10)"/><path d="M0 4.5H9" stroke="#fff" stroke-width="3.6"/><path d="M0 4.5H9" stroke="#0c0e12" stroke-width="1.6"/></pattern>
+    <pattern id="av" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><path d="M0 3.5H7" stroke="#ff7b72" stroke-width="1.5"/></pattern>
     <clipPath id="pc"><path d="${part}"/></clipPath></defs>`;
   // headstock and chuck
   if (!o.bare) g += `<rect x="${head - 150}" y="${cy - 190}" width="150" height="380" fill="url(#mt)" stroke="#7d8591" opacity=".55"/>`;
@@ -153,6 +155,7 @@ function scene(o = {}) {
     let cutD = '', restD = '';
     for (let i = 0; i < n; i++) {
       const t = i / n, x = px0 + t * partL * s, dx = partL * s / n;
+      if (o.spans && !o.spans.some(([a, b]) => t >= a && t <= b)) continue;
       const r0 = (o.path === 'rough' ? Math.max(rAt(t) + 1.2, 6) : rAt(t)) * s + 1.5, r1 = (o.path === 'rough' ? Math.max(rAt(t + 1 / n) + 1.2, 6) : rAt(t + 1 / n)) * s + 1.5;
       const seg = `M${x.toFixed(1)} ${(cy - r0).toFixed(1)} C${(x + dx * .9).toFixed(1)} ${(cy - r0 * .4).toFixed(1)} ${(x + dx * .1).toFixed(1)} ${(cy + r1 * .4).toFixed(1)} ${(x + dx).toFixed(1)} ${(cy + r1).toFixed(1)}`;
       if (t <= cutTo) cutD += seg; else restD += seg;
@@ -161,8 +164,12 @@ function scene(o = {}) {
     g += `<path d="${cutD}" fill="none" stroke="#ffb454" stroke-width="1.15" ${dash} opacity="${o.path === 'sketch' ? .7 : .95}"/>`;
     if (restD) g += `<path d="${restD}" fill="none" stroke="#ffb454" stroke-width="1" opacity=".28"/>`;
     // entry, link and rapid
-    g += `<path d="M${px1 + 6} ${cy - 5 * s} v${-9 * s}" stroke="#e8b6ff" stroke-width="1.4" fill="none"/><path d="M${px1 + 6} ${cy - 14 * s} H${px0 + 80} " stroke="#9aa6b5" stroke-width="1.2" stroke-dasharray="2 5" fill="none"/>`;
+    if (!o.spans) g += `<path d="M${px1 + 6} ${cy - 5 * s} v${-9 * s}" stroke="#e8b6ff" stroke-width="1.4" fill="none"/><path d="M${px1 + 6} ${cy - 14 * s} H${px0 + 80} " stroke="#9aa6b5" stroke-width="1.2" stroke-dasharray="2 5" fill="none"/>`;
   }
+  // marks on the surface: avoid (red single hatch) and unreachable areas (black lines in a white casing, numbered)
+  const band = ([a, b]) => `x="${(px0 + a * partL * s).toFixed(1)}" y="${cy - 130}" width="${((b - a) * partL * s).toFixed(1)}" height="260"`;
+  if (o.avoid) g += `<rect ${band(o.avoid)} fill="rgba(255,123,114,.10)" clip-path="url(#pc)"/><rect ${band(o.avoid)} fill="url(#av)" clip-path="url(#pc)"/>`;
+  (o.unreached || []).forEach((u) => { g += `<rect ${band(u)} fill="url(#uh)" clip-path="url(#pc)"/>`; });
   // rotary axis (chain line) and A+ arc
   g += `<path d="M${head - 190} ${cy} H${x1 + 150}" stroke="#35d0e0" stroke-width="1.2" stroke-dasharray="18 5 3 5" fill="none"/>`;
   g += `<path d="M${x1 + 96} ${cy - 46} a16 46 0 0 1 0 92" fill="none" stroke="#35d0e0" stroke-width="1.3"/><path d="M${x1 + 96} ${cy + 46} l9 -3 l-3 -9" fill="none" stroke="#35d0e0" stroke-width="1.3"/><text x="${x1 + 118}" y="${cy - 30}" fill="#35d0e0" font-size="13" font-family="IBM Plex Mono">A+</text>`;
@@ -175,6 +182,14 @@ function scene(o = {}) {
     const tx = px0 + o.tool * partL * s, ty = cy - rAt(o.tool) * s - 1;
     g += `<rect x="${tx - 16}" y="${ty - 190}" width="32" height="96" fill="#6a717b" stroke="#9aa6b5"/><rect x="${tx - 7}" y="${ty - 94}" width="14" height="86" fill="#aeb6c2" stroke="#d3d9e0"/><path d="M${tx - 7} ${ty - 8} a7 8 0 0 0 14 0z" fill="#e8b6ff" stroke="#e8b6ff"/>`;
   }
+  if (o.a0) g += `<path d="M${x1 + 44} ${cy} v-58" stroke="#35d0e0" stroke-width="1.2"/><text x="${x1 + 50}" y="${cy - 48}" fill="#35d0e0" font-size="13" font-family="IBM Plex Mono">A0</text>`;
+  if (o.tool !== undefined && o.toolLabel) { const tx = px0 + o.tool * partL * s, ty = cy - rAt(o.tool) * s - 1; g += `<text x="${tx + 24}" y="${ty - 150}" fill="#e4e7eb" font-size="12.5" font-family="IBM Plex Sans Condensed">${o.toolLabel}</text>`; }
+  // numbered markers: one per area, in the order of its warning (a dark badge with a white ring)
+  (o.unreached || []).forEach(([a, b], i) => {
+    const t = (a + b) / 2, mx = px0 + t * partL * s, my = cy - rAt(t) * s * .45;
+    if (o.pulse === i + 1) g += `<circle cx="${mx}" cy="${my}" r="19" fill="none" stroke="#fff" stroke-width="1.5" opacity=".55"/><circle cx="${mx}" cy="${my}" r="27" fill="none" stroke="#fff" stroke-width="1" opacity=".25"/>`;
+    g += `<circle cx="${mx}" cy="${my}" r="9" fill="#0c0e12" stroke="#fff" stroke-width="2"/><text x="${mx}" y="${my + 4}" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="600" font-family="IBM Plex Mono">${i + 1}</text>`;
+  });
   // the X scale: a rule along the axis, zero at the program zero
   if (o.rule !== false) {
     const ry = cy + 232; let t = `<path d="M${head} ${ry} H${x1 + 40}" stroke="#8e98a6" stroke-width="1"/>`;
@@ -194,7 +209,21 @@ function scene(o = {}) {
 
 const cubeSvg = '<svg width="58" height="58" viewBox="0 0 58 58" fill="none" stroke="#aab2be" stroke-width="1.1"><path d="M29 5 51 17v24L29 53 7 41V17z" fill="rgba(255,255,255,.04)"/><path d="M7 17 29 29l22-12M29 29v24"/><text x="16" y="38" font-size="7.5" fill="#aab2be" stroke="none" font-family="IBM Plex Sans Condensed" transform="skewY(28) translate(0 -9)">FRONT</text><text x="34" y="54" font-size="7.5" fill="#aab2be" stroke="none" font-family="IBM Plex Sans Condensed" transform="skewY(-28) translate(0 17)">RIGHT</text></svg>';
 const dro = (x, y, z, a, cap) => `<div class="ov dro"><table><tr><td style="color:#ff7b72">X</td><td>${x}</td><td>mm</td></tr><tr><td style="color:#6fd3a8">Y</td><td>${y}</td><td>mm</td></tr><tr><td style="color:#6fb2ff">Z</td><td>${z}</td><td>mm</td></tr><tr><td style="color:#35d0e0">A</td><td>${a}</td><td>deg</td></tr></table><div class="cap">${cap}</div></div>`;
-const pathKey = `<div class="ov key"><div><i style="border-color:#ffb454"></i>Cut</div><div><i style="border-color:#6fd3a8;border-top-width:1px"></i>Link</div><div><i style="border-color:#9aa6b5;border-top-style:dotted"></i>Rapid</div><div><i style="border-color:#e8b6ff"></i>Entry and exit</div><div><i style="border:1px solid #9d8df1;height:9px;width:22px;background:repeating-linear-gradient(45deg,#9d8df1 0 1px,transparent 1px 4px)"></i>Held region</div></div>`;
+const SW = {
+  held: '<i class="sw" style="border:1px solid #9d8df1;background:repeating-linear-gradient(45deg,#9d8df1 0 1px,transparent 1px 4px),repeating-linear-gradient(-45deg,#9d8df1 0 1px,transparent 1px 4px)"></i>',
+  tab: '<i class="sw" style="border:1.5px solid #15171a;background:#d8b98a"></i>',
+  avoid: '<i class="sw" style="border:1px solid #ff7b72;background:repeating-linear-gradient(-45deg,#ff7b72 0 1.3px,transparent 1.3px 5px)"></i>',
+  sel: '<i class="sw" style="border:1px solid #3d8bff;background:rgba(61,139,255,.4)"></i>',
+  unreach: '<i class="sw" style="border:1px solid #8e98a6;background:repeating-linear-gradient(45deg,transparent 0 3px,#fff 3px 4px,#0c0e12 4px 6px,#fff 6px 7px,transparent 7px 9px),#b7bfca"></i>',
+  clear: '<i style="border-color:#4cc38a;border-top-style:dashed;border-top-width:1.5px"></i>',
+  limit: '<i class="sw" style="border:1px solid #ff7b72;background:repeating-linear-gradient(45deg,#ff7b72 0 1.3px,transparent 1.3px 5px)"></i>',
+};
+const tk = (on = true) => `<b class="tk">${on ? '<svg viewBox="0 0 10 10"><path d="M2 5.2 4.2 7.4 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>' : ''}</b>`;
+/* the legend in the view: kinds of move are tick boxes that show or hide them (decision 0693); roles follow, each drawn as it is drawn in the view */
+const viewKey = ({ off = [], rows = [[SW.held, 'Held region']] } = {}) => `<div class="ov key">${[['Cut', '#ffb454', ''], ['Link', '#6fd3a8', 'border-top-width:1px'], ['Rapid', '#9aa6b5', 'border-top-style:dotted'], ['Entry and exit', '#e8b6ff', '']].map(([n, c, st]) => `<div class="${off.includes(n) ? 'offk' : ''}">${tk(!off.includes(n))}<i style="border-color:${c};${st}"></i>${n}</div>`).join('')}${rows.length ? '<div class="ksep"></div>' : ''}${rows.map(([sw, n]) => `<div><b class="tk none"></b>${sw}${n}</div>`).join('')}</div>`;
+const pathKey = viewKey();
+const axesGadget = '<svg class="gadget" width="56" height="56" viewBox="0 0 56 56" fill="none" font-family="IBM Plex Mono" font-size="11"><path d="M16 38 46 44" stroke="#ff7b72" stroke-width="1.8"/><path d="M16 38 36 24" stroke="#6fd3a8" stroke-width="1.8"/><path d="M16 38V8" stroke="#6fb2ff" stroke-width="1.8"/><text x="48" y="50" fill="#ff7b72">X</text><text x="39" y="23" fill="#6fd3a8">Y</text><text x="8" y="9" fill="#6fb2ff">Z</text></svg>';
+const viewCube = (cap = 'Part') => `<div class="ov cube">${cubeSvg}</div><div class="ov cubecap">${cap}</div>`;
 
 // a card: number, question, one-line answer; open cards take a body
 function card(no, q, a, { open = false, mark = '', body = '' } = {}) {

@@ -17,11 +17,13 @@ It is a design and specification exercise. No code, requirement or architecture 
 | Look | Blue-tinted slate, uppercase tracked labels, bordered boxes, blue for five different things | Warm neutral “Iron” and “Paper” themes, sentence-case headings, tone steps, blue for selection, focus, links and the one primary action | The part and the paths become the brightest things on screen |
 | Signature | None of its own | The readout, the scale and the datum mark, with drafting line styles | A look that comes from the subject |
 | Behaviour | Decided screen by screen | Three kinds of change with one rule each; undo that says what it did; a mode bar; one search | The same question gets the same answer everywhere |
-| Growth | Each feature brings its layout | A table of places, a tokens file, a component gallery and a ten-question check | New features fit without a new pattern |
+| Growth | Each feature brings its layout | A table of places, a tokens file, a component gallery and an eleven-question check | New features fit without a new pattern |
 
 The evidence is thinner than the design. The two finished reviews are solid inputs. A research report of 16 December 2026 (43 searches, 10 pages opened) tested the twenty statements this design rests on: it supports ten, supports five in part, is mixed on one and found no direct evidence for four. It contradicts none, and it changed the design in fourteen places, listed under *What the research changed*. No user was observed, the report could not reach Reddit, YouTube or Discord, and the Simulation review is not finished.
 
-Seventeen points need the owner’s decision before any of this becomes a specification change; they are listed under *Open questions*.
+The view keeps every guide, mark and box it draws today, among them the hatched unreachable areas with their numbered markers. *What the view shows* lists them all and gives each a layer, a pattern and a legend row.
+
+Eighteen points need the owner’s decision before any of this becomes a specification change; they are listed under *Open questions*.
 
 ## Scope, inputs and limits
 
@@ -130,7 +132,7 @@ One frame holds every workspace. It has six regions, and each has one job. Sizes
 | 2 | Top bar | 40 high | The program mark and menus; the project name and save state; the workspace bar and the G-code status; search, Undo, Redo, History | Actions on the selected item |
 | 1, 4 | Project panel | 300 wide (200 to 400) | Tabs: Project, Guide. The whole job as groups that close to one-line answers; the legend of marks | Settings to edit; they live in the inspector |
 | 5 | View strip | 36 high | View tools on the left (shading, projection, standard views, fit, what is shown); tools that act in the view on the right (pick, measure, section, turn to A) | Anything that changes the project by itself |
-| 6 | View | the rest | The part, stock, workholding and paths; at most five overlays: the key, the view cube, the readout, the X scale and the mode bar | Forms |
+| 6 | View | the rest | The part, stock, workholding and paths; every guide, mark and box the view draws today (listed in What the view shows); the boxes keep fixed places and never overlap | Forms |
 | 7 | Tray | 28 high closed, 260 open (120 to half the window) | First tab: the open workspace’s own instrument (Setup checks, Playback). Then Messages, Results, Jobs in every workspace | Settings |
 | 3, 8 | Inspector | 372 wide (280 to 520) | The selected item: name, kind, outcome strip, what it needs, Basic and All with a search, answer cards, notes | Lists of other items |
 | 9, 10 | Bottom bar | 40 high | What the program is doing; the next step in words; error and warning counts; mm and in; “Verify G-code before running it”; the workspace’s actions with one filled button at the far right | Hints about how the interface works |
@@ -142,7 +144,7 @@ One frame holds every workspace. It has six regions, and each has one job. Sizes
 - The Auto-save switch of decision 0738 moves from the title bar into a small popover that opens from the save state, with Save now and the recovery checkpoints. Also a change to decide.
 - The view toolbar loses 8 px and its boxed groups, and keeps its words: each tool is an icon with a short label, its tooltip adds the shortcut, and every tool is also in the View menu (UI-14). Single-colour icons without labels drew some of the longest complaints the research found (BL4), and labels are praised where they are kept (MT5).
 - The tray is closed to its rail by default, except where its first tab is the workspace’s instrument and there is something to show (Playback in Simulate, Setup checks in Setup). A new error does not open it: the count in the bottom bar changes and can be clicked.
-- The legend strip under the view on Model and Setup is replaced by the key overlay in the view.
+- The legend strip under the view on Model and Setup moves into the legend box in the view, with every row it has today, so one legend serves all four workspaces.
 
 **Rules that hold in every workspace.**
 
@@ -156,6 +158,98 @@ One frame holds every workspace. It has six regions, and each has one job. Sizes
 ![The Operations workspace in a 1366 by 768 window](wireframes/operations-1366.png)
 
 *The same workspace at 1366 by 768: one Menu button, icons without labels in the view strip, narrower side panels.*
+
+## What the view shows
+
+Earlier versions of this document drew the view too bare, and their rule of “at most five overlays” left out marks the program draws today, among them the hatched unreachable areas and their numbered markers. This section corrects that. **Nothing the view draws today is removed, recoloured or renamed.** The accepted UI specification (sections 7.2 to 7.5 and 11.2 to 11.5) stays the authority for how each mark is drawn. What the design system adds is a place for each one: a layer, a pattern, a legend row and a fixed spot for its box, so that the next mark has somewhere to go.
+
+![The Operations workspace with a rest machining operation that could not reach two areas, with nine numbered pins](wireframes/view-marks.png)
+
+*Marks in the view, on an operation that could not reach two areas. (1) The legend: kinds of move are tick boxes, and every mark has a row drawn as the mark is drawn. (2) An unreachable area, hatched on the surface, with its numbered marker. (3) Marker 2 pulses after “Show in view 2”. (4) A chip names what is hidden. (5) Messages offers “Show in view” for each area, by the same number. (6) Proposed: the same numbered list in the operation’s own card. (7) The A0 mark, the A+ arrow, the rotary axis and the stock outline. (8) The cube’s caption says whether the view is of the part or the machine. (9) The axes gadget.*
+
+### Five layers
+
+Everything in the view belongs to one of five layers. A higher layer draws over a lower one. Layers 1 to 4 turn with the part; layer 5 is fixed to the window.
+
+| Layer | What it holds | In the program today |
+| --- | --- | --- |
+| 1. The work | The things being machined and the motion | Part, stock, chuck and workholding, tool, toolpaths, the cut part in Simulate |
+| 2. Guides | Lines that say where things are | Rotary axis, A+ arrow, work zero labelled X, Y and Z, the A0 mark, clearance cylinder and safe Z, machine travel limit, stock outline, bounding box with sizes, the dimensions in Setup |
+| 3. Marks on the surface | Areas of the part that mean something | Selection and hover, saved selection sets, avoid and check surfaces, held regions, retaining tabs, unreachable areas, mesh findings, Facing cutter sweep, deviation colours |
+| 4. Callouts | A number, label or value tied to a point | Numbered markers, “Tab 1”, the tool’s label, Facing labels and stop marker, the probe value, deviation points A and B |
+| 5. Boxes, banners and chips | Fixed to the window, never over each other | Legend, view cube and its caption, readout, axes gadget, colour scale, selection tools, “Simulation out of date” banner, waiting lozenge, the “Hidden:” chip and the other view chips |
+
+### Every indicator the program has today
+
+This is the list a new screen is checked against. The drawing of each is the accepted one; the last column gives its place in this frame.
+
+| Indicator | How it is drawn today | Where it lives in this frame |
+| --- | --- | --- |
+| Unreachable areas (decisions 0515 and 0549) | Black diagonal lines in a white casing, 1 mm apart, painted on the surface; a flat tint at a distance | Layer 3, on Operations and Simulate while the operation’s toolpath is shown and its result is current. Legend row “Unreachable (operation name)”. Show menu: “Unreachable areas”, on by default |
+| Numbered markers | Dark disc, white ring, white number; one for each area, in the warning’s order; pulses after “Show in view N” | Layer 4, at the area’s point nearest its middle. Messages keeps “Show in view N”; the operation’s Limits and checks card lists the same numbers (proposed) |
+| Held regions | Violet cross-hatch with a solid outline; outline only over deviation colours | Layer 3, every workspace from Setup on. Legend row |
+| Retaining tabs | Sand fill, dark outline, labelled “Tab 1”; tabs offered but not added are dashed outlines labelled “Default tab, not added” | Layers 3 and 4. Legend row |
+| Avoid and check surfaces | Red hatch in one direction | Layer 3. Legend row “Avoid” |
+| Selection and hover | Blue fill at 40% for the working selection; yellow outline under the pointer; magenta hovered edge; orange selected edge, 3 px wide | Layer 3. Legend row “Selected” |
+| Saved selection sets | The set’s own swatch at 40% with a framed outline | Layer 3; the swatch is repeated on the set’s row in the project panel |
+| Mesh findings | Red outline; holes ringed in amber | Layer 3, Model. Legend rows |
+| Rotary axis, A+ arrow, work zero, A0 mark | Chain line; arrow; axes labelled X, Y and Z; “A0” at the part’s far end, with thin leaders so labels do not touch | Layer 2, every 3D view |
+| Clearance cylinder and safe Z | Green dashes | Layer 2, Setup and Operations |
+| Machine travel limit | Red hatched band | Layer 2, Setup |
+| Stock outline | Blue dashes | Layer 2 |
+| Bounding box and dimensions | Box with sizes in Model; the dimension chain in Setup’s two panes | Layer 2. Setup keeps its fixed front and end views |
+| Tool | Grey body, lilac tip, a label with the tool and the A angle | Layers 1 and 4, Simulate |
+| Kinds of toolpath move (decision 0693) | Cut, Link, Rapid, Entry and exit with Plunge, Lead-in and ramp, and Lead-out under it | Layer 1. Their legend rows are tick boxes that show or hide each kind |
+| Facing cutter sweep, labels and stop marker (decisions 0507 and 0702) | Lime sweep; labels and marker as accepted | Layers 3 and 4. Legend row with a tick box, empty until ticked |
+| Deviation bands (decisions 0216 and 0513) | Overcut vermilion; within tolerance grey; three blues for material left; Unreachable (enclosed) violet cross-hatch; Not measured slate hatch | Layer 3, Simulate. The colour scale box, bottom left, with a title that says what is coloured |
+| Deviation points A and B | Chips such as “A · move 9,946” and marks on the position bar | Layer 4 and the Playback rule |
+| Probe value | Tooltip near the pointer, above every box; values can be pinned | Layer 4, Simulate |
+| View cube and caption (decision 0511) | Cube top right; caption “Part” or “Machine” | Layer 5, top right |
+| Readout | X, Y, Z to 3 places, A to 2, the frame and what is measured | Layer 5, bottom right |
+| Axes gadget | X red, Y green, Z blue, no box | Layer 5, bottom left; the colour scale sits above it in Simulate |
+| Selection tools | Filter, pick mode and the selection commands | Layer 5, top left while picking; the legend sits below it |
+| View chips | “Hidden: Rapid, Lead-out”, “View turned to A −53.20°”, “Showing unapplied workholding”, “Some bands are hidden” | Layer 5. Chips about what is shown sit in the view strip beside Show; a chip about one object sits at the top left of the view |
+| Out-of-date banner and waiting lozenge | “Simulation out of date” with “Run simulation again”; “Colouring the cut part… N%” with Stop | Layer 5, top centre of the view |
+| Show or hide menu (V) | Every layer and kind above, with “Show everything” | The Show button in the view strip |
+
+The boards show a sample of these, not all of them at once. The Simulate review owns the cut-part bar, the playback window’s trace and anything else particular to Simulate.
+
+### One meaning for each pattern
+
+Colour alone never carries a mark. Each area mark has a pattern, and a pattern means one thing wherever it appears, in the view, in the legend and in a diagram in a panel.
+
+| Pattern | Means | Used by |
+| --- | --- | --- |
+| Cross-hatch, violet | Material that stays | Held regions; Unreachable (enclosed) in the deviation scale, in its own violet |
+| Single hatch, red | The tool must not go here | Avoid and check surfaces; the machine travel limit |
+| Black lines in a white casing | The tool could not get here | Unreachable areas |
+| Single hatch, slate | Not known | Not measured |
+| Dashes | A limit or an outline, not a surface | Stock outline, clearance cylinder, safe Z, tabs offered but not added |
+| Dots | Motion that does not cut | Rapids |
+| Chain line | A centre line | The rotary axis |
+| Flat fill at 40% | Chosen by the user | The working selection and saved sets |
+
+A new mark takes an existing pattern if it has the same meaning, and a new pattern only if it means something new. The component gallery in *Growing the program* shows every pattern beside its legend swatch.
+
+### Numbered markers
+
+The numbered marker is the design system’s answer to any finding that has a place on the part. Unreachable areas use it today. Mesh findings, a collision, the worst overcut or a move slowed by a limit can use it later, without a new device.
+
+- The number in the view is the number in the list. “Area 2” in Messages is “2” on the part and “2” in the operation’s card.
+- Each numbered row offers “Show in view”. It frames the place in one camera step, which “Previous view” undoes, and the marker pulses once.
+- A marker is never hidden by its own area’s hatch or by the legend. Where two markers would touch, they move apart and keep thin leaders to their points.
+- When there are more findings than the list shows, the view still marks every one.
+- A marker’s numbers belong to one result. When the operation goes stale, the markers and the hatch go with its toolpath, and the row says why.
+
+### Rules for the legend, the boxes and the chips
+
+- **Every mark has a legend row, drawn as the mark is drawn.** A hatched area has a hatched swatch; a dashed line has a dashed swatch. A row appears only while its mark is in the view, so the legend is never a list of things that are absent.
+- **Rows for kinds of move are tick boxes**, the same choice as the Show menu and the View menu.
+- **A hidden thing leaves a chip.** If any kind of move or band is hidden, a chip in the view strip says which. No view is ever missing something without saying so.
+- **Boxes keep fixed places.** Top left: selection tools, then the legend. Top right: the cube and its caption. Bottom left: the axes gadget, with the colour scale above it. Bottom right: the readout. Top centre: a banner or the waiting lozenge. The probe follows the pointer. Boxes are dark in both themes, as the view is.
+- **A box that would meet another collapses to its button**, as the legend does today in a short view.
+
+Two things in the wireframes are additions to what the program has, not replacements: the X scale under the part and the mode bar at the top of the view. Both are raised in *Open questions*, because the accepted specification says the view holds at most five boxes.
 
 ## Workspaces and how to reach them
 
@@ -221,6 +315,8 @@ The idea in one line: **the frame is the instrument, the part is the light.** Th
 | The datum mark | A solid triangle that means “you are here” | The open workspace; the move being played; the current step in History |
 
 **Line styles carry meaning in panels as they do in the view,** following drafting convention: solid for what is actual (a cut, an edge, a value that is set); dashed for a limit or the stock; dotted for a rapid or something only planned; a chain line for an axis; hatching for material that is held or kept clear. So a dashed outline round a note means “outside what the program controls”, and a dashed field is one the user cannot type in.
+
+**Area patterns** work the same way for regions of the part: cross-hatch for material that stays, a single red hatch where the tool must not go, black lines in a white casing where it could not get, a slate hatch for what was not measured. The table is in *What the view shows*, and the token board lists every role in the view, the deviation bands included, with the accepted colours.
 
 **Colour.** Two themes share one set of names: *Iron* (dark, the default) and *Paper* (light, for a bright workshop and for print; UI-20, issue #727).
 
@@ -314,6 +410,12 @@ Every screen is built from the parts below, and a screen that needs something el
 | Popover | A short list from one control | Rows of 30 px with the shortcut at the right. Closes on a choice, a click outside or Esc |
 | Sheet | The contents of a tool window | Only for a task that does not need the part in sight. Title names the task. One filled button, at the right of the foot, named for what it does (“Write G-code”, never “OK”). Cancel beside it. What will happen first is said in the body (“1 operation is stale and will be generated first”) |
 | Bottom bar job | Work in progress | A running mark, what is being done, progress on a scale with a percentage, and Stop as the filled button while it runs |
+| View legend | Naming every line and mark now in the view | A row for each mark, with a swatch drawn as the mark is drawn. Rows for kinds of move are tick boxes. A row is there only while its mark is in the view |
+| Numbered marker | A finding that has a place on the part: unreachable areas today | The same number in the view, in Messages and in the item’s card. Each numbered row offers “Show in view”, and the marker pulses once |
+| Area pattern | A region of the part with a meaning: held, avoided, unreachable, not measured | One meaning for each pattern, listed in What the view shows. Never colour alone |
+| View chip | Saying that the view is not showing everything, or is showing something not yet applied | Names what is hidden or turned. Outlined in the warning colour. Clicking it opens the menu that puts it back |
+| View banner and waiting lozenge | The picture in the view is out of date, or is still being worked out | Top centre of the view. The banner carries the one action that puts it right; the lozenge carries Stop |
+| Probe | The value at the point under the pointer | Follows the pointer, above every box. Mono for the number, with its unit and where it is |
 
 **States every interactive component has:** rest, pointer over, pressed, keyboard focus (a 1 px ring in the link blue, never removed), disabled (dimmed, with the reason in its tooltip), and where it applies selected, changed, needed and error. The provisional research found a complaint in SolidCraft’s tracker that buttons gave no feedback when pointed at or pressed (R6); the gallery described under *Growing the program* exists so that every state can be seen and checked.
 
@@ -478,6 +580,8 @@ The tray’s first tab is Playback, drawn on the rule with the datum mark at the
 
 ![The Simulate workspace](wireframes/simulate.png)
 
+*The view keeps what it draws today: the legend of moves at the top left, the colour scale with the accepted band colours at the bottom left above the axes gadget, the cube’s caption “Machine”, the tool’s label, and points A and B on the Playback rule. The part’s own colouring here is a stand-in.*
+
 ### Post and export
 
 A sheet over the window: machine, file, what will be written, what will be generated first, the “At the machine” note, and one filled button, “Write G-code”.
@@ -523,7 +627,7 @@ Nothing here pre-empts that review. The frame offers it these places, and the wi
 - An outcome strip for the simulation itself: whether it matches the project as it is now, programmed time, moves, and any rapid in material.
 - Answer cards for what is shown, material left and overcut, tool load, and the accuracy of the simulation.
 - A “Not checked” note for what the simulation leaves out.
-- The key overlay in the view for the colour scale.
+- The colour scale box at the bottom left of the view, above the axes gadget, with the accepted band colours and names. Held regions, tabs and unreachable areas keep their rows in it, as they have today.
 - Room for a later G-code tab beside Playback, so a line and a move can be followed together (no requirement asks for it yet).
 
 When the Simulation review reports, its layout should be checked against the component list and this section revised.
@@ -600,6 +704,7 @@ Values live in one place, in three tiers, and nothing in the interface code name
 8. Can every part be reached and worked with the keyboard, and is its state shown by more than colour?
 9. Does it hold in Paper, in Compact, and at 1366 by 768?
 10. Can each setting and command be found by search, including under the name other programs use?
+11. Does everything it draws in the view have a layer, a legend row drawn the same way, a line in the Show menu, and a pattern that already means the same thing? And is every mark the view had before still there?
 
 ### Keeping it true
 
@@ -744,6 +849,7 @@ Each point departs from an accepted document or adds something no requirement as
 | 15 | Keep the current look selectable while the new tokens settle, and offer the new frame as an opt-in for one release before it becomes the default? | Delivery phases 2 and 3; two frames to maintain for that release | The old look as a theme, yes: it costs one set of tokens. The opt-in frame only if the spike shows both frames can share the components |
 | 16 | Should panels detach into their own windows for users with two monitors? | Specification section 3; UI-15 | Not at first. The research is mixed: lost panels are common, and a two-monitor minority asks firmly. Revisit when users ask |
 | 17 | Does a project that has never been saved get recovery checkpoints? | PRJ-08; decision 0243, which keeps checkpoints in a folder inside the project | Check what happens today. If there are none, either keep them in a per-user folder until the first save, or have the save state say “Not saved yet: no recovery” |
+| 18 | May the view gain two things it does not have today: the X scale under the part and the mode bar at its top? | UI specification section 7.2, which allows at most five boxes in the view, in fixed places | Yes to both, as additions. The scale is a guide drawn with the part, not a box. The mode bar shows only during a mode, at the top centre; a banner or waiting lozenge sits under it. Every indicator the view has today stays as it is |
 
 ## Sources
 

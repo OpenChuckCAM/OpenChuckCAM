@@ -35,6 +35,8 @@
   --r-part: #b7bfca; --r-stock: #7fb4ea; --r-axis: #35d0e0; --r-cut: #ffb454; --r-link: #6fd3a8;
   --r-rapid: #9aa6b5; --r-entry: #e8b6ff; --r-held: #9d8df1; --r-tab: #d8b98a; --r-clear: #4cc38a;
   --r-x: #ff7b72; --r-y: #6fd3a8; --r-z: #6fb2ff; --r-sel: #3d8bff;
+  --r-avoid: #ff7b72; --r-hover: #ffe066; --r-edge: #ff6a00; --r-unreach: #0c0e12; --r-marker: #0c0e12; --r-tool: #c9a6ff;
+  --d-over: #df5230; --d-tol: #9aa0a8; --d-left1: #c6f9ff; --d-left2: #4bb7fc; --d-left3: #4e71ea; --d-enclosed: #b652ff; --d-none: #5d6570;
   /* ---- size tokens: comfortable density ---- */
   --row: 30px; --ctl: 28px; --fs: 13px; --fs-s: 12px; --fs-xs: 11px; --gap: 8px; --pad: 12px;
   --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
@@ -161,6 +163,17 @@ svg { display: block; }
 .key { left: 12px; top: 12px; padding: 7px 10px; display: grid; gap: 3px; font: 400 12px var(--cond); }
 .key div { display: flex; align-items: center; gap: 8px; }
 .key i { width: 22px; height: 0; border-top: 2px solid; display: inline-block; }
+.key i.sw { height: 10px; border-top-width: 1px; box-sizing: border-box; }
+.key .tk { width: 11px; height: 11px; border: 1px solid #8e98a6; border-radius: 2px; display: grid; place-items: center; color: #e4e7eb; background: rgba(0,0,0,.35); }
+.key .tk svg { width: 9px; height: 9px; } .key .tk.none { border-color: transparent; background: none; }
+.key .offk { color: #8e98a6; } .key .offk i { opacity: .35; }
+.key .ksep { border-top: 1px solid #3a3f47; margin: 2px 0; height: 0; }
+.gadget { position: absolute; left: 12px; bottom: 10px; }
+.cubecap { right: 12px; top: 92px; width: 76px; height: 20px; display: grid; place-items: center; font: 400 11.5px var(--cond); color: #c9ced6; }
+.vbanner { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 6px 0 10px; background: #33290f; border: 1px solid #a37a1c; color: #f2d48a; border-radius: 2px; font-size: 12.5px; white-space: nowrap; }
+.vbanner.wait { background: rgba(18,19,21,.9); border-color: #3a3f47; color: #e4e7eb; }
+.vbanner .b { height: 20px; padding: 0 8px; border-radius: 2px; background: rgba(255,255,255,.12); display: inline-flex; align-items: center; color: #fff; }
+.probe { position: absolute; padding: 4px 8px; font: 400 12px var(--cond); background: rgba(18,19,21,.94); border: 1px solid #5a616c; border-radius: 2px; color: #e4e7eb; white-space: nowrap; }
 .cube { right: 12px; top: 12px; width: 76px; height: 76px; display: grid; place-items: center; }
 .mode { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 6px 0 12px; background: var(--accent); color: #fff; border-radius: 2px; font-size: 13px; white-space: nowrap; }
 .mode .b { height: 22px; padding: 0 9px; border-radius: 2px; background: rgba(255,255,255,.16); display: inline-flex; align-items: center; gap: 6px; }

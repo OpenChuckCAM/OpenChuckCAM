@@ -1,20 +1,20 @@
 # The interface design system: design review
 
-An overall review of the OpenChuckCAM window (layout, how workspaces are reached, look and feel) and a proposed design system for it, written on 16 Dec 2026. It builds on the Setup review (issue [#1274](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1274)) and the Operations review (issue [#1286](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1286)); the Simulation review was still in progress. It was revised the same day, after the research report came back; the specification's section *What the research changed* lists the fourteen changes.
+An overall review of the OpenChuckCAM window (layout, how workspaces are reached, look and feel) and a proposed design system for it, written on 16 Dec 2026. It builds on the Setup review (issue [#1274](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1274)) and the Operations review (issue [#1286](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1286)); the Simulation review was still in progress. It was revised the same day, after the research report came back; the specification's section *What the research changed* lists the fourteen changes. A second revision, also on 16 Dec 2026, restored the indicators the view has today (unreachable areas and their numbered markers among them) to the wireframes and added the section *What the view shows*.
 
-This is a design exercise. It changes no code and no project document, and it is not a source of truth: the accepted documents in `docs/` stand until the owner decides otherwise. The specification lists seventeen open questions for the owner, each naming the document or decision it touches. The folder is kept on this branch so it can be linked to; it is not meant to be merged as it stands.
+This is a design exercise. It changes no code and no project document, and it is not a source of truth: the accepted documents in `docs/` stand until the owner decides otherwise. The specification lists eighteen open questions for the owner, each naming the document or decision it touches. The folder is kept on this branch so it can be linked to; it is not meant to be merged as it stands.
 
 ## What is here
 
 | File | What it is |
 | --- | --- |
-| `design-system-specification.pdf` | The specification after the research revision, 57 pages on A4, exported on 16 Dec 2026 |
+| `design-system-specification.pdf` | The specification after both revisions, 65 pages on A4, exported on 16 Dec 2026 |
 | `design-system-specification.md` | The same text as Markdown, with the wireframes linked from `wireframes/` |
 | `research-prompt.md` | A prompt for an agent with wider internet access: what users like and dislike in CAD and CAM interfaces, and design-system practice. It asks the agent to test twenty statements (H1 to H20), each of which maps to a choice made in the specification |
 | `research-report.md` | The report that prompt produced, as the owner supplied it on 16 Dec 2026: 43 searches, 10 pages opened, most sources read from the search extract only, nothing from Reddit, YouTube or Discord. Ranked praise and complaints, pages on SolidCraft and MitCad, verdicts on H1 to H20, and the full list of sources |
 | `provisional-research.md` | The earlier notes: 27 web searches, read from search summaries only, findings R1 to R34 with sources. Kept for their sources; where they disagree with the report, the report wins |
 | `tokens.draft.json` | The colour, size, shape and font values of the wireframes as draft tokens (semantic tier, both themes, both densities) |
-| `wireframes/*.png` | Fourteen boards at 1920 px wide (one at 1366 by 768) |
+| `wireframes/*.png` | Fifteen boards at 1920 px wide (one at 1366 by 768) |
 | `wireframes/src/` | The HTML, CSS and JavaScript the boards are drawn from, and the script that renders them |
 
 The living copy of the specification is a Claude doc: <https://claude.ai/artifact/LdaaqCVu8EyDMQ6C2K7c4o>.
@@ -28,8 +28,9 @@ The living copy of the specification is a Claude doc: <https://claude.ai/artifac
 | `home.png`, `model.png`, `setup.png`, `operations.png`, `simulate.png`, `export-sheet.png` | One job in each place of the frame |
 | `operations-light-compact.png` | The light theme at compact density |
 | `operations-1366.png` | A 1366 by 768 window |
+| `view-marks.png` | What the view draws today, kept: the legend with tick boxes, unreachable areas hatched with numbered markers, “Show in view”, the “Hidden:” chip, the A0 mark, the cube’s caption and the axes gadget |
 | `search-and-history.png` | Search results, the undo history and the status line after an undo |
-| `tokens.png` | Both themes: surfaces, text, action, status, roles in the view, type, sizes, line styles, the three devices |
+| `tokens.png` | Both themes: surfaces, text, action, status, every role in the view with the accepted colours (deviation bands included), type, sizes, line styles, the three devices |
 | `components.png` | The shared components and their rules |
 | `workflows.png` | Five high-level flows: a job from start to finish, stale and regenerate, a problem from notice to fix, undo, the kinds of change |
 
@@ -54,6 +55,7 @@ The kit expects seven IBM Plex font files in `wireframes/src/fonts/`, named as i
 
 - Every board was rendered and looked at; layout faults found that way were fixed and the boards rendered again.
 - Contrast was computed from the token values with the WCAG 2 formula (the figures are in the specification and on `tokens.png`). Nothing was measured on a screen.
+- The view's indicators were listed from the accepted UI specification (sections 7.2 to 7.5 and 11.2 to 11.5), not from the running program. The specification's table is the list to check against; the boards show a sample.
 - No user was observed. The persona tests in the specification are walkthroughs in character.
 - The research report was not checked against its sources here: this container cannot reach most of them. Its own grades and its list of gaps are carried into the specification.
 - No cargo or xtask check was run, because no code or project document was changed.

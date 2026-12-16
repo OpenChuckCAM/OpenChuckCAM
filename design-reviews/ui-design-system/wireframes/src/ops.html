@@ -4,7 +4,7 @@ const q = new URLSearchParams(location.search);
 const narrow = q.has('narrow');
 const left = leftPanel(`<div class="scroll">${grpClosed('Model', MODEL_ANS)}${grpClosed('Setup', SETUP_ANS)}${opsGroup(2)}</div>${legend([['ok', 'Up to date'], ['stale', 'Stale']])}`);
 const view = `<div class="centre">${strip('ops', `<span class="tb">${I('pick')}Pick on the part</span>`)}
-  <div class="view">${scene({ path: 'helix' })}${pathKey}<div class="ov cube">${cubeSvg}</div>${dro('34.200', '0.000', '9.412', '212.40', 'Cursor on the surface · G54')}</div>
+  <div class="view">${scene({ path: 'helix', a0: true, avoid: [.955, 1] })}${viewKey({ rows: [[SW.avoid, 'Avoid'], [SW.held, 'Held region']] })}${viewCube('Part')}${axesGadget}${dro('34.200', '0.000', '9.412', '212.40', 'Cursor on the surface · G54')}</div>
   ${trayRail([`Messages <span class="num t3">2</span>`, `Results <span class="num t3">1</span>`, 'Jobs'])}</div></div>`;
 const bot = bottomBar({ job: q.has('pops') ? 'Undid: Set direction (2 Finish) · <span class="lnk">Show</span> · <span class="lnk">Redo</span>' : 'Ready', next: q.has('pops') ? '' : 'Next: <b>generate 1 stale operation</b> · about 4 min', counts: [0, 2], actions: `<span class="btn quiet">Regenerate all</span><span class="btn pri">Generate stale (1)</span>` });
 
