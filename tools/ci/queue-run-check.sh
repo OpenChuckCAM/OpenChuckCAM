@@ -12,7 +12,9 @@
 #   REPO=owner/name (default OpenChuckCAM/OpenChuckCAM); needs bash, jq and an authenticated `gh`.
 #   Without the second id, the newest completed pull request run of the queued pull request's head
 #   is taken; give the id when the queue commit holds more than one pull request.
-# Exit status: 0 when every check passes, 1 when one fails, 2 when something could not be read.
+# Exit status: 0 when every check passes, 1 when one fails, 2 when something a check needs could
+# not be read (a run, its jobs, the pull request or the CLA runs). The notes after the merge never
+# change the status: what they cannot read they say.
 # `tools/ci/queue-run-check.test.sh` runs this script against a fake `gh` and recorded payloads.
 set -uo pipefail
 
@@ -113,7 +115,7 @@ fi
 if cla=$(newest merge_group cla.yml "$commit"); then
   check "CLA signatures reported on the queue commit (run ${cla%% *}: ${cla#* })" [ "${cla#* }" = success ]
 else
-  bad "the CLA runs of the queue commit are not readable"
+  die "the CLA runs of the queue commit are not readable"
 fi
 
 # After the merge: `main` is moved to the queue commit itself, and the push run there is light
