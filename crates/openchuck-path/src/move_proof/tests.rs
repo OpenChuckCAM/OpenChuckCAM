@@ -734,13 +734,91 @@ fn req_op_12_a_proven_move_has_no_pose_the_checker_reads_deeper() {
         "{} poses of proven moves read, {} not settled within {POSE_BUDGET} pieces",
         total.poses, total.unsettled
     );
-    assert!(total.poses > 0, "no proven move was read");
+    if let Err(why) = judged(&total) {
+        panic!("{why}");
+    }
+}
+
+/// The run's verdict on what it read (issue #1200): it fails when no pose
+/// was read, or more than [`MOST_UNSETTLED`] of those read were not settled.
+fn judged(total: &Read) -> std::result::Result<(), String> {
+    if total.poses == 0 {
+        return Err("no proven move was read".to_owned());
+    }
+    if total.unsettled as f64 > MOST_UNSETTLED * total.poses as f64 {
+        return Err(format!(
+            "{} of {} poses were not settled within the budget",
+            total.unsettled, total.poses
+        ));
+    }
+    Ok(())
+}
+
+/// Issue #1200, with the real checker: a ball of radius 1 on the shaft
+/// (radius 5) at X 5, its axis leaning 0.6 rad from the radial direction,
+/// its tip on the surface, so its side dips into the part past the
+/// allowance. With a budget of one piece the checker stops with its budget
+/// error before it has settled the interval, and the reading is unsettled,
+/// not within: every pose of the move is read, each is counted unsettled,
+/// and the run's verdict fails. With the soundness test's budget it settles
+/// and is read deeper, which fails the case. So a pose the checker does not
+/// finish neither passes silently nor stops the others being read.
+#[test]
+fn req_op_12_a_pose_the_checker_does_not_settle_is_counted_and_fails_the_run() {
+    let allowed = 0.01;
+    let profile = pick_shape(0, 1.0);
+    let convex = ConvexTool::new(&profile).unwrap();
+    let geometry = Geometry::of_mesh(&shaft().mesh).unwrap();
+    let lean: f64 = 0.6;
+    let m = Motion {
+        t0: Point3::new(5.0, 0.0, 5.0),
+        sweep: Vec3::new(0.0, 0.0, 0.0),
+        axis: unit(Vec3::new(lean.sin() * 0.3, -lean.sin() * 0.95, lean.cos())).unwrap(),
+        turn: None,
+        reach: shaft_reach(allowed, 0.0),
+        travel: 0.0,
+    };
+    let read = |budget: usize| -> Vec<(u32, Reading)> {
+        (0..=POSES_PER_MOVE)
+            .map(|k| {
+                let f = f64::from(k) / f64::from(POSES_PER_MOVE);
+                (
+                    k,
+                    checker_reading(&geometry, &convex, &m, f, allowed, budget),
+                )
+            })
+            .collect()
+    };
+    let case = SoundnessCase {
+        shape: 0,
+        radius: 1.0,
+        x: 5.0,
+        height: 0.0,
+        around: std::f64::consts::FRAC_PI_2,
+        lean,
+        sweep_x: 0.0,
+        sweep_h: 0.0,
+        angle: 0.0,
+    };
+    let starved = read(1);
     assert!(
-        total.unsettled as f64 <= MOST_UNSETTLED * total.poses as f64,
-        "{} of {} poses were not settled within {POSE_BUDGET} pieces",
-        total.unsettled,
-        total.poses
+        starved
+            .iter()
+            .all(|(_, r)| matches!(r, Reading::Unsettled(..))),
+        "{starved:?}"
     );
+    let counted = tally(&case, &starved, 1).unwrap();
+    assert_eq!(
+        (counted.poses, counted.unsettled),
+        (POSES_PER_MOVE as usize + 1, POSES_PER_MOVE as usize + 1)
+    );
+    assert!(judged(&counted).is_err());
+    let full = read(POSE_BUDGET);
+    assert!(
+        full.iter().all(|(_, r)| matches!(r, Reading::Deeper(_))),
+        "{full:?}"
+    );
+    assert!(tally(&case, &full, POSE_BUDGET).is_err());
 }
 
 /// Issue #1200: a pose the checker cannot settle within its budget is

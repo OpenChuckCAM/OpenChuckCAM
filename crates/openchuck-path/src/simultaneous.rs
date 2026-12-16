@@ -3564,19 +3564,26 @@ impl<'a> Plan<'a> {
     /// at their middles. Each point is asked once where one move ends where
     /// the next starts.
     fn layer_check(&self) -> impl FnMut(&CutPoint, &CutPoint) -> Result<bool> + '_ {
+        let shank = self.shank_disc();
         let mut last: Option<(Point3, bool)> = None;
         move |p: &CutPoint, q: &CutPoint| {
+            let clear = |c: &CutPoint| self.layer_pose_clear(c, shank.as_ref());
             let from = match last {
-                Some((tip, clear)) if tip == p.tip => clear,
-                _ => self.layer_pose_clear(p),
+                Some((tip, was)) if tip == p.tip => was,
+                _ => clear(p),
             };
-            let to = self.layer_pose_clear(q);
+            let to = clear(q);
             last = Some((q.tip, to));
             self.cancel.check()?;
-            Ok(from
-                && to
-                && self.layer_pose_clear(&crate::load_relief::blend(&self.input.rotary, p, q, 0.5)))
+            Ok(from && to && clear(&crate::load_relief::blend(&self.input.rotary, p, q, 0.5)))
         }
+    }
+
+    /// The shank where wider than the cutting part, for
+    /// [`Self::layer_pose_clear`]: see [`hidden::shank_disc`].
+    fn shank_disc(&self) -> Option<(RevolvedProfile, f64)> {
+        self.body?;
+        hidden::shank_disc(self.drop_profile, self.input.shank, self.leave)
     }
 
     /// Whether the tool at the cut point `p` (a point of a Limit tool load
@@ -3587,21 +3594,26 @@ impl<'a> Plan<'a> {
     /// sample (decision record 0765). A layer point is its pass's raised
     /// along the tool's axis; where the part stands over the pass (an
     /// overhang), the raised tool can meet it. A pose the query does not
-    /// settle within [`SAMPLE_PIECES`] counts as not clear.
-    fn layer_pose_clear(&self, p: &CutPoint) -> bool {
+    /// settle within [`SAMPLE_PIECES`] counts as not clear. `shank` is the
+    /// shank where wider than the cutting part and where it starts
+    /// ([`Self::shank_disc`]): it is asked on its own, as a flat cylinder
+    /// from that height up, not as one cylinder of its radius down to the
+    /// tip, which would meet the walls of a groove narrower than the shank
+    /// that the cutting part fits in.
+    fn layer_pose_clear(&self, p: &CutPoint, shank: Option<&(RevolvedProfile, f64)>) -> bool {
         let axis = self.input.rotary.tool_axis(p.a);
-        let line = ToolLine {
-            origin: p.tip + axis.get() * (-self.leave),
-            axis,
-        };
-        let profile = self.body.unwrap_or(self.drop_profile);
+        let origin = p.tip + axis.get() * (-self.leave);
         let query = GapQuery::pose(LAYER * self.allowed)
             .accept_above(-self.allowed)
             .within_pieces(SAMPLE_PIECES);
-        self.input
-            .surface
-            .tool_gap(profile, &line, &query)
-            .is_none_or(|g| proven(&g, self.allowed))
+        let clear = |profile: &RevolvedProfile, origin: Point3| {
+            self.input
+                .surface
+                .tool_gap(profile, &ToolLine { origin, axis }, &query)
+                .is_none_or(|g| proven(&g, self.allowed))
+        };
+        clear(self.drop_profile, origin)
+            && shank.is_none_or(|(disc, height)| clear(disc, origin + axis.get() * *height))
     }
 
     /// [`Self::deviation`] from the straight move's `line` at `at` and the
@@ -4932,10 +4944,10 @@ mod tests {
             }
         };
         // Under the block, and in the open beside it.
-        assert!(!plan.layer_pose_clear(&at(5.0)));
-        assert!(!plan.layer_pose_clear(&at(3.0)));
-        assert!(plan.layer_pose_clear(&at(2.0)));
-        assert!(plan.layer_pose_clear(&at(8.0)));
+        assert!(!plan.layer_pose_clear(&at(5.0), None));
+        assert!(!plan.layer_pose_clear(&at(3.0), None));
+        assert!(plan.layer_pose_clear(&at(2.0), None));
+        assert!(plan.layer_pose_clear(&at(8.0), None));
         let layer = Pass {
             points: (0..=10).map(|k| at(f64::from(k))).collect(),
             low_link: true,

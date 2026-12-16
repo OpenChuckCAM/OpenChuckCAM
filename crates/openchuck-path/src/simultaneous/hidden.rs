@@ -521,6 +521,38 @@ pub(super) fn body(
     ToolProfile { segments }.validate().ok()
 }
 
+/// The shank alone, where wider than the cutting part: a flat cylinder of
+/// the shank's radius (grown by `leave`), and the height above the tip
+/// where it starts, as [`body`] places it. A gap query of this profile on
+/// the tool's line raised by that height measures the shank where it is,
+/// where one of [`body`] (not convex at its step out) is measured as the
+/// cylinder of the shank's radius down to the tip (decision record 0765).
+pub(super) fn shank_disc(
+    grown: &RevolvedProfile,
+    shank: Option<Shank>,
+    leave: f64,
+) -> Option<(RevolvedProfile, f64)> {
+    let shank = shank?;
+    let end = grown.end();
+    if !(shank.radius.is_finite() && shank.height.is_finite()) || shank.radius <= end.radius.0 {
+        return None;
+    }
+    let radius = shank.radius + leave;
+    let disc = ToolProfile {
+        segments: vec![
+            ProfileSegment::Line {
+                to: ProfilePoint::new(radius, 0.0),
+            },
+            ProfileSegment::Line {
+                to: ProfilePoint::new(radius, radius),
+            },
+        ],
+    }
+    .validate()
+    .ok()?;
+    Some((disc, (shank.height + leave).max(end.height.0)))
+}
+
 /// The distance from the point `(r, z)` in a tool's frame to the tool's
 /// surface, the tool above its profile being a cylinder of its end radius.
 pub(super) fn to_tool(profile: &RevolvedProfile, r: f64, z: f64) -> f64 {
