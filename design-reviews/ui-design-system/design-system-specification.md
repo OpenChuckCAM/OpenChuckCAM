@@ -558,7 +558,7 @@ Shown when no project is open. Start, learn, and what is new in this version.
 
 ### Model
 
-The model’s group is open in the project panel; Setup and Operations are closed to a line each. The inspector’s cards ask what the file is, how big it is, how it lies on the axis and whether the mesh is sound (issue #1162 holds the detail).
+The model’s group is open in the project panel; Setup and Operations are closed to a line each. The inspector’s cards ask what the file is, how big it is, how it lies on the axis and whether the mesh check found any problems (issue #1162 holds the detail).
 
 ![The Model workspace](wireframes/model.png)
 
