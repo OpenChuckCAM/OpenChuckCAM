@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (issues #1173, #1193 and #1200; decision 0765, proposed; not breaking, output change)
+
+- **Fixed, output change (simultaneous finishing, Limit tool load, the Thorough gouge check off; issue #1173):** each layer move is tested at its two ends and its middle by the surface's gap query (`SurfaceSource::tool_gap`, the cutting part and any wider shank); a move with a pose deeper than the allowance is left out, its layer breaking there, and a Tool load warning gives the count and the first place. Programs change only where a layer would cut into the part (over a pass under an overhang).
+- **Fixed, output change (simultaneous finishing, the Thorough gouge check on; issue #1193):** a piece of a track with one point, between two moves left out, is no longer kept as a pass marked proven (assembly plunged the tool to it unchecked).
+
 ## 0.91.0 (issues #1206, #1221, #1222, #1223 and #1224; decision 0763, accepted; breaking, output change)
 
 - **Changed (breaking):** `ToolGap` gains `normal: Option<UnitVec3>`, the outward unit normal of the face its found value was measured along (a triangle of the surface's tessellation), so the tool point found is `at + normal * upper`; `None` with no real value. `ToolGap::min` keeps it with its point. A host that builds a `ToolGap` literal adds the field (`normal: None` where it has no real value).
