@@ -527,7 +527,7 @@ pub(super) fn body(
 /// profile on the tool's line raised by that height measures the shank
 /// where it is, where one of [`body`] (not convex at its step out) is
 /// measured as the cylinder of the shank's radius down to the tip (decision
-/// record 0765). The query measures nothing above the profile's top, so
+/// record 0767). The query measures nothing above the profile's top, so
 /// `reach` is the part's extent above where the shank starts: the shank is
 /// measured over all of the part it could meet. `None` without a shank
 /// wider than the cutting part, or with a `reach` that is not positive (no

@@ -982,7 +982,7 @@ fn stands_over(path: &GeneratedPath) -> Option<String> {
         .map(|w| w.text.clone())
 }
 
-/// Issue #1173 (decision record 0765): with the Thorough gouge check off,
+/// Issue #1173 (decision record 0767): with the Thorough gouge check off,
 /// Limit tool load's layer moves are tested against the part. A bar with a
 /// T-shaped section along X (a core of radius 3, a stem 3 mm wide up to
 /// 8 mm, a cap 8 mm wide from 8 to 10 mm), a 1 mm ball at a 0.5 mm stepover

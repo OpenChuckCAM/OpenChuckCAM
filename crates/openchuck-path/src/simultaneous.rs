@@ -1641,7 +1641,7 @@ fn run(
     // With the check on, a part where no move can be proven (a wall thinner
     // than the layer all round) gets no pass at all: the operation is
     // refused with why, not with assembly's bare "no cut" (decision record
-    // 0765 item 4).
+    // 0767 item 4).
     if plan.thorough && !gouged.is_empty() && passes.iter().all(|p| p.points.len() < 2) {
         let why = thin_wall_warning(&gouged, tolerance)
             .or_else(|| gouge_warning(&gouged, 2.0 * input.tool.cutting_radius(), max_lean))
@@ -1708,7 +1708,7 @@ fn run(
         // With the check off, each layer move is tested at its ends and its
         // middle, by the surface's gap query at each pose: a move where the
         // part stands over its pass, which raising the tool would cut into,
-        // is left out and its layer breaks there (decision record 0765,
+        // is left out and its layer breaks there (decision record 0767,
         // issue #1173).
         let mut clear = plan.layer_check();
         let (passes, left_out) = proven_layers(relief.passes, &relief.layered, &mut clear)?;
@@ -1750,7 +1750,7 @@ type LeftOut = (f64, f64);
 /// Limit tool load's layers (`layered` marks them among `passes`), each move
 /// of a layer tested by `prove` as the strategy's own moves are: with the
 /// Thorough gouge check on, its proof (decision record 0755); off, the drop
-/// along the tool's axis (decision record 0765). A move it does not pass is
+/// along the tool's axis (decision record 0767). A move it does not pass is
 /// left out, the layer breaking there, so the stock there is cut by the next
 /// layer or the pass itself. The layers' pieces come back marked proven,
 /// check on or off, so assembly keeps their points as they are: a move
@@ -1829,7 +1829,7 @@ fn layers_left_out_warning(left_out: &[LeftOut]) -> Option<Notice> {
 
 /// The warning for layer moves of Limit tool load left out with the
 /// Thorough gouge check off because they would cut into the part, where it
-/// stands over their pass along the tool's axis (decision record 0765): how many, and where the first is.
+/// stands over their pass along the tool's axis (decision record 0767): how many, and where the first is.
 /// `None` when none was left out.
 fn layers_under_the_part_warning(left_out: &[LeftOut]) -> Option<Notice> {
     let (x, a) = *left_out.first()?;
@@ -3557,7 +3557,7 @@ impl<'a> Plan<'a> {
     }
 
     /// The test of a Limit tool load layer's move from `p` to `q` with the
-    /// Thorough gouge check off (decision record 0765): the tool is
+    /// Thorough gouge check off (decision record 0767): the tool is
     /// [clear](Self::layer_pose_clear) at both ends and at the move's middle
     /// on the machine's straight move, as the strategy tests its own moves
     /// at their middles. Each point is asked once where one move ends where
@@ -3582,7 +3582,7 @@ impl<'a> Plan<'a> {
     /// the surface's gap query for the (grown) cutting part at that one pose,
     /// with the shank where it is wider than the cutting part, counted to
     /// the layer below each face, as the Thorough gouge check measures a
-    /// sample (decision record 0765). A layer point is its pass's raised
+    /// sample (decision record 0767). A layer point is its pass's raised
     /// along the tool's axis; where the part stands over the pass (an
     /// overhang), the raised tool can meet it. A pose the query does not
     /// settle within [`SAMPLE_PIECES`] counts as not clear. The shank, where
@@ -4635,7 +4635,7 @@ impl<'a> Plan<'a> {
     /// Thorough gouge check on, a pass needs a move the check has proven,
     /// so two points: a lone point between two moves left out was proven by
     /// none, and kept it would be entered and left with nothing cut, the
-    /// tool resting there unchecked (issue #1193; decision record 0765).
+    /// tool resting there unchecked (issue #1193; decision record 0767).
     /// Off, any point is kept, as before.
     fn keeps(&self, points: &[CutPoint]) -> bool {
         points.len() >= if self.thorough { 2 } else { 1 }
@@ -4913,7 +4913,7 @@ mod tests {
         assert!(layers_left_out_warning(&[]).is_none());
     }
 
-    /// Issue #1173, decision record 0765: with the Thorough gouge check
+    /// Issue #1173, decision record 0767: with the Thorough gouge check
     /// off, a Limit tool load layer's move is tested by the surface's gap
     /// query at its ends and middle. A layer at 5 mm from the
     /// rotary axis, from X 0 to X 10, runs under a block of the part that

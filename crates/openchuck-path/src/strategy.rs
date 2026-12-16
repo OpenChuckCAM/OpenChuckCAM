@@ -106,7 +106,7 @@ pub struct Pass {
     /// Whether every move between the pass's points was proven by the
     /// Thorough gouge check (decision record 0729), or, for Limit tool
     /// load's layers with the check off, tested at its ends and middle
-    /// (decision record 0765): assembly then keeps its points as they are,
+    /// (decision record 0767): assembly then keeps its points as they are,
     /// as merging a wall's micro-moves would emit moves the check did not
     /// test (the review of 2 Dec 2026 on `c7fa6a09`).
     pub proven: bool,

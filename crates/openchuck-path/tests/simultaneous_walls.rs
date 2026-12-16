@@ -63,7 +63,7 @@ fn finish(wall: f64) -> GeneratedPath {
             tube(outer, wall, 2.0, 96),
             // A solid bar beside the tube, whose moves the check proves, so
             // the operation cuts: where no move can be proven it is refused
-            // (decision record 0765).
+            // (decision record 0767).
             openchuck_testkit::parts::revolve(&[(4.0, outer), (6.0, outer)], 96),
         ]))
         .unwrap(),
@@ -177,7 +177,7 @@ fn req_op_12_a_wall_thicker_than_the_layer_gets_neither_warning() {
 fn req_op_12_req_nfr_07_a_part_where_no_move_can_be_proven_is_refused_with_why() {
     // The thin tube alone: with the check on no move is proven, so nothing
     // is cut; the operation is refused, naming the check and the thin wall
-    // (decision record 0765), not with a bare "no cut", and no lone point
+    // (decision record 0767), not with a bare "no cut", and no lone point
     // between moves left out is plunged to.
     let outer = 8.0;
     let f = Fixture::new(

@@ -552,7 +552,7 @@ fn check_point(p: &CutPoint, pass: usize, point: usize) -> Result<()> {
 /// decision record 0547) is left as it is too: those indices name its
 /// points. So is a pass the Thorough gouge check proved move by move, or a
 /// Limit tool load layer tested move by move with it off: a merged move
-/// would be one it did not test (decision records 0729 and 0765, the
+/// would be one it did not test (decision records 0729 and 0767, the
 /// review of 2 Dec 2026 on `c7fa6a09`).
 fn points_kept(
     rotary: &RotaryMapping,

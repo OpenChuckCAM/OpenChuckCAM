@@ -148,7 +148,7 @@ fn tube(wall: f64) -> TriangleMesh {
 
 /// The tube beside a solid bar (X 4 to 6, radius 8), so that with the check
 /// on some moves (the bar's) are proven and the operation cuts: where no
-/// move can be proven the operation is refused (decision record 0765).
+/// move can be proven the operation is refused (decision record 0767).
 fn tube_and_bar(wall: f64) -> TriangleMesh {
     openchuck_testkit::parts::join(&[
         tube(wall),
