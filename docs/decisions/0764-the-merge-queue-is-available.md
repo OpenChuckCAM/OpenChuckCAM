@@ -1,6 +1,6 @@
 # 0764: The merge queue is available: a light run on `main` after a queue merge, a first-run check, and the ruleset settings (NFR-06; issue #1288; supersedes in part decision 0499)
 
-- **Status:** Proposed on 16 Dec 2026; it waits for the project owner's acceptance.
+- **Status:** Accepted by the project owner on 16 Dec 2026, relayed (decision 0049).
 - **Date:** 16 Dec 2026.
 - **Issue:** [#1288](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1288) (get the merge queue ready to enable).
 - **Requirements:** none changed. No test, golden file or product build flag changes; GC-07 and NFR-06 are untouched. `docs/requirements.md` and `docs/architecture.md` are not edited.
