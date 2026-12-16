@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use openchuck_path::finishing::parameter::{FINISH_ALLOWANCE, FINISHING_LAYERS, STEPDOWN};
 use openchuck_path::load_relief::DEFAULT_RELIEF_POINTS;
@@ -934,7 +934,7 @@ fn req_op_29_req_op_12_with_the_check_off_no_layer_cuts_under_an_overhang() {
         ]
         .map(f64::to_bits)
     };
-    let before: HashSet<_> = fed_moves(&plain).iter().map(key).collect();
+    let before: BTreeSet<_> = fed_moves(&plain).iter().map(key).collect();
     let added: Vec<(ToolPose, ToolPose)> = fed_moves(&relieved)
         .into_iter()
         .filter(|m| !before.contains(&key(m)))

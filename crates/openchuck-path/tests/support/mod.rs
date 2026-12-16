@@ -12,7 +12,6 @@ use openchuck_path::{
     ParameterValue, Parameters, Pass, Result, RotaryMapping, Strategy, StrategyInput,
     SurfaceSource, Unit, parallel,
 };
-use openchuck_testkit::contact::{ContactError, ConvexTool, Geometry, Settings};
 use openchuck_types::ir::{PathTags, ToolPose};
 use openchuck_types::job::{CancelToken, JobContext, NoProgress};
 use openchuck_types::machine::{Clearance, MachineProfile};
