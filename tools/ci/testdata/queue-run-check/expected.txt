@@ -55,6 +55,6 @@ ok   no job of the queue run was cancelled
 ok   the queue run ran and skipped the same jobs as the pull request run (36 ran, 2 skipped)
 ok   CLA signatures reported on the queue commit (run 49649000002: success)
 note the queue commit is on main: main was moved to it, not to a new commit
-note push run 49649420245 of the queue commit on main (failure): light, no Windows job ran
+note push run 49649420245 of the queue commit on main (failure): light
 
 Every check passed.

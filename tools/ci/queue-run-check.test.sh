@@ -29,7 +29,8 @@ case "$path" in
   repos/o/r/actions/runs/$QUEUE/jobs*page=1) out=$(cat "$FAKE/merge-group-jobs.json") ;;
   repos/o/r/actions/runs/$PULL) out=$(cat "$FAKE/pull-request-run.json") ;;
   repos/o/r/actions/runs/$PULL/jobs*page=1) out=$(cat "$FAKE/pull-request-jobs.json") ;;
-  repos/o/r/actions/runs/$PUSH/jobs*page=1) out=$(cat "$FAKE/push-jobs.json") ;;
+  repos/o/r/actions/runs/$PUSH/jobs\?filter=latest\&per_page=100) out=$(cat "$FAKE/push-jobs.json") ;;
+  repos/o/r/actions/jobs/152917772327/logs) cat "$FAKE/push-changes.log"; exit 0 ;;
   repos/o/r/pulls/1281) out=$(cat "$FAKE/pull-request.json") ;;
   repos/o/r/actions/workflows/ci.yml/runs\?event=pull_request\&head_sha=$HEAD\&*) out=$(runs pull-request-run.json) ;;
   repos/o/r/actions/workflows/ci.yml/runs\?event=push\&head_sha=$COMMIT\&*) out=$(runs push-run.json) ;;
@@ -109,8 +110,22 @@ fresh; call FAKE_COMPARE=diverged -- "$queue"
 want "queue commit not on main" 0 "note the queue commit is not on main"
 fresh; edit push-run.json '.status = "in_progress" | .conclusion = null'; call -- "$queue"
 want "no push run yet" 0 "note no completed push run of the queue commit on main"
-fresh; edit push-jobs.json '.jobs += [{"name": "Windows / Build (windows-latest)", "status": "completed", "conclusion": "success"}]'; call -- "$queue"
-want "full push run" 0 "on main (failure): full, the Windows jobs ran"
+# The push run's mode is read from the log of its Detect changes job, not from which jobs ran.
+fresh; sed -i 's/ mode: light$/ mode: full/' "$work/data/push-changes.log"; call -- "$queue"
+want "full push run" 0 "on main (failure): full"
+# A Markdown-only merge: the run is full, and no build job ran. It is not reported as light.
+fresh; sed -i 's/ mode: light$/ mode: full/' "$work/data/push-changes.log"
+edit push-jobs.json '(.jobs[] | select(.name | test("^(Ubuntu|macOS) / |^Each library"))) .conclusion = "skipped"'; call -- "$queue"
+want "full push run with no code job due" 0 "on main (failure): full"
+grep -q "): light" "$work/log" && { echo "FAIL a full push run with no build job is reported as light"; fail=1; }
+fresh; call "FAKE_FAIL=repos/o/r/actions/jobs/*/logs" -- "$queue"
+want "push run log unreadable" 0 "on main (failure): mode unknown"
+fresh; grep -v ' mode: light$' "$data/push-changes.log" > "$work/data/push-changes.log"; call -- "$queue"
+want "push run log names no mode" 0 "on main (failure): mode unknown"
+fresh; echo "2026-12-15T21:16:39.0000000Z mode: full" >> "$work/data/push-changes.log"; call -- "$queue"
+want "push run log names two modes" 0 "on main (failure): mode unknown"
+fresh; edit push-jobs.json 'del(.jobs[] | select(.name == "Detect changes"))'; call -- "$queue"
+want "push run has no Detect changes job" 0 "on main (failure): mode unknown"
 fresh; call "FAKE_FAIL=repos/o/r/compare/*" -- "$queue"
 want "compare unreadable" 0 "note whether the queue commit is on main could not be read"
 

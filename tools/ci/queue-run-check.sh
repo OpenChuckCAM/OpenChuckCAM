@@ -117,7 +117,7 @@ else
 fi
 
 # After the merge: `main` is moved to the queue commit itself, and the push run there is light
-# because the queue run tested that tree (tools/ci/main-run-mode.sh). Notes, not checks: an entry
+# when the queue run tested that tree and code jobs were due (tools/ci/main-run-mode.sh). Notes, not checks: an entry
 # that was removed from the queue, or has not merged yet, has neither.
 case "$(gh api "repos/$REPO/compare/$commit...main" --jq .status 2>/dev/null)" in
   identical | ahead) info "the queue commit is on main: main was moved to it, not to a new commit" ;;
@@ -127,15 +127,23 @@ esac
 push=$(newest push ci.yml "$commit" 2>/dev/null) || push="null null"
 if [ "${push%% *}" = null ]; then
   info "no completed push run of the queue commit on main (main may have moved past it in one push)"
-elif mjobs=$(jobs_of "${push%% *}"); then
-  # A light run does not build Windows (decision 0358, Option 4).
-  if [ "$(jq '[to_entries[] | select((.key | startswith("Windows / ")) and .value != "skipped")] | length' <<<"$mjobs")" = 0 ]; then
-    info "push run ${push%% *} of the queue commit on main (${push#* }): light, no Windows job ran"
-  else
-    info "push run ${push%% *} of the queue commit on main (${push#* }): full, the Windows jobs ran"
-  fi
 else
-  info "the jobs of push run ${push%% *} could not be read"
+  # The mode is what tools/ci/main-run-mode.sh printed in the run's `Detect changes` job ("mode:
+  # light" or "mode: full"). It is read from that job's log, never guessed from which jobs ran: a
+  # full run with no code job due (a Markdown-only merge) runs no build either. A log that cannot
+  # be read, or does not say exactly one mode, is unknown.
+  mode=unknown
+  if job=$(gh api "repos/$REPO/actions/runs/${push%% *}/jobs?filter=latest&per_page=100" \
+      --jq '[.jobs[] | select(.name == "Detect changes") | .id] | if length == 1 then .[0] else empty end' 2>/dev/null) \
+    && [ -n "$job" ] && log=$(gh api "repos/$REPO/actions/jobs/$job/logs" 2>/dev/null); then
+    said=$(tr -d '\r' <<<"$log" | grep -a -oE '^[^ ]+ mode: (light|full)$' | sed 's/^.* mode: //' | sort -u)
+    case "$said" in light | full) mode=$said ;; esac
+  fi
+  case "$mode" in
+    light) info "push run ${push%% *} of the queue commit on main (${push#* }): light" ;;
+    full) info "push run ${push%% *} of the queue commit on main (${push#* }): full" ;;
+    *) info "push run ${push%% *} of the queue commit on main (${push#* }): mode unknown, the log of its Detect changes job could not be read" ;;
+  esac
 fi
 
 echo
