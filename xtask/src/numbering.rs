@@ -873,6 +873,65 @@ pub fn check(
     Ok(findings)
 }
 
+/// The pull request number in a merge queue branch name,
+/// `refs/heads/gh-readonly-queue/<base branch>/pr-<number>-<commit>`; `None` for any other ref.
+pub fn queue_pull_request(queue_ref: &str) -> Option<u32> {
+    let (before, last) = queue_ref.rsplit_once('/')?;
+    let before = before.strip_prefix("refs/heads/").unwrap_or(before);
+    if !before.starts_with("gh-readonly-queue/") {
+        return None;
+    }
+    let (number, commit) = last.strip_prefix("pr-")?.split_once('-')?;
+    if commit.is_empty() || !number.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    number.parse().ok()
+}
+
+/// The head commit of the pull request a merge queue branch was built for, fetched from
+/// `origin` (GitHub keeps it at `refs/pull/<number>/head`). An error when the ref is not a queue
+/// branch or the head cannot be fetched, so a queue run never passes for want of it.
+pub fn queue_change(root: &Path, queue_ref: &str) -> Result<String> {
+    let Some(number) = queue_pull_request(queue_ref) else {
+        bail!(
+            "`{queue_ref}` is not a merge queue branch (gh-readonly-queue/<base>/pr-<number>-<commit>)"
+        );
+    };
+    let local = "refs/xtask/queue-change";
+    git(
+        root,
+        &[
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "origin",
+            &format!("+refs/pull/{number}/head:{local}"),
+        ],
+    )
+    .with_context(|| format!("fetching the head of pull request {number}"))?;
+    Ok(git(
+        root,
+        &["rev-parse", "--verify", &format!("{local}^{{commit}}")],
+    )?
+    .trim()
+    .to_owned())
+}
+
+/// The numbering checks of a merge queue run (decision 0764). The queue commit holds the entries
+/// ahead of it, so a schema number or version that an entry ahead also took looks unchanged
+/// there. The queued pull request is checked at its own head instead, as its pull request run
+/// checked it, with the commit the queue commit was built on as the target.
+pub fn check_queued(root: &Path, queue_ref: &str, built_on: Option<&str>) -> Result<Findings> {
+    let Some(built_on) = built_on.filter(|b| !b.is_empty()) else {
+        bail!("a merge queue run needs --before, the commit the queue commit was built on");
+    };
+    let head = queue_change(root, queue_ref)?;
+    if trees(root, Some(&head), built_on, None)?.is_none() {
+        bail!("commit {built_on}, which the queue commit was built on, is not in this clone");
+    }
+    check(root, Some(&head), built_on, None)
+}
+
 /// Every record the head adds or changes (against the merge base) is accepted.
 pub fn check_records_accepted(
     root: &Path,
@@ -1631,6 +1690,144 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // The queue branch names the pull request; anything else is not a queue branch.
+    #[test]
+    fn a_queue_branch_names_its_pull_request() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(
+            queue_pull_request(&format!("refs/heads/gh-readonly-queue/main/pr-1289-{sha}")),
+            Some(1289)
+        );
+        // A base branch with a slash in its name, and the short form of the ref.
+        assert_eq!(
+            queue_pull_request(&format!("gh-readonly-queue/release/2026.2/pr-7-{sha}")),
+            Some(7)
+        );
+        for not_one in [
+            "",
+            "refs/heads/main",
+            "refs/heads/gh-readonly-queue/main/pr--abc",
+            "refs/heads/gh-readonly-queue/main/pr-12",
+            "refs/heads/gh-readonly-queue/main/pr-x12-abc",
+            "refs/heads/gh-readonly-queue/main/1289-abc",
+            "refs/heads/feature/pr-12-abc",
+        ] {
+            assert_eq!(queue_pull_request(not_one), None, "{not_one}");
+        }
+    }
+
+    // Two queued pull requests that took one schema number: the second one's queue commit has
+    // the same value as the commit it was built on, so only its own head shows the raise.
+    #[test]
+    fn a_queued_change_is_checked_at_its_own_head_against_the_entries_ahead() {
+        let root =
+            std::env::temp_dir().join(format!("xtask-numbering-queue-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let sha = |name: &str| {
+            let out = Command::new("git")
+                .current_dir(&root)
+                .args(["rev-parse", name])
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        let commit = |message: &str| {
+            git_ok(&root, &["add", "-A"]);
+            git_ok(&root, &["commit", "-q", "-m", message]);
+        };
+        git_ok(&root, &["init", "-q", "-b", "main"]);
+        git_ok(&root, &["config", "user.name", "t"]);
+        git_ok(&root, &["config", "user.email", "t@example.com"]);
+        git_ok(&root, &["remote", "add", "origin", "."]);
+        write_repo(&root, None, 31);
+        commit("base");
+        // Pull request 7 raises the schema to 32 from the base; so did the entry ahead of it.
+        git_ok(&root, &["checkout", "-q", "-b", "second"]);
+        write_repo(&root, None, 32);
+        commit("second takes 32");
+        git_ok(&root, &["update-ref", "refs/pull/7/head", "HEAD"]);
+        git_ok(&root, &["checkout", "-q", "main"]);
+        write_repo(&root, None, 32);
+        commit("first takes 32 (squashed entry ahead)");
+        let built_on = sha("HEAD");
+        git_ok(
+            &root,
+            &["commit", "-q", "--allow-empty", "-m", "second, squashed"],
+        );
+        let queue_commit = sha("HEAD");
+
+        // The queue commit against the commit it was built on shows no raise at all.
+        assert!(
+            check(&root, Some(&queue_commit), "main", Some(&built_on))
+                .unwrap()
+                .is_empty()
+        );
+        // The pull request's own head against the commit the queue commit was built on does.
+        let queue_ref = format!("refs/heads/gh-readonly-queue/main/pr-7-{built_on}");
+        let head = queue_change(&root, &queue_ref).unwrap();
+        assert_eq!(head, sha("second"));
+        let found = check(&root, Some(&head), &built_on, None)
+            .unwrap()
+            .join("\n");
+        assert!(
+            found.contains("project schema 32 is already taken") && found.contains("use 33"),
+            "{found}"
+        );
+
+        // A pull request that raises it one step from the entry ahead passes.
+        git_ok(&root, &["checkout", "-q", "-b", "third", &built_on]);
+        write_repo(&root, None, 33);
+        commit("third takes 33");
+        git_ok(&root, &["update-ref", "refs/pull/8/head", "HEAD"]);
+        let queue_ref = format!("refs/heads/gh-readonly-queue/main/pr-8-{built_on}");
+        let head = queue_change(&root, &queue_ref).unwrap();
+        assert!(
+            check(&root, Some(&head), &built_on, None)
+                .unwrap()
+                .is_empty()
+        );
+
+        // The whole queue check: pull request 8 passes, pull request 7 does not, and it needs
+        // the commit the queue commit was built on.
+        assert!(
+            check_queued(&root, &queue_ref, Some(&built_on))
+                .unwrap()
+                .is_empty()
+        );
+        let seven = format!("refs/heads/gh-readonly-queue/main/pr-7-{built_on}");
+        let found = check_queued(&root, &seven, Some(&built_on))
+            .unwrap()
+            .join("\n");
+        assert!(
+            found.contains("project schema 32 is already taken"),
+            "{found}"
+        );
+        for none in [None, Some("")] {
+            let e = check_queued(&root, &seven, none).unwrap_err().to_string();
+            assert!(e.contains("needs --before"), "{e}");
+        }
+        let zeros = "0".repeat(40);
+        let e = check_queued(&root, &seven, Some(&zeros))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("is not in this clone"), "{e}");
+
+        // A ref that is not a queue branch, or a pull request the remote does not have, is an
+        // error: the check never passes for want of its input.
+        let not_queue = queue_change(&root, "refs/heads/main")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            not_queue.contains("not a merge queue branch"),
+            "{not_queue}"
+        );
+        let missing = format!("refs/heads/gh-readonly-queue/main/pr-99-{built_on}");
+        let missing = format!("{:#}", queue_change(&root, &missing).unwrap_err());
+        assert!(missing.contains("pull request 99"), "{missing}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

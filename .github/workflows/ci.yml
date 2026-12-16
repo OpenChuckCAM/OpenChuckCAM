@@ -678,10 +678,12 @@ jobs:
       # number or version that the branch adds or raises is compared with the merge base and with
       # the tip of the target branch, fetched with the whole history above. A pull request is
       # checked at its own head (the checkout is the merge with the target, which would hide a
-      # number two branches both took); a push to `main` against its previous commit; a merge queue
-      # commit against the commit it was built on, which holds the entries ahead of it (decision
-      # 0764), so two queued pull requests that took one number do not both merge. Quick: git reads
-      # a few files from three commits.
+      # number two branches both took); a push to `main` against its previous commit. A merge queue
+      # run checks the queued pull request at its own head too (fetched from `refs/pull/<n>/head`,
+      # the number read from the queue branch name), against the commit the queue commit was built
+      # on, which holds the entries ahead of it (decision 0764): the queue commit itself would
+      # hide a schema number or version that an entry ahead also took. So two queued pull requests
+      # that took one number do not both merge. Quick: git reads a few files from three commits.
       - name: Record numbers, open item IDs, schema numbers and version taken once
         id: numbering
         if: always() && (github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'merge_group') && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.records == 'true')
@@ -689,7 +691,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           TARGET: origin/${{ github.base_ref || 'main' }}
           BEFORE: ${{ github.event_name == 'push' && github.event.before || github.event.merge_group.base_sha || '' }}
-        run: cargo xtask numbering --head "$HEAD_SHA" --target "$TARGET" --before "$BEFORE"
+          # Empty except on a merge queue run.
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+        run: cargo xtask numbering --head "$HEAD_SHA" --target "$TARGET" --before "$BEFORE" --queue-ref "$QUEUE_REF"
       # Red on a draft until the project owner has accepted the record (decision 0055): a pull
       # request that adds or changes a decision record is not merged with it Proposed.
       - name: Decision records accepted (red on a draft until the project owner accepts)
