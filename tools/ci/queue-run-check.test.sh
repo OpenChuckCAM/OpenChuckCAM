@@ -71,6 +71,12 @@ fresh; call -- "$queue" "$pull"
 want "pull request run given by id" 0 "Every check passed."
 diff -q "$data/expected.txt" "$work/log" > /dev/null || { echo "FAIL the output with both ids differs"; fail=1; }
 
+# docs/releasing.md, "Merge queue", shows the checks of that output: every line of them is there.
+while IFS= read -r line; do
+  grep -qxF -- "$line" "$here/../../docs/releasing.md" || { echo "FAIL docs/releasing.md lacks the expected line: $line"; fail=1; }
+done < <(grep -E '^(ok  |note|Every) ' "$data/expected.txt")
+[ "$fail" = 0 ] && echo "ok   docs/releasing.md shows the expected checks"
+
 # One case per check.
 fresh; edit merge-group-run.json '.event = "pull_request"'; call -- "$queue" "$pull"
 want "not a merge queue run" 1 "FAIL the run's event is merge_group (it is pull_request)"

@@ -8,7 +8,7 @@ Two kinds of release, each started by a tag: the library family on crates.io (`l
 - [What the application archives hold](#what-the-application-archives-hold)
 - [Protect the release tags](#protect-the-release-tags)
 - [One-time setup for the documentation site](#one-time-setup-for-the-documentation-site)
-- [Up-to-date rule relaxed](#up-to-date-rule-relaxed)
+- [Merge queue](#merge-queue)
 
 ## The library family on crates.io
 
@@ -229,16 +229,76 @@ The guide appears after the next Nightly build that publishes the `nightly` pre-
 
 The first application release then creates `docs-releases` with its own folder, and the site lists the version.
 
-## Up-to-date rule relaxed
+## Merge queue
 
-How pull requests merge ([decision 0499](decisions/0499-up-to-date-rule-relaxed.md), accepted; amends [0055](decisions/0055-push-discipline-and-draft-pull-requests.md) item 4; it supersedes in part [0498](decisions/0498-merge-queue.md), accepted). GitHub's merge queue is not available on a personal-account repository, so it is not used. With "Require branches to be up to date" on, every merge turned the other ready pull requests behind, and each had to merge `main`, push and wait for a full CI run.
+How pull requests merge. GitHub's merge queue is available to this repository now that an organisation owns it ([decision 0764](decisions/0764-the-merge-queue-is-available.md), which supersedes in part [0499](decisions/0499-up-to-date-rule-relaxed.md); the workflow side is [0498](decisions/0498-merge-queue.md)). The owner enables it with the ruleset change below. The two parts after that say what holds until the queue is enabled and what holds when it is.
 
-**What the owner changes** (Settings, Rules, Rulesets, "Main branch protection"): clear **Require branches to be up to date before merging**. Keep **Require status checks** with `CI required checks`; change nothing else.
+### Ruleset settings
+
+Settings, Rules, Rulesets, "Main branch protection". Only the owner changes the ruleset.
+
+- **Require merge queue:** on.
+- **Merge method:** squash.
+- **Build concurrency:** 1 for the first queued pull request, then 3.
+- **Minimum and maximum group size:** 1. Each pull request is tested alone, on top of the entries ahead of it.
+- **Status checks that must pass:** ALLGREEN. Only `CI required checks` is required for the queue commit.
+- **Time to wait for checks:** 60 minutes.
+- **Required checks list:** keep `CI required checks`. Remove `CodeRabbit`: it reports on the pull request head and is not verified to report on a queue commit, so the queue would wait for it until the time ran out. The review of the head stays a process rule.
+- **Require branches to be up to date before merging:** leave it cleared. The queue builds every entry on the current `main`.
+- Leave a repository administrator able to bypass the queue, as a fallback.
+
+### Until the queue is enabled
+
+Decision 0499 applies. "Require branches to be up to date" is cleared, because with it on every merge turned the other ready pull requests behind, and each had to merge `main`, push and wait for a full CI run.
 
 **How merges are serialised.** The Merge Manager merges one pull request at a time, in the order it sets. A pull request that is behind `main` merges without being updated or re-run, once `CI required checks` is green on its own head and it has a CodeRabbit review of that head (a process rule; GitHub does not enforce it). Before it merges, the Merge Manager runs `cargo xtask numbering --head <pull request head sha> --target origin/main` on the current tip of `main` (a second, quick run of the check that the pull request's own run made against an older tip): the push run on `main` compares a commit with its parent and cannot see a version, schema number, record number or open item ID that another pull request took first. A lane merges `main` only for a real conflict or a register check (`cargo xtask records`).
 
-**CI on `main`.** Each merge triggers the push run of `ci.yml`. The Merge Manager looks at it before the next merge, because a pull request merged while behind has not been tested with the ones merged after its last run. The push run is normally a full run: the light run (decision 0358, Option 4) applies only when the merged tree equals a pull request's tested tree (OI-1999).
+**CI on `main`.** Each merge triggers the push run of `ci.yml`. The Merge Manager looks at it before the next merge, because a pull request merged while behind has not been tested with the ones merged after its last run. The push run is light only when the merged tree equals the tree the pull request's own run tested (decision 0358, Option 4, and 0757), so after a merge while behind it is a full run.
 
 **If `main` goes red:** the Merge Manager stops merging, finds the pull request that broke it, and has its lane push a fix pull request or has the owner revert it. Merging resumes when `main` is green.
 
-**Merge queue, for a later organisation-owned repository.** `ci.yml` and `cla.yml` already have `merge_group` triggers (decision 0498): a queue run is a ready-pull-request run with the path filters taken against the group's base sha, the fuzz smoke, the user guide check and `cargo semver-checks` included, and `CLA signatures` passing at once. If the repository moves to an organisation, enabling the queue is a ruleset change (**Require merge queue**; squash; build concurrency 1; group size 1; ALLGREEN; a 60-minute timeout), `CodeRabbit` would have to come off the required list because it does not report on a queue commit (not verified), and the first-run checks of OI-2001 apply. Nothing about the queue has been run.
+### When the queue is enabled
+
+**How merges are serialised.** A pull request is added to the queue once it is ready, `CI required checks` is green on its head and it has a CodeRabbit review of that head (the process rule above). A draft cannot be queued: `CI required checks` fails on it. GitHub builds a queue commit, the pull request squashed on top of `main` and of the entries ahead of it, and runs `ci.yml` and `cla.yml` on it (`merge_group`). Nobody merges `main` into a branch to catch up; a lane merges `main` only for a real conflict or a register check.
+
+**The queue run** is a ready pull request run on the queue commit: the path filters are taken against the commit it was built on, so a Markdown-only change skips the heavy jobs; the fuzz smoke, the user guide check and `cargo semver-checks` are included; `CLA signatures` passes at once; and it is never cancelled by a push to a pull request. It also runs `cargo xtask numbering` and `cargo xtask accepted` against the commit it was built on, so the Merge Manager's manual numbering run above is no longer needed: a pull request that took a number an entry ahead of it also took fails in the queue. When `CI required checks` passes, GitHub moves `main` to the queue commit. When it fails, or 60 minutes pass, the entry is removed, `main` is unchanged and the entries behind it are built again.
+
+**CI on `main`.** The push run of `ci.yml` after a queue merge is a light run, because the queue's run tested the pushed tree: Fast checks, the Ubuntu build without its test shares, and the macOS build, tests and Each library alone, which run nowhere before the merge. If the queue's run cannot be matched to the pushed commit, the push run is full.
+
+**If `main` goes red** (a macOS test, or a merge that bypassed the queue): stop adding to the queue, and fix or revert as above.
+
+**The fallback.** An administrator can merge a pull request past the queue. The rules of *Until the queue is enabled* then apply to that merge, the manual numbering run included, and its push run on `main` is full unless the pull request was up to date.
+
+### First-run checks
+
+Nothing in the `merge_group` paths has run yet (OI-2001). For the first queued pull request, use a small change to code (so the heavy jobs are due), set build concurrency to 1, and when its queue run has finished run:
+
+```
+tools/ci/queue-run-check.sh <id of the merge_group run of CI>
+```
+
+It needs `gh` (signed in) and `jq`, and only reads. It takes the pull request from the queue branch's name and compares with the newest completed run of that pull request's head; give that run's id as a second argument to choose another. It prints one row per job with its conclusion in both runs, then the checks. This is the expected end of its output (from the test payloads in `tools/ci/testdata/queue-run-check/`; the ids and counts will differ):
+
+```
+ok   the run's event is merge_group (it is merge_group)
+ok   the run is completed (it is completed)
+ok   the pull request run's event is pull_request
+ok   Detect changes succeeded on the queue commit
+ok   CI required checks succeeded on the queue commit
+ok   no job of the queue run was cancelled
+ok   the queue run ran and skipped the same jobs as the pull request run (36 ran, 2 skipped)
+ok   CLA signatures reported on the queue commit (run 49649000002: success)
+note the queue commit is on main: main was moved to it, not to a new commit
+note push run 49649420245 of the queue commit on main (failure): light, no Windows job ran
+
+Every check passed.
+```
+
+A line that starts `FAIL` names what differs, and the script exits 1 (2 when a run could not be read). A macOS job that no hosted runner took shows as a cancelled job and fails that line; `CI required checks` waives it ([decision 0745](decisions/0745-a-macos-job-no-runner-took-does-not-block-the-merge.md)), so read it as a note. The two `note` lines are filled in once the entry has merged and the push run on `main` has finished, so run the script again then: the first should say the queue commit is on `main`, the second `light`. The conclusion in brackets is the push run's own; `failure` with `CI required checks` green is the macOS waiver.
+
+Then, by hand (the rest of OI-2001):
+
+1. Queue a Markdown-only pull request: its queue run skips the heavy jobs and `CI required checks` passes.
+2. Queue a pull request that fails a check in the queue (or cancel its run): the entry is removed and the next one is built again.
+3. Set build concurrency to 3 and queue two pull requests at once: the second is built on the first, and its push run on `main` is light.
+4. If any assumption listed under *Not verified* in decision 0764 turns out wrong, record it in OI-2001 before queuing more.
