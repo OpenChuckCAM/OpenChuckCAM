@@ -1,0 +1,11 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>The Simulation inspector</title><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="sim.css">
+<style>.cols4 { display: grid; grid-template-columns: repeat(4, 372px); gap: 22px 100px; flex: 1; min-height: 0; } .cols4 > div { display: flex; flex-direction: column; min-height: 0; } .cols4 .panel { flex: none; border: 1px solid var(--line); height: 800px; } .cols4 .cap { margin: 0 0 8px; min-height: 72px; }</style></head><body>
+<script src="kit.js"></script><script src="parts.js"></script><script src="sim.js"></script><script>
+const C = [
+  ['1 · On entry: the end of the program', 'The outcome strip answers the workspace’s question before any card is opened. The first card is open and lists the findings by number; the same numbers are on the part, on the rule and in Results.', simInspector({ state: 'end' })],
+  ['2 · Measured at point A', 'The segmented choice says which point of the program the figures describe. The closed card’s answer line follows it. Point A here is the end of 1 Rough.', simInspector({ state: 'pointA' })],
+  ['3 · What is shown', 'View choices. They change no result, are kept on this computer and are not in the undo history. Toolpaths is a list because it has five choices.', simInspector({ state: 'end', open: 'shown' })],
+  ['4 · Accuracy of the simulation', 'The two settings that change the project. Each is an ordinary project edit: it applies at once, can be undone and makes the simulation stale.', simInspector({ state: 'end', open: 'acc' })],
+];
+mount(`<div class="board"><h1>The Simulation inspector: outcome strip, answer cards and the “Not checked” note</h1><div class="cols4">${C.map(([h, c, p]) => `<div><h3>${h}</h3><div class="cap">${c}</div>${p}</div>`).join('')}</div></div>`);
+</script></body></html>

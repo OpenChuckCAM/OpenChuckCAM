@@ -1,0 +1,73 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Additions to the design system's wireframe kit for the Simulate boards. Design review material. */
+.scale { left: 12px; bottom: 74px; padding: 8px 10px; font: 400 11.5px var(--cond); display: grid; grid-template-columns: auto auto; gap: 2px 18px; }
+.scale div { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: center; }
+.scale i { height: 12px; display: block; border: 0; width: auto; }
+.scale .st { display: block; grid-column: 1 / 3; color: #c9ced6; margin-bottom: 3px; }
+.dro tr.fs td { padding-top: 5px; }
+.dro td:first-child { color: #aab2be; }
+.pb { display: flex; align-items: center; gap: 10px; }
+.pb .tp { display: inline-flex; gap: 2px; }
+.ib.kb { font: 500 11.5px var(--mono); }
+.in.pick { height: 24px; width: 148px; font-size: var(--fs-s); }
+.pstat { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-size: var(--fs-s); white-space: nowrap; margin-left: 6px; }
+.tray .tb.isstale { color: var(--text-3); }
+.tray .tb.list { padding: 2px 12px 8px; overflow: hidden; }
+
+/* the rule in Simulate: window, segments, a row of marks, ticks on the minute, labels */
+.rule.sim { height: 66px; margin-top: 8px; }
+.rule.sim .win { position: absolute; top: -5px; height: 4px; border: 1px solid var(--text-2); border-bottom: 0; }
+.rule.sim .tc { position: absolute; top: -2px; height: 40px; border-left: 1px dashed var(--text-2); }
+.rule.sim .mrow { position: absolute; left: 0; right: 0; top: 23px; height: 16px; }
+.rule.sim .mrow > span { position: absolute; margin-left: -8px; }
+.rule.sim .tk2 { position: absolute; left: 0; right: 0; top: 42px; width: 100%; height: 10px; }
+.rule.sim .labs { top: 54px; }
+.rule.sim .at { top: -5px; bottom: 14px; }
+.rule.sim.stale .segs div { background: var(--raised); color: var(--text-3); }
+.nmk { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #0c0e12; border: 1.5px solid #fff; color: #fff; font: 600 10px/1 var(--mono); flex: none; }
+.nmk.hot { box-shadow: 0 0 0 3px rgba(255,255,255,.28); }
+.abk { display: inline-grid; place-items: center; width: 16px; height: 16px; background: var(--panel); border: 1px solid var(--text-2); border-radius: 2px; font: 600 10px/1 var(--mono); color: var(--text); }
+
+/* the rail's one-line playback state, shown when Playback is not the open tab */
+.tray .th .rail { margin-left: 18px; padding: 0; gap: 8px; color: var(--text-2); font-weight: 400; }
+.tray .th .rail > * { padding: 0; height: auto; }
+.tray .th .rail b { color: var(--text); font-weight: 500; }
+.tray .th .rail .ib.sm2 { width: 22px; height: 22px; background: var(--raised); color: var(--text); display: inline-grid; }
+.tray .th .rail .railbar { width: 220px; height: 6px; background: var(--raised); position: relative; display: block; }
+.tray .th .rail .railbar i { position: absolute; left: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--r-cut) 45%, var(--raised)); }
+.tray .th .rail .railbar u { position: absolute; top: -2px; width: 2px; height: 10px; background: var(--text); }
+.tray .th .rail .rs { color: var(--text); gap: 6px; }
+
+/* results rows with a number, a mark, the place and Show in view */
+.msg.res { grid-template-columns: 18px 14px 1fr auto auto; align-items: center; gap: 9px; padding: 6px 4px; }
+.msg.res.sel { background: var(--selected); box-shadow: inset 3px 0 0 var(--accent); }
+.rhead { display: grid; gap: 9px; padding: 6px 4px 5px; color: var(--text-3); font: 400 11.5px var(--cond); border-bottom: 1px solid var(--line); }
+
+/* findings and the distribution in the card */
+.fnd { display: grid; grid-template-columns: 16px 112px 1fr auto; column-gap: 7px; align-items: center; min-height: 26px; }
+.fnd label { color: var(--text-2); white-space: nowrap; }
+.fnd .v { white-space: nowrap; }
+.fnd .w { color: var(--text-2); font: 400 12px var(--cond); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; grid-column: 2 / 5; grid-row: 2; margin-top: -3px; padding-bottom: 3px; }
+.fnd .lnk { font-size: var(--fs-s); }
+.card .body { padding-left: 12px; }
+.dist { display: grid; gap: 3px; margin-top: 4px; padding-top: 7px; border-top: 1px solid var(--line); }
+.bnd { display: grid; grid-template-columns: 14px 14px 118px 1fr 50px; gap: 7px; align-items: center; font: 400 12px var(--cond); color: var(--text-2); }
+.bnd i { height: 11px; display: block; }
+.bnd .bar { height: 8px; background: var(--field); display: block; }
+.bnd .bar i { height: 8px; background: var(--text-3); }
+.bnd .num { text-align: right; color: var(--text); font-size: 12px; }
+.hint2 { font: 400 12px/1.35 var(--cond); color: var(--text-2); background: var(--field); border-radius: 2px; padding: 7px 9px; }
+.pref { font: 400 12px/1.3 var(--cond); color: var(--text-3); border-top: 1px solid var(--line); padding-top: 6px; margin-top: 2px; }
+.stalecards { opacity: .55; }
+.outcome .figs + .figs { grid-row: 3; }
+
+/* detail boards */
+.board { padding: 26px 32px; height: 100%; display: flex; flex-direction: column; gap: 14px; background: var(--window); }
+.board h1 { font: 600 17px var(--sans); }
+.board h3 { font: 600 13px var(--sans); color: var(--text); margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+.board h3 small { font: 400 12.5px var(--cond); color: var(--text-2); }
+.board .cap { font: 400 12.5px/1.4 var(--cond); color: var(--text-2); }
+.board .pinl { position: static; display: inline-block; box-shadow: none; flex: none; }
+
+.bh { font: 400 12px/1.3 var(--cond); color: var(--text-2); margin: -2px 0 2px; }
+.in.pick { white-space: nowrap; }

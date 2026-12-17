@@ -1,0 +1,36 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Simulate boards</title><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="sim.css"></head><body>
+<script src="kit.js"></script><script src="parts.js"></script><script src="sim.js"></script><script>
+const q = new URLSearchParams(location.search), state = q.get('state') || 'result', narrow = q.has('narrow');
+let left, view, ins, bot, topb;
+if (state === 'result') {
+  // Simulate on entry: the end of the program, the outcome first, numbered findings on the part
+  left = simLeft();
+  const tray = simTray({ at: 1, move: '29,108', marks: [{ n: 1, p: .93 }, { n: 2, p: .952 }], counts: [0, 2], narrow });
+  view = `<div class="centre">${strip('sim')}<div class="view">${scene({ path: 'helix', spans: [[0, .05]], cut: 1, tool: .02, toolLabel: 'T204 · A 0.00°', a0: true })}${devOverlay({ markers: [{ n: 1, t: .5, f: -.55 }, { n: 2, t: .735 }] })}${viewKey({ rows: [] })}${scaleBox('End of program · measured against the model')}${viewCube('Machine')}${axesGadget}${droSim('24.300', '0.000', '45.000', '0.00', '—', '0', 'T204 · end of program · G54')}</div>${tray}</div>`;
+  ins = simInspector({ state: 'end' });
+  bot = bottomBar({ job: 'Ready', next: 'Next: <b>write the G-code</b>, then check it', counts: [0, 0], actions: simActions() });
+  topb = simTop();
+} else if (state === 'problem') {
+  // Playback stopped at a rapid in material; the tray is on Results and the rail carries the playback state
+  left = simLeft(['ok', 'warn'], { legendMarks: [['ok', 'Up to date'], ['warn', 'Warning']] });
+  const rows = `<div class="rhead" style="grid-template-columns:18px 14px 1fr auto 86px"><span>No.</span><span></span><span>Finding</span><span>Where</span><span></span></div>
+    ${resRow(1, 'info', 'Largest overcut', '0.049 mm, within the tolerance of 0.100 mm', '2 Finish · move 27,071')}
+    ${resRow(2, 'info', 'Most material left', '+0.924 mm at X 44.8 · A 118°', '2 Finish · move 27,406')}
+    ${resRow(3, 'warn', 'Rapid in material', '0.42 mm into stock left by 1 Rough', '2 Finish · moves 19,077 to 19,148', 'Show in view', true)}
+    ${resRow(4, 'warn', 'Rapid in material', '0.18 mm into stock left by 1 Rough', '2 Finish · moves 20,311 to 20,316')}`;
+  const tray = simTray({ tab: 'Results', at: .646, move: '19,077', marks: [{ n: 3, p: .646 }, { n: 4, p: .688 }, { n: 1, p: .93 }, { n: 2, p: .952 }], counts: [2, 4], h: 152, body: rows, status: `${M('warn')}Stopped at 3 · rapid in material · 1 of 2` });
+  view = `<div class="centre">${strip('sim')}<div class="view">${scene({ path: 'helix', spans: [[.5, .56]], cut: 1, tool: .5, toolLabel: 'T204 · A 212.40°', a0: true })}${devOverlay({ bands: false, rapid: [.44, .5], markers: [{ n: 3, t: .47, f: 1, dy: 14 }], pulse: 3, probe: { t: .47, f: 1, dy: 14, w: 268, below: true, lines: [['3 · Rapid in material', ''], ['0.42 mm', 'num'], ['into stock left by 1 Rough · X 27.5 · A 212°', 't2'], ['2 Finish · moves 19,077 to 19,148', 't2'], ['Show in Operations', 'lnk']] } })}${viewKey({ rows: [] })}${viewCube('Machine')}${axesGadget}${droSim('27.520', '0.000', '11.940', '212.40', 'rapid', '12,000', 'T204 · move 19,077 · G54')}</div>${tray}</div>`;
+  ins = simInspector({ state: 'stopped', rapids: 2, markers: true });
+  bot = bottomBar({ job: 'Stopped at 3 · rapid in material', next: 'Space plays on to the next problem · <span class="lnk">Back to move 14,880</span>', counts: [0, 2], actions: simActions() }).replace(M('ok'), M('warn'));
+  topb = simTop({ sim: 'warn', ops: 'warn' });
+} else {
+  // Stale after an edit: the last result stays, dimmed, and every place says the same thing
+  left = simLeft(['ok', 'stale'], { legendMarks: [['ok', 'Up to date'], ['stale', 'Stale']] });
+  const tray = simTray({ at: .66, move: '19,800', stale: true, counts: [0, 2] });
+  view = `<div class="centre">${strip('sim')}<div class="view">${scene({ path: null, tool: undefined, a0: true })}${devOverlay({ dim: true, markers: [] })}${banner('Simulation out of date · stepover changed in 2 Finish', 'Run simulation again')}${viewKey({ rows: [] })}${scaleBox('Last run, 14:02 · out of date', ['tol', 'l1', 'l2', 'held'])}${viewCube('Machine')}${axesGadget}</div>${tray}</div>`;
+  ins = simInspector({ state: 'stale' });
+  bot = bottomBar({ job: 'Ready', next: 'Next: <b>run the simulation</b> again · 1 operation is stale and is generated first', counts: [0, 0], actions: simActions(true) });
+  topb = simTop({ sim: 'stale', ops: 'stale', saved: 'Edited, not saved', out: 'Written 14:07 · out of date' });
+}
+mount(`<div class="frame">${topb}<div class="mid">${left}${view}${ins}</div>${bot}</div>`, (q.get('theme') || '') + ' ' + (q.get('density') || '') + (narrow ? ' narrow' : ''));
+</script></body></html>

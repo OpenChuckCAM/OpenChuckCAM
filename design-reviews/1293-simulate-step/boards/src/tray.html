@@ -1,0 +1,23 @@
+<!doctype html><!-- SPDX-License-Identifier: AGPL-3.0-or-later --><html lang="en"><head><meta charset="utf-8"><title>Playback in the tray</title><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="sim.css">
+<style>.cols { display: grid; grid-template-columns: 1248px 1fr; gap: 16px 36px; align-items: start; } .smp { border: 1px solid var(--line); } .cols .cap { padding-top: 22px; }
+.gc { font: 400 12px/20px var(--mono); color: var(--text-2); display: grid; grid-template-columns: 420px 1fr; gap: 24px; } .gc div div { padding: 0 8px; white-space: nowrap; } .gc .cur { background: var(--selected); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); } .gc .ln { color: var(--text-3); display: inline-block; width: 52px; }</style></head><body>
+<script src="kit.js"></script><script src="parts.js"></script><script src="sim.js"></script><script>
+const marks = [{ n: 3, p: .646 }, { n: 4, p: .688 }, { n: 1, p: .93 }, { n: 2, p: .952 }];
+const msgs = `<div class="msg">${M('warn')}<span><b>2 Finish</b> · a rapid passes 0.42 mm into stock left by 1 Rough, at moves 19,077 to 19,148</span><span class="lnk">Show</span></div><div class="msg">${M('warn')}<span><b>2 Finish</b> · a rapid passes 0.18 mm into stock left by 1 Rough, at moves 20,311 to 20,316</span><span class="lnk">Show</span></div>`;
+const gl = (n, t, cur) => `<div class="${cur ? 'cur' : ''}"><span class="ln">${n}</span>${t}</div>`;
+const gcode = `<div class="gc"><div>${gl('N11300', 'G1 X31.420 A118.800')}${gl('N11302', 'G1 X31.380 A130.800')}${gl('N11304', 'G1 X31.340 Z9.412 A142.800 F500', true)}${gl('N11306', 'G1 X31.300 A154.800')}${gl('N11308', 'G1 X31.260 A166.800')}</div><div class="cap" style="font-family:var(--cond)">The lines the post will write, for the post the export will use. The highlighted line is the current move; a click on a line moves playback there.</div></div>`;
+const S = [
+  ['Playing, part-way through', 'Seven transport buttons: start, previous operation, one move back, play or pause, one move on, next operation, end. Speed is a list, because it has seven choices. One status slot: here the cut part is a moment behind the tool. One move field and one time, labelled “programmed”. On the rule: operations as segments sized by programmed time and tinted as far as the cut part has got; a dashed line at the tool change; the playback window as a bracket (decision 0169); points A and B (decision 0747); numbered marks for findings; the datum mark at the current move.',
+    simTray({ at: .385, cut: .37, move: '11,304', playing: true, win: [.3, .47], ab: [{ l: 'A', p: .343 }, { l: 'B', p: .56 }], marks, counts: [2, 4], status: `${M('run')}Cut part 4 s behind`, speed: '100×' })],
+  ['Stopped at a problem', 'Playback stops on the first move of a problem at every speed. The status slot names it by its number, and Space plays on to the next one.',
+    simTray({ at: .646, move: '19,077', marks, pulse: 3, counts: [2, 4], status: `${M('warn')}Stopped at 3 · rapid in material · 1 of 2` })],
+  ['Another tab is open', 'The rail keeps play or pause, the move, the time and a thin bar with the marks, so reading Messages or Results does not hide where playback is.',
+    simTray({ tab: 'Messages', at: .646, move: '19,077', marks, counts: [2, 4], h: 64, body: msgs })],
+  ['The tray is collapsed', 'The same line. The view takes the height.', simTray({ collapsed: true, at: .646, move: '19,077', marks, counts: [2, 4] })],
+  ['Later: G-code beside playback (SIM-12)', 'A tab beside Playback, in the place the design system reserves for it. It follows the datum mark, and the rail still shows playback.',
+    simTray({ gcode: true, tab: 'G-code', at: .385, move: '11,304', playing: true, marks, counts: [2, 4], h: 112, body: gcode })],
+];
+const narrow = `<div style="width:762px" class="smp">${simTray({ at: .385, cut: .37, move: '11,304', narrow: true, marks, counts: [2, 4] })}</div>`;
+mount(`<div class="board"><h1>Playback in the tray: the Simulate workspace’s instrument</h1><div class="cols">${S.map(([h, c, t]) => `<div><h3>${h}</h3><div class="smp">${t}</div></div><div class="cap">${c}</div>`).join('')}
+  <div><h3>In a 1366 by 768 window <small>the view is 762 wide</small></h3>${narrow}</div><div class="cap">The labels “Speed” and “Stop at problems” and the total number of moves go. The tick box stays in the Playback menu. The transport, the speed list, the move and the time always stay.</div></div></div>`);
+</script></body></html>
