@@ -1,0 +1,26 @@
+== face 15
+feed time 1471 s; straight Z lifts and plunges over 1 mm: 254 moves, 1176 s
+tip  0- 2 mm from the axis:    42 s,   442 moves,   303 below F100
+tip  2- 4 mm from the axis:    67 s,  1820 moves,   930 below F100
+tip  4- 6 mm from the axis:    58 s,  2338 moves,   347 below F100
+tip  6- 8 mm from the axis:   504 s,  2566 moves,   521 below F100
+tip  8-10 mm from the axis:    53 s,   726 moves,     5 below F100
+tip 10-12 mm from the axis:    39 s,   879 moves,     0 below F100
+tip 12-14 mm from the axis:    42 s,   974 moves,     0 below F100
+tip 14-16 mm from the axis:    30 s,  1223 moves,     0 below F100
+tip 16-18 mm from the axis:    23 s,  1019 moves,     0 below F100
+tip 18-20 mm from the axis:    28 s,   278 moves,     0 below F100
+tip 20-22 mm from the axis:   586 s,   127 moves,     0 below F100
+== face 0
+feed time 305 s; straight Z lifts and plunges over 1 mm: 2 moves, 3 s
+tip  0- 2 mm from the axis:    26 s,   159 moves,    96 below F100
+tip  2- 4 mm from the axis:    15 s,   228 moves,    92 below F100
+tip  4- 6 mm from the axis:    17 s,   352 moves,   102 below F100
+tip  6- 8 mm from the axis:    18 s,   470 moves,    85 below F100
+tip  8-10 mm from the axis:    20 s,   628 moves,    72 below F100
+tip 10-12 mm from the axis:    23 s,   812 moves,    83 below F100
+tip 12-14 mm from the axis:    28 s,  1061 moves,   163 below F100
+tip 14-16 mm from the axis:    38 s,  1502 moves,   345 below F100
+tip 16-18 mm from the axis:    61 s,  2653 moves,   886 below F100
+tip 18-20 mm from the axis:    57 s,  2464 moves,  1366 below F100
+tip 20-22 mm from the axis:     1 s,     1 moves,     0 below F100

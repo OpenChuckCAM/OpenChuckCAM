@@ -1,0 +1,62 @@
+# Reruns on main 3e5a03d, 17 Dec 2026: release builds, 4 threads, 4-core container, the STEP worker beside the CLI
+
+== blisk-start, one Simultaneous finishing operation, Thorough gouge check on
+regenerate rc=0 414.964886105 s lines=80640
+simulate rc=0 682.255287658 s
+summary: operation 'Simultaneous': 80730 moves, cut length 14702.8 mm, A travel 145326.2 deg, 0 A unwinds, programmed time 2:41:30
+      most material left: 2.5899 mm at (37.990, 11.472, 9.658)
+      deepest overcut: 0.0294 mm at (67.960, 0.979, 16.109)
+warning: Unreached areas (operation 'Simultaneous'): simultaneous finishing cannot reach 15 hidden areas of the part, which stay uncut: X 21.128 to 24.100 near A 71 (12.1 mm2), too narrow for this 3.000 mm tool, or deeper than its flutes or shank allow; X 21.128 to 24.100 near A 287 (12.1 mm2), too narrow for this 3.000 mm tool, or deeper than its flutes or shank allow; X 21.128 to 23.109 near A 213 (10.7 mm2), too narrow for this 3.000 mm tool, or deeper than its flutes or shank allow; X 21.128 to 23.109 near A 357 (10.7 mm2), too narrow for this 3.000 mm tool, or deeper than its flutes or shank allow; X 21.128 to 23.109 near A 141 (10.5 mm2), too narrow for this 3.000 mm tool, or deeper than its flutes or shank allow; and 10 smaller; check them in the simulation before running the program.
+warning: Unreached areas (operation 'Simultaneous'): simultaneous finishing leaves 1 area of the part uncut, because following the surface there would gouge (overcut) the finished surface by more than the tolerance, or could not be shown to stay within it: X 60.000 near A 9 (54.0 mm2), left uncut: following the surface here could not be shown to stay within the tolerance of 0.01 mm of the finished surface; no cut deeper than that was found, but the check could not rule one out; finish them with another strategy or a smaller tool, then check them in the simulation before running the program.
+notes that a section does not surround the rotary axis: 0
+G-code SHA-256: 756c3ce0ce0ea984b1ee07a8f18150fd7a4da44a818ea55ccc1e58eace7ac97b
+
+== blisk-start, one Simultaneous finishing operation, Thorough gouge check off
+regenerate rc=0 106.435414318 s lines=79611
+simulate rc=0 362.195650441 s
+summary: operation 'Simultaneous': 79701 moves, cut length 14697.4 mm, A travel 143734.2 deg, 0 A unwinds, programmed time 2:40:32
+      most material left: 2.5899 mm at (37.990, 11.472, 9.658)
+      deepest overcut: 0.0294 mm at (67.960, 0.979, 16.109)
+warning: Unreached areas (operation 'Simultaneous'): simultaneous finishing cannot reach 15 hidden areas of the part, which stay uncut: X 21.128 to 24.100 near A 71 (12.1 mm2), too narrow for this 3.000 mm tool, or deeper than its flutes or shank allow; X 21.128 to 24.100 near A 287 (12.1 mm2), too narrow for this 3.000 mm tool, or deeper than its flutes or shank allow; X 21.128 to 23.109 near A 213 (10.7 mm2), too narrow for this 3.000 mm tool, or deeper than its flutes or shank allow; X 21.128 to 23.109 near A 357 (10.7 mm2), too narrow for this 3.000 mm tool, or deeper than its flutes or shank allow; X 21.128 to 23.109 near A 141 (10.5 mm2), too narrow for this 3.000 mm tool, or deeper than its flutes or shank allow; and 10 smaller; check them in the simulation before running the program.
+notes that a section does not surround the rotary axis: 0
+G-code SHA-256: 3317d5b147a9052ed32095f7f3aef504a0f5f4b8f15c2c18c084b1a80844cf1b
+
+== face_flow project, faces = [15], stepover 1.0 (issue #862's steps)
+note: Feed limit (operation 'Floor'): 5266 moves were limited by the machine's feed limits. In the worst case the target was 480.0 mm/min, but the move was reduced to 8.3 mm/min to stay within the machine's capabilities.
+note: Face-flow finishing (operation 'Floor'): cuts 34 passes on 1 face.
+note: Face-flow finishing (operation 'Floor'): face 15 is cut from its guide, edge 40 (11.0 mm long), towards the opposite side in 34 passes up to 0.994 mm apart along the face.
+note: Face-flow finishing (operation 'Floor'): face 15 lies across the rotary axis: the tool can reach it only with the side of its tip, so the passes on it are cut that way.
+summary: operation 'Floor': 12772 moves, cut length 2997.9 mm, A travel 7874.8 deg, 0 A unwinds, programmed time 25:21
+unreached-area warnings: 0; 'inf' in any warning: 0
+      most material left: 3.0000 mm at (37.990, 14.506, -4.461), at least
+      no overcut found at the simulation's resolution
+G-code SHA-256: cc16816b464fa00912ffd0d642965444e5688d13a52b129d0baeb540964e6921
+
+== face_flow project, faces = [0], stepover 1.0 (issue #862's steps)
+note: Feed limit (operation 'Floor'): 1579 moves were limited by the machine's feed limits. In the worst case the target was 480.0 mm/min, but the move was reduced to 3.8 mm/min to stay within the machine's capabilities.
+note: Face-flow finishing (operation 'Floor'): cuts 41 passes on 1 face.
+note: Face-flow finishing (operation 'Floor'): face 0 is cut from its guide, edge 0 (62.8 mm long), towards the opposite side in 41 passes up to 1.000 mm apart along the face.
+note: Face-flow finishing (operation 'Floor'): face 0 lies across the rotary axis: the tool can reach it only with the side of its tip, so the passes on it are cut that way.
+summary: operation 'Floor': 10332 moves, cut length 2040.2 mm, A travel 7380.0 deg, 0 A unwinds, programmed time 5:09
+unreached-area warnings: 0; 'inf' in any warning: 0
+      most material left: 3.0000 mm at (37.990, 14.506, -4.461), at least
+      no overcut found at the simulation's resolution
+G-code SHA-256: 4d7cd4b1ad211a3bd8e7556af3b2692ffd94de053bc275f8b354c9b2f1941faf
+
+== the library alone: face_flow_blisk example, blisk.step, 3 mm ball, stepover 1
+-- --faces 15
+127 passes, 12266 points, 0.91 s
+note: cuts 34 passes on 1 face
+note: face 15 is cut from its guide, edge 40 (11.0 mm long), towards the opposite side in 34 passes up to 0.994 mm apart along the face
+note: face 15 lies across the rotary axis: the tool can reach it only with the side of its tip, so the passes on it are cut that way.
+unreached: 0 areas, -0.0 mm2
+-- --faces 0
+41 passes, 10373 points, 0.57 s
+note: cuts 41 passes on 1 face
+note: face 0 is cut from its guide, edge 0 (62.8 mm long), towards the opposite side in 41 passes up to 1.000 mm apart along the face
+note: face 0 lies across the rotary axis: the tool can reach it only with the side of its tip, so the passes on it are cut that way.
+unreached: 0 areas, -0.0 mm2
+
+== kernel tests (cargo test --release -p openchuck-app --features kernel-tests --test step_strategies)
+req_op_26_req_op_05_simultaneous_finishing_on_the_step_blisk_keeps_the_axis ... ok
+req_op_28_req_op_12_face_flow_on_the_blisk_end_face_cuts_it_with_the_side_of_the_tip ... ok

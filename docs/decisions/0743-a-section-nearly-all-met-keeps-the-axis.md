@@ -5,7 +5,7 @@
 - **Issue:** #917 (STEP blisk: spurious off-axis zones in 0.05 mm strips).
 - **Requirements:** OP-26 (off-axis sections), OP-05 (simultaneous finishing), NFR-06 and GC-07 (determinism), NFR-12.
 - **Amends:** accepted [decision 0363](0363-simultaneous-finishing-off-axis-sections-walls-and-held-ends.md) item 3 ("A station where some [rays] meet the part and some do not has a section that does not surround the axis").
-- **Open items:** OI-2303 (the simulation check of the owner's condition, before release) closed on 8 Dec 2026 (see Verification); OI-2331 (the default move check and sharp tips) closed by [decision 0752](0752-thorough-check-by-separation-on-by-default.md); OI-2339 (issue #1213: the areas left uncut with the Thorough gouge check, and the tips with it off) is open. OI-1431 (a section in separate pieces driven round its box middle) is unchanged.
+- **Open items:** OI-2303 (the simulation check of the owner's condition, before release) closed on 8 Dec 2026 (see Verification); OI-2331 (the default move check and sharp tips) closed by [decision 0752](0752-thorough-check-by-separation-on-by-default.md); OI-2339 (issue #1213: the areas left uncut with the Thorough gouge check, and the tips with it off) closed on 17 Dec 2026, by [decision 0759](0759-split-a-move-with-no-middle-at-a-pivot.md) and the rerun in Verification. OI-1431 (a section in separate pieces driven round its box middle) is unchanged.
 
 Numbering: decision 0743, provisional (it was provisionally 0713, which main took; the coordinator gives the number at the release push). No project schema number is needed.
 
@@ -64,5 +64,17 @@ Rerun on 8 Dec 2026, after decision 0752 (the Thorough gouge check proves each m
 - With the check off, the tips are cut deeper than on `main`, as on 3 Dec (0.152 mm against 0.094 mm; `main` is itself past one cell there).
 - With the check on, this change leaves 34 areas uncut against 6 on `main`: about 9 mm² each, along the hub from X 20 to 41, each listed as "could not be shown to stay within the tolerance". The largest material left is about the same (2.68 mm against 2.68 mm).
 - The owner released the change on these results (8 Dec 2026, relayed by the coordinator, decision 0049), and asked for the two differences to be investigated in 2027.1: OI-2339, issue #1213. OI-2303 is closed.
+
+Rerun on `main` 3e5a03d on 17 Dec 2026, after this change (#1214), [decision 0759](0759-split-a-move-with-no-middle-at-a-pivot.md) (#1243) and the later simultaneous finishing and STEP contact changes (#1280, #1281) had merged. Same project and operation, `openchuck-cli regenerate` (LinuxCNC post) then `simulate --cell 0.05`, release build, 4 threads, 4-core container, the STEP worker beside the CLI. The run script and the summaries are in [`docs/archive/0743-blisk-rerun-on-main/`](../archive/0743-blisk-rerun-on-main/).
+
+| Run | Deepest overcut | Samples beyond one cell | Areas left uncut | Hidden areas unreached | Moves | Simulation time |
+| --- | --- | --- | --- | --- | --- | --- |
+| check on | 0.0294 mm | none | 1 | 15 | 80,730 | 682 s |
+| check off | 0.0294 mm | none | none listed | 15 | 79,701 | 362 s |
+
+- **Issue #917 (the false off-axis strips):** no note that the part's section does not surround the rotary axis, with either setting (the issue's run listed four 0.05 mm strips, at X 41.17 to 66.01). The kernel test `step_strategies::req_op_26_req_op_05_simultaneous_finishing_on_the_step_blisk_keeps_the_axis` passes on this `main`.
+- **The owner's release condition (the shoulder rim):** no shoulder-rim overcut and no deeper tip cut. The deepest overcut anywhere on the part is 0.0294 mm, at (67.960, 0.979, 16.109), within one cell, with the check on and with it off; the 2.0 mm overcut of 30 Nov would be far past it.
+- **OI-2339 (issue #1213):** with the check on, 1 area is left uncut (34 on 8 Dec, 6 before #1107); with it off, the tips are cut 0.0294 mm deep (0.152 mm on 8 Dec). Both match decision 0759's run on `main` 1e30413, so OI-2339 is closed.
+- **What stays:** the one area left uncut with the check on, at X 60.000 near A 9 (54.0 mm²), "could not be shown to stay within the tolerance ... no cut deeper than that was found"; it is on decision 0759's run too. The 15 hidden areas (the largest at X 21.1 to 24.1, about 12 mm² each) are listed as too narrow for the 3 mm ball or deeper than its flutes or shank allow, the same 15 as on decision 0759's run. The most material left is 2.59 mm at X 37.99, as before.
 
 Not verified: no air or wood cut. Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
