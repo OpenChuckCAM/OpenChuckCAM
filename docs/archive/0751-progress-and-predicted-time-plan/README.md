@@ -6,4 +6,4 @@ Cited by [decision 0751](../../decisions/0751-progress-and-predicted-time-plan.m
 - `progress-trace-blisk.txt`: the carving project of the timing examples built around `testdata/stl/blisk.stl` (rotary roughing with a 3 mm ball, axial finishing with a 60 degree V-bit at 0.03 mm), every core, simulated.
 - `progress-trace-blisk-1-thread.txt`: the same on one worker thread.
 
-The `still:` line is the longest time the figure stood still, the `straight:` line how far the figure strayed from the share of the time gone, and the `estimate:` line when the estimate first showed and how often its words ("under a minute left", "about 3 min left") were the words the time really left would give.
+The `still:` line is the longest time the figure stood still, the `straight:` line how far the figure strayed from the share of the time gone, and the `estimate:` line when the estimate first showed and, over the polls with a tenth of the run or more left, how often it was shown, its ratio to the time really left, and how often its words ("under a minute left", "about 3 min left") were the words the time really left would give.

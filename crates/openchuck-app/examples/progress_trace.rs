@@ -160,40 +160,41 @@ fn summary(samples: &[Sample], total: f64) {
         ahead * 100.0,
         behind * 100.0
     );
-    // When the estimate first showed, and how far off it was: the error
-    // relative to the time really left, over the samples that had one while
-    // at least a tenth of the run was left (near the end a second's error is
-    // a large share), and how often its words were the words the time really
-    // left would give.
+    // When the estimate first showed, and how far off it was over the polls
+    // with a tenth of the run or more still left (near the end a second's
+    // error is a large share, and "under a minute left" is right whatever
+    // the estimate): its ratio to the time really left, and how often its
+    // words were the words the time really left would give.
     let shown: Vec<&Sample> = samples.iter().filter(|s| s.left.is_some()).collect();
     let Some(first) = shown.first() else {
         println!("estimate: never shown (the run ended within the warm-up)");
         return;
     };
-    let errors: Vec<f64> = shown
+    let early: Vec<&Sample> = samples
         .iter()
         .filter(|s| total - s.at >= total / 10.0)
-        .map(|s| (s.left.unwrap() - (total - s.at)) / (total - s.at))
         .collect();
-    #[allow(clippy::cast_precision_loss)]
-    let mean = errors.iter().map(|e| e.abs()).fold(0.0, |a, e| a + e) / errors.len().max(1) as f64;
-    let low = errors.iter().copied().fold(0.0_f64, f64::min);
-    let high = errors.iter().copied().fold(0.0_f64, f64::max);
-    let words = |seconds: f64| openchuck_app::time_left_text(Duration::from_secs_f64(seconds));
-    let same = shown
+    let judged: Vec<(f64, f64)> = early
         .iter()
-        .filter(|s| words(s.left.unwrap()) == words(total - s.at))
+        .filter_map(|s| s.left.map(|l| (l, total - s.at)))
+        .collect();
+    let mut ratios: Vec<f64> = judged.iter().map(|(l, a)| l / a).collect();
+    ratios.sort_by(f64::total_cmp);
+    let median = ratios.get(ratios.len() / 2).copied().unwrap_or(f64::NAN);
+    let low = ratios.first().copied().unwrap_or(f64::NAN);
+    let high = ratios.last().copied().unwrap_or(f64::NAN);
+    let words = |seconds: f64| openchuck_app::time_left_text(Duration::from_secs_f64(seconds));
+    let right = judged
+        .iter()
+        .filter(|(l, a)| words(*l) == words(*a))
         .count();
     println!(
-        "estimate: first shown at {:.1} s; in {} polls while a tenth of the run or more was \
-         left, off by {:.0} % on average, from {:.0} % (too short) to {:+.0} % (too long) of \
-         the time really left; its words were right in {} of {} polls",
+        "estimate: first shown at {:.1} s; shown in {} of the {} polls with a tenth of the run \
+         or more left; there, estimate over time really left: median {median:.2}, from \
+         {low:.2} to {high:.2}; its words were right in {right} of those {}",
         first.at,
-        errors.len(),
-        mean * 100.0,
-        low * 100.0,
-        high * 100.0,
-        same,
-        shown.len()
+        judged.len(),
+        early.len(),
+        judged.len()
     );
 }

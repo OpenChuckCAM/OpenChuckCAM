@@ -582,34 +582,87 @@ fn wait_showing_progress(
     app: &Application,
     job: openchuck_app::JobHandle<openchuck_app::Regeneration>,
 ) -> std::result::Result<openchuck_app::Regeneration, AppError> {
-    use std::io::Write;
     if !std::io::stderr().is_terminal() {
         return job.wait();
     }
+    show_progress(
+        &mut AppJob { app, job: &job },
+        &mut std::io::stderr(),
+        std::time::Instant::now,
+    )
+}
+
+/// A running job as [`show_progress`] reads it: its id, the events since
+/// the last read, and its result, waited for at most a while.
+trait WatchedJob<T> {
+    fn id(&self) -> openchuck_app::JobId;
+    fn events(&mut self) -> Vec<openchuck_app::Event>;
+    fn result_within(
+        &mut self,
+        timeout: std::time::Duration,
+    ) -> Option<std::result::Result<T, AppError>>;
+}
+
+/// A job the application runs.
+struct AppJob<'a, T> {
+    app: &'a Application,
+    job: &'a openchuck_app::JobHandle<T>,
+}
+
+impl<T> WatchedJob<T> for AppJob<'_, T> {
+    fn id(&self) -> openchuck_app::JobId {
+        self.job.id()
+    }
+
+    fn events(&mut self) -> Vec<openchuck_app::Event> {
+        self.app.drain_events()
+    }
+
+    fn result_within(
+        &mut self,
+        timeout: std::time::Duration,
+    ) -> Option<std::result::Result<T, AppError>> {
+        self.job.wait_for(timeout)
+    }
+}
+
+/// Shows `job`'s progress line on `out`, read on the clock `now`, until the
+/// job ends, then clears it. It waits on the result between reads rather
+/// than sleeping, so the result is handed back as soon as the job ends and
+/// a time taken round the call is the job's own (the `simulated in` line).
+fn show_progress<T>(
+    job: &mut impl WatchedJob<T>,
+    out: &mut impl std::io::Write,
+    mut now: impl FnMut() -> std::time::Instant,
+) -> std::result::Result<T, AppError> {
     let mut log = openchuck_app::JobLog::default();
     let mut shown = String::new();
-    let mut stderr = std::io::stderr();
     loop {
-        log.update(app.drain_events());
-        if let Some(result) = job.try_result() {
-            if !shown.is_empty() {
-                let _ = write!(stderr, "\r{:width$}\r", "", width = shown.chars().count());
-                let _ = stderr.flush();
-            }
-            return result;
-        }
+        let at = now();
+        log.update_at(job.events(), at);
         let line = log
             .get(job.id())
-            .map(|entry| progress_line(entry, log.time_left_text(job.id())))
+            .map(|entry| {
+                let left = log
+                    .time_left_at(job.id(), at)
+                    .map(openchuck_app::time_left_text);
+                progress_line(entry, left)
+            })
             .unwrap_or_default();
         if line != shown {
             // Padded to the last line's width, so none of it is left behind.
             let width = shown.chars().count();
-            let _ = write!(stderr, "\r{line:width$}");
-            let _ = stderr.flush();
+            let _ = write!(out, "\r{line:width$}");
+            let _ = out.flush();
             shown = line;
         }
-        std::thread::sleep(PROGRESS_POLL);
+        if let Some(result) = job.result_within(PROGRESS_POLL) {
+            if !shown.is_empty() {
+                let _ = write!(out, "\r{:width$}\r", "", width = shown.chars().count());
+                let _ = out.flush();
+            }
+            return result;
+        }
     }
 }
 
@@ -2823,38 +2876,93 @@ mod tests {
         assert_eq!(rapid_failures(&[cut(0.04), cut(0.16), cut(1.6)]), 2);
     }
 
-    /// The command line's progress line says what the status bar says: the
-    /// job, its one percentage and, once it can be estimated, the time left
-    /// worded as an estimate (decision records 0218 and 0751).
+    /// A job for [`show_progress`] on a stepped clock: each wait for its
+    /// result moves the clock on a second and reports 1 % more, and it ends
+    /// after `polls` waits.
+    struct SteppedJob {
+        clock: std::rc::Rc<std::cell::Cell<std::time::Instant>>,
+        polls: u64,
+        waited: u64,
+        started: bool,
+    }
+
+    impl WatchedJob<u32> for SteppedJob {
+        fn id(&self) -> openchuck_app::JobId {
+            openchuck_app::JobId(1)
+        }
+
+        fn events(&mut self) -> Vec<openchuck_app::Event> {
+            let mut events = Vec::new();
+            if !self.started {
+                self.started = true;
+                events.push(openchuck_app::Event::JobStarted {
+                    job: self.id(),
+                    name: "regenerate".into(),
+                });
+            }
+            events.push(openchuck_app::Event::JobProgress {
+                job: self.id(),
+                progress: openchuck_app::Progress {
+                    stage: "regenerate".into(),
+                    done: 10 * self.waited,
+                    total: Some(openchuck_app::RUN_PROGRESS_TOTAL),
+                },
+            });
+            events
+        }
+
+        fn result_within(
+            &mut self,
+            timeout: std::time::Duration,
+        ) -> Option<std::result::Result<u32, AppError>> {
+            assert_eq!(timeout, PROGRESS_POLL);
+            self.waited += 1;
+            self.clock
+                .set(self.clock.get() + std::time::Duration::from_secs(1));
+            (self.waited == self.polls).then_some(Ok(7))
+        }
+    }
+
+    /// On a terminal the command line shows the job's line as the status bar
+    /// says it: the percentage at once, the time left once it can be
+    /// estimated (after the warm-up), worded as an estimate, and the line
+    /// cleared when the job ends. Everything goes to the writer it is given
+    /// (standard error), none of it to standard output (decision records
+    /// 0218 and 0751).
     #[test]
-    fn req_ui_09_the_progress_line_gives_the_percentage_and_the_time_left() {
-        let t0 = std::time::Instant::now();
+    fn req_ui_09_the_terminal_line_gives_the_percentage_then_the_time_left_and_is_cleared() {
+        let clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+        let mut job = SteppedJob {
+            clock: std::rc::Rc::clone(&clock),
+            polls: 30,
+            waited: 0,
+            started: false,
+        };
+        let mut out = Vec::new();
+        let result = show_progress(&mut job, &mut out, || clock.get()).unwrap();
+        assert_eq!(result, 7);
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = text.split('\r').map(str::trim_end).collect();
+        // The first lines, within the warm-up, give the percentage alone.
+        assert!(lines.contains(&"Generating… 5 %"), "{lines:?}");
+        assert!(!lines.iter().any(|l| l.starts_with("Generating… 5 %,")));
+        // Past it: 20 % in 20 s, so 80 s left at that pace.
+        assert!(
+            lines.contains(&"Generating… 20 %, about 2 min left"),
+            "{lines:?}"
+        );
+        // Cleared at the end: a carriage return, blanks, and another.
+        assert!(text.ends_with('\r'));
+        assert_eq!(lines.last(), Some(&""));
+        assert!(lines.iter().rev().nth(1).is_some_and(|l| l.is_empty()));
+        // With no total the line is the job alone.
         let mut log = openchuck_app::JobLog::default();
-        let job = openchuck_app::JobId(1);
         log.update([openchuck_app::Event::JobStarted {
-            job,
+            job: openchuck_app::JobId(2),
             name: "regenerate".into(),
         }]);
-        let entry = log.get(job).unwrap();
+        let entry = log.get(openchuck_app::JobId(2)).unwrap();
         assert_eq!(progress_line(entry, None), "Generating…");
-        log.update([openchuck_app::Event::JobProgress {
-            job,
-            progress: openchuck_app::Progress {
-                stage: "regenerate".into(),
-                done: 420,
-                total: Some(openchuck_app::RUN_PROGRESS_TOTAL),
-            },
-        }]);
-        let entry = log.get(job).unwrap();
-        // Within the warm-up there is no estimate yet.
-        assert!(t0.elapsed() < openchuck_app::TIME_LEFT_WARM_UP);
-        assert_eq!(log.time_left_text(job), None);
-        assert_eq!(progress_line(entry, None), "Generating… 42 %");
-        let left = openchuck_app::time_left_text(std::time::Duration::from_secs(170));
-        assert_eq!(
-            progress_line(entry, Some(left)),
-            "Generating… 42 %, about 3 min left"
-        );
     }
 
     /// The internal terms the help text must not use (decision record 0536

@@ -120,8 +120,8 @@ pub use export::{
 };
 pub use jobs::{
     FINISHED_JOBS_KEPT, JobEntry, JobHandle, JobId, JobLog, JobManager, JobOutcome,
-    RUN_PROGRESS_TOTAL, TIME_LEFT_MIN_FRACTION, TIME_LEFT_NOTE, TIME_LEFT_STEADY_RATIO,
-    TIME_LEFT_WARM_UP, Threads, TimeLeft, ago, job_label, time_left_text,
+    RUN_PROGRESS_TOTAL, TIME_LEFT_MIN_FRACTION, TIME_LEFT_NOTE, TIME_LEFT_WARM_UP, Threads,
+    TimeLeft, ago, job_label, time_left_text,
 };
 pub use model::ModelStorage;
 /// The G-code reader and replay, re-exported so front ends need no engine

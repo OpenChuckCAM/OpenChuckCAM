@@ -78,7 +78,7 @@ A command you gave that fails outright (a save, an undo, importing with no proje
 
 ### The time left of a running job
 
-While a job runs, the status bar and the **Jobs** tab show its progress as one percentage, which never goes back. Once the job has run for about ten seconds at a steady pace, they also show an estimate of the time left, such as "Generating… 42 %, about 3 min left". It is worked out from the pace of the progress so far: the longer the job has left, the more it is rounded. It can rise while the work slows down and fall when it speeds up. While the pace changes a lot (a quick operation followed by a slow one, or a stage that stands still for a while) the estimate is left out rather than shown wrong, and it comes back when the pace is steady again. It is only an estimate, and it changes nothing that is made: the toolpaths and the G-code are the same whether you watch it or not. A cancelled or finished job has none.
+While a job runs, the status bar and the **Jobs** tab show its progress as one percentage, which never goes back. Once the job has run for about ten seconds, they also show an estimate of the time left, such as "Generating… 42 %, about 3 min left". It is worked out from the progress so far and rounded up: the longer the job has left, the more it is rounded. It can rise while the work slows down or the percentage stands still, and fall when it speeds up. It is only as even as the percentage: when a quick operation is followed by a slow one, it starts too short and rises as the slow one goes on. It is only an estimate, and it changes nothing that is made: the toolpaths and the G-code are the same whether you watch it or not. A cancelled or finished job has none.
 
 ### What you did is in the Jobs tab
 
