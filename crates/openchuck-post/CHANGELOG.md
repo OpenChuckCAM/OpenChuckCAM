@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (machining time estimate; issue #1001; decision 0751)
+## 0.92.0 (machining time estimate; issue #1001; decision 0751)
 
 - **Added (breaking):** `ConvertOptions::timing` and `PostJob::timing` (`openchuck_types::timing::TimeLimits`). The comment that starts each operation gives its estimated time: the moves, plus the rotary acceleration and the tool change at its start when the limits give them (SIM-08, GC-06). The default adds nothing, so the G-code is byte-identical for a host that leaves it unset. A literal of either struct needs the new field.
 
