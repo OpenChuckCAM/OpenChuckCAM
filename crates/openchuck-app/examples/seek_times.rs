@@ -13,7 +13,8 @@
 //! `carving` builds the carving test piece of issue #382
 //! (`CarvedRelief::STANDARD`, meshed at 0.1 mm) in a temporary folder, with
 //! the project of `playback_times`. With `on`, playback information is made
-//! with toolpath generation (decision record 0333). JUMPS is 200 by default.
+//! with toolpath generation (decision record 0333). JUMPS is 200 by default,
+//! at most one a move; the number measured is printed.
 //! A project with no operations (the blisk's starting project) gets the
 //! baluster's: rotary roughing with its first tool, then helical finishing
 //! with its second. Nothing is saved.
@@ -40,6 +41,15 @@ use openchuck_types::mesh::TriangleMesh;
 mod carving;
 
 use carving::{carving_project, peak_mb};
+
+/// A folder this run made, removed when it is dropped (also on an error).
+struct OwnedFolder(PathBuf);
+
+impl Drop for OwnedFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// Writes `mesh` as an ASCII STL file.
 fn write_stl(mesh: &TriangleMesh, path: &Path) -> std::io::Result<()> {
@@ -118,9 +128,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(n) => n.parse()?,
         None => 200,
     };
-    let temporary = std::env::temp_dir().join(format!("seek-times-{}", std::process::id()));
+    // Only the carving test piece needs a folder, made here and removed on
+    // the way out (an opened project is never touched).
+    let mut owned = None;
     let mut app = if input == "carving" {
-        std::fs::create_dir_all(&temporary)?;
+        let temporary = std::env::temp_dir().join(format!("seek-times-{}", std::process::id()));
+        // Fails if it is already there: a folder this run did not make is
+        // never written to or removed.
+        std::fs::create_dir(&temporary)?;
+        let temporary = &owned.insert(OwnedFolder(temporary)).0;
         let part = CarvedRelief::STANDARD;
         let spacing = 0.1;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -175,19 +191,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (cancel, progress) = (CancelToken::new(), NoProgress);
     let context = JobContext::new(&cancel, &progress);
     let n = timeline.move_count();
+    // Each jump to a different move: two to the same move would replay the
+    // second from the stock the first kept.
+    let mut targets: Vec<usize> = (0..jumps).map(|k| n * k / jumps).collect();
+    targets.dedup();
+    if n == 0 || targets.is_empty() {
+        println!("no moves to jump to");
+        return Ok(());
+    }
     // Where in its move each jump lands: half-way by default, as a drag of
     // the position bar does; SEEK_FRACTION=0 times the whole moves alone.
     let fraction: f64 = std::env::var("SEEK_FRACTION")
         .ok()
         .and_then(|f| f.parse().ok())
         .unwrap_or(0.5);
-    let mut times = Vec::with_capacity(jumps);
-    let mut slowest = Vec::with_capacity(jumps);
-    for k in (0..jumps).rev() {
-        let cursor = Cursor {
-            done: n * k / jumps.max(1),
-            fraction,
-        };
+    let mut times = Vec::with_capacity(targets.len());
+    let mut slowest = Vec::with_capacity(targets.len());
+    for &done in targets.iter().rev() {
+        let cursor = Cursor { done, fraction };
         let started = Instant::now();
         drop(playback.stock_at(cursor, &context)?);
         let took = started.elapsed().as_secs_f64();
@@ -213,11 +234,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[allow(clippy::cast_precision_loss)]
     let mean = times.iter().sum::<f64>() / times.len().max(1) as f64;
     println!(
-        "{jumps} jumps: median {:.3} s, mean {mean:.3} s, 90% {:.3} s, worst {:.3} s",
+        "{} jumps: median {:.3} s, mean {mean:.3} s, 90% {:.3} s, worst {:.3} s",
+        times.len(),
         at(0.5),
         at(0.9),
         at(1.0)
     );
-    let _ = std::fs::remove_dir_all(&temporary);
+    drop(owned);
     Ok(())
 }

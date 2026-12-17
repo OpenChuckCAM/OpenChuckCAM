@@ -97,7 +97,8 @@ pub struct Checkpoint {
 /// in a small share of the replay time.
 const PROBE_POSES: usize = 2_048;
 
-/// The fewest poses whose cut is timed to update how fast a tool cuts.
+/// The fewest poses whose cut, summed over batches, updates how fast a tool
+/// cuts ([`CutRate`]).
 const MIN_TIMED_POSES: usize = 256;
 
 /// Moves between two progress reports within a batch of poses.
@@ -113,11 +114,10 @@ pub struct Simulator {
     checkpoint_every: Option<usize>,
     /// The replay time a checkpoint inside a group waits for, if any.
     checkpoint_replay: Option<Duration>,
-    /// The time the last batch of this group took to cut, per pose, in
-    /// seconds: the cost of the poses sampled but not cut yet when a
-    /// checkpoint is due. `None` until a batch of the group is cut (another
-    /// group's tool cuts at another rate).
-    seconds_per_pose: Option<f64>,
+    /// How fast this group's tool cuts, learnt from the batches cut so far:
+    /// the cost of the poses sampled but not cut yet when a checkpoint is
+    /// due.
+    cut_rate: CutRate,
     keep_checkpoints: bool,
     checkpoints: Vec<Checkpoint>,
     /// The most memory the checkpoints may hold, if limited.
@@ -153,7 +153,7 @@ impl Simulator {
             reach,
             checkpoint_every: checkpoint_every.filter(|&n| n > 0),
             checkpoint_replay: None,
-            seconds_per_pose: None,
+            cut_rate: CutRate::default(),
             keep_checkpoints: true,
             checkpoints,
             checkpoint_budget: None,
@@ -239,7 +239,7 @@ impl Simulator {
         let Some(replay) = self.checkpoint_replay.filter(|_| keep) else {
             return false;
         };
-        match self.seconds_per_pose {
+        match self.cut_rate.seconds_per_pose() {
             None => pending >= PROBE_POSES,
             #[allow(clippy::cast_precision_loss)]
             Some(rate) => rate * pending as f64 >= replay.as_secs_f64() / 8.0,
@@ -260,7 +260,7 @@ impl Simulator {
             return true;
         };
         #[allow(clippy::cast_precision_loss)]
-        let ahead = self.seconds_per_pose.unwrap_or(0.0) * pending as f64;
+        let ahead = self.cut_rate.seconds_per_pose().unwrap_or(0.0) * pending as f64;
         since.elapsed().as_secs_f64() + ahead >= replay.as_secs_f64()
     }
 
@@ -291,7 +291,7 @@ impl Simulator {
             reach,
             checkpoint_every: None,
             checkpoint_replay: None,
-            seconds_per_pose: None,
+            cut_rate: CutRate::default(),
             keep_checkpoints: false,
             checkpoints,
             checkpoint_budget: None,
@@ -313,7 +313,7 @@ impl Simulator {
             reach,
             checkpoint_every: None,
             checkpoint_replay: None,
-            seconds_per_pose: None,
+            cut_rate: CutRate::default(),
             keep_checkpoints: false,
             checkpoints: Vec::new(),
             checkpoint_budget: None,
@@ -417,7 +417,7 @@ impl Simulator {
             reach: self.reach,
             checkpoint_every: None,
             checkpoint_replay: None,
-            seconds_per_pose: None,
+            cut_rate: CutRate::default(),
             keep_checkpoints: false,
             checkpoints: Vec::new(),
             checkpoint_budget: None,
@@ -507,7 +507,7 @@ impl Simulator {
         // The last checkpoint inside this range: its move and when it was
         // kept (the start of the range at first).
         let (mut last_kept, mut since) = (first, Instant::now());
-        self.seconds_per_pose = None;
+        self.cut_rate = CutRate::default();
         for (i, segment) in group.segments.iter().enumerate().take(end).skip(first) {
             segment.validate(&format!("segments[{i}]"))?;
             if must_not_cut(segment.kind) {
@@ -667,16 +667,48 @@ impl Simulator {
         if !batch.is_empty() {
             let (started, poses) = (Instant::now(), batch.len());
             self.cut_batch(tool, batch, result, tally, context)?;
-            // A batch of a few poses (the cut before a rapid) times too
-            // little to go by.
-            if poses >= MIN_TIMED_POSES || self.seconds_per_pose.is_none() {
-                #[allow(clippy::cast_precision_loss)]
-                let rate = started.elapsed().as_secs_f64() / poses as f64;
-                self.seconds_per_pose = Some(rate);
-            }
+            self.cut_rate.record(started.elapsed().as_secs_f64(), poses);
         }
         context.report("simulate", result.moves as u64, Some(total));
         Ok(())
+    }
+}
+
+/// How fast a group's tool cuts, in seconds per pose, learnt from the
+/// batches cut (issue #1183). The first batch of a group sets it. After
+/// that the batches are summed until they hold [`MIN_TIMED_POSES`] poses,
+/// and then the sum sets it: a batch of a few poses times too little to go
+/// by, and when the tool cuts slowly every batch is short (each is cut by
+/// about an eighth of the replay time), so a rate taken only from batches
+/// of that size would never change.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct CutRate {
+    /// The rate learnt so far; `None` until the group's first batch.
+    rate: Option<f64>,
+    /// The time and poses of the batches cut since it was last set.
+    seconds: f64,
+    poses: usize,
+}
+
+impl CutRate {
+    fn seconds_per_pose(&self) -> Option<f64> {
+        self.rate
+    }
+
+    /// Adds a batch of `poses` poses that took `seconds` to cut.
+    fn record(&mut self, seconds: f64, poses: usize) {
+        if poses == 0 {
+            return;
+        }
+        self.seconds += seconds;
+        self.poses += poses;
+        if self.rate.is_none() || self.poses >= MIN_TIMED_POSES {
+            #[allow(clippy::cast_precision_loss)]
+            let rate = self.seconds / self.poses as f64;
+            self.rate = Some(rate);
+            self.seconds = 0.0;
+            self.poses = 0;
+        }
     }
 }
 
@@ -714,5 +746,46 @@ impl ProgressSink for Within<'_> {
 
     fn timing(&self, stage: &str, elapsed: std::time::Duration) {
         self.sink.timing(stage, elapsed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CutRate, MIN_TIMED_POSES};
+
+    /// The rate a checkpoint spaced by replay time counts the waiting poses
+    /// at (issue #1183) follows a tool that cuts slowly, where every batch
+    /// is shorter than [`MIN_TIMED_POSES`]: the batches are summed until
+    /// they hold that many poses. Timings are given, not measured, so the
+    /// test does not depend on the computer's speed.
+    #[test]
+    fn req_sim_04_req_nfr_04_the_cut_rate_follows_a_slow_tool_in_short_batches() {
+        let mut rate = CutRate::default();
+        assert_eq!(rate.seconds_per_pose(), None);
+        // The group's first batch sets it, however short.
+        rate.record(0.001, 10);
+        assert_eq!(rate.seconds_per_pose(), Some(0.0001));
+        // The tool slows to 200 µs a pose, cut in batches of 31 ms / 200 µs
+        // = 155 poses: each alone is too short, so nothing changes until
+        // their sum reaches the floor.
+        let batch = 155;
+        assert!(batch < MIN_TIMED_POSES);
+        rate.record(0.000_2 * batch as f64, batch);
+        assert_eq!(rate.seconds_per_pose(), Some(0.0001));
+        rate.record(0.000_2 * batch as f64, batch);
+        let learnt = rate.seconds_per_pose().unwrap();
+        assert!((learnt - 0.000_2).abs() < 1e-12, "{learnt}");
+        // The sum starts again after each update: one more short batch at
+        // another rate does not move it yet.
+        rate.record(0.001 * batch as f64, batch);
+        assert_eq!(rate.seconds_per_pose(), Some(learnt));
+        // A long batch updates it at once (with the short one before it).
+        rate.record(0.001 * 1_000.0, 1_000);
+        let mixed = rate.seconds_per_pose().unwrap();
+        assert!((mixed - 0.001).abs() < 1e-12, "{mixed}");
+        // An empty batch changes nothing; a new group starts unknown.
+        rate.record(1.0, 0);
+        assert_eq!(rate.seconds_per_pose(), Some(mixed));
+        assert_eq!(CutRate::default().seconds_per_pose(), None);
     }
 }
