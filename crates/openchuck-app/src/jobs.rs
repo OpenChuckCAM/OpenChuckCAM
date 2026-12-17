@@ -451,11 +451,12 @@ pub const TIME_LEFT_MIN_FRACTION: f64 = 0.02;
 /// which it moves about two thirds of the way to the latest rate's figure.
 const TIME_LEFT_SMOOTHING: f64 = 10.0;
 
-/// How far the pace over the latter half of a job so far, or its last
-/// quarter, may differ from its pace over the whole, as a ratio, for the time left to be estimated. Where
-/// the figure moves unevenly in time (one operation fills its share in
-/// seconds, the next takes minutes) the rate so far says little about the
-/// rest, and no estimate is better than a wrong one.
+/// How far the pace over the latter half of a job so far, or over its last
+/// quarter, may differ from its pace over the whole, as a ratio, for the
+/// time left to be estimated. Where the figure moves unevenly in time (one
+/// operation fills its share in seconds, the next takes minutes) the rate so
+/// far says little about the rest, and no estimate is better than a wrong
+/// one.
 pub const TIME_LEFT_STEADY_RATIO: f64 = 2.0;
 
 /// How many reports a [`TimeLeft`] keeps to find the pace over the latter
@@ -465,9 +466,8 @@ const TIME_LEFT_KEPT: usize = 512;
 /// An estimate of the time a running job has left, made by the host from the
 /// job's own progress (UI-09, INT-04; decision record 0751 step 4, amending
 /// decision 0218): the share left at the pace of the latter half of the job
-/// so far, smoothed so that it
-/// counts down steadily, and free to rise when the work slows and to fall
-/// when it speeds up. It is given only after a warm-up
+/// so far, smoothed so that it counts down steadily, and free to rise when
+/// the work slows and to fall when it speeds up. It is given only after a warm-up
 /// ([`TIME_LEFT_WARM_UP`] and [`TIME_LEFT_MIN_FRACTION`]), only while the
 /// job's pace is steady enough to go on ([`TIME_LEFT_STEADY_RATIO`]), and only
 /// as an estimate ([`time_left_text`]).
@@ -521,15 +521,14 @@ impl TimeLeft {
             return None;
         }
         // At the pace of the latter half of the job so far, the rest takes
-        // this long; at the pace of the whole when the latter half did
-        // nothing (no estimate is shown then, see `is_steady`).
+        // this long. A latter half that did nothing is no steady pace, so
+        // `is_steady` has already ruled it out.
         let half = elapsed / 2;
         let latter = fraction - self.fraction_at(half);
-        let raw = if latter > 0.0 {
-            (elapsed - half).as_secs_f64() * (1.0 - fraction) / latter
-        } else {
-            elapsed.as_secs_f64() * (1.0 - fraction) / fraction
-        };
+        if latter <= 0.0 {
+            return None;
+        }
+        let raw = (elapsed - half).as_secs_f64() * (1.0 - fraction) / latter;
         let Some((at, before)) = self.smoothed else {
             return Some(raw);
         };
@@ -554,11 +553,11 @@ impl TimeLeft {
         let Some(&(t1, f1)) = self.reports.get(after) else {
             return f0;
         };
-        let span = (t1 - t0).as_secs_f64();
+        let span = t1.saturating_sub(t0).as_secs_f64();
         if span <= 0.0 {
             return f1;
         }
-        f0 + (f1 - f0) * (elapsed - t0).as_secs_f64() / span
+        f0 + (f1 - f0) * elapsed.saturating_sub(t0).as_secs_f64() / span
     }
 
     /// Whether the pace over the latter half of the job so far, and over its
