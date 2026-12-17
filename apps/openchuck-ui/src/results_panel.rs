@@ -328,6 +328,9 @@ pub struct OperationRow {
     pub rapid_cuts: usize,
     /// The load on the tool, as the simulation measured it (SIM-16).
     pub load: Option<LoadRow>,
+    /// The estimated machining time, seconds (SIM-08); `None` when the run
+    /// holds no moves of it.
+    pub estimated_seconds: Option<f64>,
 }
 
 /// One operation's tool-load figures in the removal-rate block (SIM-16;
@@ -527,9 +530,23 @@ pub struct SetupResults {
     pub unclassified_samples: Option<usize>,
     /// The operations, in machining order.
     pub operations: Vec<OperationRow>,
+    /// What the estimated times include (SIM-08), for the tooltip of the
+    /// setup's total; empty when not given.
+    pub time_basis: String,
 }
 
 impl SetupResults {
+    /// The setup's estimated machining time, seconds: the sum over its
+    /// operations (SIM-08); `None` when no operation has one.
+    pub fn estimated_seconds(&self) -> Option<f64> {
+        let times: Vec<f64> = self
+            .operations
+            .iter()
+            .filter_map(|o| o.estimated_seconds)
+            .collect();
+        (!times.is_empty()).then(|| times.iter().sum())
+    }
+
     /// The numbers of a setup from its deviation, if it has one.
     pub fn new(
         setup: String,
@@ -552,6 +569,7 @@ impl SetupResults {
             unreachable_samples: None,
             unclassified_samples: None,
             operations,
+            time_basis: String::new(),
         };
         let Some(d) = deviation else {
             return r;
@@ -581,6 +599,13 @@ impl SetupResults {
 }
 
 impl SetupResults {
+    /// The numbers with `basis`, what the estimated times include (SIM-08).
+    #[must_use]
+    pub fn with_time_basis(mut self, basis: String) -> Self {
+        self.time_basis = basis;
+        self
+    }
+
     /// The numbers with the material left told apart by whether a tool can
     /// reach it (issue 478), from the comparison and its classes; unchanged
     /// when the run has none.
@@ -775,6 +800,8 @@ pub fn summarise(run: &Regeneration) -> Vec<SetupResults> {
         return Vec::new();
     };
     let tolerance = simulation.settings.cell.0;
+    let estimate = run.machining_estimate();
+    let basis = openchuck_app::machining_time::basis(&estimate);
     simulation
         .setups
         .iter()
@@ -799,10 +826,14 @@ pub fn summarise(run: &Regeneration) -> Vec<SetupResults> {
                                 .is_some_and(|op| openchuck_app::tool_load::warns(&op.strategy));
                             LoadRow::of(l, warned)
                         }),
+                        estimated_seconds: estimate
+                            .operation(&o.id.to_string())
+                            .map(|t| t.time.total()),
                     })
                     .collect(),
             )
             .with_reach(setup.deviation.as_deref(), setup.reach.as_ref())
+            .with_time_basis(basis.clone())
         })
         .collect()
 }
@@ -1237,17 +1268,31 @@ fn result_block(
     ui.add_space(6.0);
     ui.label(RichText::new("BY OPERATION").small().color(DARK.muted));
     egui::Grid::new(("results by operation", &r.setup))
-        .num_columns(4)
+        .num_columns(5)
         .striped(true)
         .show(ui, |ui| {
-            for h in ["Operation", "Moves", "Removed mm³", "Status"] {
+            for h in ["Operation", "Moves", "Removed mm³"] {
                 ui.label(RichText::new(h).small().color(DARK.muted));
             }
+            // A Tab stop, so what the estimate includes opens on keyboard
+            // focus too (UI-14).
+            let time = ui.add(
+                egui::Label::new(RichText::new("Time").small().color(DARK.muted))
+                    .sense(crate::focus::info_sense()),
+            );
+            crate::focus::focus_ring(ui, &time);
+            time.tip(if r.time_basis.is_empty() {
+                crate::shell::ESTIMATED_TIME_TIP
+            } else {
+                r.time_basis.as_str()
+            });
+            ui.label(RichText::new("Status").small().color(DARK.muted));
             ui.end_row();
             for o in &r.operations {
                 ui.label(&o.name);
                 ui.label(RichText::new(o.moves.to_string()).monospace());
                 ui.label(RichText::new(format!("{:.0}", o.removed)).monospace());
+                ui.label(RichText::new(time_text(o.estimated_seconds)).monospace());
                 if o.rapid_cuts > 0 {
                     ui.colored_label(DARK.error, format!("{} rapid cut(s)", o.rapid_cuts));
                 } else {
@@ -1255,8 +1300,27 @@ fn result_block(
                 }
                 ui.end_row();
             }
+            // One operation's time is the setup's: the total row is only
+            // drawn for more than one.
+            if r.operations.len() > 1 {
+                ui.label(RichText::new("Total").strong());
+                ui.label("");
+                ui.label("");
+                ui.label(
+                    RichText::new(time_text(r.estimated_seconds()))
+                        .strong()
+                        .monospace(),
+                );
+                ui.label("");
+                ui.end_row();
+            }
         });
     removal_rate_block(ui, r, go_to);
+}
+
+/// An estimated time as the setup sheet writes it, or a dash (SIM-08).
+pub fn time_text(seconds: Option<f64>) -> String {
+    seconds.map_or_else(|| "-".to_owned(), openchuck_app::machining_time::time_text)
 }
 
 /// The removal-rate block under BY OPERATION (SIM-16; decision record

@@ -1518,3 +1518,61 @@ fn req_sim_13_req_sim_08_programmed_time_is_the_playback_and_setup_sheet_figure(
     assert!(run.operation_summary(OperationId::new()).is_none());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// SIM-08, SET-08, GC-06: with a tool-change time and a rotary acceleration
+/// in the machine profile, an operation's estimated time is its programmed
+/// time, plus the tool change its program starts with, plus the time the A
+/// axis loses to its acceleration, worked out group by group as the rule of
+/// `openchuck_types::timing` gives it; each operation comment in the G-code
+/// gives its group's estimate, and the moves are unchanged. Without those
+/// values the estimate is the programmed time.
+#[test]
+fn req_sim_08_req_set_08_req_gc_06_the_estimate_adds_the_profiles_values() {
+    use openchuck_types::timing::{TimeLimits, group_time};
+    use openchuck_types::units::{RotaryAcceleration, Seconds};
+    let (dir, mut app, op) = project("estimate-run");
+    with_post(&mut app, "linuxcnc");
+    let plain = app.regenerate().unwrap();
+    let base = plain.operation_summary(op).unwrap();
+    assert_eq!(base.estimated_seconds, base.programmed_seconds);
+
+    let mut machine = MachineProfile::example_x_rotary();
+    machine.tool_change_time = Some(Seconds(30.0));
+    machine.max_rotary_acceleration = Some(RotaryAcceleration(100.0));
+    app.execute(Command::SetMachine(Some(Box::new(machine.clone()))))
+        .unwrap();
+    let run = app.regenerate().unwrap();
+    let limits = TimeLimits::of(&machine);
+    let mut expected = 0.0;
+    let mut comments = Vec::new();
+    let mut tool = None;
+    for group in &run.toolpath.groups {
+        let changes = tool != Some(group.tags.tool.clone());
+        tool = Some(group.tags.tool.clone());
+        let time = group_time(group, &limits, changes);
+        expected += time.total();
+        comments.push(format!("about {:.0} s", time.total()));
+    }
+    let summary = run.operation_summary(op).unwrap();
+    assert!((summary.estimated_seconds - expected).abs() < 1e-9);
+    assert!(summary.estimated_seconds >= summary.programmed_seconds + 30.0);
+    assert!((summary.programmed_seconds - base.programmed_seconds).abs() < 1e-9);
+    assert_eq!(run.machining_estimate().tool_changes(), 1);
+    let (_, gcode) = &run.gcode[0];
+    let mut from = 0;
+    for comment in &comments {
+        let at = gcode[from..]
+            .find(comment.as_str())
+            .unwrap_or_else(|| panic!("{comment} not in order in {gcode}"));
+        from += at + comment.len();
+    }
+    // The values change only the comments.
+    let moves = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter(|l| !l.contains('('))
+            .map(str::to_owned)
+            .collect()
+    };
+    assert_eq!(moves(gcode), moves(&plain.gcode[0].1));
+    std::fs::remove_dir_all(dir).unwrap();
+}

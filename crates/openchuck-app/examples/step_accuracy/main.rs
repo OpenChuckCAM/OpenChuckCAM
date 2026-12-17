@@ -1508,6 +1508,7 @@ impl Job<'_> {
             revision: None,
             generator: Some(format!("OpenChuckCAM {}", env!("CARGO_PKG_VERSION"))),
             work_offset: Some(format!("{:?}", setup.frame.work_offset.register)),
+            timing: Default::default(),
         })
     }
 

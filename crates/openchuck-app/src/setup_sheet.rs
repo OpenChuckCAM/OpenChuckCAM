@@ -779,14 +779,15 @@ impl SetupSheet {
     }
 
     /// Reads the sheet from `project`. With a `toolpath` (a regeneration's),
-    /// each operation shows its programmed time; without one the time column
+    /// each operation shows its estimated time; without one the time column
     /// is a dash.
     ///
-    /// The time is the sum of the toolpath's move durations: each move at the
-    /// feed the strategy gave it, with no acceleration, no tool change and no
-    /// rapid-traverse settling. It is not the SIM-08 estimate, which comes
-    /// with the machine simulation, and the sheet says so (decision record
-    /// 0028 item 4).
+    /// The time is the machining time estimate (SIM-08, decision record
+    /// 0751): the moves at their feeds within the machine's feed limits, the
+    /// rotary acceleration and the tool changes the machine profile gives.
+    /// The Job section gives the estimated total and the programmed time, the
+    /// moves alone (decision record 0028 item 3), and the Notes say what the
+    /// estimate includes.
     ///
     /// Each operation's tolerance is the one it is generated with, its own
     /// value or its strategy's default from `registry`, so a user checking
@@ -821,12 +822,19 @@ impl SetupSheet {
         part: &dyn Fn(&Setup) -> Option<PartExtent>,
         units: SheetUnits,
     ) -> Self {
+        let estimate = toolpath.map(|t| {
+            crate::machining_time::estimate(
+                t,
+                project
+                    .machine()
+                    .map(openchuck_types::timing::TimeLimits::of),
+            )
+        });
         let mut times: BTreeMap<String, f64> = BTreeMap::new();
-        if let Some(toolpath) = toolpath {
-            for group in &toolpath.groups {
-                let seconds: f64 = group.segments.iter().map(|s| s.duration.0).sum();
-                *times.entry(group.tags.operation.clone()).or_default() += seconds;
-            }
+        let mut programmed: BTreeMap<String, f64> = BTreeMap::new();
+        for o in estimate.iter().flat_map(|e| &e.operations) {
+            times.insert(o.operation.clone(), o.time.total());
+            programmed.insert(o.operation.clone(), o.time.moves);
         }
         let mut sections = Vec::new();
         if units == SheetUnits::Inches {
@@ -858,13 +866,16 @@ impl SetupSheet {
             ("Tools used".to_string(), used.len().to_string()),
         ];
         if toolpath.is_some() {
-            let total: f64 = project
-                .operations()
-                .iter()
-                .filter(|o| o.enabled)
-                .filter_map(|o| times.get(&o.id.to_string()))
-                .sum();
-            job.push(("Programmed time".to_string(), clock(total)));
+            let total = |of: &BTreeMap<String, f64>| -> f64 {
+                project
+                    .operations()
+                    .iter()
+                    .filter(|o| o.enabled)
+                    .filter_map(|o| of.get(&o.id.to_string()))
+                    .sum()
+            };
+            job.push(("Estimated time".to_string(), clock(total(&times))));
+            job.push(("Programmed time".to_string(), clock(total(&programmed))));
         }
         sections.push(SheetSection {
             heading: "Job".into(),
@@ -982,7 +993,7 @@ impl SetupSheet {
                     "Spindle rpm",
                     "Speed from",
                     "Tolerance",
-                    "Time",
+                    "Estimated time",
                 ]
                 .map(String::from)
                 .to_vec(),
@@ -1000,11 +1011,16 @@ impl SetupSheet {
 
         sections.push(SheetSection {
             heading: "Notes".into(),
-            body: SheetBody::Text(format!(
-                "Time is the sum of the toolpath's move durations at their programmed feeds. \
-                 It leaves out acceleration, tool changes and fixturing, and is not the \
-                 simulated estimate. {VERIFY_GCODE_NOTICE}"
-            )),
+            body: SheetBody::Text(match &estimate {
+                Some(estimate) => format!(
+                    "{} Programmed time is the moves alone at their programmed feeds. \
+                     {VERIFY_GCODE_NOTICE}",
+                    crate::machining_time::basis(estimate)
+                ),
+                None => format!(
+                    "Times are given once the toolpaths are generated. {VERIFY_GCODE_NOTICE}"
+                ),
+            }),
         });
 
         Self {

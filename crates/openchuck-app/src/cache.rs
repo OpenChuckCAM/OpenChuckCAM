@@ -529,7 +529,24 @@ pub(crate) fn operation_key(
         setup
     });
     feed(&mut bytes, "setup", &setup)?;
-    feed(&mut bytes, "machine", &project.machine())?;
+    // The rotary acceleration and the tool-change time are read only by the
+    // time estimate (SIM-08), which is worked out from the path when shown:
+    // changing them leaves every path as it was.
+    let machine = project.machine().map(|machine| {
+        let mut machine = machine.clone();
+        machine.max_rotary_acceleration = None;
+        machine.tool_change_time = None;
+        // Nor whether they were changed or confirmed (the editor records that
+        // in the provenance).
+        for field in [
+            openchuck_types::machine::ProfileField::RotaryAcceleration,
+            openchuck_types::machine::ProfileField::ToolChangeTime,
+        ] {
+            machine.provenance.remove(&field);
+        }
+        machine
+    });
+    feed(&mut bytes, "machine", &machine)?;
     feed(&mut bytes, "simulation", &project.simulation())?;
     let tool = operation
         .tool

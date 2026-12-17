@@ -32,7 +32,7 @@ TOOLS = {
 }
 
 # The built-in Makera Z1 profile as a project holds it (the same as testdata/projects/face_flow).
-MACHINE = """schema = 31
+MACHINE = """schema = 32
 
 [machine]
 name = "Makera Z1"

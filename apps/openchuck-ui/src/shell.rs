@@ -100,6 +100,7 @@ mod units_tests;
 
 use dock::DockTab;
 pub(crate) use frame::{chip, primary_button};
+pub(crate) use inspector::ESTIMATED_TIME_TIP;
 pub(crate) use marks::{mark, mark_beside, tick};
 
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
@@ -302,6 +303,8 @@ pub struct Shell {
     edit_guard: pending::Guard,
     /// The inspector's kept summary of the selected operation (issue #1186).
     summary_cache: inspector::SummaryCache,
+    /// The estimated times of the last run, for the tree (SIM-08).
+    estimate_cache: tree::EstimateCache,
     app: Option<Application>,
     /// The computer's physical memory, read once, which caps the memory for
     /// playback checkpoints at a quarter (decision record 0322 item 5).
@@ -553,6 +556,7 @@ impl Shell {
             logged_clicks: Vec::new(),
             edit_guard: pending::Guard::default(),
             summary_cache: inspector::SummaryCache::default(),
+            estimate_cache: tree::EstimateCache::default(),
             app: None,
             physical_memory: crate::memory::physical(),
             sent_title: String::new(),
@@ -824,6 +828,7 @@ impl Shell {
         self.selection.clear();
         self.run.clear();
         self.summary_cache.clear();
+        self.estimate_cache.clear();
         self.export.clear();
         self.play.clear();
         self.simulate_camera = None;

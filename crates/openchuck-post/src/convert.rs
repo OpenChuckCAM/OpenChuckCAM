@@ -7,6 +7,7 @@ use openchuck_types::geometry::Point3;
 use openchuck_types::ir::{MoveKind, Toolpath};
 use openchuck_types::kinematics::{AsRotaryFrame, axis_direction, machine_xyz};
 use openchuck_types::machine::ARange;
+use openchuck_types::timing::{TimeLimits, group_time};
 use openchuck_types::units::Degrees;
 
 use crate::error::{PostError, Result};
@@ -63,6 +64,10 @@ pub struct ConvertOptions<F> {
     /// one move (decision 0506, accepted; GC-04 option
     /// `combine_rotary_runs`). The motion and its time are unchanged.
     pub combine_rotary_runs: bool,
+    /// The machine values the time in each operation comment uses beyond the
+    /// moves' own durations: the rotary acceleration and the tool-change
+    /// time (SIM-08, GC-06). The default adds nothing to the moves.
+    pub timing: TimeLimits,
 }
 
 /// The last fed pure-A move written, which a following one may extend.
@@ -174,7 +179,10 @@ pub fn to_machine_program<F: AsRotaryFrame>(
                 reason: "must be a number greater than 0".into(),
             });
         }
-        let seconds: f64 = group.segments.iter().map(|s| s.duration.0).sum();
+        // The estimated time of the group (SIM-08, GC-06): its moves, the
+        // rotary acceleration and the tool change it starts with.
+        let changes_tool = current_tool != Some(tool.number);
+        let seconds = group_time(group, &options.timing, changes_tool).total();
         let operation = options
             .operation_names
             .get(&group.tags.operation)
@@ -384,10 +392,24 @@ pub fn to_machine_program<F: AsRotaryFrame>(
                 &runs,
                 g,
                 &group.tags.operation,
-                comment_index,
                 options.short_blocks,
                 options.feed_decimals,
             )?;
+            if options.short_blocks.mode == openchuck_types::machine::ShortBlockMode::SlowDown {
+                // The comment gives the time of the slowed moves.
+                let seconds = program
+                    .verification_path
+                    .groups
+                    .get(g)
+                    .map_or(0.0, |slowed| {
+                        group_time(slowed, &options.timing, changes_tool).total()
+                    });
+                if let Some(Step::Comment { text }) = program.steps.get_mut(comment_index)
+                    && let Some((head, _)) = text.rsplit_once(", about ")
+                {
+                    *text = format!("{head}, about {seconds:.0} s");
+                }
+            }
         }
         if options.a_range == ARange::Continuous && here.z >= options.safe_z {
             program.steps.push(Step::RotaryBoundary { at: here });
@@ -459,7 +481,6 @@ fn manage_group(
     runs: &[Vec<Block>],
     group: usize,
     operation: &str,
-    comment_index: usize,
     settings: crate::ShortBlockSettings,
     decimals: Option<u32>,
 ) -> Result<()> {
@@ -544,18 +565,6 @@ fn manage_group(
     }
     if !report.worst_window_ms.is_finite() {
         report.worst_window_ms = 0.0;
-    }
-    if settings.mode == openchuck_types::machine::ShortBlockMode::SlowDown {
-        let seconds = program
-            .verification_path
-            .groups
-            .get(group)
-            .map_or(0.0, |g| g.segments.iter().map(|s| s.duration.0).sum());
-        if let Some(Step::Comment { text }) = program.steps.get_mut(comment_index)
-            && let Some((head, _)) = text.rsplit_once(", about ")
-        {
-            *text = format!("{head}, about {seconds:.0} s");
-        }
     }
     program.short_blocks.push(report);
     Ok(())

@@ -62,7 +62,7 @@ Left, not classified
 
 A hairline slit or fold the model closes (a gap under about two simulation cells thick, 0.2 mm at the default cell) is not enclosed material: the simulation cannot say how much is left in it. It is left out of all the numbers above and the distribution, drawn as **Not measured**, and a note in **Messages** (topic **Mesh check**) says how many places, how much surface and where, as X from the work zero and a share of the part's length. The note is a warning when they are one percent or more of the surface. Fix it in the model: a real cavity two cells or more across still counts as enclosed.
 
-**DEVIATION DISTRIBUTION** splits the surface into bands, with how many points fall in each; untick a band to hide it on the part, or type a range in **Show only from** and **to**. **BY OPERATION** lists each operation's moves and the volume it removed, and says **Clean**, or how many rapid moves cut deeper than one cell into the stock: such a rapid move is a fault in the toolpath.
+**DEVIATION DISTRIBUTION** splits the surface into bands, with how many points fall in each; untick a band to hide it on the part, or type a range in **Show only from** and **to**. **BY OPERATION** lists each operation's moves, the volume it removed and its estimated **Time**, with a **Total** row when the setup has more than one operation, and says **Clean**, or how many rapid moves cut deeper than one cell into the stock: such a rapid move is a fault in the toolpath.
 
 ## Tool load and removal rate
 
@@ -98,3 +98,14 @@ The simulation does not model the chuck, a tailstock, the tool holder or the mac
 The **Playback** tab plays the program: step through it move by move or operation by operation, play it at up to 10 000 times its speed, or set it to play the whole program in 10 s or 60 s. **Go to move** jumps to a move. **Turn part with A** turns the part, as the machine does, instead of the tool. Drag under the timeline to set a window of moves to play and show.
 
 The time shown is the programmed time, the moves at their programmed feeds; it is not an estimate of how long the machine takes.
+
+## Estimated machining time
+
+Once the toolpaths are generated, the program estimates how long the machine will take, for each operation and in total. The operations list shows each operation's estimate beside its tool and the total in the **Operations** heading; the operation's **Result summary**, the **Results** tab, the setup sheet and the comment at the start of each operation in the G-code give the same figure.
+
+The estimate starts from the programmed time, the moves at their feeds within the machine's feed limits, and adds two things the [machine profile](../reference/machine-profiles.md) can give:
+
+- **Rotary acceleration.** The A axis cannot change its speed at once. Each time it speeds up, slows down or turns back, the estimate adds the time it loses; a move too short to reach its own speed is given the time of the speed it does reach. Left blank in the profile, no limit is assumed and nothing is added.
+- **Tool-change time.** It is added for each tool change: at the start of each setup's program, and wherever the next operation uses another tool. Left blank, tool changes add nothing.
+
+In the operations tree a time is in italics once it no longer holds: the operation has changed since it was generated, or (for the total in the **Operations** header) an operation was added, deleted, turned on or off or changed, or the machine profile's rotary acceleration or tool-change time was changed. Changing those two values leaves every toolpath up to date: the next generation reuses them all and only the times change. The tooltip of the **Time** heading in the **Results** tab, and the setup sheet's notes, say which of the two were used. The estimate leaves out the linear axes' acceleration and the time to load and fix the part, so the machine may take longer. A program written with **Short moves** set to **Slow down** gives the slowed time in its comments. It is an estimate, not a promise of how long the machine takes.

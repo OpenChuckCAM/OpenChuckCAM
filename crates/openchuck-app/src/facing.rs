@@ -602,6 +602,7 @@ mod tests {
             revision: None,
             generator: None,
             work_offset: Some("G54".into()),
+            timing: Default::default(),
         };
 
         let mut definition = builtin(name).unwrap().unwrap();

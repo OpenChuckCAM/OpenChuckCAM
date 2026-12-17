@@ -70,6 +70,9 @@ X and Y feed, Z feed, A feed
 X and Y rapid, Z rapid, A rapid
 : The rapid move speeds, used to estimate the program's time.
 
+Rotary acceleration
+: Optional. The highest acceleration of the A axis, in degrees per second squared. Only the [estimated machining time](../concepts/simulation.md#estimated-machining-time) uses it: each time A speeds up, slows down or turns back it loses a little time. Left blank, no limit is assumed. It never changes the G-code.
+
 A in the feed word
 : How the controller reads the F word on a move that turns A and moves X, Y or Z at the same time: **separate** (LinuxCNC's rule) or **makera** (the Makera Z1's rule). It must match the feed rule of the post you export with. The program does not check that they match, so keep them consistent yourself.
 
@@ -88,6 +91,9 @@ Minimum clearance radius
 
 Highest tool number
 : The highest T number the controller accepts. Exporting refuses a tool numbered outside 1 to this value.
+
+Tool-change time
+: Optional. How long one tool change takes on the machine, in seconds. The [estimated machining time](../concepts/simulation.md#estimated-machining-time) adds it for each tool change the program makes. Left blank, tool changes take no time in the estimate.
 
 Lowest spindle speed, Highest spindle speed
 : The spindle speed range, in rpm. An operation whose speed is outside it cannot be posted until you change the speed.
@@ -127,6 +133,7 @@ Recommended minimum safe Z
 | Tool length measurement | Automatic (tool setter) | yes |
 | Spindle to axis | 72.0 mm (from the collet face, at the top of the Z travel) | yes |
 | Recommended minimum safe Z | 45 mm | yes (for the supplied chuck with its jaws reversed and fully open) |
+| Rotary acceleration, Tool-change time | not given | not known yet: time a tool change and enter both on your copy of the profile if you want them in the estimate |
 
 Every value is confirmed on the project owner's machine (firmware 1.1.3, with the supplied chuck), not on yours. Check them on your machine before you rely on them.
 

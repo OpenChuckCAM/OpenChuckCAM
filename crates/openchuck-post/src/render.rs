@@ -49,6 +49,10 @@ pub struct PostJob {
     /// The setup's work offset register (`G54` to `G59`), which replaces the
     /// post's own `work_offset` when given (SET-05).
     pub work_offset: Option<String>,
+    /// The machine's rotary acceleration and tool-change time, which the
+    /// time in each operation comment adds to the moves (SIM-08, GC-06). The
+    /// default adds nothing.
+    pub timing: openchuck_types::timing::TimeLimits,
 }
 
 /// The result of posting.
@@ -488,6 +492,7 @@ impl PostProcessor for TemplatePost {
             operation_names: job.operation_names.clone(),
             operation_spindle: job.operation_spindle.clone(),
             combine_rotary_runs: d.options.combine_rotary_runs,
+            timing: job.timing,
         };
         let mut program = to_machine_program(toolpath, &convert)?;
         for r in &mut program.short_blocks {

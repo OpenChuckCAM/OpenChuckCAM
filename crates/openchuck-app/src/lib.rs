@@ -48,6 +48,7 @@ pub mod library;
 pub mod machine_edit;
 pub mod machine_library;
 pub mod machine_view;
+pub mod machining_time;
 pub mod materials;
 mod memo;
 pub mod memory;

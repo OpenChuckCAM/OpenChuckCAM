@@ -174,6 +174,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             operation_names: BTreeMap::new(),
             operation_spindle: BTreeMap::new(),
             combine_rotary_runs: false,
+            timing: Default::default(),
         };
         let result = to_machine_program(&path, &options)?;
         let blocks: usize = path.groups.iter().map(|g| g.segments.len()).sum();

@@ -87,6 +87,11 @@ unit!(
     Seconds,
     "s"
 );
+unit!(
+    /// A rotary acceleration in degrees per second squared (SET-08).
+    RotaryAcceleration,
+    "deg/s²"
+);
 
 impl Degrees {
     /// The angle in radians.

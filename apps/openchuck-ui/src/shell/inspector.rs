@@ -988,6 +988,7 @@ impl Shell {
             Some((
                 self.summary_cache.get(r, id)?,
                 app.operation_summary_is_outdated(r, id),
+                app.estimated_time_is_outdated(r, id),
             ))
         });
         let mut delete = false;
@@ -1079,8 +1080,8 @@ impl Shell {
 
         // The result summary (SIM-13): from the last generation, dimmed and
         // said so while the operation has changed since; hidden before one.
-        if let Some((summary, outdated)) = result {
-            result_summary(ui, id, &summary, outdated);
+        if let Some((summary, outdated, estimate_outdated)) = result {
+            result_summary(ui, id, &summary, outdated, estimate_outdated);
         }
 
         // The Geometry section: the roles, with the selection warnings under
@@ -1326,14 +1327,29 @@ fn members(
     }
 }
 
-/// The "Result summary" grid of an operation (SIM-13): the five values in
-/// large numbers, two by three, as the last generation made them. While the
-/// operation has changed since, it is dimmed under a line saying so (UI-11).
+/// The tooltip of an operation's estimated time (SIM-08).
+pub(crate) const ESTIMATED_TIME_TIP: &str = "The programmed time, with the rotary acceleration and \
+     the tool changes the machine profile gives; an estimate, not the machine's real time";
+
+/// The line over the Result summary while only its estimated time no longer
+/// holds: the machine's estimate values changed, which leaves the paths up to
+/// date (SIM-08).
+pub(crate) const ESTIMATE_VALUES_CHANGED: &str = "Estimated time from the last generation; the machine's rotary acceleration or \
+     tool-change time has changed since";
+
+/// The "Result summary" grid of an operation (SIM-13): the five values and
+/// the estimated time (SIM-08) in large numbers, two by three, as the last
+/// generation made them. While the operation has changed since
+/// (`outdated`), it is dimmed under a line saying so (UI-11); while only the
+/// estimated time no longer holds (`estimate_outdated`, the machine's
+/// estimate values changed), that figure alone is dimmed, under a line
+/// saying why.
 fn result_summary(
     ui: &mut egui::Ui,
     id: OperationId,
     summary: &openchuck_app::operation_summary::OperationSummary,
     outdated: bool,
+    estimate_outdated: bool,
 ) {
     ui.label(RichText::new("Result summary").small().color(DARK.muted));
     if outdated {
@@ -1342,8 +1358,14 @@ fn result_summary(
                 .small()
                 .color(DARK.warning),
         );
+    } else if estimate_outdated {
+        ui.label(
+            RichText::new(ESTIMATE_VALUES_CHANGED)
+                .small()
+                .color(DARK.warning),
+        );
     }
-    let cells: [(&str, String, &str); 5] = [
+    let cells: [(&str, String, &str); 6] = [
         (
             "Moves",
             summary.moves.to_string(),
@@ -1369,6 +1391,11 @@ fn result_summary(
             summary.programmed_time_text(),
             "The moves at their programmed feeds; not the machine's real time",
         ),
+        (
+            "Estimated time",
+            summary.estimated_time_text(),
+            ESTIMATED_TIME_TIP,
+        ),
     ];
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -1381,6 +1408,9 @@ fn result_summary(
             .show(ui, |ui| {
                 for (i, (label, value, tip)) in cells.iter().enumerate() {
                     ui.horizontal(|ui| {
+                        if estimate_outdated && !outdated && *label == "Estimated time" {
+                            ui.multiply_opacity(super::out_of_date::STALE_OPACITY);
+                        }
                         // A Tab stop, so the tooltip opens on keyboard focus too (UI-14).
                         let number = ui.add(
                             egui::Label::new(RichText::new(value).size(14.0).strong())

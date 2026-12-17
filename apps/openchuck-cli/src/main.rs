@@ -551,11 +551,21 @@ fn run_lines(
             .into_iter()
             .map(|g| format!("note: {}", g.text)),
     );
-    // One line per generated operation with its five values (SIM-13).
+    // One line per generated operation with its five values and its
+    // estimated time (SIM-13, SIM-08).
     lines.extend(project.operations().iter().filter_map(|o| {
         run.operation_summary(o.id)
             .map(|s| format!("summary: operation '{}': {}", o.name, s.line()))
     }));
+    // The whole run's estimated time and what it includes (SIM-08).
+    if !run.toolpath.groups.is_empty() {
+        let estimate = run.machining_estimate();
+        lines.push(format!(
+            "estimate: {} in all. {}",
+            openchuck_app::machining_time::time_text(estimate.total().total()),
+            openchuck_app::machining_time::basis(&estimate)
+        ));
+    }
     lines
 }
 

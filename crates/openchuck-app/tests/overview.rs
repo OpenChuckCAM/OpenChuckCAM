@@ -1711,6 +1711,90 @@ fn req_ui_11_req_gc_07_a_rename_keeps_every_operation_up_to_date() {
 }
 
 #[test]
+fn req_sim_08_req_set_08_the_estimate_values_leave_the_paths_up_to_date() {
+    // The rotary acceleration and the tool-change time are read only by the
+    // time estimate: changing them makes no operation out of date and the next
+    // run reuses every path, but the last run's estimate is marked as no
+    // longer holding until then (decision 0751).
+    let mut f = fixture("estimate-values", "cube_ascii.stl");
+    let one = f.add_operation("Ring", "one_ring");
+    let two = f.add_operation("Ring again", "one_ring");
+    let run = Arc::new(f.app.simulate().unwrap());
+    assert!(!f.app.estimate_limits_changed(&run));
+    assert!(!f.app.estimated_total_is_outdated(&run));
+    assert!(!f.app.estimated_time_is_outdated(&run, one));
+
+    // Set through the machine editor, which also records each value as
+    // changed by the user in the profile's provenance.
+    use openchuck_app::machine_edit::{confirm_value, fields, set_machine_field};
+    let machine = f.app.project().machine().unwrap().clone();
+    let machine = set_machine_field(
+        &machine,
+        fields::TOOL_CHANGE_TIME,
+        Some(&ParameterValue::Number(12.0)),
+    )
+    .unwrap();
+    let machine = set_machine_field(
+        &machine,
+        fields::MAX_ROTARY_ACCELERATION,
+        Some(&ParameterValue::Number(500.0)),
+    )
+    .unwrap();
+    assert!(
+        machine
+            .provenance
+            .contains_key(&openchuck_types::machine::ProfileField::ToolChangeTime),
+        "the editor records the change"
+    );
+    f.app
+        .execute(Command::SetMachine(Some(Box::new(machine))))
+        .unwrap();
+    let o = f.overview();
+    assert_eq!(f.state(&o, one), ItemState::UpToDate);
+    assert_eq!(f.state(&o, two), ItemState::UpToDate);
+    assert!(o.stale.is_empty());
+    assert!(f.app.estimate_limits_changed(&run));
+    assert!(f.app.estimated_time_is_outdated(&run, one));
+    assert!(f.app.estimated_total_is_outdated(&run));
+
+    let again = Arc::new(f.app.regenerate().unwrap());
+    assert!(again.generated.is_empty());
+    assert_eq!(again.reused, [one, two]);
+    assert_eq!(again.toolpath, run.toolpath);
+    assert!(!f.app.estimated_total_is_outdated(&again));
+
+    // Confirming a value on the machine changes only its provenance: still up
+    // to date, and the estimate still holds.
+    let machine = confirm_value(
+        f.app.project().machine().unwrap(),
+        openchuck_types::machine::ProfileField::ToolChangeTime,
+        "timed on the machine",
+    )
+    .unwrap();
+    f.app
+        .execute(Command::SetMachine(Some(Box::new(machine))))
+        .unwrap();
+    let o = f.overview();
+    assert_eq!(f.state(&o, one), ItemState::UpToDate);
+    assert!(o.stale.is_empty());
+    assert!(!f.app.estimated_total_is_outdated(&again));
+    assert!(
+        again.machining_estimate().total().total() > run.machining_estimate().total().total(),
+        "the new values are in the new run's estimate"
+    );
+
+    // Turning an operation off leaves the other's time as it was, but not
+    // the total.
+    let mut off = f.app.project().operation(two).unwrap().clone();
+    off.enabled = false;
+    f.app
+        .execute(Command::Replace(Item::Operation(off)))
+        .unwrap();
+    assert!(!f.app.estimated_time_is_outdated(&again, one));
+    assert!(f.app.estimated_total_is_outdated(&again));
+}
+
+#[test]
 fn req_ui_11_renaming_a_setup_keeps_its_operations_up_to_date() {
     let mut f = fixture("rename-setup", "cube_ascii.stl");
     let one = f.add_operation("Ring", "one_ring");

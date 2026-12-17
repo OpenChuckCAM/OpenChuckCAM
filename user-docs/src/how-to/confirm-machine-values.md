@@ -26,6 +26,8 @@ These are the program's own instructions, from the triangle's tooltip:
 | Spindle to axis | With the spindle at home, measure from the collet nose down to the chuck centre; or add the probe's stick-out to the distance from home down to the axis measured with the probe. |
 | Recommended minimum safe Z | Check that the safe Z clears the chuck, the jaws and the part on your machine. |
 | Tool length measurement | Check in the controller's documents whether it measures each tool on a tool setter and offsets it. |
+| Rotary acceleration | Take it from the controller's A-axis acceleration setting or the machine's documents. Only the time estimate uses it. |
+| Tool-change time | Time a tool change on the machine, from the end of one cut to the start of the next. Only the time estimate uses it. |
 | Minimum block time | Run the block-rate air cut and record the shortest smooth setting, the firmware and how the program is sent. |
 | Block window | Take the planner queue depth from the controller's documents; 1 checks each block. |
 

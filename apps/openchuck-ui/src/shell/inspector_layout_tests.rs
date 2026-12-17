@@ -748,3 +748,163 @@ fn req_nfr_04_the_summary_cache_does_not_keep_a_superseded_run_alive() {
     assert!(cache.get(&second, op).is_some());
     assert_eq!(cache.computed(), 2, "a new run is worked out afresh");
 }
+
+/// SIM-08, NFR-04: once generated, the tree shows the run's estimated times,
+/// worked out once per run however often it repaints, and the operation's
+/// summary gives the same estimate; a new run works them out afresh, and the
+/// cache holds the run weakly.
+#[test]
+fn req_sim_08_req_nfr_04_the_tree_keeps_the_estimated_times_between_repaints() {
+    let mut rig = super::pending_edit_tests::generated("tree-estimate-cache");
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    let first = rig.shell.estimate_cache.computed();
+    assert_eq!(first, 1, "the first draw works the times out");
+    for _ in 0..5 {
+        rig.frame(Vec::new());
+    }
+    assert_eq!(rig.shell.estimate_cache.computed(), first);
+    let run = std::sync::Arc::clone(rig.shell.run.last().unwrap());
+    let times = rig.shell.estimate_cache.get(&run);
+    let seconds = times.by_operation[&op];
+    assert!(seconds > 0.0);
+    let summary = run.operation_summary(op).unwrap();
+    assert!((summary.estimated_seconds - seconds).abs() < 1e-9);
+    assert!(times.total >= seconds);
+    assert!(
+        times.basis.contains("not the machine's real time"),
+        "{}",
+        times.basis
+    );
+
+    let mut cache = super::tree::EstimateCache::default();
+    let another = std::sync::Arc::new((*run).clone());
+    let _ = cache.get(&another);
+    let _ = cache.get(&another);
+    assert_eq!(cache.computed(), 1, "kept for the same run");
+    let weak = std::sync::Arc::downgrade(&another);
+    drop(another);
+    assert!(weak.upgrade().is_none(), "held weakly");
+    let _ = cache.get(&run);
+    assert_eq!(cache.computed(), 2, "a new run is worked out afresh");
+}
+
+/// Each painted estimated time in the project panel (left of x 260) with
+/// whether it is in italics, top to bottom.
+fn panel_times(rig: &Rig, text: &str) -> Vec<bool> {
+    fn walk(shape: &egui::Shape, text: &str, out: &mut Vec<(f32, bool)>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == text && t.pos.x < 260.0 => out.push((
+                t.pos.y,
+                t.galley.job.sections.iter().any(|s| s.format.italics),
+            )),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    rig.shapes
+        .iter()
+        .for_each(|s| walk(&s.shape, text, &mut out));
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.into_iter().map(|(_, italic)| italic).collect()
+}
+
+/// SIM-08, UI-11: the Operations header's total and an operation's time are
+/// in italics once they no longer hold: after the machine's estimate values
+/// change (both), or after an operation is turned off (the total; the other
+/// operations' times still hold).
+#[test]
+fn req_sim_08_the_tree_marks_an_estimate_that_no_longer_holds() {
+    let mut rig = super::pending_edit_tests::generated("tree-estimate-stale");
+    let run = std::sync::Arc::clone(rig.shell.run.last().unwrap());
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    let total = openchuck_app::machining_time::time_text(rig.shell.estimate_cache.get(&run).total);
+    rig.frame(Vec::new());
+    // One operation: the header's total and the operation's row.
+    assert_eq!(panel_times(&rig, &total), [false, false]);
+
+    let app = rig.shell.app.as_mut().unwrap();
+    let mut machine = app.project().machine().unwrap().clone();
+    machine.tool_change_time = Some(openchuck_app::machining_time::Seconds(12.0));
+    app.execute(Command::SetMachine(Some(Box::new(machine))))
+        .unwrap();
+    rig.frame(Vec::new());
+    assert_eq!(panel_times(&rig, &total), [true, true]);
+
+    let app = rig.shell.app.as_mut().unwrap();
+    app.undo().unwrap();
+    let mut operation = app.project().operation(op).unwrap().clone();
+    operation.enabled = false;
+    app.execute(Command::Replace(openchuck_app::project::Item::Operation(
+        operation,
+    )))
+    .unwrap();
+    rig.frame(Vec::new());
+    assert_eq!(panel_times(&rig, &total).first(), Some(&true), "the total");
+}
+
+/// The alpha each painted copy of `text` in the inspector (right of x 1000)
+/// is drawn with: the highest of its glyphs' (the painter folds a dimmed
+/// scope's opacity into them).
+fn inspector_alpha(rig: &Rig, text: &str) -> Vec<u8> {
+    fn walk(shape: &egui::Shape, text: &str, out: &mut Vec<u8>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == text && t.pos.x > 1000.0 => {
+                out.push(
+                    t.galley
+                        .rows
+                        .iter()
+                        .flat_map(|r| r.row.visuals.mesh.vertices.iter())
+                        .map(|v| v.color.a())
+                        .max()
+                        .unwrap_or(0),
+                );
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    rig.shapes
+        .iter()
+        .for_each(|s| walk(&s.shape, text, &mut out));
+    out
+}
+
+/// SIM-08, UI-11: once the machine's estimate values change, the paths stay
+/// up to date, so the Result summary is not dimmed as a whole; its Estimated
+/// time alone is dimmed, under a line saying why, as the tree marks it.
+#[test]
+fn req_sim_08_the_result_summary_marks_an_estimate_the_machine_values_changed() {
+    let mut rig = super::pending_edit_tests::generated("inspector-estimate-stale");
+    let op = rig.shell.app.as_ref().unwrap().project().operations()[0].id;
+    rig.shell.selected = Some(Selection::Operation(op));
+    rig.frame(Vec::new());
+    let run = std::sync::Arc::clone(rig.shell.run.last().unwrap());
+    let summary = run.operation_summary(op).unwrap();
+    let estimated = summary.estimated_time_text();
+    let moves = summary.moves.to_string();
+    // The last copy painted: with no estimate values in the run's machine,
+    // the Programmed time cell, painted before it, shows the same figure.
+    let alpha = |rig: &Rig, text: &str| {
+        let all = inspector_alpha(rig, text);
+        *all.last()
+            .unwrap_or_else(|| panic!("{text:?} is not in the inspector"))
+    };
+    assert!(!rig.shows(super::inspector::ESTIMATE_VALUES_CHANGED));
+    assert_eq!(alpha(&rig, &estimated), alpha(&rig, &moves));
+
+    let app = rig.shell.app.as_mut().unwrap();
+    let mut machine = app.project().machine().unwrap().clone();
+    machine.tool_change_time = Some(openchuck_app::machining_time::Seconds(60.0));
+    app.execute(Command::SetMachine(Some(Box::new(machine))))
+        .unwrap();
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    assert!(rig.shows(super::inspector::ESTIMATE_VALUES_CHANGED));
+    assert!(!rig.shows("this operation has changed since"));
+    assert!(
+        alpha(&rig, &estimated) < alpha(&rig, &moves),
+        "the estimated time alone is dimmed"
+    );
+}

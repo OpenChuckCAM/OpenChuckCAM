@@ -72,6 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         revision: None,
         generator: None,
         work_offset: Some("G54".into()),
+        timing: Default::default(),
     };
     let post = TemplatePost::new(builtin("linuxcnc").ok_or("missing LinuxCNC post")??);
     for (name, mode) in [

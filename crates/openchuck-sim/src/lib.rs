@@ -22,6 +22,9 @@
 //! - [`ToolLoad`]: what each move removed, and its summary against a limit
 //!   ([`LoadSummary`]): the engaged length, the cut section and the removal
 //!   rate (SIM-16).
+//! - [`MachiningEstimate`]: the machining time per operation and in total,
+//!   from the moves, the rotary acceleration limit and the tool changes
+//!   (SIM-08).
 //!
 //! Results never depend on the thread count (NFR-06): work runs on the
 //! caller's rayon pool in fixed pieces, each column is cut alone, and span
@@ -37,6 +40,7 @@ mod reach;
 mod sample;
 mod simulation;
 mod span;
+mod timing;
 
 pub use deviation::{
     Classify, Deviation, DeviationOptions, DeviationPoint, Leftover, MAX_DEVIATION_SAMPLES,
@@ -50,3 +54,4 @@ pub use reach::{Reach, ReachClass, ReachOptions, classify_reach};
 pub use sample::{MAX_SAMPLES_PER_MOVE, Sampling, sample_move};
 pub use simulation::{BATCH_POSES, Checkpoint, GroupResult, RapidCut, Simulator};
 pub use span::{MAX_SPANS, Spans, ToolSolid, cut_spans};
+pub use timing::{MachiningEstimate, OperationTime};

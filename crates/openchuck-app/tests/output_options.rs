@@ -695,7 +695,7 @@ fn req_gc_12_the_sheet_describes_each_setups_stock_and_work_offset() {
 }
 
 #[test]
-fn req_gc_12_times_come_from_the_toolpath_and_are_labelled_as_programmed_time() {
+fn req_gc_12_req_sim_08_times_come_from_the_toolpath_and_are_labelled_as_estimated() {
     let (dir, mut app) = sheet_project();
     app.set_post(None);
     let result = app.regenerate().unwrap();
@@ -705,8 +705,9 @@ fn req_gc_12_times_come_from_the_toolpath_and_are_labelled_as_programmed_time() 
         assert!(row[8].contains(':'), "a time in m:ss: {row:?}");
     }
     let html = sheet.to_html();
+    assert!(html.contains("Estimated time"));
     assert!(html.contains("Programmed time"));
-    assert!(html.contains("not the simulated estimate"));
+    assert!(html.contains("It is an estimate, not the machine&#39;s real time"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

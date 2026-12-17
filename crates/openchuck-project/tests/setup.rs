@@ -727,3 +727,55 @@ fn req_nfr_07_bad_clearance_rules_are_refused_by_the_project() {
     let error = project.replace(Item::Setup(setup)).unwrap_err().to_string();
     assert!(error.contains("clearance_rules.min_radius"), "{error}");
 }
+
+/// The machine copy's rotary acceleration and tool-change time survive save
+/// and load; a schema 31 project reads with neither, so its estimate is
+/// unchanged; a schema 31 machine file that already has one is refused
+/// (decision 0751; SET-08, SIM-08, PRJ-04, GC-07).
+#[test]
+fn req_set_08_req_sim_08_req_prj_04_time_estimate_values_need_project_schema_32() {
+    use openchuck_types::units::{RotaryAcceleration, Seconds};
+    let dir = temp_dir("time-estimate-schema");
+    let mut project = project_with(&all_stocks()[..1]);
+    project.set_machine(Some(z1())).unwrap();
+    file::save(&project, &dir).unwrap();
+    let machine_path = dir.join(file::MACHINE_FILE);
+    let old = format!("schema = {}", file::SCHEMA);
+    let text = std::fs::read_to_string(&machine_path).unwrap();
+    assert!(!text.contains("max_rotary_acceleration"), "{text}");
+    assert!(!text.contains("tool_change_time"), "{text}");
+    std::fs::write(&machine_path, text.replacen(&old, "schema = 31", 1)).unwrap();
+    let loaded = file::load(&dir).unwrap();
+    assert_eq!(loaded.machine().unwrap().max_rotary_acceleration, None);
+    assert_eq!(loaded.machine().unwrap().tool_change_time, None);
+
+    let mut machine = z1();
+    machine.max_rotary_acceleration = Some(RotaryAcceleration(800.0));
+    machine.tool_change_time = Some(Seconds(14.0));
+    project.set_machine(Some(machine)).unwrap();
+    file::save(&project, &dir).unwrap();
+    assert_eq!(file::load(&dir).unwrap(), project);
+
+    for (field, other) in [
+        ("max_rotary_acceleration", "tool_change_time"),
+        ("tool_change_time", "max_rotary_acceleration"),
+    ] {
+        let mut machine = z1();
+        if field == "max_rotary_acceleration" {
+            machine.max_rotary_acceleration = Some(RotaryAcceleration(800.0));
+        } else {
+            machine.tool_change_time = Some(Seconds(14.0));
+        }
+        project.set_machine(Some(machine)).unwrap();
+        file::save(&project, &dir).unwrap();
+        let text = std::fs::read_to_string(&machine_path).unwrap();
+        assert!(!text.contains(other), "{text}");
+        std::fs::write(&machine_path, text.replacen(&old, "schema = 31", 1)).unwrap();
+        let error = file::load(&dir).unwrap_err().to_string();
+        assert!(
+            error.contains(field) && error.contains("schema 32"),
+            "{field}: {error}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
