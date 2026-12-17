@@ -2,7 +2,7 @@
 
 - **Status:** Accepted by the project owner on 15 Dec 2026, relayed (decision 0049): both kinds of estimate are to be built, step 2 (the machining time, SIM-08) first. The plan was proposed on 6 Dec 2026 and accepted on 11 Dec 2026. Step 2 is built (*Step 2 as built*, below); steps 3 to 7 are not.
 - **Number:** 0751, the next free number across `main` and the unmerged branches (0750 the highest). Project schema 32 and machine profile schema 9 (step 2); no spike.
-- **Open items:** OI-890 and OI-1720 stay open for steps 3 and 4. OI-9955 is closed by step 2. New: OI-2357 (the Makera Z1 has no tool-change time or A acceleration yet). OI-107 is updated: SET-08 is built, the Z1's value waits with OI-2357.
+- **Open items:** OI-890 and OI-1720 stay open for steps 3 and 4. OI-2350 is closed by step 2. New: OI-2361 (the Makera Z1 has no tool-change time or A acceleration yet). OI-107 is updated: SET-08 is built, the Z1's value waits with OI-2361.
 - **Requirements:** UI-09, INT-04, NFR-04, SIM-08 (P2), SET-08 (P2), GC-06, GC-12, GC-07, NFR-06, NFR-12. Neither `requirements.md` nor `architecture.md` is edited.
 - **Issues:** #1001 (part A is step 2; part B, steps 3 to 5, follows).
 - **Amends:** decision 0028 item 3 and 0748 item 4: the setup sheet, the operation summary and the G-code comments now give the estimated time beside, or in place of, the programmed time. Step 4 will amend [decision 0218](0218-one-progress-figure-and-the-job-in-the-status-bar.md), whose "time-based estimates: not chosen" changes for display only; that is not built yet.
@@ -32,9 +32,9 @@ Size: one record, then two or three pull requests (SIM-08; weights; run-time est
 The machine profile gains two optional values, each written only when set and each with its provenance (UI-13):
 
 - `max_rotary_acceleration`, deg/s² (SET-08): finite and above zero. Unset, no limit is assumed.
-- `tool_change_time`, seconds: finite and at least zero. Unset, a tool change takes no time in the estimate. This settles OI-9955: SIM-08's "and tool changes" stands, and the time is a machine-profile value.
+- `tool_change_time`, seconds: finite and at least zero. Unset, a tool change takes no time in the estimate. This settles OI-2350: SIM-08's "and tool changes" stands, and the time is a machine-profile value.
 
-Only the estimate uses them; neither changes a position, a feed word or any other G-code byte. The machine editor shows them under *Maximum feeds* and *Tools and spindle*; the machine panel lists them when given. The built-in Makera Z1 gives neither (OI-107, OI-2357), so on the Z1 the estimate equals the programmed time until the user enters them. Format: project schema 32 and machine profile schema 9; the step from 31 (8) changes only the number and refuses an older file that already holds either value.
+Only the estimate uses them; neither changes a position, a feed word or any other G-code byte. The machine editor shows them under *Maximum feeds* and *Tools and spindle*; the machine panel lists them when given. The built-in Makera Z1 gives neither (OI-107, OI-2361), so on the Z1 the estimate equals the programmed time until the user enters them. Format: project schema 32 and machine profile schema 9; the step from 31 (8) changes only the number and refuses an older file that already holds either value.
 
 ### The estimate of a group
 
@@ -89,4 +89,4 @@ Environment: the cloud container (Linux, 4 cores), debug builds, `cargo nextest`
 - **Format:** `openchuck-project` `setup::req_set_08_req_sim_08_req_prj_04_time_estimate_values_need_project_schema_32` and `machines::tests::req_set_08_req_sim_08_the_time_estimate_values_need_profile_schema_9`; `openchuck-types` `data::req_set_08_req_sim_08_a_profile_can_give_a_rotary_acceleration_and_a_tool_change_time` and `req_nfr_07_a_bad_rotary_acceleration_or_tool_change_time_is_refused`.
 - **Surfaces:** `openchuck-app` `machining_time::tests::req_sim_08_the_basis_says_what_the_estimate_includes`, `operation_summary::line_tests::req_sim_13_req_sim_08_the_line_names_the_five_values_and_the_estimate`, `output_options::req_gc_12_req_sim_08_times_come_from_the_toolpath_and_are_labelled_as_estimated`; `openchuck-ui` `inspector_layout_tests::req_sim_08_req_nfr_04_the_tree_keeps_the_estimated_times_between_repaints` `req_sim_08_the_tree_marks_an_estimate_that_no_longer_holds` and `req_sim_08_the_result_summary_marks_an_estimate_the_machine_values_changed`; `openchuck-app` `overview::req_sim_08_req_set_08_the_estimate_values_leave_the_paths_up_to_date`; the setup sheet snapshots (`testdata/golden/setup_sheet/`) re-blessed for the new column, Job rows and Notes.
 - **Golden G-code** is unchanged: the built-in profiles give neither value.
-- **Not verified:** the tree, inspector and Results layout in a running window at 280 to 520 px (the narrowest-inspector test of the Results block passes); the model against a timed run on a machine (OI-2357); the command line's lines end to end (their text is unit-tested).
+- **Not verified:** the tree, inspector and Results layout in a running window at 280 to 520 px (the narrowest-inspector test of the Results block passes); the model against a timed run on a machine (OI-2361); the command line's lines end to end (their text is unit-tested).

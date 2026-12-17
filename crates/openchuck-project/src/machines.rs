@@ -540,7 +540,7 @@ mod tests {
         // Every field says where it came from, the minimum clearance radius
         // included since the owner measured it (decision 0649; OI-1780).
         // The Z1 gives no rotary acceleration (OI-107) and no tool-change
-        // time (OI-2357), so those two are unset and unmarked.
+        // time (OI-2361), so those two are unset and unmarked.
         assert_eq!(z1.max_rotary_acceleration, None);
         assert_eq!(z1.tool_change_time, None);
         for field in ProfileField::ALL.into_iter().filter(|f| {
