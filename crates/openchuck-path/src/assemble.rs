@@ -1946,10 +1946,18 @@ fn stay_down_link(
     // path that the cutter never reaches is not taken for stock it reaches
     // (issue #1215).
     const SUB: usize = 4;
+    // Where A turns, stock far from the rotary axis moves farther than the
+    // tip does, so the part a recheck stands for is widened by the turn of
+    // the stock's largest radius, not only of the tip's (review of #1215).
+    let fine_spread = {
+        let stock_radius = stock.max_radius().filter(|r| r.is_finite()).unwrap_or(0.0);
+        let turn_of_stock = (a1.0 - a0.0).abs().to_radians() * stock_radius;
+        (0.5 * (reach + turn.max(turn_of_stock)) / (steps * SUB) as f64).max(between / SUB as f64)
+    };
     let cleared = |k: usize| {
         (0..SUB).all(|j| {
             let at = (k as f64 + (j as f64 + 0.5) / SUB as f64 - 0.5).clamp(0.0, steps as f64);
-            top_at(at, 0.0, Some((true, between / SUB as f64))) <= ends + tolerance
+            top_at(at, 0.0, Some((true, fine_spread))) <= ends + tolerance
         })
     };
     if tops
@@ -3875,7 +3883,7 @@ mod tests {
     /// A 0, and the builder for it, run with the start of the next pass at
     /// (8, 0, 1), A 0: the link between them runs along X over a floor at
     /// Z 0.
-    fn link_along_x<R>(run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R) -> R {
+    fn link_along_x<R>(run: impl FnOnce(&mut Builder<'_>, &CutPoint, &CommonParameters) -> R) -> R {
         link_between(2.0, (0.0, 1.0, 0.0), (8.0, 1.0, 0.0), run)
     }
 
@@ -3886,7 +3894,7 @@ mod tests {
         diameter: f64,
         from: (f64, f64, f64),
         to: (f64, f64, f64),
-        run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R,
+        run: impl FnOnce(&mut Builder<'_>, &CutPoint, &CommonParameters) -> R,
     ) -> R {
         link_between_across(diameter, 0.0, from, to, run)
     }
@@ -3898,7 +3906,7 @@ mod tests {
         across: f64,
         from: (f64, f64, f64),
         to: (f64, f64, f64),
-        run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R,
+        run: impl FnOnce(&mut Builder<'_>, &CutPoint, &CommonParameters) -> R,
     ) -> R {
         let machine = MachineProfile::example_x_rotary();
         let rotary = RotaryMapping::of_profile(&machine);
@@ -3925,7 +3933,7 @@ mod tests {
                 Degrees(a),
             )
         };
-        let b = Builder {
+        let mut b = Builder {
             rotary,
             tool_radius: 0.5 * diameter,
             profile: &profile,
@@ -3963,7 +3971,7 @@ mod tests {
             retract: Retract::Clearance,
             approach_distance: Millimetres(1.0),
         };
-        run(&b, &head, &common)
+        run(&mut b, &head, &common)
     }
 
     /// Issue #1236: a low link must clear the stock that earlier operations
@@ -4366,6 +4374,65 @@ mod tests {
                     "the link at {height:.3} cuts the pin"
                 );
                 assert!(height < 20.0 - 1e-6, "{height}");
+            },
+        );
+    }
+
+    /// Review of #1215: a stay-down link that turns A is not cleared by the
+    /// fine rechecks. They spread by the tip's radius alone, which does not
+    /// follow stock far from the rotary axis, so a thin pin at radius 30 that
+    /// the coarse read finds over the middle of the turn could be missed by
+    /// every recheck and the link made through it. A 2 mm ball, 1 mm across
+    /// the rotary axis, turns A from 0 to 90 degrees with X and the height
+    /// unchanged, over earlier-operation stock that is a pin at X 0.13,
+    /// 45 degrees round, 29.9 to 30 mm out; neither end is over it. The link
+    /// is declined.
+    #[test]
+    fn req_op_14_req_sim_06_a_turning_stay_down_link_is_not_cleared_by_the_fine_rechecks() {
+        let block = openchuck_testkit::parts::prism(
+            &[
+                Point3::new(100.0, 0.0, 0.0),
+                Point3::new(101.0, 0.0, 0.0),
+                Point3::new(101.0, 1.0, 0.0),
+                Point3::new(100.0, 1.0, 0.0),
+            ]
+            .map(|p| (p.y, p.z)),
+            4.0,
+            6.0,
+            2,
+        );
+        let surface = crate::MeshSurface::new(&block).unwrap();
+        let tags = openchuck_types::ir::PathTags {
+            operation: "op".into(),
+            setup: "setup".into(),
+            tool: "tool".into(),
+        };
+        let machine = MachineProfile::example_x_rotary();
+        link_between_across(
+            2.0,
+            0.0,
+            (0.0, 1.0, 0.0),
+            (0.0, 1.0, 90.0),
+            |b, head, common| {
+                let pin = Pins(vec![(0.13, 45.0, 29.9, 30.0)]);
+                let input = StrategyInput {
+                    surface: &surface,
+                    stock: &pin,
+                    collision: &AcceptAll,
+                    tool: b.profile,
+                    rotary: b.rotary,
+                    clearance: machine.clearance,
+                    max_feeds: machine.max_feeds,
+                    tags: &tags,
+                    facing: None,
+                    keep_out: &[],
+                    shank: None,
+                };
+                let made = stay_down_link(b, &input, &pin, common, head, 40.0, None).unwrap();
+                assert!(
+                    matches!(made, StayDown::Declined),
+                    "the link was made through the pin"
+                );
             },
         );
     }
