@@ -555,3 +555,73 @@ fn req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_cont
         "an avoid set misses its own face's contact {contact:?}"
     );
 }
+
+#[test]
+fn req_op_12_an_exact_flat_end_drop_rests_on_the_edge_its_rim_lies_on() {
+    // Issue #1203: the O2 trace's two tie poses on the public blisk (decision
+    // record 0729), where the 3 mm flat end's rim lies on a shoulder's edge
+    // circle, 1.4e-6 mm and 4.8e-5 mm inside the rim. The exact drop passed
+    // over a part within 0.0001 mm of the rim: at the first pose it found
+    // nothing (and the drop fell back to the import's tessellation), at the
+    // second the far side of the part, 18.7 mm lower. It now rests on the
+    // edge, where the import's and the refined tessellations rest, and the
+    // independent checker finds the exact faces neither inside the tool by
+    // more than the drop's tolerance nor away from it, with Exact STEP
+    // surface contact on and the Thorough gouge check off (the exact drop),
+    // and with both off (the import's). With the check on the flat end rests
+    // on the refined tessellation, checked at these poses by
+    // `req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces`.
+    use openchuck_path::surface::SurfaceSource;
+    use openchuck_path::{BrepSurface, DROP_TOLERANCE, ToolLine};
+    use openchuck_types::geometry::UnitVec3;
+    let model = blisk();
+    let profile = flat_end(3.0).profile().unwrap();
+    let tool = ConvexTool::new(&profile).unwrap();
+    let checker = Geometry::of_faces(&model).unwrap();
+    let exact = BrepSurface::new(&model).unwrap().with_exact_drops(true);
+    let import = BrepSurface::from_base(exact.base());
+    let poses = [
+        ((79.490233, 0.0, 0.0), (0.0, 0.866025, -0.5)),
+        ((79.490186, 0.0, 0.0), (0.0, -0.866025, -0.5)),
+    ];
+    for (o, a) in poses {
+        let line = ToolLine {
+            origin: Point3::new(o.0, o.1, o.2),
+            axis: UnitVec3::new(Vec3::new(a.0, a.1, a.2)).unwrap(),
+        };
+        let drop = exact
+            .drop_exact(&profile, &line)
+            .unwrap_or_else(|| panic!("{o:?}: the exact drop found nothing"));
+        let on_mesh = import.drop_tool(&profile, &line).unwrap();
+        println!(
+            "line {o:?} {a:?}: exact {:.6}, import {:.6}",
+            drop.contact.offset, on_mesh.offset
+        );
+        // On the edge, as the import's tessellation is (its vertices lie on
+        // the edge circle).
+        assert!(
+            (drop.contact.offset - on_mesh.offset).abs() <= 0.01,
+            "{o:?}: the exact drop rests at {}, the edge at {}",
+            drop.contact.offset,
+            on_mesh.offset
+        );
+        for (name, surface, within) in [
+            ("exact", &exact, DROP_TOLERANCE),
+            ("import", &import, import.tool_gap_accuracy()),
+        ] {
+            let rest = surface.drop_tool(&profile, &line).unwrap();
+            let c = checker
+                .clearance(&tool, rest.tip, line.axis.get(), &settings())
+                .unwrap();
+            println!(
+                "  {name}: rests at {:.6}, exact faces' clearance [{:.6}, {:.6}]",
+                rest.offset, c.lower, c.upper
+            );
+            let slack = within + settings().tolerance;
+            assert!(
+                c.lower >= -slack && c.upper <= slack,
+                "{o:?}: the {name} placement is {c:?}"
+            );
+        }
+    }
+}

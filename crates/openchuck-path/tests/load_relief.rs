@@ -4,22 +4,24 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use openchuck_path::finishing::parameter::{FINISH_ALLOWANCE, FINISHING_LAYERS, STEPDOWN};
 use openchuck_path::load_relief::DEFAULT_RELIEF_POINTS;
 use openchuck_path::load_relief::parameter::{LIMIT_TOOL_LOAD, RELIEF_POINTS, TOOL_LOAD_LIMIT};
 use openchuck_path::{
-    AnalyticStock, AxialFinishing, GeneratedPath, HelicalFinishing, IndexedFinishing, MeshSurface,
-    ParameterKind, ParameterValue, RotaryRoughing, SimultaneousFinishing, StockModel, Strategy,
+    AnalyticStock, AxialFinishing, GapQuery, GeneratedPath, HelicalFinishing, IndexedFinishing,
+    MeshSurface, ParameterKind, ParameterValue, RotaryRoughing, Shank, SimultaneousFinishing,
+    StockModel, Strategy, SurfaceSource, ToolLine,
 };
 use openchuck_testkit::parts::{Cylinder, RadialPart};
 use openchuck_types::geometry::{Point3, UnitVec3};
-use openchuck_types::ir::MoveKind;
+use openchuck_types::ir::{MoveKind, ToolPose};
 use openchuck_types::tool::ToolShape;
 
 mod support;
-use support::{Fixture, generate, run, tool};
+use rayon::prelude::*;
+use support::{Fixture, ball, fed_moves, generate, run, station, tool};
 
 /// The tolerance the paths are made to, mm.
 const TOLERANCE: f64 = 0.01;
@@ -890,4 +892,210 @@ fn req_op_29_req_op_26_simultaneous_layers_with_the_thorough_check_are_proven_an
     assert!(notes.contains("Limit tool load cut"), "{notes}");
     assert!(!notes.contains("did not cut any layers"), "{notes}");
     assert!(!notes.contains("left out"), "{notes}");
+}
+
+/// The fed moves Limit tool load adds to simultaneous finishing with the
+/// Thorough gouge check off (those not in the path made with it off), the
+/// relieved path, and the deepest any added move puts the tool into the
+/// part at its end or its middle, by the surface's gap query (a proven lower
+/// bound on the gap; the layers' own check asks the same query at the ends
+/// and middle of the layer's moves, and the independent checker of
+/// `openchuck_testkit::contact` takes minutes over so many moves).
+fn layers_added(
+    f: &Fixture,
+    shank: Option<Shank>,
+    extra: &[(&str, ParameterValue)],
+    limit: f64,
+) -> (Vec<(ToolPose, ToolPose)>, GeneratedPath, f64) {
+    let mut values: BTreeMap<String, ParameterValue> = [
+        ("feed", 600.0),
+        ("plunge_feed", 150.0),
+        ("tolerance", TOLERANCE),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), ParameterValue::Number(v)))
+    .chain([("thorough_check".to_owned(), ParameterValue::Flag(false))])
+    .chain(extra.iter().map(|(k, v)| ((*k).to_owned(), v.clone())))
+    .collect();
+    let input = openchuck_path::StrategyInput { shank, ..f.input() };
+    let plain = run(|ctx| generate(&SimultaneousFinishing, &input, &values, ctx)).unwrap();
+    values.extend(limited(limit).into_iter().map(|(k, v)| (k.to_owned(), v)));
+    let relieved = run(|ctx| generate(&SimultaneousFinishing, &input, &values, ctx)).unwrap();
+    // A is compared within one turn: the two paths can unwind A by
+    // different whole turns.
+    let turn = |a: f64| a.rem_euclid(360.0);
+    let key = |(from, to): &(ToolPose, ToolPose)| {
+        [
+            from.tip.x,
+            from.tip.y,
+            from.tip.z,
+            turn(from.a.0),
+            to.tip.x,
+            to.tip.y,
+            to.tip.z,
+            turn(to.a.0),
+        ]
+        .map(f64::to_bits)
+    };
+    // A move with an end at a pose of the plain path's moves and the other
+    // at one too is a pass's own (where layers break a pass the pass's
+    // moves are linked anew); the moves the layers add have an end of their
+    // own.
+    let pose_key = |p: &ToolPose| [p.tip.x, p.tip.y, p.tip.z, turn(p.a.0)].map(f64::to_bits);
+    let plain_moves = fed_moves(&plain);
+    let before: BTreeSet<_> = plain_moves.iter().map(key).collect();
+    let poses: BTreeSet<_> = plain_moves
+        .iter()
+        .flat_map(|(a, b)| [pose_key(a), pose_key(b)])
+        .collect();
+    let added: Vec<(ToolPose, ToolPose)> = fed_moves(&relieved)
+        .into_iter()
+        .filter(|m| !before.contains(&key(m)))
+        .filter(|(a, b)| !(poses.contains(&pose_key(a)) && poses.contains(&pose_key(b))))
+        .collect();
+    let depth = |pose: &ToolPose| {
+        let line = ToolLine {
+            origin: pose.tip,
+            axis: pose.axis,
+        };
+        let query = GapQuery::pose(1.25 * TOLERANCE).accept_above(-TOLERANCE);
+        f.surface
+            .tool_gap(&f.tool, &line, &query)
+            .map_or(f64::NEG_INFINITY, |g| -g.lower)
+    };
+    let deepest = added
+        .par_iter()
+        .map(|(from, to)| {
+            [1.0, 0.5]
+                .iter()
+                .map(|&s| depth(&station(f, from, to, s)))
+                .fold(f64::NEG_INFINITY, f64::max)
+        })
+        .reduce(|| f64::NEG_INFINITY, f64::max);
+    (added, relieved, deepest)
+}
+
+fn stands_over(path: &GeneratedPath) -> Option<String> {
+    path.warnings()
+        .iter()
+        .find(|w| w.text.contains("stands over the pass"))
+        .map(|w| w.text.clone())
+}
+
+/// Issue #1173 (decision record 0767): with the Thorough gouge check off,
+/// Limit tool load's layer moves are tested against the part. A bar with a
+/// T-shaped section along X (a core of radius 3, a stem 3 mm wide up to
+/// 8 mm, a cap 8 mm wide from 8 to 10 mm), a 1 mm ball at a 0.5 mm stepover
+/// and a limit of 0.5 mm²: the passes under the cap are reached with the
+/// tool leaning, and the stock over them is read through the cap, so
+/// layers raised from them along the tool's axis would cut into it. The
+/// check leaves those moves out with the warning, and no added move cuts
+/// into the part beyond the tolerance. Without the check in the strategy,
+/// there is no warning and the layers cut into the cap, and the test fails.
+#[test]
+fn req_op_29_req_op_12_with_the_check_off_a_layer_under_an_overhang_is_left_out() {
+    use openchuck_testkit::parts::{join, prism, revolve};
+    let core = revolve(&[(0.0, 3.0), (10.0, 3.0)], 96);
+    let stem = prism(
+        &[(-1.5, 0.0), (1.5, 0.0), (1.5, 8.0), (-1.5, 8.0)],
+        0.0,
+        10.0,
+        10,
+    );
+    let cap = prism(
+        &[(-4.0, 8.0), (4.0, 8.0), (4.0, 10.0), (-4.0, 10.0)],
+        0.0,
+        10.0,
+        10,
+    );
+    let mesh = join(&[core, stem, cap]);
+    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 12.0, &ball(1.0));
+    let (added, relieved, deepest) =
+        layers_added(&f, None, &[("stepover", ParameterValue::Number(0.5))], 0.5);
+    assert!(!added.is_empty(), "the layers add moves");
+    let warning = stands_over(&relieved);
+    assert!(warning.is_some(), "{:?}", relieved.warnings());
+    assert!(
+        deepest <= TOLERANCE + 2e-3,
+        "a layer move cuts {deepest:.4} mm into the part"
+    );
+}
+
+/// Issue #1173: a groove round the axis, wider at its bottom (radius 6, X 10
+/// to 20) than at its opening (X 11 to 19), in stock of radius 12, a
+/// 3.175 mm ball at a 2 mm stepover: the lips overhang the bottom, but a
+/// tool that cannot lean along X reaches only the bottom under the opening,
+/// and its layers there are clear. Layers reach under the lips and none is
+/// left out: the check leaves out only moves that would cut.
+#[test]
+fn req_op_29_req_op_12_with_the_check_off_no_layer_cuts_under_an_overhang() {
+    let profile = [
+        (0.0, 10.0),
+        (11.0, 10.0),
+        (10.0, 6.0),
+        (20.0, 6.0),
+        (19.0, 10.0),
+        (30.0, 10.0),
+    ];
+    let mesh = openchuck_testkit::parts::revolve(&profile, 360);
+    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 12.0, &ball(3.175));
+    let (added, relieved, deepest) =
+        layers_added(&f, None, &[("stepover", ParameterValue::Number(2.0))], 3.0);
+    let notes: String = relieved.notices.iter().map(|n| n.text.clone()).collect();
+    assert!(notes.contains("Limit tool load cut"), "{notes}");
+    assert!(!added.is_empty(), "the layers add moves");
+    assert!(
+        deepest <= TOLERANCE + 2e-3,
+        "a layer move cuts {deepest:.4} mm into the part"
+    );
+    let under = added
+        .iter()
+        .filter(|(_, to)| (10.0..11.0).contains(&to.tip.x) || (19.0..20.0).contains(&to.tip.x))
+        .count();
+    assert!(under > 0, "no layer move under the lips");
+    assert_eq!(stands_over(&relieved), None);
+}
+
+/// Issue #1173, a shank wider than the cutting part: a 1 mm ball with 8 mm
+/// of flute on a 3.175 mm shank in a groove 2 mm wide and 4 mm deep (X 9 to
+/// 11, radius 6 in a part of radius 10, stock of radius 12). The cutting
+/// part fits the groove and the shank starts above it, so the layers in the
+/// groove are clear and kept: the shank is tested where it is, not as one
+/// cylinder of its radius down to the tip, which would meet the groove's
+/// walls and leave every layer in it out.
+#[test]
+fn req_op_29_req_op_12_a_wider_shank_over_a_narrow_groove_keeps_its_layers() {
+    let profile = [
+        (0.0, 10.0),
+        (9.0, 10.0),
+        (9.0, 6.0),
+        (11.0, 6.0),
+        (11.0, 10.0),
+        (20.0, 10.0),
+    ];
+    let mesh = openchuck_testkit::parts::revolve(&profile, 360);
+    let mut cutter = ball(1.0);
+    cutter.flute_length = openchuck_types::units::Millimetres(8.0);
+    cutter.shank_diameter = openchuck_types::units::Millimetres(3.175);
+    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 12.0, &cutter);
+    let shank = Shank {
+        radius: 3.175 / 2.0,
+        height: 8.0,
+    };
+    let (added, relieved, deepest) = layers_added(
+        &f,
+        Some(shank),
+        &[("stepover", ParameterValue::Number(0.5))],
+        1.0,
+    );
+    let in_groove = added
+        .iter()
+        .filter(|(_, to)| (9.0..11.0).contains(&to.tip.x) && to.tip.y.hypot(to.tip.z) < 9.5)
+        .count();
+    assert!(in_groove > 0, "no layer move in the groove");
+    assert_eq!(stands_over(&relieved), None);
+    assert!(
+        deepest <= TOLERANCE + 2e-3,
+        "a layer move cuts {deepest:.4} mm into the part"
+    );
 }

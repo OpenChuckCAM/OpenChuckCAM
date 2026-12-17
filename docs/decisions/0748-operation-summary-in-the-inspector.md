@@ -1,8 +1,8 @@
 # 0748: the operation summary in the operation inspector (#707, SIM-13)
 
-- **Status:** Proposed on 6 Dec 2026. The summary is in the operation inspector, not the Results panel, as the owner agreed.
+- **Status:** Accepted by the project owner on 11 Dec 2026. Originally: Proposed on 6 Dec 2026. The summary is in the operation inspector, not the Results panel, as the owner agreed.
 - **Number:** 0748, the next free number across `main` (6e14b842) and the unmerged branches (0747 the highest). No schema number, no spike.
-- **Open items:** OI-9955 (tool-change time is in no estimate; open).
+- **Open items:** OI-2350 (tool-change time is in no estimate; open).
 - **Date:** 6 Dec 2026.
 - **Issues:** #707.
 - **Requirements:** SIM-13 (P2); SIM-08 (programmed time against the estimate). Neither document is edited.
@@ -21,7 +21,7 @@ SIM-13 asks for a summary of each generated operation: moves, cut length, A trav
    - programmed time: the sum of the segments' durations, the figure the setup sheet and playback use.
 2. **Where shown.** A "Result summary" grid in the operation inspector, between the error banner and Geometry, two by three large numbers. It is read from the latest run while that run holds moves of the operation, so it is hidden before the first generation. While the operation is stale it is dimmed, under "From the last generation; this operation has changed since" (UI-11). "Programmed time" has the tooltip "The moves at their programmed feeds; not the machine's real time" (decision 0028 item 3).
 3. **Command line.** `regenerate` prints one `summary:` line per generated operation with the five values.
-4. **Tool-change time** is in no estimate although SIM-08 says "and tool changes": OI-9955.
+4. **Tool-change time** is in no estimate although SIM-08 says "and tool changes": OI-2350.
 
 ## Verification
 

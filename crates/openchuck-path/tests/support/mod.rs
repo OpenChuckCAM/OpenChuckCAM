@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use openchuck_path::GeneratedPath;
 use openchuck_path::params::names;
 use openchuck_path::{
     AcceptAll, AnalyticStock, CutPoint, MeshSurface, ParameterKind, ParameterSchema, ParameterSpec,
@@ -462,6 +463,38 @@ pub fn entries_by_pass(
             next = p + 1;
         }
         i = k;
+    }
+    out
+}
+
+/// The pose a fraction `s` along the machine's straight move from `from` to
+/// `to`: X, Y, Z and A each move in proportion.
+pub fn station(f: &Fixture, from: &ToolPose, to: &ToolPose, s: f64) -> ToolPose {
+    let (p, q) = (
+        f.rotary.to_axis(from.tip, from.a),
+        f.rotary.to_axis(to.tip, to.a),
+    );
+    let mut m = p;
+    m.along += (q.along - p.along) * s;
+    m.across += (q.across - p.across) * s;
+    m.height += (q.height - p.height) * s;
+    let a = Degrees(from.a.0 + (to.a.0 - from.a.0) * s);
+    ToolPose {
+        tip: f.rotary.to_model(m, a),
+        axis: f.rotary.tool_axis(a),
+        a,
+    }
+}
+
+/// The fed moves of `path`, `(from, to)`.
+pub fn fed_moves(path: &GeneratedPath) -> Vec<(ToolPose, ToolPose)> {
+    let mut out = Vec::new();
+    let mut from = path.group.start;
+    for s in &path.group.segments {
+        if s.kind.is_fed() {
+            out.push((from, s.end));
+        }
+        from = s.end;
     }
     out
 }

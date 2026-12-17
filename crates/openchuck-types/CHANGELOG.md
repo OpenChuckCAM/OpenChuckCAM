@@ -5,6 +5,10 @@
 - **Added (breaking):** the optional `MachineProfile::max_rotary_acceleration` (`units::RotaryAcceleration`, deg/s², SET-08) and `MachineProfile::tool_change_time` (`Seconds`), each written only when set; `validate` refuses an acceleration that is not finite and above zero and a negative or non-finite tool-change time. `ProfileField` gains `RotaryAcceleration` and `ToolChangeTime` (`ProfileField::ALL` has 17 entries). The struct's fields are public, so a literal of `MachineProfile` needs the new fields, and an exhaustive `match` on `ProfileField` the new variants.
 - **Added:** the module `timing` (SIM-08): `TimeLimits` (from a profile with `TimeLimits::of`), `GroupTime` and `group_time`, a group's estimated time as its moves, the time the A axis loses to its acceleration limit and a tool change, and `rotary_acceleration_seconds`, which plans the A speeds over the group as a look-ahead planner does, so a move too short for its ramp is charged only for the speed it reaches.
 
+## 0.91.0
+
+- **Family release (0.91.0; issue #1206):** no change to this crate; `openchuck-path`'s `ToolGap` gains `normal`, the normal of the face its found value was measured along.
+
 ## 0.90.0 (TOOL-LOAD, TL-1b; issue #844; decision 0698, accepted)
 
 - **Added (breaking):** the optional `CuttingData::largest_cut_section` (mm²), the most material the tool should remove per millimetre it travels in a material. It is written only when set, must be finite and above zero (`CuttingData::validate` names `<field>.largest_cut_section`), and an entry without it takes the fallback rule of the record. The struct's fields are public, so a literal of `CuttingData` needs the new field.

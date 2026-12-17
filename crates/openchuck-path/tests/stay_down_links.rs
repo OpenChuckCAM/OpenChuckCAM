@@ -367,3 +367,123 @@ fn req_op_14_req_op_11_req_sim_06_a_thin_column_between_the_rays_stops_a_link_st
     );
     assert!(links(&unbounded).iter().any(|(_, r)| *r > PART + 0.5));
 }
+
+#[test]
+fn req_op_14_req_op_12_req_sim_06_a_column_the_ends_clear_but_the_middle_cuts_stops_a_link_staying_down()
+ {
+    // Issue #1215: a column 0.05 mm over the bar, a fifth of the way along
+    // the first link, 0.6 mm from its start. The ball's profile there is
+    // 0.06 mm above its tip, so the start clears the column, and the tool
+    // cuts 0.05 mm of it where it passes. The tops over discs, read in bands
+    // of about 0.1 mm of the profile's rise, put the column in the start's
+    // first band and read the start as cutting 0.05 mm as well, so the
+    // link was kept down. The ends are held to what the rays certainly find
+    // there, which is nothing.
+    let f = fixture(&cylinder(), PART);
+    let bar = |column| Left {
+        bar: f.stock,
+        column,
+        discs: true,
+    };
+    let clear = on_a_bar(&f, &bar(None));
+    assert!(
+        links(&clear).iter().all(|(_, r)| *r <= PART + 0.05),
+        "{:?}",
+        links(&clear)
+    );
+    let (a, b) = first_link(&clear);
+    let (t0, t1) = (a.z.atan2(a.y), b.z.atan2(b.y));
+    let turn =
+        (t1 - t0 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    let at = t0 + 0.2 * turn;
+    let column = Some((b.x, (at.cos(), at.sin()), (PART - 1.0, PART + 0.05)));
+    // The column is what makes the middle cut more than the ends: the ball
+    // (radius 3) stands 0.05 mm or more clear of it at both ends, by its
+    // profile at their distances along the arc, and touches it where the
+    // tool passes over it.
+    let ball_rise = |d: f64| 3.0 - (9.0_f64 - d * d).sqrt();
+    let (to_start, to_end) = (0.2 * turn.abs() * PART, 0.8 * turn.abs() * PART);
+    assert!(ball_rise(to_start) >= 0.05 && ball_rise(to_end) >= 0.05);
+    assert!(ball_rise(0.0) < 0.05);
+    let blocked = on_a_bar(&f, &bar(column));
+    // That link, and no other, is lifted; the rest stay down as with no
+    // column.
+    let lifted = |p: &GeneratedPath| {
+        let mut groups = 0;
+        let mut up = false;
+        for (_, r) in links(p) {
+            let now = r > PART + 0.5;
+            groups += usize::from(now && !up);
+            up = now;
+        }
+        groups
+    };
+    assert_eq!(lifted(&clear), 0);
+    assert_eq!(lifted(&blocked), 1, "{:?}", links(&blocked));
+    assert!(
+        links(&blocked)
+            .first()
+            .is_some_and(|(_, r)| *r > PART + 0.5),
+        "the first link is the one lifted: {:?}",
+        links(&blocked)
+    );
+    let (from, _) = first_link(&blocked);
+    assert_eq!(from, a, "the first link starts where it did");
+}
+
+#[test]
+fn req_op_14_req_sim_06_a_link_on_uneven_stock_that_cuts_no_more_in_the_middle_stays_down() {
+    // Issue #1215: the same 0.05 mm column, now 0.1 mm from the start of
+    // the first link, where the tool cuts it. The middle cuts no more than the start
+    // does, so the link stays down: the ends are read with bands a fraction
+    // of the tolerance high, not 0.1 mm, so uneven stock does not refuse a
+    // link only for the width of the bands.
+    let f = fixture(&cylinder(), PART);
+    let bar = |column| Left {
+        bar: f.stock,
+        column,
+        discs: true,
+    };
+    let clear = on_a_bar(&f, &bar(None));
+    let (a, b) = first_link(&clear);
+    // 0.1 mm along the arc from the start, between the rays of its footprint.
+    let at = a.z.atan2(a.y) - 0.1 / PART;
+    let column = Some((b.x, (at.cos(), at.sin()), (PART - 1.0, PART + 0.05)));
+    let on_it = on_a_bar(&f, &bar(column));
+    assert!(
+        links(&on_it).iter().all(|(_, r)| *r <= PART + 0.05),
+        "{:?}",
+        links(&on_it)
+    );
+}
+
+#[test]
+fn req_op_14_req_sim_06_stock_beside_the_path_that_the_cutter_never_reaches_does_not_lift_the_link()
+{
+    // Issue #1215: a column 0.1 mm over the bar, a millimetre beside the
+    // first link, in the middle of it. The ball (radius 3) rises 0.17 mm
+    // within a millimetre of its axis, so it never reaches the column, and
+    // the link stays down. Allowing for the cutter between two samples by
+    // widening every disc all round (half the spacing, 0.75 mm) took the
+    // column for stock the cutter reaches, and lifted the link; a doubtful
+    // sample is read again at closer positions along the move.
+    let f = fixture(&cylinder(), PART);
+    let bar = |column| Left {
+        bar: f.stock,
+        column,
+        discs: true,
+    };
+    let clear = on_a_bar(&f, &bar(None));
+    let (a, b) = first_link(&clear);
+    let (t0, t1) = (a.z.atan2(a.y), b.z.atan2(b.y));
+    let turn =
+        (t1 - t0 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    let mid = t0 + 0.5 * turn;
+    let column = Some((b.x + 1.0, (mid.cos(), mid.sin()), (PART - 1.0, PART + 0.1)));
+    let beside = on_a_bar(&f, &bar(column));
+    assert!(
+        links(&beside).iter().all(|(_, r)| *r <= PART + 0.05),
+        "{:?}",
+        links(&beside)
+    );
+}

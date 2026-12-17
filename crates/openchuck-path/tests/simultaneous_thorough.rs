@@ -5,7 +5,7 @@
 //! the check: it asks the surface no gap and reports no gouge or thin wall.
 //! On, every kept move is proven within the tolerance for the whole cutting part,
 //! and the places that cannot be are left out and listed.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,14 +17,16 @@ use openchuck_path::{
     SimultaneousFinishing, Strategy, StrategyInput, SurfacePoint, SurfaceSource, ToolGap, ToolLine,
     UnreachedReason,
 };
-use openchuck_types::geometry::{Aabb, Point3, UnitVec3};
+use openchuck_types::geometry::{Aabb, Point3, UnitVec3, Vec3};
 use openchuck_types::ir::MoveKind;
+use openchuck_types::ir::ToolPose;
 use openchuck_types::job::{CancelToken, JobContext, NoProgress};
 use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::RevolvedProfile;
+use rayon::prelude::*;
 
 mod support;
-use support::{Fixture, ball, generate, run};
+use support::{Fixture, ball, fed_moves, generate, run, station};
 
 const TOLERANCE: f64 = 0.01;
 
@@ -144,11 +146,25 @@ fn tube(wall: f64) -> TriangleMesh {
     }
 }
 
-/// The tube with a wall 0.004 mm thick, finished on its outside with the
+/// The tube beside a solid bar (X 4 to 6, radius 8), so that with the check
+/// on some moves (the bar's) are proven and the operation cuts: where no
+/// move can be proven the operation is refused (decision record 0767).
+fn tube_and_bar(wall: f64) -> TriangleMesh {
+    openchuck_testkit::parts::join(&[
+        tube(wall),
+        openchuck_testkit::parts::revolve(&[(4.0, 8.0), (6.0, 8.0)], 96),
+    ])
+}
+
+/// The tube with a wall 0.004 mm thick, beside a bar, finished on its outside with the
 /// check as `thorough` says (`None`: not set), and how many gaps it asked.
 fn finish(thorough: Option<bool>) -> (GeneratedPath, u64) {
-    let f = Fixture::new(MeshSurface::new(&tube(0.004)).unwrap(), 9.0, &ball(3.0));
-    let counted = Counted::new(MeshSurface::new(&tube(0.004)).unwrap(), None);
+    let f = Fixture::new(
+        MeshSurface::new(&tube_and_bar(0.004)).unwrap(),
+        9.0,
+        &ball(3.0),
+    );
+    let counted = Counted::new(MeshSurface::new(&tube_and_bar(0.004)).unwrap(), None);
     let input = StrategyInput {
         surface: &counted,
         ..f.input()
@@ -347,10 +363,14 @@ fn req_op_12_req_nfr_07_a_cancel_stops_the_thorough_check_within_one_gap_query()
     // way through the queries a whole run asks.
     let (_, total) = finish(Some(true));
     assert!(total > 8, "{total}");
-    let f = Fixture::new(MeshSurface::new(&tube(0.004)).unwrap(), 9.0, &ball(3.0));
+    let f = Fixture::new(
+        MeshSurface::new(&tube_and_bar(0.004)).unwrap(),
+        9.0,
+        &ball(3.0),
+    );
     let token = CancelToken::new();
     let counted = Counted::new(
-        MeshSurface::new(&tube(0.004)).unwrap(),
+        MeshSurface::new(&tube_and_bar(0.004)).unwrap(),
         Some((total / 2, token.clone())),
     );
     let input = StrategyInput {
@@ -829,4 +849,307 @@ fn req_op_12_req_op_04_with_the_check_on_a_face_turn_on_the_axis_is_proven() {
             "{pattern}: the cutting moves at the shoulder turn {turned:.1} degrees"
         );
     }
+}
+
+/// A part whose tool drops do not see all of it: drops, rays and
+/// projections answer on `seen`, while the gap queries and the triangles
+/// the proof of a move separates the tool from answer on `whole`. So a path
+/// made by dropping the tool runs through what only `whole` has, and only
+/// the Thorough gouge check can keep it off (issue #1193).
+#[derive(Debug)]
+struct Unseen {
+    seen: MeshSurface,
+    whole: MeshSurface,
+}
+
+impl SurfaceSource for Unseen {
+    fn bounds(&self) -> Aabb {
+        self.seen.bounds()
+    }
+    fn project(&self, point: Point3) -> Option<SurfacePoint> {
+        self.seen.project(point)
+    }
+    fn distance(&self, point: Point3) -> Option<f64> {
+        self.seen.distance(point)
+    }
+    fn within(&self, point: Point3, max_distance: f64) -> bool {
+        self.seen.within(point, max_distance)
+    }
+    fn cast_ray(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<RayHit> {
+        self.seen.cast_ray(origin, direction, max_distance)
+    }
+    fn tessellation(&self) -> &TriangleMesh {
+        self.whole.tessellation()
+    }
+    fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.seen.drop_tool(profile, line)
+    }
+    fn drop_tool_above(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: f64,
+    ) -> Option<Contact> {
+        self.seen.drop_tool_above(profile, line, at_least)
+    }
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &GapQuery,
+    ) -> Option<ToolGap> {
+        self.whole.tool_gap(profile, line, query)
+    }
+    fn gap_triangles(&self, limit: f64) -> Option<openchuck_path::GapTriangles> {
+        self.whole.gap_triangles(limit)
+    }
+}
+
+/// Issue #1193 (OP-12, OP-04; the owner's answer Q-FACETURN A): with the
+/// Thorough gouge check on, the moves of a face's turn are checked, not
+/// only kept. The stepped shaft of the test above, with a small block 0.2
+/// mm proud of the small diameter where the tool turns at the shoulder (X
+/// 8.2 to 8.8, 40 to 50 degrees round), which the tool's drops do not see:
+/// the turn, made by dropping the tool, runs through it. The depth of the
+/// ball in the block is read in closed form (points of the ball, each by its
+/// distances inside the block's six planes), sharing nothing with the
+/// strategy. With the check off, a move of the turn (both its ends at the
+/// turn's X) puts the ball more than 0.1 mm into the block, so the case
+/// reaches the turn. With it on, no fed move of the path puts it in deeper
+/// than the tolerance: the turn's moves through the block are split or left
+/// out, and the place is listed. If face turns were kept without the check,
+/// the turn's move through the block would be kept and this test fails (it
+/// does with the proof skipped on a turn's track). It also failed before a
+/// lone point between two moves left out stopped being kept as a pass of
+/// its own: the tool was plunged to it, 0.18 mm into the block, unchecked.
+#[test]
+fn req_op_12_req_op_04_with_the_check_on_a_face_turn_move_into_the_part_is_not_kept() {
+    let profile = [(0.0, 5.0), (10.0, 5.0), (10.0, 8.0), (20.0, 8.0)];
+    let shaft = openchuck_testkit::parts::revolve(&profile, 180);
+    let corner = |r: f64, deg: f64| {
+        let t = deg.to_radians();
+        (r * t.cos(), r * t.sin())
+    };
+    let block = openchuck_testkit::parts::prism(
+        &[
+            corner(4.5, 40.0),
+            corner(5.2, 40.0),
+            corner(5.2, 50.0),
+            corner(4.5, 50.0),
+        ],
+        8.2,
+        8.8,
+        2,
+    );
+    let whole = openchuck_testkit::parts::join(&[shaft.clone(), block]);
+    let f = Fixture::new(MeshSurface::new(&shaft).unwrap(), 18.0, &ball(3.0));
+    let make = |thorough: bool| {
+        let surface = Unseen {
+            seen: MeshSurface::new(&shaft).unwrap(),
+            whole: MeshSurface::new(&whole).unwrap(),
+        };
+        let input = StrategyInput {
+            surface: &surface,
+            ..f.input()
+        };
+        let v: BTreeMap<String, ParameterValue> = [
+            (names::STEPOVER, ParameterValue::Number(1.0)),
+            (names::TOLERANCE, ParameterValue::Number(TOLERANCE)),
+            (names::FEED, ParameterValue::Number(300.0)),
+            (names::PLUNGE_FEED, ParameterValue::Number(100.0)),
+            (parameter::THOROUGH_CHECK, ParameterValue::Flag(thorough)),
+        ]
+        .into_iter()
+        .map(|(k, x)| (k.to_owned(), x))
+        .collect();
+        run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap()
+    };
+    let at_turn =
+        |m: &(ToolPose, ToolPose)| (m.0.tip.x - 8.5).abs() < 0.1 && (m.1.tip.x - 8.5).abs() < 0.1;
+    // Off: the turn runs through the block.
+    let off = make(false);
+    let turn: Vec<_> = fed_moves(&off).into_iter().filter(at_turn).collect();
+    assert!(!turn.is_empty(), "the path turns at the shoulder");
+    // Read in closed form: the deepest a point of the ball (radius 1.5,
+    // centre 1.5 up the axis from the tip) lies inside the block, a convex
+    // prism, is the least of its distances inside the prism's six planes.
+    let block_depth = |p: Point3| {
+        let (y, z) = (p.y, p.z);
+        let inside_line = |(ay, az): (f64, f64), (by, bz): (f64, f64)| {
+            // The section is counter-clockwise: inside is to the left.
+            let (dy, dz) = (by - ay, bz - az);
+            (dy * (z - az) - dz * (y - ay)) / dy.hypot(dz)
+        };
+        let ring = [
+            corner(4.5, 40.0),
+            corner(5.2, 40.0),
+            corner(5.2, 50.0),
+            corner(4.5, 50.0),
+        ];
+        (0..4)
+            .map(|k| inside_line(ring[k], ring[(k + 1) % 4]))
+            .fold(f64::min(p.x - 8.2, 8.8 - p.x), f64::min)
+    };
+    // The deepest any of `moves` puts the ball into the block, at its
+    // quarter, middle, three-quarter and end points.
+    let into_block = |moves: &[(ToolPose, ToolPose)]| {
+        moves
+            .par_iter()
+            .flat_map_iter(|(from, to)| [0.25, 0.5, 0.75, 1.0].map(|s| station(&f, from, to, s)))
+            .map(|pose| {
+                let centre = pose.tip + pose.axis.get() * 1.5;
+                let mut deepest = f64::NEG_INFINITY;
+                for i in 0..=40 {
+                    for j in 0..80 {
+                        let polar = std::f64::consts::PI * f64::from(i) / 40.0;
+                        let around = std::f64::consts::TAU * f64::from(j) / 80.0;
+                        let d = Vec3::new(
+                            polar.cos(),
+                            polar.sin() * around.cos(),
+                            polar.sin() * around.sin(),
+                        );
+                        deepest = deepest.max(block_depth(centre + d * 1.5));
+                    }
+                }
+                deepest
+            })
+            .reduce(|| f64::NEG_INFINITY, f64::max)
+    };
+    let deepest = into_block(&turn);
+    assert!(
+        deepest > 0.1,
+        "with the check off the turn cuts {deepest:.4} mm into the block"
+    );
+    // On: nothing kept cuts into the block, and the turn is still cut
+    // either side of it.
+    let on = make(true);
+    let moves = fed_moves(&on);
+    let deepest = into_block(&moves);
+    assert!(
+        deepest <= TOLERANCE,
+        "with the check on a kept move puts the tool {deepest:.4} mm into the block"
+    );
+    let turned: f64 = moves
+        .iter()
+        .filter(|m| at_turn(m))
+        .map(|(from, to)| (to.a.0 - from.a.0).abs())
+        .sum();
+    assert!(turned >= 180.0, "the turn goes {turned:.1} degrees round");
+    assert!(
+        on.unreached
+            .iter()
+            .any(|u| u.points.iter().any(|p| (p.x - 8.5).abs() < 1.5)),
+        "the block's place is listed: {:?}",
+        on.unreached
+    );
+}
+
+/// The tube as a surface whose drops are placed on a tessellation refined
+/// to a target that the refinement stopped short of (issue #1204), as a
+/// STEP part's is where refining reached its limits.
+#[derive(Debug)]
+struct ShortOfTarget {
+    inner: MeshSurface,
+    short: Option<openchuck_path::surface::PlacementShortfall>,
+}
+
+impl SurfaceSource for ShortOfTarget {
+    fn bounds(&self) -> Aabb {
+        self.inner.bounds()
+    }
+    fn project(&self, point: Point3) -> Option<SurfacePoint> {
+        self.inner.project(point)
+    }
+    fn distance(&self, point: Point3) -> Option<f64> {
+        self.inner.distance(point)
+    }
+    fn within(&self, point: Point3, max_distance: f64) -> bool {
+        self.inner.within(point, max_distance)
+    }
+    fn cast_ray(&self, origin: Point3, direction: UnitVec3, max_distance: f64) -> Option<RayHit> {
+        self.inner.cast_ray(origin, direction, max_distance)
+    }
+    fn tessellation(&self) -> &TriangleMesh {
+        self.inner.tessellation()
+    }
+    fn drop_tool(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.inner.drop_tool(profile, line)
+    }
+    fn drop_tool_above(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        at_least: f64,
+    ) -> Option<Contact> {
+        self.inner.drop_tool_above(profile, line, at_least)
+    }
+    fn tool_gap(
+        &self,
+        profile: &RevolvedProfile,
+        line: &ToolLine,
+        query: &GapQuery,
+    ) -> Option<ToolGap> {
+        self.inner.tool_gap(profile, line, query)
+    }
+    fn drop_on_part(&self, profile: &RevolvedProfile, line: &ToolLine) -> Option<Contact> {
+        self.inner.drop_on_part(profile, line)
+    }
+    fn placement_shortfall(&self) -> Option<openchuck_path::surface::PlacementShortfall> {
+        self.short
+    }
+}
+
+#[test]
+fn req_op_12_a_refinement_stopped_short_of_its_target_is_reported() {
+    // Issue #1204: with the Thorough gouge check on, a flat end or bull nose
+    // on a STEP part rests on the part refined to within a target of its
+    // exact faces. Where refining stops at its limits first, the operation
+    // says how close the refined surface came, so the user is not told the
+    // tool rests closer than it does. A surface that met its target, or
+    // has none, adds nothing.
+    use openchuck_path::surface::PlacementShortfall;
+    let generate_on = |short: Option<PlacementShortfall>| {
+        let f = Fixture::new(MeshSurface::new(&tube(1.0)).unwrap(), 9.0, &ball(3.0));
+        let surface = ShortOfTarget {
+            inner: MeshSurface::new(&tube(1.0)).unwrap(),
+            short,
+        };
+        let input = StrategyInput {
+            surface: &surface,
+            ..f.input()
+        };
+        let mut v: BTreeMap<String, ParameterValue> = [
+            (names::STEPOVER, 2.0),
+            (names::TOLERANCE, TOLERANCE),
+            (names::FEED, 300.0),
+            (names::PLUNGE_FEED, 100.0),
+        ]
+        .into_iter()
+        .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
+        .collect();
+        v.insert(
+            parameter::THOROUGH_CHECK.to_owned(),
+            ParameterValue::Flag(true),
+        );
+        run(|ctx| generate(&SimultaneousFinishing, &input, &v, ctx)).unwrap()
+    };
+    let about = |path: &GeneratedPath| {
+        path.notices
+            .iter()
+            .filter(|n| n.text.contains("refined"))
+            .map(|n| n.text.clone())
+            .collect::<Vec<_>>()
+    };
+    let short = generate_on(Some(PlacementShortfall {
+        target: 0.003_125,
+        reached: 0.0054,
+    }));
+    let said = about(&short);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("0.0054 mm") && said[0].contains("0.0031 mm"),
+        "{}",
+        said[0]
+    );
+    assert!(about(&generate_on(None)).is_empty());
 }

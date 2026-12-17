@@ -1,0 +1,60 @@
+Queue run 49649000001: event merge_group, completed, conclusion success
+  queue branch  gh-readonly-queue/main/pr-1281-655bf61febccda6de7f3780aa82259a1283c78fe
+  queue commit  17a8c723d1735add5c8f1f1eb62f5a82d2af55ad
+  built on      main at 655bf61febccda6de7f3780aa82259a1283c78fe
+  pull request  #1281
+Pull request run 49638373017: event pull_request, completed, conclusion success
+  head commit   e79e2df26a4ee4b72f7029c25ce6c3d6c326333e
+
+Queue run   Pull request  Job
+success     success       CI required checks
+success     success       Detect changes
+success     success       Each library alone (ubuntu-latest, share 1 of 2)
+success     success       Each library alone (ubuntu-latest, share 2 of 2)
+success     success       Each library alone (windows-latest, share 1 of 2)
+success     success       Each library alone (windows-latest, share 2 of 2)
+success     success       Fast checks (rustfmt, xtask, deny, audit, notices, semver)
+skipped     skipped       Fuzz smoke, 1 minute per target (${{ matrix.group.name }})
+success     success       Gate 3 (LinuxCNC simulator) (share 1 of 5)
+success     success       Gate 3 (LinuxCNC simulator) (share 2 of 5)
+success     success       Gate 3 (LinuxCNC simulator) (share 3 of 5)
+success     success       Gate 3 (LinuxCNC simulator) (share 4 of 5)
+success     success       Gate 3 (LinuxCNC simulator) (share 5 of 5)
+success     success       STEP kernel (macos-latest)
+success     success       STEP kernel (ubuntu-latest)
+success     success       STEP kernel (windows-latest)
+success     success       UI smoke test (macos-latest)
+success     success       UI smoke test (ubuntu-latest)
+success     success       UI smoke test (windows-latest)
+success     success       Ubuntu / Build (ubuntu-latest)
+success     success       Ubuntu / Tests (ubuntu-latest, share 1 of 6)
+success     success       Ubuntu / Tests (ubuntu-latest, share 2 of 6)
+success     success       Ubuntu / Tests (ubuntu-latest, share 3 of 6)
+success     success       Ubuntu / Tests (ubuntu-latest, share 4 of 6)
+success     success       Ubuntu / Tests (ubuntu-latest, share 5 of 6)
+success     success       Ubuntu / Tests (ubuntu-latest, share 6 of 6)
+success     success       User guide
+success     success       Windows / Build (windows-latest)
+success     success       Windows / Tests (windows-latest, share 1 of 8)
+success     success       Windows / Tests (windows-latest, share 2 of 8)
+success     success       Windows / Tests (windows-latest, share 3 of 8)
+success     success       Windows / Tests (windows-latest, share 4 of 8)
+success     success       Windows / Tests (windows-latest, share 5 of 8)
+success     success       Windows / Tests (windows-latest, share 6 of 8)
+success     success       Windows / Tests (windows-latest, share 7 of 8)
+success     success       Windows / Tests (windows-latest, share 8 of 8)
+success     success       macOS / Build (macos-latest)
+skipped     skipped       macOS / Tests (${{ inputs.os }}, share ${{ matrix.shard }} of ${{ inputs.shards }})
+
+ok   the run's event is merge_group (it is merge_group)
+ok   the run is completed (it is completed)
+ok   the pull request run's event is pull_request
+ok   Detect changes succeeded on the queue commit
+ok   CI required checks succeeded on the queue commit
+ok   no job of the queue run was cancelled
+ok   the queue run ran and skipped the same jobs as the pull request run (36 ran, 2 skipped)
+ok   CLA signatures reported on the queue commit (run 49649000002: success)
+note the queue commit is on main: main was moved to it, not to a new commit
+note push run 49649420245 of the queue commit on main (failure): light
+
+Every check passed.

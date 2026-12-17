@@ -48,6 +48,7 @@ mod icon;
 mod licences;
 mod macos_app;
 mod messages;
+mod numbering;
 mod publish;
 mod records;
 mod registers;
@@ -84,6 +85,42 @@ enum Check {
     Licences,
     /// Dependency pins, single declaration and NFR-14 records.
     Records,
+    /// Record numbers, open item IDs, schema numbers and the version are each taken once: what
+    /// the branch adds or raises is compared with the merge base and with the tip of the target
+    /// branch (issue #1254).
+    Numbering {
+        /// The commit to check (default: the working tree).
+        #[arg(long)]
+        head: Option<String>,
+        /// The branch the pull request goes into.
+        #[arg(long, default_value = "origin/main")]
+        target: String,
+        /// On a push, the commit the branch stood at before it (the event's `before`): the
+        /// comparison base for a push of several commits. On a merge queue run, the commit the
+        /// queue commit was built on (the event's `merge_group.base_sha`).
+        #[arg(long)]
+        before: Option<String>,
+        /// On a merge queue run, the queue branch (the event's `merge_group.head_ref`): the
+        /// queued pull request is checked at its own head against `--before`, which holds the
+        /// entries ahead of it (decision 0764). `--head` and `--target` are not used then.
+        #[arg(long)]
+        queue_ref: Option<String>,
+    },
+    /// Every decision record the branch adds or changes is accepted by the project owner:
+    /// its Status line, its added lines and its row in the decision index. Red on a draft
+    /// until the owner has accepted the record (decision 0055; issue #1254).
+    Accepted {
+        /// The commit to check (default: the working tree).
+        #[arg(long)]
+        head: Option<String>,
+        /// The branch the pull request goes into.
+        #[arg(long, default_value = "origin/main")]
+        target: String,
+        /// On a push, the commit the branch stood at before it (the event's `before`): the
+        /// comparison base for a push of several commits.
+        #[arg(long)]
+        before: Option<String>,
+    },
     /// Make `fuzz/Cargo.lock` agree with the product's versions, then check it (issue #876):
     /// the fuzz workspace's own crates updated, then each drifted crate moved to the product's
     /// version with `cargo update --precise`, one at a time.
@@ -378,6 +415,26 @@ fn run() -> Result<bool> {
         Check::Messages => vec![("messages", messages::check(&root)?)],
         Check::Licences => vec![("licences", licences::check(&root)?)],
         Check::Records => vec![("records", records::check(&root)?)],
+        Check::Numbering {
+            head,
+            target,
+            before,
+            queue_ref,
+        } => {
+            let findings = match queue_ref.as_deref().filter(|r| !r.is_empty()) {
+                Some(queue_ref) => numbering::check_queued(&root, queue_ref, before.as_deref())?,
+                None => numbering::check(&root, head.as_deref(), &target, before.as_deref())?,
+            };
+            vec![("numbering", findings)]
+        }
+        Check::Accepted {
+            head,
+            target,
+            before,
+        } => vec![(
+            "accepted",
+            numbering::check_records_accepted(&root, head.as_deref(), &target, before.as_deref())?,
+        )],
         Check::FuzzLock => vec![("fuzz-lock", fuzz_lock::refresh(&root)?)],
         Check::Trace { tests_from, report } => {
             vec![(

@@ -1739,7 +1739,9 @@ fn beside(n: Vec3, axis: UnitVec3) -> bool {
 
 /// Whether `face` lies across the rotary axis (issue #862): its normal is
 /// along the axis, within [`BESIDE`], wherever it is sampled, so every tool
-/// axis, which is square to the rotary axis, is square to the face too.
+/// axis, which is square to the rotary axis, is square to the face too. A
+/// plane is judged by its one normal; any other face by a grid of samples
+/// inside its trim.
 fn across_axis(face: &ExactFace, rotary: &RotaryMapping) -> bool {
     let axis = rotary
         .tool_axis(Degrees(0.0))
@@ -1751,6 +1753,12 @@ fn across_axis(face: &ExactFace, rotary: &RotaryMapping) -> bool {
     }
     let axis = axis * (1.0 / len);
     let least = (1.0 - BESIDE * BESIDE).sqrt();
+    // A plane has one normal, so no sample inside its trim is needed: a thin
+    // trim that falls between the grid lines is still across the axis
+    // (issue #1242).
+    if let Some(n) = face.plane_normal() {
+        return n.get().dot(axis).abs() >= least;
+    }
     let (lo, hi) = face.uv_bounds();
     const N: u32 = 9;
     let mut seen = false;
@@ -3450,10 +3458,13 @@ fn assemble(
     let mut face_own: Vec<(usize, StripNote)> = Vec::new();
     let mut beyond: Vec<(usize, FaceId, Vec<Beyond>)> = Vec::new();
     let key = point_key;
-    let mut across: Vec<u32> = Vec::new();
+    // The faces across the rotary axis (issue #862), by the face's place in
+    // `plans`: named in the note only if a pass on the face still cuts once
+    // Shortest cut has run (issue #1241).
+    let mut across: Vec<(usize, u32)> = Vec::new();
     for mut cut in cuts {
         if cut.across_axis {
-            across.push(cut.id.0);
+            across.push((plans.len(), cut.id.0));
         }
         let geometric = cut.passes.len();
         let pass_keys: Vec<Vec<[u64; 3]>> = cut
@@ -3705,6 +3716,11 @@ fn assemble(
             .map(|note| Notice::information(note).about(topic::FACE_FLOW)),
     );
     // The owner's note for faces across the rotary axis (issue #862).
+    let mut across: Vec<u32> = across
+        .into_iter()
+        .filter(|(face, _)| kept.iter().any(|(f, _)| f == face))
+        .map(|(_, id)| id)
+        .collect();
     across.sort_unstable();
     across.dedup();
     if !across.is_empty() {

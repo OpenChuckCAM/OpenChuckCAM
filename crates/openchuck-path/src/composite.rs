@@ -162,6 +162,10 @@ impl SurfaceSource for CompositeSurface {
         self.model.contact_accuracy()
     }
 
+    fn placement_shortfall(&self) -> Option<crate::surface::PlacementShortfall> {
+        self.model.placement_shortfall()
+    }
+
     fn tool_gap(
         &self,
         profile: &RevolvedProfile,

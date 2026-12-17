@@ -37,6 +37,7 @@ use std::collections::BTreeMap;
 
 use openchuck_types::brep::FaceId;
 use openchuck_types::geometry::Point3;
+use openchuck_types::job::CancelToken;
 use openchuck_types::mesh::TriangleMesh;
 
 use crate::brep::ExactFace;
@@ -71,7 +72,35 @@ thread_local! {
     /// triangles.
     pub(crate) static TEST_MAX_TRIANGLES: std::cell::Cell<Option<usize>> =
         const { std::cell::Cell::new(None) };
+
+    /// What a test runs at the start of each round of splitting on this
+    /// thread, given the round's number (from 0), and once more with
+    /// [`FINISHED`] after the last measure and the finish.
+    pub(crate) static TEST_ROUND: std::cell::RefCell<Option<RoundHook>> =
+        const { std::cell::RefCell::new(None) };
 }
+
+/// The round number [`TEST_ROUND`] is given once the refinement has
+/// measured and finished its mesh, before it returns it.
+#[cfg(test)]
+pub(crate) const FINISHED: u32 = u32::MAX;
+
+/// A test's hook at the start of each round ([`TEST_ROUND`]).
+#[cfg(test)]
+pub(crate) type RoundHook = Box<dyn FnMut(u32)>;
+
+/// Runs a test's [`TEST_ROUND`] at the start of a round.
+#[cfg(test)]
+fn round_hook(round: u32) {
+    TEST_ROUND.with(|h| {
+        if let Some(f) = h.borrow_mut().as_mut() {
+            f(round);
+        }
+    });
+}
+
+#[cfg(not(test))]
+fn round_hook(_round: u32) {}
 
 /// The most triangles refinement makes on this thread.
 fn max_triangles() -> usize {
@@ -103,6 +132,10 @@ pub(crate) struct Refined {
 /// most `target`, as far as [`MAX_ROUNDS`], [`MAX_TRIANGLES`] and
 /// [`MIN_SIDE`] allow.
 /// `fallback` is the error of a triangle with no face.
+///
+/// `None` once `cancel` is set (issue #1205): it is checked before the work
+/// starts, at each round and before each batch of splits, so a cancel is
+/// seen within one batch, and a part-made mesh is never returned.
 pub(crate) fn refine(
     faces: &[ExactFace],
     mesh: &TriangleMesh,
@@ -110,8 +143,9 @@ pub(crate) fn refine(
     errors: &[f64],
     target: f64,
     fallback: f64,
-) -> Refined {
-    refine_with(faces, mesh, face_of, errors, target, fallback, true).0
+    cancel: Option<&CancelToken>,
+) -> Option<Refined> {
+    refine_with(faces, mesh, face_of, errors, target, fallback, true, cancel).map(|r| r.0)
 }
 
 /// Where a refinement's split points were placed: ahead of their splits,
@@ -127,6 +161,7 @@ pub(crate) struct Placed {
 
 /// [`refine`], placing the split points ahead of their splits in parallel
 /// (`ahead`) or each at its split (the tests' reference).
+#[allow(clippy::too_many_arguments)]
 fn refine_with(
     faces: &[ExactFace],
     mesh: &TriangleMesh,
@@ -135,7 +170,12 @@ fn refine_with(
     target: f64,
     fallback: f64,
     ahead: bool,
-) -> (Refined, Placed) {
+    cancel: Option<&CancelToken>,
+) -> Option<(Refined, Placed)> {
+    let cancelled = || cancel.is_some_and(CancelToken::is_cancelled);
+    if cancelled() {
+        return None;
+    }
     let index: BTreeMap<u32, usize> = faces
         .iter()
         .enumerate()
@@ -143,7 +183,11 @@ fn refine_with(
         .collect();
     let mut work = Work::new(mesh, face_of, errors, &index);
     let max_triangles = max_triangles();
-    for _ in 0..MAX_ROUNDS {
+    for round in 0..MAX_ROUNDS {
+        round_hook(round);
+        if cancelled() {
+            return None;
+        }
         let todo: Vec<usize> = (0..work.tri.len())
             .filter(|&t| work.err.get(t).is_some_and(|&e| e > target))
             .collect();
@@ -151,6 +195,9 @@ fn refine_with(
             break;
         }
         for batch in todo.chunks(BATCH) {
+            if cancelled() {
+                return None;
+            }
             if work.tri.len() >= max_triangles {
                 break;
             }
@@ -169,10 +216,21 @@ fn refine_with(
             }
             work.ahead.clear();
         }
+        if cancelled() {
+            return None;
+        }
         work.measure(faces, fallback);
     }
     let placed = work.placed;
-    (work.finish(), placed)
+    let refined = work.finish();
+    #[cfg(test)]
+    round_hook(FINISHED);
+    // A cancel during the last measure or the finish gives nothing too, so
+    // the caller keeps nothing (issue #1205).
+    if cancelled() {
+        return None;
+    }
+    Some((refined, placed))
 }
 
 /// The mesh being refined.
@@ -661,12 +719,12 @@ mod tests {
             errors.iter().any(|e| *e > target),
             "the fixture needs refining"
         );
-        let r = refine(&faces, &mesh, &face_of, &errors, target, 0.0);
+        let r = refine(&faces, &mesh, &face_of, &errors, target, 0.0, None).unwrap();
         assert!(r.largest <= target, "{} over {target}", r.largest);
         assert!(r.mesh.triangles.len() > mesh.triangles.len());
         // The faces' own tessellations repeat their shared corners, so the
         // original's open sides are compared after merging (as refine does).
-        let merged = refine(&faces, &mesh, &face_of, &errors, f64::INFINITY, 0.0);
+        let merged = refine(&faces, &mesh, &face_of, &errors, f64::INFINITY, 0.0, None).unwrap();
         let (before, before_len) = open_sides(&merged.mesh);
         let (after, after_len) = open_sides(&r.mesh);
         assert!(after >= before);
@@ -728,13 +786,13 @@ mod tests {
         let model = openchuck_testkit::brep::shouldered_shaft(4);
         let (faces, mesh, face_of, errors) = setup(&model);
         let one_at_a_time = in_pool(1, || {
-            refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, false)
+            refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, false, None).unwrap()
         });
         let want = bits(&one_at_a_time.0);
         assert!(one_at_a_time.0.mesh.triangles.len() > mesh.triangles.len());
         for threads in [1, 2, 3, 8] {
             let (r, _) = in_pool(threads, || {
-                refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, true)
+                refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, true, None).unwrap()
             });
             assert!(bits(&r) == want, "{threads} threads differ");
         }
@@ -748,7 +806,8 @@ mod tests {
         // left to place one at a time.
         let model = openchuck_testkit::brep::shouldered_shaft(4);
         let (faces, mesh, face_of, errors) = setup(&model);
-        let (_, placed) = refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, true);
+        let (_, placed) =
+            refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, true, None).unwrap();
         assert!(placed.ahead + placed.inline > 0);
         assert!(
             placed.inline * 5 <= placed.ahead + placed.inline,
@@ -757,7 +816,8 @@ mod tests {
             placed.ahead + placed.inline
         );
         // With no placing ahead, every one is placed at its split.
-        let (_, serial) = refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, false);
+        let (_, serial) =
+            refine_with(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, false, None).unwrap();
         assert_eq!(serial.ahead, 0);
         assert_eq!(serial.inline, placed.ahead + placed.inline);
     }
@@ -766,12 +826,12 @@ mod tests {
     fn req_gc_07_req_nfr_06_refinement_is_the_same_every_time() {
         let model = openchuck_testkit::brep::shouldered_shaft(4);
         let (faces, mesh, face_of, errors) = setup(&model);
-        let a = refine(&faces, &mesh, &face_of, &errors, 0.0025, 0.0);
+        let a = refine(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, None).unwrap();
         let b = rayon::ThreadPoolBuilder::new()
             .num_threads(1)
             .build()
             .unwrap()
-            .install(|| refine(&faces, &mesh, &face_of, &errors, 0.0025, 0.0));
+            .install(|| refine(&faces, &mesh, &face_of, &errors, 0.0025, 0.0, None).unwrap());
         assert_eq!(a.mesh, b.mesh);
         assert_eq!(
             a.errors.iter().map(|e| e.to_bits()).collect::<Vec<_>>(),

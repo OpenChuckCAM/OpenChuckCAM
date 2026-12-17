@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The long tests of openchuck-path for the Each library alone job (decision 0766, issue #1287):
+# share 1 of that job runs only these, so nothing else slows them, and the other shares deal the
+# rest of the crate's tests by count (tools/ci/library-share.sh). One `BINARY-ID TEST` line each,
+# as `cargo nextest list -p openchuck-path` prints them. A test that is not listed runs in the
+# other shares, so no line can drop a test; tools/ci/library-share.test.sh (Fast checks) refuses
+# a line whose binary, module or name is not in the sources.
+#
+# List a test only while it takes about 10 minutes or more in CI; an empty list deals every share
+# by count. Times: the test's own time in the two-share layout, median of 10 full runs up to
+# 15 Dec 2026 (Windows / Ubuntu), and in a workspace Tests share of run 49638373017.
+#
+# 47 min / 33 min; 21 min in a Tests share (OI-2359)
+openchuck-path::integration adaptive::req_nfr_06_req_gc_07_roughing_adaptive_spacing_is_identical_at_1_2_and_n_threads
+# 31 min / 21 min; 14 to 18 min in a Tests share (OI-2359)
+openchuck-path::integration finishing_links::req_gc_07_req_nfr_06_low_links_are_identical_at_1_2_and_n_threads

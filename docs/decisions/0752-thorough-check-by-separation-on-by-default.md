@@ -5,7 +5,7 @@
 - **Date:** 5 Dec 2026.
 - **Requirements:** OP-12 (never cut into the model beyond the tolerance for the tool), NFR-04 (the time it may cost), NFR-06 and GC-07 (determinism), NFR-07 (no crash on input), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
 - **Amends:** [decision 0729](0729-continuous-seed-and-whole-tool-clearance.md), its *Layer* term (item 3) and the default of the Thorough gouge check (item 4).
-- **Supersedes:** decision 0746 (the check on by default for a ball end only; PR #1152, closed, never merged, its branch kept for reference only). Nothing of 0746 was released.
+- **Supersedes:** the ball-end proposal of PR #1152 (the check on by default for a ball end only; numbered 0746 on that branch, closed and never merged, its branch kept for reference only; the record 0746 on `main` is a different one, on posting speed). Nothing of that proposal was released.
 - **Builds on:** [decision 0730](0730-cheaper-move-proof.md) (spike SP-16, candidate O4b) and the owner's answer Q-MEASURE (a) of 5 Dec 2026, relayed: measure C in the checker's version, which counts nothing deeper than the layer; and [decision 0255](0255-bounded-tool-contact-checker.md) (the independent checker).
 - **Open items:** closes OI-2331 and OI-2311's build (the default for every tool shape, for new operations only); OI-2303's condition on #1107 is met by it (see *Verification*).
 

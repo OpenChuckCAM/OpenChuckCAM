@@ -331,6 +331,43 @@ impl State {
         !self.readers.is_empty()
     }
 
+    /// Whether recovery work is still in flight: a background read, an
+    /// attach or an offer waiting for its frame, a writer that is starting,
+    /// answering or closing, or a recovered project waiting to be installed.
+    /// When this is false, frames alone change nothing here, so a test's
+    /// wait that is still unmet has stalled (issue #1283).
+    #[cfg(test)]
+    pub(super) fn in_flight(&self) -> bool {
+        !self.readers.is_empty()
+            || self.pending_attach.is_some()
+            || self.offer.is_some()
+            || self.review_session.is_some()
+            || self.awaiting_install
+            || !self.retiring.is_empty()
+            || self.close_next.is_some()
+            || (self.active.as_ref().is_some_and(|s| !s.is_ready()) && self.write_failed.is_none())
+    }
+
+    /// The recovery state in one line, for a stalled wait's message (tests).
+    #[cfg(test)]
+    pub(super) fn summary(&self) -> String {
+        format!(
+            "offer shown: {}, answer pending: {}, answer writer: {}, project writer: {}, \
+             locate shown: {}, warning: {:?}, write error: {:?}",
+            self.review.is_some(),
+            self.choice.is_some(),
+            self.review_session.is_some(),
+            match &self.active {
+                Some(session) if session.is_ready() => "ready",
+                Some(_) => "not ready",
+                None => "none",
+            },
+            self.locate.is_some(),
+            self.problem,
+            self.write_failed,
+        )
+    }
+
     /// Put a shown offer back, waiting for a free frame (tests).
     #[cfg(test)]
     pub(super) fn offer_again(&mut self, review: Review) {
@@ -483,8 +520,35 @@ impl State {
         };
         match sent {
             Ok(()) => self.choice = Some(choice),
-            Err(e) => self.problem = Some(e),
+            Err(e) => self.answer_not_taken(e),
         }
+    }
+
+    /// The writer stopped before it could take a Keep or Discard answer: it
+    /// stops at once when it cannot own the recovery folder, which can be
+    /// before the answer is sent. The answer failed, as it does when the
+    /// writer reports a problem after taking it (`review_answered`): the
+    /// offer closes, the writer's own reason is the warning and the open
+    /// project stays as it is. The offer used to stay open with nothing
+    /// left to close it (issue #1283).
+    fn answer_not_taken(&mut self, stopped: String) {
+        let reason = self
+            .review_session
+            .take()
+            .and_then(|mut session| {
+                session
+                    .poll(session.elapsed())
+                    .into_iter()
+                    .find_map(|notice| match notice {
+                        Notice::Problem(e) => Some(e),
+                        _ => None,
+                    })
+            })
+            .unwrap_or(stopped);
+        self.problem = Some(format!("Recovery checkpoint failed: {reason}"));
+        self.review = None;
+        self.review_folder = None;
+        self.choice = None;
     }
 
     fn receive(&mut self, read: Read, minutes: u16, effects: &mut Vec<Effect>) {
@@ -1047,6 +1111,91 @@ mod tests {
             ),
             "{notices:?}"
         );
+    }
+
+    /// Keep saved and Discard open the answer's writer and send the answer
+    /// in one step. A writer that cannot own the recovery folder stops at
+    /// once, and on a loaded machine that was before the answer was sent
+    /// (issue #1283, seen on macOS in CI): the send failed, nothing was left
+    /// to close the offer, and it stayed open over the project for good. The
+    /// writer here has already stopped when the answer is given, so the
+    /// order that was a race is the only order.
+    #[test]
+    fn req_prj_08_req_nfr_07_an_answer_to_a_writer_that_already_stopped_closes_the_offer() {
+        use super::super::open_recovery_tests::{crashed, launch, until};
+        for (choice, name) in [(Choice::Keep, "keep"), (Choice::Discard, "discard")] {
+            let root = super::super::frame_tests::temp(&format!("open-recovery-{name}-stopped"));
+            let config = root.join("config");
+            let b = root.join("b");
+            crashed(&b, &config, "Bravo");
+            // Recovery writing fails here: the writer cannot replace its ignore file.
+            let ignore = b.join(".openchuck-recovery/.gitignore");
+            std::fs::remove_file(&ignore).unwrap();
+            std::fs::create_dir(&ignore).unwrap();
+            let mut rig = launch(&root, &config, Some(b.clone()));
+            until(&mut rig, "the offer", |r| {
+                r.shows("Recover project changes")
+            });
+            // Startup discovery is a separate read: let it land too, so that
+            // nothing but the answer is in flight below.
+            until(&mut rig, "the background reads", |r| {
+                !r.shell.recovery.reading()
+            });
+            assert!(rig.shows("Recover project changes"), "{name}");
+            let folder = b.canonicalize().unwrap();
+            let session = Session::open(folder.clone(), config.clone(), 3).unwrap();
+            // The writer has stopped once it no longer takes an answer. It
+            // never reads one here: it stops before its first command.
+            let deadline = Instant::now() + crate::testing::wait_limit(60);
+            while session.dismiss().is_ok() {
+                assert!(
+                    Instant::now() < deadline,
+                    "the writer did not stop within 60 s on a recovery folder it cannot write"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let recovery = &mut rig.shell.recovery;
+            recovery.review_session = Some(session);
+            recovery.review_folder = Some(folder.clone());
+            recovery.choose(choice, 3);
+            assert!(
+                recovery.review.is_none(),
+                "{name}: the offer stayed open after its writer stopped: {}",
+                recovery.summary()
+            );
+            assert!(
+                recovery.review_session.is_none() && recovery.choice.is_none(),
+                "{name}: the stopped writer or its answer was kept: {}",
+                recovery.summary()
+            );
+            // The writer's own reason is the warning, as when it fails after
+            // taking the answer.
+            let problem = recovery.problem.clone().unwrap_or_default();
+            assert!(
+                problem.starts_with("Recovery checkpoint failed: ")
+                    && !problem.contains("are not being written"),
+                "{name}: {problem}"
+            );
+            // The requested project stays open, and nothing was deleted.
+            for _ in 0..5 {
+                rig.frame(Vec::new());
+            }
+            assert!(!rig.shows("Recover project changes"), "{name}");
+            assert!(!rig.shell.recovery.blocks_input(), "{name}");
+            assert_eq!(
+                rig.shell.app.as_ref().unwrap().project().name(),
+                "Bravo saved",
+                "{name}"
+            );
+            assert_eq!(
+                openchuck_app::project::recovery::Catalog::read(&b)
+                    .unwrap()
+                    .snapshots
+                    .len(),
+                1,
+                "{name}"
+            );
+        }
     }
 
     #[test]

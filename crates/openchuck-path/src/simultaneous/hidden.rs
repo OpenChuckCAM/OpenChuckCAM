@@ -521,6 +521,75 @@ pub(super) fn body(
     ToolProfile { segments }.validate().ok()
 }
 
+/// What [`shank_disc`] gives for a shank: nothing to measure, the disc to
+/// measure, or a disc that cannot be built.
+#[derive(Debug)]
+pub(super) enum ShankDisc {
+    /// No shank wider than the cutting part, or no part above where it
+    /// starts: the shank meets nothing, so the pose is clear of it.
+    None,
+    /// The disc's profile and the height above the tip where it starts.
+    Disc(RevolvedProfile, f64),
+    /// A shank that cannot be measured: its radius or height, or the reach,
+    /// is not a number, or the disc is not a valid tool profile (longer
+    /// than [`MAX_PROFILE_SIZE`](openchuck_types::tool::MAX_PROFILE_SIZE)).
+    /// The pose is not proven clear (NFR-07: no silent pass).
+    Invalid,
+}
+
+/// The shank alone, where wider than the cutting part: a flat cylinder of
+/// the shank's radius (grown by `leave`) `reach` long, and the height above
+/// the tip where it starts, as [`body`] places it. A gap query of this
+/// profile on the tool's line raised by that height measures the shank
+/// where it is, where one of [`body`] (not convex at its step out) is
+/// measured as the cylinder of the shank's radius down to the tip (decision
+/// record 0767). The query measures nothing above the profile's top, so
+/// `reach` is the part's extent above where the shank starts: the shank is
+/// measured over all of the part it could meet. [`ShankDisc::None`] without
+/// a shank wider than the cutting part, or with a `reach` that is not
+/// positive (no part above where the shank starts); [`ShankDisc::Invalid`]
+/// where a shank exists but its disc cannot be built. The reach is never
+/// clamped: a shorter disc would leave the part above it unmeasured.
+pub(super) fn shank_disc(
+    grown: &RevolvedProfile,
+    shank: Option<Shank>,
+    leave: f64,
+    reach: f64,
+) -> ShankDisc {
+    let Some(shank) = shank else {
+        return ShankDisc::None;
+    };
+    let end = grown.end();
+    if !(shank.radius.is_finite() && shank.height.is_finite()) {
+        return ShankDisc::Invalid;
+    }
+    if shank.radius <= end.radius.0 {
+        return ShankDisc::None;
+    }
+    if !reach.is_finite() {
+        return ShankDisc::Invalid;
+    }
+    if reach <= 0.0 {
+        return ShankDisc::None;
+    }
+    let radius = shank.radius + leave;
+    let disc = ToolProfile {
+        segments: vec![
+            ProfileSegment::Line {
+                to: ProfilePoint::new(radius, 0.0),
+            },
+            ProfileSegment::Line {
+                to: ProfilePoint::new(radius, reach),
+            },
+        ],
+    }
+    .validate();
+    match disc {
+        Ok(disc) => ShankDisc::Disc(disc, (shank.height + leave).max(end.height.0)),
+        Err(_) => ShankDisc::Invalid,
+    }
+}
+
 /// The distance from the point `(r, z)` in a tool's frame to the tool's
 /// surface, the tool above its profile being a cylinder of its end radius.
 pub(super) fn to_tool(profile: &RevolvedProfile, r: f64, z: f64) -> f64 {

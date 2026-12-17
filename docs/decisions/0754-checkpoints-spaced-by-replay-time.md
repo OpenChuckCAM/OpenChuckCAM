@@ -1,6 +1,6 @@
 # 0754: Playback checkpoints are spaced by replay time, about 0.25 s apart, within the playback memory (SIM-04, NFR-04, NFR-06; issue #1183)
 
-- **Status:** Proposed on 6 Dec 2026. The project owner has not yet reviewed this record.
+- **Status:** Accepted by the project owner on 11 Dec 2026. Originally: Proposed on 6 Dec 2026.
 - **Date:** 6 Dec 2026.
 - **Requirements:** SIM-04 (the stock at any point of the program), NFR-04 (never block, use the memory well), NFR-06 (the same stock at any thread count).
 - **Issue:** #1183.

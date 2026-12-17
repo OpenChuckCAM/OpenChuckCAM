@@ -1139,6 +1139,7 @@ impl SurfaceSource for GapsBeyond<'_> {
                     lower: -query.limit,
                     upper: f64::INFINITY,
                     at: line.origin,
+                    normal: None,
                 });
             }
         }

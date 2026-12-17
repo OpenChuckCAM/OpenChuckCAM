@@ -1,6 +1,6 @@
 # 0751: Plan for progress reporting and predicted time, and the machining time estimate (SIM-08)
 
-- **Status:** Accepted by the project owner on 15 Dec 2026, relayed (decision 0049): both kinds of estimate are to be built, step 2 (the machining time, SIM-08) first. Proposed on 6 Dec 2026 as a plan only. Step 2 is built (*Step 2 as built*, below); steps 3 to 7 are not.
+- **Status:** Accepted by the project owner on 15 Dec 2026, relayed (decision 0049): both kinds of estimate are to be built, step 2 (the machining time, SIM-08) first. The plan was proposed on 6 Dec 2026 and accepted on 11 Dec 2026. Step 2 is built (*Step 2 as built*, below); steps 3 to 7 are not.
 - **Number:** 0751, the next free number across `main` and the unmerged branches (0750 the highest). Project schema 32 and machine profile schema 9 (step 2); no spike.
 - **Open items:** OI-890 and OI-1720 stay open for steps 3 and 4. OI-9955 is closed by step 2. New: OI-2357 (the Makera Z1 has no tool-change time or A acceleration yet). OI-107 is updated: SET-08 is built, the Z1's value waits with OI-2357.
 - **Requirements:** UI-09, INT-04, NFR-04, SIM-08 (P2), SET-08 (P2), GC-06, GC-12, GC-07, NFR-06, NFR-12. Neither `requirements.md` nor `architecture.md` is edited.

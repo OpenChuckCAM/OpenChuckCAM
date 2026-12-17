@@ -1,6 +1,6 @@
 # 0755: Limit tool load is on in new operations, and simultaneous finishing proves its layers with the Thorough gouge check (OP-29, OP-12, SIM-16, NFR-06, NFR-12; issue #844)
 
-- **Status:** Proposed on 8 Dec 2026, for the project owner's review. The owner chose the scope on 8 Dec 2026 (relayed): items 1 to 3 below, and not the others put to them (see *Alternatives considered*).
+- **Status:** Accepted by the project owner on 11 Dec 2026. Originally: Proposed on 8 Dec 2026. The owner chose the scope on 8 Dec 2026 (relayed): items 1 to 3 below, and not the others put to them (see *Alternatives considered*).
 - **Date:** 8 Dec 2026.
 - **Issue:** [#844](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/844) (a strategy can put a large amount of material along the whole cutting edge at once; the public crankshaft's simultaneous finish shows it).
 - **Requirements:** OP-29 (Limit tool load, P1), OP-12 (never cut into the model beyond the tolerance), SIM-16 (the tool-load measure), NFR-06 and GC-07 (determinism), NFR-07, NFR-12. `docs/requirements.md` and `docs/architecture.md` are not edited.
