@@ -1,0 +1,6 @@
+project:  testdata/stl/blisk.stl
+threads:  Exactly(1), simulate: true
+done:     147.3 s, 2 toolpath groups
+still:    longest 40.2 s (27 % of the run), from 74.4 s at 56.1 %
+straight: at most 46 points ahead of the time gone, 30 behind
+estimate: first shown at 134.7 s; in 0 polls while a tenth of the run or more was left, off by 0 % on average, from 0 % (too short) to +0 % (too long) of the time really left; its words were right in 125 of 125 polls

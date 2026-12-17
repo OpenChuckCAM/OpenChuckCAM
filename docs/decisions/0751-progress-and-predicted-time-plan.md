@@ -1,11 +1,11 @@
 # 0751: Plan for progress reporting and predicted time, and the machining time estimate (SIM-08)
 
-- **Status:** Accepted by the project owner on 15 Dec 2026, relayed (decision 0049): both kinds of estimate are to be built, step 2 (the machining time, SIM-08) first. The plan was proposed on 6 Dec 2026 and accepted on 11 Dec 2026. Step 2 is built (*Step 2 as built*, below); steps 3 to 7 are not.
+- **Status:** Accepted by the project owner on 15 Dec 2026, relayed (decision 0049): both kinds of estimate are to be built, step 2 (the machining time, SIM-08) first. The plan was proposed on 6 Dec 2026 and accepted on 11 Dec 2026. Step 2 is built (*Step 2 as built*, below). **Added 17 Dec 2026:** *Steps 3 to 5 as built* and *Verification (steps 3 to 5)*, Proposed, awaiting the project owner's review; with them [decision 0218](0218-one-progress-figure-and-the-job-in-the-status-bar.md) gains its Amendment 1.
 - **Number:** 0751, the next free number across `main` and the unmerged branches (0750 the highest). Project schema 32 and machine profile schema 9 (step 2); no spike.
 - **Open items:** OI-890 and OI-1720 stay open for steps 3 and 4. OI-2350 is closed by step 2. New: OI-2361 (the Makera Z1 has no tool-change time or A acceleration yet). OI-107 is updated: SET-08 is built, the Z1's value waits with OI-2361.
 - **Requirements:** UI-09, INT-04, NFR-04, SIM-08 (P2), SET-08 (P2), GC-06, GC-12, GC-07, NFR-06, NFR-12. Neither `requirements.md` nor `architecture.md` is edited.
 - **Issues:** #1001 (part A is step 2; part B, steps 3 to 5, follows).
-- **Amends:** decision 0028 item 3 and 0748 item 4: the setup sheet, the operation summary and the G-code comments now give the estimated time beside, or in place of, the programmed time. Step 4 will amend [decision 0218](0218-one-progress-figure-and-the-job-in-the-status-bar.md), whose "time-based estimates: not chosen" changes for display only; that is not built yet.
+- **Amends:** decision 0028 item 3 and 0748 item 4: the setup sheet, the operation summary and the G-code comments now give the estimated time beside, or in place of, the programmed time. Step 4 amends [decision 0218](0218-one-progress-figure-and-the-job-in-the-status-bar.md) (its Amendment 1), whose "time-based estimates: not chosen" changes for display only.
 
 ## Context
 
@@ -80,6 +80,55 @@ flowchart LR
 - **Determinism** (GC-07, NFR-06): every figure is a plain sum over the toolpath in machining order, so the same project, post and version give the same estimate and the same bytes, whatever the thread count.
 - **Library API:** `MachineProfile`, `ProfileField`, `ConvertOptions` and `PostJob` gain public fields or variants, a breaking change before 1.0 (decision 0048); the workspace minor version is bumped with this change, to 0.92.0.
 
+## Steps 3 to 5 as built: progress weights and the time left (issue #1001 part B)
+
+### Step 3: the progress weights were measured, and are not built
+
+The `progress_trace` example (`crates/openchuck-app/examples/progress_trace.rs`) runs a project's Generate as the status bar sees it, polling every 100 ms, and reports how long the figure stood still, how far it strayed from a straight line in time, and how the time-left estimate compared with the time really left. In the cloud container (4 cores, release build, `main` at `86e6f40` with this change):
+
+| Run | Time | Longest stand-still | Furthest from a straight line in time |
+| --- | --- | --- | --- |
+| Baluster example (rough and finish, simulated) | 13 s | 2.2 to 2.4 s, at 22 % or 55 % (17 to 18 % of the run) | 17 points ahead, 34 behind |
+| Carving project on the blisk STL (rotary roughing, axial finishing at 0.03 mm, simulated), 4 threads | 55 s | 20.5 s at 56 % (37 % of the run) | 43 ahead, 31 behind |
+| The same, 1 thread | 147 s | 40 s at 56 % (27 % of the run) | 46 ahead, 31 behind |
+
+The figure does stall, but not where weights would help. The long stand-stills on the blisk are *inside* one operation's share: a stage of axial finishing that reports no count, after the halving rule of decision 0218 item 2 has given it its part. Weighting the shares of operations by a cost known beforehand (strategy, pass count, Exact contact) would move where the finishing share starts, not the stand-still within it. The other strain, roughing filling half the figure in 3 to 8 s of a 55 to 147 s run, is a weight problem, but the cost hints known before a strategy runs do not tell a 3 mm rotary rough on box stock from a 0.03 mm V-bit finish without the passes, which are known only once the strategy runs (decision 0218's reason for equal shares). So **no weights are built**: the library API and the forward-only rule are unchanged, and OI-890 stays open for the owner's check on the reference laptop (the check pack `owner-checks/1001-progress-and-time-left`). If that check finds the bar stalls between operations, weights follow then.
+
+### Step 4: the time left
+
+The estimate is made in `openchuck-app`'s job module, by the host, from the reports the job already sends through the existing `ProgressSink` (`openchuck_app::TimeLeft`, folded in by `JobLog`). Nothing reads it back.
+
+```mermaid
+flowchart LR
+    W["Library work<br/>(strategies, simulation)"] -->|"ProgressSink::report"| R["RunProgress: one figure,<br/>forward only (decision 0218)"]
+    R -->|"Event::JobProgress"| L["JobLog::update<br/>(the host, each frame)"]
+    L --> T["TimeLeft::observe<br/>(time into the job, share done)"]
+    T --> S{"Warmed up, and<br/>the pace steady?"}
+    S -->|no| N["No estimate shown"]
+    S -->|yes| E["Smoothed estimate"]
+    E --> X["time_left_text: about 3 min left"]
+    X --> B["Status bar"]
+    X --> J["Jobs tab"]
+    X --> C["Command line, on a terminal"]
+    T -.->|"never"| W
+```
+
+1. **Rate.** At each report the share left is divided by the pace over the latter half of the job so far (the share done in it over its length); the share done at a time between reports is read on a straight line between them.
+2. **Smoothing.** The estimate counts down with the clock between reports and moves towards each new report's figure by 1 − e^(−Δt / 10 s), so it does not jump with every report, rises when the work slows and falls when it speeds up.
+3. **Steady pace.** It is shown only while the pace over the latter half, and over the last quarter, are each within a factor of 2 of the pace over the whole job (`TIME_LEFT_STEADY_RATIO`). The measurement above is why: on the blisk run the rate so far said "under a minute left" for most of two minutes, because roughing filled half the figure in seconds. When the pace is not steady nothing is shown, and the estimate starts again from the pace once it is. A long pause or a stall is a pace that is not steady, so it withdraws the estimate rather than counting it down to nothing.
+4. **Warm-up.** Nothing before 10 s into the job (`TIME_LEFT_WARM_UP`) or 2 % of the figure (`TIME_LEFT_MIN_FRACTION`). It was 5 s at first; on the single-thread blisk run that showed a figure for 2.5 s before the slowdown was visible.
+5. **Wording.** Always "about", rounded up, more coarsely the longer it is: "under a minute left", "about 3 min left" (whole minutes under 10 min), "about 25 min left" (5 min steps under an hour), "about 1 h 20 min left" (10 min steps). The Jobs tab's tooltip says it is an estimate from the progress so far, that it can rise or fall, and that it changes nothing that is made (NFR-12: it says nothing about whether the G-code is safe to run).
+6. **Exact STEP contact (OI-1720).** No rule of its own: an operation with Exact contact is slow from its first stage, so once its pace has been steady for the warm-up the estimate gives its time from that stage's rate. When it follows quick operations the pace is not steady at first and nothing is shown until it is. OI-1720 waits for the owner's check with the pack.
+7. **None after the job.** A job that has finished, failed or been cancelled has no estimate.
+
+### Step 5: where it is shown, and the host API
+
+- **Status bar:** "Generating… 42 %, about 3 min left: Generating 'Roughing'" (decision 0218 item 4's text, with the estimate after the percentage); the status bar's tooltip names the estimated time left.
+- **Jobs tab:** after the elapsed time, muted, with the tooltip above.
+- **Command line:** `regenerate` and `simulate` show "Generating… 42 %, about 3 min left" on standard error, rewritten in place and cleared at the end, only when standard error is a terminal, so a script's output is unchanged.
+- **Host API (INT-04).** The plan named an optional default method on the host progress API. As built, the library's `ProgressSink` is **unchanged**: the estimate is made from the reports a host already receives, so a library method would have no caller in the libraries and a host using only the library family can fold its own reports into the same type. The addition is in `openchuck-app`, and only adds: `TimeLeft` (`observe`, `at`), `JobLog::time_left` and `time_left_text`, the free function `time_left_text`, the constants `TIME_LEFT_WARM_UP`, `TIME_LEFT_MIN_FRACTION`, `TIME_LEFT_STEADY_RATIO` and `TIME_LEFT_NOTE`, and a re-export of `Progress` for `Event::JobProgress`. Existing hosts compile unchanged; the library family's API does not change, so no version bump (decision 0048).
+- **Determinism (GC-07, NFR-06).** The estimate only reads the progress events; a run whose events are folded and estimated at every poll gives the same G-code bytes as one that is only waited for.
+
 ## Verification
 
 Environment: the cloud container (Linux, 4 cores), debug builds, `cargo nextest`. Branch from `main` 26fd395.
@@ -90,3 +139,14 @@ Environment: the cloud container (Linux, 4 cores), debug builds, `cargo nextest`
 - **Surfaces:** `openchuck-app` `machining_time::tests::req_sim_08_the_basis_says_what_the_estimate_includes`, `operation_summary::line_tests::req_sim_13_req_sim_08_the_line_names_the_five_values_and_the_estimate`, `output_options::req_gc_12_req_sim_08_times_come_from_the_toolpath_and_are_labelled_as_estimated`; `openchuck-ui` `inspector_layout_tests::req_sim_08_req_nfr_04_the_tree_keeps_the_estimated_times_between_repaints` `req_sim_08_the_tree_marks_an_estimate_that_no_longer_holds` and `req_sim_08_the_result_summary_marks_an_estimate_the_machine_values_changed`; `openchuck-app` `overview::req_sim_08_req_set_08_the_estimate_values_leave_the_paths_up_to_date`; the setup sheet snapshots (`testdata/golden/setup_sheet/`) re-blessed for the new column, Job rows and Notes.
 - **Golden G-code** is unchanged: the built-in profiles give neither value.
 - **Not verified:** the tree, inspector and Results layout in a running window at 280 to 520 px (the narrowest-inspector test of the Results block passes); the model against a timed run on a machine (OI-2361); the command line's lines end to end (their text is unit-tested).
+
+## Verification (steps 3 to 5)
+
+Environment: the cloud container (Linux, 4 cores), `main` at `86e6f40` plus this change; tests in debug builds with `cargo nextest`, measurements in a release build.
+
+- **The estimate** (`crates/openchuck-app/src/jobs.rs`, `jobs::tests`): `req_ui_09_no_time_left_before_the_warm_up`, `req_ui_09_the_time_left_converges_on_a_steady_job` (70 s left at 30 s of a steady 100 s job, to 0.01 s), `req_ui_09_the_time_left_rises_on_a_slowdown` (rises at half the pace; a 3 s pause counts down more slowly than the clock; a minute's stall withdraws it; it comes back lower when the pace returns), `req_ui_09_no_time_left_while_the_pace_is_uneven` (half the figure in 8 s then 0.05 % a second: none from 10 s), `req_ui_09_no_time_left_after_cancel`, `req_ui_09_the_bar_never_goes_back_while_the_time_left_rises` and `req_ui_09_the_time_left_is_worded_as_an_estimate`.
+- **Output unchanged:** `posting::req_ui_09_req_gc_07_the_g_code_is_byte_identical_with_the_time_left_estimate_on_or_off` (`crates/openchuck-app/tests/posting.rs`).
+- **Command line:** `tests::req_ui_09_the_progress_line_gives_the_percentage_and_the_time_left` (`apps/openchuck-cli/src/main.rs`).
+- **Measurement:** the table in *Step 3*, from `cargo run --release -p openchuck-app --example progress_trace -- <project or STL> [THREADS]`. With the rule as built, on the baluster the estimate first showed at 12.9 s of 13.4 s, its words right in all 5 polls that showed it; on the blisk at 4 threads at 51 s of 56 s, right in all 42; at 1 thread at 135 s of 147 s, right in all 125 ("under a minute left" each time). With the first rule (the rate since the start, 5 s warm-up, no steadiness test) the single-thread blisk run said "under a minute left" from 7 s, with 143 s to go, and its words were right in 118 of 1,445 polls. The summaries are in [`docs/archive/0751-progress-and-predicted-time-plan/`](../archive/0751-progress-and-predicted-time-plan/).
+- **Not verified:** the status bar and the Jobs tab in a running window (their text is built by the same functions the tests check); a terminal run of the command line's line (its text is unit-tested; the rewriting in place was not watched); the reference laptop (OI-890) and an Exact contact run (OI-1720), both in the owner's check pack `owner-checks/1001-progress-and-time-left` on the `owner-checks/packs` branch; UI frame gaps under NFR-04 were not measured, the estimate being a few arithmetic operations per running job per frame.
+

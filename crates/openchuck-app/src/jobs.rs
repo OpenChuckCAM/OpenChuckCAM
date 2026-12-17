@@ -441,7 +441,7 @@ pub const FINISHED_JOBS_KEPT: usize = 20;
 
 /// How long a job runs before its time left is estimated (decision record
 /// 0751 step 4): the first seconds say little about the rest.
-pub const TIME_LEFT_WARM_UP: Duration = Duration::from_secs(5);
+pub const TIME_LEFT_WARM_UP: Duration = Duration::from_secs(10);
 
 /// How much of a job must be done before its time left is estimated, as a
 /// fraction: a figure that has hardly moved gives no rate to go on.
@@ -1177,9 +1177,9 @@ mod tests {
     fn req_ui_09_no_time_left_before_the_warm_up() {
         let mut estimate = TimeLeft::default();
         assert_eq!(estimate.at(Duration::from_secs(10)), None, "no report yet");
-        steady(&mut estimate, 20.0, 4.5);
-        // A quarter done after 4.5 s, but within the warm-up.
-        assert_eq!(estimate.at(Duration::from_millis(4900)), None);
+        steady(&mut estimate, 40.0, 9.5);
+        // A quarter done after 9.5 s, but within the warm-up.
+        assert_eq!(estimate.at(Duration::from_millis(9900)), None);
         assert!(estimate.at(TIME_LEFT_WARM_UP).is_some());
         // Past the warm-up, but hardly anything done: a steady job of
         // 1000 s reaches the least share at 20 s.

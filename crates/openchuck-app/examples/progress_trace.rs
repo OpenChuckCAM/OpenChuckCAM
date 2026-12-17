@@ -176,7 +176,7 @@ fn summary(samples: &[Sample], total: f64) {
         .map(|s| (s.left.unwrap() - (total - s.at)) / (total - s.at))
         .collect();
     #[allow(clippy::cast_precision_loss)]
-    let mean = errors.iter().map(|e| e.abs()).sum::<f64>() / errors.len().max(1) as f64;
+    let mean = errors.iter().map(|e| e.abs()).fold(0.0, |a, e| a + e) / errors.len().max(1) as f64;
     let low = errors.iter().copied().fold(0.0_f64, f64::min);
     let high = errors.iter().copied().fold(0.0_f64, f64::max);
     let words = |seconds: f64| openchuck_app::time_left_text(Duration::from_secs_f64(seconds));
@@ -185,10 +185,11 @@ fn summary(samples: &[Sample], total: f64) {
         .filter(|s| words(s.left.unwrap()) == words(total - s.at))
         .count();
     println!(
-        "estimate: first shown at {:.1} s; while a tenth of the run or more was left, off by \
-         {:.0} % on average, from {:.0} % (too short) to {:+.0} % (too long) of the time \
-         really left; its words were right in {} of {} polls",
+        "estimate: first shown at {:.1} s; in {} polls while a tenth of the run or more was \
+         left, off by {:.0} % on average, from {:.0} % (too short) to {:+.0} % (too long) of \
+         the time really left; its words were right in {} of {} polls",
         first.at,
+        errors.len(),
         mean * 100.0,
         low * 100.0,
         high * 100.0,

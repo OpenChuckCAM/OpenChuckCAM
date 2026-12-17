@@ -1,0 +1,6 @@
+project:  baluster
+threads:  All, simulate: true
+done:     13.4 s, 2 toolpath groups
+still:    longest 2.4 s (18 % of the run), from 7.9 s at 54.6 %
+straight: at most 17 points ahead of the time gone, 35 behind
+estimate: first shown at 12.9 s; in 0 polls while a tenth of the run or more was left, off by 0 % on average, from 0 % (too short) to +0 % (too long) of the time really left; its words were right in 5 of 5 polls
