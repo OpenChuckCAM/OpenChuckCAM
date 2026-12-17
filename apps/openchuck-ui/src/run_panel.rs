@@ -605,7 +605,12 @@ impl RunPanel {
         // One share of the whole run, as a percentage that never starts
         // again at a new stage (issue 201).
         if let Some(percent) = jobs.get(id).and_then(openchuck_app::JobEntry::percent) {
-            self.progress = Some(format!("{percent} %"));
+            // With the time left once it can be estimated, worded as an
+            // estimate (decision record 0751 step 4).
+            self.progress = Some(match jobs.time_left_text(id) {
+                Some(left) => format!("{percent} %, {left}"),
+                None => format!("{percent} %"),
+            });
         }
         match job.handle.try_result() {
             None => {

@@ -1432,7 +1432,14 @@ impl Shell {
                 let running = self.run.running_text(self.app.as_ref()).or_else(|| {
                     self.jobs.running().first().map(|e| {
                         let percent = e.percent().map(|p| format!(" {p} %")).unwrap_or_default();
-                        format!("{}…{percent}", e.label)
+                        // The time left once it can be estimated (decision
+                        // record 0751 step 4).
+                        let left = self
+                            .jobs
+                            .time_left_text(e.id)
+                            .map(|l| format!(", {l}"))
+                            .unwrap_or_default();
+                        format!("{}…{percent}{left}", e.label)
                     })
                 });
                 let text = match running {
@@ -1444,7 +1451,7 @@ impl Shell {
                 };
                 if ui
                     .add(egui::Label::new(text).sense(egui::Sense::click()))
-                    .tip("Show the Jobs tab: every job, with its progress and Cancel")
+                    .tip("Show the Jobs tab: every job, with its progress, the estimated time left and Cancel")
                     .clicked()
                 {
                     self.show_jobs();

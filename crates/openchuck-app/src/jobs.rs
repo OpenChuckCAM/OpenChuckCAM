@@ -373,6 +373,15 @@ impl JobEntry {
         Some(fraction.clamp(0.0, 1.0))
     }
 
+    /// [`JobEntry::fraction`] at full precision, for the time-left
+    /// estimate.
+    fn fraction_f64(&self) -> Option<f64> {
+        let p = self.progress.as_ref()?;
+        let total = p.total.filter(|t| *t > 0)?;
+        #[allow(clippy::cast_precision_loss)]
+        Some((p.done as f64 / total as f64).clamp(0.0, 1.0))
+    }
+
     /// The whole per cent done, when the job reported a total: rounded
     /// down, so a job reads 100 % only when all its work is done (issue
     /// 201).
@@ -407,6 +416,8 @@ pub struct JobLog {
     pending: Vec<(JobId, String)>,
     /// How many of the user's actions have been recorded, for their ids.
     actions: u64,
+    /// The time-left estimate of each running job that reports a total.
+    time_left: BTreeMap<JobId, TimeLeft>,
 }
 
 /// The ids of the user's actions in a [`JobLog`] start here, far above any
@@ -427,6 +438,115 @@ pub fn ago(elapsed: Duration) -> String {
 
 /// How many finished jobs a [`JobLog`] keeps.
 pub const FINISHED_JOBS_KEPT: usize = 20;
+
+/// How long a job runs before its time left is estimated (decision record
+/// 0751 step 4): the first seconds say little about the rest.
+pub const TIME_LEFT_WARM_UP: Duration = Duration::from_secs(5);
+
+/// How much of a job must be done before its time left is estimated, as a
+/// fraction: a figure that has hardly moved gives no rate to go on.
+pub const TIME_LEFT_MIN_FRACTION: f64 = 0.02;
+
+/// How quickly the estimate follows a change of rate, seconds: the time over
+/// which it moves about two thirds of the way to the latest rate's figure.
+const TIME_LEFT_SMOOTHING: f64 = 10.0;
+
+/// An estimate of the time a running job has left, made by the host from the
+/// job's own progress (UI-09, INT-04; decision record 0751 step 4, amending
+/// decision 0218): the time so far over the share done, smoothed so that it
+/// counts down steadily, and free to rise when the work slows or stalls and
+/// to fall when it speeds up. It is shown only after a warm-up
+/// ([`TIME_LEFT_WARM_UP`] and [`TIME_LEFT_MIN_FRACTION`]) and only as an
+/// estimate ([`time_left_text`]).
+///
+/// It is display only: it reads the progress a job reports and nothing
+/// reads it back, so it never changes what a job makes (GC-07, NFR-06), and
+/// the progress figure itself still never goes back.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TimeLeft {
+    /// The job's time and its share done at the latest report.
+    last: Option<(Duration, f64)>,
+    /// The smoothed estimate, seconds, and the job's time it was made at.
+    smoothed: Option<(Duration, f64)>,
+}
+
+impl TimeLeft {
+    /// Takes a report of `fraction` (0 to 1) done, `elapsed` into the job.
+    /// Reports come in order of time; a fraction that is not a number is
+    /// ignored.
+    pub fn observe(&mut self, elapsed: Duration, fraction: f64) {
+        if fraction.is_nan() {
+            return;
+        }
+        let fraction = fraction.clamp(0.0, 1.0);
+        self.smoothed = self.estimate(elapsed, fraction).map(|s| (elapsed, s));
+        self.last = Some((elapsed, fraction));
+    }
+
+    /// The smoothed estimate, seconds, that a report of `fraction` done
+    /// `elapsed` into the job gives; `None` while nothing is done.
+    fn estimate(&self, elapsed: Duration, fraction: f64) -> Option<f64> {
+        if fraction >= 1.0 {
+            return Some(0.0);
+        }
+        if fraction <= 0.0 {
+            return None;
+        }
+        // At the rate so far, the rest takes this long.
+        let raw = elapsed.as_secs_f64() * (1.0 - fraction) / fraction;
+        let Some((at, before)) = self.smoothed else {
+            return Some(raw);
+        };
+        let since = elapsed.saturating_sub(at).as_secs_f64();
+        // The last estimate, counted down by the time since it was made,
+        // moves towards the latest rate's figure by how long ago that was.
+        let counted = (before - since).max(0.0);
+        let weight = 1.0 - (-since / TIME_LEFT_SMOOTHING).exp();
+        Some(counted + weight * (raw - counted))
+    }
+
+    /// The estimated time left, `elapsed` into the job; `None` during the
+    /// warm-up or before anything is done. Between reports it counts down,
+    /// and rises while the job reports no progress (a stall reads as a
+    /// slower rate).
+    pub fn at(&self, elapsed: Duration) -> Option<Duration> {
+        let (_, fraction) = self.last?;
+        if elapsed < TIME_LEFT_WARM_UP || fraction < TIME_LEFT_MIN_FRACTION {
+            return None;
+        }
+        let seconds = self.estimate(elapsed, fraction)?;
+        Duration::try_from_secs_f64(seconds.max(0.0)).ok()
+    }
+}
+
+/// The time left as the status bar, the Jobs tab and the command line say
+/// it: always "about", rounded more coarsely the longer it is, so it reads
+/// as an estimate and never as a promise (decision record 0751 step 4):
+/// "under a minute left", "about 3 min left", "about 25 min left",
+/// "about 1 h 20 min left".
+pub fn time_left_text(left: Duration) -> String {
+    let seconds = left.as_secs_f64();
+    if seconds < 60.0 {
+        return "under a minute left".to_owned();
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let minutes = (seconds / 60.0).round() as u64;
+    let step = match minutes {
+        ..10 => 1,
+        10..60 => 5,
+        _ => 10,
+    };
+    let minutes = (minutes.div_ceil(step) * step).max(1);
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("about {m} min left"),
+        (h, 0) => format!("about {h} h left"),
+        (h, m) => format!("about {h} h {m} min left"),
+    }
+}
+
+/// What a time-left estimate is, for a tooltip or a note beside it.
+pub const TIME_LEFT_NOTE: &str = "An estimate from the progress so far. It can rise or fall as \
+     the work speeds up or slows down, and it changes nothing that is made.";
 
 /// The user's words for a job submitted as `name`, and whether it is kept in
 /// the finished list once it ends. `None` for quick jobs the Jobs list leaves
@@ -483,6 +603,12 @@ impl JobLog {
                 Event::JobProgress { job, progress } => {
                     if let Some(entry) = self.running.iter_mut().find(|e| e.id == job) {
                         entry.progress = Some(progress);
+                        if let Some(fraction) = entry.fraction_f64() {
+                            self.time_left
+                                .entry(job)
+                                .or_default()
+                                .observe(now.saturating_duration_since(entry.started), fraction);
+                        }
                     }
                 }
                 Event::JobFinished {
@@ -494,6 +620,9 @@ impl JobLog {
                         continue;
                     };
                     let mut entry = self.running.remove(index);
+                    // A job that has ended, done, failed or cancelled, has
+                    // no time left to estimate.
+                    self.time_left.remove(&job);
                     entry.took = Some(now.saturating_duration_since(entry.started));
                     let failed = error.is_some() && !cancelled;
                     let summary = self
@@ -560,6 +689,25 @@ impl JobLog {
             .iter()
             .chain(self.finished.iter())
             .find(|e| e.id == id)
+    }
+
+    /// The estimated time the running job `id` has left (decision record
+    /// 0751 step 4); `None` during its warm-up, for a job that reports no
+    /// total, and once it has ended (done, failed or cancelled).
+    pub fn time_left(&self, id: JobId) -> Option<Duration> {
+        self.time_left_at(id, Instant::now())
+    }
+
+    fn time_left_at(&self, id: JobId, now: Instant) -> Option<Duration> {
+        let entry = self.running.iter().find(|e| e.id == id)?;
+        self.time_left
+            .get(&id)?
+            .at(now.saturating_duration_since(entry.started))
+    }
+
+    /// [`JobLog::time_left`] in words: "about 3 min left".
+    pub fn time_left_text(&self, id: JobId) -> Option<String> {
+        self.time_left(id).map(time_left_text)
     }
 
     /// Gives the finished job `id` the summary its owner worked out from the
@@ -932,5 +1080,193 @@ mod tests {
         assert_eq!(entry(1000, Some(RUN_PROGRESS_TOTAL)).percent(), Some(100));
         assert_eq!(entry(5, Some(0)).percent(), None);
         assert_eq!(entry(5, None).percent(), None);
+    }
+
+    /// A job of `total` seconds that runs at a steady rate, reported every
+    /// half second up to `until`.
+    fn steady(estimate: &mut TimeLeft, total: f64, until: f64) {
+        let mut t = 0.5;
+        while t <= until {
+            estimate.observe(Duration::from_secs_f64(t), t / total);
+            t += 0.5;
+        }
+    }
+
+    fn secs(d: Option<Duration>) -> f64 {
+        d.map(|d| d.as_secs_f64()).unwrap()
+    }
+
+    /// Decision record 0751 step 4: the first seconds say little about the
+    /// rest, so there is no estimate before the warm-up, or before the
+    /// figure has moved enough to give a rate.
+    #[test]
+    fn req_ui_09_no_time_left_before_the_warm_up() {
+        let mut estimate = TimeLeft::default();
+        assert_eq!(estimate.at(Duration::from_secs(10)), None, "no report yet");
+        steady(&mut estimate, 20.0, 4.5);
+        // A quarter done after 4.5 s, but within the warm-up.
+        assert_eq!(estimate.at(Duration::from_millis(4900)), None);
+        assert!(estimate.at(TIME_LEFT_WARM_UP).is_some());
+        // Past the warm-up, but hardly anything done.
+        let mut slow = TimeLeft::default();
+        slow.observe(Duration::from_secs(30), 0.01);
+        assert_eq!(slow.at(Duration::from_secs(30)), None);
+        slow.observe(Duration::from_secs(31), TIME_LEFT_MIN_FRACTION);
+        assert!(slow.at(Duration::from_secs(31)).is_some());
+        // Nothing done gives no rate at all.
+        let mut idle = TimeLeft::default();
+        idle.observe(Duration::from_secs(30), 0.0);
+        assert_eq!(idle.at(Duration::from_secs(30)), None);
+        idle.observe(Duration::from_secs(31), f64::NAN);
+        assert_eq!(idle.at(Duration::from_secs(31)), None);
+    }
+
+    /// A job that runs at a steady rate is estimated to the second: the
+    /// estimate counts down with the clock between reports.
+    #[test]
+    fn req_ui_09_the_time_left_converges_on_a_steady_job() {
+        let mut estimate = TimeLeft::default();
+        steady(&mut estimate, 100.0, 30.0);
+        let left = secs(estimate.at(Duration::from_secs(30)));
+        assert!((left - 70.0).abs() < 0.01, "{left}");
+        // Between reports it counts down.
+        let later = secs(estimate.at(Duration::from_millis(30_400)));
+        assert!((later - 69.6).abs() < 0.2, "{later}");
+        steady(&mut estimate, 100.0, 99.5);
+        let left = secs(estimate.at(Duration::from_secs_f64(99.5)));
+        assert!((left - 0.5).abs() < 0.01, "{left}");
+        // Done reads as nothing left.
+        estimate.observe(Duration::from_secs(100), 1.0);
+        assert_eq!(estimate.at(Duration::from_secs(100)), Some(Duration::ZERO));
+    }
+
+    /// The estimate may rise: when the work slows down, and while it
+    /// reports nothing at all (a stall reads as a slower rate). It falls
+    /// again when the work speeds up.
+    #[test]
+    fn req_ui_09_the_time_left_rises_on_a_slowdown() {
+        let mut estimate = TimeLeft::default();
+        steady(&mut estimate, 100.0, 30.0);
+        let before = secs(estimate.at(Duration::from_secs(30)));
+        // From 30 s the rest runs at a quarter of the rate.
+        let mut t = 30.5;
+        while t <= 50.0 {
+            estimate.observe(Duration::from_secs_f64(t), 0.3 + (t - 30.0) / 400.0);
+            t += 0.5;
+        }
+        let slowed = secs(estimate.at(Duration::from_secs(50)));
+        assert!(slowed > before, "{slowed} after {before}");
+        // A stall: no report for a minute.
+        let mut stalled = TimeLeft::default();
+        steady(&mut stalled, 100.0, 30.0);
+        let at_stall = secs(stalled.at(Duration::from_secs(30)));
+        let during = secs(stalled.at(Duration::from_secs(90)));
+        assert!(during > at_stall, "{during} during a stall from {at_stall}");
+        // It speeds up again: the estimate falls back.
+        let mut t = 90.5;
+        while t <= 120.0 {
+            stalled.observe(Duration::from_secs_f64(t), 0.3 + (t - 90.0) / 50.0);
+            t += 0.5;
+        }
+        assert!(secs(stalled.at(Duration::from_secs(120))) < during);
+    }
+
+    fn progress_of(job: u64, done: u64) -> Event {
+        Event::JobProgress {
+            job: JobId(job),
+            progress: Progress {
+                stage: "regenerate".into(),
+                done,
+                total: Some(RUN_PROGRESS_TOTAL),
+            },
+        }
+    }
+
+    /// The Jobs list gives a running job's time left once warmed up, and
+    /// none once it has been cancelled (or has ended any other way).
+    #[test]
+    fn req_ui_09_no_time_left_after_cancel() {
+        let mut log = JobLog::default();
+        let t0 = Instant::now();
+        log.update_at([started(1, "regenerate"), started(2, "regenerate")], t0);
+        for s in 1..=20 {
+            let at = t0 + Duration::from_secs(s);
+            log.update_at([progress_of(1, s * 10), progress_of(2, s * 10)], at);
+        }
+        let now = t0 + Duration::from_secs(20);
+        // 20 % in 20 s: 80 s left.
+        let left = secs(log.time_left_at(JobId(1), now));
+        assert!((left - 80.0).abs() < 0.5, "{left}");
+        log.update_at([finished(1, Some("cancelled"), true)], now);
+        assert_eq!(log.time_left_at(JobId(1), now), None);
+        assert_eq!(log.time_left(JobId(1)), None);
+        // A failed or finished job has none either; the other still has.
+        assert!(log.time_left_at(JobId(2), now).is_some());
+        log.update_at([finished(2, None, false)], now);
+        assert_eq!(log.time_left_at(JobId(2), now), None);
+        assert_eq!(log.time_left_text(JobId(2)), None);
+        // A job that reports no total is never estimated.
+        log.update_at(
+            [
+                started(3, "post"),
+                Event::JobProgress {
+                    job: JobId(3),
+                    progress: Progress {
+                        stage: "post".into(),
+                        done: 4,
+                        total: None,
+                    },
+                },
+            ],
+            now + Duration::from_secs(30),
+        );
+        assert_eq!(
+            log.time_left_at(JobId(3), now + Duration::from_secs(40)),
+            None
+        );
+    }
+
+    /// The estimate is beside the progress figure, never in it: while the
+    /// time left rises on a slowdown, the figure still never goes back.
+    #[test]
+    fn req_ui_09_the_bar_never_goes_back_while_the_time_left_rises() {
+        let mut log = JobLog::default();
+        let t0 = Instant::now();
+        log.update_at([started(1, "simulate")], t0);
+        let mut shown = Vec::new();
+        let mut done = 0;
+        for s in 1..=60 {
+            // Fast for 20 s, then a tenth of the rate.
+            done += if s <= 20 { 10 } else { 1 };
+            let at = t0 + Duration::from_secs(s);
+            log.update_at([progress_of(1, done)], at);
+            let entry = log.get(JobId(1)).unwrap();
+            shown.push((entry.percent().unwrap(), log.time_left_at(JobId(1), at)));
+        }
+        assert!(shown.windows(2).all(|w| w[0].0 <= w[1].0), "{shown:?}");
+        let at_20 = secs(shown[19].1);
+        let at_60 = secs(shown[59].1);
+        assert!(at_60 > at_20, "{at_60} after {at_20}");
+    }
+
+    /// Always "about", and coarser the longer it is: it reads as an
+    /// estimate, never a promise.
+    #[test]
+    fn req_ui_09_the_time_left_is_worded_as_an_estimate() {
+        let text = |s| time_left_text(Duration::from_secs(s));
+        assert_eq!(text(0), "under a minute left");
+        assert_eq!(text(59), "under a minute left");
+        assert_eq!(text(60), "about 1 min left");
+        assert_eq!(text(170), "about 3 min left");
+        assert_eq!(text(9 * 60 + 20), "about 9 min left");
+        assert_eq!(text(11 * 60), "about 15 min left");
+        assert_eq!(text(25 * 60), "about 25 min left");
+        assert_eq!(text(59 * 60), "about 1 h left");
+        assert_eq!(text(80 * 60), "about 1 h 20 min left");
+        assert_eq!(text(81 * 60), "about 1 h 30 min left");
+        for s in [61, 600, 4000, 100_000] {
+            assert!(text(s).starts_with("about "), "{}", text(s));
+        }
+        assert!(TIME_LEFT_NOTE.contains("estimate"));
     }
 }

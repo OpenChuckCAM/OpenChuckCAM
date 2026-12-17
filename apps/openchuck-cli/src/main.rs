@@ -569,6 +569,61 @@ fn run_lines(
     lines
 }
 
+/// How often [`wait_showing_progress`] reads the job's progress.
+const PROGRESS_POLL: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Waits for `job`, showing on a terminal its progress and, once it can be
+/// estimated, the time it has left (UI-09; decision record 0751 steps 4 and
+/// 5). The line is rewritten in place on standard error and cleared when the
+/// job ends. Off a terminal nothing is shown, so a script's output is as
+/// before. The estimate reads the job's progress only: it never changes what
+/// the job makes (GC-07).
+fn wait_showing_progress(
+    app: &Application,
+    job: openchuck_app::JobHandle<openchuck_app::Regeneration>,
+) -> std::result::Result<openchuck_app::Regeneration, AppError> {
+    use std::io::Write;
+    if !std::io::stderr().is_terminal() {
+        return job.wait();
+    }
+    let mut log = openchuck_app::JobLog::default();
+    let mut shown = String::new();
+    let mut stderr = std::io::stderr();
+    loop {
+        log.update(app.drain_events());
+        if let Some(result) = job.try_result() {
+            if !shown.is_empty() {
+                let _ = write!(stderr, "\r{:width$}\r", "", width = shown.chars().count());
+                let _ = stderr.flush();
+            }
+            return result;
+        }
+        let line = log
+            .get(job.id())
+            .map(|entry| progress_line(entry, log.time_left_text(job.id())))
+            .unwrap_or_default();
+        if line != shown {
+            // Padded to the last line's width, so none of it is left behind.
+            let width = shown.chars().count();
+            let _ = write!(stderr, "\r{line:width$}");
+            let _ = stderr.flush();
+            shown = line;
+        }
+        std::thread::sleep(PROGRESS_POLL);
+    }
+}
+
+/// The progress line of a running job: "Generating… 42 %, about 3 min
+/// left", as the status bar says it (decision records 0218 and 0751).
+fn progress_line(entry: &openchuck_app::JobEntry, left: Option<String>) -> String {
+    let percent = entry
+        .percent()
+        .map(|p| format!(" {p} %"))
+        .unwrap_or_default();
+    let left = left.map(|l| format!(", {l}")).unwrap_or_default();
+    format!("{}…{percent}{left}", entry.label)
+}
+
 fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
@@ -812,7 +867,7 @@ fn run(cli: Cli) -> Result<()> {
                 thorough_check_on(&mut app)?;
             }
             app.set_post(post.as_deref().map(PostSelection::parse));
-            let result = app.regenerate()?;
+            let result = wait_showing_progress(&app, app.start_regenerate())?;
             print_run(app.project(), &result);
             if let Some((settings, sources)) = result.effective_short_blocks {
                 eprintln!(
@@ -998,7 +1053,7 @@ fn run(cli: Cli) -> Result<()> {
                 settings.relative_memory()
             );
             let start = std::time::Instant::now();
-            let result = app.simulate()?;
+            let result = wait_showing_progress(&app, app.start_simulate())?;
             let seconds = start.elapsed().as_secs_f64();
             print_run(app.project(), &result);
             let report = result
@@ -2766,6 +2821,40 @@ mod tests {
         };
         assert_eq!(rapid_failures(&[cut(0.04), cut(0.1)]), 0);
         assert_eq!(rapid_failures(&[cut(0.04), cut(0.16), cut(1.6)]), 2);
+    }
+
+    /// The command line's progress line says what the status bar says: the
+    /// job, its one percentage and, once it can be estimated, the time left
+    /// worded as an estimate (decision records 0218 and 0751).
+    #[test]
+    fn req_ui_09_the_progress_line_gives_the_percentage_and_the_time_left() {
+        let t0 = std::time::Instant::now();
+        let mut log = openchuck_app::JobLog::default();
+        let job = openchuck_app::JobId(1);
+        log.update([openchuck_app::Event::JobStarted {
+            job,
+            name: "regenerate".into(),
+        }]);
+        let entry = log.get(job).unwrap();
+        assert_eq!(progress_line(entry, None), "Generating…");
+        log.update([openchuck_app::Event::JobProgress {
+            job,
+            progress: openchuck_app::Progress {
+                stage: "regenerate".into(),
+                done: 420,
+                total: Some(openchuck_app::RUN_PROGRESS_TOTAL),
+            },
+        }]);
+        let entry = log.get(job).unwrap();
+        // Within the warm-up there is no estimate yet.
+        assert!(t0.elapsed() < openchuck_app::TIME_LEFT_WARM_UP);
+        assert_eq!(log.time_left_text(job), None);
+        assert_eq!(progress_line(entry, None), "Generating… 42 %");
+        let left = openchuck_app::time_left_text(std::time::Duration::from_secs(170));
+        assert_eq!(
+            progress_line(entry, Some(left)),
+            "Generating… 42 %, about 3 min left"
+        );
     }
 
     /// The internal terms the help text must not use (decision record 0536

@@ -59,7 +59,7 @@ Columns: id | text/template | where | level today | ack (GC-16) | op in text | t
 
 | id | text / template | where | level today | ack | op in text | tool | setting | link today | who sees | class | reason | change |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| V030 | Footer: "{job label}…{ p %}{ (and n more jobs)}" or "Ready"; tip "Show the Jobs tab: every job, with its progress and Cancel" | shell/frame.rs:1176-1197, 1417 | status | no | via PipelineActivity (V031) | no | - | opens Jobs tab | status bar | KEEP-STATUS | ok | none |
+| V030 | Footer: "{job label}…{ p %}{ (and n more jobs)}" or "Ready"; tip "Show the Jobs tab: every job, with its progress, the estimated time left and Cancel" | shell/frame.rs:1176-1197, 1417 | status | no | via PipelineActivity (V031) | no | - | opens Jobs tab | status bar | KEEP-STATUS | ok | none |
 | V031 | PipelineActivity: "Generating '{operation}'" / "Re-running the simulation for '{operation}'" | crates/openchuck-app/src/overview.rs:961-962 | status | no | yes | no | - | Jobs tab | status bar | KEEP-STATUS | names op (decision 0114) | none |
 | V032 | Run panel: "Generating… {p}" / "Simulating… {p}" / "{percent} %" | run_panel.rs:604-610,565 | status | no | no | no | - | none | Operations run panel | KEEP-STATUS | ok | could name the op as V031 does |
 | V033 | "Cancelled. Nothing was kept from that run." | run_panel.rs:587 | status | no | no | no | - | none | run panel | KEEP-STATUS | ok | none |

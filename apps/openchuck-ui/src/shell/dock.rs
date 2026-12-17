@@ -300,6 +300,12 @@ impl Shell {
                         ui.label(
                             RichText::new(duration(entry.started.elapsed())).color(DARK.muted),
                         );
+                        // The time left, once it can be estimated, worded
+                        // as an estimate (decision record 0751 step 4).
+                        if let Some(left) = self.jobs.time_left_text(entry.id) {
+                            ui.label(RichText::new(left).color(DARK.muted))
+                                .tip(openchuck_app::TIME_LEFT_NOTE);
+                        }
                         if ui.small_button("Cancel").clicked() {
                             cancel = Some(entry.id);
                         }
