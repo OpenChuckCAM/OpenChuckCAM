@@ -1540,6 +1540,42 @@ fn banded_entry(
     max_distance: f64,
     known: Option<f64>,
 ) -> Option<f64> {
+    banded_entry_in(
+        stock,
+        profile,
+        tip,
+        up,
+        max_distance,
+        known,
+        Bands {
+            rise: BAND_RISE,
+            most: MAX_BANDS,
+            spread: 0.0,
+        },
+    )
+}
+
+/// How [`banded_entry_in`] reads the stock: bands that each rise at most
+/// `rise` (at most `most` of them, then more than `rise` each), the bound
+/// being early by at most a band's rise, so finer bands read it closer; and
+/// each disc `spread` wider, so the answer holds for the cutter anywhere
+/// within `spread` of `tip`, such as between two samples of a move.
+#[derive(Clone, Copy)]
+struct Bands {
+    rise: f64,
+    most: usize,
+    spread: f64,
+}
+
+fn banded_entry_in(
+    stock: &dyn crate::stock::StockModel,
+    profile: &openchuck_types::tool::profile::RevolvedProfile,
+    tip: Point3,
+    up: openchuck_types::geometry::Vec3,
+    max_distance: f64,
+    known: Option<f64>,
+    reading: Bands,
+) -> Option<f64> {
     let axis = openchuck_types::geometry::UnitVec3::new(up).ok()?;
     let radius = profile.cutting_radius();
     // The tool's lowest point anywhere is the start of its profile.
@@ -1548,7 +1584,7 @@ fn banded_entry(
     // cuts a column only where the cutter meets its centre line, so the
     // discs are read that much narrower (issue #801).
     let margin = stock.top_over_disc_margin().max(0.0);
-    let disc = |r: f64| stock.top_over_disc(tip, axis, (r - margin).max(0.0));
+    let disc = |r: f64| stock.top_over_disc(tip, axis, (r - margin + reading.spread).max(0.0));
     let whole = disc(radius)?;
     if !whole.is_finite() {
         return None;
@@ -1561,8 +1597,9 @@ fn banded_entry(
     let mut bands: Vec<(f64, f64)> = Vec::new();
     let mut start = lowest;
     let mut low = lowest;
-    let step = (profile.height_at(radius).unwrap_or(lowest) - lowest).max(0.0) / MAX_BANDS as f64;
-    let rise = BAND_RISE.max(step);
+    let step =
+        (profile.height_at(radius).unwrap_or(lowest) - lowest).max(0.0) / reading.most as f64;
+    let rise = reading.rise.max(step);
     for k in 1..=BAND_SAMPLES {
         let r = radius * k as f64 / BAND_SAMPLES as f64;
         let h = profile.height_at(r).unwrap_or(low);
@@ -1840,8 +1877,11 @@ fn stay_down_link(
     } else {
         (0.0, 1.0)
     };
-    let top_at = |k: usize, side: f64| {
-        let f = k as f64 / steps as f64;
+    // The cutter at a sample stands for every position within half the
+    // spacing of it along the move (a turn of A included).
+    let between = 0.5 * (reach + turn) / steps as f64;
+    let top_at = |k: f64, side: f64, fine: Option<(bool, f64)>| {
+        let f = k / steps as f64;
         let a = Degrees(a0.0 + f * (a1.0 - a0.0));
         let height = from.height + f * (to.height - from.height);
         let at = AxisPosition {
@@ -1849,19 +1889,87 @@ fn stay_down_link(
             across: from.across + f * (to.across - from.across) + side * 0.25 * radius * ny,
             height: probe,
         };
-        footprint_entry(b, wide, at, a, probe, probe.abs() + 2.0 * radius + 1.0)
-            .map_or(f64::NEG_INFINITY, |d| probe - d)
-            - height
+        let travel = probe.abs() + 2.0 * radius + 1.0;
+        let entry = if let (true, Some((fine, spread))) = (earlier, fine) {
+            // Stock earlier operations left is read from above in bands of
+            // the profile's rise, which can stand a band too high. Where the
+            // ends and a doubtful sample are compared, the bands are fine: a
+            // fraction of the tolerance, not 0.1 mm (issue #1215).
+            let (tip, down) = (
+                rotary.to_model(at, a),
+                openchuck_types::geometry::UnitVec3::new(-rotary.tool_axis(a).get()).ok(),
+            );
+            down.and_then(|d| {
+                let lines = swept_lines(stock, b.profile, tip, d, travel);
+                let fine = banded_entry_in(
+                    stock,
+                    b.profile,
+                    tip,
+                    -d.get(),
+                    travel,
+                    lines,
+                    Bands {
+                        rise: if fine { 0.25 * tolerance } else { BAND_RISE },
+                        most: if fine { BAND_SAMPLES } else { MAX_BANDS },
+                        spread,
+                    },
+                );
+                match (lines, fine) {
+                    (Some(l), Some(e)) => Some(l.min(e)),
+                    (l, e) => l.or(e),
+                }
+            })
+        } else {
+            footprint_entry(b, wide, at, a, probe, travel)
+        };
+        entry.map_or(f64::NEG_INFINITY, |d| probe - d) - height
     };
-    let tops: Vec<f64> = (0..=steps).map(|k| top_at(k, 0.0)).collect();
-    let ends = tops
-        .first()
-        .copied()
-        .unwrap_or(f64::NEG_INFINITY)
-        .max(tops.last().copied().unwrap_or(f64::NEG_INFINITY));
-    if tops.iter().any(|&t| t > ends + tolerance)
+    let tops: Vec<f64> = (0..=steps)
+        .map(|k| top_at(k as f64, 0.0, Some((false, between))))
+        .collect();
+    // Where the stock is not convex the ends are read with fine bands, so
+    // an end is not read a band too high and an interior that cuts more
+    // than it let through; an interior sample the coarse read finds higher
+    // is read again with fine bands before the link is declined.
+    let ends = if earlier {
+        top_at(0.0, 0.0, Some((true, 0.0))).max(top_at(steps as f64, 0.0, Some((true, 0.0))))
+    } else {
+        tops.first()
+            .copied()
+            .unwrap_or(f64::NEG_INFINITY)
+            .max(tops.last().copied().unwrap_or(f64::NEG_INFINITY))
+    };
+    // A doubtful sample, one the coarse read puts above the ends, is read
+    // again at closer positions along the move: the interval it stands for
+    // (half the spacing either side) in `SUB` parts, each read in fine bands
+    // with a disc wider only by half of its own length, so stock beside the
+    // path that the cutter never reaches is not taken for stock it reaches
+    // (issue #1215).
+    const SUB: usize = 4;
+    // Where A turns, stock far from the rotary axis moves farther than the
+    // tip does, so the part a recheck stands for is widened by the turn of
+    // the stock's largest radius, not only of the tip's (review of #1215).
+    let fine_spread = {
+        let stock_radius = stock.max_radius().filter(|r| r.is_finite()).unwrap_or(0.0);
+        let turn_of_stock = (a1.0 - a0.0).abs().to_radians() * stock_radius;
+        (0.5 * (reach + turn.max(turn_of_stock)) / (steps * SUB) as f64).max(between / SUB as f64)
+    };
+    let cleared = |k: usize| {
+        (0..SUB).all(|j| {
+            let at = (k as f64 + (j as f64 + 0.5) / SUB as f64 - 0.5).clamp(0.0, steps as f64);
+            top_at(at, 0.0, Some((true, fine_spread))) <= ends + tolerance
+        })
+    };
+    if tops
+        .iter()
+        .enumerate()
+        .any(|(k, &t)| t > ends + tolerance && !(earlier && cleared(k)))
         || (!earlier
-            && (0..=steps).any(|k| [-1.0, 1.0].iter().any(|&s| top_at(k, s) > ends + tolerance)))
+            && (0..=steps).any(|k| {
+                [-1.0, 1.0]
+                    .iter()
+                    .any(|&s| top_at(k as f64, s, None) > ends + tolerance)
+            }))
     {
         return Ok(StayDown::Declined);
     }
@@ -3775,7 +3883,7 @@ mod tests {
     /// A 0, and the builder for it, run with the start of the next pass at
     /// (8, 0, 1), A 0: the link between them runs along X over a floor at
     /// Z 0.
-    fn link_along_x<R>(run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R) -> R {
+    fn link_along_x<R>(run: impl FnOnce(&mut Builder<'_>, &CutPoint, &CommonParameters) -> R) -> R {
         link_between(2.0, (0.0, 1.0, 0.0), (8.0, 1.0, 0.0), run)
     }
 
@@ -3786,7 +3894,7 @@ mod tests {
         diameter: f64,
         from: (f64, f64, f64),
         to: (f64, f64, f64),
-        run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R,
+        run: impl FnOnce(&mut Builder<'_>, &CutPoint, &CommonParameters) -> R,
     ) -> R {
         link_between_across(diameter, 0.0, from, to, run)
     }
@@ -3798,7 +3906,7 @@ mod tests {
         across: f64,
         from: (f64, f64, f64),
         to: (f64, f64, f64),
-        run: impl FnOnce(&Builder<'_>, &CutPoint, &CommonParameters) -> R,
+        run: impl FnOnce(&mut Builder<'_>, &CutPoint, &CommonParameters) -> R,
     ) -> R {
         let machine = MachineProfile::example_x_rotary();
         let rotary = RotaryMapping::of_profile(&machine);
@@ -3825,7 +3933,7 @@ mod tests {
                 Degrees(a),
             )
         };
-        let b = Builder {
+        let mut b = Builder {
             rotary,
             tool_radius: 0.5 * diameter,
             profile: &profile,
@@ -3863,7 +3971,7 @@ mod tests {
             retract: Retract::Clearance,
             approach_distance: Millimetres(1.0),
         };
-        run(&b, &head, &common)
+        run(&mut b, &head, &common)
     }
 
     /// Issue #1236: a low link must clear the stock that earlier operations
@@ -4266,6 +4374,65 @@ mod tests {
                     "the link at {height:.3} cuts the pin"
                 );
                 assert!(height < 20.0 - 1e-6, "{height}");
+            },
+        );
+    }
+
+    /// Review of #1215: a stay-down link that turns A is not cleared by the
+    /// fine rechecks. They spread by the tip's radius alone, which does not
+    /// follow stock far from the rotary axis, so a thin pin at radius 30 that
+    /// the coarse read finds over the middle of the turn could be missed by
+    /// every recheck and the link made through it. A 2 mm ball, 1 mm across
+    /// the rotary axis, turns A from 0 to 90 degrees with X and the height
+    /// unchanged, over earlier-operation stock that is a pin at X 0.13,
+    /// 45 degrees round, 29.9 to 30 mm out; neither end is over it. The link
+    /// is declined.
+    #[test]
+    fn req_op_14_req_sim_06_a_turning_stay_down_link_is_not_cleared_by_the_fine_rechecks() {
+        let block = openchuck_testkit::parts::prism(
+            &[
+                Point3::new(100.0, 0.0, 0.0),
+                Point3::new(101.0, 0.0, 0.0),
+                Point3::new(101.0, 1.0, 0.0),
+                Point3::new(100.0, 1.0, 0.0),
+            ]
+            .map(|p| (p.y, p.z)),
+            4.0,
+            6.0,
+            2,
+        );
+        let surface = crate::MeshSurface::new(&block).unwrap();
+        let tags = openchuck_types::ir::PathTags {
+            operation: "op".into(),
+            setup: "setup".into(),
+            tool: "tool".into(),
+        };
+        let machine = MachineProfile::example_x_rotary();
+        link_between_across(
+            2.0,
+            0.0,
+            (0.0, 1.0, 0.0),
+            (0.0, 1.0, 90.0),
+            |b, head, common| {
+                let pin = Pins(vec![(0.13, 45.0, 29.9, 30.0)]);
+                let input = StrategyInput {
+                    surface: &surface,
+                    stock: &pin,
+                    collision: &AcceptAll,
+                    tool: b.profile,
+                    rotary: b.rotary,
+                    clearance: machine.clearance,
+                    max_feeds: machine.max_feeds,
+                    tags: &tags,
+                    facing: None,
+                    keep_out: &[],
+                    shank: None,
+                };
+                let made = stay_down_link(b, &input, &pin, common, head, 40.0, None).unwrap();
+                assert!(
+                    matches!(made, StayDown::Declined),
+                    "the link was made through the pin"
+                );
             },
         );
     }

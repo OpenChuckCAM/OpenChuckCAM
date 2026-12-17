@@ -293,11 +293,16 @@ pub struct ToolGap {
     /// found: an answer a caller accepted from the bounds alone
     /// ([`GapQuery::accept`]), or a search cut short ([`GapQuery::pieces`]).
     pub upper: f64,
-    /// Where the answer was found, of one of two kinds. With a real value
-    /// (`upper` finite): the face point under the tool point where `upper`
-    /// was found, on the part. With none (`upper` infinite): the tool's tip,
-    /// which need not be on the part, so a caller reading `at` as a place on
-    /// the part must check `upper` first.
+    /// Where the answer was found. With a real value (`upper` finite): the
+    /// face point under the tool point where `upper` was found, on the part.
+    /// With `upper` infinite, one of two things, which `ToolGap` does not
+    /// tell apart: where no value was found, the tool's tip, which need not
+    /// be on the part; and where a value was found whose bound on the exact
+    /// face is unbounded ([`Search::counted_upper`]: its recheck in a
+    /// narrower layer fails, or no piece was recorded to recheck), the face
+    /// point under that value, which is on the part. A caller must check
+    /// `upper` before reading `at` as a place on the part, and an infinite
+    /// `upper` is not enough to say it is.
     pub at: Point3,
     /// With a real value: the outward unit normal of the face `at` is on,
     /// along which `upper` was measured, so the tool point found is `at`
@@ -3165,6 +3170,19 @@ mod tests {
         // A value whose most is not known is no real value: no normal.
         let gap = ended(Some((-0.01, at, f64::INFINITY)), up, -0.012, 0.0125, tip).unwrap();
         assert_eq!(gap.normal, None);
+    }
+
+    #[test]
+    fn req_op_12_a_found_value_with_an_infinite_upper_keeps_its_face_point() {
+        // Issue #1166: `upper` is infinite for a found value too, when the
+        // exact face's bound on it cannot be shown. `at` is then the face
+        // point under the value, not the tool's tip.
+        let tip = Point3::new(1.0, 2.0, 3.0);
+        let at = Point3::new(0.0, 0.0, 0.0);
+        let gap = ended(Some((-0.01, at, f64::INFINITY)), None, -0.012, 0.0125, tip).unwrap();
+        assert_eq!(gap.at, at);
+        assert!(gap.upper.is_infinite() && gap.upper > 0.0, "{gap:?}");
+        assert!((gap.lower + 0.012).abs() < 1e-12, "{gap:?}");
     }
 
     #[test]
