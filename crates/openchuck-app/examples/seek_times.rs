@@ -132,10 +132,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // the way out (an opened project is never touched).
     let mut owned = None;
     let mut app = if input == "carving" {
-        let temporary = std::env::temp_dir().join(format!("seek-times-{}", std::process::id()));
-        // Fails if it is already there: a folder this run did not make is
-        // never written to or removed.
-        std::fs::create_dir(&temporary)?;
+        // A folder of its own: `create_dir` fails if the name is taken, so
+        // one this run did not make is never written to or removed, and a
+        // folder a killed run left behind only moves this run on to the
+        // next name.
+        let temporary = (0..100_u32)
+            .find_map(|attempt| {
+                let name = format!("seek-times-{}-{attempt}", std::process::id());
+                let folder = std::env::temp_dir().join(name);
+                match std::fs::create_dir(&folder) {
+                    Ok(()) => Some(Ok(folder)),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
+                    Err(e) => Some(Err(e)),
+                }
+            })
+            .ok_or("no free name for the temporary folder")??;
         let temporary = &owned.insert(OwnedFolder(temporary)).0;
         let part = CarvedRelief::STANDARD;
         let spacing = 0.1;
@@ -195,8 +206,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // second from the stock the first kept.
     let mut targets: Vec<usize> = (0..jumps).map(|k| n * k / jumps).collect();
     targets.dedup();
-    if n == 0 || targets.is_empty() {
+    if n == 0 {
         println!("no moves to jump to");
+        return Ok(());
+    }
+    if targets.is_empty() {
+        // JUMPS was 0: nothing to time.
+        println!("0 jumps");
         return Ok(());
     }
     // Where in its move each jump lands: half-way by default, as a drag of

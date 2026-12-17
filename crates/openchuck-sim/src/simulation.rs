@@ -688,6 +688,9 @@ struct CutRate {
     /// The time and poses of the batches cut since it was last set.
     seconds: f64,
     poses: usize,
+    /// How many times the rate has been set, for the tests.
+    #[cfg(test)]
+    sets: usize,
 }
 
 impl CutRate {
@@ -708,6 +711,10 @@ impl CutRate {
             self.rate = Some(rate);
             self.seconds = 0.0;
             self.poses = 0;
+            #[cfg(test)]
+            {
+                self.sets += 1;
+            }
         }
     }
 }
@@ -750,8 +757,122 @@ impl ProgressSink for Within<'_> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::cast_precision_loss)]
 mod tests {
-    use super::{CutRate, MIN_TIMED_POSES};
+    use std::time::{Duration, Instant};
+
+    use openchuck_types::geometry::{Point3, UnitVec3};
+    use openchuck_types::ir::{MoveKind, PathTags, Segment, ToolPose, ToolpathGroup};
+    use openchuck_types::job::{CancelToken, JobContext, NoProgress};
+    use openchuck_types::machine::MachineProfile;
+    use openchuck_types::stock::Stock;
+    use openchuck_types::tool::{Tool, ToolShape};
+    use openchuck_types::units::{Degrees, FeedRate, Millimetres, Seconds};
+
+    use super::{CutRate, MIN_TIMED_POSES, PROBE_POSES, Simulator};
+    use crate::dexel::DexelStock;
+
+    /// The simulator itself feeds the rate (issue #1183): a real group cut
+    /// in short batches leaves a rate that was set from their sums, timed
+    /// around the cut. With a replay time of a nanosecond every batch after
+    /// the group's first is one move's poses, far fewer than
+    /// [`MIN_TIMED_POSES`], so only the sums can set the rate again.
+    #[test]
+    fn req_sim_04_req_nfr_04_a_group_cut_in_short_batches_sets_the_rate_from_their_sums() {
+        let pose = |x: f64| ToolPose {
+            tip: Point3::new(x, 0.0, 8.0),
+            axis: UnitVec3::Z,
+            a: Degrees(0.0),
+        };
+        // A ball end mill fed back and forth along the top of a bar, 1 mm
+        // a move.
+        let moves = 1_200;
+        let segments: Vec<Segment> = (1..=moves)
+            .map(|i| {
+                let along = (i % 20) as f64;
+                let x = if (i / 20) % 2 == 0 {
+                    along
+                } else {
+                    20.0 - along
+                };
+                Segment {
+                    kind: MoveKind::Cutting,
+                    end: pose(x - 10.0),
+                    contact_feed: Some(FeedRate(1000.0)),
+                    duration: Seconds(0.01),
+                    contact_length: Millimetres(0.0),
+                }
+            })
+            .collect();
+        let group = ToolpathGroup {
+            rotary_reset_after: Vec::new(),
+            tags: PathTags {
+                operation: "op".to_owned(),
+                setup: "setup".to_owned(),
+                tool: "tool".to_owned(),
+            },
+            start: pose(-10.0),
+            segments,
+        };
+        let profile = Tool {
+            shape: ToolShape::BallEnd,
+            diameter: Millimetres(6.0),
+            flute_length: Millimetres(20.0),
+            overall_length: Millimetres(50.0),
+            shank_diameter: Millimetres(6.0),
+            flute_count: 2,
+            material: None,
+            centre_cutting: None,
+            stick_out: None,
+        }
+        .profile()
+        .unwrap();
+        let bar = Stock::Cylinder {
+            diameter: Millimetres(20.0),
+            length: Millimetres(24.0),
+            x_start: Millimetres(-12.0),
+        };
+        let stock = DexelStock::from_stock(&bar, None, 0.2).unwrap();
+        let machine = MachineProfile::example_x_rotary();
+        let mut sim =
+            Simulator::new(stock, &machine, None).with_checkpoint_replay(Duration::from_nanos(1));
+        let cancel = CancelToken::new();
+        let context = JobContext::new(&cancel, &NoProgress);
+        let started = Instant::now();
+        let result = sim.run_group(&group, &profile, &context).unwrap();
+        let took = started.elapsed().as_secs_f64();
+
+        // Enough poses for the first batch and several sums after it, in
+        // moves much shorter than the floor.
+        assert_eq!(result.moves, moves);
+        assert!(
+            result.poses >= PROBE_POSES + 8 * MIN_TIMED_POSES,
+            "{result:?}"
+        );
+        let longest_move = result.poses.div_ceil(moves) * 4;
+        assert!(longest_move < MIN_TIMED_POSES / 2, "{longest_move}");
+        // The first batch set the rate, and the short batches after it set
+        // it again from their sums: each sum is over as soon as it holds
+        // the floor, so it holds less than the floor and a move.
+        let after_first = result.poses - PROBE_POSES.max(longest_move);
+        let most_sums = after_first / MIN_TIMED_POSES;
+        let fewest_sums = after_first / (MIN_TIMED_POSES + longest_move) - 1;
+        assert!(sim.cut_rate.sets > 0, "no batch set the rate");
+        let sums = sim.cut_rate.sets - 1;
+        assert!((fewest_sums..=most_sums).contains(&sums), "{sums} sums");
+        assert!(sim.cut_rate.poses < MIN_TIMED_POSES);
+        // It is the time of the cut itself: a clock read before the cut, or
+        // not around it, would give a rate thousands of times under the
+        // run's own time a pose. (The rate can be above that average, since
+        // the first, long batch is cheaper a pose.)
+        let rate = sim.cut_rate.seconds_per_pose().unwrap();
+        let average = took / result.poses as f64;
+        assert!(
+            rate.is_finite() && rate >= average / 50.0,
+            "{rate} {average}"
+        );
+        assert!(rate * MIN_TIMED_POSES as f64 <= took, "{rate} {took}");
+    }
 
     /// The rate a checkpoint spaced by replay time counts the waiting poses
     /// at (issue #1183) follows a tool that cuts slowly, where every batch
