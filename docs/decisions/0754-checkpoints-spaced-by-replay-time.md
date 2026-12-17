@@ -1,6 +1,6 @@
 # 0754: Playback checkpoints are spaced by replay time, about 0.25 s apart, within the playback memory (SIM-04, NFR-04, NFR-06; issue #1183)
 
-- **Status:** Accepted by the project owner on 11 Dec 2026. Amendment 1 (the cut rate is learnt from short batches summed; the last sentence of item 3) is proposed on 17 Dec 2026 and is not yet accepted by the project owner. Originally: Proposed on 6 Dec 2026.
+- **Status:** Accepted by the project owner on 11 Dec 2026. Amendment 1 (the cut rate is learnt from short batches summed; the last sentence of item 3) was accepted by the project owner on 17 Dec 2026, relayed (decision 0049). Originally: Proposed on 6 Dec 2026.
 - **Date:** 6 Dec 2026.
 - **Requirements:** SIM-04 (the stock at any point of the program), NFR-04 (never block, use the memory well), NFR-06 (the same stock at any thread count).
 - **Issue:** #1183.
@@ -34,7 +34,7 @@ A jump in playback replays the simulation from the nearest checkpoint before the
 - Preparing the blisk's playback took 10% longer (37.8 s against 34.2 s), from the shorter batches and the extra copies; the baluster and the carving within the run-to-run spread.
 - Two runs of the same project may keep checkpoints at different moves. Nothing stored or compared depends on where they are.
 
-## Amendment 1: the cut rate is learnt from short batches summed (proposed 17 Dec 2026, not yet accepted by the project owner; pull request #1184's review)
+## Amendment 1: the cut rate is learnt from short batches summed (accepted by the project owner on 17 Dec 2026, relayed; pull request #1184's review)
 
 **It replaces the last sentence of item 3** ("A batch of fewer than 256 poses (the cut before a rapid) does not change the rate"). Items 1, 2 and 4, the rest of item 3, the replay time, the memory rule and the batch sizes are unchanged. Item 3's text above is left as the owner accepted it.
 
