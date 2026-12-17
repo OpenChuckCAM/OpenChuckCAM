@@ -788,4 +788,22 @@ mod tests {
         assert_eq!(rate.seconds_per_pose(), Some(mixed));
         assert_eq!(CutRate::default().seconds_per_pose(), None);
     }
+
+    /// The other way: a group whose first batch is a few poses timed slow
+    /// (the cut before a rapid) is not held to that rate. At 200 µs a pose
+    /// every batch after it is cut at 155 poses, under [`MIN_TIMED_POSES`],
+    /// whatever the tool really costs, so only the sum can correct it.
+    #[test]
+    fn req_sim_04_req_nfr_04_the_cut_rate_recovers_from_a_slow_first_batch() {
+        let mut rate = CutRate::default();
+        rate.record(0.002, 10);
+        assert_eq!(rate.seconds_per_pose(), Some(0.000_2));
+        // The tool really cuts at 10 µs a pose.
+        let batch = 155;
+        rate.record(0.000_01 * batch as f64, batch);
+        assert_eq!(rate.seconds_per_pose(), Some(0.000_2));
+        rate.record(0.000_01 * batch as f64, batch);
+        let learnt = rate.seconds_per_pose().unwrap();
+        assert!((learnt - 0.000_01).abs() < 1e-12, "{learnt}");
+    }
 }
