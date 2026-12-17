@@ -11,7 +11,7 @@ While a job runs, the status bar, the **Jobs** tab and `openchuck-cli` in a term
 
 Two open questions wait for your computer:
 
-- **OI-890:** does the one progress figure move enough on a long run to show it is alive? In a 4-core Linux container it stood still for 21 s of a 55 s run (and 42 s of 150 s on one thread) on the blisk carving project, at 56 %, inside the axial finishing. That stand-still is a stage with no count inside one operation, which weighting the operations would not fix, so no weights were built. If on your laptop the bar stands still *between* operations, weights follow.
+- **OI-890:** does the one progress figure move enough on a long run to show it is alive? In a 4-core Linux container it stood still for 20.5 s of a 55 s run (and 40 s of 147 s on one thread) on the blisk carving project, at 56 %, inside the axial finishing. That stand-still is a stage with no count inside one operation, which weighting the operations would not fix, so no weights were built. If on your laptop the bar stands still *between* operations, weights follow.
 - **OI-1720:** with Exact STEP surface contact on, does the estimate appear early enough to decide whether to wait?
 
 ## What to do
