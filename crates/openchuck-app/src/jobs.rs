@@ -451,21 +451,34 @@ pub const TIME_LEFT_MIN_FRACTION: f64 = 0.02;
 /// which it moves about two thirds of the way to the latest rate's figure.
 const TIME_LEFT_SMOOTHING: f64 = 10.0;
 
+/// How far the pace over the latter half of a job so far, or its last
+/// quarter, may differ from its pace over the whole, as a ratio, for the time left to be estimated. Where
+/// the figure moves unevenly in time (one operation fills its share in
+/// seconds, the next takes minutes) the rate so far says little about the
+/// rest, and no estimate is better than a wrong one.
+pub const TIME_LEFT_STEADY_RATIO: f64 = 2.0;
+
+/// How many reports a [`TimeLeft`] keeps to find the pace over the latter
+/// half of the job; past it, every other one is dropped.
+const TIME_LEFT_KEPT: usize = 512;
+
 /// An estimate of the time a running job has left, made by the host from the
 /// job's own progress (UI-09, INT-04; decision record 0751 step 4, amending
-/// decision 0218): the time so far over the share done, smoothed so that it
-/// counts down steadily, and free to rise when the work slows or stalls and
-/// to fall when it speeds up. It is shown only after a warm-up
-/// ([`TIME_LEFT_WARM_UP`] and [`TIME_LEFT_MIN_FRACTION`]) and only as an
-/// estimate ([`time_left_text`]).
+/// decision 0218): the share left at the pace of the latter half of the job
+/// so far, smoothed so that it
+/// counts down steadily, and free to rise when the work slows and to fall
+/// when it speeds up. It is given only after a warm-up
+/// ([`TIME_LEFT_WARM_UP`] and [`TIME_LEFT_MIN_FRACTION`]), only while the
+/// job's pace is steady enough to go on ([`TIME_LEFT_STEADY_RATIO`]), and only
+/// as an estimate ([`time_left_text`]).
 ///
 /// It is display only: it reads the progress a job reports and nothing
 /// reads it back, so it never changes what a job makes (GC-07, NFR-06), and
 /// the progress figure itself still never goes back.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TimeLeft {
-    /// The job's time and its share done at the latest report.
-    last: Option<(Duration, f64)>,
+    /// The job's time and its share done at each report kept, oldest first.
+    reports: Vec<(Duration, f64)>,
     /// The smoothed estimate, seconds, and the job's time it was made at.
     smoothed: Option<(Duration, f64)>,
 }
@@ -479,8 +492,23 @@ impl TimeLeft {
             return;
         }
         let fraction = fraction.clamp(0.0, 1.0);
+        if self.reports.len() >= TIME_LEFT_KEPT {
+            let mut index = 0;
+            self.reports.retain(|_| {
+                index += 1;
+                index % 2 == 0
+            });
+        }
+        // Kept first, so the pace is read up to this report.
+        self.reports.push((elapsed, fraction));
+        // While the pace is not steady nothing is shown, and nothing from
+        // then is carried on: the estimate starts again from the pace once
+        // it is steady.
+        if fraction < 1.0 && !self.is_steady(elapsed, fraction) {
+            self.smoothed = None;
+            return;
+        }
         self.smoothed = self.estimate(elapsed, fraction).map(|s| (elapsed, s));
-        self.last = Some((elapsed, fraction));
     }
 
     /// The smoothed estimate, seconds, that a report of `fraction` done
@@ -492,8 +520,16 @@ impl TimeLeft {
         if fraction <= 0.0 {
             return None;
         }
-        // At the rate so far, the rest takes this long.
-        let raw = elapsed.as_secs_f64() * (1.0 - fraction) / fraction;
+        // At the pace of the latter half of the job so far, the rest takes
+        // this long; at the pace of the whole when the latter half did
+        // nothing (no estimate is shown then, see `is_steady`).
+        let half = elapsed / 2;
+        let latter = fraction - self.fraction_at(half);
+        let raw = if latter > 0.0 {
+            (elapsed - half).as_secs_f64() * (1.0 - fraction) / latter
+        } else {
+            elapsed.as_secs_f64() * (1.0 - fraction) / fraction
+        };
         let Some((at, before)) = self.smoothed else {
             return Some(raw);
         };
@@ -505,13 +541,51 @@ impl TimeLeft {
         Some(counted + weight * (raw - counted))
     }
 
+    /// The share done `elapsed` into the job, from the reports kept: read
+    /// along a straight line between the reports either side (the work goes
+    /// on between reports), from nothing at the start, and the latest
+    /// report's after it.
+    fn fraction_at(&self, elapsed: Duration) -> f64 {
+        let after = self.reports.partition_point(|(at, _)| *at <= elapsed);
+        let (t0, f0) = match after {
+            0 => (Duration::ZERO, 0.0),
+            i => self.reports[i - 1],
+        };
+        let Some(&(t1, f1)) = self.reports.get(after) else {
+            return f0;
+        };
+        let span = (t1 - t0).as_secs_f64();
+        if span <= 0.0 {
+            return f1;
+        }
+        f0 + (f1 - f0) * (elapsed - t0).as_secs_f64() / span
+    }
+
+    /// Whether the pace over the latter half of the job so far, and over its
+    /// last quarter, are each within [`TIME_LEFT_STEADY_RATIO`] of its pace
+    /// over the whole. The quarter notices a change sooner; the half keeps a
+    /// short burst from passing.
+    fn is_steady(&self, elapsed: Duration, fraction: f64) -> bool {
+        [2_u32, 4].into_iter().all(|parts| {
+            let from = elapsed - elapsed / parts;
+            // The share done in that last part, at the pace of the whole.
+            let latter = f64::from(parts) * (fraction - self.fraction_at(from));
+            latter * TIME_LEFT_STEADY_RATIO >= fraction
+                && latter <= fraction * TIME_LEFT_STEADY_RATIO
+        })
+    }
+
     /// The estimated time left, `elapsed` into the job; `None` during the
-    /// warm-up or before anything is done. Between reports it counts down,
-    /// and rises while the job reports no progress (a stall reads as a
-    /// slower rate).
+    /// warm-up, before anything is done, and while the job's pace is not
+    /// steady enough to go on (it has slowed or sped up more than
+    /// [`TIME_LEFT_STEADY_RATIO`] times, or stands still). Between reports it
+    /// counts down, and a pause reads as a slower rate.
     pub fn at(&self, elapsed: Duration) -> Option<Duration> {
-        let (_, fraction) = self.last?;
+        let (_, fraction) = *self.reports.last()?;
         if elapsed < TIME_LEFT_WARM_UP || fraction < TIME_LEFT_MIN_FRACTION {
+            return None;
+        }
+        if fraction < 1.0 && !self.is_steady(elapsed, fraction) {
             return None;
         }
         let seconds = self.estimate(elapsed, fraction)?;
@@ -1107,12 +1181,13 @@ mod tests {
         // A quarter done after 4.5 s, but within the warm-up.
         assert_eq!(estimate.at(Duration::from_millis(4900)), None);
         assert!(estimate.at(TIME_LEFT_WARM_UP).is_some());
-        // Past the warm-up, but hardly anything done.
+        // Past the warm-up, but hardly anything done: a steady job of
+        // 1000 s reaches the least share at 20 s.
         let mut slow = TimeLeft::default();
-        slow.observe(Duration::from_secs(30), 0.01);
-        assert_eq!(slow.at(Duration::from_secs(30)), None);
-        slow.observe(Duration::from_secs(31), TIME_LEFT_MIN_FRACTION);
-        assert!(slow.at(Duration::from_secs(31)).is_some());
+        steady(&mut slow, 1000.0, 19.5);
+        assert_eq!(slow.at(Duration::from_secs_f64(19.5)), None);
+        steady(&mut slow, 1000.0, 20.0);
+        assert!(slow.at(Duration::from_secs(20)).is_some());
         // Nothing done gives no rate at all.
         let mut idle = TimeLeft::default();
         idle.observe(Duration::from_secs(30), 0.0);
@@ -1140,35 +1215,67 @@ mod tests {
         assert_eq!(estimate.at(Duration::from_secs(100)), Some(Duration::ZERO));
     }
 
-    /// The estimate may rise: when the work slows down, and while it
-    /// reports nothing at all (a stall reads as a slower rate). It falls
-    /// again when the work speeds up.
+    /// The estimate may rise when the work slows down, and falls again when
+    /// it speeds up. A short pause reads as a slower rate; a long one is no
+    /// steady pace, and the estimate is withdrawn until there is one again.
     #[test]
     fn req_ui_09_the_time_left_rises_on_a_slowdown() {
         let mut estimate = TimeLeft::default();
         steady(&mut estimate, 100.0, 30.0);
         let before = secs(estimate.at(Duration::from_secs(30)));
-        // From 30 s the rest runs at a quarter of the rate.
+        // From 30 s the rest runs at half the rate.
         let mut t = 30.5;
         while t <= 50.0 {
-            estimate.observe(Duration::from_secs_f64(t), 0.3 + (t - 30.0) / 400.0);
+            estimate.observe(Duration::from_secs_f64(t), 0.3 + (t - 30.0) / 200.0);
             t += 0.5;
         }
         let slowed = secs(estimate.at(Duration::from_secs(50)));
         assert!(slowed > before, "{slowed} after {before}");
-        // A stall: no report for a minute.
-        let mut stalled = TimeLeft::default();
-        steady(&mut stalled, 100.0, 30.0);
-        let at_stall = secs(stalled.at(Duration::from_secs(30)));
-        let during = secs(stalled.at(Duration::from_secs(90)));
-        assert!(during > at_stall, "{during} during a stall from {at_stall}");
-        // It speeds up again: the estimate falls back.
+        // A pause: no report for 3 s. The estimate counts down more slowly
+        // than the clock.
+        let mut paused = TimeLeft::default();
+        steady(&mut paused, 100.0, 30.0);
+        let at_pause = secs(paused.at(Duration::from_secs(30)));
+        let after = secs(paused.at(Duration::from_secs(33)));
+        assert!(after > at_pause - 3.0, "{after} 3 s after {at_pause}");
+        // A stall of a minute: no steady pace, no estimate.
+        assert_eq!(paused.at(Duration::from_secs(90)), None);
+        // It speeds up again: an estimate comes back, below the one before.
         let mut t = 90.5;
-        while t <= 120.0 {
-            stalled.observe(Duration::from_secs_f64(t), 0.3 + (t - 90.0) / 50.0);
+        while t <= 150.0 {
+            paused.observe(Duration::from_secs_f64(t), 0.3 + (t - 90.0) / 100.0);
             t += 0.5;
         }
-        assert!(secs(stalled.at(Duration::from_secs(120))) < during);
+        assert!(secs(paused.at(Duration::from_secs(150))) < at_pause);
+    }
+
+    /// Decision record 0751: the estimate never claims more than it knows.
+    /// Where one operation fills half the figure in seconds and the next
+    /// takes minutes (measured on the carving project), the rate so far says
+    /// nothing about the rest, so no estimate is given until the pace is
+    /// steady again.
+    #[test]
+    fn req_ui_09_no_time_left_while_the_pace_is_uneven() {
+        let mut estimate = TimeLeft::default();
+        // Half the figure in 8 s, then 0.05 % a second.
+        let mut t = 0.5;
+        while t <= 8.0 {
+            estimate.observe(Duration::from_secs_f64(t), t / 16.0);
+            t += 0.5;
+        }
+        while t <= 80.0 {
+            estimate.observe(Duration::from_secs_f64(t), 0.5 + (t - 8.0) / 2000.0);
+            // A change of pace takes a moment to tell from a pause.
+            if t >= 10.0 {
+                assert_eq!(estimate.at(Duration::from_secs_f64(t)), None, "at {t} s");
+            }
+            t += 0.5;
+        }
+        // Kept reports stay bounded however long the job runs.
+        for i in 0..10_000 {
+            estimate.observe(Duration::from_secs(100 + i), 0.6);
+        }
+        assert!(estimate.reports.len() <= TIME_LEFT_KEPT);
     }
 
     fn progress_of(job: u64, done: u64) -> Event {
@@ -1235,9 +1342,9 @@ mod tests {
         log.update_at([started(1, "simulate")], t0);
         let mut shown = Vec::new();
         let mut done = 0;
-        for s in 1..=60 {
-            // Fast for 20 s, then a tenth of the rate.
-            done += if s <= 20 { 10 } else { 1 };
+        for s in 1..=40 {
+            // Fast for 20 s, then half the rate.
+            done += if s <= 20 { 10 } else { 5 };
             let at = t0 + Duration::from_secs(s);
             log.update_at([progress_of(1, done)], at);
             let entry = log.get(JobId(1)).unwrap();
@@ -1245,8 +1352,8 @@ mod tests {
         }
         assert!(shown.windows(2).all(|w| w[0].0 <= w[1].0), "{shown:?}");
         let at_20 = secs(shown[19].1);
-        let at_60 = secs(shown[59].1);
-        assert!(at_60 > at_20, "{at_60} after {at_20}");
+        let at_40 = secs(shown[39].1);
+        assert!(at_40 > at_20, "{at_40} after {at_20}");
     }
 
     /// Always "about", and coarser the longer it is: it reads as an

@@ -152,6 +152,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Fixed: the pre-release first-run question and its log files.** If a failure installs the default tools after **Copy** or **Start empty**, the window now says so. If your answer cannot be kept, or the copy cannot be completed, the copied files are taken back and you are asked again at the next start. A pre-release tools folder that is a link to another folder is no longer written through, so the release's folders are never changed. The last-resort log folders (beside the program, and in the system's temporary folder) are now separate for the pre-release and the release.
 - **Fixed: the footer after a step changes.** When the window was narrow enough for the footer to show only its buttons, the units switch, tolerance and machine warnings stayed hidden after you moved to a step whose footer would fit them. They now come back as soon as they fit (#1260). The **Result summary** in the Inspector also no longer works out its figures again on every redraw of a very large operation (#1186).
 - **Fixed: a recovery offer that stayed open.** When a project's recovery data cannot be written (a read-only folder, for example), **Keep saved project** or **Discard recovery data…** could leave the **Recover project changes** dialog open over the project. The dialog now always closes, Messages says why the answer could not be stored, and the saved project stays open as it is (#1283).
+- **Time left while a job runs.** After the first few seconds of a job, the status bar and the **Jobs** tab give an estimate of the time it has left, beside its percentage: "Generating… 42 %, about 3 min left". It is worked out from the progress so far and rounded, it can rise or fall as the work slows down or speeds up, and it changes nothing that is made. See [Messages and item states](reference/messages.md#the-time-left-of-a-running-job).
 
 ### Models, setups and workholding
 
@@ -310,6 +311,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Bug-report file.** `openchuck-cli bug-report --out FILE` writes the same file as the Help menu, with `--log-folder`, `--project`, `--models` and `--program` to choose what goes in (#754). See [Command line](reference/command-line.md#a-bug-report-file).
 - **Memory for a job.** `--job-memory PERCENT` gives the share of the computer's memory one toolpath job may use, 50 by default; a job that would need more is stopped with an error and nothing is made for that operation (#847).
 - **Summary of each operation.** `openchuck-cli regenerate` prints a `summary:` line for each generated operation with its moves, cut length, A travel, A unwinds and programmed time.
+- **Progress and time left in a terminal.** While `openchuck-cli regenerate` or `simulate` runs in a terminal, a line shows its progress and, after the first few seconds, an estimate of the time left. Nothing is shown when the output goes to a file or another program. See [Command line](reference/command-line.md#regenerating-and-writing-g-code).
 
 ### User guide and examples
 

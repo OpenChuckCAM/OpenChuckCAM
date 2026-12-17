@@ -3,7 +3,7 @@
 1. Press **Generate stale (2)** at the bottom right. "Stale" means the operation has no up-to-date [toolpath](../glossary.md#toolpath).
 2. Wait until the status bar reads **Ready** again. **1 Rough** and **2 Finish** show a green dot in the project tree: they are up to date.
 
-The status bar shows the progress. On this part it takes a few minutes on a computer with no graphics card, and less with one.
+The status bar shows the progress. On this part it takes a few minutes on a computer with no graphics card, and less with one. After a few seconds the status bar also gives an estimate of the time left, such as "about 3 min left". It is worked out from the progress so far, so it can rise when the work slows down and fall when it speeds up.
 
 <figure>
   <img src="images/13-generated.png" width="1920" height="1080"
