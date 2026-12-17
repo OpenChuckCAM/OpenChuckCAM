@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.93.0 (issue #1255; decision 0729's follow-up of 17 Dec 2026, proposed; breaking)
+
+- **Changed (breaking):** `RegionConstraint` gains `placed_on: Option<&dyn SurfaceSource>`, the surface the tool was dropped on to find the contacts `allows` is asked about (the part). A host that builds a `RegionConstraint` literal without `..RegionConstraint::default()` adds the field (`placed_on: None` keeps the old tests). `generate`, `generate_in_region` and `generate_in_zones` set it to `StrategyInput::surface` where the host named none; a host that calls a strategy's `passes_in_region` or `allows` itself sets it.
+- **Added:** `RegionConstraint::for_contacts_on`, the constraint with `placed_on` set where it is `None`.
+- **Fixed (issue #1255):** `RegionConstraint::allows` measures a contact against the region, outside and avoid surfaces within `ON_SURFACE` plus the larger of the set's `contact_accuracy` and the part's, and a check surface's touch within `ON_SURFACE` plus its own accuracy plus that larger value; simultaneous finishing's hidden-area scope does the same. Before, only the set's accuracy counted: where a STEP part's refined placement stopped short of its target and a smaller set's reached it, an avoid set could miss a contact on its own face and a region refuse one. Output is unchanged where the part's accuracy is no more than the set's (a part that met its target, or with no refined placement).
+
 ## Unreleased (issues #1173, #1193 and #1200; decision 0767, accepted; not breaking, output change)
 
 - **Fixed, output change (simultaneous finishing, Limit tool load, the Thorough gouge check off; issue #1173):** each layer move is tested at its two ends and its middle by the surface's gap query (`SurfaceSource::tool_gap`: the cutting part, and any wider shank on its own from where it starts up to the part's far side); the moves tested are the moves emitted (assembly merges none of them at a wall); a move with a pose deeper than the allowance is left out, its layer breaking there, and a Tool load warning gives the count and the first place. A shank that cannot be measured there (the part reaching more than 1000 mm above where it starts) counts as not clear. Programs change only where a layer would cut into the part (over a pass under an overhang).

@@ -244,7 +244,10 @@ pub trait SurfaceSource: Send + Sync + std::fmt::Debug {
     /// that target where it is the larger (decision record 0729, Q-O2;
     /// issue #1116). A region, avoid or check set built from the same faces
     /// with the same placement allows for it, so a contact on a selected
-    /// face is held and one on an avoided face is recognised.
+    /// face is held and one on an avoided face is recognised; it allows
+    /// for the part's as well, where that is the larger
+    /// ([`RegionConstraint::placed_on`](crate::RegionConstraint::placed_on);
+    /// issue #1255).
     fn contact_accuracy(&self) -> f64 {
         self.drop_accuracy()
     }

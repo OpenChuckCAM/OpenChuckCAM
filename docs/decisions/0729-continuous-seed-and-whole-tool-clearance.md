@@ -1220,3 +1220,39 @@ Issue #710 (Refs, not closed: see *The verdict on #710*); lane SIMUL-EDGE; 13 De
 - **Checks** (rebased on `main` `3056ec09`): `cargo fmt --all --check`; `cargo clippy --workspace --all-targets`, no warnings; `cargo xtask deps`, `licences`, `records` and `trace`; `cargo xtask changelog check-pr`; `cargo nextest run -p openchuck-path`: 1,362 run, 1,362 passed, 2 skipped (3,360 s, debug; the long property test is left out of the default profile). Coverage: no product line changes (tests, guide and records only), so the crate's figure is unchanged.
 - **The owner check's project** (the STL ball with the check on, as in the pack) was regenerated and simulated with the release command line: 35 s and 68 s; deepest overcut 0.0523 mm, most material left 2.6054 mm at X 10; the warnings are those the pack lists. Its operation file had to be marked schema 30 to carry `thorough_check` (a schema 29 file with it is refused).
 - **Not verified:** the 0.025 mm window (above); the cause of the Thorough check's cost on the STEP blisk (OI-2347); an air cut or a cut in wood (the owner check's optional step).
+
+## Follow-up, 17 Dec 2026: a set allows for the error the part's placement reached (issue #1255)
+
+Proposed on 17 Dec 2026; not yet accepted by the project owner. Branch `claude/lane-1255-work-utm49c`, from `main` at `86e6f40`. Requirements OP-02 (selection sets), OP-12 (gouge protection), OP-20 (hidden surfaces), NFR-06 and GC-07 (determinism). Follows the follow-up of 8 Dec 2026 above (issue #1116), from the review of pull request #1226.
+
+**What was wrong.** A contact is dropped on the **part's** placement tessellation, and `RegionConstraint::allows` measured it against each region, outside, avoid and check surface within that **set's** `contact_accuracy` (item 2 of the follow-up above). The part and each set are separate surfaces and refine on their own. Where the part's refinement stops at its caps (triangles, rounds or side length) with a triangle still over the target, and a smaller set's refinement reaches the target, the set's accuracy is the target while the contact lies up to the error the part reached off the exact faces. An avoid set could then miss a contact on its own face, and a region refuse one. The hidden-area report's scope test (`simultaneous::hidden`, `in_scope`) measured the same way.
+
+![A contact on the part's triangles, measured against a set that refined further](0729-set-allows-for-the-part.svg)
+
+**The change.**
+
+1. **The constraint knows the surface the contacts were dropped on.** `RegionConstraint` gains a public field, `placed_on: Option<&dyn SurfaceSource>`, the part. `allows` measures a contact against the region, outside and avoid surfaces within `ON_SURFACE` plus the larger of the set's contact accuracy and the part's, and a check surface's touch within `ON_SURFACE` plus the check surface's accuracy plus that larger value (the touch is placed on the check surface, the tip on the part). With `placed_on` `None` each test is as before.
+2. **The library sets it.** `generate`, `generate_in_region` and `generate_in_zones` give the strategy the host's constraint with `placed_on` set to the input's surface where the host named none (`RegionConstraint::for_contacts_on`), so no host changes. Face-flow finishing, which drops on its own exact surface of the whole part, names that one. A host that calls a strategy's `passes_in_region` or `allows` itself sets the field.
+3. **The hidden-area scope does the same** (`RegionConstraint::reports`, crate-private), with the input's surface as the part.
+
+```mermaid
+flowchart LR
+    host["Host: region, avoid, check sets"] --> gen["generate_in_region / generate_in_zones"]
+    part["StrategyInput::surface (the part)"] --> gen
+    gen -->|"placed_on = the part"| strategy["Strategy drops on the part"]
+    strategy -->|"contact, tip"| allows["RegionConstraint::allows"]
+    allows --> test{"within ON_SURFACE + max(set, part)?"}
+    test -->|"on an avoid set, or a check touch"| refuse["not cut"]
+    test -->|"on the region"| cut["cut"]
+```
+
+*What changes for users.* Nothing unless a STEP part's refined placement stops short of its target (the case simultaneous finishing already names in a Tessellation note) and the operation has a selection set whose own refinement goes further: there an avoided or checked face is no longer cut next to, and a selected face is cut. Where the part met its target, or has no refined placement, its accuracy is no more than a set's built with the same placement, each test is the same number, and programs are byte-identical.
+
+*The field is a reference, not a number.* The part's accuracy is known only once its refinement is built, which the first drop does. A number read when the constraint is made would build the refinement before the strategy starts (and record a shortfall for a strategy that then drops nothing); a reference is asked when `allows` is, after the drop. A set's accuracy is already read the same way.
+
+*Library API.* A new public field on a struct a host builds as a literal is a breaking change: the family goes to 0.93.0 (decision 0048). A literal that ends `..RegionConstraint::default()` needs no change.
+
+**Verification.**
+
+VERIFICATION_PLACEHOLDER
+
