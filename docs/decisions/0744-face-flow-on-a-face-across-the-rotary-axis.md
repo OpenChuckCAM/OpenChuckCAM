@@ -59,4 +59,16 @@ After merging `main` aed7ffb5 (1 Dec 2026), with decision 0734's band-and-tips s
 - Face 0, the blisk's other end face (`face_flow_blisk`, the same settings): 41 of its 41 passes cut, no unreached area, and the note given. The issue reported 3 of 41.
 - A build without this change (main with #917's importer and zone changes) gives, on face 15, 11,965 runs, 109 unreached areas (33 of them "inf mm2") and 2 of 34 passes cut.
 
+Rerun on `main` 3e5a03d on 17 Dec 2026, with issue #862's own steps: `testdata/projects/face_flow` with `faces = [15]`, then `faces = [0]`, at a stepover of 1.0 mm, `openchuck-cli regenerate` (LinuxCNC post) and `simulate --cell 0.05`, release build, 4 threads, 4-core container. The summaries are in [`docs/archive/0743-blisk-rerun-on-main/`](../archive/0743-blisk-rerun-on-main/).
+
+| Face | Passes cut | Moves | Unreached areas | Generation | Programmed time | Simulation |
+| --- | --- | --- | --- | --- | --- | --- |
+| 15 (the issue: 3 of 34, 92,543 moves, 125 areas, 5 of them "inf mm2", 361 s) | 34 of 34 | 12,772 | none | 5.9 s | 25:21 | no overcut found |
+| 0 (the issue: 3 of 41, 101 areas) | 41 of 41 | 10,332 | none | 5.4 s | 5:09 | no overcut found |
+
+- Both faces get the note that they lie across the rotary axis. No warning has "inf".
+- The library alone (`face_flow_blisk`, 3 mm ball, stepover 1 mm): face 15 in 127 runs (11,919 in the issue), face 0 in 41, both with no unreached area. The kernel test `step_strategies::req_op_28_req_op_12_face_flow_on_the_blisk_end_face_cuts_it_with_the_side_of_the_tip` passes on this `main`.
+- Moves slowed by the machine's feed limits: 5,266 on face 15, the slowest at 8.3 mm/min (the issue: 20,029, down to 0.1 mm/min); 1,579 on face 0. On face 15, nearly all the moves written below 100 mm/min have the tool's tip within 8 mm of the rotary axis, where A turns fast for a short move.
+- Face 15's programmed time is mostly its links, not its cutting: the project has no roughing, so its 127 runs leave and re-enter the uncut stock straight along Z at the plunge feed (150 mm/min). Those 254 moves take 1,176 s of the 1,471 s at feed; face 0, cut in whole passes, has 2. That is the cost of finishing one face in unroughed stock, not a fault of this decision.
+
 Not verified: no air or wood cut. Generated G-code remains the user's to verify before it is run on a machine (NFR-12).
