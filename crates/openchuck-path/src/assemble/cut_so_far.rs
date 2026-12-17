@@ -259,7 +259,8 @@ impl CutSoFar {
             samples.push(next);
             previous = next;
         }
-        let mut previous = (0.0, profile.height_at(0.0)?);
+        let origin = (0.0, profile.height_at(0.0)?);
+        let mut previous = origin;
         for (r, floor) in samples {
             // The height of a convex profile never falls outwards; a floor
             // that did would not be within the tool.
@@ -272,7 +273,9 @@ impl CutSoFar {
             if floor >= top {
                 break;
             }
-            let (r0, f0) = last.unwrap_or((0.0, previous.1));
+            // The first ring is measured from the origin, not from the
+            // previous sample, so a steep start cannot hide a tall first step.
+            let (r0, f0) = last.unwrap_or(origin);
             if r - r0 >= step || floor - f0 >= step {
                 // Taken at the sample before the step is passed, so the
                 // step holds.
@@ -1222,12 +1225,41 @@ mod tests {
                     floor - before.1 <= step,
                     "{diameter}: height {before:?} {floor}"
                 );
-                // Within the tool: no higher than the profile at its radius.
-                assert!(floor <= profile.height_at(r).unwrap() + 1e-9);
+                // Within the tool: the floor is never below the tool's lowest
+                // point at its radius, so the cylinder stands on material the
+                // tool has certainly cut.
+                assert!(floor + 1e-9 >= profile.height_at(r).unwrap());
                 before = (r, floor);
             }
             // The full-radius cylinder is kept.
             assert_eq!(cut.rings.last().map(|&(r, _)| r), Some(diameter / 2.0));
+        }
+    }
+
+    #[test]
+    fn req_op_11_req_op_12_a_steep_linear_profiles_first_cylinder_is_within_a_step_of_its_tip() {
+        // A needle-steep cone from the tip to (r 0.1, z 20): its height
+        // climbs 200 mm per mm of radius. The first cylinder's floor is
+        // measured from the tip's height, not from the previous sample's, so
+        // it lies within one step of the tip and not 0.4 mm above it.
+        use openchuck_types::tool::{ProfilePoint, ProfileSegment, ToolProfile};
+        let needle = ToolProfile {
+            segments: vec![ProfileSegment::Line {
+                to: ProfilePoint::new(0.1, 20.0),
+            }],
+        }
+        .validate()
+        .unwrap();
+        let cut = record(&needle, &[]);
+        let step = cut.radius / 48.0 + 1e-9;
+        let tip = needle.height_at(0.0).unwrap();
+        let &(_, first) = cut.rings.first().unwrap();
+        assert!(first - tip <= step, "first floor {first}, tip {tip}");
+        let mut before = (0.0, tip);
+        for &(r, floor) in &cut.rings {
+            assert!(r - before.0 <= step, "radius {before:?} {r}");
+            assert!(floor - before.1 <= step, "height {before:?} {floor}");
+            before = (r, floor);
         }
     }
 
