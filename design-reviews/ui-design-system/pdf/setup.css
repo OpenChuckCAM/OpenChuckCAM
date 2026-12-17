@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Print rules added to the Setup review page when its PDF is made. */
+html,body{background:#fff!important}
+nav{display:none!important}
+main{max-width:none!important;padding:0!important;margin:0!important}
+header.top{padding:0 0 8px!important}
+section{border:0!important;border-radius:0!important;padding:0!important;margin:0!important;background:none!important;break-before:page}
+section.optA,section.optB,section.optC{border-top:4px solid var(--accent)!important;padding-top:14px!important}
+section.optB{border-top-color:var(--b)!important} section.optC{border-top-color:var(--c)!important}
+main>section:first-of-type{break-before:auto;margin-top:18px!important}
+.scroll,.draw,.wfwrap{overflow:visible!important}
+.wfwrap{zoom:1}
+h2,h3,h4{break-after:avoid}
+p{orphans:3;widows:3}
+thead{display:table-header-group}
+tr{break-inside:avoid}
+.scen,.box,.insp{box-decoration-break:clone;-webkit-box-decoration-break:clone}
+tbody tr:nth-child(-n+2){break-after:avoid}
+tbody tr:nth-last-child(-n+2){break-before:avoid}

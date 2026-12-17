@@ -33,8 +33,8 @@ Eighteen points need the owner’s decision before any of this becomes a specifi
 
 | Input | What it gave |
 | --- | --- |
-| Setup review, issue #1274 and its report (50 pages as first written; revised on 16 December 2026 to follow this design system, 51 pages) | The guided hybrid: four numbered parts, one-line answers, sizes and gaps in place of coordinates, a named program zero, the “At the machine” card, the read-only table of exact positions |
-| Operations review, issue #1286 and its report (149 pages as first written; revised on 16 December 2026 to follow this design system, 118 pages at a smaller print scale) | Six question cards, levels of settings with a Basic and All switch, a search of settings, the outcome strip, picture help, the plan with tool-change separators, findings F1 to F14, and the personas Sam and Priya |
+| Setup review, issue #1274 and its report (50 pages as first written; revised on 16 December 2026 to follow this design system, 62 pages) | The guided hybrid: four numbered parts, one-line answers, sizes and gaps in place of coordinates, a named program zero, the “At the machine” card, the read-only table of exact positions |
+| Operations review, issue #1286 and its report (149 pages as first written; revised on 16 December 2026 to follow this design system, 148 pages) | Six question cards, levels of settings with a Basic and All switch, a search of settings, the outcome strip, picture help, the plan with tool-change separators, findings F1 to F14, and the personas Sam and Priya |
 | Issues #1162 (model import and placing), #989 (settings dialog), #579 (no screen-reader support), #727 (light theme) | Problems the frame has to leave room for |
 | `docs/ui-design/ui-specification.md` (accepted with decision 0038) | The current window, tokens, wording rules, keyboard table and its ten principles; this proposal builds on them |
 | Decisions 0282, 0233, 0712, 0738, 0706, 0127, 0029, 0173 | Four steps with export as an action; unconfirmed edits; undo history; auto-save; the 1920 by 1080 target; tools outside the project tree; tool windows; health marks |
@@ -868,7 +868,7 @@ Each point departs from an accepted document or adds something no requirement as
 **In the repository.**
 
 - Issues: [#1274 Setup review](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1274), [#1286 Operations review](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1286), [#1162](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1162), [#989](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/989), [#727](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/727), [#579](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/579).
-- Review reports, both revised on 16 December 2026 to follow this design system: `design-reviews/1274-setup-placement/` on branch `claude/elegant-maxwell-h4h3o1` at commit `cf172c4` (first edition at `847f475`), and `design-reviews/1286-operations-workflow/` on branch `claude/upbeat-mccarthy-fl8dh7` at commit `03f1f39` (first edition at `a4ee531`).
+- Review reports, both revised on 16 December 2026 to follow this design system: `design-reviews/1274-setup-placement/` on branch `claude/elegant-maxwell-h4h3o1` at commit `1333f0a` (first edition at `847f475`), and `design-reviews/1286-operations-workflow/` on branch `claude/upbeat-mccarthy-fl8dh7` at commit `62df802` (first edition at `a4ee531`).
 - `docs/ui-design/ui-specification.md`; `docs/requirements.md`; decisions 0029, 0038, 0127, 0173, 0233, 0240, 0243, 0282, 0536, 0706, 0711, 0712, 0737 and 0738 in `docs/decisions/`.
 - This review’s folder, `design-reviews/ui-design-system/`: the research prompt, the research report of 16 December 2026 with its full list of sources, the provisional research notes with all 34 findings, the wireframes and their HTML sources.
 

@@ -1,0 +1,10 @@
+{
+ "landscape": true,
+ "scale": 0.85,
+ "margin": {"top": 12, "bottom": 14, "left": 12, "right": 12},
+ "footer": "OpenChuckCAM · Interface design system (issue #1292)",
+ "minZoom": 0.6,
+ "fit": [["figure", 0.75], [".tw", 0.85]],
+ "keep": ["h1", "h2", "h3", "h4", "figure", ".tw", "tr", "li", "p", "blockquote", ["ul", 0.6], ["ol", 0.6]],
+ "keepNext": ["h1", "h2", "h3", "h4", "p.intro", "p.meta"]
+}

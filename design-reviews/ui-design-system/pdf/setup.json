@@ -1,0 +1,11 @@
+{
+ "landscape": true,
+ "scale": 0.85,
+ "margin": {"top": 12, "bottom": 14, "left": 12, "right": 12},
+ "cssFile": "setup.css",
+ "footer": "OpenChuckCAM · Stock, part and zero placement review (issue #1274)",
+ "fit": [[".scen", 0.8], "figure", ".wfwrap", ".box", ".panels > div", ".cols", ".story", ".panels", [".scroll", 0.85]],
+ "keep": ["h1", "h2", "h3", "h4", ".eyebrow", "header.top", "figure", ".box", ".rev", ".scen", ".wfwrap", ".panels", ".panels > div", ".fr", ".insp", "li", "tr", ".cols", ".story", ".scroll", ".legend", ".opt", ".q", ".card", ".machine", "p", "ol.notes", ".scen > .pics", ".scen > .body", ["ul", 0.6], ["ol", 0.6]],
+ "keepNext": ["h2", "h3", "h4", ".eyebrow", ".scen > .hd"],
+ "minZoom": 0.6
+}

@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Print rules added to the Operations review page when its PDF is made. */
+html,body{background:#fff!important}
+.figscroll,.tablewrap{overflow:visible!important}
+thead{display:table-header-group}
+h1,h2,h3,h4,.eyebrow{break-after:avoid}
+figcaption{break-before:avoid}
+.card,.note,.panel{box-decoration-break:clone;-webkit-box-decoration-break:clone}
+p{orphans:3;widows:3}
+tbody tr:nth-child(-n+2){break-after:avoid}
+tbody tr:nth-last-child(-n+2){break-before:avoid}

@@ -1,0 +1,11 @@
+{
+ "landscape": true,
+ "scale": 0.92,
+ "margin": {"top": 12, "bottom": 14, "left": 12, "right": 12},
+ "cssFile": "ops.css",
+ "minZoom": 0.6,
+ "footer": "OpenChuckCAM · Operations workflow review (issue #1286)",
+ "fit": [["figure.fig", 0.8], ".figscroll", ".shot", [".cols", 0.8], [".tablewrap", 0.85], ".story", ".panel", ".card", ".note", "ol.callouts"],
+ "keep": ["h1", "h2", "h3", "h4", ".eyebrow", "header.top", "figure.fig", ".figscroll", ".card", ".note", ".cols", ".panel", ".story", ".tablewrap", "li", "tr", "p", "ol.callouts", ".thumb", ".quote", "figcaption", ["ul", 0.6], ["ol", 0.6]],
+ "keepNext": ["h1", "h2", "h3", "h4", ".eyebrow", ".figscroll"]
+}

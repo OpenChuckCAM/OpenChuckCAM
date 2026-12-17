@@ -8,7 +8,7 @@ This is a design exercise. It changes no code and no project document, and it is
 
 | File | What it is |
 | --- | --- |
-| `design-system-specification.pdf` | The specification after its three revisions, 66 pages on A4, exported on 16 Dec 2026 |
+| `design-system-specification.pdf` | The specification after its three revisions, 65 pages on A4 landscape, rendered from the Markdown on 17 Dec 2026 (see *Making the PDFs*) |
 | `design-system-specification.md` | The same text as Markdown, with the wireframes linked from `wireframes/` |
 | `research-prompt.md` | A prompt for an agent with wider internet access: what users like and dislike in CAD and CAM interfaces, and design-system practice. It asks the agent to test twenty statements (H1 to H20), each of which maps to a choice made in the specification |
 | `research-report.md` | The report that prompt produced, as the owner supplied it on 16 Dec 2026: 43 searches, 10 pages opened, most sources read from the search extract only, nothing from Reddit, YouTube or Discord. Ranked praise and complaints, pages on SolidCraft and MitCad, verdicts on H1 to H20, and the full list of sources |
@@ -16,6 +16,7 @@ This is a design exercise. It changes no code and no project document, and it is
 | `tokens.draft.json` | The colour, size, shape and font values of the wireframes as draft tokens (semantic tier, both themes, both densities) |
 | `wireframes/*.png` | Fifteen boards at 1920 px wide (one at 1366 by 768) |
 | `wireframes/src/` | The HTML, CSS and JavaScript the boards are drawn from, and the script that renders them |
+| `pdf/` | The scripts and print rules that make this PDF and the two review PDFs, and the check that nothing is cut at a page end |
 
 The living copy of the specification is a Claude doc: <https://claude.ai/artifact/LdaaqCVu8EyDMQ6C2K7c4o>.
 
@@ -51,11 +52,36 @@ The kit expects seven IBM Plex font files in `wireframes/src/fonts/`, named as i
 
 `today.html` reads `user-docs/src/images/hero-1-toolpaths.png` from the repository.
 
+## Making the PDFs
+
+The first PDFs cut figures, cards and tables in two at page ends. Since 17 Dec 2026 all three (this specification, the Setup review and the Operations review) are made by the scripts in `pdf/`, which lay each document out for A4 landscape under these rules:
+
+- A main section starts a new page, and a heading stays with what follows it.
+- A figure, wireframe, card, paragraph, list item or table row is never cut. A block that does not fit in the space left moves to the next page.
+- A block taller than a page is scaled down to fit one, down to a limit set for each kind of block. In the specification ten boards and tables were scaled, the smallest to 79%.
+- Something still too tall at that limit continues on the next page at a natural place: a long table between rows with its header repeated, a figure between its drawing and its numbered notes. In the specification that is three tables (the view's indicators, the components and the open questions).
+
+Each document is rendered twice. The first render carries invisible markers at the top and bottom of every kept block, and `check.js` reads them back from the PDF and reports any block whose two ends are on different pages. The second render has no markers and is the file that is kept; the check confirms it has the same characters on every page as the first. On 17 Dec 2026 the check found no split block in any of the three (782 blocks in the specification, 819 in the Setup review, 1,883 in the Operations review).
+
+```sh
+# this specification (needs: npm install markdown-it; the fonts named below; pdftotext for the check)
+node pdf/spec-to-html.js design-system-specification.md /tmp/spec.html
+node pdf/mkpdf.js /tmp/spec.html /tmp/spec-checked.pdf pdf/spec.json --markers
+node pdf/mkpdf.js /tmp/spec.html design-system-specification.pdf pdf/spec.json
+node pdf/check.js /tmp/spec-checked.pdf design-system-specification.pdf
+
+# a review report, from its saved HTML page
+node pdf/mkpdf.js /path/to/index.html review.pdf pdf/setup.json   # or pdf/ops.json
+```
+
+The specification's Markdown is still exported from the Claude doc; only the PDF is made here. The review reports' HTML pages are Claude artifacts and are not in the repository; their PDFs are on the reviews' own branches.
+
 ## Checks made
 
 - Every board was rendered and looked at; layout faults found that way were fixed and the boards rendered again.
 - Contrast was computed from the token values with the WCAG 2 formula (the figures are in the specification and on `tokens.png`). Nothing was measured on a screen.
 - The view's indicators were listed from the accepted UI specification (sections 7.2 to 7.5 and 11.2 to 11.5), not from the running program. The specification's table is the list to check against; the boards show a sample.
+- Each PDF was checked for blocks cut at a page end as described under *Making the PDFs*, and every page was looked at as a small image; a few were looked at at reading size.
 - No user was observed. The persona tests in the specification are walkthroughs in character.
 - The research report was not checked against its sources here: this container cannot reach most of them. Its own grades and its list of gaps are carried into the specification.
 - No cargo or xtask check was run, because no code or project document was changed.
