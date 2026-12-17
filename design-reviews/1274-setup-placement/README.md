@@ -2,7 +2,7 @@
 
 The exported report for issue [#1274](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1274): a competitor review, a map of today's Setup workflow, three redesign options with wireframes, storyboards and flow diagrams, and the open questions for the owner.
 
-- `stock-part-and-zero-placement-review.pdf`: the report, 51 pages, exported on 16 Dec 2026.
+- `stock-part-and-zero-placement-review.pdf`: the report, 62 pages on A4 landscape, rendered on 17 Dec 2026.
 
 ## Second edition, 16 Dec 2026
 
@@ -17,6 +17,17 @@ This edition aligns the report with the interface design system (issue [#1292](h
 
 The research, the account of today's Setup step, the stock cases, the zero and probing section, the flows and the storyboards are unchanged.
 
-The first edition (50 pages, 13 Dec 2026) is the previous commit on this branch, `847f475`.
+## The PDF, rendered again on 17 Dec 2026
+
+The earlier PDFs cut figures, cards and tables in two at page ends. This one has the same content in a print layout that keeps things whole:
+
+- Each section starts a new page, and a heading stays with what follows it.
+- A figure, wireframe, card, storyboard frame, paragraph, list item or table row is never cut. A block that does not fit in the space left moves to the next page, which is why the page count rose from 51 to 62.
+- A block taller than a page is scaled down to fit one. Seven were, the smallest to 74% (the Option C wireframe).
+- Two things are longer than a page at a readable size and continue on the next one: the base case card in section 7 breaks between its drawing and its form, and the table of documents the owner would need to agree breaks between rows, with its header repeated.
+
+An automatic check of the render found none of 819 kept blocks split across a page. The tool that makes the PDF and checks it is in `design-reviews/ui-design-system/pdf/` on branch `claude/intelligent-franklin-46i131`.
+
+The first edition (50 pages, 13 Dec 2026) is commit `847f475` on this branch; the second edition as first exported (51 pages) is commit `cf172c4`.
 
 This is a design exercise. It changes no code and no project document, and it is not a source of truth. The design system it is aligned with is itself a proposal. The file is kept on this branch so the issue can link to it; it is not meant to be merged as it stands.
