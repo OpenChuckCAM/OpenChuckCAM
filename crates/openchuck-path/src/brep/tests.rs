@@ -1176,6 +1176,193 @@ fn req_op_02_req_op_12_an_avoid_set_refuses_a_contact_where_refinement_stopped_s
     TEST_MAX_TRIANGLES.with(|c| c.set(None));
 }
 
+/// OP-02, OP-12 (issue #1255): the part and a set refine on their own, so
+/// the part's refinement can stop short of the target (its caps) while the
+/// smaller set's reaches it. A contact dropped on the part then lies up to
+/// the error the **part** reached off the exact faces, and the set's own
+/// accuracy, the target, does not cover it. A constraint told which surface
+/// the contacts were dropped on allows for that surface's accuracy too: an
+/// avoid set refuses its face's contacts, a region holds them and a check
+/// set's touch is found. The part here is capped before its first split
+/// (the import's chords, 0.0054 mm inside a cylinder of 96 sides of radius
+/// 10); the set is not capped and meets the target of 0.003125 mm.
+#[test]
+fn req_op_02_req_op_12_a_set_allows_for_the_error_the_part_s_placement_reached() {
+    use super::BrepSurface;
+    use crate::cutter::ToolLine;
+    use crate::refine::TEST_MAX_TRIANGLES;
+    use crate::region::{ON_SURFACE, RegionConstraint};
+    use crate::surface::SurfaceSource;
+    use openchuck_types::brep::FaceId;
+    use openchuck_types::geometry::{UnitVec3, Vec3};
+    use openchuck_types::tool::profile::{ProfilePoint, ProfileSegment, ToolProfile};
+    let target = 0.003_125;
+    let model = openchuck_testkit::brep::banded_cylinder(10.0, 30.0, &[10.0, 20.0]);
+    let ids: Vec<FaceId> = model.faces.iter().map(|f| f.id).collect();
+    let flat = ToolProfile {
+        segments: vec![
+            ProfileSegment::Line {
+                to: ProfilePoint::new(1.5, 0.0),
+            },
+            ProfileSegment::Line {
+                to: ProfilePoint::new(1.5, 16.0),
+            },
+        ],
+    }
+    .validate()
+    .unwrap();
+    // Along the middle band, round two of the 96 sides, each line 3 mm off
+    // the bar's axis, so that the flat end's rim meets the triangles inside
+    // them.
+    let lines: Vec<ToolLine> = (0..48)
+        .map(|i| {
+            let (s, c) = (7.5 * f64::from(i) / 48.0).to_radians().sin_cos();
+            ToolLine {
+                origin: Point3::new(12.0 + 6.0 * f64::from(i) / 48.0, -3.0 * s, 3.0 * c),
+                axis: UnitVec3::new(Vec3::new(0.0, c, s)).unwrap(),
+            }
+        })
+        .collect();
+    let surfaces = |cap: Option<usize>| {
+        // The part is refined under the cap (its first drop builds the
+        // refinement), the set with none.
+        TEST_MAX_TRIANGLES.with(|c| c.set(cap));
+        let part = BrepSurface::new(&model)
+            .unwrap()
+            .with_refined_placement(Some(target));
+        let part_accuracy = part.contact_accuracy();
+        TEST_MAX_TRIANGLES.with(|c| c.set(None));
+        let middle = BrepSurface::with_faces(&model, &ids[1..2])
+            .unwrap()
+            .with_refined_placement(Some(target));
+        let rest = BrepSurface::with_faces(&model, &[ids[0], ids[2]])
+            .unwrap()
+            .with_refined_placement(Some(target));
+        // The premise: the set met its target, whatever the part did.
+        assert!(middle.contact_accuracy().to_bits() == target.to_bits());
+        assert!(rest.contact_accuracy().to_bits() == target.to_bits());
+        (part, part_accuracy, middle, rest)
+    };
+
+    // The part stopped short; the set did not.
+    let (part, part_accuracy, middle, rest) = surfaces(Some(0));
+    assert!(part_accuracy > target, "the part met its target");
+    let sets_alone = RegionConstraint {
+        avoid: Some(&middle),
+        ..RegionConstraint::default()
+    };
+    let avoid = RegionConstraint {
+        placed_on: Some(&part),
+        ..sets_alone
+    };
+    let region = RegionConstraint {
+        region: Some(&middle),
+        outside: Some(&rest),
+        placed_on: Some(&part),
+        ..RegionConstraint::default()
+    };
+    let check = RegionConstraint {
+        check: Some(&middle),
+        placed_on: Some(&part),
+        ..RegionConstraint::default()
+    };
+    let (mut over, mut missed) = (0, 0);
+    for line in &lines {
+        let c = part.drop_tool(&flat, line).unwrap();
+        // A contact further from the face than the set's accuracy allows.
+        if !middle.within(c.contact, ON_SURFACE + target) {
+            over += 1;
+        }
+        // The set's accuracy alone lets it through the avoid set.
+        if sets_alone.allows(c.contact, c.tip, &flat, line) {
+            missed += 1;
+        }
+        assert!(
+            !avoid.allows(c.contact, c.tip, &flat, line),
+            "an avoid set misses its own face's contact {c:?}"
+        );
+        assert!(
+            region.allows(c.contact, c.tip, &flat, line),
+            "a region set refuses its own face's contact {c:?}"
+        );
+        assert!(
+            !check.allows(c.contact, c.tip, &flat, line),
+            "a check set misses the tool's touch {c:?}"
+        );
+    }
+    assert!(
+        over > 0,
+        "no contact was further than the target from its face"
+    );
+    assert!(missed > 0, "the set's own accuracy refused every contact");
+    // A contact on another band is neither in the region nor on the avoid
+    // set.
+    let line = ToolLine {
+        origin: Point3::new(5.0, 0.0, 3.0),
+        axis: UnitVec3::new(Vec3::new(0.0, 1.0, 0.0)).unwrap(),
+    };
+    let c = part.drop_tool(&flat, &line).unwrap();
+    assert!(avoid.allows(c.contact, c.tip, &flat, &line));
+    assert!(!region.allows(c.contact, c.tip, &flat, &line));
+    // The scope of the hidden-area report allows for the part as well: a
+    // point of the part's surface as far off the avoided face as the part's
+    // error is on it, and a point further off is not.
+    let slack = 0.1;
+    let off = |by: f64| Point3::new(15.0, 0.0, 10.0 + by);
+    assert!(part_accuracy - target > 1e-3, "{part_accuracy}");
+    let between = off(slack + ON_SURFACE + target + 1e-3);
+    assert!(sets_alone.reports(between, slack + ON_SURFACE, &middle));
+    assert!(!sets_alone.reports(between, slack + ON_SURFACE, &part));
+    assert!(sets_alone.reports(
+        off(slack + ON_SURFACE + part_accuracy + 1e-3),
+        slack + ON_SURFACE,
+        &part
+    ));
+    let held = RegionConstraint {
+        region: Some(&middle),
+        ..RegionConstraint::default()
+    };
+    assert!(!held.reports(between, slack + ON_SURFACE, &middle));
+    assert!(held.reports(between, slack + ON_SURFACE, &part));
+
+    // Neither stopped short: naming the part changes no answer.
+    let (part, part_accuracy, middle, rest) = surfaces(None);
+    assert!(part_accuracy.to_bits() == target.to_bits());
+    for (with, without) in [
+        RegionConstraint {
+            avoid: Some(&middle),
+            ..RegionConstraint::default()
+        },
+        RegionConstraint {
+            region: Some(&middle),
+            outside: Some(&rest),
+            ..RegionConstraint::default()
+        },
+        RegionConstraint {
+            check: Some(&middle),
+            ..RegionConstraint::default()
+        },
+    ]
+    .map(|c| {
+        (
+            RegionConstraint {
+                placed_on: Some(&part),
+                ..c
+            },
+            c,
+        )
+    }) {
+        for line in &lines {
+            let c = part.drop_tool(&flat, line).unwrap();
+            assert_eq!(
+                with.allows(c.contact, c.tip, &flat, line),
+                without.allows(c.contact, c.tip, &flat, line),
+                "{c:?}"
+            );
+        }
+    }
+}
+
 /// IMP-02, GC-07 (issue #1217): the ray cull pads every box by the grid
 /// solve's own tolerance. On a face 100,000 mm across with a 0.01 mm knot
 /// span at its corner, the solve accepts a crossing whose residual is up to

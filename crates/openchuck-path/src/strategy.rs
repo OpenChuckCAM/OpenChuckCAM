@@ -553,6 +553,11 @@ fn generate_unsettled(
     values: &BTreeMap<String, ParameterValue>,
     context: &JobContext<'_>,
 ) -> Result<GeneratedPath> {
+    // The strategy drops its tool on the input's surface, so the region
+    // allows for that surface's contact accuracy as well as each set's
+    // (issue #1255).
+    let region = region.map(|r| r.for_contacts_on(input.surface));
+    let region = region.as_ref();
     let parameters = strategy.resolve_parameters(values)?;
     let mut common = CommonParameters::read(&parameters)?;
     let entry = EntryParameters::read(&parameters)?;
