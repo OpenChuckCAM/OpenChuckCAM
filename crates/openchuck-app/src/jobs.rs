@@ -547,10 +547,10 @@ impl TimeLeft {
     /// report's after it.
     fn fraction_at(&self, elapsed: Duration) -> f64 {
         let after = self.reports.partition_point(|(at, _)| *at <= elapsed);
-        let (t0, f0) = match after {
-            0 => (Duration::ZERO, 0.0),
-            i => self.reports[i - 1],
-        };
+        let (t0, f0) = after
+            .checked_sub(1)
+            .and_then(|i| self.reports.get(i).copied())
+            .unwrap_or((Duration::ZERO, 0.0));
         let Some(&(t1, f1)) = self.reports.get(after) else {
             return f0;
         };
