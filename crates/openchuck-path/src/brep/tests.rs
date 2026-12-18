@@ -1247,23 +1247,24 @@ fn req_op_02_req_op_12_a_set_allows_for_the_error_the_part_s_placement_reached()
     // The part stopped short; the set did not.
     let (part, part_accuracy, middle, rest) = surfaces(Some(0));
     assert!(part_accuracy > target, "the part met its target");
+    let on_part: [&dyn SurfaceSource; 1] = [&part];
     let sets_alone = RegionConstraint {
         avoid: Some(&middle),
         ..RegionConstraint::default()
     };
     let avoid = RegionConstraint {
-        placed_on: Some(&part),
+        placed_on: &on_part,
         ..sets_alone
     };
     let region = RegionConstraint {
         region: Some(&middle),
         outside: Some(&rest),
-        placed_on: Some(&part),
+        placed_on: &on_part,
         ..RegionConstraint::default()
     };
     let check = RegionConstraint {
         check: Some(&middle),
-        placed_on: Some(&part),
+        placed_on: &on_part,
         ..RegionConstraint::default()
     };
     let (mut over, mut missed) = (0, 0);
@@ -1328,6 +1329,50 @@ fn req_op_02_req_op_12_a_set_allows_for_the_error_the_part_s_placement_reached()
     // Neither stopped short: naming the part changes no answer.
     let (part, part_accuracy, middle, rest) = surfaces(None);
     assert!(part_accuracy.to_bits() == target.to_bits());
+
+    // A leave zone is a surface of its own that the tool is dropped on in
+    // the part's place. Here the part met its target and the zone, the
+    // middle band again, stopped short: naming the part alone lets a
+    // contact dropped on the zone through the avoid set; naming the zone
+    // as well refuses every one, and the region holds them.
+    TEST_MAX_TRIANGLES.with(|c| c.set(Some(0)));
+    let zone = BrepSurface::with_faces(&model, &ids[1..2])
+        .unwrap()
+        .with_refined_placement(Some(target));
+    assert!(zone.contact_accuracy() > target, "the zone met its target");
+    TEST_MAX_TRIANGLES.with(|c| c.set(None));
+    let on_part: [&dyn SurfaceSource; 1] = [&part];
+    let on_both: [&dyn SurfaceSource; 2] = [&part, &zone];
+    let avoid = |placed_on| RegionConstraint {
+        avoid: Some(&middle),
+        placed_on,
+        ..RegionConstraint::default()
+    };
+    let region = RegionConstraint {
+        region: Some(&middle),
+        outside: Some(&rest),
+        placed_on: &on_both,
+        ..RegionConstraint::default()
+    };
+    let mut missed = 0;
+    for line in &lines {
+        let c = zone.drop_tool(&flat, line).unwrap();
+        if avoid(&on_part).allows(c.contact, c.tip, &flat, line) {
+            missed += 1;
+        }
+        assert!(
+            !avoid(&on_both).allows(c.contact, c.tip, &flat, line),
+            "an avoid set misses a contact dropped on a zone {c:?}"
+        );
+        assert!(
+            region.allows(c.contact, c.tip, &flat, line),
+            "a region set refuses a contact dropped on a zone {c:?}"
+        );
+    }
+    assert!(missed > 0, "the part's accuracy refused every zone contact");
+    // The hidden-area scope counts the named surfaces with the part.
+    assert!(avoid(&on_part).reports(between, slack + ON_SURFACE, &part));
+    assert!(!avoid(&on_both).reports(between, slack + ON_SURFACE, &part));
     for (with, without) in [
         RegionConstraint {
             avoid: Some(&middle),
@@ -1346,7 +1391,7 @@ fn req_op_02_req_op_12_a_set_allows_for_the_error_the_part_s_placement_reached()
     .map(|c| {
         (
             RegionConstraint {
-                placed_on: Some(&part),
+                placed_on: &on_part,
                 ..c
             },
             c,

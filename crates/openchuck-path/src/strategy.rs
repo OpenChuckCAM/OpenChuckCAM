@@ -553,10 +553,13 @@ fn generate_unsettled(
     values: &BTreeMap<String, ParameterValue>,
     context: &JobContext<'_>,
 ) -> Result<GeneratedPath> {
-    // The strategy drops its tool on the input's surface, so the region
-    // allows for that surface's contact accuracy as well as each set's
-    // (issue #1255).
-    let region = region.map(|r| r.for_contacts_on(input.surface));
+    // The strategy drops its tool on the input's surface and, with leave
+    // zones, on each zone's own, so the region allows for those surfaces'
+    // contact accuracy as well as each set's (issue #1255).
+    let dropped_on: Vec<&dyn SurfaceSource> = std::iter::once(input.surface)
+        .chain(zones.iter().map(|z| z.surface))
+        .collect();
+    let region = region.map(|r| r.for_contacts_on(&dropped_on));
     let region = region.as_ref();
     let parameters = strategy.resolve_parameters(values)?;
     let mut common = CommonParameters::read(&parameters)?;

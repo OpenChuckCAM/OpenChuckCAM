@@ -174,18 +174,21 @@ pub struct RegionConstraint<'a> {
     /// face being cut is passed over by its number. Other strategies do not
     /// read it.
     pub neighbours: Option<&'a dyn SurfaceSource>,
-    /// The surface the tool was dropped on to find the contacts
+    /// The surfaces the tool is dropped on to find the contacts
     /// [`allows`](Self::allows) is asked about: the part
-    /// ([`StrategyInput::surface`](crate::StrategyInput::surface)). A
-    /// contact lies within that surface's
+    /// ([`StrategyInput::surface`](crate::StrategyInput::surface)) and,
+    /// where the operation has them, each leave zone's surface
+    /// ([`LeaveZone::surface`](crate::LeaveZone::surface)), which a strategy
+    /// drops on in the part's place. A contact lies within its surface's
     /// [`contact_accuracy`](SurfaceSource::contact_accuracy) of the exact
-    /// faces, which can be more than a set's own where the part's refined
-    /// placement stopped short of its target and the smaller set's did not
-    /// (issue #1255), so each test allows for the larger of the two. `None`
-    /// allows for each set's own accuracy alone. [`crate::generate`] and its
-    /// kin set it for the strategy where the host has not; a host that
-    /// calls a strategy or [`allows`](Self::allows) itself sets it.
-    pub placed_on: Option<&'a dyn SurfaceSource>,
+    /// faces, which can be more than a set's own where that surface's
+    /// refined placement stopped short of its target and the smaller set's
+    /// did not (issue #1255), so each test allows for the largest of the
+    /// set's accuracy and theirs. Empty allows for each set's own accuracy
+    /// alone. [`crate::generate`] and its kin set it for the strategy where
+    /// the host has not; a host that calls a strategy or
+    /// [`allows`](Self::allows) itself sets it.
+    pub placed_on: &'a [&'a dyn SurfaceSource],
 }
 
 /// How a boundary limits a strategy that offers a choice (decision record
@@ -258,7 +261,7 @@ impl std::fmt::Debug for RegionConstraint<'_> {
             .field("boundary_limits", &self.boundary_limits)
             .field("watch", &self.watch)
             .field("outside", &self.outside.is_some())
-            .field("placed_on", &self.placed_on.is_some())
+            .field("placed_on", &self.placed_on.len())
             .finish()
     }
 }
@@ -281,13 +284,23 @@ impl<'a> RegionConstraint<'a> {
             && self.check.is_none()
     }
 
-    /// The constraint for contacts dropped on `surface`: as it is, with
-    /// [`placed_on`](Self::placed_on) set to `surface` where the host named
-    /// none.
+    /// The constraint for contacts dropped on `surfaces`: as it is, with
+    /// [`placed_on`](Self::placed_on) set to `surfaces` where the host
+    /// named none.
     #[must_use]
-    pub fn for_contacts_on(mut self, surface: &'a dyn SurfaceSource) -> Self {
-        self.placed_on.get_or_insert(surface);
+    pub fn for_contacts_on(mut self, surfaces: &'a [&'a dyn SurfaceSource]) -> Self {
+        if self.placed_on.is_empty() {
+            self.placed_on = surfaces;
+        }
         self
+    }
+
+    /// The largest contact accuracy of the surfaces the contacts were
+    /// dropped on; 0 with none.
+    fn placed_accuracy(&self) -> f64 {
+        self.placed_on
+            .iter()
+            .fold(0.0, |most, s| s.contact_accuracy().max(most))
     }
 
     /// Whether the tool may cut with its tip at `tip` and its contact at
@@ -303,12 +316,11 @@ impl<'a> RegionConstraint<'a> {
         // within the drop's accuracy of the highest (decision 0277, OI-833);
         // one placed on a refined tessellation lies within its target of
         // them (decision record 0729, Q-O2; issue #1116). The tessellation
-        // is the part's, whose refinement may have stopped short of the
-        // target where the set's did not, so the part's accuracy counts
-        // where it is the larger (issue #1255).
+        // is the part's or a leave zone's, whose refinement may have
+        // stopped short of the target where the set's did not, so their
+        // accuracy counts where it is the larger (issue #1255).
         let placed = std::cell::OnceCell::new();
-        let placed =
-            || *placed.get_or_init(|| self.placed_on.map_or(0.0, SurfaceSource::contact_accuracy));
+        let placed = || *placed.get_or_init(|| self.placed_accuracy());
         let on = |surface: &dyn SurfaceSource| {
             surface.within(
                 contact,
@@ -345,13 +357,14 @@ impl<'a> RegionConstraint<'a> {
     /// Whether a point `p` of `part`'s surface is one the operation may cut
     /// at, as far as its region, boundary and avoid sets say (OP-02): on
     /// the region, in the boundary and not on an avoid set, each surface
-    /// measured within `slack` and the larger of its contact accuracy and
-    /// the part's (issue #1255), as [`allows`](Self::allows) measures a
-    /// contact.
+    /// measured within `slack` and the largest of its contact accuracy,
+    /// the part's and that of the surfaces in
+    /// [`placed_on`](Self::placed_on) (issue #1255), as
+    /// [`allows`](Self::allows) measures a contact.
     pub(crate) fn reports(&self, p: Point3, slack: f64, part: &dyn SurfaceSource) -> bool {
         let placed = std::cell::OnceCell::new();
         let on = |s: &dyn SurfaceSource| {
-            let part = *placed.get_or_init(|| part.contact_accuracy());
+            let part = *placed.get_or_init(|| part.contact_accuracy().max(self.placed_accuracy()));
             s.within(p, slack + s.contact_accuracy().max(part))
         };
         self.region.is_none_or(on)
