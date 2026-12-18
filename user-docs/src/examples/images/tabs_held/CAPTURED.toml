@@ -5,3 +5,6 @@ captured_at = "4dc41a5e3758df6e0149e41412831b37fadc0f32"
 captured_on = "2026-11-25"
 renderer = "Mesa lavapipe (software Vulkan) on Xvfb"
 window = "1920x1080"
+# 04-tab-length-warnings.png and 04a-needs-acknowledging.png were removed (the page no longer shows them). 05 and 06 were
+# taken on the build above, before the tab-length note became information (decision 0733); 06's Messages list is stale
+# and is to be re-captured with 05 on a machine with a display (OI-2302).

@@ -117,8 +117,8 @@ The held region now runs from X = 4.99 to 18.99, 1 mm into the part, so the grip
 Apply stores the workholding with the 14 mm grip and keeps a warning for the tab. Tab 1 stays where it was last placed, X = 12.99 to 17.99, which is now inside the held region, and the section says "Head zone: no room for a tab". The operations become stale, because the held region changed.
 
 <figure>
-<a href="images/tabs_held/06-apply-warns.png"><img src="images/tabs_held/06-apply-warns.png" width="1920" height="1080" alt="After Apply, the Inspector shows Held span X 4.990 to 18.990 mm and Head zone: no room for a tab; Tab 1's row has an amber triangle and the text tab 1 is placed automatically at the head of the part, but there is no room there; the Messages list shows Warnings 5, among them the Tool length warning for tool 104, the Tab position line for tab 1, the Held region warning that the grip covers 1.000 mm of the part, and Workholding lines about tab 2 being shorter than the tools; the Generate button reads Generate stale (2)."></a>
-<figcaption><b>Figure 5.</b> Apply stores the workholding and warns about the tab with no room. Nothing is refused.</figcaption>
+<a href="images/tabs_held/06-apply-warns.png"><img src="images/tabs_held/06-apply-warns.png" width="1920" height="1080" alt="After Apply, the Inspector shows Held span X 4.990 to 18.990 mm and Head zone: no room for a tab; Tab 1's row has an amber triangle and the text tab 1 is placed automatically at the head of the part, but there is no room there; the Messages list shows the Tab position line for tab 1 and the Held region warning that the grip covers 1.000 mm of the part; the Generate button reads Generate stale (2)."></a>
+<figcaption><b>Figure 5.</b> Apply stores the workholding and warns about the tab with no room. Nothing is refused. This screen was taken on an earlier build: its Messages list also shows lines about the short tab 2 and a different count, which the current build words as information (see section 3).</figcaption>
 </figure>
 
 The warning in the Messages list reads:
