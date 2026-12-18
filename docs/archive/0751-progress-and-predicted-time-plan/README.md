@@ -2,7 +2,7 @@
 
 Cited by [decision 0751](../../decisions/0751-progress-and-predicted-time-plan.md), *Steps 3 to 5 as built* and *Verification (steps 3 to 5)* (issue #1001 part B). Each file is the summary printed by the `progress_trace` example (`crates/openchuck-app/examples/progress_trace.rs`) at the commit that last changed this folder, in the cloud container (Linux, 4 cores, release build), with the time-left rule as built (retuned on 18 Dec 2026). The per-second lines are left out; they hold only times, percentages and operation names.
 
-- `progress-trace-baluster.txt`: `testdata/examples/baluster/baluster-project` (a copy), every core, simulated.
+- `progress-trace-baluster.txt`: `testdata/examples/baluster/baluster-project`, every core, simulated.
 - `progress-trace-blisk.txt`: the carving project of the timing examples built around `testdata/stl/blisk.stl` (rotary roughing with a 3 mm ball, axial finishing with a 60 degree V-bit at 0.03 mm), every core, simulated.
 - `progress-trace-blisk-1-thread.txt`: the same on one worker thread.
 

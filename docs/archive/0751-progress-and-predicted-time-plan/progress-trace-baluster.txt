@@ -1,6 +1,6 @@
-project:  /tmp/claude-0/s/050697494814/scratchpad/baluster
+project:  testdata/examples/baluster/baluster-project
 threads:  All, simulate: true
-done:     11.1 s, 2 toolpath groups
-still:    longest 2.0 s (18 % of the run), from 1.5 s at 22.3 %
-straight: at most 17 points ahead of the time gone, 35 behind
-estimate: first shown at 10.0 s; shown in 0 of the 100 polls with a tenth of the run or more left; there, estimate over time really left: median NaN, from NaN to NaN, within a factor of 2 in 0 of those 0; its words were right in 0 of them
+done:     17.0 s, 2 toolpath groups
+still:    longest 3.0 s (18 % of the run), from 9.8 s at 54.6 %
+straight: at most 17 points ahead of the time gone, 34 behind
+estimate: first shown at 10.0 s; shown in 53 of the 153 polls with a tenth of the run or more left; there, estimate over time really left: median 1.25, from 1.16 to 5.84, within a factor of 2 in 29 of those 53; its words were right in 53 of them
