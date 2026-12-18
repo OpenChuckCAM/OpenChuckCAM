@@ -75,7 +75,7 @@ The finish also says that it drops the tool on "the STEP part's exact faces, to 
 Scroll the Inspector down to **Tool axis and A**.
 
 <figure>
-<a href="images/simultaneous/04-tool-axis.png"><img src="images/simultaneous/04-tool-axis.png" width="1920" height="1080" alt="The Finish operation's Inspector scrolled to Pattern and tolerance and Tool axis and A: Pattern spiral or axial, Largest lean on hidden surfaces 90.00 default, Passes Spiral, Pass order by_region, Rotation positive, Start angle 0.00, Largest angle step 5.00, Lead angle 0.00 and Largest tilt 10.00, all defaults."></a>
+<a href="images/simultaneous/04-tool-axis.png"><img src="images/simultaneous/04-tool-axis.png" width="1920" height="1080" alt="The Finish operation's Inspector scrolled to Pattern and tolerance and Tool axis and A: Pattern spiral or axial, Largest lean on hidden surfaces 90.00 default, Passes Spiral, Pass order By region, Limit tool load ticked, Most points for layers 4000000 default, then, under Tool axis and A, Rotation Positive, Start angle 0.00 default, Largest angle step 5.00 default, Lead angle 0.00 default and Largest tilt 10.00 default."></a>
 <figcaption><b>Figure 4.</b> The settings that control how the tool leans and how A turns.</figcaption>
 </figure>
 
