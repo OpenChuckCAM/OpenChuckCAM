@@ -188,10 +188,12 @@ fn summary(samples: &[Sample], total: f64) {
         .iter()
         .filter(|(l, a)| words(*l) == words(*a))
         .count();
+    let near = ratios.iter().filter(|r| (0.5..=2.0).contains(*r)).count();
     println!(
         "estimate: first shown at {:.1} s; shown in {} of the {} polls with a tenth of the run \
          or more left; there, estimate over time really left: median {median:.2}, from \
-         {low:.2} to {high:.2}; its words were right in {right} of those {}",
+         {low:.2} to {high:.2}, within a factor of 2 in {near} of those {}; its words were \
+         right in {right} of them",
         first.at,
         judged.len(),
         early.len(),
