@@ -102,3 +102,15 @@ fn req_op_11_the_tutorial_piece_ramps_round_its_spiral() {
     let spiral = ramps("helix", 10.0).unwrap();
     assert!(spiral > 2, "{spiral} ramp moves");
 }
+
+/// The published example is what the tutorial builds, so its Rough keeps
+/// the entry a new Rough starts with (Straight ramp), not the older Plunge
+/// (OP-11, SET-09; issue #1046).
+#[test]
+fn req_op_11_the_published_example_rough_enters_with_a_ramp() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/examples/baluster/baluster-project");
+    let text = std::fs::read_to_string(dir.join(ROUGH)).unwrap();
+    assert!(text.contains("strategy = \"rotary_roughing\""));
+    assert!(text.contains("entry = \"ramp\""), "{text}");
+}
