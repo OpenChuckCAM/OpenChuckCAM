@@ -109,7 +109,7 @@ The held region now runs from X = 4.99 to 18.99, 1 mm into the part, so the grip
 
 <figure>
 <a href="images/tabs_held/05-no-room.png"><img src="images/tabs_held/05-no-room.png" width="1920" height="1080" alt="The Inspector with Grip length 14.000, the amber grip warning, Held span X 4.990 to 18.990 mm, Kept clear to X 21.078 mm and Head zone: no room for a tab; the row of Tab 1, Head, Automatic, carries an amber triangle and the text No room at the head: the held region reaches the part. It keeps its last position: move the part or shorten the held region, or untick Place automatically and place it by hand."></a>
-<figcaption><b>Figure 6.</b> The automatic head tab has no room once the grip reaches the part.</figcaption>
+<figcaption><b>Figure 4.</b> The automatic head tab has no room once the grip reaches the part.</figcaption>
 </figure>
 
 2. Press **Apply**.
@@ -118,7 +118,7 @@ Apply stores the workholding with the 14 mm grip and keeps a warning for the tab
 
 <figure>
 <a href="images/tabs_held/06-apply-warns.png"><img src="images/tabs_held/06-apply-warns.png" width="1920" height="1080" alt="After Apply, the Inspector shows Held span X 4.990 to 18.990 mm and Head zone: no room for a tab; Tab 1's row has an amber triangle and the text tab 1 is placed automatically at the head of the part, but there is no room there; the Messages list shows Warnings 5, among them the Tool length warning for tool 104, the Tab position line for tab 1, the Held region warning that the grip covers 1.000 mm of the part, and Workholding lines about tab 2 being shorter than the tools; the Generate button reads Generate stale (2)."></a>
-<figcaption><b>Figure 7.</b> Apply stores the workholding and warns about the tab with no room. Nothing is refused.</figcaption>
+<figcaption><b>Figure 5.</b> Apply stores the workholding and warns about the tab with no room. Nothing is refused.</figcaption>
 </figure>
 
 The warning in the Messages list reads:

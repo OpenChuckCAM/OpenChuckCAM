@@ -9,14 +9,6 @@ the layout of the build they were taken with, at 1920 x 1080; change them and th
 # the baluster generate in well under a minute.
 
 
-def hover_shot(cap, x, y, name):
-    """A shot with the mouse left on (x, y), so its tooltip shows (shot() parks the mouse)."""
-    cap.move(x, y)
-    cap.pause(2.0)
-    cap.grab(cap.OUT / f"{name}.png")
-    print("captured", f"{name}.png", flush=True)
-
-
 def run(cap, work):
     cap.click(165, 54, 2)                      # 2 Setup
     cap.click(125, 342, 2)                     # Setup 1 > Stock
@@ -39,8 +31,6 @@ def run(cap, work):
     cap.shot("03-length-vs-tools")
     cap.click(1878, 1016, 6)                   # Apply: stored, with the warning on the tab's row
     cap.generate(at=(1855, 1057))              # Generate
-    cap.shot("04-tab-length-warnings")
-    hover_shot(cap, 114, 550, "04a-needs-acknowledging")  # the warning mark on 1 Rough (decision 0538)
     cap.scroll(1750, 600, 2, down=False)       # back up past the Kept clear row to Grip length
     cap.fill(1810, 274, "14")                  # Grip length: the held region now reaches 1 mm into the part
     # (13 mm would leave a head zone of 0.0002 mm, from the samples' shift of 17.990234375 mm)
