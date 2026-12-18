@@ -490,6 +490,14 @@ const TIME_LEFT_PAUSE_GAPS: f64 = 2.0;
 /// one long silence widens the allowance for a few reports, not for good.
 const TIME_LEFT_GAP_WEIGHT: f64 = 0.25;
 
+/// How soon after the first report of a step another report counts as part
+/// of the same step, seconds. Passes on several threads that finish
+/// together report a few polls apart (a host polls every 100 to 200 ms);
+/// they are one step of the job, not several short ones. The window is
+/// counted from the step's first report, so a job that reports steadily
+/// more often than this still starts a new step at least once a second.
+const TIME_LEFT_BURST: f64 = 1.0;
+
 /// An estimate of the time a running job has left, made by the host from the
 /// job's own progress (UI-09, INT-04; decision record 0751 step 4, amending
 /// decision 0218): the share left over the job's pace, where the pace is the
@@ -519,9 +527,10 @@ pub struct TimeLeft {
     time: f64,
     /// The usual gap between reports that moved the figure, seconds.
     gap: Option<f64>,
-    /// How the progress of the latest step was weighted, so a report that
-    /// arrives with it (in the same poll) is weighted as part of that step.
-    step_weight: Option<f64>,
+    /// The job's time at the first report of the latest step, and how that
+    /// step's progress was weighted, so a report that arrives with it
+    /// (within [`TIME_LEFT_BURST`]) is weighted as part of that step.
+    step: Option<(Duration, f64)>,
 }
 
 impl TimeLeft {
@@ -542,19 +551,23 @@ impl TimeLeft {
         // The step's time, weighted as it went by; its progress is taken as
         // made evenly over that time, so a steady job reads exactly.
         let weighted = TIME_LEFT_SMOOTHING * (1.0 - kept);
-        // Reports drained in the same poll arrive together (no time between
-        // them): their progress belongs to the step that came with them, and
-        // the burst counts as one gap, the time since the last poll that saw
-        // a report, so passes that finish together read as the steady pace.
-        let evenly = if since > 0.0 {
-            weighted / since
-        } else {
-            self.step_weight.unwrap_or(1.0)
+        // Reports that arrive together, in the same poll or a few polls
+        // apart (within `TIME_LEFT_BURST` of the step's first report), are
+        // one step: their progress is weighted as the step's, and the step
+        // counts as one gap, so passes that finish together neither shrink
+        // the usual gap nor make the pace read fast.
+        let together = self
+            .step
+            .filter(|(start, _)| elapsed.saturating_sub(*start).as_secs_f64() < TIME_LEFT_BURST);
+        let evenly = match together {
+            Some((_, weight)) => weight,
+            None if since > 0.0 => weighted / since,
+            None => 1.0,
         };
         self.progress = self.progress * kept + (fraction - before) * evenly;
         self.time = self.time * kept + weighted;
-        if since > 0.0 {
-            self.step_weight = Some(evenly);
+        if together.is_none() {
+            self.step = Some((elapsed, evenly));
             self.gap = Some(match self.gap {
                 Some(gap) => gap + TIME_LEFT_GAP_WEIGHT * (since - gap),
                 None => since,
@@ -1391,6 +1404,39 @@ mod tests {
         }
         let gap = estimate.gap.unwrap();
         assert!((gap - 20.0).abs() < 1e-6, "usual gap {gap}");
+        assert!(
+            shown.windows(2).all(|w| w[1] <= w[0] + 1e-6),
+            "rose between bursts"
+        );
+        for (i, left) in shown.iter().enumerate() {
+            let truth = 3600.0 - i as f64;
+            assert!((left - truth).abs() <= 20.0, "{left} for {truth}");
+        }
+    }
+
+    /// Passes that finish together are often read a few polls apart, not
+    /// in one. The same steady job, its four reports read in four polls
+    /// 0.2 s apart every 20 s, still counts its usual gap as about 20 s
+    /// (not a few seconds) and counts down with no swing.
+    #[test]
+    fn req_ui_09_reports_read_a_few_polls_apart_count_as_one_gap() {
+        let mut estimate = TimeLeft::default();
+        let mut shown = Vec::new();
+        for s in 1..=4200_u32 {
+            if s % 20 == 0 {
+                let before = f64::from(s - 20) / 7200.0;
+                for pass in 1..=4_u32 {
+                    let polled = f64::from(s) - 0.2 * f64::from(4 - pass);
+                    let fraction = before + f64::from(pass) * 5.0 / 7200.0;
+                    estimate.observe(Duration::from_secs_f64(polled), fraction);
+                }
+            }
+            if s >= 3600 {
+                shown.push(secs(estimate.at(Duration::from_secs(s.into()))));
+            }
+        }
+        let gap = estimate.gap.unwrap();
+        assert!((gap - 19.4).abs() < 1e-6, "usual gap {gap}");
         assert!(
             shown.windows(2).all(|w| w[1] <= w[0] + 1e-6),
             "rose between bursts"
