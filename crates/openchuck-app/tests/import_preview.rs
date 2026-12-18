@@ -225,3 +225,36 @@ fn req_ui_09_adding_a_model_reports_one_share_that_never_goes_back() {
     assert_eq!(done.last(), Some(&openchuck_app::RUN_PROGRESS_TOTAL));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn req_ui_09_checking_a_model_reports_one_share_that_never_goes_back() {
+    // Checking a model of the project runs the same reader stages as
+    // adding one; its progress is one share out of one total that only
+    // goes up and ends at the total, not a count that starts again at
+    // each stage.
+    let (dir, mut app) = app("inspect-progress");
+    std::fs::create_dir_all(dir.join("models")).unwrap();
+    std::fs::copy(stl("blisk.stl"), dir.join("models/blisk.stl")).unwrap();
+    let (model, _) = app
+        .add_model_with(&dir.join("models/blisk.stl"), None, &[])
+        .unwrap();
+    app.drain_events();
+    let job = app.start_inspect_model(model).unwrap();
+    let id = job.id();
+    job.wait().unwrap();
+    let done: Vec<u64> = app
+        .drain_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            openchuck_app::Event::JobProgress { job, progress } if job == id => {
+                assert_eq!(progress.total, Some(openchuck_app::RUN_PROGRESS_TOTAL));
+                Some(progress.done)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(done.len() > 2, "{done:?}");
+    assert!(done.windows(2).all(|w| w[0] < w[1]), "{done:?}");
+    assert_eq!(done.last(), Some(&openchuck_app::RUN_PROGRESS_TOTAL));
+    std::fs::remove_dir_all(&dir).ok();
+}

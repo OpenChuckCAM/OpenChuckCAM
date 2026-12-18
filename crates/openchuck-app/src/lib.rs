@@ -1047,7 +1047,15 @@ impl Application {
         Ok(self
             .jobs
             .submit("inspect model", self.events_tx.clone(), move |context| {
-                model::inspect_model(&root, &reference, context)
+                // The reader's stages report as one share that never starts
+                // again, as adding a model does (issue 201).
+                let progress = jobs::RunProgress::new(context);
+                progress.reach("inspect model", 0.0);
+                let share = progress.share("inspect model", 0.0, 1.0);
+                let within = openchuck_types::job::JobContext::new(context.cancel, &share);
+                let inspection = model::inspect_model(&root, &reference, &within)?;
+                share.finish();
+                Ok(inspection)
             }))
     }
 

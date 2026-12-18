@@ -897,6 +897,17 @@ impl JobLog {
     /// on ([`JobLog::update_at`]).
     pub fn time_left_at(&self, id: JobId, now: Instant) -> Option<Duration> {
         let entry = self.running.iter().find(|e| e.id == id)?;
+        // A stage that reports no total (checking a mesh) gives nothing to
+        // estimate from: the estimate of the stage before is not shown
+        // through it. A silence keeps the last report, so it still counts
+        // down while that has a total.
+        if !entry
+            .progress
+            .as_ref()
+            .is_some_and(|p| p.total.is_some_and(|t| t > 0))
+        {
+            return None;
+        }
         self.time_left
             .get(&id)?
             .at(now.saturating_duration_since(entry.started))
@@ -1825,6 +1836,64 @@ mod tests {
         assert_eq!(
             log.time_left_at(JobId(3), now + Duration::from_secs(40)),
             None
+        );
+    }
+
+    /// A job whose later stage reports no total (checking a mesh) stops
+    /// showing the estimate of the stage before; through a silence with the
+    /// total still set, the estimate keeps counting down.
+    #[test]
+    fn req_ui_09_a_stage_with_no_total_shows_no_time_left() {
+        let mut log = JobLog::default();
+        let t0 = Instant::now();
+        log.update_at([started(1, "regenerate")], t0);
+        for s in 1..=20 {
+            log.update_at([progress_of(1, s * 10)], t0 + Duration::from_secs(s));
+        }
+        // Silent for 3 s: still shown, counting down.
+        let at_report = secs(log.time_left_at(JobId(1), t0 + Duration::from_secs(20)));
+        let later = secs(log.time_left_at(JobId(1), t0 + Duration::from_secs(23)));
+        assert!(
+            (at_report - later - 3.0).abs() < 1e-6,
+            "{at_report}, {later}"
+        );
+        log.update_at(
+            [Event::JobProgress {
+                job: JobId(1),
+                progress: Progress {
+                    stage: "check mesh".into(),
+                    done: 7,
+                    total: None,
+                },
+            }],
+            t0 + Duration::from_secs(24),
+        );
+        assert_eq!(
+            log.time_left_at(JobId(1), t0 + Duration::from_secs(25)),
+            None
+        );
+        assert_eq!(log.time_left_text(JobId(1)), None);
+        // A total of nothing gives nothing to estimate from either.
+        log.update_at(
+            [Event::JobProgress {
+                job: JobId(1),
+                progress: Progress {
+                    stage: "check mesh".into(),
+                    done: 0,
+                    total: Some(0),
+                },
+            }],
+            t0 + Duration::from_secs(26),
+        );
+        assert_eq!(
+            log.time_left_at(JobId(1), t0 + Duration::from_secs(27)),
+            None
+        );
+        // Back to a stage with a total: shown again.
+        log.update_at([progress_of(1, 300)], t0 + Duration::from_secs(30));
+        assert!(
+            log.time_left_at(JobId(1), t0 + Duration::from_secs(30))
+                .is_some()
         );
     }
 

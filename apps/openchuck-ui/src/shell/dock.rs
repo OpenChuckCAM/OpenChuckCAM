@@ -277,7 +277,9 @@ impl Shell {
                     ui.label(RichText::new("No jobs yet.").color(DARK.muted));
                 }
                 for entry in self.jobs.running() {
-                    ui.horizontal(|ui| {
+                    // Wrapped, so a long label or the time left moves Cancel
+                    // to the next line rather than out of view.
+                    ui.horizontal_wrapped(|ui| {
                         ui.spinner();
                         match &activity {
                             Some(a)
@@ -312,7 +314,16 @@ impl Shell {
                             crate::focus::focus_ring(ui, &shown);
                             shown.tip(openchuck_app::TIME_LEFT_NOTE);
                         }
-                        if ui.small_button("Cancel").clicked() {
+                        // An id of its own, so the time left appearing
+                        // before it does not take its keyboard focus.
+                        let clicked = ui
+                            .scope_builder(
+                                egui::UiBuilder::new()
+                                    .scope_id(egui::Id::unique(("cancel job", entry.id))),
+                                |ui| ui.small_button("Cancel").clicked(),
+                            )
+                            .inner;
+                        if clicked {
                             cancel = Some(entry.id);
                         }
                     });
