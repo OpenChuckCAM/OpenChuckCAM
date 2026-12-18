@@ -496,8 +496,8 @@ const TIME_LEFT_GAP_WEIGHT: f64 = 0.25;
 /// progress made over the time it took with recent progress counting for
 /// more ([`TIME_LEFT_SMOOTHING`]). Between reports it counts down with the
 /// clock; a silence longer than [`TIME_LEFT_PAUSE`], or than twice the job's
-/// usual gap between reports if that is longer, reads as a slower pace,
-/// so it rises while the figure stands still and falls when the work speeds
+/// usual gap between reports if that is longer (but never longer than the
+/// time it had left at the report), reads as a slower pace, so it rises while the figure stands still and falls when the work speeds
 /// up. It is given only after a warm-up ([`TIME_LEFT_WARM_UP`] and
 /// [`TIME_LEFT_MIN_FRACTION`]) and only as an estimate ([`time_left_text`]).
 ///
@@ -578,10 +578,15 @@ impl TimeLeft {
         let silent = elapsed.saturating_sub(at).as_secs_f64();
         // At the pace so far, counted down with the clock since the report;
         // or, once the silence is longer than a pause (scaled to the job's
-        // usual gap between reports), the pace with the
-        // rest of the silence read as time without progress.
-        let counted = left * self.time / self.progress - silent;
-        let pause = TIME_LEFT_PAUSE.max(TIME_LEFT_PAUSE_GAPS * self.gap.unwrap_or(0.0));
+        // usual gap between reports), the pace with the rest of the silence
+        // read as time without progress. The pause is never longer than the
+        // time left at the report, so a job that reported seldom and then
+        // goes silent sees the estimate rise instead of reach nothing.
+        let at_report = left * self.time / self.progress;
+        let counted = at_report - silent;
+        let pause = TIME_LEFT_PAUSE
+            .max(TIME_LEFT_PAUSE_GAPS * self.gap.unwrap_or(0.0))
+            .min(at_report);
         let slowed = left * (self.time + silent - pause) / self.progress;
         Duration::try_from_secs_f64(counted.max(slowed).max(0.0)).ok()
     }
@@ -1394,6 +1399,24 @@ mod tests {
             let truth = 3600.0 - i as f64;
             assert!((left - truth).abs() <= 20.0, "{left} for {truth}");
         }
+    }
+
+    /// The pause scales with the job's usual gap between reports, but never
+    /// beyond the time left at the report. A job whose first report comes
+    /// after a minute, at half done, and which then goes silent: with a
+    /// pause of two minutes the estimate would count down to nothing first;
+    /// instead it stays above nothing and rises.
+    #[test]
+    fn req_ui_09_a_long_first_gap_does_not_count_down_to_nothing() {
+        let mut estimate = TimeLeft::default();
+        estimate.observe(Duration::from_secs(60), 0.5);
+        let at_report = secs(estimate.at(Duration::from_secs(60)));
+        for s in 61..=300_u64 {
+            let left = secs(estimate.at(Duration::from_secs(s)));
+            assert!(left > 0.0, "counted down to nothing at {s} s");
+        }
+        let at_end = secs(estimate.at(Duration::from_secs(300)));
+        assert!(at_end > at_report, "{at_end} after {at_report}");
     }
 
     /// A stage that reports no count can leave the figure still for minutes
