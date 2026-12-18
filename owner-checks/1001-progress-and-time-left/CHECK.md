@@ -7,7 +7,7 @@
 
 ## Why a check is needed
 
-While a job runs, the status bar, the **Jobs** tab and `openchuck-cli` in a terminal now give an estimate of the time left beside the percentage, for example "Generating… 42 %, about 3 min left" (decision 0751, *Steps 3 to 5 as built*). The estimate is shown from 10 s into a run. It is worked out from the progress so far, so it is only as even as the bar: on the blisk carving project roughing fills half the bar in seconds, and the estimate reads about half the time really left, rising as the slow finishing goes on. It never changes the G-code (a test checks the bytes).
+While a job runs, the status bar, the **Jobs** tab and `openchuck-cli` in a terminal now give an estimate of the time left beside the percentage, for example "Generating… 42 %, about 3 min left" (decision 0751, *Steps 3 to 5 as built*). The estimate is shown from 10 s into a run. It is worked out from the pace of the progress, with the last minute or so counting for most; it counts down between steps of the work and rises once the bar has stood still for more than 10 s. It is only as even as the bar: on the blisk carving project roughing fills half the bar in seconds, so the estimate starts short, rises through the slow finishing (past the real time during its long stand-still) and falls back at the end; in the cloud container it was within a factor of 2 of the time really left in about half the polls. It never changes the G-code (a test checks the bytes).
 
 Two open questions wait for your computer:
 
@@ -29,7 +29,7 @@ Two open questions wait for your computer:
    cargo run --release -p openchuck-app --example progress_trace -- testdata/stl/blisk.stl
    cargo run --release -p openchuck-app --example progress_trace -- <your project>
    ```
-   and copy the last four lines of each (`still:`, `straight:`, `estimate:`), which hold times and percentages only.
+   and copy the last lines of each (`done:`, `still:`, `straight:`, `estimate:`), which hold times and percentages only.
 
 ## Expected
 
