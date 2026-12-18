@@ -301,10 +301,16 @@ impl Shell {
                             RichText::new(duration(entry.started.elapsed())).color(DARK.muted),
                         );
                         // The time left, once it can be estimated, worded
-                        // as an estimate (decision record 0751 step 4).
+                        // as an estimate (decision record 0751 step 4). A
+                        // Tab stop of its own, so the note opens on keyboard
+                        // focus too (UI-14).
                         if let Some(left) = self.jobs.time_left_text(entry.id) {
-                            ui.label(RichText::new(left).color(DARK.muted))
-                                .tip(openchuck_app::TIME_LEFT_NOTE);
+                            let shown = ui.add(
+                                egui::Label::new(RichText::new(left).color(DARK.muted))
+                                    .sense(crate::focus::info_sense()),
+                            );
+                            crate::focus::focus_ring(ui, &shown);
+                            shown.tip(openchuck_app::TIME_LEFT_NOTE);
                         }
                         if ui.small_button("Cancel").clicked() {
                             cancel = Some(entry.id);
