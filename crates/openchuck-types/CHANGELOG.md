@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.93.0
+
+- **Family release (0.93.0; issue #1255):** no change to this crate; `openchuck-path`'s `RegionConstraint` gains `placed_on`, the surfaces its contacts are dropped on.
+
 ## 0.92.0 (machining time estimate; issue #1001; decision 0751)
 
 - **Added (breaking):** the optional `MachineProfile::max_rotary_acceleration` (`units::RotaryAcceleration`, deg/s², SET-08) and `MachineProfile::tool_change_time` (`Seconds`), each written only when set; `validate` refuses an acceleration that is not finite and above zero and a negative or non-finite tool-change time. `ProfileField` gains `RotaryAcceleration` and `ToolChangeTime` (`ProfileField::ALL` has 17 entries). The struct's fields are public, so a literal of `MachineProfile` needs the new fields, and an exhaustive `match` on `ProfileField` the new variants.

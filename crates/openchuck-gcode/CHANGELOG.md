@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.93.0
+
+- **Family release (0.93.0; issue #1255):** no change to this crate; `openchuck-path`'s `RegionConstraint` gains `placed_on`, the surfaces its contacts are dropped on.
+
 ## 0.92.0
 
 - **Family release (0.92.0; machining time estimate; issue #1001):** no change to this crate; `openchuck-types` gains the machine profile's rotary acceleration and tool-change time and the `timing` module, and `openchuck-post` the `timing` option.

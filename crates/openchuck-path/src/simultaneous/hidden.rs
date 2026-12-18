@@ -1510,14 +1510,8 @@ impl Plan<'_> {
     /// Whether the operation's region, boundary and avoid sets let a
     /// strategy cut at `p` (OP-02): an area outside them is not reported.
     pub(super) fn in_scope(&self, p: Point3) -> bool {
-        let Some(region) = self.region else {
-            return true;
-        };
-        let on =
-            |s: &dyn crate::surface::SurfaceSource| s.within(p, VISIBLE_GAP + s.contact_accuracy());
-        region.region.is_none_or(on)
-            && region.boundary.as_ref().is_none_or(|b| b.contains(p))
-            && !region.avoid.is_some_and(on)
+        self.region
+            .is_none_or(|region| region.reports(p, VISIBLE_GAP, self.input.surface))
     }
 }
 

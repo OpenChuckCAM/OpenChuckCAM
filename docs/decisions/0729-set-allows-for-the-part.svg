@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" width="1000" height="420" font-family="Helvetica, Arial, sans-serif" font-size="13">
+<title>A contact on the part's triangles, measured against a set that refined further</title>
+<rect width="1000" height="420" fill="#ffffff"/>
+<text x="20" y="28" font-size="17" font-weight="bold" fill="#222">A set allows for the error the part's placement reached (schematic, not to scale)</text>
+<text x="20" y="48" fill="#444">A section through one face. The part and the set refine on their own: here the part stopped at its caps, the set met the target.</text>
+<!-- the band the part's reached error gives -->
+<path d="M100,200 Q500,40 900,200 L900,300 Q500,140 100,300 Z" fill="#fdebd0" stroke="none"/>
+<path d="M100,300 Q500,140 900,300" fill="none" stroke="#b9770e" stroke-width="1.2" stroke-dasharray="7 4"/>
+<!-- the band the set's own accuracy gives -->
+<path d="M100,200 Q500,40 900,200 L900,228 Q500,68 100,228 Z" fill="#d5f5e3" stroke="none"/>
+<path d="M100,228 Q500,68 900,228" fill="none" stroke="#1e8449" stroke-width="1.2" stroke-dasharray="7 4"/>
+<!-- the exact face -->
+<path d="M100,200 Q500,40 900,200" fill="none" stroke="#2b5d8a" stroke-width="2.5"/>
+<text x="100" y="100" fill="#2b5d8a" font-weight="bold">the exact face (what a set's within measures)</text>
+<!-- the set's refined triangles -->
+<polyline points="100,200 200,165 300,140 400,125 500,120 600,125 700,140 800,165 900,200" fill="none" stroke="#1e8449" stroke-width="1.5"/>
+<!-- the part's triangle -->
+<line x1="100" y1="200" x2="900" y2="200" stroke="#222" stroke-width="2"/>
+<text x="700" y="218" fill="#222">the part's triangle, left over the target</text>
+<!-- the contact -->
+<circle cx="500" cy="200" r="6" fill="#c0392b"/>
+<text x="512" y="196" fill="#c0392b" font-weight="bold">contact, dropped on the part</text>
+<!-- dimensions -->
+<line x1="470" y1="120" x2="470" y2="200" stroke="#666"/>
+<line x1="464" y1="120" x2="476" y2="120" stroke="#666"/>
+<line x1="464" y1="200" x2="476" y2="200" stroke="#666"/>
+<text x="462" y="172" text-anchor="end" fill="#666">the error the part reached</text>
+<line x1="930" y1="200" x2="930" y2="228" stroke="#1e8449"/>
+<line x1="924" y1="200" x2="936" y2="200" stroke="#1e8449"/>
+<line x1="924" y1="228" x2="936" y2="228" stroke="#1e8449"/>
+<line x1="960" y1="200" x2="960" y2="300" stroke="#b9770e"/>
+<line x1="954" y1="200" x2="966" y2="200" stroke="#b9770e"/>
+<line x1="954" y1="300" x2="966" y2="300" stroke="#b9770e"/>
+<!-- legend -->
+<rect x="40" y="335" width="22" height="14" fill="#d5f5e3" stroke="#1e8449"/>
+<text x="70" y="347" fill="#222">Before: within ON_SURFACE plus the set's own accuracy (the target). The contact is outside it: an avoid set lets it through, a region refuses it.</text>
+<rect x="40" y="362" width="22" height="14" fill="#fdebd0" stroke="#b9770e"/>
+<text x="70" y="374" fill="#222">Now: within ON_SURFACE plus the larger of the set's accuracy and the part's. The contact is inside it: avoided, or held by its region.</text>
+<line x1="40" y1="396" x2="62" y2="396" stroke="#1e8449" stroke-width="1.5"/>
+<text x="70" y="400" fill="#222">The set's own refined triangles, which met the target. Where the part met it too, the two bands are the same and nothing changes.</text>
+</svg>

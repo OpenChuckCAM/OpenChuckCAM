@@ -2478,6 +2478,13 @@ fn face_flow(
         ));
     }
     let part = BrepSurface::new(model)?.with_exact_drops(true);
+    // The contacts the region is asked about are dropped on this part, not
+    // on the input's surface (issue #1255).
+    let dropped_on: [&dyn SurfaceSource; 1] = [&part];
+    let region = &RegionConstraint {
+        placed_on: &dropped_on,
+        ..*region
+    };
     let profile = cutter::grow_profile(input.tool, settings.leave)?;
     let tooling = Tooling {
         input,

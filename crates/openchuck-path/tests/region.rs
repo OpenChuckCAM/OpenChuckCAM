@@ -123,6 +123,147 @@ fn req_op_02_cuts_stay_on_the_selected_region_and_reach_its_edges() {
     assert!(hi >= LENGTH - 0.1, "highest cut at x = {hi}");
 }
 
+/// A part whose drops are placed 0.05 mm off its surface at most, as a STEP
+/// part's are where its refined placement stopped short of the target.
+#[derive(Debug)]
+struct PlacedCoarsely<'a>(&'a MeshSurface);
+
+impl openchuck_path::SurfaceSource for PlacedCoarsely<'_> {
+    fn bounds(&self) -> openchuck_types::geometry::Aabb {
+        self.0.bounds()
+    }
+
+    fn project(&self, point: Point3) -> Option<openchuck_path::SurfacePoint> {
+        self.0.project(point)
+    }
+
+    fn cast_ray(
+        &self,
+        origin: Point3,
+        direction: openchuck_types::geometry::UnitVec3,
+        max_distance: f64,
+    ) -> Option<openchuck_path::RayHit> {
+        self.0.cast_ray(origin, direction, max_distance)
+    }
+
+    fn tessellation(&self) -> &TriangleMesh {
+        self.0.tessellation()
+    }
+
+    fn drop_tool(
+        &self,
+        profile: &openchuck_types::tool::RevolvedProfile,
+        line: &openchuck_path::ToolLine,
+    ) -> Option<openchuck_path::Contact> {
+        self.0.drop_tool(profile, line)
+    }
+
+    fn contact_accuracy(&self) -> f64 {
+        0.05
+    }
+}
+
+#[test]
+fn req_op_02_req_op_12_a_strategy_s_avoid_set_allows_for_the_part_s_contact_accuracy() {
+    // Issue #1255. The avoid set is the upper half of the cylinder as its
+    // exact faces would give it, 0.03 mm off the triangles the tool is
+    // dropped on, and answers to rounding itself. A part that places its
+    // contacts within 0.05 mm has the set recognise them, so nothing is cut
+    // on the avoided half; the strategy is told the part by the library,
+    // the host's constraint naming none. A part that answers to rounding is
+    // measured as before: the set is 0.03 mm away, and is cut over.
+    let mesh = cylinder();
+    let f = fixture(&mesh);
+    let mut upper = pick(&mesh, |c| c.x >= 20.0 - 1e-9);
+    let grow = 1.0 + 0.03 / RADIUS;
+    for v in &mut upper.vertices {
+        *v = Point3::new(v.x, v.y * grow, v.z * grow);
+    }
+    let upper = MeshSurface::new(&upper).unwrap();
+    let avoid = RegionConstraint {
+        avoid: Some(&upper),
+        ..Default::default()
+    };
+    assert!(avoid.placed_on.is_empty());
+    let highest = |surface: &dyn openchuck_path::SurfaceSource| {
+        let input = openchuck_path::StrategyInput {
+            surface,
+            ..f.input()
+        };
+        let path = run(|ctx| {
+            generate_in_region(
+                &HelicalFinishing,
+                &input,
+                &avoid,
+                &values_for(&HelicalFinishing),
+                ctx,
+            )
+        })
+        .unwrap();
+        let tips = cut_tips(&path);
+        assert!(!tips.is_empty());
+        tips.iter().fold(f64::MIN, |h, p| h.max(p.x))
+    };
+    let exact = highest(&f.surface);
+    assert!(exact >= LENGTH - 0.1, "the set was not cut over: {exact}");
+    let coarse = highest(&PlacedCoarsely(&f.surface));
+    assert!(
+        coarse <= 20.0 + 1e-3,
+        "the avoided half is cut at x = {coarse}"
+    );
+    assert!(coarse >= 19.0, "the cut stops short at x = {coarse}");
+}
+
+#[test]
+fn req_op_02_req_op_11_req_op_12_an_avoid_set_allows_for_a_leave_zone_s_contact_accuracy() {
+    // Issue #1255. With leave zones the tool is dropped on each zone's own
+    // surface in the part's place. The avoid set is as in the test above,
+    // 0.03 mm off the triangles. The part answers to rounding; the one
+    // zone, the whole cylinder, places its contacts within 0.05 mm, so the
+    // set recognises the contacts dropped on it and the avoided half is not
+    // cut. A zone that answers to rounding is cut over the set as before.
+    let mesh = cylinder();
+    let f = fixture(&mesh);
+    let mut upper = pick(&mesh, |c| c.x >= 20.0 - 1e-9);
+    let grow = 1.0 + 0.03 / RADIUS;
+    for v in &mut upper.vertices {
+        *v = Point3::new(v.x, v.y * grow, v.z * grow);
+    }
+    let upper = MeshSurface::new(&upper).unwrap();
+    let avoid = RegionConstraint {
+        avoid: Some(&upper),
+        ..Default::default()
+    };
+    let highest = |zone: &dyn openchuck_path::SurfaceSource| {
+        let zones = [openchuck_path::LeaveZone {
+            surface: zone,
+            leave: 0.0,
+        }];
+        let path = run(|ctx| {
+            support::generate_in_zones(
+                &HelicalFinishing,
+                &f.input(),
+                Some(&avoid),
+                &zones,
+                &values_for(&HelicalFinishing),
+                ctx,
+            )
+        })
+        .unwrap();
+        let tips = cut_tips(&path);
+        assert!(!tips.is_empty());
+        tips.iter().fold(f64::MIN, |h, p| h.max(p.x))
+    };
+    let exact = highest(&f.surface);
+    assert!(exact >= LENGTH - 0.1, "the set was not cut over: {exact}");
+    let coarse = highest(&PlacedCoarsely(&f.surface));
+    assert!(
+        coarse <= 20.0 + 1e-3,
+        "the avoided half is cut at x = {coarse}"
+    );
+    assert!(coarse >= 19.0, "the cut stops short at x = {coarse}");
+}
+
 #[test]
 fn req_op_02_an_empty_constraint_changes_nothing() {
     let mesh = cylinder();

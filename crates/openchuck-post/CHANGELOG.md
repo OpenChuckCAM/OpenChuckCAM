@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.93.0
+
+- **Family release (0.93.0; issue #1255):** no change to this crate; `openchuck-path`'s `RegionConstraint` gains `placed_on`, the surfaces its contacts are dropped on.
+
 ## 0.92.0 (machining time estimate; issue #1001; decision 0751)
 
 - **Added (breaking):** `ConvertOptions::timing` and `PostJob::timing` (`openchuck_types::timing::TimeLimits`). The comment that starts each operation gives its estimated time: the moves, plus the rotary acceleration and the tool change at its start when the limits give them (SIM-08, GC-06). The default adds nothing, so the G-code is byte-identical for a host that leaves it unset. A literal of either struct needs the new field.
