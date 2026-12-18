@@ -476,17 +476,27 @@ pub const TIME_LEFT_MIN_FRACTION: f64 = 0.02;
 /// record 0751 step 4, retuned on the measured runs).
 const TIME_LEFT_SMOOTHING: f64 = 60.0;
 
-/// How long a job may go without a report before the silence is read as a
-/// slower pace, seconds. Reports come in steps, so a short gap is normal:
-/// until then the estimate counts down with the clock.
+/// The least time a job may go without a report before the silence is read
+/// as a slower pace, seconds. Reports come in steps, so a short gap is
+/// normal: until then the estimate counts down with the clock.
 const TIME_LEFT_PAUSE: f64 = 10.0;
+
+/// How many of its usual gaps between reports a job may go without one
+/// before the silence is read as a slower pace: a job whose steps are long
+/// reports seldom, and that is not a slowdown.
+const TIME_LEFT_PAUSE_GAPS: f64 = 2.0;
+
+/// How much each new gap between reports moves the usual gap: a quarter, so
+/// one long silence widens the allowance for a few reports, not for good.
+const TIME_LEFT_GAP_WEIGHT: f64 = 0.25;
 
 /// An estimate of the time a running job has left, made by the host from the
 /// job's own progress (UI-09, INT-04; decision record 0751 step 4, amending
 /// decision 0218): the share left over the job's pace, where the pace is the
 /// progress made over the time it took with recent progress counting for
 /// more ([`TIME_LEFT_SMOOTHING`]). Between reports it counts down with the
-/// clock; a silence longer than [`TIME_LEFT_PAUSE`] reads as a slower pace,
+/// clock; a silence longer than [`TIME_LEFT_PAUSE`], or than twice the job's
+/// usual gap between reports if that is longer, reads as a slower pace,
 /// so it rises while the figure stands still and falls when the work speeds
 /// up. It is given only after a warm-up ([`TIME_LEFT_WARM_UP`] and
 /// [`TIME_LEFT_MIN_FRACTION`]) and only as an estimate ([`time_left_text`]).
@@ -507,6 +517,8 @@ pub struct TimeLeft {
     progress: f64,
     /// The time taken so far, seconds, weighted the same way.
     time: f64,
+    /// The usual gap between reports that moved the figure, seconds.
+    gap: Option<f64>,
 }
 
 impl TimeLeft {
@@ -530,6 +542,10 @@ impl TimeLeft {
         let evenly = if since > 0.0 { weighted / since } else { 1.0 };
         self.progress = self.progress * kept + (fraction - before) * evenly;
         self.time = self.time * kept + weighted;
+        self.gap = Some(match self.gap {
+            Some(gap) => gap + TIME_LEFT_GAP_WEIGHT * (since - gap),
+            None => since,
+        });
         self.latest = Some((elapsed, fraction));
     }
 
@@ -547,10 +563,12 @@ impl TimeLeft {
         let left = 1.0 - fraction;
         let silent = elapsed.saturating_sub(at).as_secs_f64();
         // At the pace so far, counted down with the clock since the report;
-        // or, once the silence is longer than a pause, the pace with the
+        // or, once the silence is longer than a pause (scaled to the job's
+        // usual gap between reports), the pace with the
         // rest of the silence read as time without progress.
         let counted = left * self.time / self.progress - silent;
-        let slowed = left * (self.time + silent - TIME_LEFT_PAUSE) / self.progress;
+        let pause = TIME_LEFT_PAUSE.max(TIME_LEFT_PAUSE_GAPS * self.gap.unwrap_or(0.0));
+        let slowed = left * (self.time + silent - pause) / self.progress;
         Duration::try_from_secs_f64(counted.max(slowed).max(0.0)).ok()
     }
 }
@@ -1297,6 +1315,38 @@ mod tests {
             "rose between steps"
         );
         assert!((shown.last().copied().unwrap() - 3000.0).abs() < 0.01);
+    }
+
+    /// A job whose steps are long reports seldom, and that is not a
+    /// slowdown: the silence allowed before the estimate rises scales with
+    /// the job's usual gap between reports. A steady two-hour job reporting
+    /// every 20 s counts down steadily at an hour left, with no swing.
+    #[test]
+    fn req_ui_09_a_job_that_reports_seldom_counts_down_without_a_swing() {
+        let mut estimate = TimeLeft::default();
+        let mut shown = Vec::new();
+        for s in 1..=4200_u32 {
+            if s % 20 == 0 {
+                estimate.observe(Duration::from_secs(s.into()), f64::from(s) / 7200.0);
+            }
+            if s >= 3600 {
+                shown.push(secs(estimate.at(Duration::from_secs(s.into()))));
+            }
+        }
+        assert!(
+            shown.windows(2).all(|w| w[1] <= w[0] + 1e-6),
+            "rose between reports"
+        );
+        // Exact at each report, so never more than a gap off.
+        for (i, left) in shown.iter().enumerate() {
+            let truth = 3600.0 - i as f64;
+            assert!((left - truth).abs() <= 20.0, "{left} for {truth}");
+        }
+        // A real stand-still still reads as a slowdown once it is longer than
+        // twice the usual gap.
+        let at_end = secs(estimate.at(Duration::from_secs(4200)));
+        let stalled = secs(estimate.at(Duration::from_secs(4400)));
+        assert!(stalled > at_end, "{stalled} after a stall from {at_end}");
     }
 
     /// A stage that reports no count can leave the figure still for minutes
