@@ -486,18 +486,6 @@ const TIME_LEFT_PAUSE: f64 = 10.0;
 /// reports seldom, and that is not a slowdown.
 const TIME_LEFT_PAUSE_GAPS: f64 = 2.0;
 
-/// How much each new gap between reports moves the usual gap: a quarter, so
-/// one long silence widens the allowance for a few reports, not for good.
-const TIME_LEFT_GAP_WEIGHT: f64 = 0.25;
-
-/// How soon after the first report of a step another report counts as part
-/// of the same step, seconds. Passes on several threads that finish
-/// together report a few polls apart (a host polls every 100 to 200 ms);
-/// they are one step of the job, not several short ones. The window is
-/// counted from the step's first report, so a job that reports steadily
-/// more often than this still starts a new step at least once a second.
-const TIME_LEFT_BURST: f64 = 1.0;
-
 /// An estimate of the time a running job has left, made by the host from the
 /// job's own progress (UI-09, INT-04; decision record 0751 step 4, amending
 /// decision 0218): the share left over the job's pace, where the pace is the
@@ -526,12 +514,14 @@ pub struct TimeLeft {
     progress: f64,
     /// The time taken so far, seconds, weighted the same way.
     time: f64,
-    /// The usual gap between reports that moved the figure, seconds.
-    gap: Option<f64>,
-    /// The job's time at the first report of the latest step, and how that
-    /// step's progress was weighted, so a report that arrives with it
-    /// (within [`TIME_LEFT_BURST`]) is weighted as part of that step.
-    step: Option<(Duration, f64)>,
+    /// The gaps between reports that moved the figure, seconds, summed and
+    /// weighted by how recent they are, as the time taken is.
+    gaps: f64,
+    /// The same gaps, each counted by its own length (seconds squared), so
+    /// that [`TimeLeft::gap`] is the gap the job is in at a moment taken at
+    /// random: a group of reports seconds apart after a long silence counts
+    /// as the long silence, not as several short gaps.
+    gaps_by_length: f64,
 }
 
 impl TimeLeft {
@@ -552,29 +542,33 @@ impl TimeLeft {
         // The step's time, weighted as it went by; its progress is taken as
         // made evenly over that time, so a steady job reads exactly.
         let weighted = TIME_LEFT_SMOOTHING * (1.0 - kept);
-        // Reports that arrive together, in the same poll or a few polls
-        // apart (within `TIME_LEFT_BURST` of the step's first report), are
-        // one step: their progress is weighted as the step's, and the step
-        // counts as one gap, so passes that finish together neither shrink
-        // the usual gap nor make the pace read fast.
-        let together = self
-            .step
-            .filter(|(start, _)| elapsed.saturating_sub(*start).as_secs_f64() < TIME_LEFT_BURST);
-        let evenly = match together {
-            Some((_, weight)) => weight,
-            None if since > 0.0 => weighted / since,
-            None => 1.0,
+        // Passes on several threads that finish together report seconds
+        // apart, or in the same poll, after a long silence, but each was
+        // made over that whole silence: a report's progress is taken as
+        // made evenly over its own gap or the job's usual gap, whichever is
+        // longer, so such a group does not make the pace read fast.
+        let span = since.max(self.gap().unwrap_or(0.0));
+        let evenly = if span > 0.0 {
+            TIME_LEFT_SMOOTHING * (1.0 - (-span / TIME_LEFT_SMOOTHING).exp()) / span
+        } else {
+            1.0
         };
         self.progress = self.progress * kept + (fraction - before) * evenly;
         self.time = self.time * kept + weighted;
-        if together.is_none() {
-            self.step = Some((elapsed, evenly));
-            self.gap = Some(match self.gap {
-                Some(gap) => gap + TIME_LEFT_GAP_WEIGHT * (since - gap),
-                None => since,
-            });
-        }
+        self.gaps = self.gaps * kept + since;
+        self.gaps_by_length = self.gaps_by_length * kept + since * since;
         self.latest = Some((elapsed, fraction));
+    }
+
+    /// The job's usual gap between reports that moved the figure, seconds:
+    /// the gap it is in at a moment taken at random, with recent gaps
+    /// counting for more. Reports that arrive together (in the same poll,
+    /// or seconds apart after a long silence) barely move it, so passes on
+    /// several threads that finish together count as one long gap; one long
+    /// silence widens it for a few minutes, not for good. `None` before the
+    /// figure has moved after any time.
+    fn gap(&self) -> Option<f64> {
+        (self.gaps > 0.0).then(|| self.gaps_by_length / self.gaps)
     }
 
     /// The estimated time left, `elapsed` into the job; `None` during the
@@ -606,7 +600,7 @@ impl TimeLeft {
         let counted = at_report - silent;
         let room = self.time + at_report;
         let pause = TIME_LEFT_PAUSE
-            .max(TIME_LEFT_PAUSE_GAPS * self.gap.unwrap_or(0.0))
+            .max(TIME_LEFT_PAUSE_GAPS * self.gap().unwrap_or(0.0))
             .min(room - TIME_LEFT_PAUSE.min(room / 2.0));
         let slowed = left * (self.time + silent - pause) / self.progress;
         Duration::try_from_secs_f64(counted.max(slowed).max(0.0)).ok()
@@ -1410,7 +1404,7 @@ mod tests {
                 shown.push(secs(estimate.at(Duration::from_secs(s.into()))));
             }
         }
-        let gap = estimate.gap.unwrap();
+        let gap = estimate.gap().unwrap();
         assert!((gap - 20.0).abs() < 1e-6, "usual gap {gap}");
         assert!(
             shown.windows(2).all(|w| w[1] <= w[0] + 1e-6),
@@ -1443,8 +1437,8 @@ mod tests {
                 shown.push(secs(estimate.at(Duration::from_secs(s.into()))));
             }
         }
-        let gap = estimate.gap.unwrap();
-        assert!((gap - 19.4).abs() < 1e-6, "usual gap {gap}");
+        let gap = estimate.gap().unwrap();
+        assert!((18.0..=20.0).contains(&gap), "usual gap {gap}");
         assert!(
             shown.windows(2).all(|w| w[1] <= w[0] + 1e-6),
             "rose between bursts"
@@ -1452,6 +1446,41 @@ mod tests {
         for (i, left) in shown.iter().enumerate() {
             let truth = 3600.0 - i as f64;
             assert!((left - truth).abs() <= 20.0, "{left} for {truth}");
+        }
+    }
+
+    /// Passes on four threads that finish over a few seconds, not together:
+    /// the same steady job, its four reports 1.1 s apart every 20 s. The
+    /// usual gap stays near the 20 s between groups (not a few seconds), and
+    /// the estimate counts down with no swing.
+    #[test]
+    fn req_ui_09_passes_that_end_seconds_apart_count_as_one_gap() {
+        let mut estimate = TimeLeft::default();
+        let mut shown = Vec::new();
+        for s in 1..=4200_u32 {
+            if s % 20 == 0 {
+                let before = f64::from(s - 20) / 7200.0;
+                for pass in 1..=4_u32 {
+                    let ended = f64::from(s) - 1.1 * f64::from(4 - pass);
+                    let fraction = before + f64::from(pass) * 5.0 / 7200.0;
+                    estimate.observe(Duration::from_secs_f64(ended), fraction);
+                }
+            }
+            if s >= 3600 {
+                shown.push(secs(estimate.at(Duration::from_secs(s.into()))));
+            }
+        }
+        let gap = estimate.gap().unwrap();
+        assert!(gap > 12.0, "usual gap {gap}");
+        assert!(
+            shown.windows(2).all(|w| w[1] <= w[0] + 1e-6),
+            "rose between groups"
+        );
+        // The passes' progress is spread a little short of the 20 s they
+        // took, so the pace reads a touch fast: within a minute at an hour.
+        for (i, left) in shown.iter().enumerate() {
+            let truth = 3600.0 - i as f64;
+            assert!((left - truth).abs() <= 60.0, "{left} for {truth}");
         }
     }
 
