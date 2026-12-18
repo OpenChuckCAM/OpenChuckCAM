@@ -582,7 +582,12 @@ impl TimeLeft {
         // pace. An estimate above the one shown but not above the last one
         // taken only fell more slowly than the clock: it is taken, and the
         // estimate shown counts down from where it is at that slower rate.
-        let Some((estimate, _, pause)) = self.parts(elapsed) else {
+        //
+        // While the estimate shown counts down from below the report's, the
+        // pause is capped by that countdown ([`TimeLeft::parts`]), so the
+        // slowed pace takes over before it reaches nothing; a rise held back
+        // is then taken once it has lasted that shorter pause.
+        let Some((estimate, _, _)) = self.parts(elapsed) else {
             return;
         };
         match (shown, self.settled) {
@@ -592,10 +597,10 @@ impl TimeLeft {
                     self.anchor = Some((elapsed, shown));
                 } else {
                     let since_rise = *self.rising.get_or_insert(elapsed);
+                    self.anchor = Some((elapsed, shown));
+                    let pause = self.parts(elapsed).map_or(0.0, |(_, _, pause)| pause);
                     if elapsed.saturating_sub(since_rise).as_secs_f64() >= pause {
                         self.settle(elapsed, estimate);
-                    } else {
-                        self.anchor = Some((elapsed, shown));
                     }
                 }
             }
@@ -606,12 +611,14 @@ impl TimeLeft {
     /// Takes `estimate` as it came at a report `elapsed` into the job. The
     /// estimate counts down from it, as fast as it fell since the one taken
     /// before, so a job whose estimate runs a little short or long does not
-    /// tick up at each report.
+    /// tick up at each report. After a rise it counts down with the clock:
+    /// a rise gives no rate to fall at, and the estimate must not stand
+    /// still through the next step.
     fn settle(&mut self, elapsed: Duration, estimate: f64) {
         self.rate = match self.settled {
-            Some((at, before)) if elapsed > at => {
+            Some((at, before)) if elapsed > at && estimate <= before => {
                 let fell = (before - estimate) / elapsed.saturating_sub(at).as_secs_f64();
-                Some(fell.clamp(0.0, 1.0))
+                Some(fell.min(1.0))
             }
             _ => None,
         };
@@ -677,11 +684,28 @@ impl TimeLeft {
         // last long step down to a few seconds and rises only by about a
         // sixth of that step, so it keeps saying "under a minute left" for
         // steps of up to about six minutes.
+        //
+        // Where the estimate shown counts down from below the report's (a
+        // rise held back, or an estimate that fell more slowly than the
+        // clock) and would reach nothing sooner, it is that countdown that
+        // must not reach nothing first: the pause is also capped so that the
+        // slowed pace is above nothing by the time the countdown is half
+        // run down.
         let at_report = left * self.time / self.progress;
         let room = self.time + at_report;
-        let pause = TIME_LEFT_PAUSE
+        let mut pause = TIME_LEFT_PAUSE
             .max(TIME_LEFT_PAUSE_GAPS * self.gap().unwrap_or(0.0))
             .min(room - TIME_LEFT_PAUSE.min(room / 2.0));
+        if let Some((anchored, shown)) = self.anchor {
+            let rate = self.rate.unwrap_or(1.0);
+            if rate > 0.0 {
+                let since = at.saturating_sub(anchored).as_secs_f64();
+                let countdown = (shown / rate - since).max(0.0);
+                if countdown < at_report {
+                    pause = pause.min(self.time + countdown / 2.0);
+                }
+            }
+        }
         let slowed = left * (self.time + silent - pause) / self.progress;
         Some((at_report, slowed, pause))
     }
@@ -1629,6 +1653,72 @@ mod tests {
             }
             assert!(under, "{step} s steps never said under a minute");
         }
+    }
+
+    /// A rise held back near the end of a job whose steps are long does not
+    /// let the estimate count down to nothing: steps of 90 s, the eighth
+    /// slower than the rest, so its report lifts the estimate while the one
+    /// shown is a few seconds from nothing. The estimate stays above nothing
+    /// until the job is done.
+    #[test]
+    fn req_ui_09_a_rise_held_back_near_the_end_does_not_count_down_to_nothing() {
+        let mut estimate = TimeLeft::default();
+        // Ten steps of 90 s; the eighth (to 720 s) moves the figure only
+        // half as far, and the job ends at 990 s.
+        let figure = |s: u32| match s / 90 {
+            ..=7 => 0.1 * f64::from(s / 90),
+            8 => 0.75,
+            n => 0.75 + 0.1 * f64::from(n - 8),
+        };
+        let mut held = false;
+        for s in 1..990_u32 {
+            if s % 90 == 0 {
+                estimate.observe(Duration::from_secs(s.into()), figure(s).min(1.0));
+                held |= estimate.rising.is_some();
+            }
+            if let Some(left) = estimate.at(Duration::from_secs(s.into())) {
+                assert!(left > Duration::ZERO, "nothing left at {s} s");
+            }
+        }
+        assert!(held, "no rise was held back");
+    }
+
+    /// Once a rise has lasted a pause and is taken, the estimate counts
+    /// down through the next step with the clock: it does not stand still
+    /// at the risen value until the next report. A job of 5 min steps
+    /// whose pace halves.
+    #[test]
+    fn req_ui_09_after_a_rise_the_time_left_counts_down_through_the_next_step() {
+        let mut estimate = TimeLeft::default();
+        let figure = |s: u32| {
+            let s = f64::from(s);
+            if s <= 1800.0 {
+                s / 18_000.0
+            } else {
+                0.1 + (s - 1800.0) / 36_000.0
+            }
+        };
+        let mut taken = None;
+        for s in 1..=6000_u32 {
+            if s % 300 == 0 {
+                let rising = estimate.rising.is_some();
+                estimate.observe(Duration::from_secs(s.into()), figure(s));
+                if rising && estimate.rising.is_none() && taken.is_none() {
+                    taken = Some(s);
+                }
+            }
+        }
+        let taken = taken.expect("the rise was never taken");
+        let mut estimate = TimeLeft::default();
+        for s in (300..=taken).step_by(300) {
+            estimate.observe(Duration::from_secs(s.into()), figure(s));
+        }
+        let start = secs(estimate.at(Duration::from_secs(taken.into())));
+        let end = secs(estimate.at(Duration::from_secs((taken + 299).into())));
+        assert!(
+            (start - end - 299.0).abs() < 1e-6,
+            "{start} at {taken} s, {end} a step later"
+        );
     }
 
     /// A stage that reports no count can leave the figure still for minutes

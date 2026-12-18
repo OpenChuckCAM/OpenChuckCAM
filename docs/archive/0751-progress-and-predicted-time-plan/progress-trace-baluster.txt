@@ -1,6 +1,6 @@
 project:  testdata/examples/baluster/baluster-project
 threads:  All, simulate: true
-done:     13.2 s, 2 toolpath groups
-still:    longest 2.4 s (18 % of the run), from 1.7 s at 22.3 %
-straight: at most 17 points ahead of the time gone, 35 behind
-estimate: first shown at 10.0 s; shown in 18 of the 118 polls with a tenth of the run or more left; there, estimate over time really left: median 1.25, from 1.18 to 1.39, within a factor of 2 in 18 of those 18; its words were right in 18 of them
+done:     11.8 s, 2 toolpath groups
+still:    longest 2.0 s (17 % of the run), from 1.5 s at 22.3 %
+straight: at most 17 points ahead of the time gone, 34 behind
+estimate: first shown at 10.0 s; shown in 7 of the 107 polls with a tenth of the run or more left; there, estimate over time really left: median 1.04, from 1.03 to 1.05, within a factor of 2 in 7 of those 7; its words were right in 7 of them
