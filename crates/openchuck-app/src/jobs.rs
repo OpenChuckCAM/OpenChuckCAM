@@ -504,8 +504,9 @@ const TIME_LEFT_BURST: f64 = 1.0;
 /// progress made over the time it took with recent progress counting for
 /// more ([`TIME_LEFT_SMOOTHING`]). Between reports it counts down with the
 /// clock; a silence longer than [`TIME_LEFT_PAUSE`], or than twice the job's
-/// usual gap between reports if that is longer (but never longer than the
-/// time it had left at the report), reads as a slower pace, so it rises while the figure stands still and falls when the work speeds
+/// usual gap between reports if that is longer (but never so long that the
+/// estimate would count down to nothing first), reads as a slower pace, so
+/// it rises while the figure stands still and falls when the work speeds
 /// up. It is given only after a warm-up ([`TIME_LEFT_WARM_UP`] and
 /// [`TIME_LEFT_MIN_FRACTION`]) and only as an estimate ([`time_left_text`]).
 ///
@@ -592,14 +593,21 @@ impl TimeLeft {
         // At the pace so far, counted down with the clock since the report;
         // or, once the silence is longer than a pause (scaled to the job's
         // usual gap between reports), the pace with the rest of the silence
-        // read as time without progress. The pause is never longer than the
-        // time left at the report, so a job that reported seldom and then
-        // goes silent sees the estimate rise instead of reach nothing.
+        // read as time without progress. The two meet at their lowest, above
+        // nothing for any pause shorter than the time taken (as weighted)
+        // and the time left at the report together. The pause is capped a
+        // little short of that ([`TIME_LEFT_PAUSE`] short, or half of it if
+        // less), so a job that reported seldom and then goes silent sees the
+        // estimate stay above nothing and rise; and a steady job counts its
+        // last long step down to a few seconds and rises only by about a
+        // sixth of that step, so it keeps saying "under a minute left" for
+        // steps of up to about six minutes.
         let at_report = left * self.time / self.progress;
         let counted = at_report - silent;
+        let room = self.time + at_report;
         let pause = TIME_LEFT_PAUSE
             .max(TIME_LEFT_PAUSE_GAPS * self.gap.unwrap_or(0.0))
-            .min(at_report);
+            .min(room - TIME_LEFT_PAUSE.min(room / 2.0));
         let slowed = left * (self.time + silent - pause) / self.progress;
         Duration::try_from_secs_f64(counted.max(slowed).max(0.0)).ok()
     }
@@ -1448,7 +1456,7 @@ mod tests {
     }
 
     /// The pause scales with the job's usual gap between reports, but never
-    /// beyond the time left at the report. A job whose first report comes
+    /// so far that the estimate counts down to nothing first. A job whose first report comes
     /// after a minute, at half done, and which then goes silent: with a
     /// pause of two minutes the estimate would count down to nothing first;
     /// instead it stays above nothing and rises.
@@ -1463,6 +1471,40 @@ mod tests {
         }
         let at_end = secs(estimate.at(Duration::from_secs(300)));
         assert!(at_end > at_report, "{at_end} after {at_report}");
+    }
+
+    /// A steady job whose steps are long (90 s, 5 min) counts its last step
+    /// down without the words going back up: once it says "under a minute
+    /// left" it keeps saying so until it ends, and it never reads nothing
+    /// before the step is done.
+    #[test]
+    fn req_ui_09_a_long_last_step_counts_down_without_going_back_up() {
+        for step in [90_u32, 300] {
+            let total = 10 * step;
+            let mut estimate = TimeLeft::default();
+            let mut under = false;
+            for s in 1..total {
+                if s % step == 0 {
+                    estimate.observe(
+                        Duration::from_secs(s.into()),
+                        f64::from(s) / f64::from(total),
+                    );
+                }
+                let Some(left) = estimate.at(Duration::from_secs(s.into())) else {
+                    continue;
+                };
+                let text = time_left_text(left);
+                if under {
+                    assert_eq!(text, "under a minute left", "{step} s steps, at {s} s");
+                }
+                under |= text == "under a minute left";
+                assert!(
+                    left > Duration::ZERO,
+                    "{step} s steps: nothing left at {s} s"
+                );
+            }
+            assert!(under, "{step} s steps never said under a minute");
+        }
     }
 
     /// A stage that reports no count can leave the figure still for minutes
