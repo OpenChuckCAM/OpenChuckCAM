@@ -519,6 +519,9 @@ pub struct TimeLeft {
     time: f64,
     /// The usual gap between reports that moved the figure, seconds.
     gap: Option<f64>,
+    /// How the progress of the latest step was weighted, so a report that
+    /// arrives with it (in the same poll) is weighted as part of that step.
+    step_weight: Option<f64>,
 }
 
 impl TimeLeft {
@@ -539,13 +542,24 @@ impl TimeLeft {
         // The step's time, weighted as it went by; its progress is taken as
         // made evenly over that time, so a steady job reads exactly.
         let weighted = TIME_LEFT_SMOOTHING * (1.0 - kept);
-        let evenly = if since > 0.0 { weighted / since } else { 1.0 };
+        // Reports drained in the same poll arrive together (no time between
+        // them): their progress belongs to the step that came with them, and
+        // the burst counts as one gap, the time since the last poll that saw
+        // a report, so passes that finish together read as the steady pace.
+        let evenly = if since > 0.0 {
+            weighted / since
+        } else {
+            self.step_weight.unwrap_or(1.0)
+        };
         self.progress = self.progress * kept + (fraction - before) * evenly;
         self.time = self.time * kept + weighted;
-        self.gap = Some(match self.gap {
-            Some(gap) => gap + TIME_LEFT_GAP_WEIGHT * (since - gap),
-            None => since,
-        });
+        if since > 0.0 {
+            self.step_weight = Some(evenly);
+            self.gap = Some(match self.gap {
+                Some(gap) => gap + TIME_LEFT_GAP_WEIGHT * (since - gap),
+                None => since,
+            });
+        }
         self.latest = Some((elapsed, fraction));
     }
 
@@ -1347,6 +1361,39 @@ mod tests {
         let at_end = secs(estimate.at(Duration::from_secs(4200)));
         let stalled = secs(estimate.at(Duration::from_secs(4400)));
         assert!(stalled > at_end, "{stalled} after a stall from {at_end}");
+    }
+
+    /// Reports a host reads in the same poll arrive together. A job whose
+    /// four passes finish together every 20 s sends four reports at once:
+    /// they count as one gap of 20 s, not as one of 20 s and three of none,
+    /// and their progress is spread over those 20 s, so the steady job still
+    /// counts down with no swing and reads the right pace.
+    #[test]
+    fn req_ui_09_reports_that_arrive_together_count_as_one_gap() {
+        let mut estimate = TimeLeft::default();
+        let mut shown = Vec::new();
+        for s in 1..=4200_u32 {
+            if s % 20 == 0 {
+                let before = f64::from(s - 20) / 7200.0;
+                for pass in 1..=4_u32 {
+                    let fraction = before + f64::from(pass) * 5.0 / 7200.0;
+                    estimate.observe(Duration::from_secs(s.into()), fraction);
+                }
+            }
+            if s >= 3600 {
+                shown.push(secs(estimate.at(Duration::from_secs(s.into()))));
+            }
+        }
+        let gap = estimate.gap.unwrap();
+        assert!((gap - 20.0).abs() < 1e-6, "usual gap {gap}");
+        assert!(
+            shown.windows(2).all(|w| w[1] <= w[0] + 1e-6),
+            "rose between bursts"
+        );
+        for (i, left) in shown.iter().enumerate() {
+            let truth = 3600.0 - i as f64;
+            assert!((left - truth).abs() <= 20.0, "{left} for {truth}");
+        }
     }
 
     /// A stage that reports no count can leave the figure still for minutes
