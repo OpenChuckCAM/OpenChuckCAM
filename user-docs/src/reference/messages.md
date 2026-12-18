@@ -76,6 +76,10 @@ A pick that was dropped because the part changed before it was added is an error
 
 A command you gave that fails outright (a save, an undo, importing with no project open) opens a dialog. Its title names what failed, for example "Save failed", and its text starts with the same words: "Save: the folder cannot be written."
 
+### The time left of a running job
+
+While a job runs, the status bar and the **Jobs** tab show its progress as one percentage, which never goes back. Once the job has run for about ten seconds, they also show an estimate of the time left, such as "Generating… 42 %, about 3 min left". It is worked out from the progress so far, with the last few minutes counting for more, and rounded up: the longer the job has left, the more it is rounded. Between steps of the work it counts down. It can rise while the work slows down or the percentage stands still for longer than the job's steps usually take, and fall when it speeds up. It is only as even as the percentage: when a quick operation is followed by a slow one, it starts too short and rises over the first few minutes of the slow one. It is only an estimate, and it changes nothing that is made: the toolpaths and the G-code are the same whether you watch it or not. A cancelled or finished job has none.
+
 ### What you did is in the Jobs tab
 
 "Saved ...", "Opened ...", "Added ..." and "Copied 2 models into the project folder" are not messages. They are listed in the **Jobs** tab with how long ago they happened, and no count includes them.

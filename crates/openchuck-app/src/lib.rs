@@ -120,7 +120,8 @@ pub use export::{
 };
 pub use jobs::{
     FINISHED_JOBS_KEPT, JobEntry, JobHandle, JobId, JobLog, JobManager, JobOutcome,
-    RUN_PROGRESS_TOTAL, Threads, ago, job_label,
+    RUN_PROGRESS_TOTAL, TIME_LEFT_MIN_FRACTION, TIME_LEFT_NOTE, TIME_LEFT_WARM_UP, Threads,
+    TimeLeft, ago, job_label, time_left_text,
 };
 pub use model::ModelStorage;
 /// The G-code reader and replay, re-exported so front ends need no engine
@@ -134,6 +135,8 @@ pub use openchuck_path::{Registry, Strategy};
 pub use openchuck_project as project;
 pub use openchuck_project::new_folder;
 pub use openchuck_sim as sim;
+/// A job's progress report, as [`Event::JobProgress`] carries it.
+pub use openchuck_types::job::Progress;
 pub use openchuck_types::notice::VERIFY_GCODE_NOTICE;
 /// Where a position along the rotary axis is written from: the setup's work zero (decision 0699).
 pub use openchuck_types::position;
@@ -1044,7 +1047,15 @@ impl Application {
         Ok(self
             .jobs
             .submit("inspect model", self.events_tx.clone(), move |context| {
-                model::inspect_model(&root, &reference, context)
+                // The reader's stages report as one share that never starts
+                // again, as adding a model does (issue 201).
+                let progress = jobs::RunProgress::new(context);
+                progress.reach("inspect model", 0.0);
+                let share = progress.share("inspect model", 0.0, 1.0);
+                let within = openchuck_types::job::JobContext::new(context.cancel, &share);
+                let inspection = model::inspect_model(&root, &reference, &within)?;
+                share.finish();
+                Ok(inspection)
             }))
     }
 

@@ -175,6 +175,39 @@ fn req_gc_07_the_same_project_gives_the_same_bytes_at_any_thread_count() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Decision record 0751 step 4: the time-left estimate is the host's
+/// reading of the progress a job reports, and nothing reads it back, so a run
+/// whose progress is estimated at every poll gives the same bytes as one
+/// that is only waited for (GC-07, NFR-06).
+#[test]
+fn req_ui_09_req_gc_07_the_g_code_is_byte_identical_with_the_time_left_estimate_on_or_off() {
+    let (dir, mut app, _) = project("post-time-left");
+    with_post(&mut app, "linuxcnc");
+    app.save().unwrap();
+    // Off: the run is waited for and its events are not read.
+    let off = app.regenerate().unwrap().gcode;
+    assert!(!off.is_empty());
+    // On: a fresh application (nothing cached), its events folded into a
+    // job log and the estimate read at every poll.
+    let mut fresh = Application::open(&dir, Threads::Exactly(2)).unwrap();
+    with_post(&mut fresh, "linuxcnc");
+    let mut log = openchuck_app::JobLog::default();
+    let job = fresh.start_regenerate();
+    // The worker may finish before the first poll; the bytes must match
+    // either way.
+    let on = loop {
+        log.update(fresh.drain_events());
+        let _ = log.time_left(job.id());
+        let _ = log.time_left_text(job.id());
+        if let Some(result) = job.try_result() {
+            break result.unwrap().gcode;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    assert_eq!(on, off);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn req_gc_14_posting_uses_the_projects_tool_numbers_and_refuses_missing_cutting_data() {
     let (dir, mut app, _) = project("post-tool");

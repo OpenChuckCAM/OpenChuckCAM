@@ -277,7 +277,9 @@ impl Shell {
                     ui.label(RichText::new("No jobs yet.").color(DARK.muted));
                 }
                 for entry in self.jobs.running() {
-                    ui.horizontal(|ui| {
+                    // Wrapped, so a long label or the time left moves Cancel
+                    // to the next line rather than out of view.
+                    ui.horizontal_wrapped(|ui| {
                         ui.spinner();
                         match &activity {
                             Some(a)
@@ -300,7 +302,28 @@ impl Shell {
                         ui.label(
                             RichText::new(duration(entry.started.elapsed())).color(DARK.muted),
                         );
-                        if ui.small_button("Cancel").clicked() {
+                        // The time left, once it can be estimated, worded
+                        // as an estimate (decision record 0751 step 4). A
+                        // Tab stop of its own, so the note opens on keyboard
+                        // focus too (UI-14).
+                        if let Some(left) = self.jobs.time_left_text(entry.id) {
+                            let shown = ui.add(
+                                egui::Label::new(RichText::new(left).color(DARK.muted))
+                                    .sense(crate::focus::info_sense()),
+                            );
+                            crate::focus::focus_ring(ui, &shown);
+                            shown.tip(openchuck_app::TIME_LEFT_NOTE);
+                        }
+                        // An id of its own, so the time left appearing
+                        // before it does not take its keyboard focus.
+                        let clicked = ui
+                            .scope_builder(
+                                egui::UiBuilder::new()
+                                    .scope_id(egui::Id::unique(("cancel job", entry.id))),
+                                |ui| ui.small_button("Cancel").clicked(),
+                            )
+                            .inner;
+                        if clicked {
                             cancel = Some(entry.id);
                         }
                     });
