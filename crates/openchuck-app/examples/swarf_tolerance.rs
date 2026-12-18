@@ -514,6 +514,7 @@ fn main() {
                 watch: &[],
                 outside: None,
                 neighbours: None,
+                placed_on: &[],
             };
             let t = Instant::now();
             let generated = match generate_in_region(&Swarf, &input, &region, &values(tol), &ctx) {
