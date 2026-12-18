@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.93.0 (issue #1255; decision 0729's follow-up of 17 Dec 2026, proposed; breaking)
+## 0.93.0 (issue #1255; decision 0729's follow-up of 17 Dec 2026, accepted; breaking)
 
 - **Changed (breaking):** `RegionConstraint` gains `placed_on: &[&dyn SurfaceSource]`, the surfaces the tool is dropped on to find the contacts `allows` is asked about (the part and, with leave zones, each zone's surface). A host that builds a `RegionConstraint` literal without `..RegionConstraint::default()` adds the field (`placed_on: &[]` keeps the old tests). `generate`, `generate_in_region` and `generate_in_zones` set it to `StrategyInput::surface` and each `LeaveZone::surface` where the host named none; a host that calls a strategy's `passes_in_region` or `allows` itself sets it.
 - **Added:** `RegionConstraint::for_contacts_on`, the constraint with `placed_on` set where it is empty.
