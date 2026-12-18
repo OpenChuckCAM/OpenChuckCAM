@@ -524,6 +524,19 @@ pub struct TimeLeft {
     gaps_by_length: f64,
     /// How the progress of the latest report was weighted.
     step_weight: Option<f64>,
+    /// The job's time and the estimate shown at the latest report: what the
+    /// estimate counts down from until the next one.
+    anchor: Option<(Duration, f64)>,
+    /// The job's time and the estimate at the latest report whose estimate
+    /// was taken as it came (not held back).
+    settled: Option<(Duration, f64)>,
+    /// How fast the estimate counts down between reports, seconds per
+    /// second: how fast it fell from one taken estimate to the next, at most
+    /// one (`None` for one).
+    rate: Option<f64>,
+    /// When a report first lifted the estimate above the one shown, while
+    /// that rise is held back.
+    rising: Option<Duration>,
 }
 
 impl TimeLeft {
@@ -539,6 +552,7 @@ impl TimeLeft {
         if fraction <= before {
             return;
         }
+        let shown = self.shown(elapsed);
         let since = elapsed.saturating_sub(at).as_secs_f64();
         let kept = (-since / TIME_LEFT_SMOOTHING).exp();
         // The step's time, weighted as it went by; its progress is taken as
@@ -559,6 +573,51 @@ impl TimeLeft {
         self.gaps = self.gaps * kept + since;
         self.gaps_by_length = self.gaps_by_length * kept + since * since;
         self.latest = Some((elapsed, fraction));
+        // A report that lifts the estimate above the one shown is held back
+        // for a pause: the first of a group of passes that finish together
+        // carries only its share of the group's progress for the whole gap,
+        // and the rest of the group brings it back down within seconds. Only
+        // a rise above the last estimate taken that lasts a pause is taken;
+        // one that comes through a silence is already shown by the slowed
+        // pace. An estimate above the one shown but not above the last one
+        // taken only fell more slowly than the clock: it is taken, and the
+        // estimate shown counts down from where it is at that slower rate.
+        let Some((estimate, _, pause)) = self.parts(elapsed) else {
+            return;
+        };
+        match (shown, self.settled) {
+            (Some(shown), Some((_, taken))) if estimate > shown + 1e-6 => {
+                if estimate <= taken {
+                    self.settle(elapsed, estimate);
+                    self.anchor = Some((elapsed, shown));
+                } else {
+                    let since_rise = *self.rising.get_or_insert(elapsed);
+                    if elapsed.saturating_sub(since_rise).as_secs_f64() >= pause {
+                        self.settle(elapsed, estimate);
+                    } else {
+                        self.anchor = Some((elapsed, shown));
+                    }
+                }
+            }
+            _ => self.settle(elapsed, estimate),
+        }
+    }
+
+    /// Takes `estimate` as it came at a report `elapsed` into the job. The
+    /// estimate counts down from it, as fast as it fell since the one taken
+    /// before, so a job whose estimate runs a little short or long does not
+    /// tick up at each report.
+    fn settle(&mut self, elapsed: Duration, estimate: f64) {
+        self.rate = match self.settled {
+            Some((at, before)) if elapsed > at => {
+                let fell = (before - estimate) / elapsed.saturating_sub(at).as_secs_f64();
+                Some(fell.clamp(0.0, 1.0))
+            }
+            _ => None,
+        };
+        self.settled = Some((elapsed, estimate));
+        self.anchor = self.settled;
+        self.rising = None;
     }
 
     /// The job's usual gap between reports that moved the figure, seconds:
@@ -575,12 +634,33 @@ impl TimeLeft {
     /// The estimated time left, `elapsed` into the job; `None` during the
     /// warm-up or before anything is done.
     pub fn at(&self, elapsed: Duration) -> Option<Duration> {
-        let (at, fraction) = self.latest?;
+        let (_, fraction) = self.latest?;
         if elapsed < TIME_LEFT_WARM_UP || fraction < TIME_LEFT_MIN_FRACTION {
             return None;
         }
+        Duration::try_from_secs_f64(self.shown(elapsed)?).ok()
+    }
+
+    /// The estimate shown `elapsed` into the job, seconds, warm-up or not:
+    /// counted down from the latest report's, or the slowed pace once a
+    /// silence is longer than a pause.
+    fn shown(&self, elapsed: Duration) -> Option<f64> {
+        let (estimate, slowed, _) = self.parts(elapsed)?;
+        let counted = match self.anchor {
+            Some((at, shown)) => {
+                shown - self.rate.unwrap_or(1.0) * elapsed.saturating_sub(at).as_secs_f64()
+            }
+            None => estimate,
+        };
+        Some(counted.max(slowed).max(0.0))
+    }
+
+    /// The rule's parts `elapsed` into the job: the estimate at the latest
+    /// report, the slowed estimate and the pause, seconds.
+    fn parts(&self, elapsed: Duration) -> Option<(f64, f64, f64)> {
+        let (at, fraction) = self.latest?;
         if fraction >= 1.0 {
-            return Some(Duration::ZERO);
+            return Some((0.0, 0.0, 0.0));
         }
         // `progress` is above zero once the figure has moved, as it has here.
         let left = 1.0 - fraction;
@@ -598,13 +678,12 @@ impl TimeLeft {
         // sixth of that step, so it keeps saying "under a minute left" for
         // steps of up to about six minutes.
         let at_report = left * self.time / self.progress;
-        let counted = at_report - silent;
         let room = self.time + at_report;
         let pause = TIME_LEFT_PAUSE
             .max(TIME_LEFT_PAUSE_GAPS * self.gap().unwrap_or(0.0))
             .min(room - TIME_LEFT_PAUSE.min(room / 2.0));
         let slowed = left * (self.time + silent - pause) / self.progress;
-        Duration::try_from_secs_f64(counted.max(slowed).max(0.0)).ok()
+        Some((at_report, slowed, pause))
     }
 }
 
@@ -1420,44 +1499,39 @@ mod tests {
     /// A steady two-hour job whose four passes end `spread` seconds apart,
     /// a group every 20 s, each report read when it comes. Returns the usual
     /// gap at the end, and the estimate each tenth of a second from an hour
-    /// left to the end of the run, with the time really left and the group
-    /// it follows, taken only between groups (from a group's last report to
-    /// the next one's first).
-    fn passes_in_groups(spread: f64) -> (f64, Vec<(f64, f64, u32)>) {
+    /// left to the end of the run, with the time really left.
+    fn passes_in_groups(spread: f64) -> (f64, Vec<(f64, f64)>) {
         let mut estimate = TimeLeft::default();
-        let mut between = Vec::new();
+        let mut shown = Vec::new();
         for tenth in 1..=42_000_u32 {
             let t = f64::from(tenth) / 10.0;
             let group = (t / 20.0).ceil() * 20.0;
-            let mut in_group = false;
             for pass in 1..=4_u32 {
                 let ended = group - spread * f64::from(4 - pass);
                 if (ended - t).abs() < 0.05 {
                     let fraction = (group - 20.0 + f64::from(pass) * 5.0) / 7200.0;
                     estimate.observe(Duration::from_secs_f64(t), fraction);
                 }
-                in_group |= t > group - spread * 3.0 - 0.05;
             }
-            if t >= 3600.0 && !in_group {
-                let left = secs(estimate.at(Duration::from_secs_f64(t)));
-                between.push((left, 7200.0 - t, tenth / 200));
+            if t >= 3600.0 {
+                shown.push((secs(estimate.at(Duration::from_secs_f64(t))), 7200.0 - t));
             }
         }
-        (estimate.gap().unwrap(), between)
+        (estimate.gap().unwrap(), shown)
     }
 
-    /// Between groups the estimate counts down: it never rises in the
-    /// silence (the swing the scaled pause removes), and stays within 15 %
-    /// of the time really left. Each report's progress is taken as made over
-    /// its own gap, so the passes that report after the first of a group
-    /// read a little fast and the estimate a little short: a job cannot tell
-    /// them from new work that goes quickly, which must count in full. So
-    /// from one silence to the next it may tick up, by a second or two.
-    fn counts_down_between_groups(between: &[(f64, f64, u32)]) {
-        for window in between.windows(2) {
-            let ((before, _, group_before), (left, truth, group)) = (window[0], window[1]);
-            let allowed = if group == group_before { 1e-6 } else { 2.0 };
-            assert!(left <= before + allowed, "rose from {before} to {left}");
+    /// The estimate never rises, as groups come in or between them, and
+    /// stays within 15 % of the time really left. The first report of a
+    /// group carries a quarter of the group's progress for the whole gap; the
+    /// rise it gives is held back, and the rest of the group brings the
+    /// estimate down again within seconds. The later passes of a group read a
+    /// little fast (a job cannot tell them from new work that goes quickly,
+    /// which must count in full), so the estimate runs a little short and
+    /// counts down as fast as it falls from group to group.
+    fn counts_down_through_groups(shown: &[(f64, f64)]) {
+        for window in shown.windows(2) {
+            let ((before, _), (left, truth)) = (window[0], window[1]);
+            assert!(left <= before + 1e-6, "rose from {before} to {left}");
             assert!((left / truth - 1.0).abs() <= 0.15, "{left} for {truth}");
         }
     }
@@ -1465,22 +1539,23 @@ mod tests {
     /// Passes that finish together are often read a few polls apart, not
     /// in one: four reports 0.2 s apart every 20 s. The usual gap stays
     /// about 20 s (not a fraction of a second) and the estimate counts down
-    /// between groups.
+    /// without rising, groups and all.
     #[test]
     fn req_ui_09_reports_read_a_few_polls_apart_count_as_one_gap() {
-        let (gap, between) = passes_in_groups(0.2);
+        let (gap, shown) = passes_in_groups(0.2);
         assert!((18.0..=20.0).contains(&gap), "usual gap {gap}");
-        counts_down_between_groups(&between);
+        counts_down_through_groups(&shown);
     }
 
     /// Passes on four threads that finish over a few seconds, not together:
     /// four reports 1.1 s apart every 20 s. The usual gap stays well above
-    /// the 1.1 s between them, and the estimate counts down between groups.
+    /// the 1.1 s between them, and the estimate counts down without rising,
+    /// groups and all.
     #[test]
     fn req_ui_09_passes_that_end_seconds_apart_count_as_one_gap() {
-        let (gap, between) = passes_in_groups(1.1);
+        let (gap, shown) = passes_in_groups(1.1);
         assert!(gap > 12.0, "usual gap {gap}");
-        counts_down_between_groups(&between);
+        counts_down_through_groups(&shown);
     }
 
     /// One long silence does not make later, ordinary reports count for
