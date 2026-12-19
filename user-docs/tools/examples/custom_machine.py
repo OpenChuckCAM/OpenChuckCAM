@@ -33,38 +33,41 @@ def run(cap, work):
     cap.click(1815, 951, 2)                    # Manage machines... (below "Matches built-in makera-z1.")
     win_click(cap, 236, 194, 2)                # BUILT IN: Makera Z1
     cap.shot("02-built-in")
-    win_click(cap, 702, 90, 2)                 # Copy to edit
-    win_fill(cap, 908, 146, "Example router")  # Name
-    win_fill(cap, 746, 394, "-300")            # Rotary reference X
-    win_fill(cap, 746, 426, "-150")            # Rotary reference Y
-    win_fill(cap, 746, 458, "-80")             # Axis height (machine Z)
-    win_fill(cap, 746, 546, "-600")            # Lowest X
-    win_fill(cap, 746, 610, "-300")            # Lowest Y
-    win_fill(cap, 746, 674, "-120")            # Lowest Z
+    win_click(cap, 702, 90, 2)                # Copy to edit
+    # The copy's form starts with a two-line amber note that its marks were made on the Z1.
+    win_fill(cap, 908, 182, "Example router")  # Name
+    win_fill(cap, 746, 430, "-300")            # Rotary reference X
+    win_fill(cap, 746, 462, "-150")            # Rotary reference Y
+    win_fill(cap, 746, 494, "-80")             # Axis height (machine Z)
+    win_fill(cap, 746, 582, "-600")            # Lowest X
+    win_fill(cap, 746, 646, "-300")            # Lowest Y
+    scroll_form(cap, 1)                        # one tick (80 px): Lowest Z into the form
+    win_fill(cap, 746, 630, "-120")            # Lowest Z
     cap.shot("03-copy-edited")
-    scroll_form(cap, 8)
-    win_fill(cap, 720, 154, "3000")            # X and Y feed
-    win_fill(cap, 720, 186, "1500")            # Z feed
-    win_fill(cap, 720, 218, "7200")            # A feed
-    win_fill(cap, 720, 250, "5000")            # X and Y rapid
-    win_fill(cap, 720, 282, "3000")            # Z rapid
-    win_fill(cap, 720, 314, "7200")            # A rapid
-    win_click(cap, 694, 346, 1)                # A in the feed word: Separate
-    win_fill(cap, 720, 466, "60")              # Safe Z first: it may not be below the safe cylinder
-    win_fill(cap, 720, 434, "50")              # Safe cylinder radius
-    win_fill(cap, 720, 618, "99")              # Highest tool number
+    scroll_form(cap, 7)
+    win_fill(cap, 720, 190, "3000")            # X and Y feed
+    win_fill(cap, 720, 222, "1500")            # Z feed
+    win_fill(cap, 720, 254, "7200")            # A feed
+    win_fill(cap, 720, 286, "5000")            # X and Y rapid
+    win_fill(cap, 720, 318, "3000")            # Z rapid
+    win_fill(cap, 720, 350, "7200")            # A rapid
+    win_click(cap, 699, 382, 1)                # A in the feed word: Separate
+    win_fill(cap, 720, 566, "60")              # Safe Z first: it may not be below the safe cylinder
+    win_fill(cap, 720, 534, "50")              # Safe cylinder radius
+    scroll_form(cap, 1)                        # Highest tool number into the form
+    win_fill(cap, 720, 638, "99")              # Highest tool number
     cap.shot("04-feeds-and-clearance")
     scroll_form(cap, 4)
-    win_fill(cap, 720, 361, "24000")           # Highest spindle speed
-    win_fill(cap, 720, 329, "6000")            # Lowest spindle speed
+    win_fill(cap, 720, 446, "24000")           # Highest spindle speed
+    win_fill(cap, 720, 414, "6000")            # Lowest spindle speed
+    scroll_form(cap, 2)                        # down to Short moves and Spindle height
     cap.shot("05-spindle-and-short-moves")
     scroll_form(cap, 30, down=False)
     win_click(cap, 554, 90, 2)                 # Save
     cap.shot("06-saved")
-    win_click(cap, 697, 490, 1.5)              # Mark confirmed... (axis height)
+    win_click(cap, 702, 526, 1.5)              # Mark confirmed... (axis height)
     cap.shot("07-mark-confirmed")
     win_click(cap, 607, 433, 1)                # Cancel: an example's values are never confirmed
     win_click(cap, 1142, 720, 1.5)             # Close
-    cap.scroll(1744, 700, 2)                   # down to Use this machine; Example router is chosen
-    cap.click(1655, 818, 3)                    # Use this machine
+    cap.click(1655, 978, 3)                    # Use this machine; Example router is already chosen in the list
     cap.shot("08-in-use")

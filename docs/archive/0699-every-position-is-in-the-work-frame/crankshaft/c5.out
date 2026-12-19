@@ -1,0 +1,21 @@
+c5: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+  setup 'Setup 1': 460 x 380 columns, 5.1 MB; material 52171.5 -> 12247.0 mm3
+    operation 'Rough': 151660 moves, 2659570 poses, removed 39103.8 mm3
+      tool load: heaviest cut section 6.04 mm2 (limit 6.35, 0 stretches past it); removal rate 357 mm3/min on average over the cutting time, 1981 at most
+    operation 'Finish': 28811 moves, 245968 poses, removed 820.8 mm3
+      tool load: heaviest cut section 5.84 mm2 (limit 6.35, 0 stretches past it); removal rate 41 mm3/min on average over the cutting time, 3203 at most
+    against the part: 1318238 surface samples, 964608 counted
+      most material left: 0.8703 mm at (20.020, -5.932, 5.413)
+      deepest overcut: 3.0000 mm at (57.990, -4.708, 4.164), at least
+      OVERCUT beyond 0.1 mm (one cell) at 312741 samples; places:
+        3.0000 mm at (57.990, -4.708, 4.164), at least
+        3.0000 mm at (57.990, -6.561, 6.369), at least
+        3.0000 mm at (57.990, -2.428, 2.906), at least
+        3.0000 mm at (57.990, -7.456, 9.202), at least
+        3.0000 mm at (57.990, 0.145, 2.505), at least
+        3.0000 mm at (57.990, -7.280, 11.801), at least
+        3.0000 mm at (57.990, 2.345, 2.883), at least
+        3.0000 mm at (57.990, -6.425, 13.866), at least
+        3.0000 mm at (57.990, 4.221, 3.832), at least
+        3.0000 mm at (57.990, -4.892, 7.477), at least
+simulated in 267.5 s

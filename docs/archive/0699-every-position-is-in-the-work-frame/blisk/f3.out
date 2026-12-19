@@ -1,0 +1,8 @@
+f3: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+  setup 'Setup 1': 520 x 420 columns, 9.0 MB; material 72045.6 -> 66173.2 mm3
+    operation 'Floor finish': 4768 moves, 15710 poses, removed 5872.4 mm3
+      tool load: heaviest cut section 33.63 mm2 (limit 6.00, 261 stretches past it); removal rate 2138 mm3/min on average over the cutting time, 17252 at most
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 3.0000 mm at (37.990, 14.676, -4.509), at least
+      deepest overcut: 0.0460 mm at (52.940, -12.746, -0.529)
+simulated in 42.1 s

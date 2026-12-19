@@ -42,6 +42,13 @@ The operation's mark turns red, and Messages, the Results tab and the command li
 
 An operation that was generated with a warning still works: read the warning in Messages, and **Show setting** goes to the setting it is about.
 
+## An operation should be out of date, but is not
+
+The program keeps each toolpath it has made and makes an operation again only when something it reads has changed. If you changed something and an operation still shows as up to date, choose **Project > Regenerate all** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>): it makes every operation again and ignores the kept results. It takes as long as generating the whole project.
+
+"Regenerate all (operation '...'): its toolpath came out differently from the one kept, although nothing it is made from had changed, so a change was not noticed. The new toolpath is the one used now. Please report it, with this message: ..."
+: A warning after **Regenerate all**: the program had missed a change, and the toolpath it kept was not the one your project now gives. The new toolpath is used from here on, and files and results made from the old one are dropped, so write the G-code again and check it as you would any new program. This is a fault in the program: [report it](reporting.md), and copy the whole message into the report, because its end names the build, the kept result and the first move that differs.
+
 ## The simulation is slow or runs out of memory
 
 The simulation's time and memory grow quickly as the cell gets smaller: half the cell takes about eight times the time and four times the memory.
@@ -55,7 +62,7 @@ See [Simulation and deviation colours](concepts/simulation.md).
 
 ## The export is greyed out or refuses
 
-**Write G-code** stays greyed out while something blocks it; the line above the button says what, and **Checks before writing** lists each problem marked **Blocks writing**. The usual cause is an operation that is out of date: generate again. The other common one is a box not yet ticked: the line then starts "Tick the box to say ...", for example "Tick the box to say you have read the possible collisions of these files." Read what the box is about before you tick it. On the command line, a result with possible collisions is written only with `--acknowledge-collision-warnings`. See [Export G-code and the setup sheet](how-to/export.md).
+**Write G-code** stays greyed out while something blocks it; the line above the button says what, and **Checks before writing** lists each problem marked **Blocks writing**. The usual cause is an operation that is out of date: generate again. The other common one is a box not yet ticked: the line then starts "Tick the box to say ...", for example "Tick the box to say you have read the possible collisions of these files." Read what the box is about before you tick it. A tab that does not meet the part, and so holds nothing, has a box of its own. On the command line, a result with possible collisions is written only with `--acknowledge-collision-warnings`, and one with a tab that holds nothing only with `--acknowledge-unheld-tabs`. See [Export G-code and the setup sheet](how-to/export.md).
 
 ## Messages about recovery copies
 
@@ -76,7 +83,7 @@ See [Simulation and deviation colours](concepts/simulation.md).
 
 ## A command fails with a dialog
 
-The dialog's title names what failed, for example "Save failed" or "Import model failed", and its text says why. "Import model: there is no project open." means the model was dropped on the window with no project open: open or create a project first.
+The dialog's title names what failed, for example "Save failed" or "Import model failed", and its text says why. "Import model: there is no project open." means an import was started with no project open: open or create a project first. Dropping a model file on the window with no project open does not give this dialog; it starts a new project with the model.
 
 ## The controller rejects a program, or the machine does something unexpected
 

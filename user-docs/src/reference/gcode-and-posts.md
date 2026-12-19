@@ -42,7 +42,7 @@ G1 Z10.000 F150.0
 And this is the end of a Makera Z1 program that turned A ten times:
 
 ```text
-X10.000 Z4.177 A3600.000 F281.2
+X10.000 Z4.177 A3600.000 F281.1
 Z12.000 F150.0
 G0 Z45.000
 G92.4 A0 S0

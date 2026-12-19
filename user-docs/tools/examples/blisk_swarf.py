@@ -29,23 +29,26 @@ def run(cap, work):
     cap.click(455, 790, 1)                     # Results
     cap.shot("02-flat")
     b.dump_results(cap, work, "flat")
-    cap.scroll(1740, 700, 6)
-    cap.click(1675, 465, 1)                    # the tool list (T1 3 mm flat end mill), below Save to library...
-    cap.click(1650, 529, 1.5)                  # T2 3 mm ball
+    # A generated operation has a Result summary above Geometry and notes under the settings a
+    # warning points at, so each place below belongs to the state named beside it. Tool and the
+    # settings are reached from the end of the Inspector, Geometry from its top.
+    cap.scroll(1740, 700, 40)                  # to the end of the Inspector
+    cap.click(1675, 381, 1)                    # the tool list (T1 3 mm flat end mill), below Save to library...
+    cap.click(1650, 446, 1.5)                  # T2 3 mm ball
     b.generate(cap)
     cap.click(455, 790, 1)                     # Results
     cap.shot("03-ball")
     b.dump_results(cap, work, "ball")
-    cap.scroll(1740, 500, 10, down=False)
-    cap.click(1810, 525, 1)                    # Avoid: Add a set... (under Blade wall's line)
-    cap.click(1800, 590, 1.5)                  # Hub floor
+    cap.scroll(1740, 500, 20, down=False)
+    cap.click(1810, 633, 1)                    # Avoid: Add a set... (under the Result summary and Blade wall's line)
+    cap.click(1800, 698, 1.5)                  # Hub floor
     cap.shot("04-avoid-set")
     b.generate(cap)
     cap.click(455, 790, 1)                     # Results
     cap.shot("05-avoid")
     b.dump_results(cap, work, "avoid")
-    cap.scroll(1740, 700, 6)
-    cap.click(1777, 780, 1.5)                  # Keep off the end faces: off
+    cap.scroll(1740, 700, 40)                  # to the end: no note under Tip extension in this state
+    cap.click(1777, 825, 1.5)                  # Keep off the end faces: off
     cap.shot("06-keep-off-setting")
     b.generate(cap)
     cap.click(455, 790, 1)                     # Results
