@@ -222,7 +222,7 @@ warning: Operation 'Finish' has not been simulated. Run the simulation to see wh
 warning: writing with 1 possible collision acknowledged for this run: check each before running the program
 ```
 
-`validate`, `regenerate` and `simulate` print each message of the run as the program's **Results** tab shows it: a `warning:` line for something that may be a problem when you machine, and a `note:` line for information, where the goal was met with a compromise. Each line starts with what it is about, as in Messages: "Held region (operation 'Finish'): …". The moves the machine's feed limits slowed are one `note:` line for each operation, and notes about consecutive moves that say the same thing are one line, with the moves' numbers ("moves 19077 to 19148 (72 moves)").
+`validate`, `regenerate` and `simulate` print each message of the run as the program's **Results** tab shows it: a `warning:` line for something that may be a problem when you machine, and a `note:` line for information, where the goal was met with a compromise. Each line starts with what it is about, as in Messages: "Held region (operation 'Finish'): …". The moves the machine's feed limits slowed are one `note:` line for each operation, and notes about consecutive moves that say the same thing are one line, with the moves' numbers ("moves 19490 to 19561 (72 moves)").
 
 Each command runs on its own, so the `simulate` run before does not count as a simulation for `regenerate`: read its result yourself. Measure the machine values on your own machine, confirmed or not (see [Confirm machine profile values](../how-to/confirm-machine-values.md)).
 
