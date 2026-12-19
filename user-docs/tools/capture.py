@@ -367,6 +367,8 @@ def tutorial(args):
     click(1212, 785, 3)                              # Add (bottom right)
     fill(1827, 728, "1")                             # Stepdown
     click(720, 98, 1.5)                              # Fit
+    click(1672, 984, 1.5)                            # open Entry, links and retract (a new Rough starts with a ramp)
+    scroll(1744, 700, 12)                            # down to the section
     shot("10-roughing-settings")
     click(1642, 54, 2)                               # New operation (Duplicate now stands left of it)
     click(958, 378, 1.5)                             # Strategy list
