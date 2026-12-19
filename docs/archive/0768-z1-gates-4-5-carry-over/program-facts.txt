@@ -99,12 +99,12 @@
     M2
 == first_cut lines 12896 longest 60
  rapids 1274 fed 11583 Fmax 865.2 (207, 'X70.469 A495.000 F865.2')
-  G0 {'X': (70.093, 95.912), 'Y': (0.0, 0.0), 'Z': (6.037, 45.0), 'A': (-166.419, 6120.0)}
+  G0 {'X': (70.093, 95.912), 'Y': (0.0, 0.0), 'Z': (6.037, 35.0), 'A': (-166.419, 6120.0)}
   G1 {'X': (70.093, 95.912), 'Y': (0.0, 0.0), 'Z': (5.0, 25.618), 'A': (-166.419, 6120.0)}
   unwinds 21 [203, 628, 1148] [12024, 12892]
   tool lines [(10, 'M5'), (11, 'T1 M6'), (12, 'S10000 M3'), (12026, 'S10000 M3'), (12893, 'M5')] 
-  ops [(9, '(operation Rough, tool T1 Z1 O-flute 3.175x25, about 3782 s)'), (12025, '(operation Finish, tool T1 Z1 O-flute 3.175x25, about 227 s)')]
-  G0 Z values (count) 65 [6.037, 6.047, 9.51, 9.548, 13.01, 13.017] [25.346, 25.618, 45.0]
+  ops [(9, '(operation Rough, tool T1 Z1 O-flute 3.175x25, about 3780 s)'), (12025, '(operation Finish, tool T1 Z1 O-flute 3.175x25, about 219 s)')]
+  G0 Z values (count) 66 [6.037, 6.047, 9.51, 9.548, 13.01, 13.019] [25.346, 25.618, 35.0]
   HEAD
     (first_cut - Setup 1)
     (OpenChuckCAM 0.92.0)
@@ -114,17 +114,17 @@
     (what the machine does.)
     G90 G21 G17
     G54
-    (operation Rough, tool T1 Z1 O-flute 3.175x25, about 3782 s)
+    (operation Rough, tool T1 Z1 O-flute 3.175x25, about 3780 s)
     M5
     T1 M6
     S10000 M3
-    G0 X70.469 Y0.000 Z45.000 A135.000
+    G0 X70.469 Y0.000 Z35.000 A135.000
     Z25.618
     G1 Z23.761 F300.1
     Z25.618
   TAIL
     Z6.047 F300.0
-    G0 Z45.000
+    G0 Z35.000
     G92.4 A0 S0
     M5
     G53 G0 Z-3

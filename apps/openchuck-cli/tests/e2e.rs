@@ -703,6 +703,14 @@ fn build_first_cut(root: &Path) -> PathBuf {
         "cylinder=68,5,10".as_ref(),
         "--held-end".as_ref(),
         "2,10".as_ref(),
+        // The owner's clearance for this setup (decision record 0768, OD-1):
+        // a safe cylinder and safe Z of 35 mm, and 35 mm as the setup's own
+        // minimum. The profile's 45 mm is for the chuck fully open; at 45
+        // tool 104 at its library stick-out does not fit under the Z travel.
+        "--clearance".as_ref(),
+        "35,35".as_ref(),
+        "--min-clearance".as_ref(),
+        "35".as_ref(),
     ]);
     assert!(out.stdout.contains("no problems found"), "{}", out.stdout);
     let library = z1_library();
@@ -856,26 +864,16 @@ mod first_cut {
         cli_ok(&["validate".as_ref(), project.as_os_str()]);
         for (post, ext) in POSTS {
             let out = root.join(format!("{post}-{threads}"));
-            // The one possible collision is the Z1 tool-length check on the
-            // 25 mm-flute tool 104 (a 30 mm stick-out assumed inside the 45 mm
-            // clearance radius), which gate 5 checks on the machine (W4,
-            // decision record 0680); any other stops the test.
-            let (program, printed) = regenerate_with(
-                project,
-                post,
-                threads,
-                &out,
-                &["--acknowledge-collision-warnings"],
-            );
+            // No possible collision: with the setup's safe Z of 35 mm
+            // (decision record 0768, OD-1) tool 104 at its library stick-out
+            // of 29.3 mm fits under the Z1's Z travel, so the program is
+            // written with nothing acknowledged (GC-16).
+            let (program, printed) = regenerate_with(project, post, threads, &out, &[]);
             let collisions: Vec<&str> = printed
                 .lines()
                 .filter(|l| l.contains("A possible collision"))
                 .collect();
-            assert!(
-                collisions.len() == 1
-                    && collisions[0].contains("Tool length (tool 'Z1 O-flute 3.175x25'"),
-                "{post}: {collisions:?}"
-            );
+            assert!(collisions.is_empty(), "{post}: {collisions:?}");
             let golden = golden_path(FIRST_CUT, post, ext);
             openchuck_testkit::golden::check(&golden, &program).unwrap_or_else(|m| {
                 panic!("first_cut / {post} at {threads} threads (NFR-06, NFR-08): {m}")
@@ -1096,6 +1094,45 @@ mod first_cut {
                 );
             }
         }
+    }
+
+    /// The setup's clearance is the owner's 35 mm (decision record 0768, OD-1;
+    /// SET-06), not the Z1 profile's 45: the Z1 program's first rapid and
+    /// every full retract are at Z 35, and no move goes higher (OP-14).
+    #[test]
+    fn req_set_06_req_op_14_the_first_cut_program_retracts_to_its_setup_safe_z_of_35_mm() {
+        if blessing() {
+            return;
+        }
+        let program = std::fs::read_to_string(golden_path(FIRST_CUT, "makera-z1", "nc")).unwrap();
+        let z_word = |line: &str| {
+            line.split_whitespace()
+                .find_map(|w| w.strip_prefix('Z'))
+                .and_then(|z| z.parse::<f64>().ok())
+        };
+        let moves: Vec<&str> = program
+            .lines()
+            .filter(|l| !l.starts_with('(') && !l.starts_with("G53"))
+            .collect();
+        let first_rapid = moves.iter().find(|l| l.starts_with("G0")).unwrap();
+        assert!(first_rapid.contains(" Z35.000 "), "{first_rapid}");
+        let highest = moves
+            .iter()
+            .filter_map(|l| z_word(l))
+            .fold(f64::MIN, f64::max);
+        assert!(
+            (highest - 35.0).abs() < 1e-9,
+            "{highest}: a move above the setup's safe Z"
+        );
+        let retracts = moves.iter().filter(|l| **l == "G0 Z35.000").count();
+        assert!(retracts >= 5, "{retracts} retracts to the safe Z");
+        // Each unwind at the end of an operation follows a full retract.
+        let last_two: Vec<&str> = moves
+            .windows(2)
+            .filter(|w| w[1] == "G92.4 A0 S0" && w[0].starts_with("G0 Z35"))
+            .map(|w| w[0])
+            .collect();
+        assert_eq!(last_two, ["G0 Z35.000", "G0 Z35.000"]);
     }
 
     /// Helical finishing turns A once round at each face between the steps,

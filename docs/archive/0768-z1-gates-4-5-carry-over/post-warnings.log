@@ -53,7 +53,7 @@ warning: Operation 'Floor' has not been simulated. Run the simulation to see wha
 Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
 error: This result has 1 possible collision that must be acknowledged before the files are written: Flute length (operation 'Floor', tool '3 mm ball'): the stock stands up to 12.017 mm above the tool's tip along its axis (at X 60.223, A 184.5), more than the tool's 8.000 mm of flute, so the shank may meet the stock; the stock is a 42.000 mm diameter cylinder on the rotary axis. The path was made: check it before running it. Use a tool with longer flutes, or rough the part first in this setup. Read them, then acknowledge them to write the files. Pass --acknowledge-collision-warnings to write them.
 
-=== first_cut: regenerate --post makera-z1 --tool-numbers keep --setup-sheet --acknowledge-collision-warnings
+=== first_cut (safe Z 35, decision 0768 OD-1): regenerate --post makera-z1 --tool-numbers keep --setup-sheet, nothing acknowledged
 The program will use these tool numbers, in order of first use:
   T1   Z1 O-flute 3.175x25
 note: Feed limit (operation 'Rough'): 13980 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 157.0 mm/min to stay within the machine's capabilities.
@@ -64,26 +64,16 @@ note: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): the heaviest cu
 note: Shoulders (operation 'Finish'): the part has 3 steps across the rotary axis (shoulders facing along X): the tool makes one extra turn round the axis, without moving along it, at each of X 71.411, 81.589 and 89.589, so each shoulder keeps only the stock to leave.
 note: Held region (operation 'Finish'): no part of the tool comes within 0.500 mm of the held regions at both ends of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear.
 note: Tool load: the removal rate over the job is 688 mm³/min on average over the cutting time, 2113 mm³/min at most (operation 'Rough').
-summary: operation 'Rough': 16296 moves, cut length 17065.4 mm, A travel 100615.0 deg, 19 A unwinds, programmed time 1:03:02, estimated time 1:03:02
-summary: operation 'Finish': 1078 moves, cut length 795.9 mm, A travel 5727.4 deg, 0 A unwinds, programmed time 3:47, estimated time 3:47
-estimate: 1:06:49 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 1 tool change taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
+summary: operation 'Rough': 16296 moves, cut length 17065.4 mm, A travel 100615.0 deg, 19 A unwinds, programmed time 1:03:00, estimated time 1:03:00
+summary: operation 'Finish': 1078 moves, cut length 795.9 mm, A travel 5727.4 deg, 0 A unwinds, programmed time 3:39, estimated time 3:39
+estimate: 1:06:39 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 1 tool change taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
 short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
   01-setup-1.nc: 12858 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 2922.3 s, toolpath 2922.0 s)
 checks before writing the G-code:
-warning: Tool length (tool 'Z1 O-flute 3.175x25', setup 'Setup 1'): tool 1 may be too long to clear the workholding within the Z travel: with the stick-out of 29.300 mm the tool library gives, its tip can rise at most 42.700 mm above the axis, inside the minimum clearance radius of 45.000 mm, so no safe Z clears both the chuck, jaws, headstock or tailstock and the top of the Z travel. Use a shorter tool, and check the clearance over the chuck and the Z travel on your machine before running. The recommended minimum is 45 mm. This must be checked before machining. A possible collision: acknowledge it before the files are written
 warning: Operation 'Rough' has not been simulated. Run the simulation to see what it removes.
 warning: Operation 'Finish' has not been simulated. Run the simulation to see what it removes.
-warning: writing with 1 possible collision acknowledged for this run: check each before running the program
 wrote out/first_cut/first-cut-setup-sheet.html
 wrote out/first_cut/first-cut-setup-sheet.pdf
 projects/first_cut: 2 toolpath groups, 1 G-code files
 Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
-
-=== first_cut: the same without the acknowledgement
-checks before writing the G-code:
-warning: Tool length (tool 'Z1 O-flute 3.175x25', setup 'Setup 1'): tool 1 may be too long to clear the workholding within the Z travel: with the stick-out of 29.300 mm the tool library gives, its tip can rise at most 42.700 mm above the axis, inside the minimum clearance radius of 45.000 mm, so no safe Z clears both the chuck, jaws, headstock or tailstock and the top of the Z travel. Use a shorter tool, and check the clearance over the chuck and the Z travel on your machine before running. The recommended minimum is 45 mm. This must be checked before machining. A possible collision: acknowledge it before the files are written
-warning: Operation 'Rough' has not been simulated. Run the simulation to see what it removes.
-warning: Operation 'Finish' has not been simulated. Run the simulation to see what it removes.
-Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
-error: This result has 1 possible collision that must be acknowledged before the files are written: Tool length (tool 'Z1 O-flute 3.175x25', setup 'Setup 1'): tool 1 may be too long to clear the workholding within the Z travel: with the stick-out of 29.300 mm the tool library gives, its tip can rise at most 42.700 mm above the axis, inside the minimum clearance radius of 45.000 mm, so no safe Z clears both the chuck, jaws, headstock or tailstock and the top of the Z travel. Use a shorter tool, and check the clearance over the chuck and the Z travel on your machine before running. The recommended minimum is 45 mm. This must be checked before machining. Read them, then acknowledge them to write the files. Pass --acknowledge-collision-warnings to write them.
-
+exit 0

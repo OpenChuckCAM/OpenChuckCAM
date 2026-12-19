@@ -23,6 +23,13 @@ x = 117.990234375
 y = 17.5
 z = 17.5
 
+[clearance]
+radius = 35.0
+safe_z = 35.0
+
+[clearance_rules]
+min_radius = 35.0
+
 [workholding.start]
 length = 68.0
 

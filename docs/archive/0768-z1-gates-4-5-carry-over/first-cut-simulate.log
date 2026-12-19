@@ -9,16 +9,16 @@ note: Shoulders (operation 'Finish'): the part has 3 steps across the rotary axi
 note: Held region (operation 'Finish'): no part of the tool comes within 0.500 mm of the held regions at both ends of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear.
 note: Tool load (operation 'Finish', tool 'Z1 O-flute 3.175x25'): the heaviest cut section is 13.09 mm² (limit 6.35), with up to 19.71 mm of flute in the material; removal rate 139 mm³/min on average over the cutting time, 5884 mm³/min at most.
 note: Tool load: the removal rate over the job is 656 mm³/min on average over the cutting time, 5884 mm³/min at most (operation 'Finish').
-summary: operation 'Rough': 16296 moves, cut length 17065.4 mm, A travel 100615.0 deg, 19 A unwinds, programmed time 1:03:02, estimated time 1:03:02
-summary: operation 'Finish': 1078 moves, cut length 795.9 mm, A travel 5727.4 deg, 0 A unwinds, programmed time 3:47, estimated time 3:47
-estimate: 1:06:49 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 1 tool change taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
+summary: operation 'Rough': 16296 moves, cut length 17065.4 mm, A travel 100615.0 deg, 19 A unwinds, programmed time 1:03:00, estimated time 1:03:00
+summary: operation 'Finish': 1078 moves, cut length 795.9 mm, A travel 5727.4 deg, 0 A unwinds, programmed time 3:39, estimated time 3:39
+estimate: 1:06:39 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 1 tool change taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
   setup 'Setup 1': 1000 x 350 columns, 13.1 MB; material 122500.0 -> 93746.4 mm3
-    operation 'Rough': 16296 moves, 464371 poses, removed 28390.3 mm3
+    operation 'Rough': 16296 moves, 464171 poses, removed 28390.3 mm3
       tool load: heaviest cut section 3.46 mm2 (limit 6.35, 0 stretches past it); removal rate 688 mm3/min on average over the cutting time, 2113 at most
-    operation 'Finish': 1078 moves, 28675 poses, removed 363.4 mm3
+    operation 'Finish': 1078 moves, 27875 poses, removed 363.4 mm3
       tool load: heaviest cut section 13.09 mm2 (limit 6.35, 26 stretches past it); removal rate 139 mm3/min on average over the cutting time, 5884 at most
     against the part: 6492544 surface samples, 730452 counted
       most material left: 0.5018 mm at (115.990, 4.957, 0.653)
       deepest overcut: 0.0457 mm at (93.997, -11.946, -1.135)
-simulated in 16.6 s
+simulated in 20.0 s
 exit 0

@@ -1,10 +1,10 @@
 # 0768: Makera Z1 gates 4 and 5 for the release after 0.55: what carries over from 0.55, firmware 1.1.4, and the test protocol and record (GC-09, OP-13, NFR-12; lane VERIFY-CARRYOVER)
 
-- **Status:** Proposed by lane VERIFY-CARRYOVER on 19 Dec 2026. It changes no requirement, no architecture and no program behaviour. The record sections are empty until the session is run; the results are added to this record, and the owner accepts it after that or as the plan, as the owner chooses.
+- **Status:** Proposed by lane VERIFY-CARRYOVER on 19 Dec 2026. The owner answered the owner decisions on 19 Dec 2026 (*Owner decisions*, OD-5 still open). It changes no requirement and no architecture. On the owner's decision OD-1 it changes one test project, the first-cut setup's clearance, and that project's two golden programs. The record sections are empty until the session is run; the results are added to this record, and the owner accepts it after that or as the plan, as the owner chooses.
 - **Date:** 19 Dec 2026.
-- **Commits compared:** release 0.55.0, tag `app-v0.55.0`, `57b8ac1bf468c8a714b780a9c38c9694dcecc299` (its Z1 programs are those of `v0.55.0-rc3`, `aa73540`, which ran on the machine), against the nightly of 18 Dec 2026, `11814e879b996dce20e831335e071faa247ad6a4` (OpenChuckCAM 0.92.0, pre-release channel). `main` at `a46940fc` has the same Z1 programs, posts, Z1 profile, Z1 tools and reference projects as that nightly.
-- **Release candidate covered:** not built yet. Step PRE-03 repeats the comparison on its commit before anything runs on the machine.
-- **Open items:** adds OI-2362 (the firmware 1.1.4 confirmation), OI-2363 (the first-cut Finish tool-load warning) and OI-2364 (the first-cut tool's stick-out against safe Z 45). Names OI-2152, OI-992, OI-933, OI-2144 and OI-2154 as still open. See *Open items* below.
+- **Commits compared:** release 0.55.0, tag `app-v0.55.0`, `57b8ac1bf468c8a714b780a9c38c9694dcecc299` (its Z1 programs are those of `v0.55.0-rc3`, `aa73540`, which ran on the machine), against the nightly of 18 Dec 2026, `11814e879b996dce20e831335e071faa247ad6a4` (OpenChuckCAM 0.92.0, pre-release channel). `main` at `d72f4920` has the same Z1 programs, posts, Z1 profile, Z1 tools and reference projects as that nightly. The first-cut program is the one exception, changed on this record's branch by the owner's decision OD-1 (safe Z 35 mm): it is the nightly's program with 55 rapid lines changed (*The first-cut program after OD-1*).
+- **Release candidate covered:** not built yet. Steps PRE-03 and PRE-03a repeat the comparison on its commit before anything runs on the machine.
+- **Open items:** adds OI-2365 (the firmware 1.1.4 confirmation) and OI-2366 (the first-cut Finish tool-load warning), and adds and closes OI-2367 (the first-cut tool's stick-out against safe Z 45, settled by OD-1). Names OI-2152, OI-992, OI-933, OI-2144 and OI-2154 as still open. See *Open items* below.
 - **Raw evidence:** [archive/0768-z1-gates-4-5-carry-over](../archive/0768-z1-gates-4-5-carry-over/README.md): the comparison output, the scripts that made it, the firmware diff and the simulation and posting logs.
 
 Generated G-code is the user's to verify before it is run on a machine (NFR-12). This record says what was compared and what was observed. It does not verify any program as safe, for the owner's Makera Z1 or any other machine. Every program is read before it is run.
@@ -17,7 +17,8 @@ For the owner's acceptance:
 2. **Three programs are air cut:** `lobed` (every cutting position moved), `face_flow` (new stay-down links, and never air cut; the owner may strike it, decision OD-3) and the first-cut program (a new program).
 3. **Gate 5 is run in full** on the stepped first-cut part. It has never passed: the 0.55.0 result was partial and waived for that release only ([decision 0653](0653-verification-report-for-release-0-55-0.md)), and OI-2152 is the repeat.
 4. **Firmware 1.1.4.** The machine facts measured on firmware 1.1.2 and 1.1.3 are carried over on the evidence of the source diff (*Firmware 1.1.3 to 1.1.4*): no code that reads or runs G-code changed. Because the shipped binary cannot be compared with the source, and the safe-practice checklist asks for the recheck on any firmware other than 1.1.2 or 1.1.3, the session starts with a short confirmation (Part FW, about 25 minutes). The owner may waive it (decision OD-5).
-5. **This record is the test protocol and the test record.** Its *Verification* section is filled in at the computer and at the machine. The release's verification report cites it.
+5. **The first-cut setup's clearance is 35 mm** (the owner's decision OD-1, 19 Dec 2026): a safe cylinder and safe Z of 35 mm, with 35 mm as that setup's own minimum clearance. The Z1 profile's 45 mm is a conservative limit for the chuck fully open and stays the default for every other project. At 35 mm tool 104 fits under the Z travel at its library stick-out, and the project posts with nothing to acknowledge. The first-cut program changes in its rapid heights only and goes through gates 1 to 3 again before its air cut.
+6. **This record is the test protocol and the test record.** Its *Verification* section is filled in at the computer and at the machine. The release's verification report cites it.
 
 ## Context
 
@@ -72,16 +73,16 @@ For the nine programs in the first rows the move counts, the range of X, Y, Z an
 
 No post template change alters a motion word: for the reference jobs the Z1 post's output changed only in the wrapped comment. The Z1 machine profile changed only in its file-format number. Tool 104 gained a stick-out value in the library (29.3 mm), which changes a warning and no program.
 
-### The programs to be run, as posted by the nightly
+### The programs to be run
 
-Facts the protocol quotes (`program-facts.txt` in the evidence folder). The release candidate's programs must show the same (step PRE-07).
+Facts the protocol quotes (`program-facts.txt` in the evidence folder): `sphere`, `lobed` and `face_flow` as the nightly posted them, and the first-cut program as it is after OD-1 (safe Z 35), posted by the nightly's CLI from the changed project. The release candidate's programs must show the same (step PRE-07).
 
 | | `sphere` (control) | `lobed` | `face_flow` | first cut |
 | --- | --- | --- | --- | --- |
 | Lines | 742 | 1822 | 1542 | 12,896 |
 | Rapids / fed moves | 3 / 722 | 3 / 1802 | 4 / 1522 | 1274 / 11,583 |
 | Tool lines | `M5`, `T1 M6`, `S12000 M3` | the same | the same | `M5`, `T1 M6`, `S10000 M3`; `S10000 M3` again at line 12,026 |
-| First rapid | `G0 X-10.000 Y0.000 Z45.000 A0.000` | `G0 X0.000 Y-2.816 Z45.000 A14.057` | `G0 X21.518 Y0.172 Z45.000 A101.692` | `G0 X70.469 Y0.000 Z45.000 A135.000` |
+| First rapid | `G0 X-10.000 Y0.000 Z45.000 A0.000` | `G0 X0.000 Y-2.816 Z45.000 A14.057` | `G0 X21.518 Y0.172 Z45.000 A101.692` | `G0 X70.469 Y0.000 Z35.000 A135.000` |
 | Rapid down, then plunge | `Z12.000`, `G1 Z4.177 F150.0` | `Z14.230`, `G1 Z9.748 F150.0` | `Z21.999`, `G1 Z14.788 F149.9` | `Z25.618`, `G1 Z23.761 F300.1` |
 | X range | -10 to 10 | 0 to 20 | 21.518 to 60.223 | 70.093 to 95.912 |
 | Y range | 0 | -2.893 to 2.893 | 0 to 1.212 | 0 |
@@ -89,18 +90,43 @@ Facts the protocol quotes (`program-facts.txt` in the evidence folder). The rele
 | A range | 0 to 3600 | 14.057 to 3614.057 | 64.628 to 216.849 | -166.419 to 6120 |
 | Largest F | 464.0 | 542.5 | 599.8 | 865.2 |
 | `G92.4 A0 S0` lines | 1 | 1 | none | 21 |
-| Time on the setup sheet | 2:13 | 2:25 | 1:09 | Rough 1:03:02, Finish 3:47, 1:06:49 in all |
-| End block | `G0 Z45.000`, `G92.4 A0 S0`, `M5`, `G53 G0 Z-3`, `G28`, `M2` | the same | the same without the `G92.4` line | as `sphere` |
+| Safe Z (every full retract) | 45 | 45 | 45 | 35 |
+| Time on the setup sheet | 2:13 | 2:25 | 1:09 | Rough 1:03:00, Finish 3:39, 1:06:39 in all |
+| End block | `G0 Z45.000`, `G92.4 A0 S0`, `M5`, `G53 G0 Z-3`, `G28`, `M2` | the same | the same without the `G92.4` line | as `sphere`, with `G0 Z35.000` |
 
 Two things in the first-cut program that a reader will notice:
 
-- **Rapids go below the stock's surface.** 1274 rapids, the lowest at Z 6.037, where the stock's corners reach 24.7 mm from the axis. They re-enter space that roughing has already cleared. The 0.55.0 program did the same (lowest rapid Z 6.003) and was cut at rc3. The check is the simulation (step PRE-10): it fails if a rapid removes material.
-- **Posting needs an acknowledgement.** `drilling`, `face_flow` and the first-cut project each stop at a possible-collision warning until it is acknowledged (`post-warnings.log`). The first-cut one is the tool's stick-out, below.
+- **Rapids go below the stock's surface.** 1274 rapids, the lowest at Z 6.037, where the stock's corners reach 24.7 mm from the axis. They re-enter space that roughing has already cleared. The 0.55.0 program did the same (lowest rapid Z 6.003) and was cut at rc3. The check is the simulation (step PRE-11): it fails if a rapid removes material.
+- **Unwinds below the safe Z.** 19 of the 21 `G92.4 A0 S0` lines come between roughing layers, after a lift to a link height between Z 19.5 and Z 25.6, not after a full retract. The 0.55.0 program that ran at rc3 did the same.
+
+Posting `drilling` and `face_flow` needs an acknowledgement: each stops at a possible-collision warning until it is acknowledged (`post-warnings.log`). The first-cut project needed one too until OD-1 (its tool's stick-out, below); it now posts with none.
 
 ### Two findings on the first-cut program
 
-1. **Safe Z against tool 104.** The program rapids at Z 45. The tool library gives tool 104 a stick-out of 29.3 mm, and with that the tip can rise only 42.7 mm above the axis before the Z travel ends. With a stick-out of L mm the machine Z at safe Z is -73.000 + L + 45, which must stay below the -1.0 soft limit, so L must be 27 mm or less ([decision 0649](0649-the-z1-profile-takes-the-firmware-1-1-3-measurements.md), Verification). The cut is 19.7 mm deep at most. At rc3 the safe Z was lowered to 35 after the air cut, so the program cut was not the program air cut. The default offered: fit the tool at a measured 22 to 26 mm and cut the air-cut program unchanged (decision OD-1, OI-2364).
-2. **A tool-load warning on Finish, not recorded anywhere.** `openchuck-cli simulate` on the nightly's first-cut project warns that 26 stretches of the Finish path have a cut section above the 6.35 mm² limit; the heaviest is 13.09 mm² at X 70.309, with 19.71 mm of the 25 mm flute in the material (`first-cut-simulate.log`). The cutting moves are the same as when the stepped part was built; the warning arrived later with the tool-load check. From the G-code: roughing starts its turn beside the held stock at A 60 (X 70.104) and finishing starts its turn at A 194 (X 70.093), and both move along X as they turn, so over its first turn the finishing pass runs up to 0.73 mm nearer the held stock than roughing reached at the same angle. It takes a thin slice the full height of the groove beside the tab, at X 68.5 to 72. That is not at any measuring station. The other simulation figures are as the instructions expect (most material left 0.50 mm, deepest overcut 0.046 mm). Whether a single-flute 3.175 mm tool should take a slice 19.7 mm high in tooling board is the owner's call (decision OD-2, OI-2363). A change to the project sends the program back through gates 1 to 4.
+1. **Safe Z against tool 104, settled by OD-1.** As the nightly builds it, the program rapids at Z 45. The tool library gives tool 104 a stick-out of 29.3 mm, and with that the tip can rise only 42.7 mm above the axis before the Z travel ends. With a stick-out of L mm the machine Z at a safe Z of S is -73.000 + L + S, which must stay below the -1.0 soft limit ([decision 0649](0649-the-z1-profile-takes-the-firmware-1-1-3-measurements.md), Verification). At S 45, L must be 27 mm or less, so the project posted only with the warning acknowledged. At rc3 the safe Z was lowered to 35 after the air cut, so the program cut was not the program air cut. The owner's decision (OD-1): the setup's clearance is 35 mm. At S 35, L may be up to 37 mm, the library's 29.3 mm puts the collet face at machine Z -8.7, and the warning is gone. See *The first-cut program after OD-1*.
+2. **A tool-load warning on Finish, not recorded anywhere.** `openchuck-cli simulate` on the first-cut project (the nightly's, and the same after OD-1) warns that 26 stretches of the Finish path have a cut section above the 6.35 mm² limit; the heaviest is 13.09 mm² at X 70.309, with 19.71 mm of the 25 mm flute in the material (`first-cut-simulate.log`). The cutting moves are the same as when the stepped part was built; the warning arrived later with the tool-load check. From the G-code: roughing starts its turn beside the held stock at A 60 (X 70.104) and finishing starts its turn at A 194 (X 70.093), and both move along X as they turn, so over its first turn the finishing pass runs up to 0.73 mm nearer the held stock than roughing reached at the same angle. It takes a thin slice the full height of the groove beside the tab, at X 68.5 to 72. That is not at any measuring station. The other simulation figures are as the instructions expect (most material left 0.50 mm, deepest overcut 0.046 mm). Whether a single-flute 3.175 mm tool should take a slice 19.7 mm high in tooling board was the owner's call: accepted for tooling board (decision OD-2, OI-2366).
+
+### The first-cut program after OD-1
+
+The change is to the committed project only: the first-cut setup file gains a clearance of radius 35 mm and safe Z 35 mm, and a minimum clearance radius of 35 mm set for this setup (the CLI's `setup "Setup 1" --clearance 35,35 --min-clearance 35`; with the clearance alone the setup is flagged, because the safe cylinder is inside the machine's 45 mm minimum). The Z1 profile is not changed, so no other program changes.
+
+| | Before (the nightly) | After OD-1 |
+| --- | --- | --- |
+| Setup check | no problems found | no problems found |
+| Posting | stops at the Tool length warning until acknowledged | writes with nothing to acknowledge |
+| Lines; rapids / fed moves | 12,896; 1274 / 11,583 | the same |
+| Fed moves (every `G1` and its F word) | | unchanged, line for line |
+| Full retracts | 5 x `G0 Z45.000`, and the first rapid at Z45.000 | 5 x `G0 Z35.000`, and the first rapid at Z35.000 |
+| Roughing link rapids | | 49 of them move by 0.001 or 0.002 mm, 46 up and 3 down (for example 31 x `G0 Z19.741` become `G0 Z19.742`) |
+| Operation comments | about 3782 s, about 227 s | about 3780 s, about 219 s |
+| Setup-sheet times | 1:03:02, 3:47, 1:06:49 | 1:03:00, 3:39, 1:06:39 |
+| Simulation | most left 0.5018 mm, deepest overcut 0.0457 mm, Finish tool-load warning | the same figures and the same warning |
+
+55 program lines change in each of the two golden programs (Makera Z1 and LinuxCNC), all of them `G0` lines, and the two operation comments. Why the link rapids move by a thousandth or two was not traced; they are rapids in space roughing has already cleared, and the simulation result is unchanged.
+
+What 35 mm rests on: the stock is 35 mm square, so its corners are 24.7 mm from the axis and the tool passes 10.3 mm above them at safe Z. The chuck grips the stock's own section, so its jaws are not opened wider than the stock needs, where the profile's 45 mm assumes them reversed and fully open. The software does not know the chuck's or the tailstock's real shape: the clearance over them at Z 35 is checked on the machine by hand before the air cut and before the cut (steps MS-10 and FC-22). The rc3 cut already ran at safe Z 35.
+
+Because the program changed, it goes back to gate 1. Gates 1 and 2 (the golden comparison at 1, 2 and all threads, and the replay against the toolpath) passed locally (*Verification of the first-cut change*). Gate 3, the LinuxCNC replay of its thirteen bounded chunks, runs in CI and is read at step PRE-02 on the release candidate's commit.
 
 ## What carries over, and why
 
@@ -120,7 +146,7 @@ Two things in the first-cut program that a reader will notice:
 | --- | --- |
 | `lobed` air cut | Every cutting position moved, by up to 0.68 mm. It is the one reference program that moves X, Y, Z and A together, and its timing was not re-run at rc3 (step B-05 was skipped) |
 | `face_flow` air cut | New fed links, among them A-only moves; the program was never air cut (it was not one of the ten). Owner's choice (OD-3) |
-| First-cut air cut | A new program. The 0.55.0 air cut was of the cone program |
+| First-cut air cut | A new program, and changed again by OD-1. The 0.55.0 air cut was of the cone program |
 | Gate 5 | Never passed. The part, the tool plan and the measuring method are new (decision 0680, OI-2152) |
 | Firmware 1.1.4 confirmation | The checklist's rule, and the binary cannot be checked against the source |
 
@@ -151,29 +177,32 @@ Part FW meets point 3 with the SP-12 program (about 10 minutes of motion) and ad
 
 ## Owner decisions before the machine session
 
-Each has a proposed default. The owner writes the decision and the date. Parts AC and FC do not start until OD-1 to OD-4 are filled in.
+Each had a proposed default. The owner answered on 19 Dec 2026; OD-5 is open until the owner has seen what Part FW involves. Parts AC and FC do not start until OD-5 is filled in as well.
 
 | ID | Question | Proposed default | Owner's decision, date |
 | --- | --- | --- | --- |
-| OD-1 | Tool 104's stick-out for gate 5 (OI-2364) | Fit it at a measured 22.0 to 26.0 mm from the collet face and cut the air-cut program unchanged. The posting warning (29.3 mm from the library) is read and acknowledged. The alternative, a lower safe Z in the project, makes a new program that goes through gates 1 to 4 again | |
-| OD-2 | The Finish tool-load warning (OI-2363) | Accept it for this cut in tooling board, hold the feed override at the controller's lowest setting through the first turn of Finish (step FC-33), and record what the cut sounded like there. The alternative is a project change and gates 1 to 4 again | |
-| OD-3 | Is `face_flow` air cut? | Yes: 1 minute 9 seconds, and it is the only reference program with the new stay-down links | |
-| OD-4 | Feed override for the first run of a program that has not been air cut (`lobed`, `face_flow`, first cut) | The checklist asks for 10 % or less. The owner reported on 25 Oct 2026 that the controller's lowest setting is 50 %, and the rc3 runs were at 100 %. Default: the controller's lowest setting for the first 20 lines, then 100 % if nothing is unexpected, with the setting recorded. This is a recorded deviation from the checklist unless the controller offers 10 % | |
-| OD-5 | Part FW (firmware confirmation) | Run it. To waive it, write the reason here; the firmware analysis above is then the only evidence for 1.1.4 | |
-| OD-6 | G54 Y and Z for gate 5 | Measure the axis at the middle of the part with the probe on the 10 mm rod, at A0 and A180, and set G54 Y and Z from it (steps FC-05 to FC-11, about 25 minutes). The rc3 values are compared, not reused. The alternative, Makera's own routine alone, left the axis 0.067 mm from work Z 0 at the part at rc3, which is more than the ±0.05 mm limit on a radius | |
+| OD-1 | Tool 104's stick-out against safe Z 45 for gate 5 (OI-2367) | Fit it at a measured 22.0 to 26.0 mm from the collet face and cut the air-cut program unchanged, with the posting warning acknowledged. The alternative, a lower safe Z in the project, makes a new program that goes through gates 1 to 4 again | **Move the Z height to 35 mm; 45 mm is a conservative limit assuming a fully open chuck.** 19 Dec 2026. Applied to the first-cut setup (clearance radius and safe Z 35, minimum clearance 35 for that setup); the Z1 profile's default stays 45. The tool is fitted at the library's stick-out, 29.3 mm |
+| OD-2 | The Finish tool-load warning (OI-2366) | Accept it for this cut in tooling board, hold the feed override at the controller's lowest setting through the first turn of Finish (step FC-33), and record what the cut sounded like there. The alternative is a project change and gates 1 to 4 again | **Accept for tooling board.** 19 Dec 2026. Step FC-33 keeps the override at 50 % through the first turn of Finish and records the cut there |
+| OD-3 | Is `face_flow` air cut? | Yes: 1 minute 9 seconds, and it is the only reference program with the new stay-down links | **Yes.** 19 Dec 2026 |
+| OD-4 | Feed override for the first run of a program that has not been air cut (`lobed`, `face_flow`, first cut) | The checklist asks for 10 % or less. Default: the controller's lowest setting for the first 20 lines, then 100 % if nothing is unexpected, with the setting recorded | **The lowest that Makera offers is 50 %.** 19 Dec 2026. First runs start at 50 % for the first 20 lines, then 100 % if nothing is unexpected. This is a standing deviation from the safe-practice checklist's "10 % or less", recorded here; the checklist itself is not edited in this change |
+| OD-5 | Part FW (firmware confirmation) | Run it. To waive it, write the reason here; the firmware analysis above is then the only evidence for 1.1.4 | Open. The owner asked on 19 Dec 2026 what it involves: about 25 minutes at the start of the first machine session, with no tool and no material (see *Part FW*) |
+| OD-6 | G54 Y and Z for gate 5 | Measure the axis at the middle of the part with the probe on the 10 mm rod, at A0 and A180, and set G54 Y and Z from it (steps FC-05 to FC-11, about 25 minutes). The rc3 values are compared, not reused. The alternative, Makera's own routine alone, left the axis 0.067 mm from work Z 0 at the part at rc3, which is more than the ±0.05 mm limit on a radius | **As proposed.** 19 Dec 2026 |
 
 ## Alternatives considered
 
 - **Air cut all twelve programs again on the release candidate.** About 40 minutes more at the machine for nine programs whose every motion word is unchanged. It would show nothing the comparison does not. It stays the fallback for any program that step PRE-03 finds changed.
 - **Carry `lobed` over as well.** Rejected: its positions moved by up to 0.68 mm, and gate 4 is a check of motion. The envelope is nearly the same, but "nearly the same motion" is not what ran on the machine.
 - **Rely on the firmware source alone.** The source says nothing that runs a program changed. It is offered as the waiver OD-5, not as the default, because the binary cannot be compared with the source and the owner-accepted checklist asks for the recheck.
+- **Keep safe Z 45 and fit tool 104 shorter** (the default first offered for OD-1). Not chosen by the owner: 45 mm is a conservative figure for a fully open chuck, and a tool fitted 22 to 26 mm out for a 19.7 mm deep cut leaves little room above the stock.
+- **Lower the Z1 profile's default safe Z to 35.** Not done: the owner's reason is about this set-up (the chuck closed on a 35 mm stock). A profile change would move the retract height of all eleven reference programs and void the nine carry-overs. It is the owner's to ask for if 35 mm is meant as the machine's default.
 - **Reuse the G54 Y and Z set at rc3.** Rejected: the Z value belongs to the probe as it sat in the collet that day. Measuring the axis again at one station takes 25 minutes and removes the assumption.
 - **A protocol document of its own at the `docs/` root.** The rule is that verification notes live in the task's decision record and raw evidence in `docs/archive/` (AGENTS.md, "Verification notes and raw evidence"), so the protocol and the record are this record's Verification section.
 
 ## Consequences
 
-- No code, post, profile or project changes.
-- When the session has run, its results are written into this record and its evidence added to the folder. On a gate 5 pass OI-2152 closes. On a Part FW pass OI-2362 closes, and the safe-practice checklist, the air-cut procedure and the Z1 profile's notes are updated to name firmware 1.1.4, with the owner's agreement (they are owner-reviewed documents).
+- The first-cut project's setup file and its two golden programs change (OD-1), with the end-to-end test that builds and checks them (`apps/openchuck-cli/tests/e2e.rs`). No product code, post or machine profile changes.
+- The first-cut project now posts without `--acknowledge-collision-warnings`. The step-by-step gate instructions (W4, P2) and `docs/reference-jobs.md` describe the older state; the reference-jobs page is updated in this change and the instructions stay with OI-2154.
+- When the session has run, its results are written into this record and its evidence added to the folder. On a gate 5 pass OI-2152 closes. On a Part FW pass OI-2365 closes, and the safe-practice checklist, the air-cut procedure and the Z1 profile's notes are updated to name firmware 1.1.4, with the owner's agreement (they are owner-reviewed documents).
 - The release's verification report (work breakdown slice 20 item 13) cites this record for gates 4 and 5, and the release checklist's line "The Makera Z1 air cut has been run" (`docs/releasing.md`) is answered by it.
 - The step-by-step gate instructions are not edited here (OI-2154). Where they differ from this record's protocol, the protocol has the current values.
 
@@ -197,7 +226,7 @@ Each has a proposed default. The owner writes the decision and the date. Parts A
 
 ```mermaid
 flowchart TD
-    PRE["Part PRE: at the computer.<br/>Build, programs, comparison, reading, simulation"] --> same{"PRE-03: same programs<br/>as the nightly analysed?"}
+    PRE["Part PRE: at the computer.<br/>Build, programs, comparison, reading, simulation"] --> same{"PRE-03, PRE-03a: the programs<br/>analysed in this record?"}
     same -- no --> redo["Stop. Classify the changed programs again<br/>and amend this record"]
     same -- yes --> MS["Part MS: start of each machine session.<br/>Checklist, firmware version, G54"]
     MS --> fw{"Firmware 1.1.4,<br/>OD-5 not waived?"}
@@ -233,15 +262,16 @@ Run from a checkout of the release candidate's commit. A failure here stops ever
 | --- | --- | --- | --- |
 | PRE-01 | Open the release candidate. Choose **Help > About OpenChuckCAM**, press **Copy build information** and paste it into the record header. In a terminal run the installed `openchuck-cli --version` | The same text from both. The version and commit are the release candidate's. **Uncommitted changes: no**. The About window shows the notice that generated G-code must be verified by the user | |
 | PRE-02 | On GitHub, open the commit of PRE-01 and read its checks | `CI required checks` passed. Every share of `Gate 3 (LinuxCNC simulator)` passed. Write down any job that did not run and why | |
-| PRE-03 | In the checkout: `git fetch origin` then `git diff --stat 11814e879b996dce20e831335e071faa247ad6a4 <commit of PRE-01> -- testdata/golden/reference testdata/golden/first_cut testdata/projects crates/openchuck-post/posts/makera-z1 crates/openchuck-project/machines/makera-z1.toml crates/openchuck-project/defaults/z1` | **It prints nothing.** The release candidate has the programs, post, Z1 profile, Z1 tools and reference projects analysed in this record. If it prints any file: stop. The carry-over is not established for that file; classify it again (`classify.py`, evidence folder) and amend this record before the machine session | |
+| PRE-03 | In the checkout: `git fetch origin` then `git diff --stat 11814e879b996dce20e831335e071faa247ad6a4 <commit of PRE-01> -- testdata/golden/reference testdata/golden/first_cut testdata/projects crates/openchuck-post/posts/makera-z1 crates/openchuck-project/machines/makera-z1.toml crates/openchuck-project/defaults/z1` | **It lists exactly three files, all of the first cut (OD-1):** `testdata/golden/first_cut/first_cut_linuxcnc.ngc` (114 changed lines: 57 added, 57 removed), `testdata/golden/first_cut/first_cut_makera-z1.nc` (the same) and `testdata/projects/first_cut/setups/99cdebaf-7021-42c1-82f4-1d7339902e4c.toml` (7 added; git may shorten this path with `...`). The release candidate has the programs, post, Z1 profile, Z1 tools and reference projects analysed in this record. If it lists any other file, or other counts: stop. The carry-over is not established for that file; classify it again (`classify.py`, evidence folder) and amend this record before the machine session | |
+| PRE-03a | The first-cut program against the nightly's (block *PRE-03a commands* below) | The first command prints 7 added lines: `[clearance]`, `radius = 35.0`, `safe_z = 35.0`, `[clearance_rules]`, `min_radius = 35.0` and two empty lines. The second prints the two operation comment lines, old and new (four lines), and nothing else: every other changed line of the program is a `G0` rapid. If it prints any other line: stop | |
 | PRE-04 | `git diff --stat app-v0.55.0 <commit of PRE-01> -- "testdata/golden/reference/*_makera-z1.nc" testdata/golden/first_cut/first_cut_makera-z1.nc` | Twelve files listed, as in the table *Result by program*: nothing new to classify once PRE-03 has passed. This step records that the baseline tag is the one compared | |
 | PRE-05 | Write the reference projects to a new, empty folder: `cargo run -p openchuck-cli --example sample_projects -- .\rc-projects` | Twelve project folders: `sphere`, `cone`, `groove`, `lobed`, `cone_axial`, `cone_indexed`, `cone_axial_lead`, `cone_held_tabs`, `drilling`, `swarf`, `face_flow`, `first_cut` | |
-| PRE-06 | Post every project with the installed release candidate (block *PRE-06 commands* below). For `drilling`, `face_flow` and `first_cut` the first command stops with "possible collision that must be acknowledged": read the warning, then run the second command | Nine projects post at once. Three need the acknowledgement, with these warnings and no other blocking message: `drilling`, Tool length (an assumed 45 mm stick-out); `face_flow`, the 3 mm ball's 8 mm flute against stock up to 12.017 mm above the tip; `first_cut`, Tool length ("with the stick-out of 29.300 mm the tool library gives, its tip can rise at most 42.700 mm above the axis"). Every log has a line "replay matches the toolpath". Each `rc-out\<job>` holds `01-setup-1.nc` and a setup sheet (HTML and PDF) | |
+| PRE-06 | Post every project with the installed release candidate (block *PRE-06 commands* below). For `drilling` and `face_flow` the first command stops with "possible collision that must be acknowledged": read the warning, then run the second command | Ten projects post at once, `first_cut` among them: its log has no line with "possible collision" or "Tool length". Two need the acknowledgement, with these warnings and no other blocking message: `drilling`, Tool length (an assumed 45 mm stick-out); `face_flow`, the 3 mm ball's 8 mm flute against stock up to 12.017 mm above the tip. Every log has a line "replay matches the toolpath". Each `rc-out\<job>` holds `01-setup-1.nc` and a setup sheet (HTML and PDF) | |
 | PRE-07 | Compare each posted program with its committed file (block *PRE-07 commands*) | Under every name, no line is printed: only the version line and the operation comment lines differ, and the command leaves those out | |
 | PRE-08 | Read the four programs to be run, in a text editor: `sphere`, `lobed`, `face_flow` (if OD-3 is yes) and `first_cut`. Check every item of the table *PRE-08: reading a program* for each | Every item as the table says, with the values of the table *The programs to be run* above. Read `sphere`, `lobed` and `face_flow` from the first line to the last. Read `first_cut` to line 220 (through the first unwind), lines 12,015 to 12,040 (the change from Rough to Finish) and the last 10 lines, and search it as the table says | |
 | PRE-09 | Read the setup sheet of each of the four (table *PRE-09: reading a setup sheet*). Then compute the hash of each program file: `certutil -hashfile .\rc-out\<job>\01-setup-1.nc SHA256` | Every item as the table says. The hash is the **SHA-256** on the sheet's *Program files* section, all 64 characters. Write the four hashes in the table *Program files* | |
-| PRE-10 | `openchuck-cli machine .\rc-projects\first_cut` | machine Makera Z1; travel machine X -207.000 to -1.000, Y -160 to -1, Z -102 to -1 mm; feeds X and Y 1200 mm/min, Z 600 mm/min, A 1800 deg/min; safe cylinder radius 45 mm, safe Z 45 mm; spindle 4000 to 13000 rpm; spindle to axis 72 mm; reference machine X -198.39 Y -124.39 Z -48.6; short blocks 7 ms over 32 blocks. Every value listed is marked confirmed | |
-| PRE-11 | `openchuck-cli simulate .\rc-projects\first_cut` (about 20 seconds). Keep the output | It ends with exit code 0 (`$LASTEXITCODE` prints 0). No line says OVERCUT or that a rapid removes material. "most material left: 0.50 mm" (0.5018 on the nightly). "deepest overcut: 0.046 mm" (0.0457). Rough: heaviest cut section 3.46 mm², 0 stretches past the limit. Finish: the tool-load warning of 26 stretches, heaviest 13.09 mm² at X 70.309: expected, decided by OD-2. Estimate 1:06:49 in all. Any other warning: write it down and stop | |
+| PRE-10 | `openchuck-cli machine .\rc-projects\first_cut`, then `openchuck-cli setup .\rc-projects\first_cut "Setup 1"` (with no other option it only prints the setup) | machine Makera Z1; travel machine X -207.000 to -1.000, Y -160 to -1, Z -102 to -1 mm; feeds X and Y 1200 mm/min, Z 600 mm/min, A 1800 deg/min; safe cylinder radius 45 mm, safe Z 45 mm; spindle 4000 to 13000 rpm; spindle to axis 72 mm; reference machine X -198.39 Y -124.39 Z -48.6; short blocks 7 ms over 32 blocks. Every value listed is marked confirmed. The setup prints "clearance: safe cylinder radius 35 mm, safe Z 35 mm above the axis", "minimum: clearance radius 35 mm (set for this setup)" and "checks: no problems found" | |
+| PRE-11 | `openchuck-cli simulate .\rc-projects\first_cut` (about 20 seconds). Keep the output | It ends with exit code 0 (`$LASTEXITCODE` prints 0). No line says OVERCUT or that a rapid removes material. "most material left: 0.50 mm" (0.5018 on the nightly). "deepest overcut: 0.046 mm" (0.0457). Rough: heaviest cut section 3.46 mm², 0 stretches past the limit. Finish: the tool-load warning of 26 stretches, heaviest 13.09 mm² at X 70.309: expected, decided by OD-2. Estimate 1:06:39 in all. Any other warning: write it down and stop | |
 | PRE-12 | Open `rc-projects\first_cut` in the application and press **Simulate**. Check the held regions and the tab, play the program through, and with the simulation's probe read the deviation at each station of the table *Simulated part* below. Use **Go to largest left**. Save a screenshot of the coloured part with the histogram and the worst values | No out-of-date banner. The tab and both held regions stay whole. No fed move below X 70.1 or above X 95.9. Finishing is one helical pass from X 70.1 to X 95.9, then one turn without moving along X at each of X 71.41, 81.59 and 89.59. The deviation at every station is about 0 (within ±0.05 mm). The largest material left is about 0.5 mm at the end of step 3, against the held end (X 98) | |
 | PRE-13 | Copy the four program files to a transfer folder under new names: `sphere_<version>.nc`, `lobed_<version>.nc`, `face_flow_<version>.nc`, `first_cut_<version>.nc`. Do not open and save them in an editor after PRE-09 | Four files. Renaming does not change a file's hash | |
 | PRE-14 | Get the SP-12 conventions program (only if Part FW will run): `git fetch origin spike/sp-12-z1-conventions`, then `cmd /c "git show 4b1ea01d5eb772e2663e6e6d8698ae671b2ff898:spikes/sp12/z1_conventions_test.cnc > z1_conventions_test.cnc"`, then `certutil -hashfile z1_conventions_test.cnc SHA256`. Read all 72 lines | The hash is `957a3d9eed751622dee89c6cf9b12b895213fd78c4dd505f433b5fa5599293c3`. The program is hand-written, has no tool change and never starts the spindle. It uses X 0 to 60, Z 30 and Z 60, pauses with `M600` before each step, and ends `G92.4 A0 S0`, `G1 A0 F600`, `G53 G0 Z-3`, `M5`, `G28`, `M2` | |
@@ -249,15 +279,25 @@ Run from a checkout of the release candidate's commit. A failure here stops ever
 **PRE-06 commands** (PowerShell; `openchuck-cli` is the installed release candidate's):
 
 ```powershell
-foreach ($p in 'sphere','cone','groove','lobed','cone_axial','cone_indexed','cone_axial_lead','cone_held_tabs','swarf') {
+foreach ($p in 'sphere','cone','groove','lobed','cone_axial','cone_indexed','cone_axial_lead','cone_held_tabs','swarf','first_cut') {
   openchuck-cli regenerate ".\rc-projects\$p" --post makera-z1 --tool-numbers keep --out ".\rc-out\$p" --setup-sheet *> ".\rc-out-$p.log"
 }
-foreach ($p in 'drilling','face_flow','first_cut') {
+foreach ($p in 'drilling','face_flow') {
   openchuck-cli regenerate ".\rc-projects\$p" --post makera-z1 --tool-numbers keep --out ".\rc-out\$p" --setup-sheet *> ".\rc-out-$p.log"
   Get-Content ".\rc-out-$p.log"      # read the warning it stops at
   openchuck-cli regenerate ".\rc-projects\$p" --post makera-z1 --tool-numbers keep --out ".\rc-out\$p" --setup-sheet --acknowledge-collision-warnings *> ".\rc-out-$p.ack.log"
 }
 Select-String -Path .\rc-out-*.log -Pattern 'replay matches the toolpath'
+Select-String -Path .\rc-out-first_cut.log -Pattern 'possible collision|Tool length'   # prints nothing
+```
+
+**PRE-03a commands** (`$rc` is the commit of PRE-01):
+
+```powershell
+$n = '11814e879b996dce20e831335e071faa247ad6a4'
+git diff $n $rc -- testdata/projects/first_cut
+git diff -U0 $n $rc -- testdata/golden/first_cut/first_cut_makera-z1.nc |
+  Select-String -Pattern '^[-+][^-+]' | Select-String -NotMatch -Pattern '^[-+]G0 '
 ```
 
 **PRE-07 commands:**
@@ -279,14 +319,15 @@ foreach ($p in 'sphere','cone','groove','lobed','cone_axial','cone_indexed','con
 | R2 | Lines 3 to 6 | The four notice comment lines, from "(This program has not been run on your machine. Check it)" to "(what the machine does.)" | Missing | | | | |
 | R3 | Lines 7 and 8 | `G90 G21 G17`, then `G54`, before any motion | Missing, `G20`, or another work offset | | | | |
 | R4 | `Select-String -Path <file> -Pattern 'G93'` | No match | Any `G93` | | | | |
-| R5 | Operation comments: `Select-String -Path <file> -Pattern '\(operation'` | One for `sphere`, `lobed` and `face_flow` (line 9). Two for `first_cut`: Rough at line 9, "about 3782 s", and Finish at line 12,025, "about 227 s", both tool T1 Z1 O-flute 3.175x25 | An operation missing or extra | | | | |
+| R5 | Operation comments: `Select-String -Path <file> -Pattern '\(operation'` | One for `sphere`, `lobed` and `face_flow` (line 9). Two for `first_cut`: Rough at line 9, "about 3780 s", and Finish at line 12,025, "about 219 s", both tool T1 Z1 O-flute 3.175x25 | An operation missing or extra | | | | |
 | R6 | Tool lines: `Select-String -Path <file> -Pattern '^(M5$\|M6\|T[0-9]\|S[0-9])'` | The *Tool lines* row of the table above, then a last `M5` in the end block. `first_cut` has exactly one `T1 M6` and no other tool number | Another tool number, `M6` with no `M5` before it, a speed of 0 | | | | |
-| R7 | The first `G0` | The *First rapid* row: at Z45.000 | A first rapid below Z 45 | | | | |
+| R7 | The first `G0` | The *First rapid* row: at the program's safe Z, Z45.000 (Z35.000 for `first_cut`) | A first rapid at any other height | | | | |
 | R8 | The next two lines | The *Rapid down, then plunge* row: the plunge has F 150 (F 300 for `first_cut`). In `first_cut` the Finish plunge at line 12,029, `G1 Z5.000`, has no F word: the feed in force is the `F300.0` of line 12,022 | A plunge with a larger F | | | | |
 | R9 | Largest F: scroll, or search for `F1[0-9][0-9][0-9]` | No match (the largest F is in the table; all are below 1200) | An F of 1200 or more | | | | |
-| R10 | `Select-String -Path <file> -Pattern 'G92.4' -Context 1,0` (it prints each match with the line before it) | The count in the table; each is `G92.4 A0 S0`. In `sphere` and `lobed` the line before it is `G0 Z45.000`. In `first_cut` the last two (lines 12,024 and 12,892) follow `G0 Z45.000`; the other 19 are between roughing layers and follow a move of Z alone, upward, clear of the cut: 12 are `G0 Z19.563`, one is `G0 Z23.354` and six are fed lifts to between Z 19.570 and Z 25.618. The 0.55.0 program that ran at rc3 had the same pattern. The line itself causes no motion | An unwind whose line before is not a move of Z alone | | | | |
+| R10 | `Select-String -Path <file> -Pattern 'G92.4' -Context 1,0` (it prints each match with the line before it) | The count in the table; each is `G92.4 A0 S0`. In `sphere` and `lobed` the line before it is `G0 Z45.000`. In `first_cut` the last two (lines 12,024 and 12,892) follow `G0 Z35.000`; the other 19 are between roughing layers and follow a move of Z alone, upward, clear of the cut: 12 are `G0 Z19.563`, one is `G0 Z23.354` and six are fed lifts to between Z 19.570 and Z 25.618. The 0.55.0 program that ran at rc3 had the same pattern. The line itself causes no motion | An unwind whose line before is not a move of Z alone | | | | |
 | R11 | Longest line | No line longer than 63 characters: `(Get-Content <file> \| Measure-Object -Property Length -Maximum).Maximum` prints 59 (60 for `first_cut`) | A longer line | | | | |
 | R12 | The last lines | The *End block* row | Anything else | | | | |
+| R12a | `first_cut` only, the safe Z: `Select-String -Path <file> -Pattern 'Z(35\.[0-9]*[1-9]\|3[6-9]\.\|[4-9][0-9]\.\|[0-9]{3})'`, then `(Select-String -Path <file> -Pattern '^G0 Z35\.000$').Count` | The first prints nothing: no Z word is above 35. The second prints 5 (lines 12,023, 12,873, 12,879, 12,885 and 12,891) | A Z word above 35, or another count | n/a | n/a | n/a | |
 | R13 | `first_cut` only: rapids below the stock | Rapids with Z between 6.037 and 25.618 are expected (1274 rapids in all). They are checked by PRE-11, which fails if a rapid removes material | PRE-11 did not end with exit code 0 | n/a | n/a | n/a | |
 
 **PRE-09: reading a setup sheet.**
@@ -294,12 +335,13 @@ foreach ($p in 'sphere','cone','groove','lobed','cone_axial','cone_indexed','con
 | # | Look for | Expect (first cut; the others give their own job's values) |
 | --- | --- | --- |
 | S1 | Traceability | Software version as PRE-01; the project fingerprint (copy it to *Program files*) |
-| S2 | Job | Machine Makera Z1; Operations 2; Tools used 1; Estimated time 1:06:49 |
+| S2 | Job | Machine Makera Z1; Operations 2; Tools used 1; Estimated time 1:06:39 |
 | S3 | Work offset | "G54, work zero 17.99 mm from the rotary reference point, on the rotary axis" |
+| S3a | Clearance | "radius 35 mm, safe Z 35 mm"; Minimum clearance "radius 35 mm (set for this setup)". (`sphere`, `lobed` and `face_flow`: 45 mm, from the machine) |
 | S4 | Stock | box, X 0.000 to 100.000 mm, Y -17.5 to 17.5, Z -17.5 to 17.5 mm; material Plastic. Part offset "part moved 90.99 mm" |
 | S5 | Workholding | Held at the start: 68 mm of the stock, X 0.000 to 68.000 mm, at the stock's own section. Held at the end: 2 mm of the stock, X 98.000 to 100.000 mm, at diameter 10 mm. One tab: X 68.000 to 73.000, cylinder, 10 mm, on the axis |
 | S6 | Tools | T1, Z1 O-flute 3.175x25, flat end, 3.175 mm, 1 flute, flute 25 mm, overall 42 mm |
-| S7 | Operations | Rough, rotary roughing, 10000 rpm, "tool data: Plastic", 1:03:02. Finish, helical finishing, 10000 rpm, "tool data: Plastic", 3:47 |
+| S7 | Operations | Rough, rotary roughing, 10000 rpm, "tool data: Plastic", 1:03:00. Finish, helical finishing, 10000 rpm, "tool data: Plastic", 3:39 |
 | S8 | Short blocks | Moves below the limit 0, for both operations |
 | S9 | Notes | The statement that generated G-code must be verified by the user |
 | S10 | Other sheets | `sphere` 2:13, `lobed` 2:25, `face_flow` 1:09, each one operation with T1 3 mm ball at 12000 rpm |
@@ -342,11 +384,13 @@ Do this at the start of each day at the machine, before Part FW, AC or FC.
 | MS-07 | Send `$#` and copy the G54 line and the tool length offset line into the record | G54 Y is -124.39. G54 X is -118.39 (the firmware's 80.000 mm X0 offset) or -115.34 (the owner's 83.050 mm). Write G54 Z as **gz** and the tool length offset as **t** | |
 | MS-08 | For Parts FW and AC only: work out **H = gz + t**, the machine Z of work Z 0 with nothing fitted. (At rc2: -48.567 + -24.433 = -73.000, the collet face on the axis line.) | H is between -73.1 and -61.1. Then the collet face is never below the programmed tip position, and Z 60 of the SP-12 program is machine Z H + 60, below the -1.0 soft limit. If H is outside that range, stop | |
 | MS-09 | For Parts FW and AC only: work out the machine X the programs reach: G54 X + the X range of each program to be run (table *The programs to be run*; the SP-12 program uses X 0 to 60) | Every value is between -207 and -1. The lowest is at least 30 mm to the +X side of the chuck face (the chuck face was at machine X -172 at rc3) | |
-| MS-10 | For Parts FW and AC only: clearance by hand. Jog Z up near the top. Send `G90`, `G54`, `G0 Z45`. Read machine Z (the machine-coordinate display, or `M114.2`). Jog X slowly over the whole range of MS-09 and jog A a full turn. Then, at the X of the lowest programmed Z of the programs to be run, send `G1 Z10 F300` and look, then `G0 Z45` | Machine Z at work Z 45 is H + 45 within 0.05. The spindle nose clears the chuck, the jaws, the rotary module and the tailstock over the whole X range, at Z 45 and at Z 10 | |
+| MS-10 | For Parts FW and AC only: clearance by hand. Jog Z up near the top. Send `G90`, `G54`, `G0 Z45`. Read machine Z (the machine-coordinate display, or `M114.2`). Jog X slowly over the whole range of MS-09 and jog A a full turn. Then, at the X of the lowest programmed Z of the programs to be run, send `G1 Z10 F300` and look, then `G0 Z45`. If the first-cut program is to be run today: send `G0 X70 Z35`, jog X slowly from 70 to 96 and A a full turn at that height (the first-cut program's safe Z, OD-1), then `G0 Z45` | Machine Z at work Z 45 is H + 45 within 0.05. The spindle nose clears the chuck, the jaws, the rotary module and the tailstock over the whole X range, at Z 45 and at Z 10, and over X 70 to 96 at Z 35 | |
 
 ### Part FW: firmware 1.1.4 confirmation (no tool, no material)
 
 Run once, on the first session on firmware 1.1.4, before any generated program. Not applicable on 1.1.3. If OD-5 waives it, write "waived" in FW-01 and go to Part AC.
+
+**What it involves (for OD-5).** About 25 minutes at the machine, with no tool and no material, in the set-up the air cuts need anyway (Part MS). Beforehand, at the computer, one git command fetches a 72-line hand-written program and one command checks its hash (PRE-14). At the machine that program runs once: it stops at a pause before each of its steps, the operator resumes it 12 times, watches which way A turns and that nothing moves at the two unwind lines, and times six moves with a stopwatch (FW-03 to FW-16, about 10 minutes of motion). Then `sphere`, an unchanged program, runs once and is timed against the 127 s measured twice on 1.1.3 (FW-17, about 2 minutes 20 seconds). It needs nothing that Parts MS and AC do not already need. If it is waived, the source diff is the only evidence that 1.1.4 runs programs as 1.1.3 did, and the safe-practice checklist's recheck on a new firmware is recorded as waived by the owner.
 
 | Step | Do | Expect | Recorded |
 | --- | --- | --- | --- |
@@ -371,26 +415,26 @@ Run once, on the first session on firmware 1.1.4, before any generated program. 
 
 ### Part AC: gate 4, the air cuts (no tool, no material)
 
-Conditions for every run: MS-01 to MS-10 passed today; no tool, no material; the enclosure closed; a hand near feed hold and the stop for the first 20 lines and in reach after that; film each run with sound if you can. The feed override is as OD-4 decides. Run one program at a time. The timed span is from the start of the first plunge to the start of the last retract to Z 45.
+Conditions for every run: MS-01 to MS-10 passed today; no tool, no material; the enclosure closed; a hand near feed hold and the stop for the first 20 lines and in reach after that; film each run with sound if you can. The feed override is as OD-4 decides. Run one program at a time. The timed span is from the start of the first plunge to the start of the last retract to the program's safe Z (45; 35 for the first cut). By OD-4 each program starts at a feed override of 50 %, the lowest the Makera Controller offers.
 
 | Step | Do | Expect | Recorded |
 | --- | --- | --- | --- |
-| AC-01 | Confirm the conditions above. Confirm Part FW passed, or is waived or not applicable. Write the override OD-4 gives | Done | |
-| AC-02 | **`lobed`.** Upload `lobed_<version>.nc` (the file of PRE-13). Start it with the override of OD-4. At `T1 M6` confirm the tool change with no tool fitted. Watch the first 20 lines | The spindle starts (`S12000 M3`). The first move goes to Z 45 at X 0, Y -2.816, A 14.057 before anything else. Then down to Z 14.230, then a slow plunge | |
-| AC-03 | `lobed`, the pass. After the first 20 lines raise the override to 100 % if nothing was unexpected, and note when | X, Y, Z and A move together. Y swings between about -2.9 and +2.9 once every third of a turn. A turns the way FW-04 showed (the tape's top toward the front), 10 turns. X goes from 0 to 20 | |
+| AC-01 | Confirm the conditions above. Confirm Part FW passed, or is waived or not applicable. Set the feed override to 50 % (OD-4) and write the setting the controller shows | 50 % | |
+| AC-02 | **`lobed`.** Upload `lobed_<version>.nc` (the file of PRE-13). Start it at 50 % override (OD-4). At `T1 M6` confirm the tool change with no tool fitted. Watch the first 20 lines | The spindle starts (`S12000 M3`). The first move goes to Z 45 at X 0, Y -2.816, A 14.057 before anything else. Then down to Z 14.230, then a slow plunge | |
+| AC-03 | `lobed`, the pass. After the first 20 lines raise the override from 50 % to 100 % if nothing was unexpected, and note when | X, Y, Z and A move together. Y swings between about -2.9 and +2.9 once every third of a turn. A turns the way FW-04 showed (the tape's top toward the front), 10 turns. X goes from 0 to 20 | |
 | AC-04 | `lobed`, the end | The tool retracts to Z 45. At `G92.4 A0 S0` **A does not move**; the display's A changes from 3614.057 to 14.057. The spindle stops. Z rises to machine Z -3. `G28` goes to machine X -11.6, Y -14.6. The program ends | |
 | AC-05 | `lobed`, time. If the whole run was at 100 %: the measured time. If the override was changed during the run, run the program once more at 100 % and time that run | **131 to 160 s** (the setup sheet's 145 s within 10 %; the firmware model gives 138.4 s of fed moves). No stutter or pause | |
 | AC-06 | `lobed`, result | Passed when AC-02 to AC-05 were as expected, with no alarm and no refused line | |
-| AC-07 | **`face_flow`** (not applicable if OD-3 is no). Upload and start `face_flow_<version>.nc` as AC-02. Watch the first 20 lines | The first move goes to Z 45 at X 21.518, Y 0.172, A 101.692. Then down to Z 21.999 and a slow plunge to Z 14.788 | |
+| AC-07 | **`face_flow`** (not applicable if OD-3 is no). Upload `face_flow_<version>.nc` and start it at 50 % override, as AC-02. Watch the first 20 lines | The first move goes to Z 45 at X 21.518, Y 0.172, A 101.692. Then down to Z 21.999 and a slow plunge to Z 14.788 | |
 | AC-08 | `face_flow`, the passes | Eight passes, back and forth along X between 21.5 and 60.2; A turns about 115 degrees along each pass and stays between 64.6 and 216.8 degrees. At the end of the first pass the tool lifts to Z 22 at the feed rate, A turns 5 degrees by a rapid, and the tool plunges again. **At the other six pass ends the tool stays down:** A turns about 5 degrees with X and Z still (four times A alone, twice with a small Y move), then the next pass starts. The tool does not go up to Z 45 until the end | |
 | AC-09 | `face_flow`, the end and the time | A fed lift to Z 21.999, then the retract to Z 45; there is **no** `G92.4` line in this program; spindle stop; machine Z -3; `G28`; end. Measured time **62 to 76 s** at 100 % (the setup sheet's 69 s within 10 %; the firmware model gives 64.3 s of fed moves). No stutter at the stay-down links | |
 | AC-10 | `face_flow`, result | Passed when AC-07 to AC-09 were as expected, with no alarm and no refused line | |
-| AC-11 | **First cut.** Upload `first_cut_<version>.nc`. Confirm it is the file whose hash is in *Program files*. Start it with the override of OD-4. At `T1 M6` confirm the tool change with no tool fitted. Watch the first 20 lines | The spindle starts (`S10000 M3`). The first move goes to Z 45 at X 70.469, Y 0, A 135. Then down to Z 25.618, a plunge to Z 23.761 and back up | |
-| AC-12 | First cut, roughing. After the first 20 lines raise the override to 100 % if nothing was unexpected. Note the clock time when the first plunge starts | Layers from the outside in, X between 70.1 and 95.9. A turns continuously, up to 17 turns (A 6120) between unwinds. Rapids between passes, some of them low (down to Z 6): expected. At each `G92.4 A0 S0` (19 times during roughing, then once at its end) the tool has first lifted clear of the cut, to a height between Z 19.5 and Z 25.6 during roughing and to Z 45 at its end, and **A does not move**: only the display's A changes | |
+| AC-11 | **First cut.** Upload `first_cut_<version>.nc`. Confirm it is the file whose hash is in *Program files*. Start it at 50 % override (OD-4). At `T1 M6` confirm the tool change with no tool fitted. Watch the first 20 lines | The spindle starts (`S10000 M3`). The first move goes to Z 35 at X 70.469, Y 0, A 135, coming down from the top of the Z travel. Then down to Z 25.618, a plunge to Z 23.761 and back up | |
+| AC-12 | First cut, roughing. After the first 20 lines raise the override to 100 % if nothing was unexpected. Note the clock time when the first plunge starts | Layers from the outside in, X between 70.1 and 95.9. A turns continuously, up to 17 turns (A 6120) between unwinds. Rapids between passes, some of them low (down to Z 6): expected. At each `G92.4 A0 S0` (19 times during roughing, then once at its end) the tool has first lifted clear of the cut, to a height between Z 19.5 and Z 25.6 during roughing and to Z 35 at its end, and **A does not move**: only the display's A changes | |
 | AC-13 | First cut, the far end and the tab end (OI-993) | Smooth motion at X 70 to 73 and X 94 to 96; no jerking, no pause | |
-| AC-14 | First cut, the change to Finish. Note the clock time when the Finish plunge starts | After the last roughing retract and its `G92.4` the spindle is commanded again (`S10000 M3`) with no tool change. At Z 45 the tool moves by a rapid to X 70.093, A -166.419, comes down to Z 19.326 and plunges to Z 5.000 at the plunge feed. One helical pass winds from X 70.1 to X 95.9. Then three single turns, each entered from Z 45 and left to Z 45: at X 71.411 (Z 5.000), X 81.589 (Z 8.500) and X 89.589 (Z 5.000) | |
-| AC-15 | First cut, the end. Note the clock time when the last retract starts | Retract to Z 45; `G92.4 A0 S0` with no A motion; spindle stop; machine Z -3; `G28` to machine X -11.6, Y -14.6; end | |
-| AC-16 | First cut, time at 100 % (subtract nothing; if part of the run was below 100 %, say how long) | Rough: **56:44 to 69:20** (1:03:02 within 10 %). Finish: **3:24 to 4:10** (3:47 within 10 %). At rc3 the cone program's roughing ran 4.5 % over its estimate | |
+| AC-14 | First cut, the change to Finish. Note the clock time when the Finish plunge starts | After the last roughing retract and its `G92.4` the spindle is commanded again (`S10000 M3`) with no tool change. At Z 35 the tool moves by a rapid to X 70.093, A -166.419, comes down to Z 19.326 and plunges to Z 5.000 at the plunge feed. One helical pass winds from X 70.1 to X 95.9. Then three single turns, each entered from Z 35 and left to Z 35: at X 71.411 (Z 5.000), X 81.589 (Z 8.500) and X 89.589 (Z 5.000) | |
+| AC-15 | First cut, the end. Note the clock time when the last retract starts | Retract to Z 35; `G92.4 A0 S0` with no A motion; spindle stop; machine Z -3; `G28` to machine X -11.6, Y -14.6; end | |
+| AC-16 | First cut, time at 100 % (subtract nothing; if part of the run was below 100 %, say how long) | Rough: **56:42 to 69:18** (1:03:00 within 10 %). Finish: **3:17 to 4:01** (3:39 within 10 %). At rc3 the cone program's roughing ran 4.5 % over its estimate | |
 | AC-17 | First cut, result | Passed when AC-11 to AC-16 were as expected, with no alarm, no refused line and no stutter | |
 | AC-18 | Decide gate 4 | **Passed** when AC-06 and AC-17 passed, AC-10 passed or is not applicable, and Part FW passed or is waived or not applicable. Keep the videos, the console log and the photo of MS-05 | |
 
@@ -514,21 +558,21 @@ G53 G0 Z-3
 
 | Step | Do | Expect | Recorded |
 | --- | --- | --- | --- |
-| FC-18 | Send `G53 G0 Z-3`. Take the probe out. Fit tool 104 (Z1 O-flute 3.175 x 25, single flute, flat end) with the stick-out OD-1 gives. Measure the stick-out from the collet face to the tip with the caliper: **L**. Tighten. Show the owner the setup sheet's Tools and Operations tables | L is 22.0 to 26.0 mm (or as OD-1 says). The tool fitted is the sheet's T1. Write who checked it | |
+| FC-18 | Send `G53 G0 Z-3`. Take the probe out. Fit tool 104 (Z1 O-flute 3.175 x 25, single flute, flat end) with the tool library's stick-out, 29.3 mm (OD-1): the tip 29.3 mm from the collet face. Measure it with the caliper: **L**. Tighten. Show the owner the setup sheet's Tools and Operations tables | L is 28.3 to 30.3 mm. (The tool is 42 mm long, so about 12.7 mm of shank is in the collet.) The tool fitted is the sheet's T1. Write who checked it | |
 | FC-19 | Tool change with the real tool, no cutting: send `M5`, then `T1 M6`, and follow the controller's tool-change prompts. Watch the length measurement. Then send `M499` and `$#` | The machine touches the tool off on the tool length switch and returns to the `G28` position, as on 14 Nov 2026. `M499` prints `tool:1`, `ref` still c, a new `cur` and offset = `cur` - `ref`. `$#` shows that offset as the tool length offset; G54 X, Y and Z are unchanged. Write both lines | |
-| FC-20 | Safe-Z check (air-cut procedure). Send `G90`, `G54`, `G0 Z45` and read machine Z (the machine-coordinate display, or `M114.2`) | Machine Z = -73.000 + L + 45, within 0.5 mm (for L 24.0: -4.0). It is below -1.0. No soft-limit message. A difference of several millimetres means the tool length offset and G54 Z do not belong together: stop | |
-| FC-21 | Tip-to-stock check, spindle stopped. Send `G0 X40 Y0`, then `G1 Z35 F100` and look at the gap between the tip and the "0" face. If it is plainly about 17 mm, send `G1 Z25 F100` and measure the gap with the caliper's depth rod or a drill shank of known size. Then `G0 Z45` | Gap at Z 35: 35 less half the thickness, about 17.5 mm. Gap at Z 25: about 7.5 mm, within 0.5 mm. If the gap at Z 35 looks less than 10 mm, do not go lower: stop | |
-| FC-22 | Clearance at both ends, spindle stopped. Send `G0 X70.469 Y0 Z45 A135` (the program's first rapid) and look. Then `G0 X95.9`, `G1 Z30 F300` and look at the tool, the collet nut and the spindle nose against the tailstock body. Then `G0 Z45` | At X 70.469 the tool is above the stock and the spindle nose clears the jaws. At X 95.9 the tailstock's body clears the tool, the nut and the nose, with room for the tool to go down to Z 5 | |
+| FC-20 | Safe-Z check (air-cut procedure). Send `G90`, `G54`, `G0 Z35` and read machine Z (the machine-coordinate display, or `M114.2`) | Machine Z = -73.000 + L + 35, within 0.5 mm (for L 29.3: -8.7). It is below -1.0. No soft-limit message. A difference of several millimetres means the tool length offset and G54 Z do not belong together: stop | |
+| FC-21 | Tip-to-stock check, spindle stopped. The tool is at Z 35 from FC-20. Send `G0 X40 Y0` and look at the gap between the tip and the "0" face. If it is plainly about 17 mm, send `G1 Z25 F100` and measure the gap with the caliper's depth rod or a drill shank of known size. Then `G0 Z35` | Gap at Z 35: 35 less half the thickness, about 17.5 mm. Gap at Z 25: about 7.5 mm, within 0.5 mm. If the gap at Z 35 looks less than 10 mm, do not go lower: stop | |
+| FC-22 | Clearance at both ends, spindle stopped. Clearance at safe Z 35 and at both ends, spindle stopped (OD-1: this is the check that 35 mm clears this set-up). Send `G0 X70.469 Y0 Z35 A135` (the program's first rapid) and look. Turn A a full turn by jog and look at the jaws against the tool and the spindle nose. Then `G0 X95.9` and look at the tip against the tailstock; then `G1 Z30 F300` and look at the tool, the collet nut and the spindle nose against the tailstock body. Then `G0 Z35` | At Z 35 the tip is about 10 mm above the stock's corners as they turn under it, and 17.5 mm above its faces. At X 70.469 the spindle nose clears the jaws at every A. At X 95.9 the tip at Z 35 is above every part of the tailstock that lies under it, and the tailstock's body clears the tool, the nut and the nose, with room for the tool to go down to Z 5. If anything is within 5 mm of the tool or the nose at Z 35: stop | |
 | FC-23 | Protection: eye and ear protection on; loose clothing, hair and jewellery secured; dust extraction on or a mask | Done | |
 
 **The cut**
 
 | Step | Do | Expect | Recorded |
 | --- | --- | --- | --- |
-| FC-30 | Start `first_cut_<version>.nc` (the file of AC-11) with the feed override at the controller's lowest setting and a hand on feed hold. Write the override | `M5`, the tool change `T1 M6` (the tool is measured again), `S10000 M3`: the spindle runs | |
-| FC-31 | Watch the first rapid and the first plunge | To Z 45 at X 70.469, A 135; down to Z 25.618; the tool comes down at the plunge feed, no faster, and meets the stock's corner near Z 24.7 | |
-| FC-32 | Raise the override in steps (for example 50, 75, 100 %) only while the cut sounds and looks steady. Write each step and the clock time | A steady cut. No tearing, no movement of the stock, no smell or smoke | |
-| FC-33 | At the change to Finish (the tool retracts to Z 45 after the last roughing pass and moves to X 70.1): set the override as OD-2 says before the Finish plunge, and keep it there for the first turn of A. Listen. Then raise it again | The first turn of Finish takes a slice the full height of the groove beside the tab (the tool-load warning). Write what it sounded and looked like, and the override | |
+| FC-30 | Start `first_cut_<version>.nc` (the file of AC-11) with the feed override at 50 % (OD-4, the controller's lowest) and a hand on feed hold. Write the override | `M5`, the tool change `T1 M6` (the tool is measured again), `S10000 M3`: the spindle runs | |
+| FC-31 | Watch the first rapid and the first plunge | To Z 35 at X 70.469, A 135; down to Z 25.618; the tool comes down at the plunge feed, no faster, and meets the stock's corner near Z 24.7 | |
+| FC-32 | Raise the override in steps (for example 75 %, then 100 %) only while the cut sounds and looks steady. Write each step and the clock time | A steady cut. No tearing, no movement of the stock, no smell or smoke | |
+| FC-33 | At the change to Finish (the tool retracts to Z 35 after the last roughing pass and moves to X 70.1): set the override to 50 % before the Finish plunge, and keep it there for the first turn of A (OD-2: the warning is accepted for tooling board; this is the care taken with it). Listen. Then raise it again | The first turn of Finish takes a slice the full height of the groove beside the tab (the tool-load warning). Write what it sounded and looked like, and the override | |
 | FC-34 | Stop at any unexpected sound, vibration, smell, smoke or motion, at the stock moving, or at the piece at the tailstock breaking | None | |
 | FC-35 | At the end wait until the spindle has stopped and everything is still. Write the clock times of the first plunge, the Finish plunge and the last retract | Rough and Finish times as AC-16 scaled by the override used. Compare with the air cut | |
 
@@ -645,7 +689,7 @@ The program places the part from X0, and X0 was taken as the tail end face less 
 
 | Gate | Step that decides it | Result (passed / failed / waived / not run) | Date | Notes |
 | --- | --- | --- | --- | --- |
-| Comparison on the release candidate | PRE-03 | | | |
+| Comparison on the release candidate | PRE-03, PRE-03a | | | |
 | Firmware 1.1.4 confirmation | FW-18 | | | |
 | Gate 4: `lobed` | AC-06 | | | |
 | Gate 4: `face_flow` | AC-10 | | | |
@@ -653,7 +697,7 @@ The program places the part from X0, and X0 was taken as the tail end face less 
 | Gate 4 for the release | AC-18 | | | |
 | Gate 5 | FC-60 | | | |
 
-**Carried over, confirmed at sign-off** (tick each: PRE-03 printed nothing, so its condition held):
+**Carried over, confirmed at sign-off** (tick each: PRE-03 listed only the three first-cut files, so its condition held):
 
 | Item | Confirmed |
 | --- | --- |
@@ -689,23 +733,44 @@ Add to the evidence folder, and list here: the build information (PRE-01); the p
 - The firmware analysis is of the published source. The binary on the machine and the ESP32 firmware were not examined.
 - The machine facts are those of one Makera Z1 with one chuck and probe. Nothing here holds for another machine.
 - The probe sequences were written from the firmware source and the rc3 record. The X touches have not been run on a Z1 before this session.
-- The comparison of 19 Dec 2026 is of the nightly, not of the release candidate; PRE-03 closes that gap when it prints nothing.
+- The comparison of 19 Dec 2026 is of the nightly, and of this branch for the first-cut program, not of the release candidate; PRE-03 and PRE-03a close that gap.
+- That a safe Z of 35 mm clears the chuck, its jaws and the tailstock in the gate 5 set-up is the owner's statement and the rc3 cut's experience. The software checks 35 mm only against the setup's own minimum, which was set to 35. Steps MS-10 and FC-22 look at it on the machine.
+- The changed first-cut LinuxCNC program has not been replayed in LinuxCNC (gate 3) here; that runs in CI.
 - The cause of the Finish tool-load warning was worked out from the G-code, not from the tool-load check's own output, and is not confirmed.
 - The short-block slowdown (OI-992), the 63-character limit on the machine (OI-933) and the block-rate observations (OI-2144) are not tested here.
-- The scripts in the evidence folder are one-off analysis helpers. They are not repository checks; the check an operator runs is PRE-03, which is plain git.
+- The scripts in the evidence folder are one-off analysis helpers. They are not repository checks; the checks an operator runs are PRE-03 and PRE-03a, which are plain git.
+
+### Verification of the first-cut change (OD-1)
+
+Done on 19 Dec 2026 on this record's branch, `main` at `d72f4920` merged in, OpenChuckCAM 0.93.0 debug build, Linux container, 4 vCPU. `cargo nextest` is not installed in that container, so the tests ran with `cargo test -p openchuck-cli --test e2e`.
+
+| What | How | Result |
+| --- | --- | --- |
+| The new test fails first | `first_cut::req_set_06_req_op_14_the_first_cut_program_retracts_to_its_setup_safe_z_of_35_mm` against the unchanged golden program | Failed: the first rapid was `G0 X70.469 Y0.000 Z45.000 A135.000` |
+| The setup change | The seven lines the nightly's CLI writes for `setup "Setup 1" --clearance 35,35 --min-clearance 35`, added to the committed setup file | "checks: no problems found" |
+| The golden programs | `OPENCHUCK_BLESS=1` on `first_cut::req_gc_07_req_nfr_06_req_nfr_08_the_committed_project_writes_the_golden_programs_at_1_thread` | Two files rewritten; 57 lines changed in each: 55 `G0` lines and the two operation comments. No `G1` line and no F word changed |
+| Gates 1 and 2, determinism (GC-07, NFR-06) | The ten `first_cut::` tests of `e2e`, among them the committed project at 1, 2 and all threads, the simulation at the stations, the one-tool check and the setup sheet | 10 passed, 103.75 s for the module side by side |
+| No acknowledgement (GC-16) | The committed-project test now posts with no `--acknowledge-collision-warnings` and asserts no line "A possible collision" | Passed |
+| The builder | `OPENCHUCK_BLESS_PROJECTS=1` rebuilt the project from `build_first_cut` with the new `--clearance` and `--min-clearance` arguments | The rebuilt setup file differs from the committed one only in its two random IDs; the programs are byte-identical. The committed folder was restored with its IDs |
+| The nightly's CLI on the changed project | `openchuck-cli regenerate` and `simulate` (`post-warnings.log`, `first-cut-simulate.log`) | The same program as the golden file, the version line apart; "replay matches the toolpath"; simulation as before OD-1 |
+| The gate 3 chunks | `cargo test -p xtask replay` (the bounded first-cut chunks keep every line and boundary state) | 12 passed |
+
+Not verified here: the LinuxCNC replay of the changed program (gate 3, CI only); the clearance at Z 35 on the machine (MS-10, FC-22).
 
 ### Environment of the analysis
 
-Linux container, 19 Dec 2026. Repository at `a46940fc` (`main`); tags `app-v0.55.0`, `app-v0.55.1`, `v0.55.0-rc3` and the nightly tag. The nightly's Linux archive `openchuckcam-nightly-20261218-11814e879-x86_64-unknown-linux-gnu` (sha256 `e34b00c9e562732a24a87bb110ed0f67a274d77970af5e2cea2e28cc224751a4`), whose `openchuck-cli --version` gives OpenChuckCAM 0.92.0, commit `11814e879b996dce20e831335e071faa247ad6a4`, uncommitted changes: no. Commands: `sample_projects` at that commit; `openchuck-cli regenerate <project> --post makera-z1 --tool-numbers keep --out <folder> --setup-sheet` (with `--acknowledge-collision-warnings` for three projects); `openchuck-cli simulate` and `openchuck-cli machine` on the first-cut project; `classify.py`, `lobed_delta.py` and `fwtime.py` on the committed programs; `git diff v1.1.3 v1.1.4` in a clone of the firmware repository. The PowerShell forms of the commands in Part PRE were not run here; their `openchuck-cli` arguments are the ones that were.
+Linux container, 19 Dec 2026. Repository at `a46940fc` (`main`); tags `app-v0.55.0`, `app-v0.55.1`, `v0.55.0-rc3` and the nightly tag. The nightly's Linux archive `openchuckcam-nightly-20261218-11814e879-x86_64-unknown-linux-gnu` (sha256 `e34b00c9e562732a24a87bb110ed0f67a274d77970af5e2cea2e28cc224751a4`), whose `openchuck-cli --version` gives OpenChuckCAM 0.92.0, commit `11814e879b996dce20e831335e071faa247ad6a4`, uncommitted changes: no. Commands: `sample_projects` at that commit; `openchuck-cli regenerate <project> --post makera-z1 --tool-numbers keep --out <folder> --setup-sheet` (with `--acknowledge-collision-warnings` for three projects, two after OD-1); `openchuck-cli simulate` and `openchuck-cli machine` on the first-cut project; `classify.py`, `lobed_delta.py` and `fwtime.py` on the committed programs; `git diff v1.1.3 v1.1.4` in a clone of the firmware repository. The PowerShell forms of the commands in Part PRE were not run here; their `openchuck-cli` arguments are the ones that were.
 
 ## Open items
 
+The three items this record adds were numbered OI-2362 to OI-2364 when it was first pushed; `main` then took two of those numbers, so they are OI-2365 to OI-2367 from 19 Dec 2026.
+
 | ID | Item | State |
 | --- | --- | --- |
-| OI-2362 | The Z1 facts were measured on firmware 1.1.2 and 1.1.3; the machine is now on 1.1.4. Part FW confirms them, or the owner waives it (OD-5). When it has run, the checklist, the air-cut procedure and the profile's notes name 1.1.4 | open, added by this record |
-| OI-2363 | The first-cut program's Finish operation raises a tool-load warning (26 stretches, 13.09 mm² against 6.35) that no record mentions. The owner decides (OD-2); a fix to the project or to where finishing starts is a separate change that sends the program through gates 1 to 4 | open, added by this record |
-| OI-2364 | Tool 104's library stick-out (29.3 mm) does not fit under safe Z 45 on the Z1 (27 mm at most), so the first-cut project posts only with an acknowledgement and is cut only with a shorter stick-out (OD-1). The instructions' W4 still says 30 mm | open, added by this record |
+| OI-2365 | The Z1 facts were measured on firmware 1.1.2 and 1.1.3; the machine is now on 1.1.4. Part FW confirms them, or the owner waives it (OD-5). When it has run, the checklist, the air-cut procedure and the profile's notes name 1.1.4 | open, added by this record |
+| OI-2366 | The first-cut program's Finish operation raises a tool-load warning (26 stretches, 13.09 mm² against 6.35) that no record mentions. The owner accepted it for the cut in tooling board (OD-2, 19 Dec 2026). Why finishing takes that slice, and whether to change it, stay open; a fix to the project or to where finishing starts is a separate change that sends the program through gates 1 to 4 | open, added by this record |
+| OI-2367 | Tool 104's library stick-out (29.3 mm) did not fit under safe Z 45 on the Z1 (27 mm at most), so the first-cut project posted only with an acknowledgement | closed by this record: the owner's decision OD-1 (19 Dec 2026) sets the first-cut setup's clearance to 35 mm, where a stick-out of up to 37 mm fits |
 | OI-2152 | The repeat of the gate 5 first cut. Part FC is its protocol and record | open |
-| OI-2154 | The step-by-step gate instructions still give values the rc3 findings replaced. This record's protocol uses the current values and does not edit the instructions. They also lack the acknowledgement at posting (P2) and name firmware 1.1.2 only | open |
+| OI-2154 | The step-by-step gate instructions still give values the rc3 findings replaced. This record's protocol uses the current values and does not edit the instructions. They also lack the acknowledgement at posting for `drilling` and `face_flow` (P2), give the first cut a safe Z of 45 and a 30 mm stick-out warning (W4) where OD-1 made it 35, and name firmware 1.1.2 only | open |
 | OI-992 | The short-block slowdown check on the Z1 (issue #693): not part of this record | open |
 | OI-933, OI-2144 | The 63-character limit and the block-rate observations: see *Firmware 1.1.3 to 1.1.4*, limit 2 | open |

@@ -24,3 +24,4 @@ app-v0.55.0/face_flow_makera-z1.nc fed 111.8 s rapid 10.3 s total 122.1 s
 nightly/face_flow_makera-z1.nc fed 64.3 s rapid 9.3 s total 73.6 s
 app-v0.55.0/first_cut_makera-z1.nc fed 3163.6 s rapid 992.0 s total 4155.6 s
 nightly/first_cut_makera-z1.nc fed 2922.3 s rapid 1167.5 s total 4089.9 s
+safe Z 35 (decision 0768 OD-1, this branch)/first_cut_makera-z1.nc fed 2922.3 s rapid 1157.5 s total 4079.9 s
