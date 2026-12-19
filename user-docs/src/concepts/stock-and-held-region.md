@@ -18,23 +18,29 @@ You also choose the stock's [material](../glossary.md#material). The tool librar
 
 ## Where things sit along X
 
-Every position along the rotary axis in a setup is measured from one point, the machine's **rotary reference point**: X 0. The [machine profile](../reference/machine-profiles.md#rotary-axis) gives its place on the machine as **Rotary reference X**, a machine coordinate. On the Makera Z1 it is the centre of the headstock face, the face the chuck is mounted on. On a machine of your own it is wherever its profile says; the program does not know what is there.
+A setup has two origins along the rotary axis.
 
-Four values of the setup are measured from X 0, and each moves only one thing:
+The **rotary reference point** is a point on the machine. The [machine profile](../reference/machine-profiles.md#rotary-axis) gives its place as **Rotary reference X**, a machine coordinate. On the Makera Z1 it is the centre of the headstock face, the face the chuck is mounted on. On a machine of your own it is wherever its profile says; the program does not know what is there.
 
-| Value | Where | What it moves |
-| --- | --- | --- |
-| **Start X** (**X from** and **X to** for a box) | Stock | The stock, with its held regions and the tabs placed from them. Tabs you placed by hand stay where they are on the part. |
-| **Offset along X** | Part position | The part only, within the stock. **Position** shows where the part is then. |
-| **Zero at X** | Work offset and clearance | The work zero: the program's X0, which you set on the machine as the work offset (G54). |
-| **Rotary reference X** | Machine profile | Where X 0 is on the machine, in machine X. It is the machine's, not the setup's. |
+The **work zero** is the program's X0, the origin the view marks. **Zero at X** says where it is, measured from the rotary reference point, and you set it on the machine as the work offset (G54).
 
-The machine X of a setup position is **Rotary reference X** plus that position. The program uses it to check the stock, the part, the work zero and every move against the machine's X travel.
+Every position you type or read in a setup is measured from the work zero: where the stock starts, the held regions, the tabs and the part's **Position**. So is every position in a message, in the **Results** tab and in the G-code, so you can compare them directly. A position before the work zero is negative. Only **Zero at X** itself is measured from the rotary reference point, and only the machine profile's values are machine coordinates; a message that gives one of those [labels it](../reference/messages.md#positions-along-the-axis).
+
+Four values place things along X, and each moves only one thing:
+
+| Value | Where | Measured from | What it moves |
+| --- | --- | --- | --- |
+| **Start X** (**X from** and **X to** for a box) | Stock | The work zero | The stock, with its held regions and the tabs placed from them. Tabs you placed by hand stay where they are on the part. |
+| **Offset along X** | Part position | Nothing: it is a distance | The part only, within the stock, from where its placement in the Model step puts it. **Position** shows where the part is then, from the work zero. |
+| **Zero at X** | Work offset and clearance | The rotary reference point | The work zero only. The stock, the held regions and the tabs stay where they are on the machine, so the numbers shown for them change by the same amount the other way. |
+| **Rotary reference X** | Machine profile | The machine's own zero (machine X) | Where the rotary reference point is on the machine. It is the machine's, not the setup's. |
+
+The machine X of a position is **Rotary reference X** plus **Zero at X** plus the position. The program uses it to check the stock, the part, the work zero and every move against the machine's X travel.
 
 <figure>
 <svg viewBox="0 0 720 300" width="720" height="300" role="img" aria-labelledby="along-t along-d" style="max-width:100%;height:auto">
 <title id="along-t">Where things sit along X</title>
-<desc id="along-d">A side view along the rotary axis. At the left is the headstock; its face, where the chuck is mounted, is X 0, the rotary reference point. The chuck and its jaws stand in front of the face. The stock starts at Start X, past the chuck, and the jaws grip its first length, the held region. The part sits inside the stock, moved along by Offset along X. The work zero, the program's X0, is at Zero at X. Below, a bar shows the machine's X travel, which reaches a little behind the headstock face.</desc>
+<desc id="along-d">A side view along the rotary axis. At the left is the headstock; its face, where the chuck is mounted, is the rotary reference point. The chuck and its jaws stand in front of the face. The stock starts past the chuck, and the jaws grip its first length, the held region. The part sits inside the stock, moved along by Offset along X. The work zero, the program's X0, is in the part, at Zero at X from the rotary reference point. Start X is measured from the work zero back to the start of the stock, so it is negative here. Below, a bar shows the machine's X travel, which reaches a little behind the headstock face.</desc>
 <g fill="none" stroke="currentColor" stroke-width="1.5">
 <rect x="20" y="60" width="70" height="140"/>
 <line x1="90" y1="40" x2="90" y2="225" stroke-dasharray="4 3"/>
@@ -44,38 +50,39 @@ The machine X of a setup position is **Rotary reference X** plus that position. 
 <path d="M160 102 l30 56 M175 102 l15 28 M160 130 l15 28" stroke-width="1"/>
 <rect x="215" y="110" width="300" height="40" rx="12"/>
 <line x1="10" y1="130" x2="700" y2="130" stroke-dasharray="10 4 2 4"/>
-<line x1="230" y1="60" x2="230" y2="185" stroke-dasharray="2 3"/>
-<line x1="90" y1="250" x2="160" y2="250"/><path d="M160 250 l-7 -4 v8 z"/>
-<line x1="90" y1="270" x2="215" y2="270"/><path d="M215 270 l-7 -4 v8 z"/>
-<line x1="90" y1="290" x2="230" y2="290"/><path d="M230 290 l-7 -4 v8 z"/>
+<line x1="230" y1="60" x2="230" y2="275" stroke-dasharray="2 3"/>
+<line x1="90" y1="250" x2="230" y2="250"/><path d="M230 250 l-7 -4 v8 z"/>
+<line x1="230" y1="270" x2="160" y2="270"/><path d="M160 270 l7 -4 v8 z"/>
+<line x1="90" y1="290" x2="215" y2="290"/><path d="M215 290 l-7 -4 v8 z"/>
 <line x1="40" y1="232" x2="690" y2="232" stroke-width="4"/>
 </g>
 <g fill="currentColor" font-size="13" font-family="inherit">
 <text x="22" y="54">Headstock</text>
-<text x="96" y="34">X 0: rotary reference point</text>
+<text x="96" y="34">Rotary reference point</text>
 <text x="96" y="80">Chuck</text>
 <text x="163" y="182">Held</text>
 <text x="330" y="96">Part</text>
 <text x="530" y="96">Stock</text>
-<text x="236" y="72">Zero at X (program X0)</text>
+<text x="236" y="72">Work zero (program X0)</text>
 <text x="560" y="224">Machine X travel</text>
-<text x="168" y="254">Start X</text>
-<text x="223" y="274">Offset along X</text>
-<text x="238" y="294">Zero at X</text>
+<text x="238" y="254">Zero at X, from the rotary reference point</text>
+<text x="238" y="274">Start X, from the work zero (negative here)</text>
+<text x="223" y="294">Offset along X, a distance</text>
 </g>
 </svg>
-<figcaption><b>Figure 1.</b> Along the rotary axis. X 0 is the rotary reference point, on the Makera Z1 the headstock face. The stock starts at Start X, past the chuck; the part sits in it at Offset along X; the program's X0 is at Zero at X. The machine's X travel is a range of machine X.</figcaption>
+<figcaption><b>Figure 1.</b> Along the rotary axis. The rotary reference point is on the Makera Z1 the headstock face. Zero at X is measured from it to the work zero, the program's X0. Start X is measured from the work zero to the start of the stock, here back towards the chuck, so it is negative. Offset along X is how far the part is moved. The machine's X travel is a range of machine X.</figcaption>
 </figure>
 
 ### A worked example on the Makera Z1
 
-The Z1's **Rotary reference X** is −198.39 and its X travel is −207.000 to −1.000.
+The Z1's **Rotary reference X** is −198.39 and its X travel is −207.000 to −1.000. Take a setup whose **Zero at X** is 17.990, as in the guide's example projects: the work zero is 17.990 mm from the headstock face, at machine X −180.400.
 
-- A stock with **Start X** −64.770 starts at machine X −198.390 + (−64.770) = −263.160. That is 56.160 mm past the travel, and the setup checks say so, with the position from the work zero and the machine's own X, each labelled: "the start of the stock, at X … (machine X −263.160), is 56.160 mm past the machine's X travel, which reaches machine X −207.000 to −1.000 …".
-- Any **Start X** of −8.610 or more is inside the travel, but anything below 0 is inside the headstock. On a copy of the built-in Makera Z1 the setup checks warn about that too: "the stock starts at X −1.000, 1.000 mm inside the headstock …".
-- To be clear of the chuck, the stock must start at least the chuck's length from the face. That length depends on your chuck and on how the jaws are fitted and grip, so measure it, on your machine, from the headstock face to where the jaws grip the stock. Set **Start X** (**X from**, for a box) to at least that, and move the part (**Offset along X**) and the work zero (**Zero at X**) with it. A **Bounding box** stock has no **Start X**: it follows the part, so move the part (**Offset along X**) until the stock starts at least that far along, and the work zero with it. Its held regions move with it; the automatic tabs are recalculated between the part and the held region, or the stock end where there is no held region, and tabs you placed by hand stay where they are.
+- A stock with **Start X** −1.000 starts 1 mm before the work zero, 16.990 mm from the headstock face, at machine X −198.390 + 17.990 + (−1.000) = −181.400. That is inside the travel.
+- A stock with **Start X** −82.760 starts at machine X −198.390 + 17.990 + (−82.760) = −263.160. That is 56.160 mm past the travel, and the setup checks say so, with the position from the work zero and the machine's own X, each labelled: "the start of the stock, at X −82.760 (machine X −263.160), is 56.160 mm past the machine's X travel, which reaches machine X −207.000 to −1.000 …".
+- Any **Start X** of −26.600 or more is inside the travel, but anything below −17.990 is behind the headstock face. On a copy of the built-in Makera Z1 the setup checks warn about that too, and give the position from the rotary reference point, labelled: "the stock starts at X −1.000 from the rotary reference point, 1.000 mm inside the headstock …" for a **Start X** of −18.990.
+- To be clear of the chuck, the stock must start at least the chuck's length from the headstock face. That length depends on your chuck and on how the jaws are fitted and grip, so measure it, on your machine, from the headstock face to where the jaws grip the stock. The stock starts **Zero at X** plus **Start X** from the headstock face, so make that sum at least the length you measured. A **Start X** (**X from**, for a box) below 0 starts the stock before the work zero, so it takes that much away from the sum: with the work zero at the start of the part, set **Offset along X** and **Zero at X** to the length you measured plus the stock you leave before the part. For a chuck 18 mm long and **Start X** -1, that is 19 or more. A **Bounding box** stock has no **Start X**: it follows the part, so move the part (**Offset along X**) until the stock starts at least that far along, and the work zero with it. Its held regions move with it; the automatic tabs are recalculated between the part and the held region, or the stock end where there is no held region, and tabs you placed by hand stay where they are.
 
-The warning for a stock behind X 0 is given only on a copy of the built-in Makera Z1, whose X 0 is known to be the headstock face. On another machine's profile, X 0 may be the chuck face, where a gripped stock rightly starts behind it, so no such warning is given there: check it yourself. No check covers the chuck itself.
+The warning for a stock behind the rotary reference point is given only on a copy of the built-in Makera Z1, whose rotary reference point is known to be the headstock face. On another machine's profile it may be the chuck face, where a gripped stock rightly starts behind it, so no such warning is given there: check it yourself. No check covers the chuck itself.
 
 ## The held region
 

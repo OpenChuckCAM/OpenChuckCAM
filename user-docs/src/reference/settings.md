@@ -28,18 +28,20 @@ The program also remembers, between runs:
 - the window size, the panel sizes and which panels are collapsed (<kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>2</kbd> and <kbd>3</kbd>);
 - the 10 most recent projects and when each was last opened, on the start card and under **File > Open recent** (**Clear recent list** empties it);
 - which Inspector sections are open;
-- the Simulate view choices, such as **Turn part with A** and which of **Model**, **Cut part** and **Toolpath** are shown;
+- the window being maximised;
+- the Simulate view choices, such as **Turn part with A** and which of **Part**, **Cut part** and **Toolpaths** are shown;
+- which kinds of toolpath move are shown (**Toolpath moves** in the view's **Show** menu), and which **Facing labels**;
 - the tool library window's folded groups and size filter;
 - the file name patterns for the G-code and the setup sheet;
 - whether lengths are shown in millimetres or inches (see [Millimetres or inches](#millimetres-or-inches)).
 
-**View > Projection** and **View > Display mode** are not remembered.
+**View > Projection** and **View > Display** are not remembered.
 
 Angles are in degrees. There is no light theme yet.
 
 ## Millimetres or inches
 
-The **mm | in** switch at the right of the bar along the bottom of the window chooses how lengths and feeds are shown and typed: in millimetres and millimetres per minute, or in inches and inches per minute. The number boxes follow it, with the tool library, the model's size and placement, the playback position and the tolerance at the bottom. Messages, the Results tab, the program files and the project files stay in millimetres, and the G-code is always written in millimetres (`G21`). The [setup sheet](../how-to/export.md) has its own choice of unit in the export dialog, which starts as this one. The project stores millimetres whatever you choose, so a project opened by someone who works in the other unit is unchanged.
+The **mm | in** switch at the right of the bar along the bottom of the window chooses how lengths and feeds are shown and typed: in millimetres and millimetres per minute, or in inches and inches per minute. In a window too narrow for the whole bar, the switch and the tolerance beside it are left out so that the main button fits; make the window wider to see them. The number boxes follow it, with the tool library, the model's size and placement, the playback position and the tolerance at the bottom. Messages, the Results tab, the program files and the project files stay in millimetres, and the G-code is always written in millimetres (`G21`). The [setup sheet](../how-to/export.md) has its own choice of unit in the export dialog, which starts as this one. The project stores millimetres whatever you choose, so a project opened by someone who works in the other unit is unchanged.
 
 You can type a unit after a value in any length or feed box, whichever unit is chosen: `0.005 in`, `1/8 in`, `1/8"`, `0.2 mm`, `1.5 cm`, `3 + 0.5 mm`, and in a feed box `40 in/min` or `1000 mm/min`. The box then says what it stored, for example "Stored as 0.127 mm". A box takes one unit, at the end of the value or the sum; another word is refused, with a line under the box saying which units it reads, and the last value stays.
 
@@ -74,5 +76,7 @@ The log is in the program's own folder. When that folder cannot be written, as i
 | Linux | `~/.local/state/openchuckcam` (or under `$XDG_STATE_HOME`) |
 | macOS | `~/Library/Logs/OpenChuckCAM` |
 | Windows | `%LOCALAPPDATA%\OpenChuckCAM\logs` |
+
+A nightly build keeps its log apart from a release's: first in a folder `openchuckcam-prerelease` inside the program's own folder, and when that cannot be written, in the folder above with `OpenChuckCAM-Prerelease` in place of `OpenChuckCAM` (`openchuckcam-prerelease` on Linux).
 
 At start, a log over 1 MB is renamed `openchuckcam.1.log`, and three old logs are kept. The command line does not write a log. When you report a problem, you can attach the log if you choose to.

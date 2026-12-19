@@ -14,6 +14,7 @@ Check [Known limitations](start/limitations.md) and [Troubleshooting](troublesho
 - The machine and post you used, if the problem is in the G-code or the export.
 - Your guess at the severity. The maintainer sets the final one. The form's four choices map to the repository's labels: Critical is `sev1`, Major is `sev2`, and Minor and Trivial are both `sev3`.
 - A small model that shows the problem, if you can make one.
+- The whole text of any message that asks you to report it, such as the "Regenerate all (operation '...'): ..." warning or "stopped on an internal error": copy it from **Messages** or with **Copy all** in the **Results** tab.
 
 ## Asking a question or sharing your work
 

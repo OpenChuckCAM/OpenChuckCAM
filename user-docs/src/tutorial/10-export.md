@@ -4,7 +4,7 @@
 
 <figure>
   <img src="images/16-export-dialog.png" width="1920" height="1080"
-       alt="The Post and export dialog: the Makera Z1 post, one file per setup, the output folder and file name templates on the left; the file to write, its line count and programmed time, and the top of the Preview with its size and SHA-256 hash on the right.">
+       alt="The Post and export dialog: the Makera Z1 post, One file per setup, the output folder and the file name templates on the left. On the right, the file 01-setup-1.nc with 47547 lines and 80 min 57 s of programmed time, the short-block reports for Rough and Finish, and the top of the Preview: 47547 lines, 1379648 bytes and the SHA-256 hash.">
   <figcaption><b>Figure 1.</b> The Post and export dialog. The <b>Preview</b> starts at the lower right.</figcaption>
 </figure>
 
@@ -40,7 +40,7 @@ Files to write
 
 <figure>
   <img src="images/18-export-result.png" width="1920" height="1080"
-       alt="The Export result window: Wrote 3 files, listing 01-setup-1.nc, baluster-setup-sheet.html and baluster-setup-sheet.pdf in the output folder.">
+       alt="The Export result window over the dialog: Wrote 3 files, listing 01-setup-1.nc, baluster-setup-sheet.html and baluster-setup-sheet.pdf in the output folder, then the notice to verify the G-code, with Copy paths and Dismiss. Behind it, G-code written shows a tick in the row of steps.">
   <figcaption><b>Figure 3.</b> The result: three files written to the output folder.</figcaption>
 </figure>
 

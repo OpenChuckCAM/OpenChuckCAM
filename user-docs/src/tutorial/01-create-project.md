@@ -25,4 +25,4 @@ You can also start by dragging the model file onto the window: **New project** t
 
 The row of four steps along the top is the order you work in. The marks beside each step show whether it is ready, and **G-code not written** says that nothing has been posted yet. At this point the program notes in **Messages** that the project has no machine; you add one in [step 3](03-machine.md).
 
-The program does not save by itself: use **File > Save** (<kbd>Ctrl</kbd>+<kbd>S</kbd>) as you go. The window title says when there are changes you have not saved. Edits in a form are applied when you press <kbd>Enter</kbd> or leave the field.
+The program does not save by itself unless you turn on **Auto-save**, the switch at the top left beside the project's name; it is off to begin with. Use **File > Save** (<kbd>Ctrl</kbd>+<kbd>S</kbd>) as you go. The window title says when there are changes you have not saved. Edits in a form are applied when you press <kbd>Enter</kbd> or leave the field.

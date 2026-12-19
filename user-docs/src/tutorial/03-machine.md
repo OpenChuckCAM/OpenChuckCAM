@@ -8,7 +8,7 @@ The Setup step describes the machine, the stock and how the work is held.
 
 <figure>
   <img src="images/04-machine.png" width="1920" height="1080"
-       alt="The Setup step after choosing the Makera Z1: a side view and an end view of the part on the rotary axis, and the machine's values listed in the Inspector.">
+       alt="The Setup step after choosing the Makera Z1: a side view and an end view of the part on the rotary axis, with the clearance, safe Z and travel limit drawn, and the machine's values listed in the Inspector, each with a tick. Setup checks notes that the setup has no stock yet.">
   <figcaption><b>Figure 1.</b> The Setup step with the Makera Z1 chosen. Each of the machine's values has a tick: it was confirmed on a Z1.</figcaption>
 </figure>
 

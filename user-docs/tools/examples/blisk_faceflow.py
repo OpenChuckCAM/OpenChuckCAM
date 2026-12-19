@@ -29,16 +29,18 @@ def run(cap, work):
     cap.click(450, 790, 1)                     # Results
     cap.shot("02-stepover")
     b.dump_results(cap, work, "stepover")
-    cap.scroll(1740, 700, 6)                   # down to Pattern and tolerance
-    cap.fill(1815, 828, "0.02")                # Scallop height
+    # A generated operation has a Result summary above Geometry and notes under some settings, so
+    # the settings are reached from the end of the Inspector, where their places do not change.
+    cap.scroll(1740, 700, 40)                  # to the end: Pattern and tolerance is in view
+    cap.fill(1815, 697, "0.02")                # Scallop height
     cap.shot("03-scallop-setting")
     b.generate(cap)
     cap.click(450, 790, 1)                     # Results
     cap.shot("04-scallop")
     b.dump_results(cap, work, "scallop")
-    cap.scroll(1740, 500, 10, down=False)
-    cap.click(1820, 588, 1)                    # Guide edge: Add a set... (under Hub floor's line)
-    cap.click(1810, 621, 1.5)                  # Floor guide
+    cap.scroll(1740, 500, 20, down=False)
+    cap.click(1820, 697, 1)                    # Guide edge: Add a set... (under the Result summary and Hub floor's line)
+    cap.click(1810, 730, 1.5)                  # Floor guide
     b.generate(cap)
     cap.click(450, 790, 1)                     # Results
     cap.shot("05-guide-result")

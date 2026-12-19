@@ -10,7 +10,7 @@ layout of the build they were taken with, at 1920 x 1080; change them and the pa
 
 
 def results_end(cap):
-    """The Results list scrolled to its end: the volumes, past the feed-limit lines (#600)."""
+    """The Results list scrolled to its end: the volumes, past the notes of each operation (#600)."""
     cap.scroll(900, 950, 12)
 
 

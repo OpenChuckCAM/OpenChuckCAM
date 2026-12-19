@@ -37,7 +37,7 @@ def run(cap, work):
     cap.click(1763, 612, 1.5)                  # Finishing layers
     cap.generate()
     cap.shot("05-finishing-layers")
-    cap.click(1763, 633, 1.5)                  # untick Face free ends (the Inspector has moved after generating)
+    cap.click(1763, 614, 1.5)                  # untick Face free ends (the Inspector has moved after generating)
     cap.generate()
     cap.click(452, 789, 2)                     # Results
     cap.click(813, 831, 1)                     # Information off: warnings only (the feed-limit lines, #600)

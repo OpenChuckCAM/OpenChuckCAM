@@ -7,7 +7,7 @@ The status bar shows the progress. On this part it takes a few minutes on a comp
 
 <figure>
   <img src="images/13-generated.png" width="1920" height="1080"
-       alt="The toolpath of the Rough operation drawn over the part in the front view, with the Finish path hidden by its eye icon.">
+       alt="The toolpath of the Rough operation drawn in orange over the part in the front view, with the Finish path hidden by its eye icon. In the project tree 1 Rough has a warning triangle and the time 54:12, and 2 Finish a green dot and 26:44. Messages lists four warnings: the tool length, two Tool load warnings on Rough, and one below the edge of the list.">
   <figcaption><b>Figure 1.</b> The roughing toolpath in orange in the front view, with the held region hatched on the left. The Finish path is hidden.</figcaption>
 </figure>
 
