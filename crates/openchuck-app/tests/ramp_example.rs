@@ -115,4 +115,7 @@ fn req_op_11_the_published_example_rough_enters_with_a_ramp() {
     assert!(text.contains("entry = \"ramp\""), "{text}");
     // A new Rough also starts with Limit tool load on; a saved operation without the key keeps it off.
     assert!(text.contains("limit_tool_load = true"), "{text}");
+    // The tutorial's Finish has Limit tool load on as well.
+    let finish = std::fs::read_to_string(dir.join(FINISH)).unwrap();
+    assert!(finish.contains("limit_tool_load = true"), "{finish}");
 }

@@ -10,3 +10,4 @@ selections = []
 [parameters]
 adaptive_spacing = false
 exact_contact = true
+limit_tool_load = true

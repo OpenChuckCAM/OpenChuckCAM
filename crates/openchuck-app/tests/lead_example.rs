@@ -22,6 +22,9 @@ const SETUP: &str = "setups/57ad6798-2544-4dfb-90a0-caf67ec69484.toml";
 
 /// A copy of the example with only its finishing operation, in Rings with
 /// Lead entry, and no grip at the start of the stock.
+///
+/// Limit tool load is taken out of the copy: the lead geometry is the point
+/// of the test, and the example's Finish keeps the tutorial's setting on.
 fn example() -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/examples/baluster/baluster-project");
@@ -33,7 +36,7 @@ fn example() -> PathBuf {
     let text = std::fs::read_to_string(&path).unwrap();
     let mut out = String::new();
     for line in text.lines() {
-        if ["entry =", "pass_shape ="]
+        if ["entry =", "pass_shape =", "limit_tool_load ="]
             .iter()
             .any(|k| line.trim_start().starts_with(k))
         {
