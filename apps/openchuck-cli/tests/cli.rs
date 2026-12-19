@@ -1154,37 +1154,12 @@ fn req_ui_12_req_sim_05_cli_simulate_gives_the_worst_places_in_the_work_frame() 
         "{line}"
     );
     assert!(!at.starts_with('('), "{line}");
-    // From the work zero (X 17.990 in this project), not the setup frame: the
-    // roughing's stock ends 17.990 mm short of where a setup-frame X would put
-    // the part's far end, so no place can read beyond the part's own length
-    // plus the stock's end (the baluster is 100 mm or less from its zero).
+    // From the work zero (17.990234375 in this project), not the setup frame:
+    // the roughing's worst place is at setup-frame X 39.963 (read from the run
+    // with the setup frame printed, issue #1305 (a)), so it must read X 21.973.
+    // The run is deterministic (GC-07), so the value is exact to the print.
     let x: f64 = at["X ".len()..].split(',').next().unwrap().parse().unwrap();
-    let frame_zero = 17.990_234_375;
-    let part_end = {
-        let setup = std::fs::read_dir(dir.join("setups"))
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap();
-        let text = std::fs::read_to_string(setup.path()).unwrap();
-        let length: f64 = text
-            .lines()
-            .find_map(|l| l.strip_prefix("length = "))
-            .unwrap()
-            .parse()
-            .unwrap();
-        let start: f64 = text
-            .lines()
-            .find_map(|l| l.strip_prefix("x_start = "))
-            .unwrap()
-            .parse()
-            .unwrap();
-        start + length - frame_zero
-    };
-    assert!(
-        (-1.0..=part_end + 0.5).contains(&x),
-        "X {x} is outside the stock in the work frame (to {part_end}): {line}"
-    );
+    assert!((x - (39.963 - 17.990)).abs() < 0.002, "X {x}: {line}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
