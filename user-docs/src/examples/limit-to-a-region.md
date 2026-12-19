@@ -55,7 +55,7 @@ A path limited to a selection stops at the edge between a selected surface and a
 
 <figure>
 <a href="images/region/02-before.png"><img src="images/region/02-before.png" width="1920" height="1080" alt="The Front view with the helical finishing path drawn in orange over the whole baluster from the collar to the finial; the operations 1 Rough and 2 Finish have green dots and the Inspector shows Up to date; the Results tab reads 2 operations, 29098 moves, Errors 0, Warnings 0, Information 12, a line that starts Rotary axis (operation 'Finish'): moves 19077 to 19148 (72 moves), and Setup 'Setup 1': stock 28503 mm³ before, 14293 mm³ after (14210 mm³ removed); Rough: 12100 mm³ removed in 9946 moves; Finish: 2110 mm³ removed in 19152 moves."></a>
-<figcaption><b>Figure 2.</b> The finish over the whole part: 29,098 moves for both operations, of which the roughing is 9,946.</figcaption>
+<figcaption><b>Figure 2.</b> The finish over the whole part. This screen was taken on an earlier build, whose roughing made 10 fewer moves: the current build makes 29,108 moves for both operations, of which the roughing is 9,956.</figcaption>
 </figure>
 
 The first line of the Results list is a note for the finish, counted under Information: "Rotary axis (operation 'Finish'): moves 19077 to 19148 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed ..." (the figure cuts the line off there). Click the line to read all of it.
@@ -87,11 +87,11 @@ The finish now has 2,236 moves instead of about 19,150, and removes 204 mm³. Th
 
 | Finish limited by | Moves, both operations | Removed, both operations |
 | --- | --- | --- |
-| nothing (the whole part) | 29,098 | 14,210 mm³ |
-| **Cut on**: Finial ball | 12,182 | 12,303 mm³ |
-| **Avoid**: Finial ball, **Cut short** | 26,694 | 14,064 mm³ |
+| nothing (the whole part) | 29,108 | 14,210 mm³ |
+| **Cut on**: Finial ball | 12,192 | 12,303 mm³ |
+| **Avoid**: Finial ball, **Cut short** | 26,704 | 14,064 mm³ |
 
-The roughing is the same in every row: 9,946 moves and 12,100 mm³.
+The roughing is the same in every row: 9,956 moves and 12,100 mm³. (The figures were taken on an earlier build, whose roughing made 9,946 moves, so each total they show is 10 lower.)
 
 Avoid splits the path where it stops short of the set: here the finish with the ball avoided has 16,748 moves, against 19,152 over the whole part, and a set elsewhere can make it longer. The strategy's description says that "selections and gaps can split the spiral into separate cuts". After you add a set, look at the path, the move count in the Results tab and the programmed time in **Post and export...** again, not only at the picture.
 

@@ -107,7 +107,7 @@ The note under **Information** now reads "A is smoothed within 10 degrees of the
 
 A can only lean the tool round the axis. Axial passes travel along the axis, so a lead cannot apply to them:
 
-1. Next to **Pattern**, click **axial**, leaving **Lead angle** at 10.
+1. Next to **Pattern**, click **Axial**, leaving **Lead angle** at 10.
 2. Click **Generate**.
 
 <figure>
@@ -115,7 +115,7 @@ A can only lean the tool round the axis. Axial passes travel along the axis, so 
 <figcaption><b>Figure 6.</b> The axial pattern with a lead is refused, and the reason is given. Results shows the refusal alone, not the earlier run's figures.</figcaption>
 </figure>
 
-The operation is not generated, and the export is blocked until it is fixed. Set **Lead angle** back to `0`, or click **spiral** again.
+The operation is not generated, and the export is blocked until it is fixed. Set **Lead angle** back to `0`, or click **Spiral** again.
 
 ## Read the result
 

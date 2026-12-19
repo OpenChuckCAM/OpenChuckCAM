@@ -77,4 +77,6 @@ The log is in the program's own folder. When that folder cannot be written, as i
 | macOS | `~/Library/Logs/OpenChuckCAM` |
 | Windows | `%LOCALAPPDATA%\OpenChuckCAM\logs` |
 
+A nightly build keeps its log apart from a release's: first in a folder `openchuckcam-prerelease` inside the program's own folder, and when that cannot be written, in the folder above with `OpenChuckCAM-Prerelease` in place of `OpenChuckCAM` (`openchuckcam-prerelease` on Linux).
+
 At start, a log over 1 MB is renamed `openchuckcam.1.log`, and three old logs are kept. The command line does not write a log. When you report a problem, you can attach the log if you choose to.

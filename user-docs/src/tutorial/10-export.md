@@ -23,7 +23,7 @@ File names
 : The names are made from templates (`{n}-{contents}` gives `01-setup-1.nc`). The defaults are fine.
 
 Files to write
-: The list shows the file's lines (here 27,991) and programmed time. Below it, a read-only **Preview** shows the program as it will be written, with its size, its SHA-256 hash, and **Go to line** and **Find** to read it.
+: The list shows the file's lines (here 28,003) and programmed time. Below it, a read-only **Preview** shows the program as it will be written, with its size, its SHA-256 hash, and **Go to line** and **Find** to read it.
 
 2. Scroll down to **Checks before writing**.
 
