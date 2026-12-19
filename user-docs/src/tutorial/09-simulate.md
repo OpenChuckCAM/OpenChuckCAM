@@ -8,7 +8,7 @@ The Simulate step plays the whole program back as a cut and compares the result 
 
 <figure>
   <img src="images/15-after-roughing.png" width="1920" height="1080"
-       alt="The stock part way through the program, at the start of the Finish operation: a rough cylinder shape with grooves, drawn translucent, with the held region at the left and the playback controls below.">
+       alt="The Simulate step in the front view, part way through the program at the start of the Finish operation: the roughed stock, a stepped shape in layers, with the held region hatched at the left. Below the view, the Playback tab with the bar split into 1 Rough and 2 Finish, the playhead where 2 Finish begins and the time 0:54:12 of 1:20:57. The Inspector lists the simulation results.">
   <figcaption><b>Figure 1.</b> The stock after roughing, at the start of the Finish operation, with 0.3 mm left for the finishing tool.</figcaption>
 </figure>
 
@@ -16,13 +16,13 @@ The Simulate step plays the whole program back as a cut and compares the result 
 
 <figure>
   <img src="images/14-simulate-final.png" width="1920" height="1080"
-       alt="The cut part at the end of the program: the finished baluster shape, drawn translucent, with the held bar at the left. The results in the Inspector list the largest material left, the share within 0.1 mm and the material removed by each operation.">
+       alt="The cut part at the end of the program in the front view: the finished baluster shape, with the held bar hatched at the left. Playback reads 1:20:57 of 1:20:57 at speed 10 000×. The results in the Inspector list Largest overcut 0.049 mm, Largest material left 0.924 mm and Within ±0.100 mm 92.7 %, the deviation distribution, and By operation: Rough 29235 moves and 54:12, Finish 20112 moves and 26:44, both Clean, with a total of 1:20:57, then the removal rate of each operation.">
   <figcaption><b>Figure 2.</b> The cut part at the end of the program, and the results in the Inspector.</figcaption>
 </figure>
 
 The results on the right say how closely the cut matches the model:
 
-- **Largest overcut** (0.049 mm, within ±0.100 mm) is the most the tool cut below the model's surface. **Largest material left** (0.924 mm for this run) is the most material that stands above it, and **Within ±0.100 mm** (91.6 % of the sampled points) is the share that is on the surface to within 0.1 mm.
+- **Largest overcut** (0.049 mm, within ±0.100 mm) is the most the tool cut below the model's surface. **Largest material left** (0.924 mm for this run) is the most material that stands above it, and **Within ±0.100 mm** (92.7 % of the sampled points) is the share that is on the surface to within 0.1 mm.
 - The **deviation distribution** counts samples in each band of material left; below zero would mean cut *under* the surface.
 - **By operation**: how many moves each makes, the volume it removes, its estimated **Time** and its **Status**, and under them each operation's removal rate and heaviest cut.
 - **Cell size 0.100 mm** is the simulation's resolution. The stepped surface in the view is that cell size; it is not the finish the machine would leave. A finer cell is more accurate and slower.
@@ -31,8 +31,8 @@ Tick **Deviation colours** at the top of the Inspector to see where the material
 
 <figure>
   <img src="../images/hero-2-deviation.png" width="1920" height="1080"
-       alt="The cut part in 3D, coloured by deviation. Most of the surface is grey. Light blue rings mark the inside corners at the shoulder, the collar and the cove, where material is left; a darker blue arc at the shoulder and a darker blue disc at the end of the ball finial show more. The legend at the lower left explains the colours.">
-  <figcaption><b>Figure 3.</b> The cut part coloured by deviation. The blue rings are material left in inside corners that the 3.175 mm ball tool cannot reach. This picture was taken on an earlier build, which left material at the end of the finial (the dark disc); a new Finish operation now has <b>Finish to a point</b> on and cuts the point.</figcaption>
+       alt="The cut part in 3D, coloured by deviation. Most of the surface is grey. Light blue rings mark the inside corners at the shoulder, the collar and the cove, where material is left; a darker blue arc at the shoulder shows more. The end of the ball finial is grey. The legend at the lower left explains the colours.">
+  <figcaption><b>Figure 3.</b> The cut part coloured by deviation. The blue rings are material left in inside corners that the 3.175 mm ball tool cannot reach. The end of the finial is grey: <b>Finish to a point</b>, on for a new Finish operation, cuts the point.</figcaption>
 </figure>
 
 The most material left in this run, 0.924 mm, is at the inside corner where the plain end meets the shoulder. A ball tool has a round end of 1.6 mm radius, so it cannot cut a sharper corner than that, as the strategy's description warns. A smaller tool in a later operation, such as **Rest machining** or **Pencil clean-up**, reaches into corners like these. Check the corners of your own parts the same way.

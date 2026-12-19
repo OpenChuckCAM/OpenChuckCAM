@@ -6,7 +6,7 @@
 
 <figure>
   <img src="images/06-workholding.png" width="1920" height="1080"
-       alt="The Workholding and tabs section with an 8 mm held region at the start of the stock, shown hatched in the view.">
+       alt="The Workholding and tabs section with Held at the start ticked, Grip length 8.000 mm and Held span X −1.000 to 7.000 mm, and under Grip length the warning that the chuck grips 7.000 mm of the part. In the view the held region is hatched at the start of the stock and labelled Held 8.000.">
   <figcaption><b>Figure 1.</b> An 8 mm held region at the start of the stock, drawn hatched in the view.</figcaption>
 </figure>
 

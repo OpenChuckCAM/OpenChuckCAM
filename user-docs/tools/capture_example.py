@@ -71,7 +71,7 @@ def main():
     capture.shot = shot
     capture.ENV = dict(
         os.environ,
-        DISPLAY=":99",
+        DISPLAY=capture.DISPLAY,
         HOME=str(work / "home"),
         WGPU_BACKEND="vulkan",
         XDG_CONFIG_HOME=str(work / "home/.config"),
@@ -81,7 +81,7 @@ def main():
     if icd:
         capture.ENV["VK_ICD_FILENAMES"] = str(icd)
 
-    xvfb = subprocess.Popen(["Xvfb", ":99", "-screen", "0", f"{W}x{H}x24"], env=capture.ENV,
+    xvfb = subprocess.Popen(["Xvfb", capture.DISPLAY, "-screen", "0", f"{W}x{H}x24"], env=capture.ENV,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     ui = None
     try:

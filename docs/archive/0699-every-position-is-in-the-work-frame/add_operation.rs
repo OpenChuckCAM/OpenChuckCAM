@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Evidence helper of decision 0699 (Verification of WF-3, text only), not built by the
+// Evidence helper of decision 0699 (Verification of WF-3), not built by the
 // workspace: it adds an operation as the program's New operation does, so that it
 // gets today's defaults. It was run as an example of `openchuck-app`
 // (copy it to `crates/openchuck-app/examples/` to build it).

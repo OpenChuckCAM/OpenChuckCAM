@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Evidence helper of decision 0699 (Verification of WF-3, text only), not built by the
+// Evidence helper of decision 0699 (Verification of WF-3), not built by the
 // workspace: it saves the baluster's finial ball as the set `Finial ball` (the region
 // picked by angle within 30 degrees that has 1,104 triangles, as the guide's page
 // picks it) and puts it in a role of the operation `Finish`. It was run as an example

@@ -5,7 +5,7 @@ This example cuts one side of one blade of a bladed disk (a blisk) with [swarf](
 > [!WARNING]
 > Swarf checks the faces that share an edge with the blade, and only against the cutting part of the tool: not the shank, the holder or the rest of the part. Generated G-code must be verified by you before it is run on a machine: watch the [simulation](../glossary.md#simulation), read every warning, and run an [air cut](../glossary.md#air-cut) first.
 
-You need the example project [`testdata/examples/blisk-start/blisk-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/blisk-start/blisk-project). Copy it to a folder of your own and open the copy with **File > Open project**. Swarf needs a STEP part. The numbers on this page come from the development version of December 2026 on Linux, and positions along X are from the work zero. In this project the work zero is not on the part: it is 10 mm before the part's left end, so the stock starts at X 9.000 and the part spans X 10.000 to 60.000. The pictures were taken on OpenChuckCAM 0.55.0: they show positions 17.990 mm larger, from the rotary reference point, and slightly different counts.
+You need the example project [`testdata/examples/blisk-start/blisk-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/blisk-start/blisk-project). Copy it to a folder of your own and open the copy with **File > Open project**. Swarf needs a STEP part. The numbers and the pictures on this page come from the development version of December 2026 on Linux, and positions along X are from the work zero. In this project the work zero is not on the part: it is 10 mm before the part's left end, so the stock starts at X 9.000 and the part spans X 10.000 to 60.000.
 
 ## How swarf cuts a blade
 
@@ -31,10 +31,10 @@ Make two face sets as in step 1 of [Selection sets on a blisk](selection-sets.md
 <figcaption><b>Figure 1.</b> A swarf operation with only the face to cut.</figcaption>
 </figure>
 
-3. Click **Generate stale**. It took about 30 s on the test computer.
+3. Click **Generate stale**. It took about a minute on the test computer.
 
 <figure>
-<a href="images/blisk_swarf/02-flat.png"><img src="images/blisk_swarf/02-flat.png" width="1920" height="1080" alt="The swarf pass drawn in orange along the blade root. Results: 1 operation, 47 moves, 54.0 s to generate, Errors 0, Warnings 3, Generated Blade swarf, and the warnings quoted in the text."></a>
+<a href="images/blisk_swarf/02-flat.png"><img src="images/blisk_swarf/02-flat.png" width="1920" height="1080" alt="The swarf pass drawn in orange along the blade root. The Inspector says Warning and has a Result summary: 47 moves, cut length 65.3 mm, A travel 118 degrees, programmed time 0:19. Results: 1 operation, 47 moves, 72.7 s to generate, Errors 0, Warnings 4, Information 8, Generated Blade swarf, and the three Overcut warnings quoted in the text: into the finished surface by 0.0158 mm, 0.012 mm into face 1 and 0.023 mm into face 20."></a>
 <figcaption><b>Figure 2.</b> One pass along the blade with the 3 mm flat end mill.</figcaption>
 </figure>
 
@@ -53,7 +53,7 @@ The point in brackets is X from the work zero, then Y and Z.
 
 And one is about the blade itself: "Overcut (operation 'Blade swarf'): swarf on face 19 cuts into the finished surface by 0.0158 mm ... The face is ruled but not developable: it is made of straight lines, but its surface turns 8.62 degrees along each of them, so the straight side of the tool cannot lie flat on it everywhere". The blade twists, so a straight tool cannot follow it exactly. The warning says what you can do: accept it by raising **Tolerance** to 0.0158 mm, or use a tool with a smaller radius or a taper.
 
-The Results also have a **Tool load** warning, which the pictures do not show: "Tool load (operation 'Blade swarf', tool '3 mm flat end mill'): 44 stretches of the path have a cut section (the material removed per millimetre the cutting edge in the material travels) above 6.00 mm² ... The heaviest has a cut section of 34.40 mm² at X 56.838, A 11.7 (move 6), with 11.90 mm of the 16.00 mm flute in the material ...". The stock is not roughed in this example, so the tool meets the whole depth of it. On your own part, rough first, and judge the load before you run anything. The later steps of this page give the same kind of warning.
+The Results also have a **Tool load** warning, further down the list than Figure 2 shows: "Tool load (operation 'Blade swarf', tool '3 mm flat end mill'): 44 stretches of the path have a cut section (the material removed per millimetre the cutting edge in the material travels) above 6.00 mm² ... The heaviest has a cut section of 34.40 mm² at X 56.838, A 11.7 (move 6), with 11.90 mm of the 16.00 mm flute in the material ...". The stock is not roughed in this example, so the tool meets the whole depth of it. On your own part, rough first, and judge the load before you run anything. The later steps of this page give the same kind of warning.
 
 ## 3. Swarf with a ball end mill
 
@@ -61,7 +61,7 @@ The Results also have a **Tool load** warning, which the pictures do not show: "
 2. Click **Generate stale**.
 
 <figure>
-<a href="images/blisk_swarf/03-ball.png"><img src="images/blisk_swarf/03-ball.png" width="1920" height="1080" alt="Blade swarf with the 3 mm ball. No orange pass shows in the view, only the pink entry move above the blade: the pass runs below the floor, which hides it. Results: 1 operation, 46 moves, 53.9 s to generate, Errors 1, Warnings 3, and the warning that the swarf on face 19 cuts 1.190 mm into face 20. In the Inspector, Tolerance and Tip extension are outlined, with the note The last path was made with a warning about this setting."></a>
+<a href="images/blisk_swarf/03-ball.png"><img src="images/blisk_swarf/03-ball.png" width="1920" height="1080" alt="Blade swarf with the 3 mm ball. No orange pass shows in the view, only the pink entry move above the blade: the pass runs below the floor, which hides it. Results: 1 operation, 46 moves, 75.1 s to generate, Errors 1, Warnings 4, Information 7, and the warning that the swarf on face 19 cuts 1.190 mm into face 20. In the Inspector, scrolled down to Tool, the tool is T2 3 mm ball; Largest cut section and Tolerance are outlined, each with the note The last path was made with a warning about this setting, and Tip extension is outlined at the bottom."></a>
 <figcaption><b>Figure 3.</b> With a ball, the tool's round end reaches below the end of the rulings into the floor.</figcaption>
 </figure>
 
@@ -77,14 +77,14 @@ The pass also stops 2.158 mm short of the end plane (face 15) instead of 0.833 m
 1. Scroll back to **Geometry**. Beside **Avoid**, choose **Hub floor**. Leave it on **Cut short**.
 
 <figure>
-<a href="images/blisk_swarf/04-avoid-set.png"><img src="images/blisk_swarf/04-avoid-set.png" width="1920" height="1080" alt="The Geometry section of Blade swarf: a line for Blade wall under Cut on, and a line for Hub floor under Avoid with Cut short chosen under it and Warn only and Ignore below; the hub floor is hatched red on the part."></a>
+<a href="images/blisk_swarf/04-avoid-set.png"><img src="images/blisk_swarf/04-avoid-set.png" width="1920" height="1080" alt="Blade swarf, Stale, with its Result summary greyed under the line From the last generation; this operation has changed since. Geometry: a line for Blade wall under Cut on, and a line for Hub floor under Avoid with Cut short chosen under it and Warn only and Ignore below; the hub floor is hatched red on the part."></a>
 <figcaption><b>Figure 4.</b> On swarf, <b>Cut short</b> lifts the tool's end up the blade until it is clear of the set.</figcaption>
 </figure>
 
 2. Click **Generate stale**.
 
 <figure>
-<a href="images/blisk_swarf/05-avoid.png"><img src="images/blisk_swarf/05-avoid.png" width="1920" height="1080" alt="Blade swarf with Hub floor as an avoid set: the orange pass runs along the foot of the blade, above the hatched floor. Results: 1 operation, 48 moves, 40.2 s to generate, Errors 0, Warnings 2, and no warning about face 20."></a>
+<a href="images/blisk_swarf/05-avoid.png"><img src="images/blisk_swarf/05-avoid.png" width="1920" height="1080" alt="Blade swarf with Hub floor as an avoid set: the orange pass runs along the foot of the blade, above the hatched floor. Results: 1 operation, 48 moves, 49.3 s to generate, Errors 0, Warnings 2, Information 8: the warning that the twisted blade is cut 0.0117 mm into the finished surface and a Tool load warning, and no warning about face 20."></a>
 <figcaption><b>Figure 5.</b> The warning about the floor is gone, and so is the overcut.</figcaption>
 </figure>
 
@@ -102,12 +102,12 @@ To see what the setting does, turn it off:
 2. Click **Generate stale**.
 
 <figure>
-<a href="images/blisk_swarf/06-keep-off-setting.png"><img src="images/blisk_swarf/06-keep-off-setting.png" width="1920" height="1080" alt="The Pattern and tolerance section of Blade swarf: Tolerance 0.010 default, Stepover 1.000 from the tool's cutting data, Stock to leave 0.000 default, the tick box Keep off the end faces cleared, Direction forward; then Tool axis and A with Tip extension 0.000 default and Tip end auto. The Results under the view say The project has changed since this run."></a>
+<a href="images/blisk_swarf/06-keep-off-setting.png"><img src="images/blisk_swarf/06-keep-off-setting.png" width="1920" height="1080" alt="The Inspector of Blade swarf scrolled to its end. Pattern and tolerance: Tolerance 0.010 default, Stepover 1.000 from the tool's cutting data, Stock to leave 0.000 default, the tick box Keep off the end faces cleared, Direction Forward; then Tool axis and A with Tip extension 0.000 default and Tip end Automatic. The Results under the view say The project has changed since this run."></a>
 <figcaption><b>Figure 6.</b> <b>Keep off the end faces</b> is a tick box in <b>Pattern and tolerance</b>.</figcaption>
 </figure>
 
 <figure>
-<a href="images/blisk_swarf/07-keep-off-off.png"><img src="images/blisk_swarf/07-keep-off-off.png" width="1920" height="1080" alt="Blade swarf with Keep off the end faces off: Results 1 operation, 48 moves, 26.3 s to generate, Errors 1, Warnings 3, and the warnings that the swarf on face 19 cuts 0.266 mm into face 1 and 0.269 mm into face 5. In the Inspector, Tolerance and Tip extension are outlined, and Tolerance and Keep off the end faces have the note The last path was made with a warning about this setting."></a>
+<a href="images/blisk_swarf/07-keep-off-off.png"><img src="images/blisk_swarf/07-keep-off-off.png" width="1920" height="1080" alt="Blade swarf with Keep off the end faces off: Results 1 operation, 48 moves, 41.0 s to generate, Errors 1, Warnings 4, Information 7, and the warnings that the swarf on face 19 cuts 0.266 mm into face 1 and 0.269 mm into face 5. In the Inspector, Largest cut section and Tolerance are outlined, and they and Keep off the end faces have the note The last path was made with a warning about this setting."></a>
 <figcaption><b>Figure 7.</b> With the setting off, the pass runs to the end of the blade and into the disc wall. A setting that a warning points at is outlined or has a note under it.</figcaption>
 </figure>
 

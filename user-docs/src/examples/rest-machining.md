@@ -34,8 +34,8 @@ A tool cannot cut a corner tighter than its own radius, or a groove narrower tha
 2. Under the view, click **Results**. In Figure 2, **Information** is turned off, so the list shows the warnings only.
 
 <figure>
-<a href="images/rest/02-rest-after-finish.png"><img src="images/rest/02-rest-after-finish.png" width="1920" height="1080" alt="The three operations generated; the view shows the paths, numbered black-and-white markers along the part, and diagonal hatching, labelled Unreachable (Rest) in the legend, near the held end; the Results tab, with Information turned off, reads 3 operations, 32759 moves, and lists the warnings of the finish and the rest operations, among them Unreached areas (operation 'Rest'): rest machining cannot reach 9 areas of the part."></a>
-<figcaption><b>Figure 2.</b> The numbered markers show where material is left that the rest tool cannot reach. This screen was taken on an earlier build, whose move counts differ a little from the current build's.</figcaption>
+<a href="images/rest/02-rest-after-finish.png"><img src="images/rest/02-rest-after-finish.png" width="1920" height="1080" alt="The three operations generated, with 3 Rest selected and marked with a warning triangle; the view shows the paths over the part and the numbered black-and-white markers 9, 6 and 8 on it, and the legend has the entry Unreachable (Rest); the Inspector's Result summary gives 3658 moves and a cut length of 739.2 mm; the Results tab, with Information turned off, reads 3 operations, 32766 moves, Errors 0, Warnings 1, Information 25, and lists one warning: Unreached areas (operation 'Rest'): rest machining cannot reach 9 areas of the part where material is left, which stay uncut."></a>
+<figcaption><b>Figure 2.</b> The numbered markers show where material is left that the rest tool cannot reach. The one warning in the Results list is from the rest operation.</figcaption>
 </figure>
 
 The rest operation reports in several lines. Read them in this order.
@@ -52,8 +52,8 @@ What it cannot reach
 Scroll the Results list down to the volumes:
 
 <figure>
-<a href="images/rest/03-rest-results.png"><img src="images/rest/03-rest-results.png" width="1920" height="1080" alt="The Results tab scrolled to the end: Setup 'Setup 1': stock 28503 mm³ before, 14242 mm³ after (14261 mm³ removed); Rough: 12100 mm³ removed in 9946 moves; Finish: 2110 mm³ removed in 19152 moves; Rest: 51 mm³ removed in 3661 moves; Most material left: 0.825 mm at X 27.99, Y 7.00, Z -0.41; Deepest cut below the surface: 0.049 mm, within the simulation's error."></a>
-<figcaption><b>Figure 3.</b> The rest operation removes 51 mm³. This screen was taken on an earlier build: the current build makes 9,956 moves for the roughing and 3,658 for the rest operation, and gives the place of the most material left from the work zero, "at X 10.000".</figcaption>
+<a href="images/rest/03-rest-results.png"><img src="images/rest/03-rest-results.png" width="1920" height="1080" alt="The Results tab, with Information on again, scrolled to the end: Setup 'Setup 1': stock 28503 mm³ before, 14242 mm³ after (14261 mm³ removed); Rough: 12100 mm³ removed in 9956 moves; Finish: 2110 mm³ removed in 19152 moves; Rest: 51 mm³ removed in 3658 moves; Most material left: 0.825 mm at X 10.000, Y 7.00, Z -0.41; Deepest cut below the surface: 0.049 mm, within the simulation's error."></a>
+<figcaption><b>Figure 3.</b> The rest operation removes 51 mm³ in 3,658 moves. The place of the most material left is given from the work zero.</figcaption>
 </figure>
 
 ## Read the result
@@ -76,15 +76,15 @@ To see what happens when the rest operation has nothing to follow, turn the othe
 2. Click **Generate**.
 
 <figure>
-<a href="images/rest/04-no-earlier-operation.png"><img src="images/rest/04-no-earlier-operation.png" width="1920" height="978" alt="Only 3 Rest is ticked; the view shows a dense path over the whole stock, numbered markers and diagonal hatching near the held end; the Results tab, with Information turned off, reads 1 operation, 106196 moves, and first Earlier operations (operation 'Rest'): rest machining cleans up material that earlier operations left, and no earlier operation of this setup has cut: the setup's own stock is taken, so all of the part counts as having material left."></a>
-<figcaption><b>Figure 4.</b> With no earlier operation, the rest operation takes the whole stock, so all of the part counts as having material left, and it cuts there with the 2 mm ball. This screen was taken on an earlier build, whose move count differs a little.</figcaption>
+<a href="images/rest/04-no-earlier-operation.png"><img src="images/rest/04-no-earlier-operation.png" width="1920" height="1080" alt="Only 3 Rest is ticked, and 1 Rough and 2 Finish are struck through; the view shows a dense path over the whole stock and the numbered markers 8, 6 and 5; the Inspector's Result summary gives 106168 moves and a programmed time of 2:22:13; the Results tab, with Information turned off, reads 1 operation, 106168 moves, Errors 0, Warnings 4, and lists four warnings: first Earlier operations (operation 'Rest'): rest machining cleans up material that earlier operations left, and no earlier operation of this setup has cut: the setup's own stock is taken, so all of the part counts as having material left; then Free ends, Unreached areas, and Tool load (operation 'Rest', tool 'Z1 ball 2x12'): 183 stretches of the path have a cut section above 4.00 mm²."></a>
+<figcaption><b>Figure 4.</b> With no earlier operation, the rest operation takes the whole stock, so all of the part counts as having material left, and it cuts there with the 2 mm ball. The last of the four warnings is about the tool load.</figcaption>
 </figure>
 
 The first line says what happened:
 
 > Earlier operations (operation 'Rest'): rest machining cleans up material that earlier operations left, and no earlier operation of this setup has cut: the setup's own stock is taken, so all of the part counts as having material left.
 
-The operation now plans 106,168 moves and removes 14,114 mm³, as much as the roughing and the finish together, with a 2 mm tool and its **Stepdown** at 0. It is a warning, not an error, and a path is made. Once the cut is simulated, a second warning says how heavy it is: "Tool load (operation 'Rest', tool 'Z1 ball 2x12'): 183 stretches of the path have a cut section ... above 4.00 mm² ... The heaviest has a cut section of 8.84 mm² at X 9.098, A 123.7 (move 8), with 4.59 mm of the 12.00 mm flute in the material. ...", more than twice what the tool's cutting data allows for (see [Tool load and removal rate](../concepts/simulation.md#tool-load-and-removal-rate)). Read it as "this is not the job you meant": tick the roughing and the finish again, or use a roughing operation for bulk material.
+The operation now plans 106,168 moves and removes 14,114 mm³, as much as the roughing and the finish together, with a 2 mm tool and its **Stepdown** at 0. It is a warning, not an error, and a path is made. Once the cut is simulated, another warning, the last in Figure 4, says how heavy it is: "Tool load (operation 'Rest', tool 'Z1 ball 2x12'): 183 stretches of the path have a cut section ... above 4.00 mm² ... The heaviest has a cut section of 8.84 mm² at X 9.098, A 123.7 (move 8), with 4.59 mm of the 12.00 mm flute in the material. ...", more than twice what the tool's cutting data allows for (see [Tool load and removal rate](../concepts/simulation.md#tool-load-and-removal-rate)). Read it as "this is not the job you meant": tick the roughing and the finish again, or use a roughing operation for bulk material.
 
 ## Common mistakes
 
