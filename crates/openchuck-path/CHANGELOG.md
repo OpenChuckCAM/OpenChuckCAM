@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (issue #1305; not breaking)
+
+- **Fixed (Face flow):** the note that the tool's centre runs beyond a face's edge writes its X range with `words::x_span`, so it is settled from the work zero like every other position in a message.
+
 ## 0.93.0 (issue #1255; decision 0729's follow-up of 17 Dec 2026, accepted; breaking)
 
 - **Changed (breaking):** `RegionConstraint` gains `placed_on: &[&dyn SurfaceSource]`, the surfaces the tool is dropped on to find the contacts `allows` is asked about (the part and, with leave zones, each zone's surface). A host that builds a `RegionConstraint` literal without `..RegionConstraint::default()` adds the field (`placed_on: &[]` keeps the old tests). `generate`, `generate_in_region` and `generate_in_zones` set it to `StrategyInput::surface` and each `LeaveZone::surface` where the host named none; a host that calls a strategy's `passes_in_region` or `allows` itself sets it.

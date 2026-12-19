@@ -153,6 +153,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Fixed: the footer after a step changes.** When the window was narrow enough for the footer to show only its buttons, the units switch, tolerance and machine warnings stayed hidden after you moved to a step whose footer would fit them. They now come back as soon as they fit (#1260). The **Result summary** in the Inspector also no longer works out its figures again on every redraw of a very large operation (#1186).
 - **Fixed: a recovery offer that stayed open.** When a project's recovery data cannot be written (a read-only folder, for example), **Keep saved project** or **Discard recovery data…** could leave the **Recover project changes** dialog open over the project. The dialog now always closes, Messages says why the answer could not be stored, and the saved project stays open as it is (#1283).
 - **Time left while a job runs.** After about ten seconds of a job, the status bar and the **Jobs** tab give an estimate of the time it has left, beside its percentage: "Generating… 42 %, about 3 min left". It is worked out from the progress so far, with the last few minutes counting for more, and rounded up; it can rise or fall as the work slows down or speeds up, and it changes nothing that is made. See [Messages and item states](reference/messages.md#the-time-left-of-a-running-job).
+- **Fixed: Help > Keyboard shortcuts lists every key.** The list now has <kbd>[</kbd> and <kbd>]</kbd> (go to deviation point A or B on Simulate) and the line for <kbd>Esc</kbd> says what it does on Simulate (#1305).
 
 ### Models, setups and workholding
 
@@ -167,6 +168,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Fixed: the checks of a tab that holds nothing.** When a setup's operations were generated from a part that changed on disk between them, the tick that asks you to acknowledge a tab that holds nothing looked at the first operation only; it now looks at every operation of the setup. A part that cannot be read for that check is now told in the setup's notes instead of looking as if every tab holds.
 - **The Workholding section's note on a short tab is judged by the part too.** The line on a tab's row that says it is shorter than a tool now says whether the held end and the part both stand beside the tab, so the tool is boxed in, or the part is narrower than the tab and only a collar of stock may be left, and it no longer advises a smaller tool where that does not apply. The tabs example in the guide describes the note as information, not a warning to acknowledge.
 - **Fixed: Workholding check and the Offset along X help.** The hover text on **Check against the part and tools** now says that a tab shorter than a tool is reported where the tool is boxed in beside it, and also where the part is narrower than the tab and a collar of stock may be left. Replacing the part's file now clears the findings of the last check, which were made from the old file (#1262). The help on **Offset along X** now says that automatic tabs are recalculated between the part and the held region, or the stock end where there is no held region, not that they move with the part (#1264).
+- **Fixed: the setup check's advice on the stock's Start X.** It now says that **Start X** is measured from the work zero, not from the rotary reference point, so a chuck length measured from the headstock face is entered as that length minus **Zero at X**, and that **Zero at X** is set first (#1305).
 
 ### Tools and tool libraries
 
@@ -260,6 +262,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Fixed: the face flow note for faces across the rotary axis.** The note no longer names a face whose passes all fell below Shortest cut, and it names a flat face across the axis however thin its outline (#1241, #1242).
 - **Ramp starts.** A ramp's start reads the cut earlier passes left more finely at the rim of a ball end tool, and very long moves with a very small tool are sampled no more finely than a cap allows; a ramp can only start a little lower in the first case and is unchanged in the second (#1268, #1269, #1270).
 - **Fixed: an avoided face could be cut on a STEP part that could not be refined fully.** With the **Thorough gouge check** on, where a STEP part's surface, or the faces of a set with its own stock to leave, could not be refined as finely as the tolerance asks (the operation's Tessellation note says so for the part) and a selection set's faces could, the tool resting on such a face was measured against the set too strictly: an avoid or check set could miss the tool on its own face, and a selected region could leave part of its face uncut. The sets now allow for how closely the surface the tool rests on was refined. Other programs are unchanged (#1255).
+- **Fixed: Face flow's note about the tool's centre beyond a face's edge.** The X range in the note is now from the work zero, as every other position in a message is (#1305).
 
 ### Simulation
 
@@ -312,6 +315,7 @@ The *latest* version of this guide describes the nightly build, the [development
 - **Memory for a job.** `--job-memory PERCENT` gives the share of the computer's memory one toolpath job may use, 50 by default; a job that would need more is stopped with an error and nothing is made for that operation (#847).
 - **Summary of each operation.** `openchuck-cli regenerate` prints a `summary:` line for each generated operation with its moves, cut length, A travel, A unwinds and programmed time.
 - **Progress and time left in a terminal.** While `openchuck-cli regenerate` or `simulate` runs in a terminal, a line shows its progress and, after about ten seconds, an estimate of the time left. Nothing is shown when the output goes to a file or another program. See [Command line](reference/command-line.md#regenerating-and-writing-g-code).
+- **Fixed: the command line's `simulate` names the frame of the places it prints.** The most material left, the deepest overcut, the overcut places and a rapid move's end are now written as `X 40.000, Y -4.708, Z 4.164`, with X from the work zero as the Results give it, not as setup-frame numbers with no label (#1305).
 
 ### User guide and examples
 

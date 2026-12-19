@@ -2649,7 +2649,7 @@ fn beyond_points(face: &ExactFace, cut: &FaceCut, tooling: &Tooling<'_>) -> Vec<
 /// The note for the points of `points` (those that still cut), as
 /// [`beyond_points`] describes: on how many passes, how far at most, and
 /// where.
-fn beyond_note(id: FaceId, points: &[Beyond], axis: &str) -> Option<String> {
+fn beyond_note(id: FaceId, points: &[Beyond]) -> Option<String> {
     let passes = points.iter().map(|b| b.pass).collect::<BTreeSet<_>>().len();
     if passes == 0 {
         return None;
@@ -2665,9 +2665,12 @@ fn beyond_note(id: FaceId, points: &[Beyond], axis: &str) -> Option<String> {
     };
     let (x0, x1) = span(|b| b.x);
     let (a0, a1) = span(|b| b.a);
+    // The rotary axis is X; the span is a setup-frame position, written from
+    // the work zero when the notice is settled (decision record 0699).
+    let span = crate::words::x_span(x0, x1);
     Some(format!(
-        "face {}: on {} the tool's centre runs up to {most:.3} mm beyond the face's edge ({axis} \
-         {x0:.3} to {x1:.3} near A {a0:.0} to {a1:.0}); the tool still cuts the face with the \
+        "face {}: on {} the tool's centre runs up to {most:.3} mm beyond the face's edge ({span} \
+         near A {a0:.0} to {a1:.0}); the tool still cuts the face with the \
          part of its end that is over it, and past the edge it is over the neighbouring faces \
          or the air",
         id.0,
@@ -3646,7 +3649,6 @@ fn assemble(
     // A face's own notes, while what they are about still cuts (CodeRabbit
     // on #1044): a strip's note with its pass, and the note for the centre
     // beyond the edge measured on the points that are left.
-    let axis = input.rotary.axis.name();
     let mut own_notes: Vec<String> = face_own
         .into_iter()
         .filter(|(face, n)| n.keys.is_empty() || n.keys.iter().any(|k| kept.contains(&(*face, *k))))
@@ -3657,7 +3659,7 @@ fn assemble(
             .into_iter()
             .filter(|b| kept.contains(&(face, b.key)))
             .collect();
-        beyond_note(id, &left, axis)
+        beyond_note(id, &left)
     }));
     let mut cutting = 0;
     let mut face_notes: Vec<String> = Vec::with_capacity(plans.len());
@@ -3973,6 +3975,27 @@ mod tests {
     use openchuck_types::brep::FaceId;
     use openchuck_types::geometry::{Point3, Vec3};
     use openchuck_types::job::{CancelToken, JobContext, NoProgress};
+
+    #[test]
+    fn req_op_28_req_ui_12_the_centre_beyond_the_edge_note_gives_x_from_the_work_zero() {
+        // Issue #1305 (b): the note's X range is a setup-frame position,
+        // written from the work zero when the notice is settled (decision
+        // record 0699), as every other position in a message is.
+        use super::{Beyond, beyond_note};
+        let at = |x: f64| Beyond {
+            pass: 0,
+            key: [0; 3],
+            depth: 0.5,
+            x,
+            a: 10.0,
+        };
+        let note = beyond_note(FaceId(3), &[at(56.859), at(61.071)]).unwrap();
+        let settled = crate::words::settle(&note, openchuck_types::position::WorkFrame::new(40.0));
+        assert!(
+            settled.contains("(X 16.859 to 21.071 near A 10 to 10)"),
+            "{settled}"
+        );
+    }
 
     #[test]
     fn req_op_28_unreached_stretches_of_two_pieces_are_two_areas() {
