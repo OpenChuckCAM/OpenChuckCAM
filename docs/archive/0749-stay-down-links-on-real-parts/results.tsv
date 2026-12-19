@@ -1,0 +1,61 @@
+run	project	operation	strategy	seconds	moves	lifts	linking_moves	stayed_down	declined	out_of_reach	tried_on_earlier_stock	seconds_in_check	disc_queries	hash	declined_by_reason
+before-1	baluster-stl	Rough	rotary_roughing	5.01	9956	85	85	0	4	1	0	1.90	0	9a1657cfca872867	0,0,0,4,0,0,0,0
+before-1	baluster-stl	Axial finish	axial_finishing	36.25	56942	232	515	284	26	205	310	4.02	2531	789b80d4ceea1a67	4,0,0,21,0,0,1,0
+before-1	baluster-stl	Helical finish	helical_finishing	26.67	48154	61	68	14	11	49	25	1.23	936	fb6e66b626c5527e	1,0,0,9,0,0,1,0
+after-1	baluster-stl	Rough	rotary_roughing	4.98	9956	85	85	0	4	1	0	1.87	0	9a1657cfca872867	0,0,0,4,0,0,0,0
+after-1	baluster-stl	Axial finish	axial_finishing	39.67	57396	350	515	166	143	205	309	7.28	86253	52b3542b034a3fd2	3,0,0,21,0,0,119,0
+after-1	baluster-stl	Helical finish	helical_finishing	26.52	48209	75	67	0	4	21	4	0.26	1053	9a1e574cd6260548	0,0,0,3,0,0,1,0
+before-2	baluster-stl	Rough	rotary_roughing	5.12	9956	85	85	0	4	1	0	1.94	0	9a1657cfca872867	0,0,0,4,0,0,0,0
+before-2	baluster-stl	Axial finish	axial_finishing	37.29	56942	232	515	284	26	205	310	4.16	2531	789b80d4ceea1a67	4,0,0,21,0,0,1,0
+before-2	baluster-stl	Helical finish	helical_finishing	26.69	48154	61	68	14	11	49	25	1.23	936	fb6e66b626c5527e	1,0,0,9,0,0,1,0
+after-2	baluster-stl	Rough	rotary_roughing	5.12	9956	85	85	0	4	1	0	1.94	0	9a1657cfca872867	0,0,0,4,0,0,0,0
+after-2	baluster-stl	Axial finish	axial_finishing	40.36	57396	350	515	166	143	205	309	7.47	86253	52b3542b034a3fd2	3,0,0,21,0,0,119,0
+after-2	baluster-stl	Helical finish	helical_finishing	26.10	48209	75	67	0	4	21	4	0.29	1053	9a1e574cd6260548	0,0,0,3,0,0,1,0
+before-1	blisk-stl	Rough	rotary_roughing	12.42	13371	813	813	0	4	188	0	0.03	0	dae8b750cca1c82b	4,0,0,0,0,0,0,0
+before-1	blisk-stl	Axial finish	axial_finishing	106.11	102150	1439	1428	0	4	3	4	9.69	0	3367de452f3379c3	0,3,0,1,0,0,0,0
+before-1	blisk-stl	Helical finish	helical_finishing	121.90	93506	551	579	36	7	543	43	0.79	627	bdb4567a1ec4480f	5,2,0,0,0,0,0,0
+after-1	blisk-stl	Rough	rotary_roughing	12.92	13371	813	813	0	4	188	0	0.04	0	dae8b750cca1c82b	4,0,0,0,0,0,0,0
+after-1	blisk-stl	Axial finish	axial_finishing	107.32	102150	1439	1428	0	4	3	4	9.88	0	3367de452f3379c3	0,3,0,1,0,0,0,0
+after-1	blisk-stl	Helical finish	helical_finishing	122.16	93650	587	579	0	4	58	4	0.12	748	d7b6e94bb34a87f8	1,0,0,0,0,0,3,0
+before-2	blisk-stl	Rough	rotary_roughing	12.54	13371	813	813	0	4	188	0	0.03	0	dae8b750cca1c82b	4,0,0,0,0,0,0,0
+before-2	blisk-stl	Axial finish	axial_finishing	112.02	102150	1439	1428	0	4	3	4	9.94	0	3367de452f3379c3	0,3,0,1,0,0,0,0
+before-2	blisk-stl	Helical finish	helical_finishing	124.51	93506	551	579	36	7	543	43	0.98	627	bdb4567a1ec4480f	5,2,0,0,0,0,0,0
+after-2	blisk-stl	Rough	rotary_roughing	12.92	13371	813	813	0	4	188	0	0.03	0	dae8b750cca1c82b	4,0,0,0,0,0,0,0
+after-2	blisk-stl	Axial finish	axial_finishing	110.64	102150	1439	1428	0	4	3	4	10.07	0	3367de452f3379c3	0,3,0,1,0,0,0,0
+after-2	blisk-stl	Helical finish	helical_finishing	125.07	93650	587	579	0	4	58	4	0.13	748	d7b6e94bb34a87f8	1,0,0,0,0,0,3,0
+before-1	crankshaft-stl	Rough	rotary_roughing	37.24	23684	495	495	0	4	191	0	0.04	0	fcf73087473bfca0	4,0,0,0,0,0,0,0
+before-1	crankshaft-stl	Axial finish	axial_finishing	208.52	48143	1551	1829	284	63	86	347	128.22	11536	7ba3e60def20a423	0,0,0,7,0,0,56,0
+before-1	crankshaft-stl	Helical finish	helical_finishing	155.53	64916	1380	1414	34	14	215	48	2.54	3876	ec9074641665385d	0,0,0,14,0,0,0,0
+after-1	crankshaft-stl	Rough	rotary_roughing	36.54	23684	495	495	0	4	191	0	0.04	0	fcf73087473bfca0	4,0,0,0,0,0,0,0
+after-1	crankshaft-stl	Axial finish	axial_finishing	81.63	49215	1819	1829	16	13	0	29	0.91	14260	498fa3e556acbaa0	0,0,0,0,0,0,13,0
+after-1	crankshaft-stl	Helical finish	helical_finishing	153.22	65052	1414	1414	0	4	109	4	0.20	2602	ad7ee8f5b5a17b16	0,0,0,2,0,0,2,0
+before-2	crankshaft-stl	Rough	rotary_roughing	36.94	23684	495	495	0	4	191	0	0.04	0	fcf73087473bfca0	4,0,0,0,0,0,0,0
+before-2	crankshaft-stl	Axial finish	axial_finishing	205.17	48143	1551	1829	284	63	86	347	127.00	11536	7ba3e60def20a423	0,0,0,7,0,0,56,0
+before-2	crankshaft-stl	Helical finish	helical_finishing	153.37	64916	1380	1414	34	14	215	48	2.49	3876	ec9074641665385d	0,0,0,14,0,0,0,0
+after-2	crankshaft-stl	Rough	rotary_roughing	36.86	23684	495	495	0	4	191	0	0.04	0	fcf73087473bfca0	4,0,0,0,0,0,0,0
+after-2	crankshaft-stl	Axial finish	axial_finishing	82.13	49215	1819	1829	16	13	0	29	0.94	14260	498fa3e556acbaa0	0,0,0,0,0,0,13,0
+after-2	crankshaft-stl	Helical finish	helical_finishing	152.73	65052	1414	1414	0	4	109	4	0.20	2602	ad7ee8f5b5a17b16	0,0,0,2,0,0,2,0
+before-1	crankshaft-step	Rough	rotary_roughing	56.94	23226	484	484	0	4	398	0	18.52	0	97d219282bd3df3c	0,0,0,4,0,0,0,0
+before-1	crankshaft-step	Axial finish	axial_finishing	333.70	56274	1651	2404	759	196	403	955	243.66	27620	5cdb28c65881d29a	0,0,0,19,0,0,177,0
+before-1	crankshaft-step	Helical finish	helical_finishing	155.41	61955	1469	1466	3	7	134	10	0.39	337	64723ae9a5b699d0	0,0,0,7,0,0,0,0
+after-1	crankshaft-step	Rough	rotary_roughing	56.85	23226	484	484	0	4	398	0	18.70	0	97d219282bd3df3c	0,0,0,4,0,0,0,0
+after-1	crankshaft-step	Axial finish	axial_finishing	96.73	59230	2390	2404	20	18	0	38	1.30	30904	34d1a3ed312241cc	0,0,0,0,0,0,18,0
+after-1	crankshaft-step	Helical finish	helical_finishing	157.78	61967	1472	1466	0	4	109	4	0.32	2819	65b297e36e2bbb52	0,0,0,2,0,0,2,0
+before-2	crankshaft-step	Rough	rotary_roughing	58.09	23226	484	484	0	4	398	0	19.10	0	97d219282bd3df3c	0,0,0,4,0,0,0,0
+before-2	crankshaft-step	Axial finish	axial_finishing	340.60	56274	1651	2404	759	196	403	955	245.78	27620	5cdb28c65881d29a	0,0,0,19,0,0,177,0
+before-2	crankshaft-step	Helical finish	helical_finishing	153.41	61955	1469	1466	3	7	134	10	0.39	337	64723ae9a5b699d0	0,0,0,7,0,0,0,0
+after-2	crankshaft-step	Rough	rotary_roughing	56.53	23226	484	484	0	4	398	0	18.52	0	97d219282bd3df3c	0,0,0,4,0,0,0,0
+after-2	crankshaft-step	Axial finish	axial_finishing	95.06	59230	2390	2404	20	18	0	38	1.23	30904	34d1a3ed312241cc	0,0,0,0,0,0,18,0
+after-2	crankshaft-step	Helical finish	helical_finishing	163.42	61967	1472	1466	0	4	109	4	0.37	2819	65b297e36e2bbb52	0,0,0,2,0,0,2,0
+before-1	blisk-step	Rough	rotary_roughing	19.36	13707	802	802	0	4	184	0	6.02	0	bf177657b75497f8	4,0,0,0,0,0,0,0
+before-1	blisk-step	Axial finish	axial_finishing	111.77	144846	3870	3865	6	11	12	17	0.10	68	141ed300180dd740	2,9,0,0,0,0,0,0
+before-1	blisk-step	Helical finish	helical_finishing	114.51	102371	385	378	0	4	22	4	0.02	0	7b495063a0d2c738	4,0,0,0,0,0,0,0
+after-1	blisk-step	Rough	rotary_roughing	17.95	13707	802	802	0	4	184	0	5.22	0	bf177657b75497f8	4,0,0,0,0,0,0,0
+after-1	blisk-step	Axial finish	axial_finishing	104.94	144854	3872	3865	4	12	10	16	0.14	1315	cf5b6201681623e9	2,8,0,0,0,0,2,0
+after-1	blisk-step	Helical finish	helical_finishing	104.94	102371	385	378	0	4	22	4	0.02	0	7b495063a0d2c738	4,0,0,0,0,0,0,0
+before-2	blisk-step	Rough	rotary_roughing	17.45	13707	802	802	0	4	184	0	5.14	0	bf177657b75497f8	4,0,0,0,0,0,0,0
+before-2	blisk-step	Axial finish	axial_finishing	103.56	144846	3870	3865	6	11	12	17	0.10	68	141ed300180dd740	2,9,0,0,0,0,0,0
+before-2	blisk-step	Helical finish	helical_finishing	105.31	102371	385	378	0	4	22	4	0.02	0	7b495063a0d2c738	4,0,0,0,0,0,0,0
+after-2	blisk-step	Rough	rotary_roughing	17.47	13707	802	802	0	4	184	0	5.15	0	bf177657b75497f8	4,0,0,0,0,0,0,0
+after-2	blisk-step	Axial finish	axial_finishing	104.03	144854	3872	3865	4	12	10	16	0.13	1315	cf5b6201681623e9	2,8,0,0,0,0,2,0
+after-2	blisk-step	Helical finish	helical_finishing	107.47	102371	385	378	0	4	22	4	0.02	0	7b495063a0d2c738	4,0,0,0,0,0,0,0

@@ -1,0 +1,11 @@
+run	project	operation	strategy	seconds	moves	lifts	linking_moves	stayed_down	declined	out_of_reach	tried_on_earlier_stock	seconds_in_check	disc_queries	hash	declined_by_reason
+before-all	baluster-stl	Rough	rotary_roughing	24.53	9956	85	85	0	35	38	0	21.35	0	9a1657cfca872867	0,0,0,35,0,0,0,0
+before-all	baluster-stl	Axial finish	axial_finishing	36.28	56942	232	515	284	26	205	310	3.90	2531	789b80d4ceea1a67	4,0,0,21,0,0,1,0
+before-all	baluster-stl	Helical finish	helical_finishing	27.06	48154	61	68	14	11	49	25	1.25	936	fb6e66b626c5527e	1,0,0,9,0,0,1,0
+after-all	baluster-stl	Rough	rotary_roughing	25.01	9956	85	85	0	35	38	0	21.87	0	9a1657cfca872867	0,0,0,35,0,0,0,0
+after-all	baluster-stl	Axial finish	axial_finishing	39.83	57396	350	515	166	144	205	310	7.15	86253	52b3542b034a3fd2	4,0,0,21,0,0,119,0
+after-all	baluster-stl	Helical finish	helical_finishing	27.39	48209	75	67	0	25	49	25	1.71	12367	9a1e574cd6260548	1,0,0,9,0,0,15,0
+before-all	crankshaft-stl	Rough	rotary_roughing	277.59	23684	495	495	0	63	413	0	240.56	0	fcf73087473bfca0	22,0,0,41,0,0,0,0
+before-all	crankshaft-stl	Axial finish	axial_finishing	336.57	45455	879	1829	956	325	553	1281	260.14	42297	f94085affb57e05e	0,0,0,26,0,0,299,0
+after-all-detail	crankshaft-stl	Rough	rotary_roughing	276.02	23684	495	495	0	63	413	0	239.28	0	fcf73087473bfca0	22,0,0,41,0,0,0,0
+after-all-detail	crankshaft-stl	Axial finish	axial_finishing	625.84	47791	1463	1829	372	909	553	1281	546.58	5129381	72d9fe6dcb305edb	0,0,0,26,0,0,883,0
