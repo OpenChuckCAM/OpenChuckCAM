@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Written by user-docs/tools/capture.py. Add reviewed_at = "<commit>" after checking the
 # screens against a later build without re-capturing (user-docs/STYLE.md, Figures).
-captured_at = "5df50e80d741c0f483926575ab3eba72790d9650"
-captured_on = "2026-11-24"
+captured_at = "21f46b5a94f99071bbe2bc94630c5161b981202b"
+captured_on = "2026-12-19"
 renderer = "Mesa lavapipe (software Vulkan) on Xvfb"
 window = "1920x1080"

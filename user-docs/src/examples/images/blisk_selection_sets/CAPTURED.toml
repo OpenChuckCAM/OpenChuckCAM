@@ -5,3 +5,6 @@ captured_at = "9cbacebc2c49eb47aac5dc48593b997780326fa4"
 captured_on = "2026-11-25"
 renderer = "Mesa lavapipe (software Vulkan) on Xvfb"
 window = "1920x1080"
+# reviewed_at: checked for Exact STEP moving to Advanced in the Inspector (no screen shows it in the old place); the other
+# content of these screens was not compared with this build.
+reviewed_at = "21f46b5a94f99071bbe2bc94630c5161b981202b"
