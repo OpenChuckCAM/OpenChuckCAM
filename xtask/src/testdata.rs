@@ -37,7 +37,8 @@ pub fn check_sizes(files: &[(String, u64)]) -> Findings {
     let mut total = 0u64;
     for (path, size) in files {
         total = total.saturating_add(*size);
-        if SIZE_EXCEPTIONS.iter().any(|(p, _)| p == path) {
+        let slashed = path.replace('\\', "/");
+        if SIZE_EXCEPTIONS.iter().any(|(p, _)| *p == slashed) {
             if *size > MAX_EXCEPTION_BYTES {
                 findings.push(format!(
                     "{path} is {size} bytes; even a listed exception may not pass {MAX_EXCEPTION_BYTES}"
@@ -292,7 +293,13 @@ mod tests {
     fn req_nfr_08_a_listed_large_file_is_allowed_up_to_its_bound() {
         let path = SIZE_EXCEPTIONS[0].0.to_owned();
         assert!(check_sizes(&[(path.clone(), MAX_FILE_BYTES + 1)]).is_empty());
-        assert_eq!(check_sizes(&[(path, MAX_EXCEPTION_BYTES + 1)]).len(), 1);
+        assert_eq!(
+            check_sizes(&[(path.clone(), MAX_EXCEPTION_BYTES + 1)]).len(),
+            1
+        );
+        // The walk shows a Windows path with backslashes.
+        let windows = path.replace('/', "\\");
+        assert!(check_sizes(&[(windows, MAX_FILE_BYTES + 1)]).is_empty());
         assert_eq!(
             check_sizes(&[("testdata/other.nc".to_owned(), MAX_FILE_BYTES + 1)]).len(),
             1
