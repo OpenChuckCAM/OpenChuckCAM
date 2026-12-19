@@ -746,7 +746,13 @@ fn baluster_finish(tag: &str) -> (ProjectCopy, PathBuf) {
 /// between them.
 fn baluster_in_rings(step: &str) -> ProjectCopy {
     let (dir, finish) = baluster_finish(&format!("rings-{step}"));
-    let text = std::fs::read_to_string(&finish).unwrap();
+    // The example's Finish already saves a ring step: replace it.
+    let text: String = std::fs::read_to_string(&finish)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.starts_with("ring_step =") && !l.starts_with("pass_shape ="))
+        .map(|l| format!("{l}\n"))
+        .collect();
     std::fs::write(
         &finish,
         format!("{text}pass_shape = \"rings\"\nring_step = \"{step}\"\n"),

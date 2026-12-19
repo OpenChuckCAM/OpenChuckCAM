@@ -32,8 +32,8 @@ The tutorial's finishing tool, **Z1 ball 3.175x22**, has *R* = 1.5875 mm. The pr
 4. Under **Files**, choose **One file per operation**, so that the table lists each operation's programmed time.
 
 <figure>
-<a href="images/scallop/02-time-stepover-0.9.png"><img src="images/scallop/02-time-stepover-0.9.png" width="1920" height="1080" alt="The Post and export dialog with One file per operation chosen; Files to write lists 01-setup-1-rough.nc, Setup 1, 27856 lines, 54 min 12 s, and 02-setup-1-finish.nc, Setup 1, 10393 lines, 15 min 55 s; the text says Programmed time is the sum of the moves at their programmed feeds. It is not an estimate of the machine's time."></a>
-<figcaption><b>Figure 2.</b> With a 0.9 mm stepover the finish is 15 min 55 s of programmed time, against 25 min 42 s at the tutorial's stepover.</figcaption>
+<a href="images/scallop/02-time-stepover-0.9.png"><img src="images/scallop/02-time-stepover-0.9.png" width="1920" height="1080" alt="The Post and export dialog with One file per operation chosen; Files to write lists 01-setup-1-rough.nc, Setup 1, 27856 lines, 54 min 12 s, and 02-setup-1-finish.nc, Setup 1, 11168 lines, 17 min 07 s; the text says Programmed time is the sum of the moves at their programmed feeds. It is not an estimate of the machine's time."></a>
+<figcaption><b>Figure 2.</b> With a 0.9 mm stepover the finish is 17 min 07 s of programmed time, against 26 min 44 s at the tutorial's stepover.</figcaption>
 </figure>
 
 Close the dialog with the **×** at its top right: nothing is written until you choose a folder and click **Write G-code**.
@@ -53,18 +53,18 @@ Close the dialog with the **×** at its top right: nothing is written until you 
 3. Generate, and open **Post and export...** again.
 
 <figure>
-<a href="images/scallop/04-time-scallop-0.01.png"><img src="images/scallop/04-time-scallop-0.01.png" width="1920" height="1080" alt="The Post and export dialog: 01-setup-1-rough.nc, 27856 lines, 54 min 12 s, and 02-setup-1-finish.nc, 26101 lines, 31 min 55 s; behind it the Simulate step's Inspector shows Within ±0.100 mm 92.8 %."></a>
-<figcaption><b>Figure 4.</b> With a 0.01 mm scallop height the finish is 31 min 55 s. The roughing does not change.</figcaption>
+<a href="images/scallop/04-time-scallop-0.01.png"><img src="images/scallop/04-time-scallop-0.01.png" width="1920" height="1080" alt="The Post and export dialog: 01-setup-1-rough.nc, 27856 lines, 54 min 12 s, and 02-setup-1-finish.nc, 26633 lines, 33 min 06 s; behind it the Simulate step's Inspector shows Within ±0.100 mm 93.8 %."></a>
+<figcaption><b>Figure 4.</b> With a 0.01 mm scallop height the finish is 33 min 06 s. The roughing does not change.</figcaption>
 </figure>
 
 ## Read the result: stepover
 
 | Finish set to | Spacing between passes | Scallop height (worked out) | Finish programmed time |
 | --- | --- | --- | --- |
-| **Stepover** 0.9 mm | 0.9 mm | 0.065 mm | 15 min 55 s |
-| **Stepover** 0.453571 mm (the tutorial's) | 0.4536 mm | 0.016 mm | 25 min 42 s |
-| **Scallop height** 0.01 mm | about 0.356 mm | 0.010 mm | 31 min 55 s |
-| **Stepover** 0.2 mm | 0.2 mm | 0.003 mm | 53 min 56 s |
+| **Stepover** 0.9 mm | 0.9 mm | 0.065 mm | 17 min 07 s |
+| **Stepover** 0.453571 mm (the tutorial's) | 0.4536 mm | 0.016 mm | 26 min 44 s |
+| **Scallop height** 0.01 mm | about 0.356 mm | 0.010 mm | 33 min 06 s |
+| **Stepover** 0.2 mm | 0.2 mm | 0.003 mm | 55 min 48 s |
 
 The roughing is 54 min 12 s in every row.
 
@@ -72,7 +72,7 @@ The roughing is 54 min 12 s in every row.
 - A scallop of 0.065 mm is easy to feel and to see on a finished surface; one of 0.003 mm is hard to see. Choose the largest stepover that leaves a surface you can accept, then sand or polish the rest if the part needs it.
 - On curved and steep parts of the surface the real ridge differs from the formula. **Adaptive spacing**, in the same section, measures the material left between passes and adds passes where it is more than its **Allowed excess**.
 
-The simulation cannot measure ridges this small at its default cell of 0.1 mm: "Deviation is accurate to about one cell". It does show the overall effect. In the Simulate step, the share of the surface **Within ±0.100 mm** rose from 85.4 % with the 0.9 mm stepover to 92.8 % with the 0.01 mm scallop height. The finest cell, 0.025 mm, takes "About 64.0 times the time and 16.0 times the memory of the default", too slow for this comparison.
+The simulation cannot measure ridges this small at its default cell of 0.1 mm: "Deviation is accurate to about one cell". It does show the overall effect. In the Simulate step, the share of the surface **Within ±0.100 mm** rose from 86.4 % with the 0.9 mm stepover to 93.8 % with the 0.01 mm scallop height. The finest cell, 0.025 mm, takes "About 64.0 times the time and 16.0 times the memory of the default", too slow for this comparison.
 
 ## Read the result: stock to leave
 

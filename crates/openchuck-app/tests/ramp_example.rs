@@ -113,9 +113,31 @@ fn req_op_11_the_published_example_rough_enters_with_a_ramp() {
     let text = std::fs::read_to_string(dir.join(ROUGH)).unwrap();
     assert!(text.contains("strategy = \"rotary_roughing\""));
     assert!(text.contains("entry = \"ramp\""), "{text}");
-    // A new Rough also starts with Limit tool load on; a saved operation without the key keeps it off.
-    assert!(text.contains("limit_tool_load = true"), "{text}");
-    // The tutorial's Finish has Limit tool load on as well.
+    // The saved settings are those of the operations the tutorial builds,
+    // which add these to what a new operation starts with, so that the
+    // example's times are the tutorial's (OP-11, SET-09).
+    for line in [
+        "allow_single_point_plunge = true",
+        "limit_tool_load = true",
+        "ramp_steeper_near_axis = true",
+    ] {
+        assert!(text.lines().any(|l| l == line), "Rough: {line}\n{text}");
+    }
     let finish = std::fs::read_to_string(dir.join(FINISH)).unwrap();
-    assert!(finish.contains("limit_tool_load = true"), "{finish}");
+    for line in [
+        "adaptive_spacing = false",
+        "allow_single_point_plunge = true",
+        "exact_contact = true",
+        "finish_to_a_point = true",
+        "limit_tool_load = true",
+        "link_height = \"low\"",
+        "pass_order = \"by_region\"",
+        "ramp_steeper_near_axis = true",
+        "ring_step = \"blended\"",
+    ] {
+        assert!(
+            finish.lines().any(|l| l == line),
+            "Finish: {line}\n{finish}"
+        );
+    }
 }

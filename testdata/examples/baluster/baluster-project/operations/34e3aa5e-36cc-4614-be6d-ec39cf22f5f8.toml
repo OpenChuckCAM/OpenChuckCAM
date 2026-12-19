@@ -9,5 +9,11 @@ selections = []
 
 [parameters]
 adaptive_spacing = false
+allow_single_point_plunge = true
 exact_contact = true
+finish_to_a_point = true
 limit_tool_load = true
+link_height = "low"
+pass_order = "by_region"
+ramp_steeper_near_axis = true
+ring_step = "blended"
