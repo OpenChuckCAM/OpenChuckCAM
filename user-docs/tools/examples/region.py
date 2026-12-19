@@ -25,9 +25,7 @@ def run(cap, work):
     cap.click(148, 578, 2)                     # 2 Finish
     cap.click(90, 550, 2)                      # hide 1 Rough's path, before generating (#607)
     cap.generate(at=(1855, 1057))              # Generate: the whole part, as in the tutorial
-    # A generated operation shows its Result summary above Geometry, so the Inspector's rows below
-    # it stand 108 px lower than before generation (18 px more while the operation is stale).
-    cap.click(1640, 932, 1)                    # fold TOOL AND FEEDS: its feed-limit note is under review (#600)
+    cap.click(1650, 932, 1)                    # fold TOOL AND FEEDS: its feed-limit note is under review (#600)
     cap.click(452, 789, 2)                     # Results
     results_end(cap)
     cap.shot("02-before")
@@ -36,8 +34,8 @@ def run(cap, work):
     cap.generate(at=(1855, 1057))
     results_end(cap)
     cap.shot("03-cut-on")
-    cap.click(1879, 537, 2)                    # the x at the end of Finial ball's line: Cut on is empty again (#759)
-    cap.click(1817, 587, 1.5)                  # Avoid: Add a set...
+    cap.click(1890, 537, 2)                    # the x at the end of Finial ball's line: Cut on is empty again (#759)
+    cap.click(1817, 587, 2)                    # Avoid: Add a set... (the operation is stale now, a note line pushes the rows down)
     cap.click(1807, 620, 2)                    # Finial ball
     cap.generate(at=(1855, 1057))
     results_end(cap)

@@ -23,17 +23,17 @@ File names
 : The names are made from templates (`{n}-{contents}` gives `01-setup-1.nc`). The defaults are fine.
 
 Files to write
-: The list shows the file's lines (here 47,547) and programmed time (80 min 57 s). Below it, a read-only **Preview** shows the program as it will be written, with its size, its SHA-256 hash, and **Go to line** and **Find** to read it.
+: The list shows the file's lines (here 47,547) and programmed time. Below it, a read-only **Preview** shows the program as it will be written, with its size, its SHA-256 hash, and **Go to line** and **Find** to read it.
 
 2. Scroll down to **Checks before writing**.
 
 <figure>
   <img src="images/17-export-checks.png" width="1920" height="1080"
-       alt="The Checks before writing part of the dialog: the end of the first Tool load warning, the second Tool load warning and the tool-length warning of tool 104; the notice Verify this G-code before you run it with the box I will verify this G-code before running it on a machine; and the list of possible collisions, which repeats the tool-length warning, with the box I have read the possible collisions listed for this result and will check them before running the program. Both boxes are unticked and Write G-code is greyed.">
-  <figcaption><b>Figure 2.</b> The checks before writing: the Tool load warnings and the warning about the length of tool 104, the notice to verify the G-code, and the possible collision to acknowledge.</figcaption>
+       alt="The Checks before writing part of the dialog: the two Tool load warnings of the Rough operation, the tool-length warning of tool 104, the notice to verify the G-code with the box I will verify this G-code before running it on a machine, and the list of possible collisions with the box I have read the possible collisions listed for this result and will check them before running the program.">
+  <figcaption><b>Figure 2.</b> The checks before writing: the warnings, including the one about the length of tool 104, the notice to verify the G-code, and the possible collision to acknowledge.</figcaption>
 </figure>
 
-3. Read the warnings: the two **Tool load** warnings of the Rough operation (as in [step 8](08-generate.md)), the warning about the length of tool 104 (as in [step 7](07-operations.md)), and the notice **"Verify this G-code before you run it."** If an operation had a partial path, the dialog would ask you to accept it here as well; this tutorial has none.
+3. Read the warnings, which repeat the Tool load warnings of [step 8](08-generate.md) and the warning about the length of tool 104 (as in [step 7](07-operations.md)), and the notice **"Verify this G-code before you run it."** If an operation had a partial path, the dialog would ask you to accept it here as well; this tutorial has none.
 4. Tick **I will verify this G-code before running it on a machine** (the program asks this once per project on each computer).
 5. The tool-length warning is a possible collision, so it is listed again at the end. Tick **I have read the possible collisions listed for this result and will check them before running the program**. Check the tool's clearance over the chuck and the Z travel on your machine before you run the program.
 6. Press **Write G-code**.
