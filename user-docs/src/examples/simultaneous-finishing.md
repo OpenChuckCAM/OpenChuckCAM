@@ -20,7 +20,7 @@ On a part that is round in section, start with **Helical finishing**: it is simp
 
 ## 1. Look at the part
 
-The project opens on the **Setup** step. The side view shows the crank: the pins at X = 17.99 to 27.99 and 47.99 to 57.99 sit above the axis and the pin at X = 32.99 to 42.99 below it (the example project places the part 17.99 mm from the headstock face).
+The project opens on the **Setup** step. The side view shows the crank: the pins at X = 0 to 10 and 30 to 40 sit above the axis and the pin at X = 15 to 25 below it. Positions are from the work zero, which the example project sets at the part's left end, 17.99 mm from the rotary reference point. The pictures on this page were taken on an earlier build: they show positions 17.990 mm larger, and other counts and times.
 
 <figure>
 <a href="images/simultaneous/01-setup.png"><img src="images/simultaneous/01-setup.png" width="1920" height="1080" alt="The Setup step with the side view of the crankshaft: the part's outline steps up and down across the dashed rotary axis, with the hatched held region of 6 mm at the left, stock diameter 38.000 and stock length 46.000; the Messages list says the grip at the start of the stock covers 2.000 mm of the part."></a>
@@ -43,10 +43,12 @@ The project already has the setup (a 38 mm hardwood bar, gripped for 6 mm) and t
 
 5. Click **Add**.
 
+Both operations start with **Limit tool load** and **Thorough gouge check** on, as every new operation does; this example keeps them.
+
 ## 3. Generate and read the notes
 
 1. Click the eye beside **1 Rough** to hide its path, so the view shows the finish only.
-2. Click **Generate**. On the build these screens were taken with, both operations took about 90 seconds.
+2. Click **Generate**. On the build these screens were taken with, both operations took about 90 seconds; the current build takes a few minutes, because the roughing now ramps into each pass and limits the tool's load.
 3. Click **Iso** above the view, then **Results** under it. The notes are listed under **Information**.
 
 <figure>
@@ -54,19 +56,25 @@ The project already has the setup (a 38 mm hardwood bar, gripped for 6 mm) and t
 <figcaption><b>Figure 3.</b> The finishing path follows each pin round its own centre, not round the rotary axis.</figcaption>
 </figure>
 
-The finish gives these notes and two warnings. Figure 3 shows the warnings; the notes are under **Information**. Read them before you look at the simulation.
+The finish gives these notes and four warnings. Figure 3, taken on an earlier build, shows two of them; the notes are under **Information**. Read them before you look at the simulation.
 
 The off-axis pins
-: "the part's section does not surround the rotary axis at X 22.078 to 27.950, X 32.998 to 42.943, X 47.991 to 57.936, so the path there goes round the section's own centre: the tool moves across the axis as A turns, to stay on the surface normal". Over each pin, Y and Z change as A turns, so the machine moves on all four axes at once.
+: "the part's section does not surround the rotary axis at X 4.087 to 9.960, X 15.008 to 24.953, X 30.001 to 39.946, so the path there goes round the section's own centre: the tool moves across the axis as A turns, to stay on the surface normal". Over each pin, Y and Z change as A turns, so the machine moves on all four axes at once.
 
 How far the tool leans
-: "A is smoothed within 10 degrees of the normal; the largest tilt used is 1.3 degrees from that". The tool is allowed to lean up to **Largest tilt** away from the normal so that A turns smoothly; here it needed only 1.3°.
+: "A is smoothed within 10 degrees of the normal; the largest tilt used is 88.3 degrees from that". **Largest tilt** sets how far the tool may lean from the normal so that A turns smoothly. The note gives the largest tilt found on the path; when it is large, as here, find those places in the simulation before you trust the path.
 
 Surfaces it cannot see straight on
-: "surfaces hidden from the drive (such as the walls of a slot, an undercut, or sides of the section facing each other) between X 28.150 and 47.941 are finished with passes of their own after the main ones; where the tool is placed to reach them, every 0.2 mm along each pass, it is on the surface normal; between those places the tool axis turns evenly, and along the passes it is up to 2.2 degrees from the surface normal; the tool above its flutes is taken as no wider than its cutting part". The webs between the pins face each other, so they get passes of their own. The tool reaches every point of them on its normal; between the places it is put, 0.2 mm apart, the normal of the fillets turns faster than the tool axis, which turns evenly, so the axis is up to 2.2° from the normal there. A warning of its own goes with it, "Tool holder (operation 'Finish')": "the tool holder is not checked on the passes that finish the surfaces hidden from the drive between X 28.150 and 47.941, where the tool leans up to 2.2 degrees". Check the holder's clearance yourself where the tool leans.
+: "surfaces hidden from the drive (such as the walls of a slot, an undercut, or sides of the section facing each other) between X 10.160 and 29.951 are finished with passes of their own after the main ones; where the tool is placed to reach them, every 0.2 mm along each pass, it is on the surface normal; between those places the tool axis turns evenly, and along the passes it is up to 2.2 degrees from the surface normal; the tool above its flutes is taken as no wider than its cutting part". The webs between the pins face each other, so they get passes of their own. The tool reaches every point of them on its normal; between the places it is put, 0.2 mm apart, the normal of the fillets turns faster than the tool axis, which turns evenly, so the axis is up to 2.2° from the normal there. A warning of its own goes with it, "Tool holder (operation 'Finish')": "the tool holder is not checked on the passes that finish the surfaces hidden from the drive between X 10.160 and 29.951, where the tool leans up to 2.2 degrees". Check the holder's clearance yourself where the tool leans.
 
 Inside corners, a warning
-: "Inside corners (operation 'Finish'): at X 27.990, 32.990, 42.990 and 47.990 faces across the rotary axis meet a section that does not surround the axis in an inside corner: where a corner is sharper than the tool's radius, this tool's round end (radius 1.587 mm) leaves up to about 0.66 mm across it; a flat end can finish them". A ball cannot cut a sharp inside corner; plan another operation if those corners matter.
+: "Inside corners (operation 'Finish'): at X 10.000, 15.000, 25.000 and 30.000 faces across the rotary axis meet a section that does not surround the axis in an inside corner: where a corner is sharper than the tool's radius, this tool's round end (radius 1.587 mm) leaves up to about 0.66 mm across it; a flat end can finish them". A ball cannot cut a sharp inside corner; plan another operation if those corners matter.
+
+Material left, a warning
+: "Material left (operation 'Finish'): some moves leave up to 0.2143 mm of material, more than the tolerance, because the surface changes faster than the path can follow." Tick **Deviation colours** in the **Simulate** step to see where.
+
+Tool load, a warning
+: "Tool load (operation 'Finish', tool 'Z1 ball 3.175x22'): limit tool load left 8 heavy stretches shorter than three tool diameters as they are, the deepest at X 16.589, A 360.8°, with 20.295 mm of stock over the pass where the largest cut section allows 2.000 mm. Relieving so short a stretch would only peck at it; rough it first or lower the stepover there." The roughing has two **Tool load** warnings of its own. Read them all: they name places where the tool meets more stock than its cutting data allows for.
 
 The finish also says that it drops the tool on "the STEP part's exact faces, to within 0.0001 mm", while the roughing uses the tessellation.
 
@@ -101,7 +109,7 @@ Now give the finish a lead:
 <figcaption><b>Figure 5.</b> With a 10° lead, the tool leans up to 12.2° on the hidden surfaces.</figcaption>
 </figure>
 
-The note under **Information** now reads "A is smoothed within 10 degrees of the normal plus the 10 degree lead; the largest tilt used is 1.3 degrees from that", and the tool holder warning says the tool leans "up to 12.2 degrees" on the hidden surfaces, because the lead adds to the lean. The path is much the same; what changes is the angle at which the ball meets the wood.
+The note under **Information** now reads "A is smoothed within 10 degrees of the normal plus the 10 degree lead; the largest tilt used is 88.3 degrees from that", and the tool holder warning says the tool leans "up to 12.2 degrees" on the hidden surfaces, because the lead adds to the lean. The path is much the same; what changes is the angle at which the ball meets the wood.
 
 ## 5. A lead needs the spiral pattern
 
@@ -121,11 +129,11 @@ The operation is not generated, and the export is blocked until it is fixed. Set
 
 | Finish | Moves, both operations | Largest tilt used | On hidden surfaces |
 | --- | --- | --- | --- |
-| Defaults (lead 0, tilt 10) | 40,284 | 1.3° | on the normal where placed; up to 2.2° from it along the passes |
-| **Lead angle** 10 | 40,183 | 1.3° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
+| Defaults (lead 0, tilt 10) | 175,961 | 88.3° | on the normal where placed; up to 2.2° from it along the passes |
+| **Lead angle** 10 | 180,471 | 88.3° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
 | **Pattern** axial, **Lead angle** 10 | not generated | | |
 
-With the defaults the simulation leaves "Most material left: 2.000 mm at X 57.99", at the free end of the last pin, where the stock reaches past the part. The finish removes 1,357 mm³ after the roughing's 34,227 mm³.
+With the defaults the finish removes 821 mm³ after the roughing's 39,104 mm³, and the roughing is by far the longer program: its programmed time is 8 h 20 min against the finish's 38 min. Read the simulation's own lines under **Results** for the most material left and for any overcut, and look at each place they name before you run anything.
 
 Over the pins the machine moves Y and Z while A turns. Before you run it, play the finish in the **Simulate** step and watch the tool over each pin: the program tells you how far the tool leaned, but only the simulation and an air cut show you what the machine does.
 

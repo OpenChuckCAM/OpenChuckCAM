@@ -1,0 +1,8 @@
+s1: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+  setup 'Setup 1': 520 x 420 columns, 9.0 MB; material 72045.6 -> 70628.6 mm3
+    operation 'Blade swarf': 47 moves, 1149 poses, removed 1417.0 mm3
+      tool load: heaviest cut section 34.40 mm2 (limit 6.00, 44 stretches past it); removal rate 7258 mm3/min on average over the cutting time, 16230 at most
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 3.0000 mm at (37.990, 14.676, -4.509), at least
+      deepest overcut: 0.0558 mm at (69.146, -0.557, 19.791)
+simulated in 32.7 s
