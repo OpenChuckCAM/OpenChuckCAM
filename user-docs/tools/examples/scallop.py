@@ -27,7 +27,7 @@ def run(cap, work):
     cap.click(300, 54, 3)
     cap.click(148, 578, 2)                     # 2 Finish
     cap.scroll(1740, 700, 3)                   # the Inspector keeps its scroll: bring Scallop height into view
-    cap.fill(1810, 941, "0.01")                # Scallop height; the Inspector now has the Last run note
-    cap.click(1640, 564, 1)                    # fold TOOL AND FEEDS: its feed-limit note is under review (#600)
+    cap.fill(1810, 889, "0.01")                # Scallop height; the Inspector now has the Last run note
+    cap.click(1640, 582, 1)                    # fold TOOL AND FEEDS: its feed-limit note is under review (#600)
     cap.shot("03-scallop-height")
     export_times(cap, "04-time-scallop-0.01")
