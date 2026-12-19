@@ -27,14 +27,14 @@ def run(cap, work):
     cap.click(1496, 883, 2)                    # Add to project
     cap.fill(868, 327, "Rest")                 # Name
     cap.shot("01-add-rest")
-    cap.click(707, 785, 3)                     # Add
+    cap.click(1212, 785, 3)                    # Add
     cap.generate(at=(1855, 1057))              # Generate: Rough, Finish and Rest
     cap.click(1640, 695, 1)                    # fold TOOL AND FEEDS: its feed-limit note is under review (#600)
     cap.click(452, 789, 2)                     # Results
     cap.click(813, 831, 1)                     # Information off: warnings only (the feed-limit lines, #600)
     cap.shot("02-rest-after-finish")
     cap.click(813, 831, 1)                     # Information on again
-    cap.scroll(900, 950, 6)                    # the Results list down to the volumes
+    cap.scroll(900, 950, 20)                   # the Results list down to the volumes
     cap.shot("03-rest-results")
     cap.click(57, 550, 1)                      # untick 1 Rough
     cap.click(57, 578, 1)                      # untick 2 Finish

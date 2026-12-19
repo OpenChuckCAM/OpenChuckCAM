@@ -58,7 +58,7 @@ A path limited to a selection stops at the edge between a selected surface and a
 <figcaption><b>Figure 2.</b> The finish over the whole part: 49,347 moves for both operations, of which the roughing is 29,235.</figcaption>
 </figure>
 
-The first line of the Results list is a note for the finish, counted under Information: "Rotary axis (operation 'Finish'): moves 19490 to 19561 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed ..." (the figure cuts the line off there). Click the line to read all of it.
+The first line of the Results list is a note for the finish, counted under Information: "Rotary axis (operation 'Finish'): moves 19490 to 19561 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed ...". Click the line to read all of it.
 
 ## 3. Only the ball: Cut on
 
@@ -66,7 +66,7 @@ The first line of the Results list is a note for the finish, counted under Infor
 2. Click **Generate**.
 
 <figure>
-<a href="images/region/03-cut-on.png"><img src="images/region/03-cut-on.png" width="1920" height="1080" alt="The Front view with the finishing path only on the ball of the finial; the Inspector shows Up to date and, under Cut on, a line for Finial ball with its colour dot and ×; the Results tab reads 2 operations, 12182 moves, Errors 0, Warnings 2, Information 22, and stock 28503 mm³ before, 16186 mm³ after (12317 mm³ removed); Finish: 217 mm³ removed in 2785 moves."></a>
+<a href="images/region/03-cut-on.png"><img src="images/region/03-cut-on.png" width="1920" height="1080" alt="The Front view with the finishing path only on the ball of the finial; the Inspector shows Up to date and, under Cut on, a line for Finial ball with its colour dot and ×; the Results tab reads 2 operations, 32020 moves, Errors 0, Warnings 2, Information 22, and stock 28503 mm³ before, 16186 mm³ after (12317 mm³ removed); Finish: 217 mm³ removed in 2785 moves."></a>
 <figcaption><b>Figure 3.</b> With <b>Cut on</b> set, the finish covers the ball and stops at its edge.</figcaption>
 </figure>
 

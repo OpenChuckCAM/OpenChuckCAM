@@ -194,7 +194,7 @@ openchuck-cli regenerate baluster --post makera-z1 --tool-numbers keep --out bal
 `tool-numbers` shows `T104 Z1 O-flute 3.175x25` and `T204 Z1 ball 3.175x22`. The project's roughing tool, T104, may be too long to clear the workholding within the Z travel on the Makera Z1 (the [tutorial](../tutorial/07-operations.md) explains it), which is a possible collision, so `regenerate` writes the files only with `--acknowledge-collision-warnings`: read the warning first. The last command checks the program, writes `01-setup-1.nc`, `baluster-setup-sheet.html` and `baluster-setup-sheet.pdf` into `baluster-out`, and prints:
 
 ```text
-  01-setup-1.nc: 27964 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 2808.6 s, toolpath 2808.6 s)
+  01-setup-1.nc: 47518 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 4562.5 s, toolpath 4561.9 s)
 wrote baluster-out/baluster-setup-sheet.html
 wrote baluster-out/baluster-setup-sheet.pdf
 baluster: 2 toolpath groups, 1 G-code files
@@ -204,14 +204,18 @@ Generated G-code must be verified by the user before it is run on a machine. Ope
 Before that, on standard error, it prints what the run found, each at its level, then the checks that did not stop the export:
 
 ```text
-note: Feed limit (operation 'Rough'): 9536 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 11.0 mm/min to stay within the machine's capabilities.
-note: Feed limit (operation 'Finish'): 18507 moves were limited by the machine's feed limits. In the worst case the target was 500.0 mm/min, but the move was reduced to 0.5 mm/min to stay within the machine's capabilities.
-note: Shoulders (operation 'Rough'): the part has a step across the rotary axis (a shoulder facing along X): the tool makes one extra turn round the axis, without moving along it, at X 67.879, so the shoulder keeps only the stock to leave.
-note: Free ends (operation 'Finish'): the end face at X 78.990 has nothing beyond it: the tool goes down beside it in 5 layers of 1 mm to the rotary axis, turning once round the axis in each.
+warning: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): limit tool load left 3 heavy stretches shorter than three tool diameters as they are, the deepest at X 62.879, A 9557.5°, with 4.211 mm of stock over the pass where the largest cut section allows 2.000 mm. ...
+warning: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): limit tool load could not keep 2 heavy stretches within the largest cut section of 6.35 mm²: cut in two layers of half the Stepdown, the worst at X 21.790, A 2447.5° still takes 2.277 mm where 2.000 mm is allowed. Take a smaller Stepdown or Stepover there.
+note: Feed limit (operation 'Rough'): 13234 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 11.0 mm/min to stay within the machine's capabilities.
+note: Feed limit (operation 'Finish'): 19443 moves were limited by the machine's feed limits. In the worst case the target was 500.0 mm/min, but the move was reduced to 0.5 mm/min to stay within the machine's capabilities.
+note: Shoulders (operation 'Rough'): the part has a step across the rotary axis (a shoulder facing along X): the tool makes one extra turn round the axis, without moving along it, at X 49.889, so the shoulder keeps only the stock to leave.
+note: Ramp entry (operation 'Rough'): 23 passes, from pass 37 to pass 91 (37, 38, 39 ... 57, 75, 91) are single points with no path for a ramp to follow, so they are entered by a straight plunge, as Plunge where no ramp fits asks; a plunge takes the whole descent in one move, a depth per traverse of up to 1.678 mm.
+note: Free ends (operation 'Finish'): the end face at X 61.000 has nothing beyond it: the tool goes down beside it in 5 layers of 1 mm to the rotary axis, turning once round the axis in each.
 note: Held region (operation 'Finish'): no part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear.
-note: Rotary axis (operation 'Finish'): moves 19077 to 19148 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed set is 500.0 mm/min.
+note: Rotary axis (operation 'Finish'): moves 19490 to 19561 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed set is 500.0 mm/min.
 short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
 checks before writing the G-code:
+warning: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): ... (the two warnings above, again)
 warning: Tool length (tool 'Z1 O-flute 3.175x25', setup 'Setup 1'): tool 104 may be too long to clear the workholding within the Z travel: ... A possible collision: acknowledge it before the files are written
 warning: Operation 'Rough' has not been simulated. Run the simulation to see what it removes.
 warning: Operation 'Finish' has not been simulated. Run the simulation to see what it removes.
