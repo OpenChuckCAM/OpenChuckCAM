@@ -7,7 +7,7 @@ This example makes the five kinds of [selection set](../glossary.md#selection-se
 
 You need the example project [`testdata/examples/blisk-start/blisk-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/blisk-start/blisk-project). Copy it to a folder of your own and open the copy with **File > Open project**, so the example in the repository stays as it is. It holds the public blisk model (a STEP file), the built-in Makera Z1, oak stock 42 mm across, a 3 mm flat end mill (T1) and a 3 mm ball end mill (T2), and no sets or operations yet. Reading a STEP file needs the STEP reader that comes with the program ([Import a STEP file](../how-to/import-step.md)).
 
-The numbers on this page come from the development version of December 2026 on Linux, and positions along X are from the work zero, which this project sets at the part's left end. The pictures were taken on OpenChuckCAM 0.55.0: they show positions 17.990 mm larger, from the rotary reference point, and slightly different counts. Another version can give other numbers.
+The numbers on this page come from the development version of December 2026 on Linux, and positions along X are from the work zero. In this project the work zero is not on the part: it is 10 mm before the part's left end, so the stock starts at X 9.000 and the part spans X 10.000 to 60.000. The pictures were taken on OpenChuckCAM 0.55.0: they show positions 17.990 mm larger, from the rotary reference point, and slightly different counts. Another version can give other numbers.
 
 ## What the sets are for
 

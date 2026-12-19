@@ -1,0 +1,10 @@
+r1: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+  setup 'Setup 1': 630 x 241 columns, 5.5 MB; material 28502.9 -> 16199.7 mm3
+    operation 'Rough': 9956 moves, 102689 poses, removed 12099.6 mm3
+      tool load: heaviest cut section 3.76 mm2 (limit 6.35, 0 stretches past it); removal rate 550 mm3/min on average over the cutting time, 1158 at most
+    operation 'Finish': 2236 moves, 25871 poses, removed 203.6 mm3
+      tool load: heaviest cut section 1.95 mm2 (limit 6.35, 0 stretches past it); removal rate 43 mm3/min on average over the cutting time, 263 at most
+    against the part: 1578540 surface samples, 1381167 counted
+      most material left: 2.6013 mm at (39.963, 3.059, -3.961)
+      deepest overcut: 0.0470 mm at (74.147, 4.976, 0.089)
+simulated in 11.0 s
