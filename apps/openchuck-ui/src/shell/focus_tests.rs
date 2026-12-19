@@ -266,6 +266,8 @@ fn req_ui_14_the_shortcut_list_names_every_key() {
         "→",
         "Shift ←",
         "Shift →",
+        "[",
+        "]",
         "Esc",
         "Tab",
         "Shift Tab",

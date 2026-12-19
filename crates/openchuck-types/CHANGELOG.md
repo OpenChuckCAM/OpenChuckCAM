@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (issue #1305; not breaking)
+
+- **Fixed:** the setup check's advice on the stock's Start X says that it is measured from the rotary reference point and not from the work zero.
+
 ## 0.93.0
 
 - **Family release (0.93.0; issue #1255):** no change to this crate; `openchuck-path`'s `RegionConstraint` gains `placed_on`, the surfaces its contacts are dropped on.

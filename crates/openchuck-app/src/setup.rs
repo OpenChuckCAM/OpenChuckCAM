@@ -624,7 +624,7 @@ mod tests {
             "Stock (setup 'Setup 1'): ",
             "he stock starts at X -1.000 from the rotary reference point, 1.000 mm inside the \
              headstock (that point is the headstock face on the Makera Z1).",
-            "set the stock's Start X (X from, for a box) to at least that",
+            "set the stock's Start X (X from, for a box), which is measured from the rotary reference point and not from the work zero, to at least that",
         ] {
             assert!(text.contains(words), "{words}: {text}");
         }
@@ -712,7 +712,7 @@ mod tests {
         };
         let text = crate::overview::setup_warning_in_form("Setup 1", behind, plain);
         assert!(
-            text.contains("set the stock's Start X (X from, for a box) to at least that"),
+            text.contains("set the stock's Start X (X from, for a box), which is measured from the rotary reference point and not from the work zero, to at least that"),
             "{text}"
         );
         assert_eq!(

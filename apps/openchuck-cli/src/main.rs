@@ -1893,18 +1893,26 @@ fn print_simulation(
                 };
                 println!(
                     "      rapid move {} goes {:.3} mm into the stock{within} and removes {:.4} \
-                     mm3, ending at ({:.3}, {:.3}, {:.3})",
-                    cut.segment, cut.depth, cut.volume, cut.end.x, cut.end.y, cut.end.z
+                     mm3, ending at {}, Y {:.3}, Z {:.3}",
+                    cut.segment,
+                    cut.depth,
+                    cut.volume,
+                    setup.work_frame.x(cut.end.x),
+                    cut.end.y,
+                    cut.end.z
                 );
             }
         }
         let Some(d) = &setup.deviation else {
             continue;
         };
+        // X from the setup's work zero, as the Results give it (decision
+        // 0699); Y and Z are the same in every frame.
+        let frame = setup.work_frame;
         let at = |p: &openchuck_app::sim::DeviationPoint| {
             format!(
-                "({:.3}, {:.3}, {:.3}){}",
-                p.point.x,
+                "{}, Y {:.3}, Z {:.3}{}",
+                frame.x(p.point.x),
                 p.point.y,
                 p.point.z,
                 if p.at_least { ", at least" } else { "" }

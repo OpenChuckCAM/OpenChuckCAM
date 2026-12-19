@@ -562,7 +562,8 @@ impl SetupWarning {
                 crate::position::label::FROM_ROTARY_REFERENCE_POINT,
                 -x,
                 if *what == "the stock" {
-                    "set the stock's Start X (X from, for a box) to at least that; move the part \
+                    "set the stock's Start X (X from, for a box), which is measured from the rotary \
+                     reference point and not from the work zero, to at least that; move the part \
                      (Offset along X) and the work zero (Zero at X) with it"
                 } else {
                     "set the part's Offset along X so it starts at least that far along; move \
@@ -957,7 +958,8 @@ mod tests {
             "the stock starts at X -1.000 from the rotary reference point, 1.000 mm inside the \
              headstock (that point is the headstock face on the Makera Z1)",
             "Measure from the headstock face to where your chuck grips, with your jaws fitted",
-            "set the stock's Start X (X from, for a box) to at least that; move the part \
+            "set the stock's Start X (X from, for a box), which is measured from the rotary \
+             reference point and not from the work zero, to at least that; move the part \
              (Offset along X) and the work zero (Zero at X) with it",
         ] {
             assert!(text.contains(words), "{words}: {text}");

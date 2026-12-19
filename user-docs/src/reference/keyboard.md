@@ -1,6 +1,6 @@
 # Keyboard and shortcuts
 
-Every command is in a menu, and most have a key. **Help > Keyboard shortcuts** shows the list in the program, without <kbd>[</kbd> and <kbd>]</kbd> and with a shorter line for <kbd>Esc</kbd>; the table below has them all. On macOS, <kbd>Ctrl</kbd> is <kbd>Cmd</kbd>.
+Every command is in a menu, and most have a key. **Help > Keyboard shortcuts** shows the same list in the program. On macOS, <kbd>Ctrl</kbd> is <kbd>Cmd</kbd>.
 
 ## Moving around with the keyboard
 
