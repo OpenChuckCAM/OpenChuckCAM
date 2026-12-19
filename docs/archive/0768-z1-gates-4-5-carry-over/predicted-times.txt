@@ -1,0 +1,26 @@
+Predicted Z1 times, docs/archive/0647-z1-a-limit/fwtime.py with the A limit 1800 deg/min
+0.55.0 = tag app-v0.55.0 (57b8ac1); nightly = 11814e879b996dce20e831335e071faa247ad6a4
+app-v0.55.0/sphere_makera-z1.nc fed 126.3 s rapid 11.1 s total 137.4 s
+nightly/sphere_makera-z1.nc fed 126.3 s rapid 11.1 s total 137.4 s
+app-v0.55.0/cone_makera-z1.nc fed 183.6 s rapid 11.1 s total 194.7 s
+nightly/cone_makera-z1.nc fed 183.7 s rapid 11.1 s total 194.8 s
+app-v0.55.0/groove_makera-z1.nc fed 182.2 s rapid 10.7 s total 192.9 s
+nightly/groove_makera-z1.nc fed 182.3 s rapid 10.7 s total 193.0 s
+app-v0.55.0/lobed_makera-z1.nc fed 138.6 s rapid 10.7 s total 149.2 s
+nightly/lobed_makera-z1.nc fed 138.4 s rapid 10.7 s total 149.1 s
+app-v0.55.0/cone_axial_makera-z1.nc fed 235.7 s rapid 227.3 s total 463.1 s
+nightly/cone_axial_makera-z1.nc fed 235.8 s rapid 227.3 s total 463.1 s
+app-v0.55.0/cone_indexed_makera-z1.nc fed 34.8 s rapid 40.1 s total 74.8 s
+nightly/cone_indexed_makera-z1.nc fed 34.8 s rapid 40.1 s total 74.9 s
+app-v0.55.0/cone_axial_lead_makera-z1.nc fed 248.3 s rapid 232.3 s total 480.6 s
+nightly/cone_axial_lead_makera-z1.nc fed 248.4 s rapid 232.3 s total 480.7 s
+app-v0.55.0/cone_held_tabs_makera-z1.nc fed 265.2 s rapid 11.3 s total 276.5 s
+nightly/cone_held_tabs_makera-z1.nc fed 265.2 s rapid 11.3 s total 276.5 s
+app-v0.55.0/drilling_makera-z1.nc fed 19.8 s rapid 19.7 s total 39.5 s
+nightly/drilling_makera-z1.nc fed 19.8 s rapid 19.7 s total 39.5 s
+app-v0.55.0/swarf_makera-z1.nc fed 94.4 s rapid 61.8 s total 156.2 s
+nightly/swarf_makera-z1.nc fed 94.4 s rapid 61.8 s total 156.2 s
+app-v0.55.0/face_flow_makera-z1.nc fed 111.8 s rapid 10.3 s total 122.1 s
+nightly/face_flow_makera-z1.nc fed 64.3 s rapid 9.3 s total 73.6 s
+app-v0.55.0/first_cut_makera-z1.nc fed 3163.6 s rapid 992.0 s total 4155.6 s
+nightly/first_cut_makera-z1.nc fed 2922.3 s rapid 1167.5 s total 4089.9 s
