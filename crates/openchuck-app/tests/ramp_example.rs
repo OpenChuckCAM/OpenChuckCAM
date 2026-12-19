@@ -113,4 +113,6 @@ fn req_op_11_the_published_example_rough_enters_with_a_ramp() {
     let text = std::fs::read_to_string(dir.join(ROUGH)).unwrap();
     assert!(text.contains("strategy = \"rotary_roughing\""));
     assert!(text.contains("entry = \"ramp\""), "{text}");
+    // A new Rough also starts with Limit tool load on; a saved operation without the key keeps it off.
+    assert!(text.contains("limit_tool_load = true"), "{text}");
 }

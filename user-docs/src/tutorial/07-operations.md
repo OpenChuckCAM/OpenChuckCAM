@@ -27,8 +27,8 @@ Each entry has a one-paragraph description. Face flow finishing is greyed becaus
 
 <figure>
   <img src="images/10-roughing-settings.png" width="1920" height="1080"
-       alt="The Rough operation's Inspector, scrolled to the Entry, links and retract section: Entry is Straight ramp, with Ramp angle 3 degrees. Above it the cutting feed is 1000 mm/min, the stepover 2.2225 mm and the stock to leave 0.3 mm.">
-  <figcaption><b>Figure 3.</b> The Rough operation's settings: stepover 2.2225 mm, stock to leave 0.3 mm, and, under Entry, links and retract, a Straight ramp at 3 degrees.</figcaption>
+       alt="The Rough operation's Inspector, scrolled to the Entry, links and retract section: Entry is Straight ramp, with Ramp angle 3 degrees. Above it the cutting feed is 1000 mm/min, the stepover 2.2225 mm, the stock to leave 0.3 mm and the stepdown 1 mm.">
+  <figcaption><b>Figure 3.</b> The Rough operation's settings: stepover 2.2225 mm, stock to leave 0.3 mm, stepdown 1 mm and, under Entry, links and retract, a Straight ramp at 3 degrees.</figcaption>
 </figure>
 
 Messages, under the view, now warns that this tool "may be too long to clear the workholding within the Z travel": its **Stick-out** in the tool library is 29.3 mm (its overall length less the 12.7 mm a standard tool setup holds inside the collet), so on the Z1 its tip rises at most 42.7 mm above the axis, inside the 45 mm the chuck and its jaws need. On your machine, measure how far your tool sticks out and set its **Stick-out** in the tool library, set the setup's **Minimum clearance** to suit your stock and jaws, or use a tool that sticks out less. This tutorial keeps the tool, and you acknowledge the warning when you export ([step 10](10-export.md)).

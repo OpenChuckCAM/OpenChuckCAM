@@ -12,6 +12,7 @@ spindle_speed = 10000.0
 allow_single_point_plunge = true
 entry = "ramp"
 feed = 1000.0
+limit_tool_load = true
 plunge_feed = 300.0
 ramp_steeper_near_axis = true
 stepdown = 1.0

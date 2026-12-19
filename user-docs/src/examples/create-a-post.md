@@ -137,13 +137,13 @@ The program starts like this:
 (Simulate it and air cut it first. You are responsible for what the machine does.)
 G90 G21 G17
 G54
-(operation Rough, tool T104 Z1 O-flute 3.175x25, about 1526 s)
+(operation Rough, tool T104 Z1 O-flute 3.175x25, about 3252 s)
 M5
 T104 M6
 S10000 M3
 G0 X9.087 Y0.000 Z45.000 A0.000
 G0 X9.087 Y0.000 Z13.000 A0.000
-G1 X9.087 Y0.000 Z11.001 A0.000 F300.0
+G1 X9.087 Y0.000 Z12.950 A5.000 F409.5
 ```
 
 and ends with the footer, `M5` and `M30`. The version in the second line is the version of your program.

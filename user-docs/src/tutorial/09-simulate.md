@@ -22,7 +22,7 @@ The Simulate step plays the whole program back as a cut and compares the result 
 
 The results on the right say how closely the cut matches the model:
 
-- **Largest overcut** (0.049 mm, within ±0.100 mm) is the most the tool cut below the model's surface. **Largest material left** (0.924 mm for this run) is the most material that stands above it, and **Within ±0.100 mm** (91.6 % of the sampled points) is the share that is on the surface to within 0.1 mm.
+- **Largest overcut** (0.049 mm, within ±0.100 mm) is the most the tool cut below the model's surface. **Largest material left** (0.924 mm for this run) is the most material that stands above it, and **Within ±0.100 mm** (92.7 % of the sampled points) is the share that is on the surface to within 0.1 mm.
 - The **deviation distribution** counts samples in each band of material left; below zero would mean cut *under* the surface.
 - **By operation**: how many moves each makes and the volume it removes.
 - **Cell size 0.100 mm** is the simulation's resolution. The stepped surface in the view is that cell size; it is not the finish the machine would leave. A finer cell is more accurate and slower.
@@ -40,6 +40,6 @@ The most material left in this run, 0.924 mm, is at the inside corner where the 
 > [!WARNING]
 > Treat the simulation as a check on the toolpaths, not a guarantee. It does not model the chuck, the holder or the machine, and it cannot show whether your tool, speed and feed will cut well.
 
-The **Playback** panel also shows the programmed time: about 2 hours 10 minutes here, of which the Rough operation is about 54 minutes and the Finish operation about 1 hour 16 minutes. The Rough's ramps into each layer make it longer than plunging would. This is the sum of the moves at their programmed feeds. It is not an estimate of the machine's time.
+The **Playback** panel also shows the programmed time: about 1 hour 21 minutes here, of which the Rough operation is about 54 minutes and the Finish operation about 27 minutes. The Rough's ramps into each layer make it longer than plunging would. This is the sum of the moves at their programmed feeds. It is not an estimate of the machine's time.
 
 When you are satisfied, press **Post and export...** at the bottom right.

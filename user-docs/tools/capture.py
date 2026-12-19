@@ -337,6 +337,7 @@ def tutorial(args):
     fill(1835, 554, "18")                            # Work offset: Zero at X
     click(1814, 210, 1.5)                            # Shape list
     click(1810, 244, 2.5)                            # Cylinder
+    fill(1835, 567, "18")                            # Work offset: Zero at X (its row moved down once the position text wrapped)
     shot("05-stock")
     click(1820, 266, 1.5)                            # Material: Pick...
     click(1815, 427, 1.5)                            # Hardwood
@@ -365,11 +366,12 @@ def tutorial(args):
     fill(867, 327, "Rough")
     shot("09-add-roughing")
     click(1212, 785, 3)                              # Add (bottom right)
-    fill(1827, 728, "1")                             # Stepdown
+    fill(1827, 665, "1")                             # Stepdown
     click(720, 98, 1.5)                              # Fit
     click(1672, 984, 1.5)                            # open Entry, links and retract (a new Rough starts with a ramp)
     scroll(1744, 700, 12)                            # down to the section
     shot("10-roughing-settings")
+    click(1672, 824, 1.5)                            # close Entry, links and retract again: the Finish's fixed positions below assume it closed
     click(1642, 54, 2)                               # New operation (Duplicate now stands left of it)
     click(958, 378, 1.5)                             # Strategy list
     shot("11-strategy-list")
@@ -383,7 +385,7 @@ def tutorial(args):
     # some passes and leaves a partial path that has to be accepted before export, so the
     # tutorial turns it off. Scrolled to the end of the Inspector it is at a fixed place.
     scroll(1744, 600, 40)
-    click(1775, 792, 1.5)                            # Adaptive spacing off
+    click(1775, 761, 1.5)                            # Adaptive spacing off
     shot("12b-adaptive-spacing-off")
 
     # 6. Generate.

@@ -66,7 +66,7 @@ Close the dialog with the **×** at its top right: nothing is written until you 
 | **Scallop height** 0.01 mm | about 0.356 mm | 0.010 mm | 31 min 14 s |
 | **Stepover** 0.2 mm | 0.2 mm | 0.003 mm | 53 min 53 s |
 
-The roughing is 25 min 26 s in every row.
+The roughing is 54 min 12 s in every row.
 
 - Halving the stepover roughly doubles the time, and divides the scallop height by about four: the height grows with the square of the stepover.
 - A scallop of 0.065 mm is easy to feel and to see on a finished surface; one of 0.003 mm is hard to see. Choose the largest stepover that leaves a surface you can accept, then sand or polish the rest if the part needs it.
