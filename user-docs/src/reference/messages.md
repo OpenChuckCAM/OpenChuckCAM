@@ -33,6 +33,21 @@ Rapid cut (operation 'Rough'): move 9 is a rapid that goes 0.250 mm into the sto
 Tool load (operation 'Finish', tool '3.175 mm flat'): 892 stretches of the path have a cut section (the material removed per millimetre the cutting edge in the material travels) above 12.70 mm², …
 ```
 
+### Positions along the axis
+
+A position along the rotary axis with no label, such as "X 21.203" or "X 12.990 to 17.990", is measured from the setup's work zero (**Zero at X**), the origin the view marks. It is the X the G-code, the playback position and the setup's own fields use, so you can compare a message with the program directly. A position before the work zero is negative. Three labels mark a position measured from somewhere else:
+
+"machine X"
+: The machine's own coordinates: the travel limits and **Rotary reference X** of the [machine profile](machine-profiles.md). A message about the travel gives both, for example "at X -82.760 (machine X -263.160)".
+
+"from the rotary reference point"
+: Measured from the machine's rotary reference point, on the Makera Z1 the headstock face. **Zero at X** itself is given this way, and so is where the stock starts when it starts inside the headstock.
+
+"model X"
+: A position on the model before any setup: an imported model's size and its placement.
+
+A length, a distance or an angle has no label: it is the same wherever it is measured from. [Where things sit along X](../concepts/stock-and-held-region.md#where-things-sit-along-x) has a drawing.
+
 An operation that cannot be generated reads the same way, by the check that refused it: "End facing (operation 'Face'): …", "Stepover (operation 'Rough'): must be above 0 mm." (a setting is named as the operation shows it), "Tool (operation 'Finish'): it has no tool."
 
 ## The Messages tab
@@ -57,9 +72,12 @@ Each message has up to two links:
 | **Edit workholding** | Opens the setup's Workholding section. |
 | **Reselect** | Starts picking the selection set again. |
 | **Generate** | Generates the out-of-date operations. |
+| **Add roughing before this operation** | On a **Tool load** warning: adds a rotary roughing operation before the one the warning is about, so that it meets less stock (see [Tool load and removal rate](../concepts/simulation.md#tool-load-and-removal-rate)). |
 | **Show result** | Opens a kept export result again. |
 | **Save** | Saves the project, for changes that are lost unless saved. |
 | **Undo** | Undoes the change the warning is about, as **Edit > Undo** does. |
+| **Open project** | On a recovery message about a project in another folder: opens that project, where its recovery copy is offered. |
+| **Locate folder** | On a recovery message about a project that is not where it was: asks for its new folder, or lets you forget the project (see [Troubleshooting](../troubleshooting.md#messages-about-recovery-copies)). |
 
 ### Work that is lost unless you save
 
@@ -74,7 +92,7 @@ A pick that was dropped because the part changed before it was added is an error
 
 ### When a command fails
 
-A command you gave that fails outright (a save, an undo, importing with no project open) opens a dialog. Its title names what failed, for example "Save failed", and its text starts with the same words: "Save: the folder cannot be written."
+A command you gave that fails outright (a save, an undo, an import) opens a dialog. Its title names what failed, for example "Save failed", and its text starts with the same words: "Save: the folder cannot be written."
 
 ### The time left of a running job
 
@@ -108,7 +126,7 @@ At the right end of the bar along the top, one badge sums up the project: "Nothi
 
 "Nothing to report" means only that the program found nothing more to report. It does not mean the program is right for your machine.
 
-The status bar at the bottom also shows how many machine values are not confirmed, as a link to the machine section; see [Confirm machine profile values](../how-to/confirm-machine-values.md).
+The status bar at the bottom also shows how many machine values are not confirmed, as a link to the machine section (in a window too narrow for the whole bar, the link is left out; make the window wider to see it); see [Confirm machine profile values](../how-to/confirm-machine-values.md).
 
 ## On the command line
 

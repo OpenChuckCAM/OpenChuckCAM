@@ -53,6 +53,7 @@ Under the files, the program's notice asks you to verify the program. Depending 
 - **I know the cut has not been simulated for this project**: when the project skips the stock simulation;
 - **I accept the partial path made for this result: it is not complete, and I will check the surface before running the program**: when an operation's path is partial, for these files only.
 - **I have read the possible collisions listed for this result and will check them before running the program**: when the files hold possible collisions of the tool, its shank or its holder with the part, the stock, a tab or a held region. The dialog lists each one above the box, and Messages lists them first among the warnings. For these files only.
+- **I have read the tabs listed for this result that hold nothing, and I know the part may drop or shift when it is cut free**: when a retaining tab does not meet the part, so it holds nothing there (see [Tabs](../concepts/tabs.md)). The dialog lists each one above the box. For these files only.
 
 Then press **Write G-code**. If it is greyed out, the line above it says why. If a file already exists, the program lists them and asks whether to **Replace files**; **Cancel** writes nothing.
 
