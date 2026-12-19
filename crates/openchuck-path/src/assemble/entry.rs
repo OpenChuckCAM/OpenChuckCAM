@@ -1096,7 +1096,7 @@ impl<'a> Entry<'a> {
                 // instead (issue #1306).
                 Ok(plan)
                     if self
-                        .gouge_moves(b, input, &plan.moves, (at, head.a))
+                        .gouge_moves(b, input, &self.dense(&plan.moves), (at, head.a))
                         .is_some() =>
                 {
                     Ok(Some(RingEntry::Plunge(PlungeReason::CutsPart)))
@@ -1182,6 +1182,25 @@ impl<'a> Entry<'a> {
         };
         self.in_a_range(input, pass, plan)
             .map(|p| Some(RingEntry::Ramp(p)))
+    }
+
+    /// `moves`, with poses between them: A turns continuously between two
+    /// moves of a descent on the axis, so a part narrower than the arc
+    /// between their poses at the stock's radius could pass between the
+    /// tool's positions unseen. Poses are added so that no two are further
+    /// apart than the tool's radius of arc, or a chord of the path tolerance,
+    /// at the highest point of the descent allows (issue #1306).
+    fn dense(&self, moves: &[(AxisPosition, Degrees)]) -> Vec<(AxisPosition, Degrees)> {
+        let reach = moves
+            .iter()
+            .map(|(p, _)| p.height.abs())
+            .fold(self.tool_radius, f64::max);
+        densified(
+            moves,
+            self.angle_step(reach)
+                .min(self.tool_radius / reach)
+                .to_degrees(),
+        )
     }
 
     /// `plan`, marked with the angle used when it is steeper than the Ramp
@@ -1867,6 +1886,32 @@ impl Default for Gouge {
     }
 }
 
+/// `moves` with poses added between consecutive ones, so that no two are
+/// further apart than `step` degrees of A: the others are linear in position
+/// and A, and the moves themselves are kept.
+fn densified(moves: &[(AxisPosition, Degrees)], step: f64) -> Vec<(AxisPosition, Degrees)> {
+    let step = step.max(1e-3);
+    let mut out = Vec::with_capacity(moves.len());
+    for (k, &(p, a)) in moves.iter().enumerate() {
+        if let Some(&(q, b)) = k.checked_sub(1).and_then(|j| moves.get(j)) {
+            let n = ((a.0 - b.0).abs() / step).ceil().max(1.0) as usize;
+            for i in 1..n {
+                let f = i as f64 / n as f64;
+                out.push((
+                    AxisPosition {
+                        along: q.along + (p.along - q.along) * f,
+                        across: q.across + (p.across - q.across) * f,
+                        height: q.height + (p.height - q.height) * f,
+                    },
+                    Degrees(b.0 + (a.0 - b.0) * f),
+                ));
+            }
+        }
+        out.push((p, a));
+    }
+    out
+}
+
 /// The height a rapid descent over the line the tool is on stops at: the
 /// approach distance above where the stock begins on that line (or above the
 /// goal, whichever is higher), and never above where the tool is.
@@ -2101,6 +2146,41 @@ mod tests {
     use super::*;
     use crate::BrepSurface;
     use openchuck_testkit::ruled::wall_plane;
+
+    /// OP-11, OP-12 (issue #1306): the poses added to a descent on the axis
+    /// keep every pose of it, are no further apart than the step in A, and
+    /// lie on the line between their neighbours.
+    #[test]
+    fn req_op_11_req_op_12_a_descent_is_densified_to_the_step_keeping_its_moves() {
+        let at = |h: f64, a: f64| {
+            (
+                AxisPosition {
+                    along: 5.0,
+                    across: 0.0,
+                    height: h,
+                },
+                Degrees(a),
+            )
+        };
+        let moves = vec![
+            at(20.0, 0.0),
+            at(19.0, 25.0),
+            at(19.0, 25.0),
+            at(18.0, -10.0),
+        ];
+        let dense = densified(&moves, 10.0);
+        for m in &moves {
+            assert!(dense.contains(m), "{m:?} kept");
+        }
+        for w in dense.windows(2) {
+            assert!((w[1].1.0 - w[0].1.0).abs() <= 10.0 + 1e-9, "{w:?}");
+        }
+        // 0 to 25 in 3 parts, none in the repeat, 25 to -10 in 4.
+        assert_eq!(dense.len(), 4 + 2 + 3);
+        assert!((dense[1].0.height - (20.0 - 1.0 / 3.0)).abs() < 1e-9);
+        assert_eq!(densified(&moves[..1], 10.0), moves[..1].to_vec());
+        assert!(densified(&[], 10.0).is_empty());
+    }
 
     /// Decision 0695, Q9 (the owner's answer B) and the
     /// agreement with lane TOOL-LOAD: a back-and-forth ramp's largest depth
