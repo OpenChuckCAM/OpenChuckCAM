@@ -6,6 +6,10 @@ program and the STEP reader (`cargo build --release -p openchuck-import --featur
 openchuck-step-worker`). It starts from the project written by
 testdata/examples/crankshaft-simultaneous/generate.py. The click positions belong to the layout
 of the build they were taken with, at 1920 x 1080; change them and the page together.
+
+Note (Dec 2026): the positions below are those of the current Inspector, but on the current build the
+example gives a different run from the one the page quotes (the roughing makes about 151,000 moves and
+the results show Errors 1); see OI-2362 before re-capturing and rewrite the page from the new run.
 """
 
 PROJECT = "testdata/examples/crankshaft-simultaneous/crankshaft-project"
@@ -28,13 +32,13 @@ def run(cap, work):
     cap.click(300, 54, 2)                      # 3 Operations
     add_operation(cap, "Rough", 580)           # Rotary roughing, Z1 O-flute 3.175x25
     cap.click(1210, 785, 3)                    # Add (bottom right, decision 0677)
-    cap.fill(1810, 983, "1")                   # Stepdown
+    cap.fill(1810, 1017, "1")                  # Stepdown
     add_operation(cap, "Finish", 612, strategy_row=620)   # Simultaneous 4-axis finishing, Z1 ball
     cap.shot("02-add-simultaneous")
     cap.click(1210, 785, 3)                    # Add (bottom right, decision 0677)
     cap.click(90, 550, 1)                      # hide 1 Rough's path, before generating (#607)
     cap.generate(at=(1855, 1057))              # Generate
-    cap.click(1640, 695, 1)                    # fold TOOL AND FEEDS: its feed-limit note is under review (#600)
+    cap.click(1640, 804, 1)                    # fold TOOL AND FEEDS: its feed-limit note is under review (#600)
     cap.click(668, 98, 2)                      # Iso
     cap.click(452, 789, 2)                     # Results
     cap.click(813, 831, 1)                     # Information off: the notes and warnings only
@@ -44,6 +48,6 @@ def run(cap, work):
     cap.fill(1810, 922, "10")                  # Lead angle
     cap.generate(at=(1855, 1057))
     cap.shot("05-lead-10")
-    cap.click(1840, 668, 1)                    # Pattern: axial, with the lead still at 10
+    cap.click(1842, 635, 1)                    # Pattern: axial, with the lead still at 10
     cap.generate(at=(1855, 1057))              # Generate: the axial pattern, bounded wait (#629)
     cap.shot("06-axial-with-lead")
