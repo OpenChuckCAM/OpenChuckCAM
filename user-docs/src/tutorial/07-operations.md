@@ -57,7 +57,7 @@ Helical finishing follows the surface in a spiral around the part as the tool mo
 
 ### Turn off adaptive spacing
 
-New finishing operations have **Adaptive spacing** ticked. The program then measures the material left between neighbouring passes and adds passes where more than the **Allowed excess** (0.01 mm by default) would be left. On this piece, with this tool, it cannot confirm the excess at some places before it reaches its limits, so it keeps the path made so far, marks it as partial, and asks you to accept that before it writes any G-code. A partial path is not wrong, but it is not complete, so this tutorial keeps it simple:
+New finishing operations have **Adaptive spacing** ticked. The program then measures the material left between neighbouring passes and adds passes where more than the **Allowed excess** (0.01 mm by default) would be left. On this piece, with this tool, it adds 80 passes, which makes the finish about three times as long: about 52,000 moves and 76 minutes of programmed time, against about 20,000 moves and 27 minutes without it. On some parts it cannot confirm the excess everywhere before it reaches its limits; it then keeps the path made so far, marks it as partial, and asks you to accept that before it writes any G-code. This tutorial keeps the program short and its figures the same as the pictures:
 
 1. Scroll down the Inspector to **Adaptive spacing**, near the end of **Pattern and tolerance**.
 2. Untick **Adaptive spacing**.

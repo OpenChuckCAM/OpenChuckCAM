@@ -5,7 +5,7 @@ This example finishes one hub floor of a bladed disk (a blisk) with face-flow fi
 > [!WARNING]
 > Face-flow finishing leaves out what it cannot reach and says so, but it checks only what its notes and warnings name. Generated G-code must be verified by you before it is run on a machine: watch the [simulation](../glossary.md#simulation), read every warning, and run an [air cut](../glossary.md#air-cut) first.
 
-You need the example project [`testdata/examples/blisk-start/blisk-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/blisk-start/blisk-project). Copy it to a folder of your own and open the copy with **File > Open project**. Face-flow finishing needs a STEP part: it works on the model's exact faces, so it cannot be used on a mesh part. The numbers on this page come from OpenChuckCAM 0.55.0 on Linux (main at 55e6348).
+You need the example project [`testdata/examples/blisk-start/blisk-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/blisk-start/blisk-project). Copy it to a folder of your own and open the copy with **File > Open project**. Face-flow finishing needs a STEP part: it works on the model's exact faces, so it cannot be used on a mesh part. The numbers on this page come from the development version of December 2026 on Linux, and positions along X are from the work zero, which this project sets at the part's left end. The pictures were taken on OpenChuckCAM 0.55.0: they show positions 17.990 mm larger, from the rotary reference point, and slightly different counts.
 
 ## 1. Make the sets
 
@@ -20,14 +20,14 @@ The edge set is optional: without it, each face starts from its longest side. It
 
 1. Click **+ New operation**. Choose **Face flow finishing**. Its description says what it does and that it needs a STEP model.
 2. Choose the tool **3 mm ball**, name the operation `Floor finish`, and click **Add**.
-3. In the Inspector, under **Geometry**, choose **Hub floor** beside **Cut on**. Leave **Guide edge** empty for now.
+3. In the Inspector, under **Geometry**, choose **Hub floor** beside **Cut on**. Leave **Guide edge** empty for now. A new face-flow operation has **Stay down between passes** on and **Shortest cut** on **Tool diameter**; this example keeps them.
 
 <figure>
 <a href="images/blisk_faceflow/01-geometry.png"><img src="images/blisk_faceflow/01-geometry.png" width="1920" height="1080" alt="The Operations step with the blisk in the front view. The Inspector shows Floor finish, Face flow finishing, Stale, and Geometry with a line for Hub floor under Cut on, with its colour dot and ×; Guide edge, Contain within, Avoid and Check are empty."></a>
 <figcaption><b>Figure 1.</b> Face-flow finishing shows <b>Cut on</b> for the faces and <b>Guide edge</b> for the edge the passes follow.</figcaption>
 </figure>
 
-4. Click **Generate stale** at the bottom right. It took about 35 s on the test computer.
+4. Click **Generate stale** at the bottom right. It took under a minute on the test computer.
 
 <figure>
 <a href="images/blisk_faceflow/02-stepover.png"><img src="images/blisk_faceflow/02-stepover.png" width="1920" height="1080" alt="The face-flow passes drawn in orange along the twisted hub floor, with a strip of white-cased black diagonal hatching along both blade walls marking the unreachable area, labelled Unreachable (Floor finish) in the legend, and a numbered black-and-white marker 1 on the floor. Results: 1 operation, 2310 moves, 25.1 s to generate, Warnings 1, and the lines quoted in the text."></a>
@@ -44,12 +44,14 @@ The Results list three lines for the operation:
 "Face-flow finishing (operation 'Floor finish'): cuts 12 passes on 1 face"
 : The passes that are cut, on all the selected faces together: the same 12. A pass that is cut only in part, where the tool cannot reach the rest of it, counts once.
 
-"Unreached areas (operation 'Floor finish'): face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 37.990 to 77.990 near A 282 (173.8 mm2), a neighbouring face is in the way of the tool; check them in the simulation before running the program"
-: The floor is a narrow strip between two blade walls, and a 3 mm ball cannot reach into the corners where the floor meets them without touching a wall. That strip, along the whole floor from X 37.99 to X 77.99, is not cut and is drawn hatched in the view, labelled **Unreachable (Floor finish)** in the legend: black diagonal lines in a white casing, painted on the surface, so they turn and stretch with it as you orbit and zoom. "A neighbouring face is in the way" means a blade wall, not the stock. The same line appears under **Messages**, with a link to the operation.
+"Unreached areas (operation 'Floor finish'): face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 282 (173.8 mm2), a neighbouring face is in the way of the tool; check them in the simulation before running the program"
+: The floor is a narrow strip between two blade walls, and a 3 mm ball cannot reach into the corners where the floor meets them without touching a wall. That strip, along the whole floor from X 20.00 to X 60.00, is not cut and is drawn hatched in the view, labelled **Unreachable (Floor finish)** in the legend: black diagonal lines in a white casing, painted on the surface, so they turn and stretch with it as you orbit and zoom. "A neighbouring face is in the way" means a blade wall, not the stock. The same line appears under **Messages**, with a link to the operation.
 
 How much is that? When face-flow finishing was built, the five floors of this blisk were measured: the same on all five, 171.6 mm2 of the 496.3 mm2 floor (35 %) out of reach of the 3 mm ball, all of it along the blade walls, and 118.4 mm2 (24 %) with a 2 mm ball. This run reports 173.8 mm2 at its own stepover. Whether a smaller tool, a different tool, or leaving the strip suits your part is your call; the program does not choose for you, and it has no strategy yet that finishes the strip with a second tool.
 
-The setup's totals say "Floor finish: 5638 mm³ removed in 2310 moves". The stock is not roughed in this example, so most of that is stock above the floor, not finishing allowance.
+The setup's totals say "Floor finish: 5640 mm³ removed in 2295 moves". The stock is not roughed in this example, so most of that is stock above the floor, not finishing allowance.
+
+The Results also have a **Tool load** warning, which the pictures do not show: "Tool load (operation 'Floor finish', tool '3 mm ball'): 1621 stretches of the path have a cut section (the material removed per millimetre the cutting edge in the material travels) above 6.00 mm² ... The heaviest has a cut section of 34.59 mm² at X 59.504, A 2.6 (move 188) ...". The stock is not roughed in this example, so the tool meets the whole depth of it. On your own part, rough first, and judge the load before you run anything.
 
 ## 3. Set a scallop height instead
 
@@ -74,8 +76,7 @@ A [scallop](../glossary.md#scallop) height sets the spacing by the ridge a ball 
 | Passes laid out | 17, up to 0.953 mm apart | 34, up to 0.462 mm apart |
 | Passes cut | 12 | 25 |
 | Unreached area | 173.8 mm2 | 170.3 mm2 |
-| Moves | 2310 | 4792 |
-| Time to generate | 30.7 s | 31.9 s |
+| Moves | 2295 | 4768 |
 
 Closer passes take longer to cut and leave smaller ridges. They do not get the ball into the corners: the unreached area hardly changes.
 
@@ -107,4 +108,4 @@ Expecting the passes to stay on the floor near the walls
 : The tool is placed on the whole part, so where a blade wall is in the way the stretch is left out rather than cut into the wall. Check in the simulation that what is left out is what you expect.
 
 Leaving stock to leave on and adding a check set
-: Both keep the tool further from the walls, so less of the floor is reached. In [Selection sets on a blisk](selection-sets.md), the same floor with a check set on the blade wall and 0.2 mm stock to leave reported 208.6 mm2 unreached.
+: Both keep the tool further from the walls, so less of the floor is reached. In [Selection sets on a blisk](selection-sets.md), the same floor with a check set on the blade wall and 0.2 mm stock to leave reported 209.2 mm2 unreached.

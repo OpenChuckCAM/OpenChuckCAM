@@ -23,7 +23,7 @@ File names
 : The names are made from templates (`{n}-{contents}` gives `01-setup-1.nc`). The defaults are fine.
 
 Files to write
-: The list shows the file's lines (here 28,003) and programmed time. Below it, a read-only **Preview** shows the program as it will be written, with its size, its SHA-256 hash, and **Go to line** and **Find** to read it.
+: The list shows the file's lines (here 47,547; the picture, taken on an earlier build, shows fewer) and programmed time. Below it, a read-only **Preview** shows the program as it will be written, with its size, its SHA-256 hash, and **Go to line** and **Find** to read it.
 
 2. Scroll down to **Checks before writing**.
 
@@ -33,7 +33,7 @@ Files to write
   <figcaption><b>Figure 2.</b> The checks before writing: the warning about the length of tool 104, the notice to verify the G-code, and the possible collision to acknowledge.</figcaption>
 </figure>
 
-3. Read the warning about the length of tool 104 (as in [step 7](07-operations.md)) and the notice **"Verify this G-code before you run it."** If an operation had a partial path, the dialog would ask you to accept it here as well; this tutorial has none.
+3. Read the warnings: the two **Tool load** warnings of the Rough operation (as in [step 8](08-generate.md)), the warning about the length of tool 104 (as in [step 7](07-operations.md)), and the notice **"Verify this G-code before you run it."** If an operation had a partial path, the dialog would ask you to accept it here as well; this tutorial has none.
 4. Tick **I will verify this G-code before running it on a machine** (the program asks this once per project on each computer).
 5. The tool-length warning is a possible collision, so it is listed again at the end. Tick **I have read the possible collisions listed for this result and will check them before running the program**. Check the tool's clearance over the chuck and the Z travel on your machine before you run the program.
 6. Press **Write G-code**.
@@ -46,7 +46,7 @@ Files to write
 
 Three files are written to the output folder:
 
-- `01-setup-1.nc`: the G-code (about 800 KB for this job).
+- `01-setup-1.nc`: the G-code (about 1.4 MB for this job).
 - `baluster-setup-sheet.html` and `baluster-setup-sheet.pdf`: the [setup sheet](../glossary.md#setup-sheet). It lists the project, machine, stock, held length, tools, operations with their speeds and times, each program file with its **SHA-256 hash**, and the notice to verify. Compare the hash of a file on the machine with the sheet to be sure it is the file the sheet describes.
 
 Dismiss the result and save the project with **File > Save**.

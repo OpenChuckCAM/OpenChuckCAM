@@ -7,7 +7,7 @@ This example makes the five kinds of [selection set](../glossary.md#selection-se
 
 You need the example project [`testdata/examples/blisk-start/blisk-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/blisk-start/blisk-project). Copy it to a folder of your own and open the copy with **File > Open project**, so the example in the repository stays as it is. It holds the public blisk model (a STEP file), the built-in Makera Z1, oak stock 42 mm across, a 3 mm flat end mill (T1) and a 3 mm ball end mill (T2), and no sets or operations yet. Reading a STEP file needs the STEP reader that comes with the program ([Import a STEP file](../how-to/import-step.md)).
 
-The numbers on this page come from OpenChuckCAM 0.55.0 on Linux (main at 55e6348). Another version can give other numbers.
+The numbers on this page come from the development version of December 2026 on Linux, and positions along X are from the work zero, which this project sets at the part's left end. The pictures were taken on OpenChuckCAM 0.55.0: they show positions 17.990 mm larger, from the rotary reference point, and slightly different counts. Another version can give other numbers.
 
 ## What the sets are for
 
@@ -101,8 +101,8 @@ A check set keeps the tool the operation's stock to leave away from its faces. H
 The Results say:
 
 - "face 20 is cut from its guide, edge 65 (49.1 mm long), towards the opposite side in 17 passes up to 0.953 mm apart along the face; 12 of them cut ...". The guide is the edge of the edge set.
-- "face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 37.990 to 77.990 near A 282 (208.6 mm2), a neighbouring face is in the way of the tool".
-- "Floor finish: 5196 mm³ removed in 2133 moves".
+- "face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 282 (209.2 mm2), a neighbouring face is in the way of the tool".
+- "Floor finish: 5194 mm³ removed in 2116 moves".
 
 Without the check set and with no stock to leave, the same floor reported 173.8 mm2 unreached: the tool kept 0.2 mm from every face reaches less of the floor.
 
@@ -121,8 +121,10 @@ Without the check set and with no stock to leave, the same floor reported 173.8 
 
 With only **Cut on**, the Results warn that the tool reaches the faces beside the wall:
 
-- "Overcut (operation 'Blade wall swarf'): swarf on face 19 cuts 0.023 mm into face 20, which meets it along the ends of its rulings, at (75.583, 1.020, 9.305), more than this operation's tolerance of 0.01 mm. To keep the tool off it, put face 20 in an avoid set on Cut short, which lifts the tool clear of it, or set a negative Tip extension ..."
-- The same for face 1, the rim: 0.014 mm.
+- "Overcut (operation 'Blade wall swarf'): swarf on face 19 cuts 0.023 mm into face 20, which meets it along the ends of its rulings, at (57.593, 1.020, 9.305), more than this operation's tolerance of 0.01 mm. To keep the tool off it, put face 20 in an avoid set on Cut short, which lifts the tool clear of it, or set a negative Tip extension ..."
+- The same for face 1, the rim: 0.012 mm.
+
+Both operations also give a **Tool load** warning in this example, because the stock is not roughed first; [Swarf on a blisk blade](swarf.md) quotes one.
 
 Now add the avoid sets:
 
@@ -148,9 +150,9 @@ Compare the swarf operation's lines before and after the avoid sets:
 | | Before (Figure 7) | After (Figure 9) |
 | --- | --- | --- |
 | Hub floor (face 20) | "cuts 0.023 mm into face 20" (a warning) | "The tool is lifted up to 0.069 mm along the rulings to keep clear of the avoid surfaces, so a strip up to about 0.069 mm wide is left at that end of the face." |
-| Rim (face 1) | "cuts 0.014 mm into face 1" (a warning) | "Avoid set (operation 'Blade wall swarf'): the tool cuts into the avoid set 'Rim' along about 18.120 mm of face 19. The set only warns, so the path is kept: set it to cut the pass short, or check the cut in the simulation before using the path." |
+| Rim (face 1) | "cuts 0.012 mm into face 1" (a warning) | "Avoid set (operation 'Blade wall swarf'): the tool cuts into the avoid set 'Rim' along about 16.934 mm of face 19. The set only warns, so the path is kept: set it to cut the pass short, or check the cut in the simulation before using the path." |
 | Ends of the wall | stops 0.471 mm short of face 5 and 0.833 mm short of face 15 | 0.470 mm and 0.833 mm |
-| Moves of the swarf | 48 | 50 |
+| Moves of the swarf | 48 | 51 |
 
 What it means:
 
@@ -167,7 +169,7 @@ A face set leaves a wall or a floor out
 : An operation cuts only the faces in **Cut on**, but its tool still reaches the faces next to them. With nothing in **Avoid**, the swarf above warns "swarf on face 19 cuts 0.023 mm into face 20, which meets it along the ends of its rulings ... put face 20 in an avoid set on Cut short, which lifts the tool clear of it, or set a negative Tip extension". Put the face it names in an avoid or check set, as in step 5. For face-flow finishing, a face beside the floor that is in the way shows as the unreached area; cut that face with another operation, such as swarf for a wall.
 
 A selection reaches a held region
-: In this project nothing is held. If you click **Workholding** under **Setup 1**, tick **Held at the start**, keep the **Grip length** of 10 mm and click **Apply**, the setup says "The chuck grips 9.000 mm of the part here (X 27.990 to 36.990 mm), so that length is never machined. Shorten the grip if it should be cut.", and Messages repeat it: "The grip at the start of the stock covers 9.000 mm of the part (X 27.990 to 36.990), which is never machined; shorten the grip if that length should be cut." The **Rim** set reaches into that length. An operation on it does not cut there, and its Results have a note: "No part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear." A set does not override a [held region](../glossary.md#held-region). Shorten the grip or move the part if that length must be cut.
+: In this project nothing is held. If you click **Workholding** under **Setup 1**, tick **Held at the start**, keep the **Grip length** of 10 mm and click **Apply**, the setup says "The chuck grips 9.000 mm of the part here (X 10.000 to 19.000 mm), so that length is never machined. Shorten the grip if it should be cut.", and Messages repeat it: "The grip at the start of the stock covers 9.000 mm of the part (X 10.000 to 19.000), which is never machined; shorten the grip if that length should be cut." The **Rim** set reaches into that length. An operation on it does not cut there, and its Results have a note: "No part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear." A set does not override a [held region](../glossary.md#held-region). Shorten the grip or move the part if that length must be cut.
 
 A set of the wrong kind
 : Lists such as **Cut on** of swarf and **Avoid** offer every set, edge sets too. An edge set where faces are needed is refused before anything is made. In **Cut on** of swarf: "Only edge following follows chosen edges, and face-flow finishing takes them as its guide. Take the edge set 'Floor guide' out of the operation, or use one of those." In **Avoid**: "Avoid takes faces, not edges, on a STEP part. Take the edge set 'Floor guide' out of Avoid, and select faces instead." Click the **×** on the set to take it out.

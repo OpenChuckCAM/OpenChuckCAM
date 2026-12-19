@@ -5,13 +5,13 @@ This example cuts one side of one blade of a bladed disk (a blisk) with [swarf](
 > [!WARNING]
 > Swarf checks the faces that share an edge with the blade, and only against the cutting part of the tool: not the shank, the holder or the rest of the part. Generated G-code must be verified by you before it is run on a machine: watch the [simulation](../glossary.md#simulation), read every warning, and run an [air cut](../glossary.md#air-cut) first.
 
-You need the example project [`testdata/examples/blisk-start/blisk-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/blisk-start/blisk-project). Copy it to a folder of your own and open the copy with **File > Open project**. Swarf needs a STEP part. The numbers on this page come from OpenChuckCAM 0.55.0 on Linux (main at 55e6348).
+You need the example project [`testdata/examples/blisk-start/blisk-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/blisk-start/blisk-project). Copy it to a folder of your own and open the copy with **File > Open project**. Swarf needs a STEP part. The numbers on this page come from the development version of December 2026 on Linux, and positions along X are from the work zero, which this project sets at the part's left end. The pictures were taken on OpenChuckCAM 0.55.0: they show positions 17.990 mm larger, from the rotary reference point, and slightly different counts.
 
 ## How swarf cuts a blade
 
 The side of a blade is a ruled face: it is made of straight lines, its rulings, that run from the floor up to the tip. Swarf lays the side of the tool along each ruling in turn and moves along the blade, so one pass cuts the whole height. The blade meets other faces:
 
-- at its **ends**: the wall of the disc at X = 37.99 (face 5 here) and the end plane at X = 77.99 (face 15);
+- at its **ends**: the wall of the disc at X = 20.00 (face 5 here) and the end plane at X = 60.00 (face 15);
 - along the **ends of its rulings**: the hub floor at the bottom (face 20) and the outer cylinder at the tip (face 1).
 
 ## 1. Make the sets
@@ -46,10 +46,14 @@ This is **Keep off the end faces** at work. It is on by default: each pass stops
 
 The other two swarf warnings are about the faces along the ends of the rulings:
 
-- "Overcut (operation 'Blade swarf'): swarf on face 19 cuts 0.023 mm into face 20, which meets it along the ends of its rulings, at (75.583, 1.020, 9.305), more than this operation's tolerance of 0.01 mm. To keep the tool off it, put face 20 in an avoid set on Cut short, which lifts the tool clear of it, or set a negative Tip extension to pull the tool up the face ..."
-- The same for face 1, the outer cylinder at the tips: 0.014 mm.
+- "Overcut (operation 'Blade swarf'): swarf on face 19 cuts 0.023 mm into face 20, which meets it along the ends of its rulings, at (57.593, 1.020, 9.305), more than this operation's tolerance of 0.01 mm. To keep the tool off it, put face 20 in an avoid set on Cut short, which lifts the tool clear of it, or set a negative Tip extension to pull the tool up the face ..."
+- The same for face 1, the outer cylinder at the tips: 0.012 mm.
+
+The point in brackets is X from the work zero, then Y and Z.
 
 And one is about the blade itself: "Overcut (operation 'Blade swarf'): swarf on face 19 cuts into the finished surface by 0.0158 mm ... The face is ruled but not developable: it is made of straight lines, but its surface turns 8.62 degrees along each of them, so the straight side of the tool cannot lie flat on it everywhere". The blade twists, so a straight tool cannot follow it exactly. The warning says what you can do: accept it by raising **Tolerance** to 0.0158 mm, or use a tool with a smaller radius or a taper.
+
+The Results also have a **Tool load** warning, which the pictures do not show: "Tool load (operation 'Blade swarf', tool '3 mm flat end mill'): 44 stretches of the path have a cut section (the material removed per millimetre the cutting edge in the material travels) above 6.00 mm² ... The heaviest has a cut section of 34.40 mm² at X 56.838, A 11.7 (move 6), with 11.90 mm of the 16.00 mm flute in the material ...". The stock is not roughed in this example, so the tool meets the whole depth of it. On your own part, rough first, and judge the load before you run anything. The later steps of this page give the same kind of warning.
 
 ## 3. Swarf with a ball end mill
 
@@ -63,8 +67,8 @@ And one is about the blade itself: "Overcut (operation 'Blade swarf'): swarf on 
 
 The note now says "The tool's end reaches 1.500 mm beyond the end of the rulings at the tip (its corner radius and the tip extension), so it cuts into any face that meets them there, such as a floor, unless that face is in an avoid or check set." The flank of a ball end mill starts at its equator, 1.5 mm above its tip, so the tip goes 1.5 mm past the foot of the blade. The warnings show it:
 
-- "Overcut (operation 'Blade swarf'): swarf on face 19 cuts 1.190 mm into face 20, which meets it along the ends of its rulings, at (39.472, -13.814, -5.250) ..."
-- The simulation finds it too: "Overcut: 1.151 mm deepest, at X 73.52, Y -0.84, Z 9.63; 60878 samples beyond 0.10 mm", counted under **Errors**.
+- "Overcut (operation 'Blade swarf'): swarf on face 19 cuts 1.190 mm into face 20, which meets it along the ends of its rulings, at (21.481, -13.814, -5.250) ..."
+- The simulation finds it too: "Overcut: 1.151 mm deepest, at X 55.529, Y -0.84, Z 9.63; 60878 samples beyond 0.10 mm", counted under **Errors**.
 
 The pass also stops 2.158 mm short of the end plane (face 15) instead of 0.833 mm, because the ball's round end needs more room there.
 
@@ -107,7 +111,7 @@ To see what the setting does, turn it off:
 <figcaption><b>Figure 7.</b> With the setting off, the pass runs to the end of the blade and into the disc wall. A setting that a warning points at is outlined or has a note under it.</figcaption>
 </figure>
 
-The Results now say: "Overcut (operation 'Blade swarf'): swarf on face 19 cuts 0.269 mm into face 5, which meets it at an end of the pass, at (37.990, -17.997, -6.539), more than this operation's tolerance of 0.01 mm. Keep off the end faces is off for this operation: turn it on to stop the pass short of face 5 (in the operation inspector's parameters, where the field is marked), or put face 5 in an avoid set on Cut short." The simulation reports "Overcut: 0.300 mm deepest, at X 37.99, Y -16.89, Z -6.30". Turn the setting back on, unless you mean to cut into that face, for example because it is stock that a later operation removes.
+The Results now say: "Overcut (operation 'Blade swarf'): swarf on face 19 cuts 0.269 mm into face 5, which meets it at an end of the pass, at (20.000, -17.997, -6.539), more than this operation's tolerance of 0.01 mm. Keep off the end faces is off for this operation: turn it on to stop the pass short of face 5 (in the operation inspector's parameters, where the field is marked), or put face 5 in an avoid set on Cut short." The simulation reports "Overcut: 0.300 mm deepest, at X 20.000, Y -16.89, Z -6.30". Turn the setting back on, unless you mean to cut into that face, for example because it is stock that a later operation removes.
 
 ## Read the result
 
@@ -116,7 +120,7 @@ The Results now say: "Overcut (operation 'Blade swarf'): swarf on face 19 cuts 0
 | Stops short of face 5 (disc wall) | 0.471 mm | 0.471 mm | 0.456 mm | no: cuts it 0.269 mm |
 | Stops short of face 15 (end plane) | 0.833 mm | 2.158 mm | not needed | not needed |
 | Cut into face 20 (floor), warned | 0.023 mm | 1.190 mm | lifted up to 1.266 mm | lifted up to 1.266 mm |
-| Cut into face 1 (outer cylinder), warned | 0.014 mm | 0.014 mm | 0.011 mm | 0.266 mm |
+| Cut into face 1 (outer cylinder), warned | 0.012 mm | 0.012 mm | no warning | 0.266 mm |
 | Moves | 47 | 46 | 48 | 48 |
 
 These are the same numbers that were measured on this blade when the stop at the ends was built: 0.471 mm and 0.833 mm with a 3 mm flat end mill, 0.471 mm and 2.157 mm with a 3 mm ball, and the floor cut by 0.023 mm and 1.190 mm (on blade 7). Other blades of this blisk twist into the disc wall more, and there the pass stops much further short: 6.935 mm with a 3 mm flat end mill on blade 9.
