@@ -153,7 +153,7 @@ enum RingEntry {
     Ramp(RingRamp),
     /// No ramp fits in 10 turns even at the Maximum ramp angle: plunged,
     /// as Plunge where no ramp fits asks.
-    Plunge,
+    Plunge(PlungeReason),
     /// A ring whose one turn round itself would take more than the largest
     /// depth per traverse: ramped back and forth over its own points up to
     /// `end`, at the tangent `tan` the ramp round it was planned at
@@ -273,15 +273,8 @@ impl<'a> Entry<'a> {
             Some(RingEntry::BackAndForth { end, tan }) => {
                 return self.follow(b, input, stock, common, pass, points, end, Shape::Ring(tan));
             }
-            Some(RingEntry::Plunge) => {
-                return self.fallback_plunge(
-                    b,
-                    stock,
-                    common,
-                    pass,
-                    head,
-                    PlungeReason::TooManyTurns,
-                );
+            Some(RingEntry::Plunge(reason)) => {
+                return self.fallback_plunge(b, stock, common, pass, head, reason);
             }
             None => {}
         }
@@ -587,6 +580,18 @@ impl<'a> Entry<'a> {
         head: &CutPoint,
         reason: PlungeReason,
     ) -> Result<()> {
+        if !self.single_point_plunge && reason == PlungeReason::CutsPart {
+            return Err(PathError::refused(
+                crate::topic::RAMP_ENTRY,
+                format!(
+                    "pass {} starts on the rotary axis, and the tool descending there while the \
+                     part turns would cut the finished surface. Turn on Plunge where no ramp \
+                     fits, or set Entry to Plunge or Helix.",
+                    pass + 1
+                ),
+            )
+            .with_setting(crate::params::names::ALLOW_SINGLE_POINT_PLUNGE));
+        }
         if !self.single_point_plunge {
             return Err(PathError::refused(
                 crate::topic::RAMP_ENTRY,
@@ -1084,6 +1089,18 @@ impl<'a> Entry<'a> {
                 )
             });
             return match planned {
+                // The tip descends on the axis while the part turns: a part
+                // whose section does not surround the axis (a crank pin) turns
+                // into the tool's path, which only the pass's own points were
+                // checked against. Such a descent is plunged straight down
+                // instead (issue #1306).
+                Ok(plan)
+                    if self
+                        .gouge_moves(b, input, &plan.moves, (at, head.a))
+                        .is_some() =>
+                {
+                    Ok(Some(RingEntry::Plunge(PlungeReason::CutsPart)))
+                }
                 Ok(plan) => self
                     .in_a_range(input, pass, self.steepened(plan, tan))
                     .map(|p| Some(RingEntry::Ramp(p))),
@@ -1091,7 +1108,7 @@ impl<'a> Entry<'a> {
                 Err(ring_ramp::Refusal::TooManyTurns { .. })
                     if at_max && self.single_point_plunge =>
                 {
-                    Ok(Some(RingEntry::Plunge))
+                    Ok(Some(RingEntry::Plunge(PlungeReason::TooManyTurns)))
                 }
                 Err(ring_ramp::Refusal::TooManyTurns { turns, .. }) => Err(PathError::refused(
                     crate::topic::RAMP_ENTRY,
@@ -1145,7 +1162,7 @@ impl<'a> Entry<'a> {
             Ok(plan) => self.steepened(plan, tan),
             Err(ring_ramp::Refusal::NothingToDescend) => return Ok(None),
             Err(ring_ramp::Refusal::TooManyTurns { .. }) if at_max && self.single_point_plunge => {
-                return Ok(Some(RingEntry::Plunge));
+                return Ok(Some(RingEntry::Plunge(PlungeReason::TooManyTurns)));
             }
             Err(ring_ramp::Refusal::TooManyTurns { radius, turns }) => {
                 return Err(PathError::refused(
@@ -1434,7 +1451,7 @@ impl<'a> Entry<'a> {
             .ring_plan(b, input, stock, common, pass, points, rapids)?
             .and_then(|entry| match entry {
                 RingEntry::Ramp(plan) => plan.start(),
-                RingEntry::Plunge | RingEntry::BackAndForth { .. } => None,
+                RingEntry::Plunge(_) | RingEntry::BackAndForth { .. } => None,
             })
             .map(|(pos, a)| {
                 let tip = b.rotary.to_model(pos, a);
