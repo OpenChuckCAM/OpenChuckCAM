@@ -25,18 +25,18 @@ def run(cap, work):
     cap.click(148, 578, 2)                     # 2 Finish
     cap.click(90, 550, 2)                      # hide 1 Rough's path, before generating (#607)
     cap.generate(at=(1855, 1057))              # Generate: the whole part, as in the tutorial
-    cap.click(1640, 823, 1)                    # fold TOOL AND FEEDS: its feed-limit note is under review (#600)
+    cap.click(1650, 932, 1)                    # fold TOOL AND FEEDS: its feed-limit note is under review (#600)
     cap.click(452, 789, 2)                     # Results
     results_end(cap)
     cap.shot("02-before")
-    cap.click(1817, 396, 1.5)                  # Cut on: Add a set...
-    cap.click(1807, 429, 2)                    # Finial ball
+    cap.click(1817, 505, 1.5)                  # Cut on: Add a set...
+    cap.click(1807, 538, 2)                    # Finial ball
     cap.generate(at=(1855, 1057))
     results_end(cap)
     cap.shot("03-cut-on")
-    cap.click(1890, 428, 2)                    # the x at the end of Finial ball's line: Cut on is empty again (#759)
-    cap.click(1817, 460, 1.5)                  # Avoid: Add a set...
-    cap.click(1807, 493, 2)                    # Finial ball
+    cap.click(1890, 537, 2)                    # the x at the end of Finial ball's line: Cut on is empty again (#759)
+    cap.click(1817, 587, 2)                    # Avoid: Add a set... (the operation is stale now, a note line pushes the rows down)
+    cap.click(1807, 620, 2)                    # Finial ball
     cap.generate(at=(1855, 1057))
     results_end(cap)
     cap.shot("04-avoid")

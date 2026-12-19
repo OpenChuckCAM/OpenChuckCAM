@@ -80,8 +80,8 @@ The roughing leaves **Stock to leave** on the part so that the finishing tool ha
 
 | Roughing stock to leave | Roughing removes | Finish removes | Most material left |
 | --- | --- | --- | --- |
-| 0.3 mm (the tutorial's) | 12,099.6 mm³ | 2,110.4 mm³ | 0.924 mm |
-| 1.0 mm | 9,445.4 mm³ | 4,703.1 mm³ | 0.924 mm |
+| 0.3 mm (the tutorial's) | 12,099.6 mm³ | 2,124.0 mm³ | 0.924 mm |
+| 1.0 mm | 9,445.4 mm³ | 4,717.5 mm³ | 0.924 mm |
 
 With 1 mm left, the finish removes more than twice as much, with the same ball and the same stepover: a heavier cut for a small tool, and more load where the ball cuts with its tip. The part ends the same: the most material left, 0.924 mm, is at the collar next to the chuck's grip in both, where neither tool reaches.
 
