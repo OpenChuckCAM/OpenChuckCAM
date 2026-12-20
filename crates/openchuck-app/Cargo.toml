@@ -120,5 +120,10 @@ name = "step_selection"
 path = "tests/step_selection.rs"
 
 [[test]]
+name = "lowest_tip"
+path = "tests/lowest_tip.rs"
+required-features = ["kernel-tests"]
+
+[[test]]
 name = "step_strategies"
 path = "tests/step_strategies.rs"

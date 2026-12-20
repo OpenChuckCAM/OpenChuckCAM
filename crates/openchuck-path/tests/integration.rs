@@ -150,6 +150,8 @@ mod rounding_noise;
 mod selection_edge;
 #[path = "simultaneous.rs"]
 mod simultaneous;
+#[path = "simultaneous_depth.rs"]
+mod simultaneous_depth;
 #[path = "simultaneous_hidden.rs"]
 mod simultaneous_hidden;
 #[path = "simultaneous_never_cuts.rs"]
