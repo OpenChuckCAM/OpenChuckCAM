@@ -344,11 +344,11 @@ impl FeedLimit {
     pub fn describe(&self) -> String {
         format!(
             "Last run: the machine's feed limits slowed {} to as low as {} mm/min, \
-             below the {:.0} mm/min set here. The feed set here is unchanged; the \
+             below the {} mm/min set here. The feed set here is unchanged; the \
              machine's limits lower it only where it cannot keep up.",
             openchuck_path::counted(self.moves, "move", "moves"),
             low_feed_text(self.lowest),
-            self.programmed
+            low_feed_text(self.programmed)
         )
     }
 
@@ -598,6 +598,14 @@ mod tests {
         assert_eq!(low_feed_text(0.001), "less than 0.01");
         assert_eq!(low_feed_text(673.4), "673");
         assert_eq!(low_feed_text(0.0), "0");
+        let slow = FeedLimit {
+            moves: 2,
+            lowest: 0.2,
+            programmed: 0.4,
+            worst_target: 0.4,
+            worst_feed: 0.2,
+        };
+        assert!(slow.describe().contains("below the 0.40 mm/min"));
     }
 
     #[test]

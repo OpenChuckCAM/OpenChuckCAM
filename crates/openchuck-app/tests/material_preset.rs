@@ -506,5 +506,6 @@ fn req_tl_05_req_ui_06_a_new_roughing_operation_keeps_the_setups_preset() {
     let p = preset(&app, new);
     assert_eq!(p.state, PresetState::Applied, "{:?}", p.message);
     assert!(p.message.is_none());
+    assert_eq!(p.material.as_deref(), Some("oak"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
