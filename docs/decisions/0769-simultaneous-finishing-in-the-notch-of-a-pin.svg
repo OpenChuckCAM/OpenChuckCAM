@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 250" width="520" height="250" font-family="sans-serif" font-size="12">
+  <title>A ball resting in the notch between a pin and a face across the axis</title>
+  <rect x="0" y="0" width="520" height="250" fill="#ffffff"/>
+  <!-- the part, seen from the side: the pin below, the web face on the right -->
+  <polygon points="20,235 300,235 300,150 330,150 330,20 500,20 500,235 500,235" fill="#e3d9c6" stroke="#444" stroke-width="1.5"/>
+  <text x="60" y="200">pin (cylinder)</text>
+  <text x="400" y="120">web (face across the axis)</text>
+  <!-- the ball resting in the notch: touching the pin top and the web face -->
+  <circle cx="262" cy="105" r="45" fill="#cfe3f5" stroke="#1f5fa8" stroke-width="1.5"/>
+  <text x="228" y="108" fill="#1f5fa8">ball</text>
+  <!-- contact points -->
+  <circle cx="262" cy="150" r="3.5" fill="#c62828"/>
+  <circle cx="307" cy="105" r="3.5" fill="#c62828"/>
+  <line x1="262" y1="105" x2="262" y2="150" stroke="#c62828" stroke-dasharray="4 3"/>
+  <line x1="262" y1="105" x2="307" y2="105" stroke="#c62828" stroke-dasharray="4 3"/>
+  <text x="270" y="170" fill="#c62828">contact on the pin: normal points up</text>
+  <text x="312" y="100" fill="#c62828">contact on the web: normal along X</text>
+  <text x="20" y="20">A move of the centre by a hair swaps the nearest contact,</text>
+  <text x="20" y="36">so the normal's angle across the axis jumps (decision 0769).</text>
+</svg>
