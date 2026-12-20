@@ -3,6 +3,7 @@
 ## Unreleased (issue #1305; not breaking)
 
 - **Fixed (Face flow):** the note that the tool's centre runs beyond a face's edge writes its X range with `words::x_span`, so it is settled from the work zero like every other position in a message.
+- **Fixed (Limit tool load, issue #1312):** the two warnings of the layered relief say the place they give is where the tool tip is ("the deepest with the tool tip at X ..."), since the tool's centre can pass the stock's end.
 
 ## 0.93.0 (issue #1255; decision 0729's follow-up of 17 Dec 2026, accepted; breaking)
 
