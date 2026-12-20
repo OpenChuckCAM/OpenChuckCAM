@@ -485,3 +485,26 @@ fn req_tl_05_a_new_tool_without_the_chosen_material_applies_no_preset() {
     assert!(p.message.unwrap().contains("\"Bare\" has no cutting data"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A new roughing operation shows the setup's material as its preset, not
+/// "No preset": what Add writes (stock to leave, ramp entry and the like) is
+/// not a cutting value the preset gives (issue #1312; TL-05, UI-06).
+#[test]
+fn req_tl_05_req_ui_06_a_new_roughing_operation_keeps_the_setups_preset() {
+    let (dir, mut app, op) = project("new-roughing");
+    let existing = app.project().operation(op).unwrap().clone();
+    let new = app
+        .add_operation_on(
+            "Rough",
+            openchuck_path::roughing::NAME,
+            existing.setup,
+            existing.tool,
+            None,
+            None,
+        )
+        .unwrap();
+    let p = preset(&app, new);
+    assert_eq!(p.state, PresetState::Applied, "{:?}", p.message);
+    assert!(p.message.is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

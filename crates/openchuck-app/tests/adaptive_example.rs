@@ -162,3 +162,30 @@ fn req_gc_07_req_nfr_06_req_nfr_08_the_tutorial_piece_writes_the_golden_program(
         .unwrap_or_else(|m| panic!("NFR-08: {m}"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The tutorial piece's stock starts at least the owner's chuck length
+/// (17.99 mm) from the headstock face, as the guide's rule says, and 1 mm
+/// before the part (issue #1312).
+#[test]
+fn req_op_04_the_tutorial_stock_starts_beyond_the_chuck() {
+    let setup = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../testdata/examples/baluster/baluster-project/setups/57ad6798-2544-4dfb-90a0-caf67ec69484.toml",
+    );
+    let text = std::fs::read_to_string(setup).unwrap();
+    let value = |key: &str| -> f64 {
+        text.lines()
+            .find_map(|l| l.strip_prefix(key))
+            .and_then(|r| r.trim_start().strip_prefix('='))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    };
+    let (part, start) = (value("part_offset"), value("x_start"));
+    assert!(start >= 17.99, "stock starts {start} mm from the face");
+    assert!((part - start - 1.0).abs() < 1e-9);
+    assert!(
+        (value("x") - part).abs() < 1e-9,
+        "the work zero is at the part"
+    );
+}
