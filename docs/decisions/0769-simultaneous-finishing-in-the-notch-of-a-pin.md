@@ -1,6 +1,6 @@
 # 0769: Simultaneous finishing reads the normal of an edge contact from the ball's centre, treats a face along the axis as no guide to A, and follows a jump of the target (OP-05, OP-06, OP-12; issue #1311)
 
-- **Status:** Proposed by lane lane-1311 on 20 Dec 2026. The project owner chose to fix the path (rather than only explain it) on 20 Dec 2026, in answer to a question on issue #1311, relayed; the decision below is not yet accepted.
+- **Status:** Accepted by the project owner on 2026-12-20 (answer to Q-137), relayed by the coordinator (decision 0049). Originally: Proposed by lane lane-1311 on 20 Dec 2026; the owner had chosen to fix the path rather than only explain it, in answer to a question on issue #1311.
 - **Date:** 20 Dec 2026.
 - **Issues:** [#1311](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1311) (split from #1305, item (d) of OI-2365).
 - **Requirements:** OP-05 and OP-06 (the axis follows the normal), OP-12 (never cut into the model beyond the tolerance), NFR-06 and GC-07 (determinism), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
