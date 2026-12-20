@@ -66,6 +66,18 @@ fn write_stl(mesh: &TriangleMesh, path: &Path) {
     std::fs::write(path, text).unwrap();
 }
 
+/// A plain round bar of radius 2, with no fin: the tip never goes below
+/// the rotary axis.
+fn hub() -> Vec<(f64, f64)> {
+    let n = 120;
+    (0..n)
+        .map(|i| {
+            let t = std::f64::consts::TAU * f64::from(i) / f64::from(n);
+            (2.0 * t.cos(), 2.0 * t.sin())
+        })
+        .collect()
+}
+
 /// The tapered ball: 0.5 mm tip radius, 4 degrees half angle, 6 mm shank,
 /// 40 mm of flute, with the stick-out given.
 fn tapered(stick_out: Option<f64>) -> ToolSnapshot {
@@ -115,12 +127,24 @@ fn project(
     stick_out: Option<f64>,
     parameters: &[(&str, ParameterValue)],
 ) -> (PathBuf, Application) {
+    project_of(tag, &hub_fin(), length, 72.0, stick_out, parameters)
+}
+
+/// [`project`] of any section in stock of any diameter.
+fn project_of(
+    tag: &str,
+    section: &[(f64, f64)],
+    length: f64,
+    stock: f64,
+    stick_out: Option<f64>,
+    parameters: &[(&str, ParameterValue)],
+) -> (PathBuf, Application) {
     let dir =
         std::env::temp_dir().join(format!("openchuck-lowest-tip-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut app = Application::create(&dir, tag, Threads::Exactly(2)).unwrap();
     let stl = dir.join("hub_fin.stl");
-    write_stl(&prism(&hub_fin(), 0.0, length, length.round() as u32), &stl);
+    write_stl(&prism(section, 0.0, length, length.round() as u32), &stl);
     let (model, _) = app.add_model(&stl, None).unwrap();
     let machine = builtin("makera-z1").unwrap().unwrap();
     app.execute(Command::SetMachine(Some(Box::new(machine))))
@@ -130,7 +154,7 @@ fn project(
     setup.part = Some(model);
     setup.material = Some("oak".into());
     setup.stock = Some(Stock::Cylinder {
-        diameter: Millimetres(72.0),
+        diameter: Millimetres(stock),
         length: Millimetres(length + 2.0),
         x_start: Millimetres(-1.0),
     });
@@ -264,6 +288,16 @@ fn req_op_30_req_nfr_12_the_flute_warning_suggests_a_lowest_tip_z_from_the_stick
     app.regenerate().unwrap();
     let text = flute(&app);
     assert!(text.contains("turn on Limit tip depth"), "{text}");
+    assert!(!text.contains("a Lowest tip Z of"), "{text}");
+    std::fs::remove_dir_all(dir).unwrap();
+    // A flute warning whose tip never went below the axis (a bar of radius
+    // 2 in 88 mm stock: 42 mm deep for 40 mm of flute) names
+    // neither the setting nor a value, though the stick-out is known:
+    // holding the tip higher would only leave material.
+    let (dir, app) = project_of("high-tip", &hub(), 6.0, 88.0, Some(45.0), &[]);
+    app.regenerate().unwrap();
+    let text = flute(&app);
+    assert!(!text.contains("Limit tip depth"), "{text}");
     assert!(!text.contains("a Lowest tip Z of"), "{text}");
     std::fs::remove_dir_all(dir).unwrap();
 }

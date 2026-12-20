@@ -1222,22 +1222,23 @@ fn generate_unnamed(
             context,
         )?
     };
-    // The flute warning names Limit tip depth when it is off; where the
-    // tool's stick-out is known, it also suggests a Lowest tip Z that keeps
-    // the end of the stick-out above the stock (OP-30; decision record
-    // 0768, the owner's answer to Q-135). The path library does not know
-    // the stick-out.
+    // The flute warning names Limit tip depth when the limit is off and
+    // the tip goes deep below the rotary axis; where the tool's stick-out
+    // is known, that warning also suggests a Lowest tip Z that keeps the
+    // end of the stick-out above the stock (OP-30; decision record 0768,
+    // the owner's answer to Q-135). The path library does not know the
+    // stick-out, and the suggestion goes only where the library offered
+    // the limit, never on a flute warning whose tip stayed high.
     if !parameters
         .flag(openchuck_path::lowest_tip::parameter::LIMIT_TIP_Z)
         .unwrap_or(false)
         && let Some(stick_out) = snapshot.tool.stick_out
         && let Some(radius) = stock.max_radius()
     {
-        for notice in path
-            .notices
-            .iter_mut()
-            .filter(|n| n.topic.as_deref() == Some(openchuck_path::topic::FLUTE_LENGTH))
-        {
+        for notice in path.notices.iter_mut().filter(|n| {
+            n.topic.as_deref() == Some(openchuck_path::topic::FLUTE_LENGTH)
+                && n.text.contains(openchuck_path::flutes::OFFER_TIP_LIMIT)
+        }) {
             notice
                 .text
                 .push_str(&tip_limit_suggestion(stick_out.0, radius));

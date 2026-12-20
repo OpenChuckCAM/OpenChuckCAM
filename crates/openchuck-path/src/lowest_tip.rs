@@ -80,7 +80,8 @@ struct Stretch {
     lo: [f64; 3],
     hi: [f64; 3],
     x: (f64, f64),
-    a: (f64, f64),
+    /// The A angles of its points, in 0..360, for the arc they span.
+    angles: Vec<f64>,
     length: f64,
     lift: f64,
     points: Vec<openchuck_types::geometry::Point3>,
@@ -118,7 +119,7 @@ impl Stretch {
             }
         }
         self.x = (self.x.0.min(other.x.0), self.x.1.max(other.x.1));
-        self.a = (self.a.0.min(other.a.0), self.a.1.max(other.a.1));
+        self.angles.extend(other.angles);
         self.length += other.length;
         self.lift = self.lift.max(other.lift);
         self.points.extend(other.points);
@@ -166,7 +167,7 @@ pub(crate) fn apply(
                     lo: c,
                     hi: c,
                     x: (point.tip.x, point.tip.x),
-                    a: (point.a.0, point.a.0),
+                    angles: Vec::new(),
                     length: 0.0,
                     lift: 0.0,
                     points: Vec::new(),
@@ -180,7 +181,7 @@ pub(crate) fn apply(
                     }
                 }
                 s.x = (s.x.0.min(point.tip.x), s.x.1.max(point.tip.x));
-                s.a = (s.a.0.min(point.a.0), s.a.1.max(point.a.0));
+                s.angles.push(point.a.0.rem_euclid(TURN));
                 if s.points.is_empty() {
                     s.length = 0.0;
                 } else {
@@ -223,11 +224,12 @@ fn areas(stretches: Vec<Stretch>, stepover: f64) -> Vec<Unreached> {
     }
     let mut out: Vec<Unreached> = joined
         .into_iter()
-        .map(|s| {
+        .map(|mut s| {
+            let a = arc(&mut s.angles);
             let stride = s.points.len().div_ceil(MAX_UNREACHED_POINTS).max(1);
             Unreached {
                 x: s.x,
-                a: s.a,
+                a,
                 area: s.length * stepover.max(0.0),
                 reason: UnreachedReason::BelowLowestTip { lift: s.lift },
                 points: s.points.into_iter().step_by(stride).collect(),
@@ -241,6 +243,39 @@ fn areas(stretches: Vec<Stretch>, stepover: f64) -> Vec<Unreached> {
             .then(p.a.0.total_cmp(&q.a.0))
     });
     out
+}
+
+/// One whole turn of the rotary axis, in degrees.
+const TURN: f64 = 360.0;
+
+/// Angles left with no gap between them wider than this are taken as
+/// all the way round.
+const ALL_ROUND_GAP: f64 = 10.0;
+
+/// The smallest arc holding every angle (each in 0..360), as
+/// `(start, end)` with the start in 0..360 and the end up to one turn
+/// past it, so an area across A 0 is reported there and not as nearly
+/// a whole turn.
+fn arc(angles: &mut [f64]) -> (f64, f64) {
+    angles.sort_by(f64::total_cmp);
+    let (Some(&first), Some(&last)) = (angles.first(), angles.last()) else {
+        return (0.0, 0.0);
+    };
+    // The widest gap between neighbours, the one across 360 included.
+    let mut gap = first + TURN - last;
+    let mut after = first;
+    for w in angles.windows(2) {
+        if let [lo, hi] = w
+            && hi - lo > gap
+        {
+            gap = hi - lo;
+            after = *hi;
+        }
+    }
+    if gap <= ALL_ROUND_GAP {
+        return (0.0, TURN);
+    }
+    (after, after + TURN - gap)
 }
 
 /// The most areas a warning names; the rest are counted.
@@ -290,4 +325,23 @@ fn warning(areas: &[Unreached], limit: f64) -> Option<Notice> {
         setting: Some(parameter::LOWEST_TIP_Z.to_owned()),
         acknowledgement: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn req_op_30_an_area_across_a_0_is_reported_across_a_0() {
+        // Passes either side of A 0, given as 358 and 2 or as 315 and 0.
+        assert_eq!(arc(&mut [2.0, 358.0, 0.0, 359.0]), (358.0, 362.0));
+        assert_eq!(arc(&mut [0.0, 315.0]), (315.0, 360.0));
+        // An area away from A 0 keeps its plain range, one angle its own.
+        assert_eq!(arc(&mut [100.0, 90.0, 95.0]), (90.0, 100.0));
+        assert_eq!(arc(&mut [42.0]), (42.0, 42.0));
+        // Angles round the whole turn with no wide gap are all round.
+        let mut round: Vec<f64> = (0..72).map(|i| f64::from(i) * 5.0).collect();
+        assert_eq!(arc(&mut round), (0.0, 360.0));
+        assert_eq!(arc(&mut []), (0.0, 0.0));
+    }
 }

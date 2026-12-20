@@ -584,6 +584,13 @@ pub fn check_path(
 /// below it, so only a tip reaching down beside the part passes this.
 pub const DEEP_TIP: f64 = 1.0;
 
+/// The words the flute warning carries when it names Limit tip depth, that
+/// is when the limit is off and the tip goes more than [`DEEP_TIP`] below
+/// the rotary axis. An application adding its own advice on the limit to
+/// the warning looks for these, so it gives that advice in the same cases
+/// (OP-30; decision record 0768).
+pub const OFFER_TIP_LIMIT: &str = ", or turn on Limit tip depth to keep the tip higher";
+
 /// [`check_path`], with the warning naming Limit tip depth as a way out when
 /// `offer_tip_limit` is set and a fed move takes the tip more than
 /// [`DEEP_TIP`] below the rotary axis: the shared services set it while the
@@ -650,11 +657,7 @@ fn warn_past_flutes(
     }
     // Holding the tip higher (OP-30; decision record 0768) comes before
     // Finishing layers, which ends the list.
-    let tip = if offer_tip_limit {
-        ", or turn on Limit tip depth to keep the tip higher"
-    } else {
-        ""
-    };
+    let tip = if offer_tip_limit { OFFER_TIP_LIMIT } else { "" };
     let layers = if parameter.is_some() {
         ", or turn on Finishing layers"
     } else {

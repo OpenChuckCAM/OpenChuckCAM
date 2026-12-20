@@ -226,9 +226,10 @@ fn req_op_30_the_flute_warning_offers_the_limit_only_while_it_is_off() {
         off.contains("turn on Limit tip depth to keep the tip higher"),
         "{off}"
     );
-    if let Some(on) = flute(&path(&f, &SimultaneousFinishing, &values(2.0, Some(LIMIT)))) {
-        assert!(!on.contains("Limit tip depth"), "{on}");
-    }
+    // The limited tip still goes past the flutes here, so the warning is
+    // there, without the way out the operation already takes.
+    let on = flute(&path(&f, &SimultaneousFinishing, &values(2.0, Some(LIMIT)))).unwrap();
+    assert!(!on.contains("Limit tip depth"), "{on}");
 }
 
 #[test]
