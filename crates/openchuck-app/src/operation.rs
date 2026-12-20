@@ -1207,7 +1207,7 @@ fn generate_unnamed(
     let framed =
         context.with_work_frame(openchuck_types::position::WorkFrame::of_setup(&setup.frame));
     let context = &framed;
-    let path = if zones.is_empty() {
+    let mut path = if zones.is_empty() {
         match &constraint {
             Some(region) => generate_in_region(strategy, &input, region, &values, context)?,
             None => generate(strategy, &input, &values, context)?,
@@ -1222,6 +1222,27 @@ fn generate_unnamed(
             context,
         )?
     };
+    // The flute warning names Limit tip depth when it is off; where the
+    // tool's stick-out is known, it also suggests a Lowest tip Z that keeps
+    // the end of the stick-out above the stock (OP-30; decision record
+    // 0768, the owner's answer to Q-135). The path library does not know
+    // the stick-out.
+    if !parameters
+        .flag(openchuck_path::lowest_tip::parameter::LIMIT_TIP_Z)
+        .unwrap_or(false)
+        && let Some(stick_out) = snapshot.tool.stick_out
+        && let Some(radius) = stock.max_radius()
+    {
+        for notice in path
+            .notices
+            .iter_mut()
+            .filter(|n| n.topic.as_deref() == Some(openchuck_path::topic::FLUTE_LENGTH))
+        {
+            notice
+                .text
+                .push_str(&tip_limit_suggestion(stick_out.0, radius));
+        }
+    }
     // A pass that a ramp or a lead enters by a straight plunge into the
     // stock (a single point, a ring on the rotary axis, a face nub, a ramp
     // over a stretch shorter than the tool radius, a lead whose descent to
@@ -2333,6 +2354,26 @@ fn keep_out_of(
 
 /// The largest radius of `tool`, its cutting profile or its shank: how far
 /// its middle keeps from a held region (decision 0161).
+/// How far above the stock the end of a tool's stick-out is kept by the
+/// Lowest tip Z the flute warning suggests, in millimetres (OP-30; decision
+/// record 0768): room for the collet nut, which is wider than the tool.
+pub(crate) const TIP_LIMIT_MARGIN: f64 = 2.0;
+
+/// The sentence the flute warning gains for a tool whose stick-out is
+/// known: a Lowest tip Z that keeps the end of the stick-out
+/// [`TIP_LIMIT_MARGIN`] above the stock's farthest radius from the rotary
+/// axis (OP-30; decision record 0768, the owner's answer to Q-135). A
+/// suggestion to check, not a promise that the holder clears (NFR-12).
+pub(crate) fn tip_limit_suggestion(stick_out: f64, stock_radius: f64) -> String {
+    let lowest = stock_radius - stick_out + TIP_LIMIT_MARGIN;
+    format!(
+        ". With this tool's stick-out of {stick_out:.3} mm, a Lowest tip Z of {lowest:.3} mm \
+         or higher keeps the end of the stick-out {TIP_LIMIT_MARGIN:.0} mm above the stock's \
+         {stock_radius:.3} mm radius from the rotary axis; the holder and collet are not \
+         checked, so check them in the simulation"
+    )
+}
+
 pub(crate) fn tool_reach(
     profile: &openchuck_types::tool::profile::RevolvedProfile,
     tool: &openchuck_types::tool::Tool,

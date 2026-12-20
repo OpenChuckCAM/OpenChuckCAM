@@ -2304,6 +2304,10 @@ pub(crate) fn unreached_list(
                      cutting about {depth:.3} mm into it, more than the tolerance of \
                      {tolerance} mm"
                 ),
+                // Shared generation's (OP-30), listed in its own warning.
+                UnreachedReason::BelowLowestTip { lift } => format!(
+                    "left uncut by up to {lift:.3} mm: the tip was held at the Lowest tip Z"
+                ),
             };
             format!(
                 "{} {place} ({:.1} mm2), {why}",

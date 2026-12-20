@@ -622,6 +622,27 @@ fn generate_unsettled(
     context.check_cancelled()?;
     let mid = part_middle(input);
     let (passes, notes) = keep_clear(passes, notes, input.keep_out, mid)?;
+    // The operation's Lowest tip Z, for every strategy (OP-30; decision
+    // record 0768): each tip below it is lifted to it along the tool axis
+    // before the passes are assembled, so the entries, links and feeds are
+    // made from the lifted points. Off, the passes are unchanged.
+    let tip_limit = crate::lowest_tip::limit(&parameters)?;
+    let (passes, unreached) = match tip_limit {
+        Some(limit) => {
+            let applied = crate::lowest_tip::apply(
+                passes,
+                input,
+                limit,
+                common.tolerance.get().0,
+                common.stepover.0,
+            );
+            warnings.extend(applied.warning);
+            let mut unreached = unreached;
+            unreached.extend(applied.unreached);
+            (applied.passes, unreached)
+        }
+        None => (passes, unreached),
+    };
     let mut path = {
         let _timing = context.time_stage("assembly");
         // A roughing drop goes down no faster than the plunge feed
@@ -670,7 +691,9 @@ fn generate_unsettled(
             .then_some(crate::finishing::parameter::FINISHING_LAYERS);
         // A warning, not a refusal (decision record 0522): the path is
         // kept and the user decides (NFR-12).
-        if let Some(warning) = crate::flutes::check_path(input, &path, layers, context)? {
+        if let Some(warning) =
+            crate::flutes::check_path_offering(input, &path, layers, tip_limit.is_none(), context)?
+        {
             warnings.push(warning);
         }
     }

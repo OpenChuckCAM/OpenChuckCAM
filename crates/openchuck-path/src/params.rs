@@ -695,6 +695,11 @@ pub fn common_parameters() -> Vec<ParameterSpec> {
             Some(0.0),
         ),
     ]
+    .into_iter()
+    // The lowest the tool tip may go, for every strategy (OP-30; decision
+    // record 0768).
+    .chain(crate::lowest_tip::specs())
+    .collect()
 }
 
 /// The default ramp and helix descent angle, in degrees (decision record

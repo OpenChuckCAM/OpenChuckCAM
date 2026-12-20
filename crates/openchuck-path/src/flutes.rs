@@ -555,7 +555,7 @@ pub fn check(
     parameter: Option<&str>,
 ) -> Option<Notice> {
     let flutes = input.tool.top();
-    warn_past_flutes(input, deepest(input, passes, flutes), parameter)
+    warn_past_flutes(input, deepest(input, passes, flutes), parameter, false)
 }
 
 /// [`check`] on the path as assembly wrote it: every fed move (cuts, plunges,
@@ -573,6 +573,19 @@ pub fn check_path(
     input: &StrategyInput<'_>,
     path: &crate::assemble::GeneratedPath,
     parameter: Option<&str>,
+    context: &JobContext<'_>,
+) -> Result<Option<Notice>> {
+    check_path_offering(input, path, parameter, false, context)
+}
+
+/// [`check_path`], with the warning naming Limit tip depth as a way out when
+/// `offer_tip_limit` is set: the shared services set it while the operation's
+/// limit is off (OP-30; decision record 0768).
+pub(crate) fn check_path_offering(
+    input: &StrategyInput<'_>,
+    path: &crate::assemble::GeneratedPath,
+    parameter: Option<&str>,
+    offer_tip_limit: bool,
     context: &JobContext<'_>,
 ) -> Result<Option<Notice>> {
     let flutes = input.tool.top();
@@ -604,7 +617,7 @@ pub fn check_path(
         });
     }
     let worst = deepest_of(input, &runs, flutes, true, Some(context.cancel))?;
-    Ok(warn_past_flutes(input, worst, parameter))
+    Ok(warn_past_flutes(input, worst, parameter, offer_tip_limit))
 }
 
 /// The warning of [`check`] and [`check_path`] when `worst` is past the
@@ -614,16 +627,28 @@ fn warn_past_flutes(
     input: &StrategyInput<'_>,
     worst: Option<Deepest>,
     parameter: Option<&str>,
+    offer_tip_limit: bool,
 ) -> Option<Notice> {
     let flutes = input.tool.top();
     let worst = worst?;
     if worst.depth <= flutes + SLACK {
         return None;
     }
-    let layers = if parameter.is_some() {
-        ", or turn on Finishing layers"
-    } else {
-        ""
+    // What the user can do, in order: holding the tip higher (OP-30;
+    // decision record 0768) before Finishing layers, which ends the list.
+    let mut ways = vec![
+        "Use a tool with longer flutes",
+        "rough the part first in this setup",
+    ];
+    if offer_tip_limit {
+        ways.push("turn on Limit tip depth to keep the tip higher");
+    }
+    if parameter.is_some() {
+        ways.push("turn on Finishing layers");
+    }
+    let ways = match ways.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{}, or {last}", rest.join(", ")),
+        _ => ways.concat(),
     };
     let reason = if !worst.x.is_finite() || !worst.a.is_finite() {
         format!(
@@ -654,8 +679,7 @@ fn warn_past_flutes(
         format!(
             "the stock {how} {:.3} mm above the tool's tip along its axis{bound} (at {xp1}, \
              A {:.1}), more than the tool's {flutes:.3} mm of flute, so the shank may meet \
-             the stock; {}. The path was made: check it before running it. Use a tool with \
-             longer flutes, or rough the part first in this setup{layers}",
+             the stock; {}. The path was made: check it before running it. {ways}",
             worst.depth,
             worst.a,
             stock_words(input.stock),

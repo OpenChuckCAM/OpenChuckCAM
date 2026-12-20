@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The lowest tool tip (OP-30; decision record 0768; issue #1309): a hub
+//! with one radial fin, finished with a tapered ball of 4 degrees half
+//! angle. Without a limit the tool reaches down beside the hub, its tip far
+//! below the rotary axis; with Limit tip depth on, no move takes the tip
+//! below the Lowest tip Z, the places that leaves are listed, and off, the
+//! path is the one made before the setting existed.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+mod support;
+use support::{Fixture, generate, run, tool};
+
+use std::collections::BTreeMap;
+
+use openchuck_path::assemble::UnreachedReason;
+use openchuck_path::lowest_tip::parameter::{LIMIT_TIP_Z, LOWEST_TIP_Z};
+use openchuck_path::params::names;
+use openchuck_path::{
+    GeneratedPath, IndexedFinishing, MeshSurface, ParameterValue, SimultaneousFinishing, Strategy,
+    topic,
+};
+use openchuck_testkit::parts::prism;
+use openchuck_types::tool::ToolShape;
+use openchuck_types::units::{Degrees, Millimetres};
+
+/// The section of the hub with its fin, counter-clockwise seen from +X: the
+/// long arc of a hub of radius 10 between the fin's sides, then the fin, 2
+/// mm thick, out to Z 35 (the test part of issue #1309).
+fn hub_fin() -> Vec<(f64, f64)> {
+    let r = 10.0f64;
+    let a0 = (1.0f64 / r).asin();
+    let lo = std::f64::consts::FRAC_PI_2 + a0;
+    let hi = std::f64::consts::TAU + std::f64::consts::FRAC_PI_2 - a0;
+    let n = 120;
+    let mut s: Vec<(f64, f64)> = (0..=n)
+        .map(|i| {
+            let t = lo + (hi - lo) * f64::from(i) / f64::from(n);
+            (r * t.cos(), r * t.sin())
+        })
+        .collect();
+    s.push((1.0, 35.0));
+    s.push((-1.0, 35.0));
+    s
+}
+
+/// The part from X 0 to `length`, in 72 mm stock, with the tapered ball:
+/// 0.5 mm tip radius, 4 degrees half angle, 6 mm shank, 40 mm of flute.
+fn fixture(length: f64) -> Fixture {
+    let mesh = prism(&hub_fin(), 0.0, length, length.round() as u32);
+    let t = tool(
+        ToolShape::TaperedBall {
+            tip_radius: Millimetres(0.5),
+            taper_half_angle: Degrees(4.0),
+        },
+        6.0,
+    );
+    Fixture::new(MeshSurface::new(&mesh).unwrap(), 36.0, &t)
+}
+
+fn values(stepover: f64, limit: Option<f64>) -> BTreeMap<String, ParameterValue> {
+    let mut v: BTreeMap<String, ParameterValue> = [
+        (names::STEPOVER, stepover),
+        (names::FEED, 300.0),
+        (names::PLUNGE_FEED, 100.0),
+    ]
+    .into_iter()
+    .map(|(k, x)| (k.to_owned(), ParameterValue::Number(x)))
+    .collect();
+    if let Some(z) = limit {
+        v.insert(LIMIT_TIP_Z.to_owned(), ParameterValue::Flag(true));
+        v.insert(LOWEST_TIP_Z.to_owned(), ParameterValue::Number(z));
+    }
+    v
+}
+
+fn path(
+    f: &Fixture,
+    strategy: &dyn Strategy,
+    v: &BTreeMap<String, ParameterValue>,
+) -> GeneratedPath {
+    run(|ctx| generate(strategy, &f.input(), v, ctx)).unwrap()
+}
+
+/// The lowest tip of every move of `path`, in machine Z from the rotary
+/// axis, with the move's kind.
+fn lowest(f: &Fixture, path: &GeneratedPath) -> (f64, String) {
+    path.group
+        .segments
+        .iter()
+        .map(|s| {
+            (
+                f.rotary.to_axis(s.end.tip, s.end.a).height,
+                format!("{:?} at {:?} A {:?}", s.kind, s.end.tip, s.end.a),
+            )
+        })
+        .fold((f64::INFINITY, String::new()), |m, x| {
+            if x.0 < m.0 { x } else { m }
+        })
+}
+
+/// The limit the tests set, mm from the axis.
+const LIMIT: f64 = -5.0;
+
+/// Slack for rounding in the lift, far below the written resolution.
+const SLACK: f64 = 1e-6;
+
+#[test]
+fn req_op_30_no_move_of_simultaneous_or_indexed_finishing_takes_the_tip_below_the_limit() {
+    // The reproduction of #1309 first: without the limit both strategies
+    // reach far below the axis on this part (29.7 mm and 26.2 mm when
+    // measured). With it, no move does, links and entries included.
+    let f = fixture(30.0);
+    for strategy in [&SimultaneousFinishing as &dyn Strategy, &IndexedFinishing] {
+        let name = strategy.name();
+        let (free, at) = lowest(&f, &path(&f, strategy, &values(1.0, None)));
+        assert!(
+            free < -20.0,
+            "{name}: without a limit the tip reaches only {free:.3} ({at})"
+        );
+        let limited = path(&f, strategy, &values(1.0, Some(LIMIT)));
+        let (low, at) = lowest(&f, &limited);
+        assert!(
+            low >= LIMIT - SLACK,
+            "{name}: the tip reaches {low:.6} ({at})"
+        );
+        // It still cuts: the limit lifts the tool, it does not drop the
+        // passes (indexed finishing at its defaults makes 216 cutting moves
+        // here, with or without the limit).
+        let cuts = limited
+            .group
+            .segments
+            .iter()
+            .filter(|s| s.kind == openchuck_types::ir::MoveKind::Cutting)
+            .count();
+        assert!(cuts > 100, "{name}: {cuts} cutting moves");
+    }
+}
+
+#[test]
+fn req_op_30_req_gc_07_off_the_path_is_the_one_made_without_the_setting() {
+    // Off by default: no setting, the setting off with a value, and a limit
+    // below every move give the same path, move for move.
+    let f = fixture(10.0);
+    let none = path(&f, &SimultaneousFinishing, &values(2.0, None));
+    let mut off = values(2.0, Some(LIMIT));
+    off.insert(LIMIT_TIP_Z.to_owned(), ParameterValue::Flag(false));
+    let off = path(&f, &SimultaneousFinishing, &off);
+    let below = path(&f, &SimultaneousFinishing, &values(2.0, Some(-100.0)));
+    assert_eq!(none.group, off.group);
+    assert_eq!(none.group, below.group);
+    assert_eq!(none.notices, off.notices);
+    assert!(
+        below
+            .unreached
+            .iter()
+            .all(|u| !matches!(u.reason, UnreachedReason::BelowLowestTip { .. }))
+    );
+}
+
+#[test]
+fn req_op_30_the_places_the_limit_leaves_are_listed_with_how_much() {
+    // Each lifted stretch is an unreached area with the largest lift in it,
+    // and a warning lists them. The deepest cut point is lifted by the
+    // depth it had below the limit, so the largest lift is that depth.
+    let f = fixture(30.0);
+    let free = path(&f, &SimultaneousFinishing, &values(1.0, None));
+    let (deepest, _) = lowest(&f, &free);
+    let limited = path(&f, &SimultaneousFinishing, &values(1.0, Some(LIMIT)));
+    let lifts: Vec<f64> = limited
+        .unreached
+        .iter()
+        .filter_map(|u| match u.reason {
+            UnreachedReason::BelowLowestTip { lift } => Some(lift),
+            _ => None,
+        })
+        .collect();
+    assert!(!lifts.is_empty(), "no area listed");
+    let largest = lifts.iter().copied().fold(0.0, f64::max);
+    let expected = LIMIT - deepest;
+    assert!(
+        (largest - expected).abs() < 1.0,
+        "largest lift {largest:.3}, the deepest tip was {expected:.3} below the limit"
+    );
+    for u in limited
+        .unreached
+        .iter()
+        .filter(|u| matches!(u.reason, UnreachedReason::BelowLowestTip { .. }))
+    {
+        // On the part, and marked by the surface points left.
+        assert!(u.x.0 >= -0.5 && u.x.1 <= 30.5, "{:?}", u.x);
+        assert!(u.area > 0.0 && !u.points.is_empty(), "{u:?}");
+        assert!(
+            u.points
+                .iter()
+                .all(|p| (p.y * p.y + p.z * p.z).sqrt() <= 35.0 + 0.1),
+            "a point off the part: {u:?}"
+        );
+    }
+    let warnings: Vec<_> = limited
+        .notices
+        .iter()
+        .filter(|n| n.topic.as_deref() == Some(topic::LOWEST_TIP))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{:?}", limited.notices);
+    let text = &warnings[0].text;
+    assert!(warnings[0].is_warning(), "{text}");
+    assert!(text.contains("Lowest tip Z of -5.000 mm"), "{text}");
+    assert!(text.contains("check them in the simulation"), "{text}");
+    assert_eq!(warnings[0].setting.as_deref(), Some(LOWEST_TIP_Z));
+}
+
+#[test]
+fn req_op_30_the_flute_warning_offers_the_limit_only_while_it_is_off() {
+    // The stock stands past the 40 mm of flute above the deep tip: the
+    // flute warning names Limit tip depth while it is off (the owner's
+    // answer to Q-135), and not once it is on.
+    let f = fixture(10.0);
+    let flute = |p: &GeneratedPath| {
+        p.notices
+            .iter()
+            .find(|n| n.topic.as_deref() == Some(topic::FLUTE_LENGTH))
+            .map(|n| n.text.clone())
+    };
+    let off = flute(&path(&f, &SimultaneousFinishing, &values(2.0, None))).unwrap();
+    assert!(
+        off.contains("turn on Limit tip depth to keep the tip higher"),
+        "{off}"
+    );
+    if let Some(on) = flute(&path(&f, &SimultaneousFinishing, &values(2.0, Some(LIMIT)))) {
+        assert!(!on.contains("Limit tip depth"), "{on}");
+    }
+}
+
+#[test]
+fn req_op_30_req_nfr_06_the_limited_path_is_identical_at_1_2_and_n_threads() {
+    let f = fixture(8.0);
+    let v = values(2.0, Some(LIMIT));
+    let runs = openchuck_testkit::determinism::check(|| {
+        let p = path(&f, &SimultaneousFinishing, &v);
+        format!("{:?} {:?} {:?}", p.group, p.notices, p.unreached).into_bytes()
+    })
+    .unwrap();
+    assert_eq!(runs.len(), 4);
+}
+
+#[test]
+fn req_op_30_req_op_16_every_strategy_offers_the_limit_off_by_default() {
+    for strategy in openchuck_path::Registry::builtin().iter() {
+        let schema = strategy.schema();
+        let name = strategy.name();
+        let flag = schema
+            .get(LIMIT_TIP_Z)
+            .unwrap_or_else(|| panic!("{name}: no {LIMIT_TIP_Z}"));
+        assert!(
+            matches!(
+                flag.kind,
+                openchuck_path::ParameterKind::Flag { default: false }
+            ),
+            "{name}: {flag:?}"
+        );
+        assert!(
+            schema.get(LOWEST_TIP_Z).is_some(),
+            "{name}: no {LOWEST_TIP_Z}"
+        );
+    }
+}

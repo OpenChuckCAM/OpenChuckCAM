@@ -1350,6 +1350,8 @@ impl Plan<'_> {
             // The move test's (decision record 0729, Q4).
             UnreachedReason::WouldGouge { .. } => 5,
             UnreachedReason::ThinWall { .. } => 6,
+            // Shared generation's only (OP-30).
+            UnreachedReason::BelowLowestTip { .. } => 7,
         };
         // Neighbours: the same reason, on the same or a neighbouring
         // section, near enough.
