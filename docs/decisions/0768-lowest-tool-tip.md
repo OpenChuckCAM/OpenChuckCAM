@@ -98,4 +98,27 @@ flowchart TD
 
 ## Verification
 
-To be completed with the test results on the final commit.
+Linux x86-64, rustc 1.97.0, debug builds, 4 cores; on the branch's commit `4fadd76e` (before the rebase on `main` 9806c445, which touches neither the code nor the tests below; the tests named here were run again after it).
+
+**Reproduction.** Measured with temporary probe tests on the mesh and the STEP part, through the path library and the whole application (the numbers in *Context*; the probes are not kept). The tests below keep the reproduction as their first assertion: without the limit the tip goes more than 20 mm below the axis.
+
+**Tests** (each named after the requirement; times in a full `cargo nextest run`, with the other tests sharing the cores):
+
+| Test | What it shows | Time |
+| --- | --- | --- |
+| `openchuck-path` `lowest_tip::req_op_30_no_move_of_simultaneous_or_indexed_finishing_takes_the_tip_below_the_limit` | mesh part, simultaneous and indexed finishing: below −20 mm without the limit; with a Lowest tip Z of −5 mm no move (cuts, entries, links, retracts) has its tip below −5 mm, and the passes are still cut | 31.8 s |
+| `lowest_tip::req_op_30_req_gc_07_off_the_path_is_the_one_made_without_the_setting` | no setting, the setting off with a value, and a limit below every move give the same path move for move | 12.7 s |
+| `lowest_tip::req_op_30_the_places_the_limit_leaves_are_listed_with_how_much` | the lifted stretches are unreached areas on the part with their surface points; the largest lift is the deepest tip's depth below the limit (within 1 mm); one Lowest tip warning naming the limit, with Lowest tip Z as its setting | 22.6 s |
+| `lowest_tip::req_op_30_the_flute_warning_offers_the_limit_only_while_it_is_off` | the flute warning names Limit tip depth while it is off, and not once it is on | 5.7 s |
+| `lowest_tip::req_op_30_req_nfr_06_the_limited_path_is_identical_at_1_2_and_n_threads` | the path, notices and areas with the limit on are byte-identical at 1, 2 and N threads | 13.2 s |
+| `lowest_tip::req_op_30_req_op_16_every_strategy_offers_the_limit_off_by_default` | every built-in strategy's schema has both settings, the flag off | 0.0 s |
+| `openchuck-app` `lowest_tip::req_op_30_the_tip_stays_at_the_lowest_tip_z_on_the_mesh_part_and_messages_say_what_is_left` | through the application: below −20 mm without the limit, at or above −5 mm with it; one Lowest tip message, a warning, naming the operation and the limit, never "safe" | 36.5 s |
+| `lowest_tip::req_op_30_req_gc_07_with_the_limit_off_the_program_is_byte_identical` | the G-code with the setting absent and with it off is byte-identical | 8.6 s |
+| `lowest_tip::req_op_30_req_nfr_12_the_flute_warning_suggests_a_lowest_tip_z_from_the_stick_out` | with a 45 mm stick-out in 72 mm stock the flute message suggests −7.000 mm and says the holder and collet are not checked; without a stick-out it names the setting and gives no value | 8.9 s |
+| `step_strategies` (kernel) `req_op_30_req_imp_02_the_tip_stays_at_the_lowest_tip_z_on_the_step_hub_with_a_fin` | the STEP part: below −20 mm without the limit, at or above −5 mm with it | 4.6 s |
+
+**Whole suites.** `cargo nextest run -p openchuck-path -p openchuck-app`: 2,637 tests run, 2,637 passed (86 slow, none new among them), 3 skipped. The kernel test was run with `cargo test -p openchuck-app --features kernel-tests --test step_strategies req_op_30` and `OPENCHUCK_STEP_WORKER` set to the built worker. `cargo fmt --all`, `cargo clippy --workspace --all-targets` and `cargo clippy -p openchuck-app --features kernel-tests --all-targets` are clean; `cargo xtask records`, `numbering`, `trace` (108 of 108 P1 requirements have tests), `deps` and `licences` pass.
+
+**Coverage** (local, `cargo llvm-cov nextest --profile coverage -p openchuck-path`, on the tests matching `lowest_tip` and `flute` only, a lower bound): `lowest_tip.rs` 99.0 % of lines (2 lines not reached: the `else` of a bounds-checked index in joining two areas, and the defensive `_` arm when the warning reads an area's lift; both cannot happen with the areas this module makes), `flutes.rs` 98.3 %.
+
+**Not verified.** Swarf and face flow with the limit on (they need chosen faces; the limit is applied the same way, in the shared step). The viewport marking of the new areas was not looked at on screen: the areas carry their surface points as every unreached area does. The user guide's screenshots are unchanged: the flute-length example's tip stays above the axis, so its message is unchanged. No machine run.
