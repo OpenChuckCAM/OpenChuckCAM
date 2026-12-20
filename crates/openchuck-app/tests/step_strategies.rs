@@ -2203,21 +2203,21 @@ fn req_op_05_req_op_06_simultaneous_finishing_follows_the_notches_of_the_cranksh
         .and_then(|t| t.parse().ok())
         .expect("the tilt in the note");
     assert!(tilt < 40.0, "{note}");
-    let left: f64 = result
+    let warning = result
         .groups
         .iter()
         .flat_map(|g| &g.warnings)
-        .find(|w| w.text.contains("leave up to"))
-        .and_then(|w| {
-            w.text
-                .split("leave up to ")
-                .nth(1)?
-                .split(' ')
-                .next()?
-                .parse()
-                .ok()
-        })
-        .unwrap_or(0.0);
+        .find(|w| w.text.contains("leave up to"));
+    let left: f64 = match warning {
+        None => 0.0,
+        Some(w) => w
+            .text
+            .split("leave up to ")
+            .nth(1)
+            .and_then(|t| t.split(' ').next())
+            .and_then(|t| t.parse().ok())
+            .unwrap_or_else(|| panic!("the amount in the warning: {}", w.text)),
+    };
     assert!(left < 0.15, "{left}");
     std::fs::remove_dir_all(dir).unwrap();
 }
