@@ -1,0 +1,312 @@
+=== cone_axial_lead
+  comments equal: False   code lines old/new: 1353/1353
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  DIFF CLASS: F words only. changed effective F on 572 fed blocks; F words added 120, removed 15
+    higher on 0, lower on 572; abs change min -0.1 max -0.1; pct min -0.067% max -0.016%
+    largest: G1 Z10.000 F150.0  ->  G1 Z10.000 F149.9
+    n_moves     old 1344  new 1344
+    n_fed       old 1216  new 1216
+    n_rapid     old 128  new 128
+    fmin        old 149.9  new 149.9
+    fmax        old 1189.5  new 1189.5
+    a_travel    old 348.75  new 348.75
+    rapid_zmin  old 11.756  new 11.756
+    safe_z      old 45.0  new 45.0
+    env  X old (-1.5, 31.5)  new (-1.5, 31.5)
+    env  Y old (-1.5, 1.5)  new (-1.5, 1.5)
+    env  Z old (5.019, 45.0)  new (5.019, 45.0)
+    env  A old (0.0, 348.75)  new (0.0, 348.75)
+    fenv X old (-1.5, 31.5)  new (-1.5, 31.5)
+    fenv Y old (-1.5, 1.5)  new (-1.5, 1.5)
+    fenv Z old (5.019, 11.756)  new (5.019, 11.756)
+    fenv A old (0.0, 348.75)  new (0.0, 348.75)
+=== cone_axial
+  comments equal: False   code lines old/new: 617/617
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  DIFF CLASS: F words only. changed effective F on 192 fed blocks; F words added 131, removed 0
+    higher on 0, lower on 192; abs change min -0.1 max -0.1; pct min -0.067% max -0.016%
+    largest: Z12.000 F150.0  ->  Z12.000 F149.9
+    n_moves     old 608  new 608
+    n_fed       old 512  new 512
+    n_rapid     old 96  new 96
+    fmin        old 150.0  new 149.9   <-- differs
+    fmax        old 1189.5  new 1189.5
+    a_travel    old 348.75  new 348.75
+    rapid_zmin  old 12.0  new 12.0
+    safe_z      old 45.0  new 45.0
+    env  X old (0.0, 30.0)  new (0.0, 30.0)
+    env  Y old (0.0, 0.0)  new (0.0, 0.0)
+    env  Z old (5.019, 45.0)  new (5.019, 45.0)
+    env  A old (0.0, 348.75)  new (0.0, 348.75)
+    fenv X old (0.0, 30.0)  new (0.0, 30.0)
+    fenv Y old (0.0, 0.0)  new (0.0, 0.0)
+    fenv Z old (5.019, 12.0)  new (5.019, 12.0)
+    fenv A old (0.0, 348.75)  new (0.0, 348.75)
+=== cone_held_tabs
+  comments equal: False   code lines old/new: 1600/1600
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  DIFF CLASS: F words only. changed effective F on 895 fed blocks; F words added 1, removed 1
+    higher on 0, lower on 895; abs change min -0.1 max -0.1; pct min -0.032% max -0.022%
+    largest: X29.750 Z5.062 A6435.000 F309.0  ->  X29.750 Z5.062 A6435.000 F308.9
+    n_moves     old 1590  new 1590
+    n_fed       old 1587  new 1587
+    n_rapid     old 3  new 3
+    fmin        old 150.0  new 150.0
+    fmax        old 464.1  new 464.0   <-- differs
+    a_travel    old 7920.0  new 7920.0
+    rapid_zmin  old 11.0  new 11.0
+    safe_z      old 45.0  new 45.0
+    env  X old (-6.0, 38.0)  new (-6.0, 38.0)
+    env  Y old (0.0, 0.0)  new (0.0, 0.0)
+    env  Z old (5.06, 45.0)  new (5.06, 45.0)
+    env  A old (0.0, 7920.0)  new (0.0, 7920.0)
+    fenv X old (-6.0, 38.0)  new (-6.0, 38.0)
+    fenv Y old (0.0, 0.0)  new (0.0, 0.0)
+    fenv Z old (5.06, 11.0)  new (5.06, 11.0)
+    fenv A old (0.0, 7920.0)  new (0.0, 7920.0)
+=== cone_indexed
+  comments equal: False   code lines old/new: 209/209
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  DIFF CLASS: F words only. changed effective F on 152 fed blocks; F words added 8, removed 0
+    higher on 0, lower on 152; abs change min -22.1 max -0.1; pct min -1.959% max -0.008%
+    largest: X-0.749 Z9.799 F1128.1  ->  X-0.749 Z9.799 F1106.0
+    n_moves     old 200  new 200
+    n_fed       old 188  new 188
+    n_rapid     old 12  new 12
+    fmin        old 150.0  new 149.9   <-- differs
+    fmax        old 1190.5  new 1190.5
+    a_travel    old 270.0  new 270.0
+    rapid_zmin  old 11.799  new 11.799
+    safe_z      old 45.0  new 45.0
+    env  X old (-1.499, 31.499)  new (-1.499, 31.499)
+    env  Y old (0.0, 0.0)  new (0.0, 0.0)
+    env  Z old (3.555, 45.0)  new (3.555, 45.0)
+    env  A old (0.0, 270.0)  new (0.0, 270.0)
+    fenv X old (-1.499, 31.499)  new (-1.499, 31.499)
+    fenv Y old (0.0, 0.0)  new (0.0, 0.0)
+    fenv Z old (3.555, 11.799)  new (3.555, 11.799)
+    fenv A old (0.0, 270.0)  new (0.0, 270.0)
+=== cone
+  comments equal: False   code lines old/new: 1095/1095
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  DIFF CLASS: F words only. changed effective F on 536 fed blocks; F words added 1, removed 1
+    higher on 0, lower on 536; abs change min -0.1 max -0.1; pct min -0.067% max -0.022%
+    largest: Z12.000 F150.0  ->  Z12.000 F149.9
+    n_moves     old 1085  new 1085
+    n_fed       old 1082  new 1082
+    n_rapid     old 3  new 3
+    fmin        old 150.0  new 149.9   <-- differs
+    fmax        old 464.1  new 464.0   <-- differs
+    a_travel    old 5400.0  new 5400.0
+    rapid_zmin  old 12.0  new 12.0
+    safe_z      old 45.0  new 45.0
+    env  X old (0.0, 30.0)  new (0.0, 30.0)
+    env  Y old (0.0, 0.0)  new (0.0, 0.0)
+    env  Z old (5.021, 45.0)  new (5.021, 45.0)
+    env  A old (0.0, 5400.0)  new (0.0, 5400.0)
+    fenv X old (0.0, 30.0)  new (0.0, 30.0)
+    fenv Y old (0.0, 0.0)  new (0.0, 0.0)
+    fenv Z old (5.021, 12.0)  new (5.021, 12.0)
+    fenv A old (0.0, 5400.0)  new (0.0, 5400.0)
+=== drilling
+  comments equal: False   code lines old/new: 24/24
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  DIFF CLASS: F words only. changed effective F on 1 fed blocks; F words added 2, removed 0
+    higher on 0, lower on 1; abs change min -0.1 max -0.1; pct min -0.028% max -0.028%
+    largest: G1 Z-0.651  ->  G1 Z-0.651 F359.9
+    n_moves     old 15  new 15
+    n_fed       old 6  new 6
+    n_rapid     old 9  new 9
+    fmin        old 120.0  new 120.0
+    fmax        old 360.0  new 360.0
+    a_travel    old 0.0  new 0.0
+    rapid_zmin  old -6.977  new -6.977
+    safe_z      old 45.0  new 45.0
+    env  X old (30.0, 30.0)  new (30.0, 30.0)
+    env  Y old (0.0, 0.0)  new (0.0, 0.0)
+    env  Z old (-14.303, 45.0)  new (-14.303, 45.0)
+    env  A old (-30.0, -30.0)  new (-30.0, -30.0)
+    fenv X old (30.0, 30.0)  new (30.0, 30.0)
+    fenv Y old (0.0, 0.0)  new (0.0, 0.0)
+    fenv Z old (-14.303, 15.0)  new (-14.303, 15.0)
+    fenv A old (-30.0, -30.0)  new (-30.0, -30.0)
+=== face_flow
+  comments equal: False   code lines old/new: 1547/1535
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  DIFF CLASS: positions or structure differ (beyond F words)
+    n_moves     old 1538  new 1526   <-- differs
+    n_fed       old 1528  new 1522   <-- differs
+    n_rapid     old 10  new 4   <-- differs
+    fmin        old 150.0  new 149.9   <-- differs
+    fmax        old 476.2  new 599.8   <-- differs
+    a_travel    old 956.1459999999934  new 956.1459999999936   <-- differs
+    rapid_zmin  old 21.999  new 21.999
+    safe_z      old 45.0  new 45.0
+    env  X old (21.518, 60.223)  new (21.518, 60.223)
+    env  Y old (0.0, 1.212)  new (0.0, 1.212)
+    env  Z old (8.983, 45.0)  new (8.983, 45.0)
+    env  A old (64.628, 216.849)  new (64.628, 216.849)
+    fenv X old (21.518, 60.223)  new (21.518, 60.223)
+    fenv Y old (0.0, 1.212)  new (0.0, 1.212)
+    fenv Z old (8.983, 22.0)  new (8.983, 22.0)
+    fenv A old (64.628, 216.849)  new (64.628, 216.849)
+=== first_cut
+  comments equal: False   code lines old/new: 15960/12888
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    -(operation Rough, tool T1 Z1 O-flute 3.175x25, about 3353 s)
+    -(operation Finish, tool T2 Z1 ball 3.175x22, about 722 s)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+    +(operation Rough, tool T1 Z1 O-flute 3.175x25, about 3782 s)
+    +(operation Finish, tool T1 Z1 O-flute 3.175x25, about 227 s)
+  DIFF CLASS: positions or structure differ (beyond F words)
+    n_moves     old 15927  new 12857   <-- differs
+    n_fed       old 15450  new 11583   <-- differs
+    n_rapid     old 477  new 1274   <-- differs
+    fmin        old 200.0  new 299.6   <-- differs
+    fmax        old 865.3  new 865.2   <-- differs
+    a_travel    old 195943.0810000134  new 200792.43100000557   <-- differs
+    rapid_zmin  old 6.003  new 6.037   <-- differs
+    safe_z      old 45.0  new 45.0
+    env  X old (70.091, 95.912)  new (70.093, 95.912)   <-- differs
+    env  Y old (0.0, 0.0)  new (0.0, 0.0)
+    env  Z old (5.0, 45.0)  new (5.0, 45.0)
+    env  A old (-168.397, 20679.417)  new (-166.419, 6120.0)   <-- differs
+    fenv X old (70.091, 95.912)  new (70.093, 95.912)   <-- differs
+    fenv Y old (0.0, 0.0)  new (0.0, 0.0)
+    fenv Z old (5.0, 25.618)  new (5.0, 25.618)
+    fenv A old (-168.397, 20679.417)  new (-166.419, 6120.0)   <-- differs
+    G/M/T/S codes old ['G0', 'G17', 'G21', 'G28', 'G53', 'G54', 'G90', 'G92.4', 'M2', 'M3', 'M5', 'M6', 'S0', 'S10000', 'S12000', 'T1', 'T2']
+                  new ['G0', 'G17', 'G21', 'G28', 'G53', 'G54', 'G90', 'G92.4', 'M2', 'M3', 'M5', 'M6', 'S0', 'S10000', 'T1']
+    non-motion block changes:
+      -M5
+      -T2 M6
+      -S12000 M3
+      +S10000 M3
+=== groove
+  comments equal: False   code lines old/new: 1113/1113
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  DIFF CLASS: F words only. changed effective F on 470 fed blocks; F words added 4, removed 13
+    higher on 0, lower on 470; abs change min -0.1 max -0.1; pct min -0.021% max -0.019%
+    largest: X5.583 Z10.503 A1005.000 F479.8  ->  X5.583 Z10.503 A1005.000
+    n_moves     old 1103  new 1103
+    n_fed       old 1100  new 1100
+    n_rapid     old 3  new 3
+    fmin        old 150.0  new 150.0
+    fmax        old 526.9  new 526.8   <-- differs
+    a_travel    old 5400.0  new 5400.0
+    rapid_zmin  old 14.0  new 14.0
+    safe_z      old 45.0  new 45.0
+    env  X old (0.0, 30.0)  new (0.0, 30.0)
+    env  Y old (0.0, 0.0)  new (0.0, 0.0)
+    env  Z old (10.5, 45.0)  new (10.5, 45.0)
+    env  A old (0.0, 5400.0)  new (0.0, 5400.0)
+    fenv X old (0.0, 30.0)  new (0.0, 30.0)
+    fenv Y old (0.0, 0.0)  new (0.0, 0.0)
+    fenv Z old (10.5, 14.0)  new (10.5, 14.0)
+    fenv A old (0.0, 5400.0)  new (0.0, 5400.0)
+=== lobed
+  comments equal: False   code lines old/new: 1815/1815
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  DIFF CLASS: positions or structure differ (beyond F words)
+    same block count; blocks with a position change: 1805; kind/other changes: 0; max |delta| {'X': 0.3440000000000012, 'Y': 0.20999999999999996, 'Z': 0.21899999999999942, 'A': 2.8920000000000012}
+    n_moves     old 1805  new 1805
+    n_fed       old 1802  new 1802
+    n_rapid     old 3  new 3
+    fmin        old 150.0  new 150.0
+    fmax        old 542.5  new 542.5
+    a_travel    old 3599.4780000000005  new 3599.9999999999995   <-- differs
+    rapid_zmin  old 14.211  new 14.23   <-- differs
+    safe_z      old 45.0  new 45.0
+    env  X old (-0.33, 20.331)  new (0.0, 20.0)   <-- differs
+    env  Y old (-2.915, 2.923)  new (-2.893, 2.893)   <-- differs
+    env  Z old (8.994, 45.0)  new (9.076, 45.0)   <-- differs
+    env  A old (16.949, 3616.427)  new (14.057, 3614.057)   <-- differs
+    fenv X old (-0.33, 20.331)  new (0.0, 20.0)   <-- differs
+    fenv Y old (-2.915, 2.923)  new (-2.893, 2.893)   <-- differs
+    fenv Z old (8.994, 14.228)  new (9.076, 14.23)   <-- differs
+    fenv A old (16.949, 3616.427)  new (14.057, 3614.057)   <-- differs
+=== sphere
+  comments equal: False   code lines old/new: 735/735
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  DIFF CLASS: F words only. changed effective F on 346 fed blocks; F words added 20, removed 22
+    higher on 0, lower on 346; abs change min -0.1 max -0.1; pct min -0.036% max -0.022%
+    largest: X10.000 Z4.177 A3600.000 F281.2  ->  X10.000 Z4.177 A3600.000 F281.1
+    n_moves     old 725  new 725
+    n_fed       old 722  new 722
+    n_rapid     old 3  new 3
+    fmin        old 150.0  new 150.0
+    fmax        old 464.1  new 464.0   <-- differs
+    a_travel    old 3600.0  new 3600.0
+    rapid_zmin  old 12.0  new 12.0
+    safe_z      old 45.0  new 45.0
+    env  X old (-10.0, 10.0)  new (-10.0, 10.0)
+    env  Y old (0.0, 0.0)  new (0.0, 0.0)
+    env  Z old (4.177, 45.0)  new (4.177, 45.0)
+    env  A old (0.0, 3600.0)  new (0.0, 3600.0)
+    fenv X old (-10.0, 10.0)  new (-10.0, 10.0)
+    fenv Y old (0.0, 0.0)  new (0.0, 0.0)
+    fenv Z old (4.177, 12.0)  new (4.177, 12.0)
+    fenv A old (0.0, 3600.0)  new (0.0, 3600.0)
+=== swarf
+  comments equal: False   code lines old/new: 63/63
+    -(This program has not been run on your machine. Check it before you run it.)
+    -(Simulate it and air cut it first. You are responsible for what the machine does.)
+    +(This program has not been run on your machine. Check it)
+    +(before you run it.)
+    +(Simulate it and air cut it first. You are responsible for)
+    +(what the machine does.)
+  code lines identical (only comments differ)
