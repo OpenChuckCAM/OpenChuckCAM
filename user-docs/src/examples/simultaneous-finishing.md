@@ -62,7 +62,7 @@ The off-axis pins
 : "the part's section does not surround the rotary axis at X 4.087 to 9.960, X 15.008 to 24.953, X 30.001 to 39.946, so the path there goes round the section's own centre: the tool moves across the axis as A turns, to stay on the surface normal". Over each pin, Y and Z change as A turns, so the machine moves on all four axes at once.
 
 How far the tool leans
-: "A is smoothed within 10 degrees of the normal; the largest tilt used is 26.3 degrees from that". **Largest tilt** sets how far the tool may lean from the normal so that A turns smoothly. The note gives the largest tilt found on the path. Here it is more than the 10 degrees set, because where a pin meets a web the ball passes from the pin to the web within a step far finer than A can follow, and the tool is for a moment off the normal of the surface it touches; find those places, X 10, 15, 25 and 30 from the work zero, in the simulation before you trust the path.
+: "A is smoothed within 10 degrees of the normal; the largest tilt used is 39.1 degrees from that". **Largest tilt** sets how far the tool may lean from the normal so that A turns smoothly. The note gives the largest tilt found on the path. Here it is more than the 10 degrees set, because where a pin meets a web the ball passes from the pin to the web within a step far finer than A can follow, and the tool is for a moment off the normal of the surface it touches; find those places, X 10, 15, 25 and 30 from the work zero, in the simulation before you trust the path.
 
 The slope along the axis
 : "the surface slopes along the rotary axis, which A cannot follow: the tool axis is up to 89.9 degrees from the surface normal for that reason (at X 10.000)". A can only lean the tool across the axis, so where the ball rests on a web, a face across the axis, its normal points along the axis and the tool cannot face it. The tilt note leaves such places out.
@@ -112,7 +112,7 @@ Now give the finish a lead:
 <figcaption><b>Figure 5.</b> With a 10° lead, the tool leans up to 12.2° on the hidden surfaces.</figcaption>
 </figure>
 
-The note under **Information** now reads "A is smoothed within 10 degrees of the normal plus the 10 degree lead; the largest tilt used is 26.3 degrees from that", and the tool holder warning says the tool leans "up to 12.2 degrees" on the hidden surfaces, because the lead adds to the lean. The path is much the same; what changes is the angle at which the ball meets the wood.
+The note under **Information** now reads "A is smoothed within 10 degrees of the normal plus the 10 degree lead; the largest tilt used is 39.1 degrees from that", and the tool holder warning says the tool leans "up to 12.2 degrees" on the hidden surfaces, because the lead adds to the lean. The path is much the same; what changes is the angle at which the ball meets the wood.
 
 ## 5. A lead needs the spiral pattern
 
@@ -132,8 +132,8 @@ The operation is not generated, and the export is blocked until it is fixed. Set
 
 | Finish | Moves, both operations | Largest tilt used | On hidden surfaces |
 | --- | --- | --- | --- |
-| Defaults (lead 0, tilt 10) | 175,961 | 26.3° | on the normal where placed; up to 2.2° from it along the passes |
-| **Lead angle** 10 | 180,471 | 26.3° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
+| Defaults (lead 0, tilt 10) | 175,961 | 39.1° | on the normal where placed; up to 2.2° from it along the passes |
+| **Lead angle** 10 | 180,471 | 39.1° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
 | **Pattern** axial, **Lead angle** 10 | not generated | | |
 
 With the defaults the finish removes 821 mm³ after the roughing's 39,104 mm³, and the roughing is by far the longer program: its programmed time is 8 h 20 min against the finish's 38 min. Read the simulation's own lines under **Results** for the most material left and for any overcut, and look at each place they name before you run anything.

@@ -23,7 +23,7 @@ Where a pin meets a face across the axis (X 10, 15, 25, 30 of the example) the b
 ## Decision
 
 1. **The normal is the direction from the contact to the ball's centre** (exact parts, round tips). It equals the face's normal on a smooth face and turns continuously as the ball rolls round an edge. The face's own normal is kept where the two disagree in sign.
-2. **A face along the axis is no guide.** A drive whose normal's part across the axis is under 0.5 (the surface slopes more than 60 degrees along the axis), or whose contact is ambiguous (the nearest surface changes by more than 15 degrees of that angle when the centre moves 0.05 mm either way across the ray), does not set the plan: the taut string runs straight across such samples between the ones either side, a run that begins or ends with them takes the nearest angle, and a run of nothing else keeps its own angles. The note on the largest tilt leaves such poses out; the existing note on the slope along the axis reports them.
+2. **A short stretch on a face along the axis, or in an ambiguous contact, does not set the plan.** A drive whose normal's part across the axis is under 0.5 (the surface slopes more than 60 degrees along the axis), or whose contact is ambiguous (the nearest surface changes by more than 15 degrees of that angle when the centre moves 0.05 mm either way across the ray), is *free*. A stretch of free samples that the drive crosses in no more than 30 degrees of drive angle is left to its neighbours: between two other samples the taut string runs straight across it, at the end of a run it takes the nearest angle. A longer stretch (a dome's nose, a steep shoulder the drive winds round several turns, a ring on a steep cone) keeps its own angles and winding, so A still turns with the drive there. The note on the largest tilt leaves out poses on faces that slope more than 60 degrees (the note on the slope along the axis reports them) but counts ambiguous contacts whose normal is across the axis, so it does not hide a lean the plan did not follow.
 3. **A jump of the target is located.** On an exact part, where the target of two neighbouring samples differs by more than twice the largest tilt plus 5 degrees, the interval is halved (30 times) towards the larger change, and the last sample either side of the jump joins the plan, so the plan is level either side and steep only at the jump. On a mesh this was tried and left out: it made the blade test `req_op_20_blades_without_a_hub_are_finished_on_both_sides` cut 0.17 mm into a blade, and the mesh's smoothed normal does not jump this way.
 
 ```mermaid
@@ -32,7 +32,7 @@ flowchart TD
   N -- yes --> C[Normal = centre minus contact]
   N -- no --> R[Ray's own normal, as before]
   C --> F{Face along the axis, or ambiguous contact?}
-  F -- yes --> D[Sample left out of the plan]
+  F -- short free stretch --> D[Stretch left to its neighbours]
   F -- no --> J{Target jumps from the next sample?}
   J -- yes --> H[Halve to the jump; keep both sides]
   J -- no --> P[Taut string through the band]
@@ -47,7 +47,7 @@ flowchart TD
 
 ## Consequences
 
-- On the public crankshaft with a 3.175 mm ball at the defaults, the note reads 26.3 degrees, not 88.3, and the warning 0.1217 mm, not 0.2143. Programs of exact parts with a ball change at pin-to-face notches; meshes do not change.
+- On the public crankshaft with a 3.175 mm ball at the defaults, the note reads 39.1 degrees, not 88.3 (ambiguous contacts counted), and the warning 0.1217 mm, not 0.2143. Programs of exact parts with a ball change at pin-to-face notches; meshes do not change.
 - OI-2369: what is left. The remaining poses are at the rim of the web, where the ball passes from the pin to the web within a step far finer than a sample and A has to swing by tens of degrees; the checks keep each move from cutting in, and the left material is reported.
 
 ## Verification
@@ -55,7 +55,8 @@ flowchart TD
 Environment: release builds, 4-core container; base `main` `e5f7a81`.
 
 - `step_strategies::req_op_05_req_op_06_simultaneous_finishing_follows_the_notches_of_the_crankshaft` (kernel): the note's tilt is under 40 degrees and the material left under 0.15 mm on the corpus crankshaft. Before the change the note read 85.8 degrees; after it passes.
-- `openchuck-path` library tests (317) and the simultaneous integration tests pass; the blade test above fails with a mesh jump search and passes with the exact-only search.
-- The example project (finish only, ball 3.175x22, defaults): tilt 88.3 to 26.3 degrees, material left 0.2143 to 0.1217 mm.
+- `simultaneous::tests::req_op_06_a_steep_stretch_the_drive_winds_round_keeps_its_angles` (review): a nose, a start, a multi-turn shoulder and a ring pinned at its first sample keep their angles and winding; the short-stretch test is `req_op_06_samples_on_a_face_along_the_axis_are_left_to_their_neighbours`.
+- `openchuck-path` library tests (319) and the simultaneous integration tests pass; the blade test above fails with a mesh jump search and passes with the exact-only search.
+- The example project (finish only, ball 3.175x22, defaults): tilt 88.3 to 39.1 degrees, material left 0.2143 to 0.1217 mm.
 
 **Not verified.** That 0.1217 mm is really left on the part (the simulation's own figure is the unroughed stock); no machine run (NFR-12). Generation time was not measured on a whole job.
