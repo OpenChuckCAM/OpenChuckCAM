@@ -62,7 +62,10 @@ The off-axis pins
 : "the part's section does not surround the rotary axis at X 4.087 to 9.960, X 15.008 to 24.953, X 30.001 to 39.946, so the path there goes round the section's own centre: the tool moves across the axis as A turns, to stay on the surface normal". Over each pin, Y and Z change as A turns, so the machine moves on all four axes at once.
 
 How far the tool leans
-: "A is smoothed within 10 degrees of the normal; the largest tilt used is 88.3 degrees from that". **Largest tilt** sets how far the tool may lean from the normal so that A turns smoothly. The note gives the largest tilt found on the path; when it is large, as here, find those places in the simulation before you trust the path.
+: "A is smoothed within 10 degrees of the normal; the largest tilt used is 26.3 degrees from that". **Largest tilt** sets how far the tool may lean from the normal so that A turns smoothly. The note gives the largest tilt found on the path. Here it is more than the 10 degrees set, because where a pin meets a web the ball passes from the pin to the web within a step far finer than A can follow, and the tool is for a moment off the normal of the surface it touches; find those places, X 10, 15, 25 and 30 from the work zero, in the simulation before you trust the path.
+
+The slope along the axis
+: "the surface slopes along the rotary axis, which A cannot follow: the tool axis is up to 89.9 degrees from the surface normal for that reason (at X 10.000)". A can only lean the tool across the axis, so where the ball rests on a web, a face across the axis, its normal points along the axis and the tool cannot face it. The tilt note leaves such places out.
 
 Surfaces it cannot see straight on
 : "surfaces hidden from the drive (such as the walls of a slot, an undercut, or sides of the section facing each other) between X 10.160 and 29.951 are finished with passes of their own after the main ones; where the tool is placed to reach them, every 0.2 mm along each pass, it is on the surface normal; between those places the tool axis turns evenly, and along the passes it is up to 2.2 degrees from the surface normal; the tool above its flutes is taken as no wider than its cutting part". The webs between the pins face each other, so they get passes of their own. The tool reaches every point of them on its normal; between the places it is put, 0.2 mm apart, the normal of the fillets turns faster than the tool axis, which turns evenly, so the axis is up to 2.2° from the normal there. A warning of its own goes with it, "Tool holder (operation 'Finish')": "the tool holder is not checked on the passes that finish the surfaces hidden from the drive between X 10.160 and 29.951, where the tool leans up to 2.2 degrees". Check the holder's clearance yourself where the tool leans.
@@ -71,7 +74,7 @@ Inside corners, a warning
 : "Inside corners (operation 'Finish'): at X 10.000, 15.000, 25.000 and 30.000 faces across the rotary axis meet a section that does not surround the axis in an inside corner: where a corner is sharper than the tool's radius, this tool's round end (radius 1.587 mm) leaves up to about 0.66 mm across it; a flat end can finish them". A ball cannot cut a sharp inside corner; plan another operation if those corners matter.
 
 Material left, a warning
-: "Material left (operation 'Finish'): some moves leave up to 0.2143 mm of material, more than the tolerance, because the surface changes faster than the path can follow." Tick **Deviation colours** in the **Simulate** step to see where.
+: "Material left (operation 'Finish'): some moves leave up to 0.1217 mm of material, more than the tolerance, because the surface changes faster than the path can follow." Tick **Deviation colours** in the **Simulate** step to see where.
 
 Tool load, a warning
 : "Tool load (operation 'Finish', tool 'Z1 ball 3.175x22'): limit tool load left 8 heavy stretches shorter than three tool diameters as they are, the deepest with the tool tip at X 16.589, A 360.8°, with 20.295 mm of stock over the pass where the largest cut section allows 2.000 mm. Relieving so short a stretch would only peck at it; rough it first or lower the stepover there." The roughing has two **Tool load** warnings of its own. Read them all: they name places where the tool meets more stock than its cutting data allows for.
@@ -109,7 +112,7 @@ Now give the finish a lead:
 <figcaption><b>Figure 5.</b> With a 10° lead, the tool leans up to 12.2° on the hidden surfaces.</figcaption>
 </figure>
 
-The note under **Information** now reads "A is smoothed within 10 degrees of the normal plus the 10 degree lead; the largest tilt used is 88.3 degrees from that", and the tool holder warning says the tool leans "up to 12.2 degrees" on the hidden surfaces, because the lead adds to the lean. The path is much the same; what changes is the angle at which the ball meets the wood.
+The note under **Information** now reads "A is smoothed within 10 degrees of the normal plus the 10 degree lead; the largest tilt used is 26.3 degrees from that", and the tool holder warning says the tool leans "up to 12.2 degrees" on the hidden surfaces, because the lead adds to the lean. The path is much the same; what changes is the angle at which the ball meets the wood.
 
 ## 5. A lead needs the spiral pattern
 
@@ -129,8 +132,8 @@ The operation is not generated, and the export is blocked until it is fixed. Set
 
 | Finish | Moves, both operations | Largest tilt used | On hidden surfaces |
 | --- | --- | --- | --- |
-| Defaults (lead 0, tilt 10) | 175,961 | 88.3° | on the normal where placed; up to 2.2° from it along the passes |
-| **Lead angle** 10 | 180,471 | 88.3° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
+| Defaults (lead 0, tilt 10) | 175,961 | 26.3° | on the normal where placed; up to 2.2° from it along the passes |
+| **Lead angle** 10 | 180,471 | 26.3° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
 | **Pattern** axial, **Lead angle** 10 | not generated | | |
 
 With the defaults the finish removes 821 mm³ after the roughing's 39,104 mm³, and the roughing is by far the longer program: its programmed time is 8 h 20 min against the finish's 38 min. Read the simulation's own lines under **Results** for the most material left and for any overcut, and look at each place they name before you run anything.

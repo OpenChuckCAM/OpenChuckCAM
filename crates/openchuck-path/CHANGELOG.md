@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased (issue #1305; not breaking)
+## Unreleased (issue #1305 and #1311; decision 0769, proposed; not breaking, output change)
 
 - **Fixed (Face flow):** the note that the tool's centre runs beyond a face's edge writes its X range with `words::x_span`, so it is settled from the work zero like every other position in a message.
 - **Fixed (Limit tool load, issue #1312):** the two warnings of the layered relief say the place they give is where the tool tip is ("the deepest with the tool tip at X ..."), since the tool's centre can pass the stock's end.
+- **Fixed, output change (simultaneous finishing of an exact part with a round tip; issue #1311):** the drive's normal at an edge contact is the direction from the contact to the ball's centre, not the face's own normal, which changed with the least move; a drive whose normal slopes more than 60 degrees along the axis, or whose contact is ambiguous, no longer sets the tool axis's plan and is left out of the note on the largest tilt; and where the target of two neighbouring samples jumps, the plan is level either side and steep at the jump. On the public crankshaft the note on the largest tilt reads 26.3 degrees, not 88.3, and the moves that leave material leave up to 0.1217 mm, not 0.2143 mm.
 
 ## 0.93.0 (issue #1255; decision 0729's follow-up of 17 Dec 2026, accepted; breaking)
 
