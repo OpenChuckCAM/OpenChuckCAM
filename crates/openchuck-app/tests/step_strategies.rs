@@ -2202,7 +2202,7 @@ fn req_op_05_req_op_06_simultaneous_finishing_follows_the_notches_of_the_cranksh
         .and_then(|t| t.split(' ').next())
         .and_then(|t| t.parse().ok())
         .expect("the tilt in the note");
-    assert!(tilt < 50.0, "{note}");
+    assert!(tilt < 40.0, "{note}");
     let left: f64 = result
         .groups
         .iter()
