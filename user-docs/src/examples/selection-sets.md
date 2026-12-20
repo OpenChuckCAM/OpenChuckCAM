@@ -7,7 +7,7 @@ This example makes the five kinds of [selection set](../glossary.md#selection-se
 
 You need the example project [`testdata/examples/blisk-start/blisk-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/blisk-start/blisk-project). Copy it to a folder of your own and open the copy with **File > Open project**, so the example in the repository stays as it is. It holds the public blisk model (a STEP file), the built-in Makera Z1, oak stock 42 mm across, a 3 mm flat end mill (T1) and a 3 mm ball end mill (T2), and no sets or operations yet. Reading a STEP file needs the STEP reader that comes with the program ([Import a STEP file](../how-to/import-step.md)).
 
-The numbers on this page come from OpenChuckCAM 0.55.0 on Linux (main at 55e6348). Another version can give other numbers.
+The numbers and the pictures on this page come from the development version of December 2026 on Linux, and positions along X are from the work zero. In this project the work zero is not on the part: it is 10 mm before the part's left end, so the stock starts at X 9.000 and the part spans X 10.000 to 60.000. Another version can give other numbers.
 
 ## What the sets are for
 
@@ -40,7 +40,7 @@ On a STEP part, these roles take face sets, except **Guide edge**, which takes a
 7. Click **Save as new set**. The set appears in the project panel, and the Inspector shows the set itself.
 
 <figure>
-<a href="images/blisk_selection_sets/02-face-set.png"><img src="images/blisk_selection_sets/02-face-set.png" width="1920" height="1080" alt="The set Hub floor is listed under Selection sets with 1 face and drawn in green on the part. The Inspector shows Hub floor, On models/blisk.step, No operation uses it, Change this set on the part with Shift-click adds and Ctrl-click takes away, Pick again, and the colours."></a>
+<a href="images/blisk_selection_sets/02-face-set.png"><img src="images/blisk_selection_sets/02-face-set.png" width="1920" height="1080" alt="The set Hub floor is listed under Selection sets with 1 face and drawn in green on the part, and named in the legend. The Inspector shows Hub floor, On models/blisk.step, No operation uses it, Change this set on the part with Shift-click adds and Ctrl-click takes away, Pick again, and the colours."></a>
 <figcaption><b>Figure 2.</b> A saved set is drawn in its own colour. Shift-click adds faces to it and Ctrl-click takes them away; each change makes every operation that uses it out of date.</figcaption>
 </figure>
 
@@ -56,7 +56,7 @@ This floor is face 20 of the model. The Results name faces by number, so it help
 4. Name the set `Floor guide` and click **Save as new set**, then press <kbd>Esc</kbd>.
 
 <figure>
-<a href="images/blisk_selection_sets/03-edge-set.png"><img src="images/blisk_selection_sets/03-edge-set.png" width="1920" height="1080" alt="The set Floor guide, 1 edges, drawn in purple along the root of a blade where it meets the hub floor. The box on the view shows Pick Edges, Select one (Q), Chain (W) and Smooth chain (E). The Inspector shows Floor guide with a Tangent edges choice set to Project default (drop)."></a>
+<a href="images/blisk_selection_sets/03-edge-set.png"><img src="images/blisk_selection_sets/03-edge-set.png" width="1920" height="1080" alt="The set Floor guide, 1 edge, drawn in purple along the root of a blade where it meets the hub floor. The box on the view shows Pick Edges, Select one (Q), Chain (W) and Smooth chain (E). The Inspector shows Floor guide with a Tangent edges choice set to Project default (drop)."></a>
 <figcaption><b>Figure 3.</b> An edge set holds edges, not faces. Here it is edge 65, the root of the blade along the floor.</figcaption>
 </figure>
 
@@ -85,24 +85,24 @@ Face-flow finishing cuts the faces in **Cut on** with passes that run along a gu
 5. Scroll down to **Pattern and tolerance** and set **Stock to leave** to `0.2` mm.
 
 <figure>
-<a href="images/blisk_selection_sets/05-faceflow-sets.png"><img src="images/blisk_selection_sets/05-faceflow-sets.png" width="1920" height="1080" alt="The Inspector of Floor finish, a Face flow finishing operation, Stale. Geometry: a line for Hub floor under Cut on, a line for Floor guide under Guide edge, Contain within and Avoid empty, and a line for Blade wall under Check with the choices Cut short (chosen), Warn only and Ignore under it."></a>
+<a href="images/blisk_selection_sets/05-faceflow-sets.png"><img src="images/blisk_selection_sets/05-faceflow-sets.png" width="1920" height="1080" alt="The Inspector of Floor finish, a Face flow finishing operation, Stale. Geometry: a line for Hub floor under Cut on, a line for Floor guide under Guide edge, Contain within and Avoid empty, and a line for Blade wall under Check with the choices Cut short (chosen), Warn only and Ignore under it. The blade wall is hatched on the part."></a>
 <figcaption><b>Figure 5.</b> Each set in <b>Avoid</b> or <b>Check</b> has its own choice, shown under it.</figcaption>
 </figure>
 
 A check set keeps the tool the operation's stock to leave away from its faces. Here the tool stays 0.2 mm clear of the blade wall, and leaves 0.2 mm on the floor too, since the stock to leave is the operation's.
 
-6. Click **Generate stale** at the bottom right. It took about 30 s on the test computer.
+6. Click **Generate stale** at the bottom right. It took about a minute on the test computer.
 
 <figure>
-<a href="images/blisk_selection_sets/06-faceflow-result.png"><img src="images/blisk_selection_sets/06-faceflow-result.png" width="1920" height="1080" alt="The face-flow passes in orange along the hub floor, with white-cased black diagonal hatching marking the unreachable area along the blade walls, labelled Unreachable (Floor finish) in the legend, a numbered black-and-white marker 1 on the floor, and the check set Blade wall hatched. Results: 1 operation, 2133 moves, 25.9 s to generate, Warnings 1, and the lines quoted in the text."></a>
+<a href="images/blisk_selection_sets/06-faceflow-result.png"><img src="images/blisk_selection_sets/06-faceflow-result.png" width="1920" height="1080" alt="The face-flow passes in orange along the hub floor, with white-cased black diagonal hatching marking the unreachable area along the blade walls, labelled Unreachable (Floor finish) in the legend, a numbered black-and-white marker 1 on the floor, and the check set Blade wall hatched. The Inspector says Warning and has a Result summary: 2116 moves, cut length 547.9 mm, programmed time 1:28. Results: 1 operation, 2116 moves, 50.4 s to generate, Errors 0, Warnings 2, Information 12, with the Unreached areas warning (209.2 mm2) and a Tool load warning in orange, and the lines quoted in the text."></a>
 <figcaption><b>Figure 6.</b> The passes follow the floor along the guide. The hatched area beside the walls is the part of the floor the 3 mm ball cannot reach.</figcaption>
 </figure>
 
 The Results say:
 
 - "face 20 is cut from its guide, edge 65 (49.1 mm long), towards the opposite side in 17 passes up to 0.953 mm apart along the face; 12 of them cut ...". The guide is the edge of the edge set.
-- "face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 37.990 to 77.990 near A 282 (208.6 mm2), a neighbouring face is in the way of the tool".
-- "Floor finish: 5196 mm³ removed in 2133 moves".
+- "face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 282 (209.2 mm2), a neighbouring face is in the way of the tool".
+- "Floor finish: 5194 mm³ removed in 2116 moves".
 
 Without the check set and with no stock to leave, the same floor reported 173.8 mm2 unreached: the tool kept 0.2 mm from every face reaches less of the floor.
 
@@ -115,14 +115,16 @@ Without the check set and with no stock to leave, the same floor reported 173.8 
 3. Click **Generate stale**.
 
 <figure>
-<a href="images/blisk_selection_sets/08-swarf-before.png"><img src="images/blisk_selection_sets/08-swarf-before.png" width="1920" height="1080" alt="Blade wall swarf generated with only Cut on Blade wall: the Inspector shows Warning, and the Results, 2 operations, 2181 moves, 23.0 s to generate, Warnings 4, list the warnings that the swarf on face 19 cuts 0.0158 mm into the finished surface and 0.014 mm into face 1; the warning about face 20 is further down the list."></a>
+<a href="images/blisk_selection_sets/08-swarf-before.png"><img src="images/blisk_selection_sets/08-swarf-before.png" width="1920" height="1080" alt="Blade wall swarf generated with only Cut on Blade wall: the Inspector shows Warning and a Result summary of 48 moves. The Results, 2 operations, 2164 moves, 63.2 s to generate, Errors 0, Warnings 6, Information 16, scrolled to the swarf's warnings: the swarf on face 19 cuts into the finished surface by 0.0158 mm, 0.012 mm into face 1 and 0.023 mm into face 20."></a>
 <figcaption><b>Figure 7.</b> Before: no avoid set. The swarf cuts a little into the rim and the floor, and says so.</figcaption>
 </figure>
 
 With only **Cut on**, the Results warn that the tool reaches the faces beside the wall:
 
-- "Overcut (operation 'Blade wall swarf'): swarf on face 19 cuts 0.023 mm into face 20, which meets it along the ends of its rulings, at (75.583, 1.020, 9.305), more than this operation's tolerance of 0.01 mm. To keep the tool off it, put face 20 in an avoid set on Cut short, which lifts the tool clear of it, or set a negative Tip extension ..."
-- The same for face 1, the rim: 0.014 mm.
+- "Overcut (operation 'Blade wall swarf'): swarf on face 19 cuts 0.023 mm into face 20, which meets it along the ends of its rulings, at (57.593, 1.020, 9.305), more than this operation's tolerance of 0.01 mm. To keep the tool off it, put face 20 in an avoid set on Cut short, which lifts the tool clear of it, or set a negative Tip extension ..."
+- The same for face 1, the rim: 0.012 mm.
+
+Both operations also give a **Tool load** warning in this example, because the stock is not roughed first; [Swarf on a blisk blade](swarf.md) quotes one.
 
 Now add the avoid sets:
 
@@ -130,14 +132,14 @@ Now add the avoid sets:
 5. Open **Add a set…** beside **Avoid** again and choose **Rim**. Under **Rim**, click **Warn only**.
 
 <figure>
-<a href="images/blisk_selection_sets/09-swarf-sets.png"><img src="images/blisk_selection_sets/09-swarf-sets.png" width="1920" height="1080" alt="The Geometry section of Blade wall swarf: under Cut on, a line for Blade wall; under Avoid, a line for Hub floor with Cut short chosen under it and a line for Rim with Warn only chosen under it, each with its colour dot and ×."></a>
+<a href="images/blisk_selection_sets/09-swarf-sets.png"><img src="images/blisk_selection_sets/09-swarf-sets.png" width="1920" height="1080" alt="Blade wall swarf, Stale, with its Result summary greyed under the line From the last generation; this operation has changed since. Geometry: under Cut on, a line for Blade wall; under Avoid, a line for Hub floor with Cut short chosen under it and a line for Rim with Warn only chosen under it, each with its colour dot and ×. The hub floor and the rim are hatched on the part."></a>
 <figcaption><b>Figure 8.</b> Two avoid sets with different choices: the floor cuts the pass short, the rim only warns.</figcaption>
 </figure>
 
 6. Click **Generate stale**.
 
 <figure>
-<a href="images/blisk_selection_sets/10-swarf-after.png"><img src="images/blisk_selection_sets/10-swarf-after.png" width="1920" height="1080" alt="Both operations generated, the avoid sets Hub floor and Rim hatched on the part. Results: 2 operations, 2183 moves, 26.4 s to generate, Warnings 3, Generated Blade wall swarf, Reused Floor finish, and the swarf warnings listed in the text."></a>
+<a href="images/blisk_selection_sets/10-swarf-after.png"><img src="images/blisk_selection_sets/10-swarf-after.png" width="1920" height="1080" alt="Both operations generated, the avoid sets Hub floor and Rim hatched on the part, and a Result summary of 51 moves for Blade wall swarf. The Results, 2 operations, 2167 moves, 52.4 s to generate, Errors 0, Warnings 5, Information 16, scrolled to the swarf's warnings: the twisted wall cut 0.0156 mm into the finished surface, the tool cutting into the avoid set Rim along about 16.934 mm of face 19, and a Tool load warning."></a>
 <figcaption><b>Figure 9.</b> After: the warning about the floor is gone, and the rim is reported as a cut into a set that only warns.</figcaption>
 </figure>
 
@@ -148,9 +150,9 @@ Compare the swarf operation's lines before and after the avoid sets:
 | | Before (Figure 7) | After (Figure 9) |
 | --- | --- | --- |
 | Hub floor (face 20) | "cuts 0.023 mm into face 20" (a warning) | "The tool is lifted up to 0.069 mm along the rulings to keep clear of the avoid surfaces, so a strip up to about 0.069 mm wide is left at that end of the face." |
-| Rim (face 1) | "cuts 0.014 mm into face 1" (a warning) | "Avoid set (operation 'Blade wall swarf'): the tool cuts into the avoid set 'Rim' along about 18.120 mm of face 19. The set only warns, so the path is kept: set it to cut the pass short, or check the cut in the simulation before using the path." |
+| Rim (face 1) | "cuts 0.012 mm into face 1" (a warning) | "Avoid set (operation 'Blade wall swarf'): the tool cuts into the avoid set 'Rim' along about 16.934 mm of face 19. The set only warns, so the path is kept: set it to cut the pass short, or check the cut in the simulation before using the path." |
 | Ends of the wall | stops 0.471 mm short of face 5 and 0.833 mm short of face 15 | 0.470 mm and 0.833 mm |
-| Moves of the swarf | 48 | 50 |
+| Moves of the swarf | 48 | 51 |
 
 What it means:
 
@@ -167,7 +169,7 @@ A face set leaves a wall or a floor out
 : An operation cuts only the faces in **Cut on**, but its tool still reaches the faces next to them. With nothing in **Avoid**, the swarf above warns "swarf on face 19 cuts 0.023 mm into face 20, which meets it along the ends of its rulings ... put face 20 in an avoid set on Cut short, which lifts the tool clear of it, or set a negative Tip extension". Put the face it names in an avoid or check set, as in step 5. For face-flow finishing, a face beside the floor that is in the way shows as the unreached area; cut that face with another operation, such as swarf for a wall.
 
 A selection reaches a held region
-: In this project nothing is held. If you click **Workholding** under **Setup 1**, tick **Held at the start**, keep the **Grip length** of 10 mm and click **Apply**, the setup says "The chuck grips 9.000 mm of the part here (X 27.990 to 36.990 mm), so that length is never machined. Shorten the grip if it should be cut.", and Messages repeat it: "The grip at the start of the stock covers 9.000 mm of the part (X 27.990 to 36.990), which is never machined; shorten the grip if that length should be cut." The **Rim** set reaches into that length. An operation on it does not cut there, and its Results have a note: "No part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear." A set does not override a [held region](../glossary.md#held-region). Shorten the grip or move the part if that length must be cut.
+: In this project nothing is held. If you click **Workholding** under **Setup 1**, tick **Held at the start**, keep the **Grip length** of 10 mm and click **Apply**, the setup says "The chuck grips 9.000 mm of the part here (X 10.000 to 19.000 mm), so that length is never machined. Shorten the grip if it should be cut.", and Messages repeat it: "The grip at the start of the stock covers 9.000 mm of the part (X 10.000 to 19.000), which is never machined; shorten the grip if that length should be cut." The **Rim** set reaches into that length. An operation on it does not cut there, and its Results have a note: "No part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear." A set does not override a [held region](../glossary.md#held-region). Shorten the grip or move the part if that length must be cut.
 
 A set of the wrong kind
 : Lists such as **Cut on** of swarf and **Avoid** offer every set, edge sets too. An edge set where faces are needed is refused before anything is made. In **Cut on** of swarf: "Only edge following follows chosen edges, and face-flow finishing takes them as its guide. Take the edge set 'Floor guide' out of the operation, or use one of those." In **Avoid**: "Avoid takes faces, not edges, on a STEP part. Take the edge set 'Floor guide' out of Avoid, and select faces instead." Click the **×** on the set to take it out.

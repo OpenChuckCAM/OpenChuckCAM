@@ -1832,6 +1832,12 @@ fn find_library_tool<'a>(
 
 /// Runs a `library` subcommand on the tool library folder at `path` (TL-01,
 /// TL-11).
+/// A setup-frame point as the command line writes it: X from the work zero
+/// (decision record 0699), then Y and Z, which are the same in every frame.
+fn place(frame: openchuck_app::position::WorkFrame, x: f64, y: f64, z: f64) -> String {
+    format!("{}, Y {y:.3}, Z {z:.3}", frame.x(x))
+}
+
 /// How many of an operation's rapid cuts fail a simulation run: those that
 /// go deeper into the stock than one cell (decision record 0661, option C).
 fn rapid_failures(cuts: &[openchuck_app::sim::RapidCut]) -> usize {
@@ -1893,20 +1899,24 @@ fn print_simulation(
                 };
                 println!(
                     "      rapid move {} goes {:.3} mm into the stock{within} and removes {:.4} \
-                     mm3, ending at ({:.3}, {:.3}, {:.3})",
-                    cut.segment, cut.depth, cut.volume, cut.end.x, cut.end.y, cut.end.z
+                     mm3, ending at {}",
+                    cut.segment,
+                    cut.depth,
+                    cut.volume,
+                    place(setup.work_frame, cut.end.x, cut.end.y, cut.end.z)
                 );
             }
         }
         let Some(d) = &setup.deviation else {
             continue;
         };
+        // X from the setup's work zero, as the Results give it (decision
+        // 0699); Y and Z are the same in every frame.
+        let frame = setup.work_frame;
         let at = |p: &openchuck_app::sim::DeviationPoint| {
             format!(
-                "({:.3}, {:.3}, {:.3}){}",
-                p.point.x,
-                p.point.y,
-                p.point.z,
+                "{}{}",
+                place(frame, p.point.x, p.point.y, p.point.z),
                 if p.at_least { ", at least" } else { "" }
             )
         };
@@ -2859,6 +2869,23 @@ fn capitalised(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn req_ui_12_req_sim_05_a_place_gives_x_from_the_work_zero() {
+        // Issue #1305 (a): the baluster example's work zero is 17.990234375;
+        // a setup-frame X of 57.990 is work X 40.000, never "57.990". The
+        // same writer gives the places of the deviation lines and the end of
+        // a rapid move.
+        let frame = openchuck_app::position::WorkFrame::new(17.990234375);
+        assert_eq!(
+            super::place(frame, 57.990234375, -4.7084, 4.1636),
+            "X 40.000, Y -4.708, Z 4.164"
+        );
+        assert_eq!(
+            super::place(openchuck_app::position::WorkFrame::new(0.0), 5.0, 1.0, 2.0),
+            "X 5.000, Y 1.000, Z 2.000"
+        );
+    }
+
     use super::*;
 
     #[test]

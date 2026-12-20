@@ -1,0 +1,6 @@
+  01-setup-1.nc: 27974 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 2809.2 s, toolpath 2808.9 s)
+wrote baluster-out/baluster-setup-sheet.html
+wrote baluster-out/baluster-setup-sheet.pdf
+baluster: 2 toolpath groups, 1 G-code files
+Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
+exit 0

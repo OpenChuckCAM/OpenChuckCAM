@@ -50,15 +50,15 @@ A path limited to a selection stops at the edge between a selected surface and a
 
 1. In the project panel, click **2 Finish**.
 2. Click the eye beside **1 Rough** to hide its path, so the view shows the finishing path only. Hiding a path changes the view only.
-3. Click **Generate** at the bottom right, and wait for generation to finish. **1 Rough** and **2 Finish** turn green, and the Inspector shows "Up to date".
+3. Click **Generate** at the bottom right, and wait for generation to finish. **2 Finish** turns green and the Inspector shows "Up to date". **1 Rough** keeps a warning triangle, for the two tool-load warnings of [step 8 of the tutorial](../tutorial/08-generate.md).
 4. Under the view, click **Results**, and scroll the list to its end.
 
 <figure>
-<a href="images/region/02-before.png"><img src="images/region/02-before.png" width="1920" height="1080" alt="The Front view with the helical finishing path drawn in orange over the whole baluster from the collar to the finial; the operations 1 Rough and 2 Finish have green dots and the Inspector shows Up to date; the Results tab reads 2 operations, 29098 moves, Errors 0, Warnings 0, Information 12, a line that starts Rotary axis (operation 'Finish'): moves 19077 to 19148 (72 moves), and Setup 'Setup 1': stock 28503 mm³ before, 14293 mm³ after (14210 mm³ removed); Rough: 12100 mm³ removed in 9946 moves; Finish: 2110 mm³ removed in 19152 moves."></a>
-<figcaption><b>Figure 2.</b> The finish over the whole part: 29,098 moves for both operations, of which the roughing is 9,946.</figcaption>
+<a href="images/region/02-before.png"><img src="images/region/02-before.png" width="1920" height="1080" alt="The Front view with the helical finishing path drawn in orange over the whole baluster from the collar to the finial; 2 Finish has a green dot, 1 Rough a warning triangle, and the Inspector shows Up to date; the Results tab reads 2 operations, 49347 moves, Errors 0, Warnings 2, Information 23, and Setup 'Setup 1': stock 28503 mm³ before, 14279 mm³ after (14224 mm³ removed); Rough: 12100 mm³ removed in 29235 moves; Finish: 2124 mm³ removed in 20112 moves."></a>
+<figcaption><b>Figure 2.</b> The finish over the whole part: 49,347 moves for both operations, of which the roughing is 29,235.</figcaption>
 </figure>
 
-The first line of the Results list is a note for the finish, counted under Information: "Rotary axis (operation 'Finish'): moves 19077 to 19148 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed ..." (the figure cuts the line off there). Click the line to read all of it.
+Further up the Results list, above the volumes (scroll up from the end of the list), is a note for the finish, counted under Information: "Rotary axis (operation 'Finish'): moves 19490 to 19561 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed ...". Click the line to read all of it.
 
 ## 3. Only the ball: Cut on
 
@@ -66,11 +66,11 @@ The first line of the Results list is a note for the finish, counted under Infor
 2. Click **Generate**.
 
 <figure>
-<a href="images/region/03-cut-on.png"><img src="images/region/03-cut-on.png" width="1920" height="1080" alt="The Front view with the finishing path only on the ball of the finial; the Inspector shows Up to date and, under Cut on, a line for Finial ball with its colour dot and ×; the Results tab reads 2 operations, 12182 moves, Errors 0, Warnings 0, Information 12, a line that starts Rotary axis (operation 'Finish'): moves 2161 to 2232 (72 moves), and stock 28503 mm³ before, 16200 mm³ after (12303 mm³ removed); Finish: 204 mm³ removed in 2236 moves."></a>
+<a href="images/region/03-cut-on.png"><img src="images/region/03-cut-on.png" width="1920" height="1080" alt="The Front view with the finishing path only on the ball of the finial; the Inspector shows Up to date and, under Cut on, a line for Finial ball with its colour dot and ×; the Results tab reads 2 operations, 32020 moves, Errors 0, Warnings 2, Information 22, and stock 28503 mm³ before, 16186 mm³ after (12317 mm³ removed); Finish: 217 mm³ removed in 2785 moves."></a>
 <figcaption><b>Figure 3.</b> With <b>Cut on</b> set, the finish covers the ball and stops at its edge.</figcaption>
 </figure>
 
-The finish now has 2,236 moves instead of about 19,150, and removes 204 mm³. The rest of the part keeps what the roughing left, 0.3 mm of stock to leave.
+The finish now has 2,785 moves instead of about 20,100, and removes 217 mm³. The rest of the part keeps what the roughing left, 0.3 mm of stock to leave.
 
 ## 4. Everything but the ball: Avoid
 
@@ -79,7 +79,7 @@ The finish now has 2,236 moves instead of about 19,150, and removes 204 mm³. Th
 3. Click **Generate**.
 
 <figure>
-<a href="images/region/04-avoid.png"><img src="images/region/04-avoid.png" width="1920" height="1080" alt="The Front view with the finishing path over the whole baluster except the ball, which is drawn with the red hatching of Avoid; the Inspector shows Up to date and, under Avoid, a line for Finial ball with Cut short chosen under it and Warn only and Ignore beside Cut short; the Results tab reads 2 operations, 26694 moves, Errors 0, Warnings 0, Information 13, a line that starts Rotary axis (operation 'Finish'): moves 15991 to 16744 (754 moves), and stock 28503 mm³ before, 14439 mm³ after (14064 mm³ removed); Finish: 1964 mm³ removed in 16748 moves."></a>
+<a href="images/region/04-avoid.png"><img src="images/region/04-avoid.png" width="1920" height="1080" alt="The Front view with the finishing path over the whole baluster except the ball, which is drawn with the red hatching of Avoid; the Inspector shows Up to date and, under Avoid, a line for Finial ball with Cut short chosen under it and Warn only and Ignore beside Cut short; the Results tab reads 2 operations, 46411 moves, Errors 0, Warnings 2, Information 23, and stock 28503 mm³ before, 14439 mm³ after (14064 mm³ removed); Finish: 1964 mm³ removed in 17176 moves."></a>
 <figcaption><b>Figure 4.</b> With the ball in <b>Avoid</b>, the finish stops short of it. The ball keeps the roughing's stock to leave.</figcaption>
 </figure>
 
@@ -87,13 +87,13 @@ The finish now has 2,236 moves instead of about 19,150, and removes 204 mm³. Th
 
 | Finish limited by | Moves, both operations | Removed, both operations |
 | --- | --- | --- |
-| nothing (the whole part) | 29,098 | 14,210 mm³ |
-| **Cut on**: Finial ball | 12,182 | 12,303 mm³ |
-| **Avoid**: Finial ball, **Cut short** | 26,694 | 14,064 mm³ |
+| nothing (the whole part) | 49,347 | 14,224 mm³ |
+| **Cut on**: Finial ball | 32,020 | 12,317 mm³ |
+| **Avoid**: Finial ball, **Cut short** | 46,411 | 14,064 mm³ |
 
-The roughing is the same in every row: 9,946 moves and 12,100 mm³.
+The roughing is the same in every row: 29,235 moves and 12,100 mm³.
 
-Avoid splits the path where it stops short of the set: here the finish with the ball avoided has 16,748 moves, against 19,152 over the whole part, and a set elsewhere can make it longer. The strategy's description says that "selections and gaps can split the spiral into separate cuts". After you add a set, look at the path, the move count in the Results tab and the programmed time in **Post and export...** again, not only at the picture.
+Avoid splits the path where it stops short of the set: here the finish with the ball avoided has 17,176 moves, against 20,112 over the whole part, and a set elsewhere can make it longer. The strategy's description says that "selections and gaps can split the spiral into separate cuts". After you add a set, look at the path, the move count in the Results tab and the programmed time in **Post and export...** again, not only at the picture.
 
 ## Common mistakes
 

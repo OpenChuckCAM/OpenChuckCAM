@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The test-data size policy (work breakdown slice 0 item 10, decision record 0004):
-//! no file in `testdata/` above 1 MiB and no more than 20 MiB in total.
+//! no file in `testdata/` above 1 MiB (bar the listed exceptions, each with a reason and a 2 MiB bound) and no more than 20 MiB in total.
 //! Larger models are generated procedurally or, if ever needed, go to Git LFS
 //! or a separate repository (architecture section 13, open).
 //!
@@ -22,13 +22,29 @@ pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
 /// Largest total.
 pub const MAX_TOTAL_BYTES: u64 = 20 * 1024 * 1024;
 
+/// Largest size a listed exception may reach.
+pub const MAX_EXCEPTION_BYTES: u64 = 2 * 1024 * 1024;
+/// Files allowed above [`MAX_FILE_BYTES`], each with its reason. They count toward the total and
+/// stay under [`MAX_EXCEPTION_BYTES`].
+pub const SIZE_EXCEPTIONS: &[(&str, &str)] = &[(
+    "testdata/golden/examples/baluster_makera-z1.nc",
+    "the tutorial piece's whole program as exact text, compared on three platforms (decision 0719); a smaller or generated file would not check the shipped example",
+)];
+
 /// Applies the policy to a list of (path, size) pairs.
 pub fn check_sizes(files: &[(String, u64)]) -> Findings {
     let mut findings = Findings::new();
     let mut total = 0u64;
     for (path, size) in files {
         total = total.saturating_add(*size);
-        if *size > MAX_FILE_BYTES {
+        let slashed = path.replace('\\', "/");
+        if SIZE_EXCEPTIONS.iter().any(|(p, _)| *p == slashed) {
+            if *size > MAX_EXCEPTION_BYTES {
+                findings.push(format!(
+                    "{path} is {size} bytes; even a listed exception may not pass {MAX_EXCEPTION_BYTES}"
+                ));
+            }
+        } else if *size > MAX_FILE_BYTES {
             findings.push(format!(
                 "{path} is {size} bytes; the limit per file is {MAX_FILE_BYTES} (generate it procedurally instead)"
             ));
@@ -271,6 +287,28 @@ mod tests {
             .map(|i| (format!("testdata/{i}"), MAX_FILE_BYTES))
             .collect();
         assert_eq!(check_sizes(&many).len(), 1);
+    }
+
+    #[test]
+    fn req_nfr_08_a_listed_large_file_is_allowed_up_to_its_bound() {
+        let path = SIZE_EXCEPTIONS[0].0.to_owned();
+        assert!(check_sizes(&[(path.clone(), MAX_FILE_BYTES + 1)]).is_empty());
+        assert_eq!(
+            check_sizes(&[(path.clone(), MAX_EXCEPTION_BYTES + 1)]).len(),
+            1
+        );
+        // The walk shows a Windows path with backslashes.
+        let windows = path.replace('/', "\\");
+        assert!(check_sizes(&[(windows, MAX_FILE_BYTES + 1)]).is_empty());
+        assert_eq!(
+            check_sizes(&[("testdata/other.nc".to_owned(), MAX_FILE_BYTES + 1)]).len(),
+            1
+        );
+        assert!(
+            SIZE_EXCEPTIONS
+                .iter()
+                .all(|(_, why)| !why.trim().is_empty())
+        );
     }
 
     fn exception(path: &str, schema: i64, reason: &str) -> Exception {

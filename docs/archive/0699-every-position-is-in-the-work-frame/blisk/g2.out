@@ -1,0 +1,10 @@
+g2: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+  setup 'Setup 1': 520 x 420 columns, 8.9 MB; material 72045.6 -> 66104.6 mm3
+    operation 'Floor finish': 2116 moves, 7445 poses, removed 5194.1 mm3
+      tool load: heaviest cut section 33.38 mm2 (limit 6.00, 1460 stretches past it); removal rate 4126 mm3/min on average over the cutting time, 17161 at most
+    operation 'Blade wall swarf': 48 moves, 1766 poses, removed 746.8 mm3
+      tool load: heaviest cut section 23.00 mm2 (limit 6.00, 42 stretches past it); removal rate 3824 mm3/min on average over the cutting time, 10855 at most
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 3.0000 mm at (37.990, 14.676, -4.509), at least
+      deepest overcut: 0.0558 mm at (69.146, -0.557, 19.791)
+simulated in 21.8 s

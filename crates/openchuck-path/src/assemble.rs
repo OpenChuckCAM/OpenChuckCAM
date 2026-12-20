@@ -1137,6 +1137,10 @@ enum PlungeReason {
     /// A ramp round it, or over it, would take more than 10 turns even at
     /// the Maximum ramp angle.
     TooManyTurns,
+    /// It starts on the rotary axis, and the tool descending there while the
+    /// part turns would cut the finished surface, as a part whose section
+    /// does not surround the axis does (issue #1306).
+    CutsPart,
 }
 
 /// What one ramp asks of the tool (decision 0695, Q3 point
@@ -1163,6 +1167,7 @@ fn fallback_notes(plunged: &[(usize, PlungeReason, f64)]) -> Vec<String> {
         PlungeReason::SinglePoint,
         PlungeReason::ShortStretch,
         PlungeReason::TooManyTurns,
+        PlungeReason::CutsPart,
     ] {
         let passes: Vec<usize> = plunged
             .iter()
@@ -1188,6 +1193,11 @@ fn fallback_notes(plunged: &[(usize, PlungeReason, f64)]) -> Vec<String> {
             (PlungeReason::ShortStretch, _) => format!(
                 "{} with a stretch shorter than the shortest ramp (ten path tolerances, never \
                  more than the tool radius)",
+                if one { "starts" } else { "start" }
+            ),
+            (PlungeReason::CutsPart, _) => format!(
+                "{} on the rotary axis, where the tool descending while the part turns would cut \
+                 the finished surface",
                 if one { "starts" } else { "start" }
             ),
             (PlungeReason::TooManyTurns, _) => format!(

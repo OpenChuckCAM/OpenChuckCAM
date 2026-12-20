@@ -7,7 +7,7 @@ When a rotary job cuts the whole length of a part, the part can come free of the
 
 ## Where tabs go
 
-Tabs lie in the **head zone** or the **tail zone**: the gap between the part and the held region (or the end of the stock) at each end of the part. The Workholding section of the setup shows each zone, for example "Head zone X 12.990 to 17.990 mm", or says when there is no room for a tab. A tab that is not wholly in a zone is an error, and operations that can reach it cannot be generated.
+Tabs lie in the **head zone** or the **tail zone**: the gap between the part and the held region (or the end of the stock) at each end of the part. The Workholding section of the setup shows each zone, for example "Head zone X -5.000 to 0.000 mm" (measured from the work zero, so a zone before the part is negative when the work zero is at the start of the part), or says when there is no room for a tab. A tab that is not wholly in a zone is an error, and operations that can reach it cannot be generated.
 
 Every operation leaves the tabs uncut, and the simulation keeps them, so they show as part of the finished surface.
 
@@ -16,7 +16,7 @@ Every operation leaves the tabs uncut, and the simulation keeps them, so they sh
 A tab is a **Cylinder** or a **Frustum** (a cone with a flat end), set by:
 
 Start X and Length
-: Where it starts along the rotary axis and how long it is.
+: Where it starts along the rotary axis, measured from the work zero (**Zero at X**), and how long it is.
 
 Diameter
 : Its diameter; a frustum has a **Diameter at start X** and a **Diameter at end X**.

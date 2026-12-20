@@ -10,7 +10,7 @@ layout of the build they were taken with, at 1920 x 1080; change them and the pa
 
 
 def export_times(cap, name):
-    cap.generate(at=(1855, 1057))              # Generate
+    cap.generate(3000, at=(1855, 1057))   # Generate
     cap.click(1847, 1057, 5)                   # Continue to simulate
     cap.click(1855, 1057, 4)                   # Post and export...
     cap.click(486, 556, 2)                     # One file per operation

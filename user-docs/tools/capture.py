@@ -9,10 +9,12 @@ decision 0131 took the reference screens), and drives the program with
 
     cargo build --release -p openchuck-ui
     python3 user-docs/tools/capture.py [--work DIR] [--out DIR] [--hero-out DIR] [--keep-project DIR]
-    python3 user-docs/tools/capture.py --heroes
+    python3 user-docs/tools/capture.py --heroes [--project DIR]
 
 The tutorial's screenshots go to user-docs/src/tutorial/images/ and the home page's hero images
-to user-docs/src/images/, with their small copies (thumbnails.py). Beside the tutorial's images it writes CAPTURED.toml: the commit the
+to user-docs/src/images/, with their small copies (thumbnails.py). To take the hero images from the
+project the tutorial run made, run the tutorial with --keep-project DIR and then --heroes --project DIR.
+Beside the tutorial's images it writes CAPTURED.toml: the commit the
 screens were taken at, the date, the renderer and the window size. The docs check compares that
 commit with the last change to the screens (user-docs/tools/check.py); after checking the screens
 against a later build without re-capturing, add `reviewed_at = "<commit>"` to the file by hand.
@@ -48,6 +50,8 @@ ENV = {}
 SCREEN = (1920, 1080)
 WINDOW = "1920x1080"
 RENDERER = "Mesa lavapipe (software Vulkan) on Xvfb"
+# The X display the capture runs on; set OCAM_CAPTURE_DISPLAY to run two captures side by side.
+DISPLAY = os.environ.get("OCAM_CAPTURE_DISPLAY", ":99")
 
 
 def run(*args, **kw):
@@ -213,6 +217,9 @@ def main():
     ap.add_argument("--ui", default=str(REPO / "target/release/openchuck-ui"))
     ap.add_argument("--heroes", action="store_true",
                     help="take only the two hero images, at 1920 x 1080, from the tutorial's finished project")
+    ap.add_argument("--project",
+                    help="with --heroes: the project folder to take them from, such as one kept with --keep-project "
+                         "(default: the repository's finished copy of the tutorial's project)")
     ap.add_argument("--keep-project", help="copy the finished project to this folder, which must not exist yet (without recovery files)")
     args = ap.parse_args()
     OUT, HERO = Path(args.out), Path(args.hero_out)
@@ -233,11 +240,12 @@ def main():
     width, height = SCREEN
     project = []
     if args.heroes:
-        shutil.copytree(REPO / "testdata/examples/baluster/baluster-project", WORK / "project")
+        source = Path(args.project) if args.project else REPO / "testdata/examples/baluster/baluster-project"
+        shutil.copytree(source, WORK / "project", ignore=shutil.ignore_patterns(".openchuck-recovery"))
         project = [str(WORK / "project")]
     ENV = dict(
         os.environ,
-        DISPLAY=":99",
+        DISPLAY=DISPLAY,
         HOME=str(WORK / "home"),
         WGPU_BACKEND="vulkan",
         XDG_CONFIG_HOME=str(WORK / "home/.config"),
@@ -247,7 +255,7 @@ def main():
     if icd:
         ENV["VK_ICD_FILENAMES"] = str(icd)
 
-    xvfb = subprocess.Popen(["Xvfb", ":99", "-screen", "0", f"{width}x{height}x24"], env=ENV,
+    xvfb = subprocess.Popen(["Xvfb", DISPLAY, "-screen", "0", f"{width}x{height}x24"], env=ENV,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     pause(2)
     ui = subprocess.Popen([args.ui, *project], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -334,13 +342,18 @@ def tutorial(args):
     # Model X 0 is the Z1's headstock face (decision 0649): move the part and the work zero past
     # the chuck, about 18 mm, before the stock is filled in around the part (owner, 15 Nov 2026).
     fill(1835, 338, "18")                            # Part position: Offset along X
-    fill(1835, 554, "18")                            # Work offset: Zero at X
+    # With the offset in, Position reads "X 18.000 to 79.000 mm" on two lines, so Zero at X is 20 px
+    # lower than on the empty form; once the zero is in, Position is one line again.
+    fill(1835, 574, "18")                            # Work offset: Zero at X
     click(1814, 210, 1.5)                            # Shape list
     click(1810, 244, 2.5)                            # Cylinder
+    fill(1835, 567, "18")                            # Work offset: Zero at X (its row moved down once the position text wrapped)
     shot("05-stock")
     click(1820, 266, 1.5)                            # Material: Pick...
     click(1815, 427, 1.5)                            # Hardwood
-    click(96, 427, 2)                                # Workholding in the tree
+    scroll(1744, 400, 1, down=False)                 # the Stock heading and Shape back into the Inspector
+    shot("05-stock")
+    click(96, 427, 2)                                # Workholding in the tree (scrolls the Inspector to it)
     click(1787, 674, 2)                              # Held at the start
     fill(1830, 706, "8")                             # Grip length
     scroll(1744, 700, 12)
@@ -365,9 +378,12 @@ def tutorial(args):
     fill(867, 327, "Rough")
     shot("09-add-roughing")
     click(1212, 785, 3)                              # Add (bottom right)
-    fill(1827, 728, "1")                             # Stepdown
+    fill(1827, 665, "1")                             # Stepdown
     click(720, 98, 1.5)                              # Fit
+    click(1672, 984, 1.5)                            # open Entry, links and retract (a new Rough starts with a ramp)
+    scroll(1744, 700, 12)                            # down to the section
     shot("10-roughing-settings")
+    click(1672, 824, 1.5)                            # close Entry, links and retract again: the Finish's fixed positions below assume it closed
     click(1642, 54, 2)                               # New operation (Duplicate now stands left of it)
     click(958, 378, 1.5)                             # Strategy list
     shot("11-strategy-list")
@@ -377,11 +393,12 @@ def tutorial(args):
     fill(867, 327, "Finish")
     click(1212, 785, 3)                              # Add (bottom right)
     shot("12-finishing-settings")
-    # Adaptive spacing is on by default. On this piece it cannot confirm the spacing between
-    # some passes and leaves a partial path that has to be accepted before export, so the
-    # tutorial turns it off. Scrolled to the end of the Inspector it is at a fixed place.
+    # Adaptive spacing is on by default. On this piece it adds 80 passes and makes the finish about
+    # three times as long, so the tutorial turns it off to keep the program short. Scrolled to the
+    # end of the Inspector it is at a fixed place; unticking it takes Smallest spacing away, so the
+    # box itself ends 32 px lower.
     scroll(1744, 600, 40)
-    click(1775, 792, 1.5)                            # Adaptive spacing off
+    click(1775, 761, 1.5)                            # Adaptive spacing off
     shot("12b-adaptive-spacing-off")
 
     # 6. Generate.
@@ -398,14 +415,16 @@ def tutorial(args):
     click(720, 98, 1.5)                              # Fit
     scroll(920, 440, 6, down=False)                  # zoom in
     wait_cut_part((428, 830))                        # next operation: after roughing
+    pause(5)
     shot("15-after-roughing")
     click(540, 945, 1)                               # speed 10 000x
     pause(1)
     wait_cut_part((355, 830), wait=20)               # play to the end
+    pause(5)
     shot("14-simulate-final")
 
     # 8. Post and export.
-    click(1854, 1058, 3)                             # Post and export...
+    click(1854, 1058, 8)                             # Post and export...
     click(697, 620, 0.5)                             # Output folder
     type_text(str(WORK / "output"))
     key("Return")
@@ -414,12 +433,12 @@ def tutorial(args):
     shot("17-export-checks")
     click(497, 630, 1.5)                             # I will verify this G-code...
     click(486, 802, 1.5)                             # I have read the possible collisions...
-    click(1388, 857, 5)                              # Write G-code
+    click(1388, 857, 10)                             # Write G-code
     shot("18-export-result")
     click(1301, 744, 1)                              # Dismiss
-    click(1310, 858, 1)                              # Cancel
+    click(1310, 858, 1)                              # Close
     click(19, 17, 1)                                 # File
-    click(28, 178, 3)                                # Save
+    click(28, 178, 5)                                # Save
     if args.keep_project:
         # copytree refuses an existing folder, so nothing of the user's is replaced.
         shutil.copytree(WORK / "Baluster", Path(args.keep_project), ignore=shutil.ignore_patterns(".openchuck-recovery"))

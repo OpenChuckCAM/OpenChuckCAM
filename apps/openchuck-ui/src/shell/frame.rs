@@ -136,13 +136,14 @@ pub(super) const KEY_MAP: &[(&str, &str)] = &[
     ("Space", "Play or pause the simulation"),
     ("←, →", "Step the simulation back or on"),
     ("Shift ←, Shift →", "Go to the previous or next operation"),
+    ("[, ]", "On Simulate, go to deviation point A or B"),
     (
         "Tab, Shift Tab",
         "Move to the next or previous control; its tooltip opens with it",
     ),
     (
         "Esc",
-        "Cancel the running job, leave picking, close a pop-up, or close a tool window as its Close does",
+        "Cancel the running job, leave picking, close a pop-up, or close a tool window as its Close does; on Simulate, with no job running, stop colouring the cut part",
     ),
 ];
 

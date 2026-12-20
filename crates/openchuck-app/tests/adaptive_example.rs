@@ -115,12 +115,6 @@ fn req_op_04_req_nfr_12_the_tutorial_piece_is_finished_to_a_point() {
     // table), and adaptive spacing confirms the material past the point:
     // the path is complete.
     let dir = example("point", true);
-    let finish = dir.join("operations/34e3aa5e-36cc-4614-be6d-ec39cf22f5f8.toml");
-    let text = std::fs::read_to_string(&finish).unwrap().replace(
-        "adaptive_spacing = true",
-        "adaptive_spacing = true\nfinish_to_a_point = true",
-    );
-    std::fs::write(&finish, text).unwrap();
     let app = Application::open(&dir, Threads::Exactly(4)).unwrap();
     let run = app.regenerate().unwrap();
     assert!(openchuck_app::partial_operations(app.project(), &run).is_empty());

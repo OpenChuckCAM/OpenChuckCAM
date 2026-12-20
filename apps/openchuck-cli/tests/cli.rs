@@ -1126,6 +1126,43 @@ fn req_gc_12_req_ui_18_cli_writes_the_setup_sheet_in_the_unit_asked_for() {
     assert!(out.stderr.contains("use mm or in"), "{}", out.stderr);
 }
 
+/// The command line's worst places give X from the work zero and name each
+/// axis, as the Results do (decision record 0699, WF-3; issue #1305 (a)).
+#[test]
+fn req_ui_12_req_sim_05_cli_simulate_gives_the_worst_places_in_the_work_frame() {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/examples/baluster/baluster-project");
+    let dir = std::env::temp_dir().join(format!("openchuck-sim-frame-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for entry in walk(&from) {
+        let target = dir.join(entry.strip_prefix(&from).unwrap());
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::copy(&entry, target).unwrap();
+    }
+    // The roughing alone, so the run is short.
+    std::fs::remove_file(dir.join("operations/34e3aa5e-36cc-4614-be6d-ec39cf22f5f8.toml")).unwrap();
+    let out = run(&["simulate".as_ref(), dir.as_os_str()]);
+    let line = out
+        .stdout
+        .lines()
+        .find(|l| l.contains("most material left:"))
+        .unwrap_or_else(|| panic!("{}{}", out.stdout, out.stderr));
+    // "most material left: 1.2000 mm at X 12.345, Y -1.000, Z 3.000"
+    let at = line.split(" mm at ").nth(1).unwrap();
+    assert!(
+        at.starts_with("X ") && at.contains(", Y ") && at.contains(", Z "),
+        "{line}"
+    );
+    assert!(!at.starts_with('('), "{line}");
+    // From the work zero (17.990234375 in this project), not the setup frame:
+    // the roughing's worst place is at setup-frame X 39.963 (read from the run
+    // with the setup frame printed, issue #1305 (a)), so it must read X 21.973.
+    // The run is deterministic (GC-07), so the value is exact to the print.
+    let x: f64 = at["X ".len()..].split(',').next().unwrap().parse().unwrap();
+    assert!((x - (39.963 - 17.990)).abs() < 0.002, "X {x}: {line}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn req_sim_07_cli_sets_the_simulation_cell_and_refuses_one_out_of_range() {
     let project = empty_project("simulate");
