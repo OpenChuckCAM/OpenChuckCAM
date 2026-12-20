@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 420" width="560" height="420" font-family="sans-serif" font-size="12">
+  <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+  <title>A tapered tool resting on the hub beside the fin, its tip far below the rotary axis, and the same tool lifted to the Lowest tip Z</title>
+  <rect width="560" height="420" fill="#ffffff"/>
+  <!-- Section of the part across the rotary axis, seen along X. Scale: 5 px per mm; the axis at (200, 150). -->
+  <!-- Stock outline, radius 36 mm (clipped) -->
+  <circle cx="200" cy="150" r="180" fill="none" stroke="#bbbbbb" stroke-dasharray="6 4"/>
+  <text x="18" y="22" fill="#888888">stock, radius 36</text>
+  <!-- Hub, radius 10 mm -->
+  <circle cx="200" cy="150" r="50" fill="#d9d9d9" stroke="#444444"/>
+  <!-- Fin, 2 mm thick, out to 35 mm, turned to point down and to the left (A about 160) -->
+  <g transform="rotate(20 200 150)">
+    <rect x="195" y="150" width="10" height="175" fill="#d9d9d9" stroke="#444444"/>
+  </g>
+  <text x="96" y="330" fill="#444444">fin</text>
+  <text x="182" y="154" fill="#444444">hub</text>
+  <!-- Rotary axis and its height -->
+  <line x1="20" y1="150" x2="540" y2="150" stroke="#2b6cb0" stroke-dasharray="2 3"/>
+  <circle cx="200" cy="150" r="3" fill="#2b6cb0"/>
+  <text x="470" y="144" fill="#2b6cb0">Z 0 (axis)</text>
+  <!-- Lowest tip Z = -5 mm -->
+  <line x1="20" y1="175" x2="540" y2="175" stroke="#c53030" stroke-width="1.5"/>
+  <text x="430" y="191" fill="#c53030">Lowest tip Z = -5</text>
+  <!-- Tool, vertical (along machine Z), across 12.4 mm from the axis: tip at Z -27 mm. Taper 4 degrees half angle, tip radius 0.5 mm. -->
+  <!-- Tip at (262, 285); half width grows 0.35 px per px of height -->
+  <polygon points="259.5,285 264.5,285 285,10 239,10" fill="#f6e05e" fill-opacity="0.55" stroke="#975a16"/>
+  <text x="290" y="40" fill="#975a16">tapered tool, as generated</text>
+  <!-- Its side rests on the hub -->
+  <circle cx="250" cy="150" r="3.5" fill="none" stroke="#975a16" stroke-width="1.5"/>
+  <text x="300" y="120" fill="#975a16">side rests on the hub</text>
+  <line x1="298" y1="116" x2="254" y2="147" stroke="#975a16"/>
+  <!-- Tip far below the axis -->
+  <text x="270" y="300" fill="#975a16">tip 27 mm below the axis</text>
+  <!-- The lifted tool: the same tool moved straight up along its axis so its tip is at -5 -->
+  <polygon points="259.5,175 264.5,175 280.5,-60 243.5,-60" fill="none" stroke="#2f855a" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <line x1="275" y1="280" x2="275" y2="182" stroke="#2f855a" stroke-width="1.5" marker-end="url(#up)"/>
+  <defs>
+    <marker id="up" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2f855a"/>
+    </marker>
+  </defs>
+  <text x="300" y="235" fill="#2f855a">lifted along its axis to the limit:</text>
+  <text x="300" y="250" fill="#2f855a">no part of it moves into the part,</text>
+  <text x="300" y="265" fill="#2f855a">and the lift is the most left there</text>
+  <text x="18" y="405" fill="#444444">Section across the rotary axis, 5 px per mm. Machine Z is up; the tool is always along it.</text>
+</svg>

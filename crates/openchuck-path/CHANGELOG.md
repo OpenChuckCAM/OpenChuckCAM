@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.94.0 (issue #1309; decision 0768, proposed; breaking, output change only with the new setting on)
+
+- **Changed (breaking):** `assemble::UnreachedReason` gains `BelowLowestTip { lift }`, an area left because its tip was held at the operation's Lowest tip Z (`lift`, the largest lift in it, in mm). A host that matches the enum exhaustively adds the arm.
+- **Added:** the module `lowest_tip`, with the parameter names `LIMIT_TIP_Z` (`limit_tip_z`, a flag, off by default) and `LOWEST_TIP_Z` (`lowest_tip_z`, mm in machine Z from the rotary axis, 0 by default). Both are among `params::common_parameters`, so every strategy's schema has them. With the flag on, `generate`, `generate_in_region` and `generate_in_zones` lift each cut point whose tip is below the limit along the tool axis to it (its contact point with it) before assembly, report each run of points lifted by more than the tolerance as an unreached area, and give one warning with the topic `topic::LOWEST_TIP` (added). Off or absent, the path is unchanged.
+- **Added:** `flutes::DEEP_TIP` (1 mm). The flute-length warning made by the shared services adds "or turn on Limit tip depth to keep the tip higher" while the limit is off and a fed move takes the tip more than `DEEP_TIP` below the rotary axis. `flutes::check_path` is unchanged.
+
 ## Unreleased (issue #1305; not breaking)
 
 - **Fixed (Face flow):** the note that the tool's centre runs beyond a face's edge writes its X range with `words::x_span`, so it is settled from the work zero like every other position in a message.

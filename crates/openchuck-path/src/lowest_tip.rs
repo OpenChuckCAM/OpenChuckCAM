@@ -215,14 +215,9 @@ fn areas(stretches: Vec<Stretch>, stepover: f64) -> Vec<Unreached> {
         let mut s = s;
         // Join every area this stretch touches, then keep looking: a
         // stretch can bridge two areas found apart.
-        loop {
-            match joined.iter().position(|j| j.near(&s, gap)) {
-                Some(i) => {
-                    let j = joined.swap_remove(i);
-                    s.absorb(j);
-                }
-                None => break,
-            }
+        while let Some(i) = joined.iter().position(|j| j.near(&s, gap)) {
+            let j = joined.swap_remove(i);
+            s.absorb(j);
         }
         joined.push(s);
     }
