@@ -124,6 +124,8 @@ mod platform_identity;
 mod program;
 #[path = "ramp_above_cut.rs"]
 mod ramp_above_cut;
+#[path = "ramp_axis_descent.rs"]
+mod ramp_axis_descent;
 #[path = "ramp_follows.rs"]
 mod ramp_follows;
 #[path = "ramp_load.rs"]
