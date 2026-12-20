@@ -74,7 +74,7 @@ Material left, a warning
 : "Material left (operation 'Finish'): some moves leave up to 0.2143 mm of material, more than the tolerance, because the surface changes faster than the path can follow." Tick **Deviation colours** in the **Simulate** step to see where.
 
 Tool load, a warning
-: "Tool load (operation 'Finish', tool 'Z1 ball 3.175x22'): limit tool load left 8 heavy stretches shorter than three tool diameters as they are, the deepest at X 16.589, A 360.8°, with 20.295 mm of stock over the pass where the largest cut section allows 2.000 mm. Relieving so short a stretch would only peck at it; rough it first or lower the stepover there." The roughing has two **Tool load** warnings of its own. Read them all: they name places where the tool meets more stock than its cutting data allows for.
+: "Tool load (operation 'Finish', tool 'Z1 ball 3.175x22'): limit tool load left 8 heavy stretches shorter than three tool diameters as they are, the deepest with the tool tip at X 16.589, A 360.8°, with 20.295 mm of stock over the pass where the largest cut section allows 2.000 mm. Relieving so short a stretch would only peck at it; rough it first or lower the stepover there." The roughing has two **Tool load** warnings of its own. Read them all: they name places where the tool meets more stock than its cutting data allows for.
 
 The finish also says that it drops the tool on "the STEP part's exact faces, to within 0.0001 mm", while the roughing uses the tessellation.
 

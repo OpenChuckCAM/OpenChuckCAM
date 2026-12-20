@@ -51,7 +51,7 @@ How much is that? When face-flow finishing was built, the five floors of this bl
 
 The setup's totals say "Floor finish: 5640 mm³ removed in 2295 moves". The stock is not roughed in this example, so most of that is stock above the floor, not finishing allowance.
 
-The Results also have a **Tool load** warning, the second orange line in Figure 2: "Tool load (operation 'Floor finish', tool '3 mm ball'): 1621 stretches of the path have a cut section (the material removed per millimetre the cutting edge in the material travels) above 6.00 mm² ... The heaviest has a cut section of 34.59 mm² at X 59.504, A 2.6 (move 188) ...". The stock is not roughed in this example, so the tool meets the whole depth of it. On your own part, rough first, and judge the load before you run anything.
+The Results also have a **Tool load** warning, the second orange line in Figure 2: "Tool load (operation 'Floor finish', tool '3 mm ball'): 1621 stretches of the path have a cut section (the material removed per millimetre the cutting edge in the material travels) above 6.00 mm² ... The heaviest has a cut section of 34.59 mm² with the tool tip at X 59.504, A 2.6 (move 188) ...". The stock is not roughed in this example, so the tool meets the whole depth of it. On your own part, rough first, and judge the load before you run anything.
 
 ## 3. Set a scallop height instead
 

@@ -204,8 +204,8 @@ Generated G-code must be verified by the user before it is run on a machine. Ope
 Before that, on standard error, it prints what the run found, each at its level, then the checks that did not stop the export:
 
 ```text
-warning: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): limit tool load left 3 heavy stretches shorter than three tool diameters as they are, the deepest at X 62.879, A 9557.5°, with 4.211 mm of stock over the pass where the largest cut section allows 2.000 mm. ...
-warning: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): limit tool load could not keep 2 heavy stretches within the largest cut section of 6.35 mm²: cut in two layers of half the Stepdown, the worst at X 21.790, A 2447.5° still takes 2.277 mm where 2.000 mm is allowed. Take a smaller Stepdown or Stepover there.
+warning: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): limit tool load left 3 heavy stretches shorter than three tool diameters as they are, the deepest with the tool tip at X 62.879, A 9557.5°, with 4.211 mm of stock over the pass where the largest cut section allows 2.000 mm. ...
+warning: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): limit tool load could not keep 2 heavy stretches within the largest cut section of 6.35 mm²: cut in two layers of half the Stepdown, the worst with the tool tip at X 21.790, A 2447.5° still takes 2.277 mm where 2.000 mm is allowed. Take a smaller Stepdown or Stepover there.
 note: Feed limit (operation 'Rough'): 13234 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 11.0 mm/min to stay within the machine's capabilities.
 note: Feed limit (operation 'Finish'): 19443 moves were limited by the machine's feed limits. In the worst case the target was 500.0 mm/min, but the move was reduced to 0.5 mm/min to stay within the machine's capabilities.
 note: Shoulders (operation 'Rough'): the part has a step across the rotary axis (a shoulder facing along X): the tool makes one extra turn round the axis, without moving along it, at X 49.889, so the shoulder keeps only the stock to leave.
