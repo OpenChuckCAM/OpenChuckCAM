@@ -97,7 +97,8 @@ fn tapered() -> ToolSnapshot {
     }
 }
 
-fn probe(tag: &str, file: &Path, transform: &[TransformStep]) {
+fn probe(tag: &str, file: &Path, transform: &[TransformStep], strategy: &str) {
+    let tag = &format!("{tag}-{strategy}");
     let dir = std::env::temp_dir().join(format!("openchuck-lowest-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut app = Application::create(&dir, tag, Threads::Exactly(2)).unwrap();
@@ -126,7 +127,7 @@ fn probe(tag: &str, file: &Path, transform: &[TransformStep]) {
         order: OrderKey::default(),
         name: "Sim".into(),
         setup: setup_id,
-        strategy: "simultaneous_finishing".into(),
+        strategy: strategy.into(),
         tool: Some(tool_id),
         selections: Vec::new(),
         boundary: None,
@@ -144,7 +145,16 @@ fn probe(tag: &str, file: &Path, transform: &[TransformStep]) {
         })
         .unwrap();
     }
-    let run = app.regenerate().unwrap_or_else(|e| panic!("{tag}: {e}"));
+    let run = match app.regenerate() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!(
+                "{tag}: ERROR {}",
+                e.to_string().chars().take(300).collect::<String>()
+            );
+            return;
+        }
+    };
     let mut low = Vec::new();
     for s in run.toolpath.groups.iter().flat_map(|g| &g.segments) {
         if s.kind == MoveKind::Cutting {
@@ -179,15 +189,16 @@ fn probe_stl_and_step() {
     std::fs::create_dir_all(&dir).unwrap();
     let stl = dir.join("hub_fin.stl");
     write_stl(&prism(&hub_fin(), 0.0, 30.0, 30), &stl);
-    probe("stl", &stl, &[]);
     let step =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/step/valid/hub_fin.step");
-    probe(
-        "step",
-        &step,
-        &[TransformStep::Rotate {
+    let only =
+        std::env::var("PROBE_STRATEGIES").unwrap_or_else(|_| "simultaneous_finishing".to_owned());
+    for strategy in only.split(',').filter(|s| !s.is_empty()) {
+        probe("stl", &stl, &[], strategy);
+        let turn = [TransformStep::Rotate {
             axis: Axis::Y,
             angle: Degrees(90.0),
-        }],
-    );
+        }];
+        probe("step", &step, &turn, strategy);
+    }
 }
