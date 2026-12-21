@@ -16,7 +16,7 @@
 The owner's screenshot is the blisk of the #786 owner check, operation 2, face flow on the hub floor, at the end where the floor meets a shoulder. The strategies all build their entries in the same place (`openchuck-path`, `assemble`), so the causes are not particular to face flow. Three were found:
 
 1. **The wall of a slot already cut** (roughing in layers, and any strategy cutting beside its own earlier pass). A layer above cut a slot of the tool's own width. The cells the stock and the cut record are read in are only counted as cut where they are wholly cut, so the wall is read a cell inside the tool's edge, and the ramp of the next layer started above the top of the wall. It grew with each layer.
-2. **A skin on a shoulder beside the pass** (the screenshot; any finishing after a roughing that leaves stock). Roughing left 0.3 mm on the shoulder. The finishing ball runs against the shoulder itself, so 0.3 mm of its edge is in the skin all the way up. The stock under the tip was about 0.5 mm deep; the ramp started above the top of the shoulder, about 5 mm up, and took 16 legs to come down.
+2. **A skin on a shoulder beside the pass** (the screenshot; any finishing after a roughing that leaves stock). Roughing left 0.3 mm on the shoulder. The finishing ball runs against the shoulder itself, so 0.3 mm of its edge is in the skin all the way up. The stock under the tip was about 0.5 mm deep; the ramp started above the top of the shoulder, 5.9 mm above the cut, and took 16 legs to come down.
 3. **Taller stock further along the pass** (face flow, pencil, simultaneous). A leg may be 14 mm long with a 3 mm tool at 3 degrees (decision 0695). The start was above the tallest stock anywhere under that stretch, such as an uncut step.
 
 ![The three causes: the wall of a slot already cut, the skin on a shoulder, and taller stock further along the pass](0770-a-ramp-starts-above-the-stock-it-enters.svg)
@@ -55,7 +55,7 @@ flowchart TD
 
 ## Consequences
 
-- On its way down to the ramp the tool may cut, with its edge and at the plunge feed, a strip up to a quarter of its radius wide (0.375 mm for a 3 mm tool) and as deep as the stock beside it. **This is the part of the rule for the owner to weigh:** a ramp used to descend through such a strip in steps.
+- On its way down to the ramp the tool may cut, with its edge and at the plunge feed, a strip up to a quarter of its radius wide (0.375 mm for a 3 mm tool) and as deep as the stock beside it. **This is the part of the rule for the owner to weigh:** a ramp used to descend through such a strip in steps. The largest case seen is the blisk's swarf pass, which now feeds 10.2 mm straight down with the 0.3 mm roughing skin at the tool's side. The ramp notes give the depth per traverse of the ramp, not the depth of this feed.
 - Passes stepped over by less than a quarter of the radius beside an earlier pass meet only such a strip, so their ramps are short.
 - Where the legs stop short of taller stock, the pass meets that stock at its full depth, as it does after a plunge. Before, the ramp had cut down through the first part of it.
 - A skin thicker than a quarter of the tool radius still starts the ramp above it.
@@ -63,3 +63,38 @@ flowchart TD
 
 ## Verification
 
+Environment: Linux container, 4 cores, release builds. Before: the nightly of `main` at `73d66bff` (0.93.0), the build of the owner's comment. After: this change on the same commit. LinuxCNC post.
+
+**What the screenshot shows.** Face flow, hub floor. How far above the pass's first cut point each ramp starts, read from the two programs; the approach distance is 1 mm of it.
+
+| Passes | Start | Before | After |
+| --- | --- | --- | --- |
+| 3, 5, 7, 9, 11 | at the shoulder | 5.93 to 5.95 mm, 16 legs | 1.50 mm, 4 legs |
+| 1 (beside the blade) | at the shoulder | 6.11 mm, 16 legs | 6.11 mm, 10 legs |
+| 2, 4, 6, 8, 10 | at the free end | 3.04 to 3.76 mm | 2.10 to 2.13 mm |
+| 12 (beside the blade) | at the free end | 7.12 mm | 2.70 mm |
+
+Pass 1 stays high under item 6: stock left beside the blade stands under the tool within a tool radius of its start.
+
+**The blisk of the owner check, all six operations.**
+
+| Operation | Moves before | Moves after | Cut time before | Cut time after |
+| --- | --- | --- | --- | --- |
+| Rough | 191,050 | 99,175 | 87,970 s | 42,267 s |
+| Face flow, hub floor | 8,204 | 4,581 | 699 s | 329 s |
+| Pencil, whole part | 11,249 | 5,611 | 972 s | 436 s |
+| Simultaneous, blade wall | 20,117 | 16,647 | 4,037 s | 3,236 s |
+| Simultaneous, hub floor | 68,773 | 56,033 | 2,114 s | 1,201 s |
+| Swarf, blade wall | 317 | 104 | 95.7 s | 29.4 s |
+
+`openchuck-cli simulate` on it passes: deepest overcut 0.0558 mm, the swarf pass's known figure and the owner check's, and no rapid removes material.
+
+**Tests** (`openchuck-path`, `tests/ramp_above_cut.rs`; each fails on `73d66bff`):
+
+- `req_op_11_a_ramp_down_a_slot_starts_above_its_floor_not_its_walls` (cause 1; ball and flat, 6 and 3 mm);
+- `req_op_11_req_op_12_a_ramp_beside_a_shoulder_s_skin_starts_above_the_stock_under_the_tool` (cause 2: a 0.3 mm skin is fed past with the rapid stopped above it; a 0.6 mm skin still starts the ramp above it);
+- `req_op_11_req_op_12_a_ramp_before_taller_stock_starts_above_the_stock_it_enters` (cause 3).
+
+Unit tests: `req_op_11_req_op_12_a_ramp_s_stretch_stops_before_taller_stock`, `req_op_11_legs_stay_within_the_stretch_the_start_was_measured_over` and `req_op_11_legs_are_counted_over_the_stretch_they_use_not_the_whole_pass`.
+
+**Not verified:** no machine was run, so the straight feed past a skin (item 2) has not been tried in material.
