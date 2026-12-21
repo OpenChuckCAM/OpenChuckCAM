@@ -3549,3 +3549,108 @@ fn req_op_30_req_op_11_swarf_with_stock_to_leave_keeps_the_flank_cut_and_leaves_
         "the upper wall is {upper} mm from the allowance"
     );
 }
+
+/// A box as a mesh surface: X, Y and Z ranges.
+fn block(x: (f64, f64), y: (f64, f64), z: (f64, f64)) -> MeshSurface {
+    MeshSurface::new(&openchuck_testkit::parts::prism(
+        &[(y.0, z.0), (y.1, z.0), (y.1, z.1), (y.0, z.1)],
+        x.0,
+        x.1,
+        2,
+    ))
+    .unwrap()
+}
+
+/// Points on the faces of a box, about 0.25 mm apart.
+fn box_samples(x: (f64, f64), y: (f64, f64), z: (f64, f64)) -> Vec<Point3> {
+    let grid = |r: (f64, f64)| -> Vec<f64> {
+        let n = (((r.1 - r.0) / 0.25).ceil() as usize).max(1);
+        (0..=n)
+            .map(|i| r.0 + (r.1 - r.0) * i as f64 / n as f64)
+            .collect()
+    };
+    let mut out = Vec::new();
+    for &a in &grid(x) {
+        for &b in &grid(y) {
+            for &c in &grid(z) {
+                let edge = |v: f64, r: (f64, f64)| (v - r.0).abs() < 1e-9 || (v - r.1).abs() < 1e-9;
+                if edge(a, x) || edge(b, y) || edge(c, z) {
+                    out.push(Point3::new(a, b, c));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn req_op_30_req_op_07_swarf_with_a_step_and_a_clamp_beside_the_tool_cuts_into_neither() {
+    // The tool's cylindrical part above its taper stands 0.17 mm from an
+    // unselected step (a neighbour face) on the wall side of the pose at +X
+    // and from a check-set clamp on the wall side of the pose at -X. Slid
+    // 0.4 mm towards the wall by a lift of 3.8 mm, it would reach both.
+    let (model, tool) = deep_cone();
+    let f = Fixture::brep(&model, tool.clone());
+    let step = ((36.0, 39.5), (-1.5, 1.5), (3.0, 6.0));
+    let clamp = ((20.5, 26.0), (-1.5, 1.5), (3.0, 6.0));
+    let step_surface = block(step.0, step.1, step.2);
+    let clamp_surface = block(clamp.0, clamp.1, clamp.2);
+    let selected = BrepSurface::new(&model).unwrap();
+    let _ = &selected;
+    let region = RegionConstraint {
+        neighbours: Some(&step_surface),
+        check: Some(&clamp_surface),
+        ..RegionConstraint::default()
+    };
+    let make = |extra: &[(&str, ParameterValue)]| {
+        run(|ctx| generate_in_region(&Swarf, &f.input(), &region, &values(extra), ctx)).unwrap()
+    };
+    let outline = Outline::new(&tool);
+    let part = samples(&model, 120, 24, 0.0);
+    let step_points = box_samples(step.0, step.1, step.2);
+    let clamp_points = box_samples(clamp.0, clamp.1, clamp.2);
+    let worst = |path: &openchuck_path::GeneratedPath| {
+        let swept = motion(&cutting_poses(&path.group), 8);
+        let least = |points: &[Point3]| {
+            points
+                .iter()
+                .map(|q| best_clearance(&outline, &swept, *q))
+                .fold(f64::INFINITY, f64::min)
+        };
+        (least(&part), least(&step_points), least(&clamp_points))
+    };
+    let free = make(&[]);
+    let (_, free_step, free_clamp) = worst(&free);
+    let held = make(&tip_limit(-13.0));
+    let (wall, step_clear, clamp_clear) = worst(&held);
+    let poses = cutting_poses(&held.group);
+    let reach = |p: &ToolPose| (p.tip.x - BOSS_X).hypot(p.tip.y);
+    let slid = cutting_poses(&free.group)
+        .iter()
+        .zip(&poses)
+        .filter(|(a, b)| reach(a) - reach(b) > 0.2)
+        .count();
+    // Without the step and the clamp known to the operation the same slide
+    // does reach them: the check is what keeps the tool out.
+    let blind = run(|ctx| generate(&Swarf, &f.input(), &values(&tip_limit(-13.0)), ctx)).unwrap();
+    let (_, blind_step, blind_clamp) = worst(&blind);
+    assert!(
+        blind_step < -0.1 && blind_clamp < -0.1,
+        "{blind_step} {blind_clamp}"
+    );
+    // The path with the step and the clamp known: the tip is held at the
+    // limit, the poses beside them are lifted only and the rest slid, and
+    // the independent checker finds no pose cutting the whole part, the
+    // step or the clamp.
+    assert!((lowest_tip(&f, &held.group) + 13.0).abs() < 1e-6);
+    assert!(
+        slid > 0 && slid < poses.len(),
+        "{slid} of {} slid",
+        poses.len()
+    );
+    assert!(wall >= -TOL, "the wall is cut {wall}");
+    assert!(step_clear > 0.0, "the step is cut: {step_clear}");
+    assert!(clamp_clear > 0.0, "the clamp is cut: {clamp_clear}");
+    assert!(free_step > 0.0 && free_clamp > 0.0);
+    assert!(!held.unreached.is_empty(), "the lifted poses are listed");
+}
