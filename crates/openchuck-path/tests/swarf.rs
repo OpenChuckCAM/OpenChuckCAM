@@ -3610,7 +3610,7 @@ fn req_op_30_req_op_07_swarf_with_a_step_and_a_clamp_beside_the_tool_cuts_into_n
     let step_points = box_samples(step.0, step.1, step.2);
     let clamp_points = box_samples(clamp.0, clamp.1, clamp.2);
     let worst = |path: &openchuck_path::GeneratedPath| {
-        let swept = motion(&cutting_poses(&path.group), 8);
+        let swept = motion(&cutting_poses(&path.group), FINE);
         let least = |points: &[Point3]| {
             points
                 .iter()
@@ -3653,4 +3653,51 @@ fn req_op_30_req_op_07_swarf_with_a_step_and_a_clamp_beside_the_tool_cuts_into_n
     assert!(clamp_clear > 0.0, "the clamp is cut: {clamp_clear}");
     assert!(free_step > 0.0 && free_clamp > 0.0);
     assert!(!held.unreached.is_empty(), "the lifted poses are listed");
+}
+
+/// The motion checked between the poses 64 times finer than the poses are
+/// apart (about 0.01 mm of travel on these parts), against the slide check's
+/// poses at most a quarter of the tool's radius apart.
+const FINE: usize = 64;
+
+#[test]
+fn req_op_30_req_op_07_swarf_where_the_rulings_do_not_run_along_the_flank_cuts_no_more_than_without_the_limit()
+ {
+    // A tapered tool of 8 degrees on a 6 degree cone, and one of 6 degrees on
+    // a 4 degree cone: the rulings lean 2 degrees from the flank, so swarf's
+    // own path overcuts by 0.11 mm along the axis. With the limit on, a pose
+    // is slid only where the slid tool cuts no more than swarf's own does;
+    // the rest are lifted only and listed. Checked finely on the exact cone.
+    let cases: [(f64, RevolvedProfile); 2] = [(6.0, tapered(8.0)), (4.0, tapered(6.0))];
+    for (draft, tool) in cases {
+        let model = draft_cone(BOSS_X, 10.0, draft.to_radians(), -16.0, -10.0);
+        let f = Fixture::brep(&model, tool.clone());
+        let outline = Outline::new(&tool);
+        let finely = |path: &openchuck_path::GeneratedPath| {
+            let swept = motion(&cutting_poses(&path.group), FINE);
+            samples(&model, 120, 24, 0.0)
+                .into_iter()
+                .map(|q| best_clearance(&outline, &swept, q))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let free = generated(&f, &[]);
+        let held = generated(&f, &tip_limit(-13.0));
+        assert!(lowest_tip(&f, &free.group) < -16.0);
+        assert!((lowest_tip(&f, &held.group) + 13.0).abs() < 1e-6);
+        // Swarf's own overcut, and the limited path's: no deeper.
+        let (own, now) = (-finely(&free), -finely(&held));
+        assert!(own > TOL, "swarf's own overcut {own}");
+        assert!(
+            now <= own + 1e-6,
+            "the limited path cuts {now}, swarf's own {own}"
+        );
+        let reach = |p: &ToolPose| (p.tip.x - BOSS_X).hypot(p.tip.y);
+        let slid = cutting_poses(&free.group)
+            .iter()
+            .zip(cutting_poses(&held.group))
+            .filter(|(a, b)| reach(a) - reach(b) > 0.05)
+            .count();
+        assert!(slid > 0 && slid < 129, "{slid} of 129 poses slid");
+        assert_eq!(held.unreached.len(), 1, "{:?}", held.unreached);
+    }
 }

@@ -352,3 +352,73 @@ fn req_op_30_req_op_12_where_the_flank_cut_it_the_tool_keeps_cutting_and_cuts_no
         g.at
     );
 }
+
+/// The poses along every fed move of `path`, the machine's X, Y, Z and A
+/// moving together, no more than `spacing` mm of tool travel apart: far
+/// finer than the quarter of the tool's radius the slide check samples at.
+fn along_moves(f: &Fixture, path: &GeneratedPath, spacing: f64, x: (f64, f64)) -> Vec<Pose> {
+    let mut out = Vec::new();
+    let mut from = path.group.start;
+    for s in &path.group.segments {
+        let to = s.end;
+        if matches!(
+            s.kind,
+            MoveKind::Cutting | MoveKind::Plunge | MoveKind::LeadIn
+        ) {
+            let (p0, p1) = (
+                f.rotary.to_axis(from.tip, from.a),
+                f.rotary.to_axis(to.tip, to.a),
+            );
+            let far = p0.across.hypot(p0.height).max(p1.across.hypot(p1.height)) + 3.0;
+            let travel = (p1.along - p0.along)
+                .hypot(p1.across - p0.across)
+                .hypot(p1.height - p0.height)
+                + (to.a.0 - from.a.0).to_radians().abs() * far;
+            let n = ((travel / spacing).ceil() as usize).clamp(1, 400);
+            for k in 1..=n {
+                let t = k as f64 / n as f64;
+                let a = Degrees(from.a.0 + (to.a.0 - from.a.0) * t);
+                let at = openchuck_path::rotary::AxisPosition {
+                    along: p0.along + (p1.along - p0.along) * t,
+                    across: p0.across + (p1.across - p0.across) * t,
+                    height: p0.height + (p1.height - p0.height) * t,
+                };
+                let tip = f.rotary.to_model(at, a);
+                if (x.0..x.1).contains(&tip.x) {
+                    out.push(Pose {
+                        tip,
+                        axis: f.rotary.tool_axis(a).get(),
+                    });
+                }
+            }
+        }
+        from = to;
+    }
+    out
+}
+
+#[test]
+fn req_op_30_req_op_12_between_the_slide_checks_samples_the_path_cuts_nothing_either() {
+    // The slide check samples poses along a move at most a quarter of the
+    // tool's radius (0.75 mm here) apart. The independent checker looks
+    // every 0.1 mm of tool travel, between those samples, against the
+    // exact part.
+    let length = 10.0;
+    let f = fixture(length);
+    let part = HubFin { length };
+    let outline = Outline::new(&f.tool);
+    let free = path(&f, &SimultaneousFinishing, &values(2.0, None));
+    let held = path(&f, &SimultaneousFinishing, &values(2.0, Some(LIMIT)));
+    let allowed: f64 = 0.01 + 0.004;
+    let fine_free = along_moves(&f, &free, 0.1, (1.0, length - 1.0));
+    let fine_held = along_moves(&f, &held, 0.1, (1.0, length - 1.0));
+    assert!(fine_held.len() > 1000, "{} poses", fine_held.len());
+    let own = max_gouge(&outline, &part, &fine_free, 0.2).depth;
+    let now = max_gouge(&outline, &part, &fine_held, 0.2);
+    assert!(
+        now.depth <= allowed.max(own),
+        "between samples the tool cuts {:.4} mm into the part at {:?} (without the limit {own:.4})",
+        now.depth,
+        now.at
+    );
+}
