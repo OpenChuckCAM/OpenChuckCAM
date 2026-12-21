@@ -2216,17 +2216,11 @@ fn under_tool_entry(
         Some(less) => less,
         None => stock.stock,
     };
-    let bounded = gives_top(model, b.profile, tip, up);
-    // Lines bound nothing between them: a record with no top over the cutter
-    // to bound the rest does not lower a ramp's start.
-    if stock.less.is_some() && !bounded {
-        return Some(whole);
-    }
     let within = UNDER_TOOL * b.profile.cutting_radius();
     // The pass's own stock is probed along fewer lines, as its footprint is:
     // what stands between them is bounded from the discs.
     let (rings, rays) = if stock.wide {
-        (2, 8)
+        (1, 8)
     } else {
         (SWEPT_RINGS, SWEPT_RAYS)
     };
@@ -2236,9 +2230,24 @@ fn under_tool_entry(
         rays,
         enough: whole,
     };
-    let lines = swept_lines_within(model, b.profile, tip, down, travel, &how);
+    let cast = || swept_lines_within(model, b.profile, tip, down, travel, &how);
+    let (lines, own) = match stock.less {
+        Some(less) => less.probe(cast),
+        None => (cast(), None),
+    };
     // Never nearer than the whole width's answer: nothing more to find.
     if lines.is_some_and(|l| l <= whole) {
+        return Some(whole);
+    }
+    // Where the record lowers nothing the lines find in the pass's own
+    // stock, the probe is the stock's own, as for its whole width.
+    if stock.wide && stock.less.is_some() && lines == own {
+        return lines;
+    }
+    let bounded = gives_top(model, b.profile, tip, up);
+    // Lines bound nothing between them: a record with no top over the cutter
+    // to bound the rest does not lower a ramp's start.
+    if stock.less.is_some() && !bounded {
         return Some(whole);
     }
     let discs = bounded
