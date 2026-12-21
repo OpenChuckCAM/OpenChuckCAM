@@ -19,7 +19,9 @@ use openchuck_path::{
     GeneratedPath, IndexedFinishing, MeshSurface, ParameterValue, SimultaneousFinishing, Strategy,
     topic,
 };
-use openchuck_testkit::parts::prism;
+use openchuck_testkit::gouge::{Outline, Pose, max_gouge, min_clearance};
+use openchuck_testkit::parts::{RadialPart, prism};
+use openchuck_types::ir::MoveKind;
 use openchuck_types::tool::ToolShape;
 use openchuck_types::units::{Degrees, Millimetres};
 
@@ -264,4 +266,89 @@ fn req_op_30_req_op_16_every_strategy_offers_the_limit_off_by_default() {
             "{name}: no {LOWEST_TIP_Z}"
         );
     }
+}
+
+/// The hub with its fin as an exact radial part, for the independent
+/// checker: along a ray at `angle` from +Y towards +Z the material runs
+/// from the axis to the hub's radius, or, near the fin's direction (+Z),
+/// out to where the ray leaves the fin's side or its end face.
+struct HubFin {
+    length: f64,
+}
+
+impl RadialPart for HubFin {
+    fn name(&self) -> &'static str {
+        "hub with a fin"
+    }
+
+    fn x_range(&self) -> (f64, f64) {
+        (0.0, self.length)
+    }
+
+    fn radius_at(&self, _x: f64, angle: f64) -> f64 {
+        let t = (angle - std::f64::consts::FRAC_PI_2 + std::f64::consts::PI)
+            .rem_euclid(std::f64::consts::TAU)
+            - std::f64::consts::PI;
+        if t.abs() >= std::f64::consts::FRAC_PI_2 {
+            return 10.0;
+        }
+        let side = if t.sin().abs() > 0.0 {
+            1.0 / t.sin().abs()
+        } else {
+            f64::INFINITY
+        };
+        let end = 35.0 / t.cos();
+        side.min(end).max(10.0)
+    }
+}
+
+#[test]
+fn req_op_30_req_op_12_where_the_flank_cut_it_the_tool_keeps_cutting_and_cuts_nothing_else() {
+    // The owner's answer to Q-138: where the tool is lifted to the Lowest
+    // tip Z and its straight flank was cutting, the tool also moves across
+    // so the flank still cuts the same surface; every moved place is
+    // checked clear of the part. Checked here by the independent checker
+    // against the exact part, not the mesh the path was made on.
+    let length = 10.0;
+    let f = fixture(length);
+    let part = HubFin { length };
+    let outline = Outline::new(&f.tool);
+    let limited = path(&f, &SimultaneousFinishing, &values(2.0, Some(LIMIT)));
+    let ends: Vec<_> = limited
+        .group
+        .segments
+        .iter()
+        .filter(|s| matches!(s.kind, MoveKind::Cutting | MoveKind::Plunge))
+        .filter(|s| (1.0..length - 1.0).contains(&s.end.tip.x))
+        .collect();
+    let pose = |s: &&openchuck_types::ir::Segment| Pose {
+        tip: s.end.tip,
+        axis: s.end.axis.get(),
+    };
+    let cuts: Vec<Pose> = ends.iter().map(pose).collect();
+    // The tips held at the limit.
+    let held: Vec<Pose> = ends
+        .iter()
+        .filter(|s| (f.rotary.to_axis(s.end.tip, s.end.a).height - LIMIT).abs() < 1e-6)
+        .map(pose)
+        .collect();
+    // The default tolerance, and the mesh's chord error on the hub (120
+    // segments of radius 10: 0.0034 mm).
+    let allowed = 0.01 + 0.004;
+    let touching = held
+        .iter()
+        .filter(|p| min_clearance(&outline, &part, p, 0.05).abs() <= allowed)
+        .count();
+    assert!(
+        touching > 50,
+        "only {touching} of the {} tips held at the limit still cut the part",
+        held.len()
+    );
+    let g = max_gouge(&outline, &part, &cuts, 0.1);
+    assert!(
+        g.depth <= allowed,
+        "the tool cuts {:.4} mm into the part at {:?}",
+        g.depth,
+        g.at
+    );
 }

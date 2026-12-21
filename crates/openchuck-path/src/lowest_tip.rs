@@ -5,12 +5,25 @@
 //! reach, in millimetres in machine Z from the rotary axis (negative below
 //! it). The shared services apply it once, to the strategy's passes before
 //! they are assembled: every cut point whose tip would be lower is lifted
-//! along the tool axis to the limit, with its contact point.
+//! along the tool axis to the limit.
 //!
-//! Lifting never cuts into the part. The tool is always along machine Z, so
-//! a lift moves the whole tool straight up, away from where it touched; and
-//! under the monotone rule of the tool profile (decision record 0014) no tool
-//! gets narrower going up, so no part of it moves into material it was not
+//! **Keeping the surface** (the owner's answer to Q-138). Where the point's
+//! contact is on a straight piece of the tool's profile (the taper of a
+//! tapered tool, the side of a cylindrical one) and stays on it after the
+//! lift, the tool also moves across its axis so it slides along that
+//! piece's own line: the contact stays on the tool with the same normal, so
+//! the same surface point is still cut, at the same height. The moved tool
+//! and every move to and from it are checked against the part as the
+//! strategies place their points (the tool dropped along its axis touches
+//! no higher than its tip, within the tolerance); where a check fails, the
+//! point is lifted only. Where the tip's own shape (a ball, a corner radius,
+//! a flat end) does the cutting, no slide keeps the surface.
+//!
+//! **Lifting only.** A point that is not kept is lifted, with its contact
+//! point, and needs no check: the tool is always along machine Z, so a lift
+//! moves the whole tool straight up, away from where it touched; and under
+//! the monotone rule of the tool profile (decision record 0014) no tool gets
+//! narrower going up, so no part of it moves into material it was not
 //! already clear of. A lifted point no longer touches the surface: where it
 //! is lifted by more than the operation's tolerance, the material it would
 //! have cut is left, and those places are reported as unreached areas with a
@@ -20,9 +33,12 @@
 //! setting existed keeps its program byte for byte (GC-07).
 
 use crate::assemble::{MAX_UNREACHED_POINTS, Unreached, UnreachedReason};
+use crate::cutter::ToolLine;
 use crate::notice::{Level, Notice, topic};
 use crate::params::{ParameterKind, ParameterSpec, Parameters, Unit};
 use crate::strategy::{Pass, StrategyInput};
+use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
+use openchuck_types::units::Degrees;
 
 /// The names of the Lowest tip settings.
 pub mod parameter {
@@ -40,10 +56,12 @@ pub(crate) fn specs() -> Vec<ParameterSpec> {
             name: parameter::LIMIT_TIP_Z.to_owned(),
             label: "Limit tip depth".to_owned(),
             description: "Keep the tool tip at or above the Lowest tip Z. Where a pass would \
-                          take it lower, the tool is lifted straight up to that height, which \
-                          never cuts into the part; any material that leaves is listed in a \
-                          warning. Use it to keep the holder and collet of a long or tapered \
-                          tool away from the stock."
+                          take it lower, the tool is lifted to that height; where its tapered or \
+                          straight side was cutting, it also moves sideways so that side keeps \
+                          cutting the same surface, checked clear of the part. Where the tip \
+                          itself was cutting, the material left is listed in a warning. Use it \
+                          to keep the holder and collet of a long or tapered tool away from the \
+                          stock."
                 .to_owned(),
             kind: ParameterKind::Flag { default: false },
         },
@@ -137,74 +155,308 @@ pub(crate) struct Applied {
     pub warning: Option<Notice>,
 }
 
+/// How one cut point stands against the limit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Plan {
+    /// At or above the limit: unchanged.
+    Untouched,
+    /// Lifted along the tool axis by the amount, no longer touching where
+    /// it touched.
+    Lifted(f64),
+    /// Lifted by the amount and moved across the tool axis by the vector, so
+    /// the same straight flank of the tool still touches the same point of
+    /// the part (a vector of zero for a straight side, which a lift alone
+    /// keeps touching).
+    Kept(f64, Vec3),
+}
+
 /// Lifts every cut point of `passes` whose tip is below `limit` in machine Z
-/// to it, along the tool axis, and reports where that leaves material
-/// (lifts of more than `tolerance`). `stepover` sizes the areas reported.
+/// to it, keeps cutting the surface where the tool's straight flank cut it
+/// and the moved tool is proven clear of the part, and reports where the
+/// rest leaves material (lifts of more than `tolerance`). `stepover` sizes
+/// the areas reported.
 pub(crate) fn apply(
-    mut passes: Vec<Pass>,
+    passes: Vec<Pass>,
     input: &StrategyInput<'_>,
     limit: f64,
     tolerance: f64,
     stepover: f64,
 ) -> Applied {
+    // Each pass is planned alone, so the result is the same at any thread
+    // count (NFR-06).
+    let planned: Vec<(Pass, Vec<Plan>)> = crate::parallel::map_each_in_order(&passes, |pass| {
+        let plans = plan_pass(pass, input, limit, tolerance);
+        (moved(pass, &plans, input), plans)
+    });
     let mut stretches: Vec<Stretch> = Vec::new();
-    for pass in &mut passes {
+    let mut out = Vec::with_capacity(planned.len());
+    for (pass, plans) in planned {
         let mut open: Option<Stretch> = None;
-        let mut previous: Option<openchuck_types::geometry::Point3> = None;
-        for point in &mut pass.points {
-            let height = input.rotary.to_axis(point.tip, point.a).height;
-            let lift = limit - height;
-            let contact = point.contact;
-            if lift > 0.0 {
-                let up = input.rotary.tool_axis(point.a).get() * lift;
-                point.tip = point.tip + up;
-                point.contact = point.contact + up;
-            }
-            if lift > tolerance {
-                let step = previous.map_or(0.0, |p| (contact - p).length());
-                let c = [contact.x, contact.y, contact.z];
-                let s = open.get_or_insert_with(|| Stretch {
-                    lo: c,
-                    hi: c,
-                    x: (point.tip.x, point.tip.x),
-                    angles: Vec::new(),
-                    length: 0.0,
-                    lift: 0.0,
-                    points: Vec::new(),
-                });
-                for (k, v) in c.iter().enumerate() {
-                    if let Some(l) = s.lo.get_mut(k) {
-                        *l = l.min(*v);
+        let mut previous: Option<Point3> = None;
+        for (point, plan) in pass.points.iter().zip(&plans) {
+            // Where the tool touched the part before the limit moved it.
+            let contact = match *plan {
+                Plan::Lifted(lift) => point.contact + input.rotary.tool_axis(point.a).get() * -lift,
+                _ => point.contact,
+            };
+            match *plan {
+                Plan::Lifted(lift) if lift > tolerance => {
+                    let step = previous.map_or(0.0, |p| (contact - p).length());
+                    let c = [contact.x, contact.y, contact.z];
+                    let s = open.get_or_insert_with(|| Stretch {
+                        lo: c,
+                        hi: c,
+                        x: (point.tip.x, point.tip.x),
+                        angles: Vec::new(),
+                        length: 0.0,
+                        lift: 0.0,
+                        points: Vec::new(),
+                    });
+                    for (k, v) in c.iter().enumerate() {
+                        if let Some(l) = s.lo.get_mut(k) {
+                            *l = l.min(*v);
+                        }
+                        if let Some(h) = s.hi.get_mut(k) {
+                            *h = h.max(*v);
+                        }
                     }
-                    if let Some(h) = s.hi.get_mut(k) {
-                        *h = h.max(*v);
+                    s.x = (s.x.0.min(point.tip.x), s.x.1.max(point.tip.x));
+                    s.angles.push(point.a.0.rem_euclid(TURN));
+                    if s.points.is_empty() {
+                        s.length = 0.0;
+                    } else {
+                        s.length += step;
+                    }
+                    s.lift = s.lift.max(lift);
+                    s.points.push(contact);
+                }
+                _ => {
+                    if let Some(s) = open.take() {
+                        stretches.push(s);
                     }
                 }
-                s.x = (s.x.0.min(point.tip.x), s.x.1.max(point.tip.x));
-                s.angles.push(point.a.0.rem_euclid(TURN));
-                if s.points.is_empty() {
-                    s.length = 0.0;
-                } else {
-                    s.length += step;
-                }
-                s.lift = s.lift.max(lift);
-                s.points.push(contact);
-            } else if let Some(s) = open.take() {
-                stretches.push(s);
             }
             previous = Some(contact);
         }
         if let Some(s) = open.take() {
             stretches.push(s);
         }
+        out.push(pass);
     }
     let unreached = areas(stretches, stepover);
     let warning = warning(&unreached, limit);
     Applied {
-        passes,
+        passes: out,
         unreached,
         warning,
     }
+}
+
+/// `pass` with each point moved as its plan says: lifted along the tool
+/// axis, with its contact point where it is lifted only, and also moved
+/// across the axis where it is kept, its contact point staying on the part.
+fn moved(pass: &Pass, plans: &[Plan], input: &StrategyInput<'_>) -> Pass {
+    let mut pass = pass.clone();
+    for (point, plan) in pass.points.iter_mut().zip(plans) {
+        let up = |lift: f64| input.rotary.tool_axis(point.a).get() * lift;
+        match *plan {
+            Plan::Untouched => {}
+            Plan::Lifted(lift) => {
+                point.tip = point.tip + up(lift);
+                point.contact = point.contact + up(lift);
+            }
+            Plan::Kept(lift, across) => point.tip = point.tip + up(lift) + across,
+        }
+    }
+    pass
+}
+
+/// Each point's plan. A point below the limit by more than the tolerance
+/// whose contact is on a straight flank of the tool that the lift leaves
+/// it on is kept where the moved tool is proven clear of the part, and so
+/// is every move to and from it; any other point below the limit is
+/// lifted, which needs no proof (see the module's text).
+fn plan_pass(pass: &Pass, input: &StrategyInput<'_>, limit: f64, tolerance: f64) -> Vec<Plan> {
+    let mut plans: Vec<Plan> = pass
+        .points
+        .iter()
+        .map(|point| {
+            let lift = limit - input.rotary.to_axis(point.tip, point.a).height;
+            if lift <= 0.0 {
+                return Plan::Untouched;
+            }
+            if lift <= tolerance {
+                return Plan::Lifted(lift);
+            }
+            let axis = input.rotary.tool_axis(point.a);
+            let Some(across) = flank_shift(
+                input.tool,
+                point.tip,
+                axis.get(),
+                point.contact,
+                lift,
+                tolerance,
+            ) else {
+                return Plan::Lifted(lift);
+            };
+            let tip = point.tip + axis.get() * lift + across;
+            if across.length() > 0.0 && !pose_clear(input, tip, axis, tolerance) {
+                return Plan::Lifted(lift);
+            }
+            Plan::Kept(lift, across)
+        })
+        .collect();
+    // A move with a moved end is proven; where it is not, its moved ends
+    // are lifted instead, and the moves beside them proven again, until
+    // every move with a moved end is proven. Each round only lifts, so it
+    // ends.
+    let tip = |i: usize, plans: &[Plan]| -> Option<(Point3, Degrees, bool)> {
+        let point = pass.points.get(i)?;
+        let up = |lift: f64| input.rotary.tool_axis(point.a).get() * lift;
+        Some(match *plans.get(i)? {
+            Plan::Untouched => (point.tip, point.a, false),
+            Plan::Lifted(lift) => (point.tip + up(lift), point.a, false),
+            Plan::Kept(lift, across) => (
+                point.tip + up(lift) + across,
+                point.a,
+                across.length() > 0.0,
+            ),
+        })
+    };
+    let mut proven = vec![false; pass.points.len().saturating_sub(1)];
+    loop {
+        let mut changed = false;
+        for i in 0..proven.len() {
+            let (Some(a), Some(b)) = (tip(i, &plans), tip(i + 1, &plans)) else {
+                continue;
+            };
+            if !(a.2 || b.2) || proven.get(i).copied().unwrap_or(true) {
+                continue;
+            }
+            if move_clear(input, (a.0, a.1), (b.0, b.1), tolerance) {
+                if let Some(slot) = proven.get_mut(i) {
+                    *slot = true;
+                }
+                continue;
+            }
+            for (j, end) in [(i, a), (i + 1, b)] {
+                if end.2
+                    && let Some(plan) = plans.get_mut(j)
+                    && let Plan::Kept(lift, _) = *plan
+                {
+                    *plan = Plan::Lifted(lift);
+                    changed = true;
+                    // The moves beside it are proven again.
+                    for k in [j.wrapping_sub(1), j] {
+                        if let Some(slot) = proven.get_mut(k) {
+                            *slot = false;
+                        }
+                    }
+                }
+            }
+        }
+        if !changed {
+            return plans;
+        }
+    }
+}
+
+/// How far across the tool axis the tool at `tip` along `axis` must move,
+/// once lifted by `lift`, for the straight piece of its profile that touches
+/// `contact` to touch it still: the tool slides along that piece's own line,
+/// which keeps the point on it with the same normal, so the same surface is
+/// cut. Lifting by `lift` along the axis takes the tool `lift` times the
+/// piece's slope (its widening per millimetre of height) across, towards the
+/// contact. `None` where the contact is not on a straight piece within
+/// `tolerance`, the piece is flat (the tool's end), or the lift would carry
+/// the contact past the piece's lower end onto the tip: there the tip's own
+/// shape cuts, and no slide keeps that surface.
+fn flank_shift(
+    profile: &openchuck_types::tool::profile::RevolvedProfile,
+    tip: Point3,
+    axis: Vec3,
+    contact: Point3,
+    lift: f64,
+    tolerance: f64,
+) -> Option<Vec3> {
+    use openchuck_types::tool::profile::ProfilePiece;
+    let w = contact - tip;
+    let h = w.dot(axis);
+    let radial = w - axis * h;
+    let rho = radial.length();
+    if rho <= f64::EPSILON {
+        return None;
+    }
+    let near = tolerance.max(1e-6);
+    profile.pieces().iter().find_map(|piece| {
+        let ProfilePiece::Line { start, end } = *piece else {
+            return None;
+        };
+        let (s, e) = (
+            (start.radius.0, start.height.0),
+            (end.radius.0, end.height.0),
+        );
+        let ((r0, z0), (r1, z1)) = if s.1 <= e.1 { (s, e) } else { (e, s) };
+        if z1 - z0 <= f64::EPSILON {
+            return None;
+        }
+        let slope = (r1 - r0) / (z1 - z0);
+        let on = h >= z0 - near && h <= z1 + near && (r0 + slope * (h - z0) - rho).abs() <= near;
+        (on && h - lift >= z0).then(|| radial * (lift * slope / rho))
+    })
+}
+
+/// Whether the tool at `tip` along `axis` stands clear of the part within
+/// `tolerance`: dropped along its own axis from the spindle side onto the
+/// part, as the strategies place their points, it first touches with its tip
+/// no higher than `tip` plus the tolerance. The drop meets the whole part in
+/// the tool's column, so a tool that would cut anything there fails.
+fn pose_clear(input: &StrategyInput<'_>, tip: Point3, axis: UnitVec3, tolerance: f64) -> bool {
+    input
+        .surface
+        .drop_tool(input.tool, &ToolLine { origin: tip, axis })
+        .is_none_or(|c| c.offset <= tolerance)
+}
+
+/// The most poses a move is checked at between its ends.
+const MAX_MOVE_POSES: usize = 64;
+
+/// Whether the machine's straight move from the tip `from` (model frame,
+/// at its A) to `to` stands clear of the part within `tolerance`: checked
+/// as [`pose_clear`] at poses along it no more than a quarter of the tool's
+/// cutting radius apart, the machine's X, Y, Z and A moving together in
+/// proportion. The ends are checked by the caller.
+fn move_clear(
+    input: &StrategyInput<'_>,
+    from: (Point3, Degrees),
+    to: (Point3, Degrees),
+    tolerance: f64,
+) -> bool {
+    let rotary = input.rotary;
+    let ((t0, a0), (t1, a1)) = (from, to);
+    let (p0, p1) = (rotary.to_axis(t0, a0), rotary.to_axis(t1, a1));
+    let furthest = p0.across.hypot(p0.height).max(p1.across.hypot(p1.height));
+    let radius = input.tool.cutting_radius().max(f64::EPSILON);
+    let travel = (p1.along - p0.along)
+        .hypot(p1.across - p0.across)
+        .hypot(p1.height - p0.height)
+        + (a1.0 - a0.0).to_radians().abs() * (furthest + radius);
+    let poses = ((travel / (0.25 * radius)).ceil() as usize).clamp(2, MAX_MOVE_POSES);
+    (1..poses).all(|k| {
+        let f = k as f64 / poses as f64;
+        let a = Degrees(a0.0 + (a1.0 - a0.0) * f);
+        let at = crate::rotary::AxisPosition {
+            along: p0.along + (p1.along - p0.along) * f,
+            across: p0.across + (p1.across - p0.across) * f,
+            height: p0.height + (p1.height - p0.height) * f,
+        };
+        pose_clear(
+            input,
+            rotary.to_model(at, a),
+            rotary.tool_axis(a),
+            tolerance,
+        )
+    })
 }
 
 /// The stretches joined into areas where they lie within one and a half
@@ -329,7 +581,187 @@ fn warning(areas: &[Unreached], limit: f64) -> Option<Notice> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
+    use crate::rotary::{AxisPosition, RotaryMapping};
+    use crate::stock::{AcceptAll, AnalyticStock};
+    use crate::strategy::CutPoint;
+    use openchuck_types::machine::MachineProfile;
+    use openchuck_types::tool::profile::{ProfilePiece, RevolvedProfile};
+    use openchuck_types::tool::{Tool, ToolShape};
+    use openchuck_types::units::Millimetres;
+
+    fn tool(shape: ToolShape) -> RevolvedProfile {
+        Tool {
+            shape,
+            diameter: Millimetres(6.0),
+            flute_length: Millimetres(40.0),
+            overall_length: Millimetres(50.0),
+            shank_diameter: Millimetres(6.0),
+            flute_count: 2,
+            material: None,
+            centre_cutting: Some(true),
+            stick_out: None,
+        }
+        .profile()
+        .unwrap()
+    }
+
+    /// The tapered ball of issue #1309: 0.5 mm tip radius, 4 degrees.
+    fn tapered() -> RevolvedProfile {
+        tool(ToolShape::TaperedBall {
+            tip_radius: Millimetres(0.5),
+            taper_half_angle: Degrees(4.0),
+        })
+    }
+
+    /// The radius of the tapered ball's taper at height `h` above its tip.
+    fn taper_radius(profile: &RevolvedProfile, h: f64) -> f64 {
+        profile
+            .pieces()
+            .iter()
+            .find_map(|p| match *p {
+                ProfilePiece::Line { start, end } if end.radius.0 > start.radius.0 => {
+                    let k = (end.radius.0 - start.radius.0) / (end.height.0 - start.height.0);
+                    Some(start.radius.0 + k * (h - start.height.0))
+                }
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn req_op_30_only_a_straight_flank_slides_and_its_slide_keeps_the_contact() {
+        // Decision record 0768 item 4: a contact on a straight piece of the
+        // profile that the lift leaves it on slides along that piece's line,
+        // lift times its slope across; the contact stays on the tool.
+        let profile = tapered();
+        let axis = Vec3::new(0.0, 0.0, 1.0);
+        let tip = Point3::new(0.0, 0.0, -20.0);
+        let slope = 4.0f64.to_radians().tan();
+        let contact = tip + Vec3::new(taper_radius(&profile, 20.0), 0.0, 20.0);
+        let across = flank_shift(&profile, tip, axis, contact, 15.0, 0.01).unwrap();
+        assert!((across.x - 15.0 * slope).abs() < 1e-9, "{across:?}");
+        assert!(across.y.abs() < 1e-12 && across.z.abs() < 1e-12);
+        let moved = tip + axis * 15.0 + across;
+        let clear =
+            crate::cutter::clearance_at(&profile, moved, UnitVec3::new(axis).unwrap(), contact);
+        assert!(
+            clear.abs() < 1e-9,
+            "the moved tool is {clear} mm from the contact"
+        );
+        // A lift that would carry the contact off the taper, onto the ball.
+        let low = tip + Vec3::new(taper_radius(&profile, 2.0), 0.0, 2.0);
+        assert_eq!(flank_shift(&profile, tip, axis, low, 5.0, 0.01), None);
+        // The ball's own contact: the tip cuts, no slide keeps it.
+        let ball = tip + Vec3::new(0.3, 0.0, 0.1);
+        assert_eq!(flank_shift(&profile, tip, axis, ball, 5.0, 0.01), None);
+        // A contact on the tool's axis has no side to slide towards.
+        assert_eq!(flank_shift(&profile, tip, axis, tip, 5.0, 0.01), None);
+        // A flat end mill: its side keeps the contact with no move across;
+        // its flat end cannot.
+        let flat = tool(ToolShape::FlatEnd);
+        let side = tip + Vec3::new(3.0, 0.0, 10.0);
+        assert_eq!(
+            flank_shift(&flat, tip, axis, side, 5.0, 0.01),
+            Some(Vec3::ZERO)
+        );
+        let end = tip + Vec3::new(1.0, 0.0, 0.0);
+        assert_eq!(flank_shift(&flat, tip, axis, end, 5.0, 0.01), None);
+    }
+
+    #[test]
+    fn req_op_30_req_op_12_a_slide_that_would_cut_the_part_is_lifted_only() {
+        // Decision record 0768 item 4: a slid position, and every move to
+        // and from one, is checked clear of the part; where either cuts it,
+        // the point is lifted only. The part is a small block where the slid
+        // tool would stand (or move), which neither the tool as given nor
+        // the lifted tool meets.
+        let profile = tapered();
+        let machine = MachineProfile::example_x_rotary();
+        let rotary = RotaryMapping::of_profile(&machine);
+        let a = Degrees(0.0);
+        let at = |along: f64, across: f64, height: f64| {
+            rotary.to_model(
+                AxisPosition {
+                    along,
+                    across,
+                    height,
+                },
+                a,
+            )
+        };
+        let up = rotary.tool_axis(a).get();
+        let side = at(0.0, 1.0, 0.0) - at(0.0, 0.0, 0.0);
+        let point = |along: f64| {
+            let tip = at(along, 0.0, -20.0);
+            CutPoint {
+                tip,
+                a,
+                contact: tip + up * 20.0 + side * taper_radius(&profile, 20.0),
+            }
+        };
+        let slid = 15.0 * 4.0f64.to_radians().tan();
+        // A block 0.6 mm square round where the slid tip stands at `along`.
+        let block = |along: f64| {
+            let c = at(along, slid, -5.0);
+            let section = [(-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3)]
+                .map(|(dy, dz)| (c.y + dy, c.z + dz));
+            crate::MeshSurface::new(&openchuck_testkit::parts::prism(
+                &section,
+                c.x - 0.3,
+                c.x + 0.3,
+                2,
+            ))
+            .unwrap()
+        };
+        let stock = AnalyticStock::Cylinder {
+            radius: 36.0,
+            x_start: -20.0,
+            x_end: 20.0,
+        };
+        let tags = openchuck_types::ir::PathTags {
+            operation: "op".into(),
+            setup: "setup".into(),
+            tool: "tool".into(),
+        };
+        let plans = |surface: &crate::MeshSurface, pass: &Pass| {
+            let input = StrategyInput {
+                surface,
+                stock: &stock,
+                collision: &AcceptAll,
+                tool: &profile,
+                rotary,
+                clearance: machine.clearance,
+                max_feeds: machine.max_feeds,
+                tags: &tags,
+                facing: None,
+                keep_out: &[],
+                shank: None,
+            };
+            plan_pass(pass, &input, -5.0, 0.01)
+        };
+        let kept = |p: &Plan| matches!(p, Plan::Kept(lift, v) if (lift - 15.0).abs() < 1e-9 && (v.length() - slid).abs() < 1e-9);
+        let lifted = |p: &Plan| matches!(p, Plan::Lifted(lift) if (lift - 15.0).abs() < 1e-9);
+        // One point. Away from the block it is kept; with the block where it
+        // would slide to, it is lifted only.
+        let one = Pass {
+            points: vec![point(0.0)],
+            ..Pass::default()
+        };
+        assert!(kept(&plans(&block(-10.0), &one)[0]));
+        assert!(lifted(&plans(&block(0.0), &one)[0]));
+        // Two points 10 mm apart, the block halfway between: each place is
+        // clear, the move between them is not, so both are lifted only.
+        let two = Pass {
+            points: vec![point(0.0), point(10.0)],
+            ..Pass::default()
+        };
+        let far = plans(&block(-10.0), &two);
+        assert!(far.iter().all(kept), "{far:?}");
+        let between = plans(&block(5.0), &two);
+        assert!(between.iter().all(lifted), "{between:?}");
+    }
 
     #[test]
     fn req_op_30_an_area_across_a_0_is_reported_across_a_0() {
