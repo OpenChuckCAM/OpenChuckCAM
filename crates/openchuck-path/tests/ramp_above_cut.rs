@@ -368,3 +368,142 @@ fn ramp_starts(f: &Fixture, path: &GeneratedPath) -> Vec<ToolPose> {
     }
     out
 }
+
+/// Round stock with a step: 9 mm from the axis up to X 17, 16 mm past it,
+/// as beside a blade, or beside a part of the stock an earlier operation
+/// left standing.
+#[derive(Debug)]
+struct Stepped {
+    low: openchuck_path::stock::AnalyticStock,
+    high: openchuck_path::stock::AnalyticStock,
+}
+
+impl openchuck_path::stock::StockModel for Stepped {
+    fn contains(&self, p: openchuck_types::geometry::Point3) -> bool {
+        self.low.contains(p) || self.high.contains(p)
+    }
+    fn ray_entry(
+        &self,
+        origin: openchuck_types::geometry::Point3,
+        direction: openchuck_types::geometry::UnitVec3,
+        max_distance: f64,
+    ) -> Option<f64> {
+        let low = self.low.ray_entry(origin, direction, max_distance);
+        let high = self.high.ray_entry(origin, direction, max_distance);
+        match (low, high) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+    fn max_radius(&self) -> Option<f64> {
+        self.high.max_radius()
+    }
+}
+
+#[test]
+fn req_op_11_req_op_12_a_ramp_before_taller_stock_starts_above_the_stock_it_enters() {
+    // A pass along X from 5 to 35 mm at 8 mm from the axis, over stock 9 mm
+    // from the axis that steps up to 16 mm at X 17 (issue #786). At 3
+    // degrees a leg may be 28.6 mm long, which would reach under the step,
+    // so the ramp started above it, at 17 mm. It now starts the approach
+    // distance above the stock it enters, and its legs stop short of the
+    // step, so no more than the outer quarter of the tool passes under it.
+    let part = Cylinder {
+        radius: 5.0,
+        length: 40.0,
+    };
+    let flat = openchuck_types::tool::ToolShape::FlatEnd;
+    let f = Fixture::new(
+        MeshSurface::new(&part.mesh(3, 72)).unwrap(),
+        STOCK,
+        &support::tool(flat, 6.0),
+    );
+    let cylinder = |radius, x_start, x_end| openchuck_path::stock::AnalyticStock::Cylinder {
+        radius,
+        x_start,
+        x_end,
+    };
+    let stock = Stepped {
+        low: cylinder(9.0, -5.0, 17.0),
+        high: cylinder(16.0, 17.0, 60.0),
+    };
+    let input = openchuck_path::StrategyInput {
+        stock: &stock,
+        ..f.input()
+    };
+    let path = run(|ctx| generate(&Slot(vec![8.0]), &input, &values("ramp"), ctx)).unwrap();
+    let ramps = ramp_starts(&f, &path);
+    assert_eq!(ramps.len(), 1);
+    let h = height(&f, ramps[0]);
+    assert!((h - (9.0 + APPROACH)).abs() < 1e-6, "it starts at {h}");
+    let far = path
+        .group
+        .segments
+        .iter()
+        .filter(|s| s.kind == MoveKind::LeadIn)
+        .map(|s| s.end.tip.x)
+        .fold(f64::NEG_INFINITY, f64::max);
+    // At least the tool radius long, and the step no nearer the tool's axis
+    // than three quarters of its radius.
+    assert!(
+        (8.0..=17.0 - 0.75 * 3.0 + 1e-9).contains(&far),
+        "a leg reaches X {far}"
+    );
+}
+
+#[test]
+fn req_op_11_req_op_12_a_ramp_beside_a_shoulder_s_skin_starts_above_the_stock_under_the_tool() {
+    // A pass along X from 5 mm at 8 mm from the axis, that starts with the
+    // tool's side against a shoulder at X 3.5 on which roughing left a skin,
+    // up to 16 mm from the axis (issue #786: the hub of a blisk). The stock
+    // under the tool stands at 8.5 mm. The skin is met by the tool's edge
+    // only, so the ramp starts above the stock under the tool; the rapid
+    // stays above the skin, and the way between is fed. A skin thicker than a
+    // quarter of the tool radius is stock under the tool: the ramp starts
+    // above it.
+    let part = Cylinder {
+        radius: 5.0,
+        length: 40.0,
+    };
+    let flat = openchuck_types::tool::ToolShape::FlatEnd;
+    let cylinder = |radius, x_start, x_end| openchuck_path::stock::AnalyticStock::Cylinder {
+        radius,
+        x_start,
+        x_end,
+    };
+    for (tool, edge) in [(ball(3.0), 1.5), (support::tool(flat, 3.0), 0.0)] {
+        let f = Fixture::new(MeshSurface::new(&part.mesh(3, 72)).unwrap(), STOCK, &tool);
+        for (skin, under) in [(0.3, true), (0.6, false)] {
+            let stock = Stepped {
+                low: cylinder(8.5, -5.0, 60.0),
+                high: cylinder(16.0, -5.0, 3.5 + skin),
+            };
+            let input = openchuck_path::StrategyInput {
+                stock: &stock,
+                ..f.input()
+            };
+            let path = run(|ctx| generate(&Slot(vec![8.0]), &input, &values("ramp"), ctx)).unwrap();
+            let all = entries(&path);
+            assert_eq!(all.len(), 1);
+            let rapid = height(&f, all[0].0);
+            assert!(
+                rapid >= 16.0 - edge + APPROACH - 1e-6,
+                "a {skin} mm skin: the rapid stops at {rapid}"
+            );
+            let ramps = ramp_starts(&f, &path);
+            assert_eq!(ramps.len(), 1);
+            let start = height(&f, ramps[0]);
+            if under {
+                assert!(
+                    (start - (8.5 + APPROACH)).abs() < 1e-6,
+                    "a {skin} mm skin: the ramp starts at {start}"
+                );
+            } else {
+                assert!(
+                    start >= 16.0 - edge + APPROACH - 1e-6,
+                    "a {skin} mm skin: the ramp starts at {start}"
+                );
+            }
+        }
+    }
+}

@@ -2151,26 +2151,26 @@ fn footprint_entry(
     nearest
 }
 
-/// The outer ring of lines [`under_tool_entry`] casts, as a share of the
-/// cutting radius: inside what the tool's edge draws in by between two
-/// recorded positions a quarter radius apart along a cut.
-const UNDER_TOOL_LINES: f64 = 0.99;
+/// How much of the cutting radius counts as under the tool where a ramp
+/// starts ([`under_tool_entry`]): the ramp starts above the stock within it,
+/// and what only the outer quarter meets, as the skin roughing leaves on a
+/// wall the pass runs beside, is fed past.
+const UNDER_TOOL: f64 = 0.75;
 
 /// [`footprint_entry`] for where a ramp starts: the distance down at which
-/// the tool meets material under it, past walls its edge only passes beside
-/// (decision record 0780, amending 0750; issue #786).
+/// the tool meets material under it, past stock that only its edge passes
+/// through or beside (decision record 0770, amending 0543 and 0750; issue
+/// #786).
 ///
-/// Where earlier passes of the operation have cut a slot of the tool's own
-/// width, the stock's cells, and the cells its tops over discs are read in,
-/// still hold the wall just inside the tool's edge, so [`footprint_entry`]
-/// answers with the top of the wall. Here a wall counts where a line within
-/// [`UNDER_TOOL_LINES`] of the cutting radius meets it, and the tops over
-/// discs are read only as far out as they can show such a slot to be cut
-/// ([`cut_so_far::LessCut::under_reach`]). What neither sees is material
-/// beside that reach that is thinner than the lines are apart: the tool may
-/// feed into it with its side, but not go through it at the rapid, which
-/// stays above [`footprint_entry`]'s answer. Never nearer than that answer, and the same
-/// where nothing has been cut yet.
+/// Stock beside the pass, as the wall of a slot an earlier pass cut or the
+/// skin an earlier operation left on a shoulder, can stand far above what
+/// the tool's end is to cut. It counts here only where it comes within
+/// [`UNDER_TOOL`] of the cutting radius: read along lines, and over discs
+/// where the stock gives a top over them, as far out as the record can show
+/// a slot of the tool's own width to be cut
+/// ([`cut_so_far::LessCut::under_reach`]). What only the tool's edge meets
+/// is fed into, not passed at the rapid, which stays above
+/// [`footprint_entry`]'s answer. Never nearer than that answer.
 fn under_tool_entry(
     b: &Builder<'_>,
     stock: View<'_>,
@@ -2180,9 +2180,6 @@ fn under_tool_entry(
     travel: f64,
 ) -> Option<f64> {
     let whole = footprint_entry(b, stock, at, a, from_height, travel)?;
-    let Some(less) = stock.less else {
-        return Some(whole);
-    };
     let up = b.rotary.tool_axis(a).get();
     let Ok(down) = openchuck_types::geometry::UnitVec3::new(-up) else {
         return Some(whole);
@@ -2194,32 +2191,37 @@ fn under_tool_entry(
         },
         a,
     );
-    if !gives_top(less, b.profile, tip, up) {
+    let model: &dyn StockModel = match stock.less {
+        Some(less) => less,
+        None => stock.stock,
+    };
+    let bounded = gives_top(model, b.profile, tip, up);
+    // Lines bound nothing between them: a record with no top over the cutter
+    // to bound the rest does not lower a ramp's start.
+    if stock.less.is_some() && !bounded {
         return Some(whole);
     }
-    let radius = b.profile.cutting_radius();
-    let lines = swept_lines_within(
-        less,
-        b.profile,
-        tip,
-        down,
-        travel,
-        UNDER_TOOL_LINES * radius,
-    );
-    let discs = banded_entry_in(
-        less,
-        b.profile,
-        tip,
-        up,
-        travel,
-        lines,
-        Bands {
-            rise: BAND_RISE,
-            most: MAX_BANDS,
-            spread: 0.0,
-            within: less.under_reach(b.profile),
-        },
-    );
+    let within = UNDER_TOOL * b.profile.cutting_radius();
+    let lines = swept_lines_within(model, b.profile, tip, down, travel, within);
+    let discs = bounded
+        .then(|| {
+            let reach = stock.less.map_or(within, |l| l.under_reach(b.profile));
+            banded_entry_in(
+                model,
+                b.profile,
+                tip,
+                up,
+                travel,
+                lines,
+                Bands {
+                    rise: BAND_RISE,
+                    most: MAX_BANDS,
+                    spread: 0.0,
+                    within: within.min(reach),
+                },
+            )
+        })
+        .flatten();
     let under = match (lines, discs) {
         (Some(l), Some(d)) => Some(l.min(d)),
         (l, d) => l.or(d),

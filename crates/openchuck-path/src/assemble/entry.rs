@@ -707,9 +707,28 @@ impl<'a> Entry<'a> {
         // so taller stock past the legs neither raises the ramp's start nor
         // refuses it (CodeRabbit on #930). Shortened legs (see
         // `path_ramp::back_and_forth`) stay within it.
-        let top_at = |tan: f64| {
-            let reach = longest_at(tan).0.min(total);
-            here.max(stock_top_along(b, stock, &path, reach, self.probe_height)) + approach
+        //
+        // Where the stock further along that stretch stands higher than at
+        // its start, the legs stop short of it instead (decision record 0770;
+        // issue #786), so that a wall the pass meets on its way does not put
+        // the ramp's start at the wall's top: at least the tool radius long,
+        // as every ramp's, and as long as they start no more than half the
+        // approach distance higher for it.
+        let tops = stock_tops_along(
+            b,
+            stock,
+            &path,
+            longest_at(self.ramp_tan).0.min(total),
+            self.probe_height,
+        );
+        let stretch_at = |tan: f64, near: bool| {
+            let full = longest_at(tan).0.min(total);
+            let (reach, top) = if near {
+                near_stretch(&tops, full, radius.min(full), 0.5 * approach)
+            } else {
+                (full, top_within(&tops, full))
+            };
+            (reach, here.max(top) + approach)
         };
         let what = match shape {
             Shape::Line => "line",
@@ -747,29 +766,29 @@ impl<'a> Entry<'a> {
         // more than 10 turns at its start radius, steeper as for a ring
         // (decision 0543 section 4, point 3), the angle fitted to the rise
         // the stock under the ramp actually gives at that angle.
-        let (tan, top, longest, bound) = match shape {
+        let (tan, top, reach, longest, bound) = match shape {
             Shape::Spiral(r) => {
                 let per_turn = std::f64::consts::TAU * r.max(EPS);
                 let (fitted, tan, at_max) = self.steepen(|tan| {
-                    let top = top_at(tan);
+                    let (reach, top) = stretch_at(tan, true);
                     // The descent down to the lowest point of the stretch
                     // the legs use, as the stock is probed (D5), not of the
                     // whole pass (CodeRabbit on #930, issue #951).
-                    let low = lowest_along(&path, longest_at(tan).0.min(total));
+                    let low = lowest_along(&path, reach);
                     let turns = (top - low.min(goal.height)) / tan / per_turn;
                     if !turns.is_finite() || turns > ring_ramp::MAX_TURNS {
                         Err(ring_ramp::Refusal::TooManyTurns { radius: r, turns })
                     } else {
-                        Ok(top)
+                        Ok((reach, top))
                     }
                 });
                 match fitted {
-                    Ok(top) => {
+                    Ok((reach, top)) => {
                         if tan > self.ramp_tan * (1.0 + 1e-12) {
                             b.steepened_ramps.push((pass, tan.atan().to_degrees()));
                         }
                         let (longest, bound) = longest_at(tan);
-                        (tan, top, longest, bound)
+                        (tan, top, reach, longest, bound)
                     }
                     Err(ring_ramp::Refusal::TooManyTurns { .. })
                         if at_max && self.single_point_plunge =>
@@ -808,13 +827,15 @@ impl<'a> Entry<'a> {
             // its bound (see `longest_at`): lines and partial rings too.
             Shape::Line | Shape::Arc => {
                 let (longest, bound) = longest_at(self.ramp_tan);
-                (self.ramp_tan, top_at(self.ramp_tan), longest, bound)
+                let (reach, top) = stretch_at(self.ramp_tan, true);
+                (self.ramp_tan, top, reach, longest, bound)
             }
             // A whole ring held to the bound: the angle its ramp round it
             // was planned at, named in the note below when steeper.
             Shape::Ring(tan) => {
                 let (longest, bound) = longest_at(tan);
-                (tan, top_at(tan), longest, bound)
+                let (reach, top) = stretch_at(tan, true);
+                (tan, top, reach, longest, bound)
             }
         };
         if matches!(shape, Shape::Ring(_)) && tan > self.ramp_tan * (1.0 + 1e-12) {
@@ -827,8 +848,14 @@ impl<'a> Entry<'a> {
             legs,
             steep,
             depth: cut,
-        } = super::path_ramp::back_and_forth(&path, top, tan, minimum, radius, longest).map_err(
-            |refusal| {
+        } = super::path_ramp::back_and_forth(&path, top, tan, minimum, radius, longest, reach)
+            .or_else(|_| {
+                // Short legs take more of them, which may pass the limits
+                // where legs over the whole stretch do not.
+                let (reach, top) = stretch_at(tan, false);
+                super::path_ramp::back_and_forth(&path, top, tan, minimum, radius, longest, reach)
+            })
+            .map_err(|refusal| {
                 let (text, setting) = match refusal {
                     super::path_ramp::Refusal::TooShort { length } => (
                         format!(
@@ -862,8 +889,7 @@ impl<'a> Entry<'a> {
                     ),
                 };
                 PathError::refused(crate::topic::RAMP_ENTRY, text).with_setting(setting)
-            },
-        )?;
+            })?;
         self.emit(b, stock, common, pass, &moves, &floors, MoveKind::LeadIn)?;
         // Legs are at least the tool radius where the stretch allows, so
         // only a stretch shorter than the radius, or a spiral's legs bounded
@@ -906,8 +932,8 @@ impl<'a> Entry<'a> {
     /// The height the rapid down to a ramp's `start` at `a` stops at: the
     /// start itself, or the approach distance above everything the tool's
     /// whole width may touch there where that is higher, as beside a wall
-    /// of a slot the operation's earlier passes cut. From there down to the
-    /// start the tool is fed (decision record 0780).
+    /// of a slot the operation's earlier passes cut or the skin roughing
+    /// left on a shoulder. From there down to the start the tool is fed (decision record 0770).
     fn rapid_stop(
         &self,
         b: &Builder<'_>,
@@ -916,9 +942,6 @@ impl<'a> Entry<'a> {
         start: AxisPosition,
         a: Degrees,
     ) -> f64 {
-        if stock.less.is_none() {
-            return start.height;
-        }
         let over = AxisPosition {
             height: self.probe_height,
             ..start
@@ -2082,10 +2105,10 @@ fn lowest_along(path: &[(AxisPosition, Degrees)], reach: f64) -> f64 {
     low
 }
 
-/// The highest stock under the tool's footprint along `path` from its first
-/// point up to a travel of `reach` (decision 0543 D5), probed from `probe`
-/// (above all the stock) at most half a tool radius apart; negative
-/// infinity where there is none.
+/// The highest stock under the tool along `path` from its first point up to
+/// a travel of `reach` (decision 0543 D5), probed from `probe` (above all the
+/// stock) at most half a tool radius apart; negative infinity where there is
+/// none.
 fn stock_top_along(
     b: &Builder<'_>,
     stock: View<'_>,
@@ -2093,47 +2116,89 @@ fn stock_top_along(
     reach: f64,
     probe: f64,
 ) -> f64 {
+    top_within(&stock_tops_along(b, stock, path, reach, probe), reach)
+}
+
+/// The highest of the `tops` of [`stock_tops_along`] that legs `reach` long
+/// may pass: those up to it, and the first past it.
+fn top_within(tops: &[(f64, f64)], reach: f64) -> f64 {
+    let past = tops.partition_point(|&(s, _)| s < reach - EPS);
+    tops.iter()
+        .take(past + 1)
+        .map(|&(_, top)| top)
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// The longest stretch, of the `tops` of [`stock_tops_along`], up to `full`
+/// and no shorter than `least`, over which the stock stands no more than
+/// `slack` higher than over a stretch of `least`; and the highest stock
+/// over it (decision record 0770).
+fn near_stretch(tops: &[(f64, f64)], full: f64, least: f64, slack: f64) -> (f64, f64) {
+    let whole = top_within(tops, full);
+    let limit = top_within(tops, least) + slack;
+    if whole <= limit {
+        return (full, whole);
+    }
+    // A stretch ends at a probe, so every probe it passes is within it.
+    let reach = tops
+        .iter()
+        .take_while(|&&(_, top)| top <= limit)
+        .map(|&(s, _)| s)
+        .last()
+        .unwrap_or(0.0)
+        .clamp(least, full);
+    (reach, top_within(tops, reach))
+}
+
+/// The stock under the tool at places along `path`, as the travel to each
+/// from its first point and the height of the stock there, negative infinity
+/// where there is none: from the first point to the first place at or past a
+/// travel of `reach`, at most half a tool radius apart, probed from `probe`
+/// (above all the stock).
+fn stock_tops_along(
+    b: &Builder<'_>,
+    stock: View<'_>,
+    path: &[(AxisPosition, Degrees)],
+    reach: f64,
+    probe: f64,
+) -> Vec<(f64, f64)> {
     let spacing = (0.5 * b.tool_radius).max(1e-3);
-    let mut top = f64::NEG_INFINITY;
-    let mut probe_at = |pos: AxisPosition, a: Degrees| {
+    let top_at = |pos: AxisPosition, a: Degrees| {
         let over = AxisPosition {
             height: probe,
             ..pos
         };
-        if let Some(d) = super::under_tool_entry(b, stock, over, a, probe, 2.0 * probe.abs() + 1.0)
-        {
-            top = top.max(probe - d);
-        }
+        super::under_tool_entry(b, stock, over, a, probe, 2.0 * probe.abs() + 1.0)
+            .map_or(f64::NEG_INFINITY, |d| probe - d)
     };
+    let mut tops = Vec::new();
     let Some(&(first, a0)) = path.first() else {
-        return top;
+        return tops;
     };
-    probe_at(first, a0);
+    tops.push((0.0, top_at(first, a0)));
     let mut travelled = 0.0;
     for w in path.windows(2) {
         let [(q, b0), (p, a)] = w else { continue };
-        if travelled >= reach {
-            break;
-        }
         let length = step_length(*q, *b0, *p, *a);
         let n = ((length / spacing).ceil() as usize).clamp(1, 10_000);
         for k in 1..=n {
-            let f = k as f64 / n as f64;
-            if travelled + f * length > reach + spacing {
-                break;
+            if tops.last().is_some_and(|&(s, _)| s >= reach - EPS) {
+                return tops;
             }
-            probe_at(
-                AxisPosition {
-                    along: q.along + f * (p.along - q.along),
-                    across: q.across + f * (p.across - q.across),
-                    height: q.height + f * (p.height - q.height),
-                },
-                Degrees(b0.0 + f * (a.0 - b0.0)),
-            );
+            let f = k as f64 / n as f64;
+            let at = AxisPosition {
+                along: q.along + f * (p.along - q.along),
+                across: q.across + f * (p.across - q.across),
+                height: q.height + f * (p.height - q.height),
+            };
+            tops.push((
+                travelled + f * length,
+                top_at(at, Degrees(b0.0 + f * (a.0 - b0.0))),
+            ));
         }
         travelled += length;
     }
-    top
+    tops
 }
 
 /// The angle of a refusal of too many turns: the Ramp angle, or the
@@ -2221,6 +2286,30 @@ mod tests {
     /// ramp at its start radius, the Largest depth per traverse setting (0
     /// the tool radius, more held to it) and the tool-load cap, and says
     /// which held it.
+    #[test]
+    fn req_op_11_req_op_12_a_ramp_s_stretch_stops_before_taller_stock() {
+        // Probes 1 mm apart: low stock, then a wall from 5 mm on.
+        let wall: Vec<(f64, f64)> = (0..=10)
+            .map(|k| (f64::from(k), if k < 5 { 10.0 } else { 16.0 }))
+            .collect();
+        // Up to the last probe before the wall.
+        assert_eq!(near_stretch(&wall, 10.0, 2.0, 0.5), (4.0, 10.0));
+        // Never shorter than the least a leg may be, wall or not.
+        assert_eq!(near_stretch(&wall, 10.0, 6.0, 0.5), (10.0, 16.0));
+        assert_eq!(near_stretch(&wall, 10.0, 4.5, 0.5), (10.0, 16.0));
+        // A rise within the slack keeps the whole stretch, started above it.
+        let gentle: Vec<(f64, f64)> = (0..=10)
+            .map(|k| (f64::from(k), 10.0 + 0.04 * f64::from(k)))
+            .collect();
+        let (reach, top) = near_stretch(&gentle, 10.0, 2.0, 0.5);
+        assert!(reach == 10.0 && (top - 10.4).abs() < 1e-12);
+        // Taller stock where the ramp starts is not avoided.
+        let first: Vec<(f64, f64)> = (0..=10)
+            .map(|k| (f64::from(k), if k < 2 { 16.0 } else { 10.0 }))
+            .collect();
+        assert_eq!(near_stretch(&first, 10.0, 2.0, 0.5), (10.0, 16.0));
+    }
+
     #[test]
     fn req_op_11_a_ramp_s_largest_depth_per_traverse_is_the_least_of_its_bounds() {
         use DepthBound::{OneTurn, Setting, ToolLoadLimit, ToolRadius};
