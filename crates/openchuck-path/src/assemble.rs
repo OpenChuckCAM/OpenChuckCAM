@@ -1476,20 +1476,38 @@ fn swept_lines(
         tip,
         direction,
         max_distance,
-        profile.cutting_radius(),
+        &Lines {
+            radius: profile.cutting_radius(),
+            rings: SWEPT_RINGS,
+            rays: SWEPT_RAYS,
+            enough: f64::NEG_INFINITY,
+        },
     )
 }
 
-/// [`swept_lines`] with its rings of lines out to `radius` from the tool's
-/// axis, no further than the cutting radius.
+/// How [`swept_lines_within`] casts its lines.
+struct Lines {
+    /// The outer ring's distance from the tool's axis, no further than the
+    /// cutting radius.
+    radius: f64,
+    /// How many rings, and how many lines round each.
+    rings: u32,
+    rays: u32,
+    /// An entry this near or nearer ends the search: the caller does not
+    /// tell nearer ones apart.
+    enough: f64,
+}
+
+/// [`swept_lines`] along the lines `how` asks for.
 fn swept_lines_within(
     stock: &dyn crate::stock::StockModel,
     profile: &openchuck_types::tool::profile::RevolvedProfile,
     tip: Point3,
     direction: openchuck_types::geometry::UnitVec3,
     max_distance: f64,
-    radius: f64,
+    how: &Lines,
 ) -> Option<f64> {
+    let radius = how.radius;
     let mut best = stock.ray_entry(tip, direction, max_distance);
     if !(radius.is_finite() && radius > 0.0) {
         return best;
@@ -1505,11 +1523,14 @@ fn swept_lines_within(
         return best;
     }
     let across = across * (1.0 / len);
-    for ring in 1..=SWEPT_RINGS {
-        let d = radius * f64::from(ring) / f64::from(SWEPT_RINGS);
+    for ring in 1..=how.rings {
+        let d = radius * f64::from(ring) / f64::from(how.rings);
         let rise = profile.height_at(d).unwrap_or(0.0);
-        for k in 0..SWEPT_RAYS {
-            let angle = std::f64::consts::TAU * f64::from(k) / f64::from(SWEPT_RAYS);
+        for k in 0..how.rays {
+            if best.is_some_and(|b| b <= how.enough) {
+                return best;
+            }
+            let angle = std::f64::consts::TAU * f64::from(k) / f64::from(how.rays);
             let origin = tip + up * rise + along * (d * angle.cos()) + across * (d * angle.sin());
             if let Some(e) = stock.ray_entry(origin, direction, max_distance) {
                 best = Some(best.map_or(e, |b| b.min(e)));
@@ -2202,7 +2223,24 @@ fn under_tool_entry(
         return Some(whole);
     }
     let within = UNDER_TOOL * b.profile.cutting_radius();
-    let lines = swept_lines_within(model, b.profile, tip, down, travel, within);
+    // The pass's own stock is probed along fewer lines, as its footprint is:
+    // what stands between them is bounded from the discs.
+    let (rings, rays) = if stock.wide {
+        (2, 8)
+    } else {
+        (SWEPT_RINGS, SWEPT_RAYS)
+    };
+    let how = Lines {
+        radius: within,
+        rings,
+        rays,
+        enough: whole,
+    };
+    let lines = swept_lines_within(model, b.profile, tip, down, travel, &how);
+    // Never nearer than the whole width's answer: nothing more to find.
+    if lines.is_some_and(|l| l <= whole) {
+        return Some(whole);
+    }
     let discs = bounded
         .then(|| {
             let reach = stock.less.map_or(within, |l| l.under_reach(b.profile));
