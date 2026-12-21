@@ -166,7 +166,7 @@ pub(super) fn plan(
             ..pos
         };
         let travel = (probe_height - pos.height).max(0.0);
-        if let Some(d) = super::footprint_entry(b, stock, over, Degrees(a), probe_height, travel) {
+        if let Some(d) = super::under_tool_entry(b, stock, over, Degrees(a), probe_height, travel) {
             stock_top = stock_top.max(probe_height - d);
         }
         base_top = base_top.max(pos.height);
@@ -343,7 +343,7 @@ pub(super) fn plan_on_axis(
     let mut stock_top = f64::NEG_INFINITY;
     for k in 0..36 {
         let a = Degrees(a0 - sign * 10.0 * f64::from(k));
-        if let Some(d) = super::footprint_entry(b, stock, over, a, probe_height, travel) {
+        if let Some(d) = super::under_tool_entry(b, stock, over, a, probe_height, travel) {
             stock_top = stock_top.max(probe_height - d);
         }
     }

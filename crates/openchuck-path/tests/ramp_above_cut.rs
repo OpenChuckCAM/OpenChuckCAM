@@ -231,3 +231,132 @@ fn req_op_11_a_plunge_between_cut_passes_is_unchanged() {
         assert_eq!(*n, 1);
     }
 }
+
+/// Passes along X at A 0 over the same stretch, the tip at each height in
+/// turn, as layers of a slot the tool's own width.
+#[derive(Debug)]
+struct Slot(Vec<f64>);
+
+impl Strategy for Slot {
+    fn name(&self) -> &str {
+        "test_slot"
+    }
+    fn label(&self) -> &str {
+        "Slot (test)"
+    }
+    fn description(&self) -> &str {
+        "A strategy for tests."
+    }
+    fn schema(&self) -> openchuck_path::ParameterSchema {
+        openchuck_path::ParameterSchema::with_common(Vec::new())
+    }
+    fn passes(
+        &self,
+        input: &openchuck_path::StrategyInput<'_>,
+        _: &openchuck_path::Parameters,
+        _: &openchuck_types::job::JobContext<'_>,
+    ) -> openchuck_path::Result<Vec<openchuck_path::Pass>> {
+        use openchuck_path::rotary::AxisPosition;
+        use openchuck_types::units::Degrees;
+        Ok(self
+            .0
+            .iter()
+            .map(|&height| openchuck_path::Pass {
+                points: (0..=60)
+                    .map(|k| {
+                        let tip = input.rotary.to_model(
+                            AxisPosition {
+                                along: 5.0 + 0.5 * f64::from(k),
+                                across: 0.0,
+                                height,
+                            },
+                            Degrees(0.0),
+                        );
+                        openchuck_path::CutPoint {
+                            tip,
+                            a: Degrees(0.0),
+                            contact: tip,
+                        }
+                    })
+                    .collect(),
+                ..openchuck_path::Pass::default()
+            })
+            .collect())
+    }
+}
+
+#[test]
+fn req_op_11_a_ramp_down_a_slot_starts_above_its_floor_not_its_walls() {
+    // Four layers of a slot the tool's own width, 2 mm deeper each, in
+    // stock 16 mm from the axis (issue #786). The stock beside the slot
+    // stands at 16 mm all the way down, but the tool only passes beside it:
+    // each ramp starts the approach distance above the floor the layer
+    // before left, and does not go back and forth down past the walls. The
+    // way from the top of the walls to there is one straight move, and it is
+    // fed: the rapid stays above everything the tool's edge may touch.
+    let part = Cylinder {
+        radius: 5.0,
+        length: 40.0,
+    };
+    let layers = [14.0, 12.0, 10.0, 8.0];
+    for tool in [
+        ball(6.0),
+        support::tool(openchuck_types::tool::ToolShape::FlatEnd, 6.0),
+        support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.0),
+    ] {
+        let f = Fixture::new(MeshSurface::new(&part.mesh(3, 72)).unwrap(), STOCK, &tool);
+        let input = f.input();
+        let path =
+            run(|ctx| generate(&Slot(layers.to_vec()), &input, &values("ramp"), ctx)).unwrap();
+        let all = entries(&path);
+        assert_eq!(all.len(), layers.len(), "{all:?}");
+        for (pose, _) in &all {
+            let h = height(&f, *pose);
+            assert!(
+                (h - (STOCK + APPROACH)).abs() < 1e-6,
+                "the rapid stops above the walls: {h}"
+            );
+        }
+        let ramps: Vec<ToolPose> = ramp_starts(&f, &path);
+        assert_eq!(ramps.len(), layers.len());
+        for (k, start) in ramps.iter().enumerate() {
+            let floor = if k == 0 { STOCK } else { layers[k - 1] };
+            let h = height(&f, *start);
+            assert!(
+                h >= floor + APPROACH - 1e-6 && h < floor + APPROACH + 0.2,
+                "layer {k} starts its ramp at {h}, the floor under it at {floor}"
+            );
+        }
+    }
+}
+
+/// Where each entry's ramp starts: the last pose of the entry over its first
+/// one, before it moves along the pass.
+fn ramp_starts(f: &Fixture, path: &GeneratedPath) -> Vec<ToolPose> {
+    let segs = &path.group.segments;
+    let entry = |k: MoveKind| matches!(k, MoveKind::LeadIn | MoveKind::Plunge);
+    let mut out = Vec::new();
+    let mut prev = path.group.start;
+    let mut inside = false;
+    let mut moving = false;
+    for s in segs {
+        if entry(s.kind) {
+            let (p, q) = (
+                f.rotary.to_axis(prev.tip, prev.a),
+                f.rotary.to_axis(s.end.tip, s.end.a),
+            );
+            let along = (p.along - q.along).hypot(p.across - q.across) > 1e-9
+                || (prev.a.0 - s.end.a.0).abs() > 1e-9;
+            if along && !moving {
+                out.push(prev);
+                moving = true;
+            }
+            inside = true;
+        } else if inside {
+            inside = false;
+            moving = false;
+        }
+        prev = s.end;
+    }
+    out
+}

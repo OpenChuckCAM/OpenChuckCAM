@@ -779,6 +779,18 @@ impl<'a> LessCut<'a> {
         (found, own)
     }
 
+    /// How far inside the tool's edge the tops over discs can show a slot
+    /// of the tool's own width to be cut: a cell of the disc's grid counts as
+    /// cut only where all of it is inside one recorded position, so the
+    /// cells the tool's edge crosses never do, and neither does what the
+    /// edge draws in by between two positions along a move.
+    pub(crate) fn rim(&self) -> f64 {
+        let half = self.cut.radius + self.stock.top_over_disc_margin().max(0.0);
+        let cell = 2.0 * half / CELLS as f64;
+        let along = 0.5 / PER_RADIUS;
+        cell * std::f64::consts::SQRT_2 + self.cut.radius * (1.0 - (1.0 - along * along).sqrt())
+    }
+
     /// The stock before what the record holds is taken away.
     pub(crate) fn under(&self) -> &'a dyn StockModel {
         self.stock

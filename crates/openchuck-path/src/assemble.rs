@@ -1470,8 +1470,27 @@ fn swept_lines(
     direction: openchuck_types::geometry::UnitVec3,
     max_distance: f64,
 ) -> Option<f64> {
+    swept_lines_within(
+        stock,
+        profile,
+        tip,
+        direction,
+        max_distance,
+        profile.cutting_radius(),
+    )
+}
+
+/// [`swept_lines`] with its rings of lines out to `radius` from the tool's
+/// axis, no further than the cutting radius.
+fn swept_lines_within(
+    stock: &dyn crate::stock::StockModel,
+    profile: &openchuck_types::tool::profile::RevolvedProfile,
+    tip: Point3,
+    direction: openchuck_types::geometry::UnitVec3,
+    max_distance: f64,
+    radius: f64,
+) -> Option<f64> {
     let mut best = stock.ray_entry(tip, direction, max_distance);
-    let radius = profile.cutting_radius();
     if !(radius.is_finite() && radius > 0.0) {
         return best;
     }
@@ -1561,6 +1580,7 @@ fn banded_entry(
             rise: BAND_RISE,
             most: MAX_BANDS,
             spread: 0.0,
+            within: f64::INFINITY,
         },
     )
 }
@@ -1569,12 +1589,14 @@ fn banded_entry(
 /// `rise` (at most `most` of them, then more than `rise` each), the bound
 /// being early by at most a band's rise, so finer bands read it closer; and
 /// each disc `spread` wider, so the answer holds for the cutter anywhere
-/// within `spread` of `tip`, such as between two samples of a move.
+/// within `spread` of `tip`, such as between two samples of a move. Only
+/// the material `within` that distance of the tool's axis is read.
 #[derive(Clone, Copy)]
 struct Bands {
     rise: f64,
     most: usize,
     spread: f64,
+    within: f64,
 }
 
 fn banded_entry_in(
@@ -1594,7 +1616,10 @@ fn banded_entry_in(
     // cuts a column only where the cutter meets its centre line, so the
     // discs are read that much narrower (issue #801).
     let margin = stock.top_over_disc_margin().max(0.0);
-    let disc = |r: f64| stock.top_over_disc(tip, axis, (r - margin + reading.spread).max(0.0));
+    let disc = |r: f64| {
+        let r = r.min(reading.within);
+        stock.top_over_disc(tip, axis, (r - margin + reading.spread).max(0.0))
+    };
     let whole = disc(radius)?;
     if !whole.is_finite() {
         return None;
@@ -1922,6 +1947,7 @@ fn stay_down_link(
                         rise: if fine { 0.25 * tolerance } else { BAND_RISE },
                         most: if fine { BAND_SAMPLES } else { MAX_BANDS },
                         spread,
+                        within: f64::INFINITY,
                     },
                 );
                 match (lines, fine) {
@@ -2123,6 +2149,82 @@ fn footprint_entry(
         }
     }
     nearest
+}
+
+/// The outer ring of lines [`under_tool_entry`] casts, as a share of the
+/// cutting radius: inside what the tool's edge draws in by between two
+/// recorded positions a quarter radius apart along a cut.
+const UNDER_TOOL_LINES: f64 = 0.99;
+
+/// [`footprint_entry`] for where a ramp starts: the distance down at which
+/// the tool meets material under it, past walls its edge only passes beside
+/// (decision record 0780, amending 0750; issue #786).
+///
+/// Where earlier passes of the operation have cut a slot of the tool's own
+/// width, the stock's cells, and the cells its tops over discs are read in,
+/// still hold the wall just inside the tool's edge, so [`footprint_entry`]
+/// answers with the top of the wall. Here a wall counts where a line within
+/// [`UNDER_TOOL_LINES`] of the cutting radius meets it, and the tops over
+/// discs are read only as far out as they can show such a slot to be cut
+/// ([`cut_so_far::LessCut::rim`]). What neither sees is material in that rim
+/// that is thinner than the lines are apart: the tool may feed into it with
+/// its side, but not go through it at the rapid, which stays above
+/// [`footprint_entry`]'s answer. Never nearer than that answer, and the same
+/// where nothing has been cut yet.
+fn under_tool_entry(
+    b: &Builder<'_>,
+    stock: View<'_>,
+    at: AxisPosition,
+    a: Degrees,
+    from_height: f64,
+    travel: f64,
+) -> Option<f64> {
+    let whole = footprint_entry(b, stock, at, a, from_height, travel)?;
+    let Some(less) = stock.less else {
+        return Some(whole);
+    };
+    let up = b.rotary.tool_axis(a).get();
+    let Ok(down) = openchuck_types::geometry::UnitVec3::new(-up) else {
+        return Some(whole);
+    };
+    let tip = b.rotary.to_model(
+        AxisPosition {
+            height: from_height,
+            ..at
+        },
+        a,
+    );
+    if !gives_top(less, b.profile, tip, up) {
+        return Some(whole);
+    }
+    let radius = b.profile.cutting_radius();
+    let lines = swept_lines_within(
+        less,
+        b.profile,
+        tip,
+        down,
+        travel,
+        UNDER_TOOL_LINES * radius,
+    );
+    let discs = banded_entry_in(
+        less,
+        b.profile,
+        tip,
+        up,
+        travel,
+        lines,
+        Bands {
+            rise: BAND_RISE,
+            most: MAX_BANDS,
+            spread: 0.0,
+            within: (radius - less.rim()).max(0.0),
+        },
+    );
+    let under = match (lines, discs) {
+        (Some(l), Some(d)) => Some(l.min(d)),
+        (l, d) => l.or(d),
+    };
+    under.map(|d| d.max(whole))
 }
 
 /// Rises first, when needed, so that a move at the tool's height from where

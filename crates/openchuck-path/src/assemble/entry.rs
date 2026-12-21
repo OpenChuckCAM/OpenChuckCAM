@@ -269,7 +269,7 @@ impl<'a> Entry<'a> {
             return Ok(());
         };
         match self.ring_plan(b, input, stock, common, pass, points, rapids)? {
-            Some(RingEntry::Ramp(plan)) => return self.ring_ramp(b, input, common, pass, &plan),
+            Some(RingEntry::Ramp(plan)) => return self.ring_ramp(b, stock, common, pass, &plan),
             Some(RingEntry::BackAndForth { end, tan }) => {
                 return self.follow(b, input, stock, common, pass, points, end, Shape::Ring(tan));
             }
@@ -864,7 +864,7 @@ impl<'a> Entry<'a> {
                 PathError::refused(crate::topic::RAMP_ENTRY, text).with_setting(setting)
             },
         )?;
-        self.emit(b, input, common, pass, &moves, &floors, MoveKind::LeadIn)?;
+        self.emit(b, stock, common, pass, &moves, &floors, MoveKind::LeadIn)?;
         // Legs are at least the tool radius where the stretch allows, so
         // only a stretch shorter than the radius, or a spiral's legs bounded
         // near the axis, leave them shorter.
@@ -903,9 +903,37 @@ impl<'a> Entry<'a> {
         Ok(())
     }
 
+    /// The height the rapid down to a ramp's `start` at `a` stops at: the
+    /// start itself, or the approach distance above everything the tool's
+    /// whole width may touch there where that is higher, as beside a wall
+    /// of a slot the operation's earlier passes cut. From there down to the
+    /// start the tool is fed (decision record 0780).
+    fn rapid_stop(
+        &self,
+        b: &Builder<'_>,
+        stock: View<'_>,
+        common: &CommonParameters,
+        start: AxisPosition,
+        a: Degrees,
+    ) -> f64 {
+        if stock.less.is_none() {
+            return start.height;
+        }
+        let over = AxisPosition {
+            height: self.probe_height,
+            ..start
+        };
+        let travel = (self.probe_height - start.height).max(0.0);
+        super::footprint_entry(b, stock, over, a, self.probe_height, travel)
+            .map_or(start.height, |d| {
+                (self.probe_height - d + common.approach_distance.0).max(start.height)
+            })
+    }
+
     /// Emits the moves of a ramp that follows the toolpath: up to its start
     /// if the tool is lower, to its start's angle and position at the
-    /// tool's height, down to the start, then along it.
+    /// tool's height, down to the start, then along it. The way down to the
+    /// start is a rapid as far as [`Self::rapid_stop`], fed below it.
     ///
     /// Each move stands on its floor: the height, on the tool line through
     /// it, of the pass's own point beneath it (or of the floor the plan
@@ -922,7 +950,7 @@ impl<'a> Entry<'a> {
     fn emit(
         &self,
         b: &mut Builder<'_>,
-        _input: &StrategyInput<'_>,
+        stock: View<'_>,
         common: &CommonParameters,
         pass: usize,
         moves: &[(AxisPosition, Degrees)],
@@ -959,7 +987,11 @@ impl<'a> Entry<'a> {
         let over = b.rotary.to_model(AxisPosition { height, ..start }, a);
         let pose = b.pose(over, a);
         b.push(MoveKind::Rapid, pose, None, None)?;
-        rapid_to(b, start.height)?;
+        rapid_to(b, self.rapid_stop(b, stock, common, start, a))?;
+        if b.at().height > start.height + EPS {
+            let pose = b.pose(b.rotary.to_model(start, a), a);
+            b.push(kind, pose, None, Some(common.plunge_feed))?;
+        }
         for (pos, a) in moves.iter().skip(1) {
             let tip = b.rotary.to_model(*pos, *a);
             let pose = b.pose(tip, *a);
@@ -1486,7 +1518,7 @@ impl<'a> Entry<'a> {
     fn ring_ramp(
         &self,
         b: &mut Builder<'_>,
-        input: &StrategyInput<'_>,
+        stock: View<'_>,
         common: &CommonParameters,
         pass: usize,
         plan: &RingRamp,
@@ -1496,7 +1528,7 @@ impl<'a> Entry<'a> {
         } else {
             MoveKind::LeadIn
         };
-        self.emit(b, input, common, pass, &plan.moves, &plan.floors, kind)?;
+        self.emit(b, stock, common, pass, &plan.moves, &plan.floors, kind)?;
         if plan.follows_steep_drop {
             b.steep_ramps.push(pass);
         }
@@ -2068,7 +2100,8 @@ fn stock_top_along(
             height: probe,
             ..pos
         };
-        if let Some(d) = super::footprint_entry(b, stock, over, a, probe, 2.0 * probe.abs() + 1.0) {
+        if let Some(d) = super::under_tool_entry(b, stock, over, a, probe, 2.0 * probe.abs() + 1.0)
+        {
             top = top.max(probe - d);
         }
     };
