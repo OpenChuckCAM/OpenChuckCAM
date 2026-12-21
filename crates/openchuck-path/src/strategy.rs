@@ -635,7 +635,11 @@ fn generate_unsettled(
                 limit,
                 common.tolerance.get().0,
                 common.stepover.0,
-                &[],
+                crate::lowest_tip::Extras {
+                    guards: guard_surfaces(region),
+                    leave: common.stock_to_leave.0,
+                    ..Default::default()
+                },
             );
             warnings.extend(applied.warning);
             let mut unreached = unreached;
@@ -930,6 +934,22 @@ fn keep_clear(
         );
     }
     Ok((kept, notes))
+}
+
+/// The surfaces besides the part that a tool slid by Limit tip depth must
+/// stay clear of: the region's avoid, check and watched sets, the faces
+/// outside the selection and the faces next to it.
+pub(crate) fn guard_surfaces<'a>(
+    region: Option<&RegionConstraint<'a>>,
+) -> Vec<&'a dyn SurfaceSource> {
+    let Some(r) = region else {
+        return Vec::new();
+    };
+    [r.avoid, r.check, r.outside, r.neighbours]
+        .into_iter()
+        .flatten()
+        .chain(r.watch.iter().map(|w| w.surface))
+        .collect()
 }
 
 /// Refuses an assembled path with a move at feed that reaches into

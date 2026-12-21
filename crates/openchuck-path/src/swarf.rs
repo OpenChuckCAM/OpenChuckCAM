@@ -3209,7 +3209,12 @@ fn swarf(
             limit,
             settings.tolerance,
             settings.tolerance.max(1.0),
-            &ruling_halves,
+            crate::lowest_tip::Extras {
+                lines: &ruling_halves,
+                guards: crate::strategy::guard_surfaces(Some(region)),
+                leave: settings.stock_to_leave,
+                contact_offset: settings.stock_to_leave,
+            },
         );
         passes = applied.passes;
         unreached = applied.unreached;

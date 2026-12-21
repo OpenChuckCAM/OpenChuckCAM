@@ -3500,3 +3500,52 @@ fn req_op_30_req_gc_07_swarf_with_a_limit_below_every_tip_is_the_path_without_on
     assert_eq!(cutting_poses(&free.group), cutting_poses(&wide.group));
     assert!(wide.unreached.is_empty());
 }
+
+#[test]
+fn req_op_30_req_op_11_swarf_with_stock_to_leave_keeps_the_flank_cut_and_leaves_the_allowance() {
+    // The tool stands 0.5 mm off the wall (stock to leave) while the contact
+    // is on the bare wall: the slide must still see the contact on the flank.
+    let (model, tool) = deep_cone();
+    let f = Fixture::brep(&model, tool.clone());
+    let leave = [(names::STOCK_TO_LEAVE, num(0.5))];
+    let free = generated(&f, &leave);
+    let mut extra = tip_limit(-13.0);
+    extra.extend(leave.iter().cloned());
+    let path = generated(&f, &extra);
+    let poses = cutting_poses(&path.group);
+    assert!((lowest_tip(&f, &path.group) + 13.0).abs() < 1e-6);
+    let reach = |p: &ToolPose| (p.tip.x - BOSS_X).hypot(p.tip.y);
+    let lift = -13.0 - lowest_tip(&f, &free.group);
+    let slid = reach(&cutting_poses(&free.group)[0]) - reach(&poses[0]);
+    assert!(
+        (slid - lift * 6f64.to_radians().tan()).abs() < 0.05,
+        "the pose moved {slid} mm across for a lift of {lift}: lifted only"
+    );
+    // Every pose is slid, none lifted only.
+    let free_poses = cutting_poses(&free.group);
+    assert!(
+        free_poses
+            .iter()
+            .zip(&poses)
+            .all(|(a, b)| reach(a) - reach(b) > 0.9 * lift * 6f64.to_radians().tan()),
+        "a pose was lifted only"
+    );
+    // Along the part of the wall the flank still reaches the allowance is
+    // left, within the tolerance, and nowhere is it cut into.
+    let outline = Outline::new(&tool);
+    let swept = motion(&poses, 8);
+    let z_end = -13.0 + Flank::of(&tool).unwrap().z_start;
+    let (mut least, mut upper) = (f64::INFINITY, 0.0f64);
+    for q in samples(&model, 120, 24, 0.0) {
+        let c = best_clearance(&outline, &swept, q);
+        least = least.min(c);
+        if q.z >= z_end + 0.5 {
+            upper = upper.max((c - 0.5).abs());
+        }
+    }
+    assert!(least >= 0.5 - 0.02, "the allowance is cut into: {least}");
+    assert!(
+        upper <= 0.02,
+        "the upper wall is {upper} mm from the allowance"
+    );
+}

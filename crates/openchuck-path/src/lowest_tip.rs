@@ -37,6 +37,7 @@ use crate::cutter::ToolLine;
 use crate::notice::{Level, Notice, topic};
 use crate::params::{ParameterKind, ParameterSpec, Parameters, Unit};
 use crate::strategy::{Pass, StrategyInput};
+use crate::surface::SurfaceSource;
 use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
 use openchuck_types::units::Degrees;
 
@@ -188,6 +189,52 @@ struct Left {
     length: f64,
 }
 
+/// What a strategy adds to how the limit is applied to its passes.
+#[derive(Default)]
+pub(crate) struct Extras<'a> {
+    /// For a strategy whose cut is a line along the flank (swarf): for each
+    /// pass, for each point, half the height of that line along the tool
+    /// axis, about the contact point. Empty: every cut is a point.
+    pub lines: &'a [Vec<f64>],
+    /// Surfaces besides the part that a slid tool must stay clear of: the
+    /// avoid, check and watched sets and the faces next to the selection.
+    pub guards: Vec<&'a dyn SurfaceSource>,
+    /// The stock to leave the strategy placed its tool with: a slid tool is
+    /// checked grown by it, so it cuts none of the allowance.
+    pub leave: f64,
+    /// How far the contact is from the tool's own surface, along the surface
+    /// normal: the stock to leave of a strategy whose contact is on the bare
+    /// face (swarf).
+    pub contact_offset: f64,
+}
+
+/// What proves a slid tool clear: the tool grown by the stock to leave
+/// dropped on the part and the guard surfaces, and the held regions.
+struct Guard<'a> {
+    input: &'a StrategyInput<'a>,
+    tolerance: f64,
+    leave: f64,
+    /// The tool grown by `leave`; `None` where it cannot be grown (a slid
+    /// pose cannot then be proven, so none is kept).
+    grown: Option<openchuck_types::tool::profile::RevolvedProfile>,
+    guards: &'a [&'a dyn SurfaceSource],
+}
+
+impl Guard<'_> {
+    /// Whether a tip at `x` along X, or a move over `lo..=hi`, reaches into
+    /// a held region.
+    fn held(&self, lo: f64, hi: f64) -> bool {
+        !self.input.keep_out.is_empty()
+            && crate::strategy::held_end(
+                self.input.keep_out,
+                crate::strategy::part_middle(self.input),
+                lo,
+                hi,
+            )
+            .is_some()
+    }
+}
+
 /// Lifts every cut point of `passes` whose tip is below `limit` in machine Z
 /// to it, keeps cutting the surface where the tool's straight flank cut it
 /// and the moved tool is proven clear of the part, and reports where the
@@ -206,15 +253,24 @@ pub(crate) fn apply(
     limit: f64,
     tolerance: f64,
     stepover: f64,
-    lines: &[Vec<f64>],
+    extras: Extras<'_>,
 ) -> Applied {
+    let guard = Guard {
+        input,
+        tolerance,
+        leave: extras.leave,
+        grown: crate::cutter::grow_profile(input.tool, extras.leave).ok(),
+        guards: &extras.guards,
+    };
+    let lines = extras.lines;
+    let contact_offset = extras.contact_offset;
     // Each pass is planned alone, so the result is the same at any thread
     // count (NFR-06).
     let numbered: Vec<(usize, &Pass)> = passes.iter().enumerate().collect();
     let planned: Vec<(Vec<Plan>, Vec<f64>)> =
         crate::parallel::map_each_in_order(&numbered, |(n, pass)| {
             let halves = lines.get(*n).map_or(&[][..], Vec::as_slice);
-            let plans = plan_pass(pass, input, limit, tolerance, halves);
+            let plans = plan_pass(pass, &guard, limit, halves, contact_offset);
             (plans, halves.to_vec())
         });
     let mut stretches: Vec<Stretch> = Vec::new();
@@ -319,11 +375,12 @@ fn moved(pass: &Pass, plans: &[Plan], input: &StrategyInput<'_>) -> Pass {
 /// lifted, which needs no proof (see the module's text).
 fn plan_pass(
     pass: &Pass,
-    input: &StrategyInput<'_>,
+    guard: &Guard<'_>,
     limit: f64,
-    tolerance: f64,
     halves: &[f64],
+    contact_offset: f64,
 ) -> Vec<Plan> {
+    let (input, tolerance) = (guard.input, guard.tolerance);
     let mut plans: Vec<Plan> = pass
         .points
         .iter()
@@ -345,12 +402,15 @@ fn plan_pass(
                 lift,
                 tolerance,
                 halves.get(i).copied().unwrap_or(0.0),
+                contact_offset,
             ) else {
                 return Plan::Lifted(lift);
             };
             let across = shift.across;
             let tip = point.tip + axis.get() * lift + across;
-            if across.length() > 0.0 && !pose_clear(input, tip, axis, tolerance) {
+            if across.length() > 0.0
+                && (guard.held(tip.x, tip.x) || !pose_clear(guard, tip, point.tip, axis))
+            {
                 return Plan::Lifted(lift);
             }
             Plan::Kept(lift, across, shift.left)
@@ -383,7 +443,11 @@ fn plan_pass(
             if !(a.2 || b.2) || proven.get(i).copied().unwrap_or(true) {
                 continue;
             }
-            if move_clear(input, (a.0, a.1), (b.0, b.1), tolerance) {
+            let was = |k: usize| pass.points.get(k).map(|p| (p.tip, p.a));
+            let (Some(w0), Some(w1)) = (was(i), was(i + 1)) else {
+                continue;
+            };
+            if move_clear(guard, (w0, w1), (a.0, a.1), (b.0, b.1)) {
                 if let Some(slot) = proven.get_mut(i) {
                     *slot = true;
                 }
@@ -437,6 +501,7 @@ struct Shift {
 /// of the line that was within `lift` of the piece's lower end slides off it
 /// onto the tip: that part is [`Shift::left`]. The move is kept while any
 /// of the line stays on the piece.
+#[allow(clippy::too_many_arguments)]
 fn flank_shift(
     profile: &openchuck_types::tool::profile::RevolvedProfile,
     tip: Point3,
@@ -445,13 +510,14 @@ fn flank_shift(
     lift: f64,
     tolerance: f64,
     half: f64,
+    offset: f64,
 ) -> Option<Shift> {
     use openchuck_types::tool::profile::ProfilePiece;
-    let w = contact - tip;
-    let h = w.dot(axis);
-    let radial = w - axis * h;
-    let rho = radial.length();
-    if rho <= f64::EPSILON {
+    let w0 = contact - tip;
+    let h0 = w0.dot(axis);
+    let radial0 = w0 - axis * h0;
+    let rho0 = radial0.length();
+    if rho0 <= f64::EPSILON {
         return None;
     }
     let near = tolerance.max(1e-6);
@@ -468,6 +534,16 @@ fn flank_shift(
             return None;
         }
         let slope = (r1 - r0) / (z1 - z0);
+        // A contact on the bare face stands `offset` off the tool's own
+        // surface, along its outward normal here.
+        let out = (radial0 * (1.0 / rho0) - axis * slope) * (1.0 / slope.hypot(1.0));
+        let w = w0 - out * offset;
+        let h = w.dot(axis);
+        let radial = w - axis * h;
+        let rho = radial.length();
+        if rho <= f64::EPSILON {
+            return None;
+        }
         let on = h >= z0 - near && h <= z1 + near && (r0 + slope * (h - z0) - rho).abs() <= near;
         // The top of the line must stay on the piece.
         if !on || h + half - lift < z0 {
@@ -491,17 +567,42 @@ fn flank_shift(
     })
 }
 
-/// Whether the tool at `tip` along `axis` stands clear of the part within
-/// `tolerance`: dropped along its own axis from the spindle side onto the
-/// part, as the strategies place their points, it first touches with its tip
-/// no higher than `tip` plus the tolerance. The drop meets the whole part in
-/// the tool's column, so a tool that would cut anything there fails.
-fn pose_clear(input: &StrategyInput<'_>, tip: Point3, axis: UnitVec3, tolerance: f64) -> bool {
-    input
-        .surface
-        .drop_tool(input.tool, &ToolLine { origin: tip, axis })
-        .is_none_or(|c| c.offset <= tolerance)
+/// How far the tool at `tip` along `axis` cuts into the part, the guard
+/// surfaces and the allowance: the tool grown by the stock to leave, dropped
+/// along its own axis from the spindle side onto each surface, as the
+/// strategies place their points, first touches with its tip this far above
+/// `tip` (negative where it stands clear). The drop meets the whole surface
+/// in the tool's column, so a tool that would cut anything there, or into
+/// the allowance, reads above zero. Infinite where the tool cannot be grown.
+fn cut_into(guard: &Guard<'_>, tip: Point3, axis: UnitVec3) -> f64 {
+    let Some(tool) = guard.grown.as_ref() else {
+        return f64::INFINITY;
+    };
+    let line = ToolLine {
+        origin: tip + axis.get() * -guard.leave,
+        axis,
+    };
+    std::iter::once(guard.input.surface)
+        .chain(guard.guards.iter().copied())
+        .filter_map(|surface| surface.drop_tool(tool, &line).map(|c| c.offset))
+        .fold(f64::NEG_INFINITY, f64::max)
 }
+
+/// Whether the slid tool at `tip` cuts no more than the tolerance, or than
+/// the strategy's own tool at `original` (a tip, along the same axis) did:
+/// a strategy's own positions may sit up to its own tolerance in the part,
+/// which a steep wall shows many times larger along the axis. What the
+/// strategy's tool did is counted for at most [`OWN_CUT`] tolerances.
+fn pose_clear(guard: &Guard<'_>, tip: Point3, original: Point3, axis: UnitVec3) -> bool {
+    let own = cut_into(guard, original, axis).min(OWN_CUT * guard.tolerance);
+    cut_into(guard, tip, axis) <= guard.tolerance.max(own)
+}
+
+/// The most, in tolerances along the tool axis, that a strategy's own tool
+/// is allowed to have cut for a slid tool to cut as much: a steep wall turns
+/// a tolerance's cut across it into up to ten times that along the axis (a
+/// 6 degree draft).
+const OWN_CUT: f64 = 10.0;
 
 /// The most poses a move is checked at between its ends.
 const MAX_MOVE_POSES: usize = 64;
@@ -512,13 +613,19 @@ const MAX_MOVE_POSES: usize = 64;
 /// cutting radius apart, the machine's X, Y, Z and A moving together in
 /// proportion. The ends are checked by the caller.
 fn move_clear(
-    input: &StrategyInput<'_>,
+    guard: &Guard<'_>,
+    original: ((Point3, Degrees), (Point3, Degrees)),
     from: (Point3, Degrees),
     to: (Point3, Degrees),
-    tolerance: f64,
 ) -> bool {
+    let input = guard.input;
     let rotary = input.rotary;
     let ((t0, a0), (t1, a1)) = (from, to);
+    let ((o0, b0), (o1, b1)) = original;
+    let (q0, q1) = (rotary.to_axis(o0, b0), rotary.to_axis(o1, b1));
+    if guard.held(t0.x.min(t1.x), t0.x.max(t1.x)) {
+        return false;
+    }
     let (p0, p1) = (rotary.to_axis(t0, a0), rotary.to_axis(t1, a1));
     let furthest = p0.across.hypot(p0.height).max(p1.across.hypot(p1.height));
     let radius = input.tool.cutting_radius().max(f64::EPSILON);
@@ -535,11 +642,17 @@ fn move_clear(
             across: p0.across + (p1.across - p0.across) * f,
             height: p0.height + (p1.height - p0.height) * f,
         };
+        let was = crate::rotary::AxisPosition {
+            along: q0.along + (q1.along - q0.along) * f,
+            across: q0.across + (q1.across - q0.across) * f,
+            height: q0.height + (q1.height - q0.height) * f,
+        };
+        let b = Degrees(b0.0 + (b1.0 - b0.0) * f);
         pose_clear(
-            input,
+            guard,
             rotary.to_model(at, a),
+            rotary.to_model(was, b),
             rotary.tool_axis(a),
-            tolerance,
         )
     })
 }
@@ -725,7 +838,7 @@ mod tests {
         let tip = Point3::new(0.0, 0.0, -20.0);
         let slope = 4.0f64.to_radians().tan();
         let contact = tip + Vec3::new(taper_radius(&profile, 20.0), 0.0, 20.0);
-        let across = flank_shift(&profile, tip, axis, contact, 15.0, 0.01, 0.0)
+        let across = flank_shift(&profile, tip, axis, contact, 15.0, 0.01, 0.0, 0.0)
             .unwrap()
             .across;
         assert!((across.x - 15.0 * slope).abs() < 1e-9, "{across:?}");
@@ -742,7 +855,7 @@ mod tests {
         // by 19.5 the lower end has slid off the taper's end onto the tip,
         // and that part of the line is left, below the contact; by 24 no
         // part of the line is on the taper, so no slide keeps it.
-        let at = |lift: f64| flank_shift(&profile, tip, axis, contact, lift, 0.01, 3.0);
+        let at = |lift: f64| flank_shift(&profile, tip, axis, contact, lift, 0.01, 3.0, 0.0);
         assert!(at(15.0).unwrap().left.is_none());
         let left = at(19.5).unwrap().left.unwrap();
         assert!(left.height > 2.5 && left.height < 6.0, "{left:?}");
@@ -750,22 +863,34 @@ mod tests {
         assert_eq!(at(24.0).map(|s| s.across), None);
         // A lift that would carry the contact off the taper, onto the ball.
         let low = tip + Vec3::new(taper_radius(&profile, 2.0), 0.0, 2.0);
-        assert_eq!(flank_shift(&profile, tip, axis, low, 5.0, 0.01, 0.0), None);
+        assert_eq!(
+            flank_shift(&profile, tip, axis, low, 5.0, 0.01, 0.0, 0.0),
+            None
+        );
         // The ball's own contact: the tip cuts, no slide keeps it.
         let ball = tip + Vec3::new(0.3, 0.0, 0.1);
-        assert_eq!(flank_shift(&profile, tip, axis, ball, 5.0, 0.01, 0.0), None);
+        assert_eq!(
+            flank_shift(&profile, tip, axis, ball, 5.0, 0.01, 0.0, 0.0),
+            None
+        );
         // A contact on the tool's axis has no side to slide towards.
-        assert_eq!(flank_shift(&profile, tip, axis, tip, 5.0, 0.01, 0.0), None);
+        assert_eq!(
+            flank_shift(&profile, tip, axis, tip, 5.0, 0.01, 0.0, 0.0),
+            None
+        );
         // A flat end mill: its side keeps the contact with no move across;
         // its flat end cannot.
         let flat = tool(ToolShape::FlatEnd);
         let side = tip + Vec3::new(3.0, 0.0, 10.0);
         assert_eq!(
-            flank_shift(&flat, tip, axis, side, 5.0, 0.01, 0.0).map(|s| s.across),
+            flank_shift(&flat, tip, axis, side, 5.0, 0.01, 0.0, 0.0).map(|s| s.across),
             Some(Vec3::ZERO)
         );
         let end = tip + Vec3::new(1.0, 0.0, 0.0);
-        assert_eq!(flank_shift(&flat, tip, axis, end, 5.0, 0.01, 0.0), None);
+        assert_eq!(
+            flank_shift(&flat, tip, axis, end, 5.0, 0.01, 0.0, 0.0),
+            None
+        );
     }
 
     #[test]
@@ -823,7 +948,11 @@ mod tests {
             setup: "setup".into(),
             tool: "tool".into(),
         };
-        let plans = |surface: &crate::MeshSurface, pass: &Pass| {
+        let plans_with = |surface: &crate::MeshSurface,
+                          pass: &Pass,
+                          guards: &[&dyn SurfaceSource],
+                          leave: f64,
+                          keep_out: &[(f64, f64)]| {
             let input = StrategyInput {
                 surface,
                 stock: &stock,
@@ -834,11 +963,22 @@ mod tests {
                 max_feeds: machine.max_feeds,
                 tags: &tags,
                 facing: None,
-                keep_out: &[],
+                keep_out,
                 shank: None,
             };
-            plan_pass(pass, &input, -5.0, 0.01, &[])
+            {
+                let guard = Guard {
+                    input: &input,
+                    tolerance: 0.01,
+                    leave,
+                    grown: crate::cutter::grow_profile(&profile, leave).ok(),
+                    guards,
+                };
+                plan_pass(pass, &guard, -5.0, &[], 0.0)
+            }
         };
+        let plans =
+            |surface: &crate::MeshSurface, pass: &Pass| plans_with(surface, pass, &[], 0.0, &[]);
         let kept = |p: &Plan| matches!(p, Plan::Kept(lift, v, _) if (lift - 15.0).abs() < 1e-9 && (v.length() - slid).abs() < 1e-9);
         let lifted = |p: &Plan| matches!(p, Plan::Lifted(lift) if (lift - 15.0).abs() < 1e-9);
         // One point. Away from the block it is kept; with the block where it
@@ -859,6 +999,59 @@ mod tests {
         assert!(far.iter().all(kept), "{far:?}");
         let between = plans(&block(5.0), &two);
         assert!(between.iter().all(lifted), "{between:?}");
+        // A guard surface (a neighbour, avoid or check face) is met like the
+        // part: clear of the slid tool, the point is kept; where the slid
+        // tool would stand, it is lifted only.
+        let (far_block, near_block) = (block(-10.0), block(0.0));
+        let far_guard: [&dyn SurfaceSource; 1] = [&far_block];
+        let near_guard: [&dyn SurfaceSource; 1] = [&near_block];
+        assert!(kept(&plans_with(&far_block, &one, &far_guard, 0.0, &[])[0]));
+        assert!(lifted(
+            &plans_with(&far_block, &one, &near_guard, 0.0, &[])[0]
+        ));
+        // Stock to leave: a block 0.14 mm from the slid tool is clear, and
+        // not once the tool is grown by 0.3 mm, which would cut the
+        // allowance.
+        let beside = {
+            let c = at(0.0, slid + 0.9, -5.0);
+            let section = [(-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3)]
+                .map(|(dy, dz)| (c.y + dy, c.z + dz));
+            crate::MeshSurface::new(&openchuck_testkit::parts::prism(
+                &section,
+                c.x - 0.3,
+                c.x + 0.3,
+                2,
+            ))
+            .unwrap()
+        };
+        let guard_beside: [&dyn SurfaceSource; 1] = [&beside];
+        assert!(kept(
+            &plans_with(&far_block, &one, &guard_beside, 0.0, &[])[0]
+        ));
+        assert!(lifted(
+            &plans_with(&far_block, &one, &guard_beside, 0.3, &[])[0]
+        ));
+        // A held region the slid tip would stand in (the slide is along
+        // X here): lifted only; with the held region clear of it, kept.
+        let along_x = {
+            let tip = at(0.0, 0.0, -20.0);
+            let x = at(1.0, 0.0, 0.0) - at(0.0, 0.0, 0.0);
+            Pass {
+                points: vec![CutPoint {
+                    tip,
+                    a,
+                    contact: tip + up * 20.0 + x * taper_radius(&profile, 20.0),
+                }],
+                ..Pass::default()
+            }
+        };
+        let none: [&dyn SurfaceSource; 0] = [];
+        assert!(kept(
+            &plans_with(&far_block, &along_x, &none, 0.0, &[(8.0, 9.0)])[0]
+        ));
+        assert!(lifted(
+            &plans_with(&far_block, &along_x, &none, 0.0, &[(0.5, 3.0)])[0]
+        ));
     }
 
     #[test]
