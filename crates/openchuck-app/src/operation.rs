@@ -1875,6 +1875,10 @@ struct BrepLimits {
     watched: Vec<(String, Protection, BrepSurface)>,
     /// The faces that share an edge with the face set (decision 0532).
     neighbours: Option<BrepSurface>,
+    /// For swarf, every face of the part outside the face set, so a tool
+    /// slid by Limit tip depth is checked against the whole part and not
+    /// only the faces that share an edge with the selection (decision 0768).
+    outside: Option<BrepSurface>,
     warnings: Vec<Notice>,
 }
 
@@ -1901,10 +1905,22 @@ impl BrepLimits {
         } else {
             None
         };
+        let outside = if swarf {
+            let rest: Vec<FaceId> = brep
+                .faces
+                .iter()
+                .map(|f| f.id)
+                .filter(|f| !choice.faces.contains(f))
+                .collect();
+            surface(&rest)?
+        } else {
+            None
+        };
         if choice.boundary.is_none()
             && choice.avoid.is_empty()
             && choice.check.is_empty()
             && neighbours.is_none()
+            && outside.is_none()
         {
             return Ok(None);
         }
@@ -1963,6 +1979,7 @@ impl BrepLimits {
             check: surface(&check)?,
             watched,
             neighbours,
+            outside,
             warnings,
         }))
     }
@@ -1988,6 +2005,7 @@ impl BrepLimits {
             boundary_limits: self.boundary_limits,
             watch,
             neighbours: self.neighbours.as_ref().map(|s| s as _),
+            outside: self.outside.as_ref().map(|s| s as _),
             ..RegionConstraint::default()
         }
     }
@@ -5500,6 +5518,37 @@ mod limits_cancel {
             .into_iter()
             .map(|s| s.gap_triangles(0.001).unwrap().mesh.triangles.len())
             .collect()
+    }
+
+    /// OP-30 (decision 0768 item 4): a swarf tool slid by Lowest tip Z is
+    /// checked against the whole part, so the limits carry every face the
+    /// selection leaves out, not only those that share an edge with it (a
+    /// riser behind a ledge shares none).
+    #[test]
+    fn req_op_30_swarf_limits_carry_every_unselected_face_for_the_slide_check() {
+        let model = openchuck_testkit::brep::shouldered_shaft(8);
+        let ids: Vec<FaceId> = model.faces.iter().map(|f| f.id).collect();
+        let selected = ids[5];
+        let choice = BrepChoice {
+            faces: vec![selected],
+            edges: Vec::new(),
+            boundary: None,
+            avoid: Vec::new(),
+            check: Vec::new(),
+        };
+        let limits = BrepLimits::of(&model, &choice, true, &CancelToken::new())
+            .unwrap()
+            .expect("swarf limits");
+        let outside = limits.outside.as_ref().expect("the rest of the part");
+        let neighbours = limits.neighbours.as_ref().expect("neighbours");
+        let count = |s: &super::BrepSurface| s.gap_triangles(1.0e6).unwrap().mesh.triangles.len();
+        assert!(
+            count(outside) > count(neighbours),
+            "the unselected faces are only the neighbours"
+        );
+        let watch = limits.watch();
+        let constraint = limits.constraint(&watch);
+        assert!(constraint.outside.is_some());
     }
 
     #[test]
