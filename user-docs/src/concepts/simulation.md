@@ -101,7 +101,7 @@ The time shown is the programmed time, the moves at their programmed feeds; it i
 
 ## Estimated machining time
 
-Once the toolpaths are generated, the program estimates how long the machine will take, for each operation and in total. The operations list shows each operation's estimate beside its tool and the total in the **Operations** heading; the operation's **Result summary**, the **Results** tab, the setup sheet and the comment at the start of each operation in the G-code give the same figure.
+Once the toolpaths are generated, the program estimates how long the machine will take, for each operation and in total. The operations list shows each operation's estimate beside its tool and the total in the **Operations** heading, where the panel is wide enough; the operation's **Result summary**, the **Results** tab, the setup sheet and the comment at the start of each operation in the G-code give the same figure.
 
 The estimate starts from the programmed time, the moves at their feeds within the machine's feed limits, and adds two things the [machine profile](../reference/machine-profiles.md) can give:
 
