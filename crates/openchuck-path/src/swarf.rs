@@ -3082,6 +3082,7 @@ fn swarf(
         keep_off_end_faces: parameters.flag(parameter::KEEP_OFF_END_FACES)?,
     };
     let mut passes = Vec::new();
+    let mut ruling_halves: Vec<Vec<f64>> = Vec::new();
     let mut notes = Vec::new();
     let mut warnings = Vec::new();
     // A boundary with both its limits off limits nothing: the path is made
@@ -3146,6 +3147,10 @@ fn swarf(
         }
         notes.push(Notice::information(path.note(settings.tolerance, limit)).about(topic::SWARF));
         for run in &path.runs {
+            // Half the height of the ruling each pose's flank cuts, along
+            // the tool axis, for Limit tip depth (decision record 0768).
+            let ca = Flank::of(input.tool).map_or(1.0, |f| f.half_angle.cos());
+            ruling_halves.push(run.iter().map(|p| 0.5 * p.ruling_length * ca).collect());
             passes.push(Pass {
                 turn_above: None,
                 proven: false,
@@ -3191,10 +3196,29 @@ fn swarf(
         });
     }
     context.report("swarf", total, Some(total));
+    // The operation's Lowest tip Z (OP-30; decision record 0768) is applied
+    // here, because swarf's cut is a line along the flank, not a point: the
+    // line that stays on the flank is kept and the part that slides off its
+    // lower end is reported. Every tip is then at or above the limit, so the
+    // shared step has nothing left to do.
+    let mut unreached = Vec::new();
+    if let Some(limit) = crate::lowest_tip::limit(parameters)? {
+        let applied = crate::lowest_tip::apply(
+            passes,
+            input,
+            limit,
+            settings.tolerance,
+            settings.tolerance.max(1.0),
+            &ruling_halves,
+        );
+        passes = applied.passes;
+        unreached = applied.unreached;
+        warnings.extend(applied.warning);
+    }
     Ok(StrategyOutput {
         passes,
         notices: crate::strategy::notices(warnings, notes),
-        unreached: Vec::new(),
+        unreached,
         shank_breaks: Vec::new(),
     })
 }

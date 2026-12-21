@@ -3394,3 +3394,109 @@ fn req_op_11_req_op_12_swarf_keeps_its_own_allowance_beside_the_faces_outside_it
         assert_eq!(alone.group, both.group, "{style}");
     }
 }
+
+// ---- Lowest tip Z (OP-30; decision record 0768) -------------------------------
+
+/// The 6 degree draft cone of radius 10 at X 30 from Z -16 to -10, below the
+/// rotary axis, with the matching taper: the flank goes down to a tip 16.8
+/// mm below the axis.
+fn deep_cone() -> (BrepModel, RevolvedProfile) {
+    (
+        draft_cone(BOSS_X, 10.0, 6f64.to_radians(), -16.0, -10.0),
+        tapered(6.0),
+    )
+}
+
+fn tip_limit(z: f64) -> Vec<(&'static str, ParameterValue)> {
+    use openchuck_path::lowest_tip::parameter::{LIMIT_TIP_Z, LOWEST_TIP_Z};
+    vec![
+        (LIMIT_TIP_Z, ParameterValue::Flag(true)),
+        (LOWEST_TIP_Z, num(z)),
+    ]
+}
+
+fn lowest_tip(f: &Fixture, group: &ToolpathGroup) -> f64 {
+    cutting_poses(group)
+        .iter()
+        .map(|p| f.rotary.to_axis(p.tip, p.a).height)
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn req_op_30_req_op_07_swarf_keeps_the_part_of_each_ruling_that_stays_on_the_flank_and_reports_the_rest()
+ {
+    // The reproduction first: the tip goes 16.8 mm below the axis.
+    let (model, tool) = deep_cone();
+    let f = Fixture::brep(&model, tool.clone());
+    let free = generated(&f, &[]);
+    assert!(lowest_tip(&f, &free.group) < -16.0);
+    let flank = Flank::of(&tool).unwrap();
+    let outline = Outline::new(&tool);
+    // Limits that lift by 3.8 and 5.8 mm. The flank's lower end then stands
+    // at the limit plus `z_start`: wall below that cannot be cut by it.
+    for limit in [-13.0, -11.0] {
+        let path = generated(&f, &tip_limit(limit));
+        let poses = cutting_poses(&path.group);
+        let tip = lowest_tip(&f, &path.group);
+        assert!((tip - limit).abs() < 1e-6, "the tip is held at {tip}");
+        assert_eq!(poses.len(), cutting_poses(&free.group).len());
+        // The tool slides along its flank, not straight up: the axis of
+        // the tool is further from the wall by the lift times the taper's
+        // slope than the tool of the same pass without the limit.
+        let reach = |p: &ToolPose| (p.tip.x - BOSS_X).hypot(p.tip.y);
+        let lift = limit - lowest_tip(&f, &free.group);
+        let slid = reach(&cutting_poses(&free.group)[0]) - reach(&poses[0]);
+        assert!(
+            (slid - (lift * 6f64.to_radians().tan())).abs() < 0.05,
+            "the pose moved {slid} mm across for a lift of {lift}"
+        );
+        // Independent checker, on the exact cone: nothing is cut into the
+        // wall, the rulings' upper part is cut as before, and the lower
+        // part, below where the flank now ends, is left and reported.
+        let swept = motion(&poses, 8);
+        let z_end = limit + flank.z_start;
+        let mut cut_above = 0.0f64;
+        let mut gouge = 0.0f64;
+        let mut left_below = f64::INFINITY;
+        for q in samples(&model, 120, 24, 0.0) {
+            let c = best_clearance(&outline, &swept, q);
+            if c < 0.0 {
+                gouge = gouge.max(-c);
+            }
+            if q.z >= z_end + 0.3 {
+                cut_above = cut_above.max(c.max(0.0));
+            }
+            if q.z <= limit - 1.0 {
+                left_below = left_below.min(c);
+            }
+        }
+        assert!(gouge <= TOL, "gouge {gouge} at the limit {limit}");
+        assert!(
+            cut_above <= TOL,
+            "the ruling above the flank's end is left by {cut_above} at the limit {limit}"
+        );
+        assert!(
+            left_below > 0.5,
+            "the ruling below the flank's end was cut ({left_below}) at the limit {limit}"
+        );
+        // What stays is reported: one area, the points of it on the lower
+        // part of the wall only.
+        assert_eq!(path.unreached.len(), 1, "{:?}", path.unreached);
+        let area = &path.unreached[0];
+        assert!(area.points.iter().all(|q| q.z <= z_end + 1e-6), "{area:?}");
+        assert!(path.warnings().iter().any(|w| {
+            w.topic.as_deref() == Some(openchuck_path::topic::LOWEST_TIP)
+                && w.text.contains("Lowest tip Z")
+        }));
+    }
+}
+
+#[test]
+fn req_op_30_req_gc_07_swarf_with_a_limit_below_every_tip_is_the_path_without_one() {
+    let (model, tool) = deep_cone();
+    let f = Fixture::brep(&model, tool);
+    let free = generated(&f, &[]);
+    let wide = generated(&f, &tip_limit(-30.0));
+    assert_eq!(cutting_poses(&free.group), cutting_poses(&wide.group));
+    assert!(wide.unreached.is_empty());
+}

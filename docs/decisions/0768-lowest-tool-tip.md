@@ -41,7 +41,7 @@ Every strategy on the same part, same tool, defaults (the probe was temporary an
 | Rotary roughing | 0.0 | 0.0 |
 | Pencil clean-up | +6.8 | +6.9 |
 
-Facing (it works on the stock's outside), swarf and face flow (they need chosen faces) were not run. Swarf cuts with the tool's side by design, so it is the next likeliest to go deep.
+Facing (it works on the stock's outside) was not run. Swarf and face flow, which need chosen faces, were run with the limit off and on (Verification, *Swarf and face flow*).
 
 ## Decision
 
@@ -68,7 +68,9 @@ Facing (it works on the stock's outside), swarf and face flow (they need chosen 
 
    **Lifted only: where the tip does the cutting.** Where the contact is on the ball, a corner radius or the flat end, the normal there changes with height, so no slide keeps the surface: the tool is lifted along the axis with its contact point, and the place is reported (item 5). Lifting never cuts into the part. The tool is always along machine Z, so the lift moves the whole tool straight up, away from where it touched. Under the monotone rule of decision 0014 no tool gets narrower going up (undercut tools are refused when a tool is made), so at every height the lifted tool is no wider than the tool was there before, and it comes into no material it was clear of.
 
-   **The limit holds on every move.** Every point, kept or lifted, has its tip at or above the limit. A move between two such points stays at or above it: the controller moves X, Y and Z linearly, so the tip's Z along a move lies between its ends' Z.
+   **A cut that is a line: swarf.** Swarf's cut at a pose is not a point but the whole ruling the tool's side lies along, so the contact the strategy gives (the ruling's middle) stands for a line. Sliding the tool along its flank keeps the whole of that line where it is, but the tool has moved up along it: the part of the line within the lift of the flank's lower end now falls past that end, onto the tip, and is not cut. So for swarf (which applies the limit itself, to its own passes, since only it knows the rulings) the pose is kept while any of its ruling stays on the flank (the ruling's top, not its middle, must still be on the piece), and the part that slides off, from the ruling's lower end up by the height it slid, is reported as left: an unreached area whose points are on that part of the wall and whose amount is its height. The area's width is the length of ruling left, not a stepover. A pose whose whole ruling would be past the flank's end is lifted only and its whole ruling is reported. Where a pass has no such line (every other strategy), nothing changes.
+
+**The limit holds on every move.** Every point, kept or lifted, has its tip at or above the limit. A move between two such points stays at or above it: the controller moves X, Y and Z linearly, so the tip's Z along a move lies between its ends' Z.
 
    **What is kept on the test part.** On the mesh part, 30 mm long with a 1 mm stepover and a limit of −5 mm, 728 points are kept. The other 2,182 points below the limit by more than the tolerance are lifted only. Every one of them has its contact on the 0.5 mm ball, within 0.33 mm of the tip, so the tip itself is cutting the fin's side or the hub below the axis. No kept point failed a check there. Those places could only be kept by turning the part (another A) so that the surface faces the tool's tip from above. That re-plans the point rather than moving the tool, and is not part of this record.
 
@@ -93,7 +95,10 @@ flowchart TD
     C -- no --> LO
     Q -- "no: the tip cuts" --> LO["Lifted only: the contact moves up with it"]
     LO --> U["Runs lifted only by more than the tolerance<br/>become unreached areas + one Lowest tip warning"]
-    KP --> A
+    KP --> R{"Swarf: the cut is a ruling?"}
+    R -- yes --> RL["The part of the ruling that slid past the flank's lower end<br/>is listed as left"]
+    R -- no --> A
+    RL --> U
     U --> A
     A --> F{Stock above the tip<br/>past the flutes?}
     F -- yes --> W["Flute length warning<br/>(+ Limit tip depth while off and the tip is over 1 mm below the axis;<br/>+ suggested value where the stick-out is known)"]
@@ -152,4 +157,20 @@ Linux x86-64, rustc 1.97.0, debug builds, 4 cores. First version on the branch's
 
 **Independent review of the pushed branch** (three findings, fixed in one commit on `d1ab025f`): the A range of an area across A 0 was a plain minimum and maximum; the application added its suggested value to every flute warning, also one whose tip stayed high; and the flute test's "not once it is on" half sat inside an `if let`, so it could pass with no warning. After the fix the tests above, `cargo nextest run -p openchuck-path -p openchuck-app` in full, clippy and the xtask checks were run again (results in the commit's report).
 
-**Not verified.** Swarf and face flow with the limit on (they need chosen faces; the limit is applied the same way, in the shared step). The viewport marking of the new areas was not looked at on screen: the areas carry their surface points as every unreached area does. The user guide's screenshots are unchanged: the flute-length example's tip stays above the axis, so its message is unchanged. No machine run.
+**Swarf and face flow** (the owner's request of 21 Dec 2026), each run with chosen faces on a part where the tip goes deep, Limit tip depth off and on, and checked with the independent checker against the exact surface (swept poses, 8 steps per move for swarf; the poses for face flow). Run on the branch's code with `cargo test -p openchuck-path --test integration req_op_30`.
+
+| Case | Limit | Lowest tip Z | Kept / lifted | Deepest cut into the part | Left |
+| --- | --- | --- | --- | --- | --- |
+| Swarf, 6° draft cone of radius 10, Z −16 to −10, 6° tapered ball | off | −16.81 | | 0.0037 mm (swarf's own tolerance) | none |
+| | −13 mm | −13.00 | all 129 poses kept (the unmodified first version lifted them all) | 0.0035 mm | the lower part of each ruling, up to 2.96 mm of wall (area listed, 1) |
+| | −11 mm | −11.00 | all kept | 0.0034 mm | up to 4.92 mm (listed, 1) |
+| Face flow, floor 10 mm below the axis in a channel, 4 mm ball | off | −10.00 | | 0 | none beyond what face flow itself reports (edges) |
+| | −6 mm | −6.00 | all lifted only (the ball cuts a floor) | 0 | the floor, up to 4.2 mm (listed, 1 area added) |
+
+The first run of swarf with the limit on found the finding the owner suspected. The pass's contact point, a ruling's middle, was tested alone: with a lift of 3.8 mm the middle of a 6 mm ruling is within 3.8 mm of the flank's lower end, so every pose was lifted only, which left the whole wall (0.4 mm everywhere above, the lower part wholly) and reported the whole area as lifted. And a pose kept on the contact alone would have claimed the whole ruling while the lower part slid off the flank. The fix is the paragraph *A cut that is a line*: swarf now keeps the poses and the part of each ruling that stays on the flank, and the checker finds that part cut to the tolerance (samples at least 0.3 mm above where the flank now ends: left at most the tolerance), nothing cut into the wall (at most 0.0035 mm), and the part below it left (more than 0.5 mm more than 1 mm below the tip) and listed.
+
+Face flow's contact is one point on the surface at a time, so there is no line to keep: a flank contact is kept or lifted by the same rule as any other strategy's point. The floor case has only ball contacts, so all of it is lifted only and listed; a kept point in face flow is the same code path as the simultaneous finishing case above, with the contact from face flow's own drop on the face.
+
+New tests: `swarf::req_op_30_req_op_07_swarf_keeps_the_part_of_each_ruling_that_stays_on_the_flank_and_reports_the_rest` (both limits, the independent checker, the area's points on the lower part, the Lowest tip warning; the slide's sideways move equals the lift times the taper's tangent within 0.05 mm), `swarf::req_op_30_req_gc_07_swarf_with_a_limit_below_every_tip_is_the_path_without_one`, `face_flow::req_op_30_req_op_28_a_floor_below_the_lowest_tip_is_cut_at_the_limit_and_the_rest_is_reported`, and in the unit test of the slide a line of 6 mm height about the contact (nothing left at a lift of 15 mm, a part left at 19.5 mm, no keep at 24 mm).
+
+**Not verified.** Swarf on rulings that are not along the tool's flank (a straight tool on a cone), and a swarf pose whose slid position the drop check refuses (covered by the unit test of the check, not by a swarf case). The viewport marking of the new areas was not looked at on screen: the areas carry their surface points as every unreached area does. The user guide's screenshots are unchanged: the flute-length example's tip stays above the axis, so its message is unchanged. No machine run.

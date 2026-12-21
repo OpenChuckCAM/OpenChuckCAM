@@ -102,6 +102,9 @@ struct Stretch {
     angles: Vec<f64>,
     length: f64,
     lift: f64,
+    /// How wide the stretch is across its path: the stepover, or for a
+    /// stretch of a flank's contact line, the length of line left.
+    width: f64,
     points: Vec<openchuck_types::geometry::Point3>,
 }
 
@@ -140,6 +143,7 @@ impl Stretch {
         self.angles.extend(other.angles);
         self.length += other.length;
         self.lift = self.lift.max(other.lift);
+        self.width = self.width.max(other.width);
         self.points.extend(other.points);
     }
 }
@@ -167,7 +171,21 @@ enum Plan {
     /// the same straight flank of the tool still touches the same point of
     /// the part (a vector of zero for a straight side, which a lift alone
     /// keeps touching).
-    Kept(f64, Vec3),
+    Kept(f64, Vec3, Option<Left>),
+}
+
+/// The lower end of a flank's contact line that the lift leaves above the
+/// flank's own lower end: a tool lifted by `lift` along its own flank still
+/// cuts the line, but not the part of it that slides off the flank's lower
+/// end onto the tip.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Left {
+    /// How much of the line, in height along the tool axis, is left.
+    height: f64,
+    /// From the contact point to the middle of the part left.
+    to: Vec3,
+    /// The length of the part left, along the line.
+    length: f64,
 }
 
 /// Lifts every cut point of `passes` whose tip is below `limit` in machine Z
@@ -175,32 +193,52 @@ enum Plan {
 /// and the moved tool is proven clear of the part, and reports where the
 /// rest leaves material (lifts of more than `tolerance`). `stepover` sizes
 /// the areas reported.
+///
+/// `lines` is for a strategy whose cut is a line along the flank, not a
+/// point (swarf): for each pass, for each point, half the height of that
+/// line along the tool axis, measured about the contact point. A flank that
+/// is slid along itself still cuts the line, but its lower part slides off
+/// the flank's lower end; that part is reported as left. An empty slice, or
+/// a point with no entry, is a point cut.
 pub(crate) fn apply(
     passes: Vec<Pass>,
     input: &StrategyInput<'_>,
     limit: f64,
     tolerance: f64,
     stepover: f64,
+    lines: &[Vec<f64>],
 ) -> Applied {
     // Each pass is planned alone, so the result is the same at any thread
     // count (NFR-06).
-    let planned: Vec<(Pass, Vec<Plan>)> = crate::parallel::map_each_in_order(&passes, |pass| {
-        let plans = plan_pass(pass, input, limit, tolerance);
-        (moved(pass, &plans, input), plans)
-    });
+    let numbered: Vec<(usize, &Pass)> = passes.iter().enumerate().collect();
+    let planned: Vec<(Vec<Plan>, Vec<f64>)> =
+        crate::parallel::map_each_in_order(&numbered, |(n, pass)| {
+            let halves = lines.get(*n).map_or(&[][..], Vec::as_slice);
+            let plans = plan_pass(pass, input, limit, tolerance, halves);
+            (plans, halves.to_vec())
+        });
     let mut stretches: Vec<Stretch> = Vec::new();
     let mut out = Vec::with_capacity(planned.len());
-    for (pass, plans) in planned {
+    for (pass, (plans, halves)) in passes.into_iter().zip(planned) {
         let mut open: Option<Stretch> = None;
         let mut previous: Option<Point3> = None;
-        for (point, plan) in pass.points.iter().zip(&plans) {
-            // Where the tool touched the part before the limit moved it.
-            let contact = match *plan {
-                Plan::Lifted(lift) => point.contact + input.rotary.tool_axis(point.a).get() * -lift,
-                _ => point.contact,
-            };
-            match *plan {
+        for (i, (point, plan)) in pass.points.iter().zip(&plans).enumerate() {
+            let half = halves.get(i).copied().unwrap_or(0.0);
+            // Where the part is left uncut, and by how much: a lifted point
+            // leaves the surface where the tool touched it; a kept point on
+            // a line leaves the part of the line below the flank's end.
+            let left = match *plan {
                 Plan::Lifted(lift) if lift > tolerance => {
+                    let width = if half > 0.0 { 2.0 * half } else { stepover };
+                    Some((point.contact, lift, width))
+                }
+                Plan::Kept(_, _, Some(l)) if l.height > tolerance => {
+                    Some((point.contact + l.to, l.height, l.length))
+                }
+                _ => None,
+            };
+            match left {
+                Some((contact, amount, width)) => {
                     let step = previous.map_or(0.0, |p| (contact - p).length());
                     let c = [contact.x, contact.y, contact.z];
                     let s = open.get_or_insert_with(|| Stretch {
@@ -210,6 +248,7 @@ pub(crate) fn apply(
                         angles: Vec::new(),
                         length: 0.0,
                         lift: 0.0,
+                        width: 0.0,
                         points: Vec::new(),
                     });
                     for (k, v) in c.iter().enumerate() {
@@ -227,21 +266,23 @@ pub(crate) fn apply(
                     } else {
                         s.length += step;
                     }
-                    s.lift = s.lift.max(lift);
+                    s.lift = s.lift.max(amount);
+                    s.width = s.width.max(width);
                     s.points.push(contact);
+                    previous = Some(contact);
                 }
-                _ => {
+                None => {
                     if let Some(s) = open.take() {
                         stretches.push(s);
                     }
+                    previous = Some(point.contact);
                 }
             }
-            previous = Some(contact);
         }
         if let Some(s) = open.take() {
             stretches.push(s);
         }
-        out.push(pass);
+        out.push(moved(&pass, &plans, input));
     }
     let unreached = areas(stretches, stepover);
     let warning = warning(&unreached, limit);
@@ -265,7 +306,7 @@ fn moved(pass: &Pass, plans: &[Plan], input: &StrategyInput<'_>) -> Pass {
                 point.tip = point.tip + up(lift);
                 point.contact = point.contact + up(lift);
             }
-            Plan::Kept(lift, across) => point.tip = point.tip + up(lift) + across,
+            Plan::Kept(lift, across, _) => point.tip = point.tip + up(lift) + across,
         }
     }
     pass
@@ -276,11 +317,18 @@ fn moved(pass: &Pass, plans: &[Plan], input: &StrategyInput<'_>) -> Pass {
 /// it on is kept where the moved tool is proven clear of the part, and so
 /// is every move to and from it; any other point below the limit is
 /// lifted, which needs no proof (see the module's text).
-fn plan_pass(pass: &Pass, input: &StrategyInput<'_>, limit: f64, tolerance: f64) -> Vec<Plan> {
+fn plan_pass(
+    pass: &Pass,
+    input: &StrategyInput<'_>,
+    limit: f64,
+    tolerance: f64,
+    halves: &[f64],
+) -> Vec<Plan> {
     let mut plans: Vec<Plan> = pass
         .points
         .iter()
-        .map(|point| {
+        .enumerate()
+        .map(|(i, point)| {
             let lift = limit - input.rotary.to_axis(point.tip, point.a).height;
             if lift <= 0.0 {
                 return Plan::Untouched;
@@ -289,21 +337,23 @@ fn plan_pass(pass: &Pass, input: &StrategyInput<'_>, limit: f64, tolerance: f64)
                 return Plan::Lifted(lift);
             }
             let axis = input.rotary.tool_axis(point.a);
-            let Some(across) = flank_shift(
+            let Some(shift) = flank_shift(
                 input.tool,
                 point.tip,
                 axis.get(),
                 point.contact,
                 lift,
                 tolerance,
+                halves.get(i).copied().unwrap_or(0.0),
             ) else {
                 return Plan::Lifted(lift);
             };
+            let across = shift.across;
             let tip = point.tip + axis.get() * lift + across;
             if across.length() > 0.0 && !pose_clear(input, tip, axis, tolerance) {
                 return Plan::Lifted(lift);
             }
-            Plan::Kept(lift, across)
+            Plan::Kept(lift, across, shift.left)
         })
         .collect();
     // A move with a moved end is proven; where it is not, its moved ends
@@ -316,7 +366,7 @@ fn plan_pass(pass: &Pass, input: &StrategyInput<'_>, limit: f64, tolerance: f64)
         Some(match *plans.get(i)? {
             Plan::Untouched => (point.tip, point.a, false),
             Plan::Lifted(lift) => (point.tip + up(lift), point.a, false),
-            Plan::Kept(lift, across) => (
+            Plan::Kept(lift, across, _) => (
                 point.tip + up(lift) + across,
                 point.a,
                 across.length() > 0.0,
@@ -342,7 +392,7 @@ fn plan_pass(pass: &Pass, input: &StrategyInput<'_>, limit: f64, tolerance: f64)
             for (j, end) in [(i, a), (i + 1, b)] {
                 if end.2
                     && let Some(plan) = plans.get_mut(j)
-                    && let Plan::Kept(lift, _) = *plan
+                    && let Plan::Kept(lift, _, _) = *plan
                 {
                     *plan = Plan::Lifted(lift);
                     changed = true;
@@ -361,6 +411,15 @@ fn plan_pass(pass: &Pass, input: &StrategyInput<'_>, limit: f64, tolerance: f64)
     }
 }
 
+/// How the tool moves to keep a flank's contact, and what that leaves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Shift {
+    /// How far across the tool axis it moves.
+    across: Vec3,
+    /// The part of a contact line the move leaves uncut, if any.
+    left: Option<Left>,
+}
+
 /// How far across the tool axis the tool at `tip` along `axis` must move,
 /// once lifted by `lift`, for the straight piece of its profile that touches
 /// `contact` to touch it still: the tool slides along that piece's own line,
@@ -371,6 +430,13 @@ fn plan_pass(pass: &Pass, input: &StrategyInput<'_>, limit: f64, tolerance: f64)
 /// `tolerance`, the piece is flat (the tool's end), or the lift would carry
 /// the contact past the piece's lower end onto the tip: there the tip's own
 /// shape cuts, and no slide keeps that surface.
+///
+/// `half` is half the height, along the axis, of the line the flank cuts
+/// about `contact` (zero for a point). The slide keeps the whole of that line
+/// on the piece's own line, but the tool has moved up along it, so the part
+/// of the line that was within `lift` of the piece's lower end slides off it
+/// onto the tip: that part is [`Shift::left`]. The move is kept while any
+/// of the line stays on the piece.
 fn flank_shift(
     profile: &openchuck_types::tool::profile::RevolvedProfile,
     tip: Point3,
@@ -378,7 +444,8 @@ fn flank_shift(
     contact: Point3,
     lift: f64,
     tolerance: f64,
-) -> Option<Vec3> {
+    half: f64,
+) -> Option<Shift> {
     use openchuck_types::tool::profile::ProfilePiece;
     let w = contact - tip;
     let h = w.dot(axis);
@@ -402,7 +469,25 @@ fn flank_shift(
         }
         let slope = (r1 - r0) / (z1 - z0);
         let on = h >= z0 - near && h <= z1 + near && (r0 + slope * (h - z0) - rho).abs() <= near;
-        (on && h - lift >= z0).then(|| radial * (lift * slope / rho))
+        // The top of the line must stay on the piece.
+        if !on || h + half - lift < z0 {
+            return None;
+        }
+        // What of the line slides off the lower end: from its lower end
+        // up to the end of the piece.
+        let height = (z0 - (h - half - lift)).clamp(0.0, 2.0 * half);
+        let left = (half > 0.0 && height > near).then(|| {
+            let down = half - 0.5 * height;
+            Left {
+                height,
+                to: -(axis * down) - radial * (slope * down / rho),
+                length: height * slope.hypot(1.0),
+            }
+        });
+        Some(Shift {
+            across: radial * (lift * slope / rho),
+            left,
+        })
     })
 }
 
@@ -482,7 +567,7 @@ fn areas(stretches: Vec<Stretch>, stepover: f64) -> Vec<Unreached> {
             Unreached {
                 x: s.x,
                 a,
-                area: s.length * stepover.max(0.0),
+                area: s.length * s.width.max(0.0),
                 reason: UnreachedReason::BelowLowestTip { lift: s.lift },
                 points: s.points.into_iter().step_by(stride).collect(),
             }
@@ -640,7 +725,9 @@ mod tests {
         let tip = Point3::new(0.0, 0.0, -20.0);
         let slope = 4.0f64.to_radians().tan();
         let contact = tip + Vec3::new(taper_radius(&profile, 20.0), 0.0, 20.0);
-        let across = flank_shift(&profile, tip, axis, contact, 15.0, 0.01).unwrap();
+        let across = flank_shift(&profile, tip, axis, contact, 15.0, 0.01, 0.0)
+            .unwrap()
+            .across;
         assert!((across.x - 15.0 * slope).abs() < 1e-9, "{across:?}");
         assert!(across.y.abs() < 1e-12 && across.z.abs() < 1e-12);
         let moved = tip + axis * 15.0 + across;
@@ -650,24 +737,35 @@ mod tests {
             clear.abs() < 1e-9,
             "the moved tool is {clear} mm from the contact"
         );
+        // A contact line of 6 mm height about the contact (swarf's ruling):
+        // lifted by 15 its lower end is still on the taper, nothing is left;
+        // by 19.5 the lower end has slid off the taper's end onto the tip,
+        // and that part of the line is left, below the contact; by 24 no
+        // part of the line is on the taper, so no slide keeps it.
+        let at = |lift: f64| flank_shift(&profile, tip, axis, contact, lift, 0.01, 3.0);
+        assert!(at(15.0).unwrap().left.is_none());
+        let left = at(19.5).unwrap().left.unwrap();
+        assert!(left.height > 2.5 && left.height < 6.0, "{left:?}");
+        assert!(left.to.z < 0.0, "the part left is below the contact");
+        assert_eq!(at(24.0).map(|s| s.across), None);
         // A lift that would carry the contact off the taper, onto the ball.
         let low = tip + Vec3::new(taper_radius(&profile, 2.0), 0.0, 2.0);
-        assert_eq!(flank_shift(&profile, tip, axis, low, 5.0, 0.01), None);
+        assert_eq!(flank_shift(&profile, tip, axis, low, 5.0, 0.01, 0.0), None);
         // The ball's own contact: the tip cuts, no slide keeps it.
         let ball = tip + Vec3::new(0.3, 0.0, 0.1);
-        assert_eq!(flank_shift(&profile, tip, axis, ball, 5.0, 0.01), None);
+        assert_eq!(flank_shift(&profile, tip, axis, ball, 5.0, 0.01, 0.0), None);
         // A contact on the tool's axis has no side to slide towards.
-        assert_eq!(flank_shift(&profile, tip, axis, tip, 5.0, 0.01), None);
+        assert_eq!(flank_shift(&profile, tip, axis, tip, 5.0, 0.01, 0.0), None);
         // A flat end mill: its side keeps the contact with no move across;
         // its flat end cannot.
         let flat = tool(ToolShape::FlatEnd);
         let side = tip + Vec3::new(3.0, 0.0, 10.0);
         assert_eq!(
-            flank_shift(&flat, tip, axis, side, 5.0, 0.01),
+            flank_shift(&flat, tip, axis, side, 5.0, 0.01, 0.0).map(|s| s.across),
             Some(Vec3::ZERO)
         );
         let end = tip + Vec3::new(1.0, 0.0, 0.0);
-        assert_eq!(flank_shift(&flat, tip, axis, end, 5.0, 0.01), None);
+        assert_eq!(flank_shift(&flat, tip, axis, end, 5.0, 0.01, 0.0), None);
     }
 
     #[test]
@@ -739,9 +837,9 @@ mod tests {
                 keep_out: &[],
                 shank: None,
             };
-            plan_pass(pass, &input, -5.0, 0.01)
+            plan_pass(pass, &input, -5.0, 0.01, &[])
         };
-        let kept = |p: &Plan| matches!(p, Plan::Kept(lift, v) if (lift - 15.0).abs() < 1e-9 && (v.length() - slid).abs() < 1e-9);
+        let kept = |p: &Plan| matches!(p, Plan::Kept(lift, v, _) if (lift - 15.0).abs() < 1e-9 && (v.length() - slid).abs() < 1e-9);
         let lifted = |p: &Plan| matches!(p, Plan::Lifted(lift) if (lift - 15.0).abs() < 1e-9);
         // One point. Away from the block it is kept; with the block where it
         // would slide to, it is lifted only.

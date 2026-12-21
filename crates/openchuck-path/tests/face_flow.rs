@@ -4298,3 +4298,118 @@ fn req_op_28_req_op_12_a_trimmed_plane_across_the_axis_between_the_grid_lines_is
         "{notes}"
     );
 }
+
+/// As [`channel`], with the floor at `z` and walls `wall_height` high.
+fn channel_at(z: f64, half: f64, wall_height: f64) -> BrepModel {
+    let mut b = Builder::default();
+    flat(
+        &mut b,
+        z,
+        &[(0.0, -half), (30.0, -half), (30.0, half), (0.0, half)],
+        &[],
+    );
+    wall(
+        &mut b,
+        p3(0.0, -half, z),
+        p3(30.0, -half, z),
+        wall_height,
+        Vec3::new(0.0, 1.0, 0.0),
+        EdgeId(0),
+    );
+    wall(
+        &mut b,
+        p3(30.0, half, z),
+        p3(0.0, half, z),
+        wall_height,
+        Vec3::new(0.0, -1.0, 0.0),
+        EdgeId(2),
+    );
+    b.model
+}
+
+#[test]
+fn req_op_30_req_op_28_a_floor_below_the_lowest_tip_is_cut_at_the_limit_and_the_rest_is_reported() {
+    use openchuck_path::lowest_tip::parameter::{LIMIT_TIP_Z, LOWEST_TIP_Z};
+    use openchuck_testkit::gouge::Outline;
+    use openchuck_types::ir::MoveKind;
+    // A floor 10 mm below the rotary axis in a channel, with a 4 mm ball:
+    // the tip goes to -10 without the limit; with a Lowest tip Z of -6 it
+    // is held there and the floor, which the ball cuts, is left and listed.
+    let rig = Rig::new(channel_at(-10.0, 9.0, 12.0), &ball(4.0));
+    let outline = Outline::new(&rig.tool);
+    let run_with = |extra: &[(&str, openchuck_path::ParameterValue)]| {
+        let strategy = rig.strategy(&[0], &[]);
+        run(|ctx| openchuck_path::generate(&strategy, &rig.input(), &values(1.0, extra), ctx))
+            .unwrap()
+    };
+    let measure = |path: &openchuck_path::GeneratedPath| {
+        let mut lowest = f64::INFINITY;
+        let mut poses = Vec::new();
+        for s in &path.group.segments {
+            if s.kind == MoveKind::Cutting {
+                lowest = lowest.min(rig.rotary.to_axis(s.end.tip, s.end.a).height);
+                poses.push(s.end);
+            }
+        }
+        // The independent checker, on the exact floor samples: the deepest
+        // gouge and the most left.
+        let (mut gouge, mut left) = (0.0f64, 0.0f64);
+        for i in 1..40 {
+            for j in 1..40 {
+                let q = p3(
+                    30.0 * f64::from(i) / 40.0,
+                    -6.0 + 12.0 * f64::from(j) / 40.0,
+                    -10.0,
+                );
+                let best = poses
+                    .iter()
+                    .map(|p| {
+                        let w = q - p.tip;
+                        let z = w.dot(p.axis.get());
+                        outline.clearance((w - p.axis.get() * z).length(), z)
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                if best < 0.0 {
+                    gouge = gouge.max(-best);
+                } else {
+                    left = left.max(best);
+                }
+            }
+        }
+        (lowest, gouge, left)
+    };
+    let free = run_with(&[]);
+    let (free_tip, free_gouge, free_left) = measure(&free);
+    assert!(
+        (free_tip + 10.0).abs() < 1e-3,
+        "the floor is cut at {free_tip}"
+    );
+    assert!(
+        free_gouge <= 0.005 && free_left < 1.0,
+        "{free_gouge} {free_left}"
+    );
+    let held = run_with(&[(LIMIT_TIP_Z, flag(true)), (LOWEST_TIP_Z, num(-6.0))]);
+    let (tip, gouge, left) = measure(&held);
+    assert!((tip + 6.0).abs() < 1e-3, "the tip is held at {tip}");
+    assert!(
+        gouge <= 0.005,
+        "the lifted tool cuts {gouge} mm into the floor"
+    );
+    assert!(
+        left > 3.0,
+        "the floor is left by {left}: the ball lifted off it"
+    );
+    assert!(
+        held.unreached.iter().any(
+            |u| matches!(u.reason, UnreachedReason::BelowLowestTip { .. })
+                && u.points.iter().all(|q| (q.z + 10.0).abs() < 1e-6)
+        ),
+        "{:?}",
+        held.unreached
+    );
+    assert!(
+        held.warnings()
+            .iter()
+            .any(|w| { w.topic.as_deref() == Some(openchuck_path::topic::LOWEST_TIP) })
+    );
+}
