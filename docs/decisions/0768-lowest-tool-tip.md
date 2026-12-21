@@ -194,3 +194,8 @@ What the sampling can miss. (a) A feature narrower than the sample spacing and t
 ### Review finding of 22 Dec 2026: faces that share no edge with the selection
 
 For swarf the application gave the slide check only the selected faces, the faces that share an edge with them, and the avoid, check and watched sets. A face behind a ledge (a riser) shares no edge with the wall, so a slide could reach it unseen. The application now also gives swarf every face of the part outside the selection (`outside`), and the slide check drops the tool onto it with the other guard surfaces, as this record's item 4 says (the whole part). Test: `operation::limits_cancel::req_op_30_swarf_limits_carry_every_unselected_face_for_the_slide_check` (the limits hold more than the neighbours). Not verified end to end with a ledge-and-riser model; the path-level step-and-clamp test passes the step as a guard surface.
+
+### Leave zones: each checked with its own stock to leave (owner's answer to Q-143, 22 Dec 2026)
+
+The slide check no longer uses the largest stock to leave everywhere. A point is checked with the stock to leave of the leave zone its contact lies on (the largest where zones overlap), and the operation's own amount where it lies on none. A move is checked with the larger of its two ends' amounts. Test: `lowest_tip::tests::req_op_30_req_op_12_a_slide_that_would_cut_the_part_is_lifted_only` (the zone choice, and a point kept with 0 and lifted with 0.3). Not verified: a whole-path run with zones on a part where a slide's outcome differs between zones; the 30 mm test part keeps every point at both amounts.
+

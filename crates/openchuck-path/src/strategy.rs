@@ -637,7 +637,8 @@ fn generate_unsettled(
                 common.stepover.0,
                 crate::lowest_tip::Extras {
                     guards: guard_surfaces(region),
-                    leave: common.stock_to_leave.0,
+                    leave: operation_leave,
+                    zones: zones.iter().map(|z| (z.surface, z.leave)).collect(),
                     ..Default::default()
                 },
             );
