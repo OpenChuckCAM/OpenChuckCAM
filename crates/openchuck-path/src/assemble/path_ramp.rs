@@ -136,19 +136,25 @@ pub(super) fn back_and_forth(
     if total < minimum || path.len() < 2 {
         return Err(Refusal::TooShort { length: total });
     }
-    let (Some(&(head, a0)), Some(low)) = (
-        path.first(),
-        path.iter().map(|(p, _)| p.height).reduce(f64::min),
-    ) else {
+    let Some(&(head, a0)) = path.first() else {
         return Err(Refusal::TooShort { length: total });
     };
+    let mut cap = longest_leg.min(reach).min(total);
+    // The lowest the legs can come: over the stretch they use, not the whole
+    // pass, whose far end can be much lower (a cone) and would only add legs
+    // that run over the pass again once the ramp is down (issue #786).
+    let low = path
+        .iter()
+        .zip(&along)
+        .take_while(|&(_, &s)| s < cap)
+        .map(|((p, _), _)| p.height)
+        .fold(at(path, &along, cap).height, f64::min);
     let rise = (top - low).max(top - head.height).max(0.0);
     // Two legs over a length of rise / (2 tan) are enough when the path is
     // that long; otherwise legs over the whole path, an even number. Where
     // the pass rises near its first point the ramp needs more: two legs
     // more until it starts at `top`.
     let need = rise / tan;
-    let mut cap = longest_leg.min(reach).min(total);
     // The depth per traverse the legs are bounded to keep.
     let bound = 2.0 * longest_leg * tan;
     let bounded = bound.is_finite() && bound > 0.0;
@@ -752,6 +758,31 @@ mod tests {
             Err(Refusal::MoveLimit { moves }) => assert!(moves > MAX_MOVES, "{moves}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn req_op_11_legs_are_counted_over_the_stretch_they_use_not_the_whole_pass() {
+        // A pass that falls 9 mm over 60 mm, as down the hub of a blisk,
+        // entered 1.5 mm above its first point with legs of at most 14 mm:
+        // the ramp takes as many legs as over the pass's first 14 mm alone.
+        let at = |x: f64| {
+            (
+                AxisPosition {
+                    along: x,
+                    across: 0.0,
+                    height: 15.0 - 0.15 * x,
+                },
+                Degrees(0.0),
+            )
+        };
+        let tan = 3.0_f64.to_radians().tan();
+        let ramp = |points: i32| {
+            let path: Vec<_> = (0..=points).map(|k| at(0.5 * f64::from(k))).collect();
+            back_and_forth(&path, 16.5, tan, 0.1, 1.5, 14.0, f64::INFINITY).unwrap()
+        };
+        let (long, short) = (ramp(120), ramp(28));
+        assert_eq!(long.legs, short.legs);
+        assert!((long.moves[0].0.height - 16.5).abs() < 1e-9);
     }
 
     #[test]
