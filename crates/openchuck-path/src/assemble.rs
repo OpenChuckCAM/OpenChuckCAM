@@ -2166,10 +2166,10 @@ const UNDER_TOOL_LINES: f64 = 0.99;
 /// answers with the top of the wall. Here a wall counts where a line within
 /// [`UNDER_TOOL_LINES`] of the cutting radius meets it, and the tops over
 /// discs are read only as far out as they can show such a slot to be cut
-/// ([`cut_so_far::LessCut::rim`]). What neither sees is material in that rim
-/// that is thinner than the lines are apart: the tool may feed into it with
-/// its side, but not go through it at the rapid, which stays above
-/// [`footprint_entry`]'s answer. Never nearer than that answer, and the same
+/// ([`cut_so_far::LessCut::under_reach`]). What neither sees is material
+/// beside that reach that is thinner than the lines are apart: the tool may
+/// feed into it with its side, but not go through it at the rapid, which
+/// stays above [`footprint_entry`]'s answer. Never nearer than that answer, and the same
 /// where nothing has been cut yet.
 fn under_tool_entry(
     b: &Builder<'_>,
@@ -2217,7 +2217,7 @@ fn under_tool_entry(
             rise: BAND_RISE,
             most: MAX_BANDS,
             spread: 0.0,
-            within: (radius - less.rim()).max(0.0),
+            within: less.under_reach(b.profile),
         },
     );
     let under = match (lines, discs) {

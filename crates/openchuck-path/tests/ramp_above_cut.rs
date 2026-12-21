@@ -299,10 +299,15 @@ fn req_op_11_a_ramp_down_a_slot_starts_above_its_floor_not_its_walls() {
         length: 40.0,
     };
     let layers = [14.0, 12.0, 10.0, 8.0];
-    for tool in [
-        ball(6.0),
-        support::tool(openchuck_types::tool::ToolShape::FlatEnd, 6.0),
-        support::tool(openchuck_types::tool::ToolShape::FlatEnd, 3.0),
+    let flat = openchuck_types::tool::ToolShape::FlatEnd;
+    // Each tool, its radius, how high its edge is above its tip and how much
+    // higher than the floor its ramp may start: under a ball end, whose
+    // bottom slopes, what is left is only known to a cell of the record.
+    for (tool, radius, edge, higher) in [
+        (ball(6.0), 3.0_f64, 3.0, 0.6),
+        (ball(3.0), 1.5, 1.5, 0.3),
+        (support::tool(flat.clone(), 6.0), 3.0, 0.0, 0.05),
+        (support::tool(flat, 3.0), 1.5, 0.0, 0.05),
     ] {
         let f = Fixture::new(MeshSurface::new(&part.mesh(3, 72)).unwrap(), STOCK, &tool);
         let input = f.input();
@@ -310,10 +315,13 @@ fn req_op_11_a_ramp_down_a_slot_starts_above_its_floor_not_its_walls() {
             run(|ctx| generate(&Slot(layers.to_vec()), &input, &values("ramp"), ctx)).unwrap();
         let all = entries(&path);
         assert_eq!(all.len(), layers.len(), "{all:?}");
+        // The round stock stands highest beside the tool's edge at the
+        // slot's walls.
+        let walls = (STOCK * STOCK - radius * radius).sqrt() - edge;
         for (pose, _) in &all {
             let h = height(&f, *pose);
             assert!(
-                (h - (STOCK + APPROACH)).abs() < 1e-6,
+                h >= walls + APPROACH - 1e-3 && h <= STOCK + APPROACH + 1e-6,
                 "the rapid stops above the walls: {h}"
             );
         }
@@ -323,7 +331,7 @@ fn req_op_11_a_ramp_down_a_slot_starts_above_its_floor_not_its_walls() {
             let floor = if k == 0 { STOCK } else { layers[k - 1] };
             let h = height(&f, *start);
             assert!(
-                h >= floor + APPROACH - 1e-6 && h < floor + APPROACH + 0.2,
+                h >= floor + APPROACH - 1e-6 && h < floor + APPROACH + higher,
                 "layer {k} starts its ramp at {h}, the floor under it at {floor}"
             );
         }
