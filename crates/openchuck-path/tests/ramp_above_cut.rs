@@ -1041,3 +1041,175 @@ fn req_op_11_the_feed_to_a_descent_on_the_axis_cuts_no_deeper_than_the_set_depth
         );
     }
 }
+
+/// Stock 5 mm from the axis with a ridge along X standing to 7 mm, as wide
+/// round the axis as one ray: a stripe an operation leaves between two cuts.
+#[derive(Debug)]
+struct Ridge(openchuck_types::geometry::Vec3);
+
+impl openchuck_path::stock::StockModel for Ridge {
+    fn contains(&self, _: openchuck_types::geometry::Point3) -> bool {
+        false
+    }
+    fn ray_entry(
+        &self,
+        origin: openchuck_types::geometry::Point3,
+        direction: openchuck_types::geometry::UnitVec3,
+        _: f64,
+    ) -> Option<f64> {
+        // Only lines straight at the axis are cast to build the field.
+        let d = direction.get();
+        let towards = -(d.x * self.0.x + d.y * self.0.y + d.z * self.0.z);
+        let top = if towards > 1.0_f64.to_radians().cos() {
+            7.0
+        } else {
+            5.0
+        };
+        Some(origin.y.hypot(origin.z) - top)
+    }
+    fn max_radius(&self) -> Option<f64> {
+        Some(7.0)
+    }
+}
+
+/// Passes on the plane of the axis, through points at `(X, height, A)`, that
+/// carry the same field of stock, as roughing's passes do.
+#[derive(Debug)]
+struct OwnStock(
+    Vec<Vec<(f64, f64, f64)>>,
+    std::sync::Arc<openchuck_path::HeightStock>,
+);
+
+impl Strategy for OwnStock {
+    fn name(&self) -> &str {
+        "test_own_stock"
+    }
+    fn label(&self) -> &str {
+        "Own stock (test)"
+    }
+    fn description(&self) -> &str {
+        "A strategy for tests."
+    }
+    fn schema(&self) -> openchuck_path::ParameterSchema {
+        openchuck_path::ParameterSchema::with_common(Vec::new())
+    }
+    fn passes(
+        &self,
+        input: &openchuck_path::StrategyInput<'_>,
+        _: &openchuck_path::Parameters,
+        _: &openchuck_types::job::JobContext<'_>,
+    ) -> openchuck_path::Result<Vec<openchuck_path::Pass>> {
+        use openchuck_types::units::Degrees;
+        Ok(self
+            .0
+            .iter()
+            .map(|points| openchuck_path::Pass {
+                points: points
+                    .iter()
+                    .map(|&(along, height, a)| {
+                        let tip = input.rotary.to_model(
+                            openchuck_path::rotary::AxisPosition {
+                                along,
+                                across: 0.0,
+                                height,
+                            },
+                            Degrees(a),
+                        );
+                        openchuck_path::CutPoint {
+                            tip,
+                            a: Degrees(a),
+                            contact: tip,
+                        }
+                    })
+                    .collect(),
+                stock: Some(openchuck_path::PassStock(self.1.clone())),
+                ..openchuck_path::Pass::default()
+            })
+            .collect())
+    }
+}
+
+#[test]
+fn req_op_11_req_op_12_a_ramp_starts_above_a_stripe_between_the_probe_s_lines() {
+    // Review of issue #786. The stock a roughing pass carries is a field of
+    // cells, here a third of the tool's radius at 16 mm from the axis, half
+    // that at 7 mm. A stripe one cell wide stands 2 mm above the rest under
+    // the tool, 0.1 to 1.4 mm to one side of its axis: the lines cast under
+    // the tool pass either side of it. The ramp still starts the approach
+    // distance above the stripe and the rapid stops no lower, for the
+    // operation's first pass and for one after a pass elsewhere round the
+    // part, which cut nothing here. Where an earlier pass did cut the
+    // stripe, the ramp starts below its top. A ring above all the stock but
+    // the stripe, whose lines so meet nothing, is ramped from above it too.
+    let part = Cylinder {
+        radius: 2.0,
+        length: 40.0,
+    };
+    for shape in [
+        openchuck_types::tool::ToolShape::FlatEnd,
+        openchuck_types::tool::ToolShape::BallEnd,
+    ] {
+        let f = Fixture::new(
+            MeshSurface::new(&part.mesh(3, 72)).unwrap(),
+            STOCK,
+            &support::tool(shape, 6.0),
+        );
+        // Cells of 360 / 101 degrees; the ridge is in the second.
+        let cell = 360.0 / 101.0;
+        let ridge = f
+            .rotary
+            .tool_axis(openchuck_types::units::Degrees(1.5 * cell))
+            .get();
+        let field = openchuck_path::HeightStock::from_stock(
+            &Ridge(ridge),
+            f.rotary,
+            (0.0, 40.0),
+            STOCK,
+            0.75,
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(field.cells().1, 101);
+        let field = std::sync::Arc::new(field);
+        let input = f.input();
+        let make = |passes: Vec<Vec<(f64, f64, f64)>>| {
+            let n = passes.len();
+            let path = run(|ctx| {
+                generate(
+                    &OwnStock(passes, field.clone()),
+                    &input,
+                    &values("ramp"),
+                    ctx,
+                )
+            })
+            .unwrap();
+            let (all, ramps) = (entries(&path), ramp_starts(&f, &path));
+            assert_eq!((all.len(), ramps.len()), (n, n));
+            (height(&f, all[n - 1].0), height(&f, ramps[n - 1]))
+        };
+        // The stripe comes within 0.15 mm of the axis, where the ball's
+        // bottom is as good as flat, so both tools meet it at its top.
+        let line = |a: f64, height: f64| -> Vec<(f64, f64, f64)> {
+            (0..=60)
+                .map(|k| (5.0 + 0.5 * f64::from(k), height, a))
+                .collect()
+        };
+        let ring: Vec<_> = (0..=30)
+            .map(|k| (20.0, 6.0, -1.0 + 12.0 * f64::from(k)))
+            .collect();
+        for (name, passes) in [
+            ("first", vec![line(-1.0, 4.0)]),
+            ("later", vec![line(180.0, 4.0), line(-1.0, 4.0)]),
+            ("ring", vec![ring]),
+        ] {
+            let (rapid, start) = make(passes);
+            assert!(
+                start > 7.0 + APPROACH - 0.05 && start < 7.0 + APPROACH + 0.05,
+                "{name}: the ramp starts at {start}"
+            );
+            assert!(rapid >= start - 1e-9, "{name}: the rapid stops at {rapid}");
+        }
+        let (_, start) = make(vec![line(-1.0, 4.5), line(-1.0, 4.0)]);
+        assert!(start < 7.0, "the stripe is cut already: {start}");
+    }
+}

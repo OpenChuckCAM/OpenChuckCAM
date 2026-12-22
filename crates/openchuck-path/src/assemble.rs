@@ -2191,7 +2191,12 @@ const UNDER_TOOL: f64 = 0.75;
 /// a slot of the tool's own width to be cut
 /// ([`cut_so_far::LessCut::under_reach`]). What only the tool's edge meets
 /// is fed into, not passed at the rapid, which stays above
-/// [`footprint_entry`]'s answer. Never nearer than that answer.
+/// [`footprint_entry`]'s answer.
+///
+/// Never nearer than that answer in a finishing pass's stock, where it is
+/// bounded from the discs as well. In the pass's own stock it comes from a
+/// few lines, which a stripe left between two cuts can stand between, so
+/// there the lines and discs read here decide, nearer or not.
 fn under_tool_entry(
     b: &Builder<'_>,
     stock: View<'_>,
@@ -2200,10 +2205,15 @@ fn under_tool_entry(
     from_height: f64,
     travel: f64,
 ) -> Option<f64> {
-    let whole = footprint_entry(b, stock, at, a, from_height, travel)?;
+    let whole = footprint_entry(b, stock, at, a, from_height, travel);
+    if whole.is_none() && !stock.wide {
+        return None;
+    }
+    // The nearest an answer may be.
+    let nearest = whole.filter(|_| !stock.wide).unwrap_or(f64::NEG_INFINITY);
     let up = b.rotary.tool_axis(a).get();
     let Ok(down) = openchuck_types::geometry::UnitVec3::new(-up) else {
-        return Some(whole);
+        return whole;
     };
     let tip = b.rotary.to_model(
         AxisPosition {
@@ -2228,7 +2238,7 @@ fn under_tool_entry(
         radius: within,
         rings,
         rays,
-        enough: whole,
+        enough: nearest,
     };
     let cast = || swept_lines_within(model, b.profile, tip, down, travel, &how);
     let (lines, own) = match stock.less {
@@ -2236,19 +2246,16 @@ fn under_tool_entry(
         None => (cast(), None),
     };
     // Never nearer than the whole width's answer: nothing more to find.
-    if lines.is_some_and(|l| l <= whole) {
-        return Some(whole);
-    }
-    // Where the record lowers nothing the lines find in the pass's own
-    // stock, the probe is the stock's own, as for its whole width.
-    if stock.wide && stock.less.is_some() && lines == own {
-        return lines;
+    if lines.is_some_and(|l| l <= nearest) {
+        return whole;
     }
     let bounded = gives_top(model, b.profile, tip, up);
     // Lines bound nothing between them: a record with no top over the cutter
-    // to bound the rest does not lower a ramp's start.
-    if stock.less.is_some() && !bounded {
-        return Some(whole);
+    // to bound the rest does not lower a ramp's start. Where it lowers
+    // nothing the lines find in the pass's own stock, that stock's lines
+    // stand, as they do before the operation has cut anything.
+    if stock.less.is_some() && !bounded && !(stock.wide && lines == own) {
+        return whole;
     }
     let discs = bounded
         .then(|| {
@@ -2273,7 +2280,7 @@ fn under_tool_entry(
         (Some(l), Some(d)) => Some(l.min(d)),
         (l, d) => l.or(d),
     };
-    under.map(|d| d.max(whole))
+    under.map(|d| d.max(nearest))
 }
 
 /// Rises first, when needed, so that a move at the tool's height from where
