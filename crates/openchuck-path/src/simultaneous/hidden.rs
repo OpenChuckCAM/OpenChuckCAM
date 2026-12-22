@@ -476,6 +476,11 @@ pub(super) struct Contour {
     /// from +X (its normals point to the right of its direction), -1 when
     /// a tessellation wound the other way made it run clockwise.
     sense: f64,
+    /// The way out of the material along the facets' normals: +1, or -1 for
+    /// the tessellation of exact faces wound the other way (a mesh's own
+    /// winding is what the tool is placed by). It belongs to the triangles,
+    /// so it does not turn with the contour's direction.
+    outward: f64,
     /// Whether the exact faces give the points and normals.
     exact: bool,
 }
@@ -485,11 +490,9 @@ impl Contour {
         self.s.last().copied().unwrap_or(0.0)
     }
 
-    /// The way out of the material along its facets' normals: +1, or -1 for
-    /// the tessellation of exact faces wound the other way. A mesh's own
-    /// winding is what the tool is placed by, so there it is always +1.
+    /// The way out of the material along its facets' normals, +1 or -1.
     pub(super) fn outward(&self) -> f64 {
-        if self.exact { self.sense } else { 1.0 }
+        self.outward
     }
 
     /// The point at `t` along the contour, 0 to 1.
@@ -1079,6 +1082,7 @@ impl Plan<'_> {
                 probe,
             });
         }
+        let sense = if sense < 0.0 { -1.0 } else { 1.0 };
         Some(Contour {
             x,
             section,
@@ -1088,7 +1092,8 @@ impl Plan<'_> {
             facets,
             samples,
             exact,
-            sense: if sense < 0.0 { -1.0 } else { 1.0 },
+            sense,
+            outward: if exact { sense } else { 1.0 },
         })
     }
 

@@ -7468,14 +7468,14 @@ mod tests {
 
     /// What a plan's input borrows besides its surface and tool: a box of
     /// stock round the part, the example machine and the path's tags.
-    struct Fixture {
+    pub(super) struct Fixture {
         stock: crate::AnalyticStock,
         machine: openchuck_types::machine::MachineProfile,
         tags: openchuck_types::ir::PathTags,
     }
 
     impl Fixture {
-        fn new(half: f64, x0: f64, x1: f64) -> Self {
+        pub(super) fn new(half: f64, x0: f64, x1: f64) -> Self {
             Self {
                 stock: crate::AnalyticStock::Box(openchuck_types::geometry::Aabb {
                     min: Point3::new(x0, -half, -half),
@@ -7490,7 +7490,7 @@ mod tests {
             }
         }
 
-        fn input<'a>(
+        pub(super) fn input<'a>(
             &'a self,
             surface: &'a dyn crate::surface::SurfaceSource,
             tool: &'a RevolvedProfile,
@@ -7514,7 +7514,7 @@ mod tests {
     /// A plan for a ball of radius `reach` with the Thorough gouge check off
     /// and a tolerance of 0.01 mm, its drive rays starting `outside` from
     /// the centres of `zones`, limited by `region` where given.
-    fn plan_of<'a>(
+    pub(super) fn plan_of<'a>(
         input: &'a StrategyInput<'a>,
         zones: &'a [section::Zone],
         region: Option<&'a RegionConstraint<'a>>,

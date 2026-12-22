@@ -22,6 +22,6 @@ new	blisk-axial-ramp	Axial	gen 942.7	moves 951796	ramps 1156	plunges 13	lifts 11
 new	blisk-helical-ramp	Rough	gen 43.8	moves 115456	ramps 918	plunges 8	lifts 926	down 0	total 25890	cut 1553	entry 22177	link 960	rapid 1199	other 0	e35676572ae4fe82
 new	blisk-helical-ramp	Helical	gen 811.0	moves 345944	ramps 558	plunges 16	lifts 574	down 40	total 49411	cut 6412	entry 39476	link 390	rapid 3134	other 0	321fc7cceb6bbdfb
 new	blisk-simul-plunge	Simultaneous	gen 525.7	moves 183395	ramps 0	plunges 566	lifts 566	down 20	total 12953	cut 10039	entry 587	link 561	rapid 1766	other 0	165b854964e4848c
-new	tree	Semi-finish	gen 453.9	moves 77220	ramps 0	plunges 314	lifts 314	down 92	total 6710	cut 5582	entry 183	link 216	rapid 729	other 0	38bbbb67b3065b7b
-new	tree	Boughs	gen 201.4	moves 70096	ramps 0	plunges 26	lifts 26	down 1	total 2320	cut 2109	entry 89	link 79	rapid 42	other 0	b156f439598ab68a
-new	tree	Trunk and loop	gen 708.9	moves 74735	ramps 0	plunges 117	lifts 117	down 123	total 1779	cut 1458	entry 57	link 60	rapid 204	other 0	0447b47147adc8b7
+new	tree	Semi-finish	gen 449.5	moves 72090	ramps 0	plunges 234	lifts 234	down 106	total 6091	cut 5264	entry 150	link 185	rapid 492	other 0	ea63a934134a4bd3
+new	tree	Boughs	gen 203.1	moves 70096	ramps 0	plunges 26	lifts 26	down 1	total 2320	cut 2109	entry 89	link 79	rapid 42	other 0	795ac1f7ed1db7d7
+new	tree	Trunk and loop	gen 754.6	moves 74724	ramps 0	plunges 117	lifts 117	down 123	total 1780	cut 1457	entry 57	link 60	rapid 206	other 0	770f35eebb6f9864

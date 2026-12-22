@@ -123,16 +123,18 @@ impl<'a> LeftOver<'a> {
     }
 
     /// The point `q` of a facet with this normal on the part's own face, and
-    /// the normal out of the material there. Triangles made from exact faces
-    /// need not all be wound as their faces are, so the face says which way
-    /// is out; a mesh's facets say it themselves. Where the nearest face is
-    /// another one, at an edge, it is the facet's normal by `outward`.
+    /// the normal out of the material there: along the facet's by `outward`,
+    /// since triangles made from exact faces may be wound the other way.
+    /// Where the nearest face is another one, at an edge or on the other
+    /// side of a very thin wall, it is the facet's own point and normal.
     fn out_of(&self, q: Point3, normal: UnitVec3, outward: f64) -> Option<(Point3, UnitVec3)> {
-        self.surface
-            .project(q)
-            .filter(|s| s.position.is_some() && s.normal.get().dot(normal.get()).abs() > SAME_FACE)
-            .map(|s| (s.point, s.normal))
-            .or_else(|| Some((q, UnitVec3::new(normal.get() * outward).ok()?)))
+        let out = UnitVec3::new(normal.get() * outward).ok()?;
+        Some(
+            self.surface
+                .project(q)
+                .filter(|s| s.position.is_some() && s.normal.get().dot(out.get()) > SAME_FACE)
+                .map_or((q, out), |s| (s.point, s.normal)),
+        )
     }
 
     /// Whether no wall stands within `depth` of `p` along `out`.
@@ -732,11 +734,29 @@ mod tests {
         }
     }
 
-    /// The triangles of exact faces are not the part: which way is out, and
-    /// where the surface lies, are read from the face, so what the main
-    /// passes finished is seen as finished whichever way they are wound.
+    /// Triangles 0.02 mm off a plate 0.03 mm thick lie nearer its other face
+    /// than their own: the face under the plate is still not the one on top,
+    /// which the main passes finished.
     #[test]
-    fn req_op_20_req_op_14_exact_faces_say_which_side_of_their_triangles_is_out() {
+    fn req_op_20_req_op_14_the_opposite_face_does_not_say_which_way_is_out() {
+        let plate = |lo: f64, hi: f64| part(&[(-20.0, lo), (20.0, lo), (20.0, hi), (-20.0, hi)]);
+        let exact = Exact {
+            faces: plate(9.97, 10.0),
+            triangles: plate(9.99, 10.02).tessellation().clone(),
+        };
+        let tool = ball();
+        let main = main_passes(-20.0, 20.0, 0.0);
+        let left = LeftOver::new(rotary(), &tool, main.iter(), &exact, (1.6, 0.0, TOLERANCE));
+        let at = |height: f64| left.finished_at((0.0, 1.0), &[spot(0.0, 0.0, height)]);
+        assert_eq!(at(9.99), vec![false], "under the plate");
+        assert_eq!(at(10.02), vec![true], "the top");
+    }
+
+    /// The triangles of exact faces are not the part: where the surface lies
+    /// is read from the face, and which way is out does not hang on how they
+    /// are wound, so what the main passes finished is seen as finished.
+    #[test]
+    fn req_op_20_req_op_14_triangles_off_the_face_and_wound_inwards_are_no_hindrance() {
         let mut triangles = part(&[(-20.0, 5.0), (20.0, 5.0), (20.0, 9.98), (-20.0, 9.98)])
             .tessellation()
             .clone();
@@ -756,9 +776,189 @@ mod tests {
                 &exact,
                 (STEPOVER, LEAVE, TOLERANCE),
             )
-            .cut_back((0.0, 1.0), &own())
+            .cut_back((0.0, -1.0), &own())
         };
         assert_eq!(kept(&main_passes(-20.0, 20.0, LEAVE)), Vec::new());
         assert_eq!(kept(&[]), vec![own()]);
+    }
+
+    /// A part whose contours are taken as those of exact faces, and which
+    /// names no face for a point (as a solid joined of several does), so the
+    /// way out of the material is the facets' own.
+    #[derive(Debug)]
+    struct Joined {
+        part: MeshSurface,
+        /// The part's triangles, wound outwards or inwards.
+        triangles: TriangleMesh,
+        faces: crate::BrepSurface,
+    }
+
+    impl Joined {
+        fn new(section: &[(f64, f64)], inward: bool) -> Self {
+            let part = part(section);
+            let mut triangles = part.tessellation().clone();
+            if inward {
+                for t in &mut triangles.triangles {
+                    t.swap(1, 2);
+                }
+            }
+            Self {
+                part,
+                triangles,
+                faces: crate::BrepSurface::new(&openchuck_testkit::brep::shouldered_shaft(4))
+                    .unwrap(),
+            }
+        }
+    }
+
+    impl SurfaceSource for Joined {
+        fn bounds(&self) -> openchuck_types::geometry::Aabb {
+            self.part.bounds()
+        }
+
+        fn project(&self, point: Point3) -> Option<crate::surface::SurfacePoint> {
+            self.part.project(point)
+        }
+
+        fn cast_ray(
+            &self,
+            origin: Point3,
+            direction: UnitVec3,
+            max_distance: f64,
+        ) -> Option<crate::surface::RayHit> {
+            self.part.cast_ray(origin, direction, max_distance)
+        }
+
+        fn tessellation(&self) -> &TriangleMesh {
+            &self.triangles
+        }
+
+        fn drop_tool(
+            &self,
+            profile: &RevolvedProfile,
+            line: &crate::cutter::ToolLine,
+        ) -> Option<crate::cutter::Contact> {
+            self.part.drop_tool(profile, line)
+        }
+
+        fn exact_faces(&self) -> Vec<crate::surface::FaceRef<'_>> {
+            self.faces.exact_faces()
+        }
+    }
+
+    /// For each hidden contour of `surface`, in the order they are cut: which
+    /// way along A 0 it runs up (`true`) or down, and whether each of its
+    /// points that `which` picks (across, height) is finished by a ball that
+    /// went along X with its side at `side` across, at every height from 6
+    /// to 10 mm.
+    fn finished_on_contours(
+        surface: &dyn SurfaceSource,
+        side: f64,
+        which: fn(f64, f64) -> bool,
+    ) -> Vec<(bool, Vec<bool>)> {
+        use crate::simultaneous::tests::{Fixture, plan_of};
+        let tool = ball();
+        let r = tool.cutting_radius();
+        let main: Vec<Pass> = (0..=10)
+            .map(|k| {
+                let end = |x: f64| CutPoint {
+                    tip: spot(x, side - r, 6.0 + 0.4 * f64::from(k)),
+                    a: Degrees(0.0),
+                    contact: spot(x, side, 6.0),
+                };
+                Pass {
+                    points: vec![end(-10.0), end(10.0)],
+                    ..Pass::default()
+                }
+            })
+            .collect();
+        let left = LeftOver::new(rotary(), &tool, main.iter(), surface, (1.6, 0.0, TOLERANCE));
+        let fixture = Fixture::new(12.0, -10.0, 10.0);
+        let input = fixture.input(surface, &tool);
+        let cancel = openchuck_types::job::CancelToken::new();
+        let zones = [crate::simultaneous::section::Zone {
+            x0: -10.0,
+            x1: 10.0,
+            centres: None,
+        }];
+        let plan = plan_of(&input, &zones, None, &cancel, 30.0);
+        let settings = crate::simultaneous::hidden::Settings {
+            stepover: 1.6,
+            lead: 0.0,
+            max_tilt: 0.0,
+            max_lean: 90.0,
+            x0: -8.0,
+            x1: 8.0,
+        };
+        let axis = |p: Point3| {
+            let at = rotary().to_axis(p, Degrees(0.0));
+            (at.across, at.height)
+        };
+        plan.hidden(settings, &|_, points| vec![false; points.len()])
+            .contours
+            .iter()
+            .filter_map(|c| {
+                let points: Vec<Point3> = c
+                    .samples
+                    .iter()
+                    .map(|s| s.point)
+                    .filter(|p| which(axis(*p).0, axis(*p).1))
+                    .collect();
+                let up = axis(*points.last()?).1 > axis(*points.first()?).1;
+                Some((up, left.finished_at((c.x, c.outward()), &points)))
+            })
+            .collect()
+    }
+
+    /// Neighbouring contours of an area are cut in opposite directions; the
+    /// way out of the material does not turn with them, so a wall the main
+    /// passes finished, its edge included, is finished on every one.
+    #[test]
+    fn req_op_20_req_op_14_a_wall_is_finished_whichever_way_its_contour_is_cut() {
+        // A step 4 mm high at the axis, whose wall the drive cannot see.
+        let step = [
+            (-15.0, 0.0),
+            (15.0, 0.0),
+            (15.0, 10.0),
+            (-0.05, 10.0),
+            (-0.05, 6.0),
+            (-15.0, 6.0),
+        ];
+        for inward in [false, true] {
+            let step = Joined::new(&step, inward);
+            let told = finished_on_contours(&step, -0.05, |across, height| {
+                (across + 0.05).abs() < 1e-6 && height > 8.0
+            });
+            assert!(told.iter().any(|(up, _)| *up) && told.iter().any(|(up, _)| !*up));
+            for (up, finished) in told {
+                assert!(finished.iter().all(|f| *f), "{inward} {up}: {finished:?}");
+            }
+        }
+    }
+
+    /// The far face of a wall thinner than the ridge was never cut, and is
+    /// not finished on a contour cut the other way round either.
+    #[test]
+    fn req_op_20_req_op_14_a_thin_wall_s_far_face_is_left_whichever_way_its_contour_is_cut() {
+        let wall = [
+            (-15.0, 0.0),
+            (15.0, 0.0),
+            (15.0, 6.0),
+            (0.05, 6.0),
+            (0.05, 10.0),
+            (-0.05, 10.0),
+            (-0.05, 6.0),
+            (-15.0, 6.0),
+        ];
+        for inward in [false, true] {
+            let wall = Joined::new(&wall, inward);
+            let told = finished_on_contours(&wall, -0.05, |across, height| {
+                (across - 0.05).abs() < 1e-6 && height > 7.0 && height < 9.9
+            });
+            assert!(told.iter().any(|(up, _)| *up) && told.iter().any(|(up, _)| !*up));
+            for (up, finished) in told {
+                assert!(finished.iter().all(|f| !*f), "{inward} {up}: {finished:?}");
+            }
+        }
     }
 }
