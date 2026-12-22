@@ -15,7 +15,8 @@
 //! the same surface point is still cut, at the same height. The moved tool
 //! and every move to and from it are checked against the part as the
 //! strategies place their points (the tool dropped along its axis touches
-//! no higher than its tip, within the tolerance); where a check fails, the
+//! no higher than its tip, within the tolerance; with leave zones, each
+//! zone's grown tool on its own surface); where a check fails, the
 //! point is lifted only. Where the tip's own shape (a ball, a corner radius,
 //! a flat end) does the cutting, no slide keeps the surface.
 //!
@@ -36,8 +37,9 @@ use crate::assemble::{MAX_UNREACHED_POINTS, Unreached, UnreachedReason};
 use crate::cutter::ToolLine;
 use crate::notice::{Level, Notice, topic};
 use crate::params::{ParameterKind, ParameterSpec, Parameters, Unit};
-use crate::strategy::{Pass, StrategyInput};
+use crate::strategy::{LeaveZone, Pass, StrategyInput};
 use crate::surface::SurfaceSource;
+use crate::wrap_fit::ZoneFit;
 use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
 use openchuck_types::units::Degrees;
 
@@ -199,13 +201,15 @@ pub(crate) struct Extras<'a> {
     /// Surfaces besides the part that a slid tool must stay clear of: the
     /// avoid, check and watched sets and the faces next to the selection.
     pub guards: Vec<&'a dyn SurfaceSource>,
-    /// The stock to leave the strategy placed its tool with: a slid tool is
-    /// checked grown by it, so it cuts none of the allowance.
+    /// The operation's stock to leave: a slid tool is checked grown by it,
+    /// so it cuts none of the allowance. With `zones`, it applies to the
+    /// guard surfaces only.
     pub leave: f64,
-    /// Parts of the surface with their own stock to leave (leave zones): a
-    /// point whose contact is on one is checked with that zone's amount, not
-    /// the largest one. The largest applies where zones overlap.
-    pub zones: Vec<(&'a dyn SurfaceSource, f64)>,
+    /// Parts of the surface with their own stock to leave (leave zones).
+    /// Where there are any, they take the part's place in the check, as they
+    /// do when the strategy places a point: each zone's surface with the tool
+    /// grown by that zone's amount.
+    pub zones: &'a [LeaveZone<'a>],
     /// How far the contact is from the tool's own surface, along the surface
     /// normal: the stock to leave of a strategy whose contact is on the bare
     /// face (swarf).
@@ -213,7 +217,8 @@ pub(crate) struct Extras<'a> {
 }
 
 /// What proves a slid tool clear: the tool grown by the stock to leave
-/// dropped on the part and the guard surfaces, and the held regions.
+/// dropped on the part (or on each leave zone, grown by its own amount) and
+/// on the guard surfaces, and the held regions.
 struct Guard<'a> {
     input: &'a StrategyInput<'a>,
     tolerance: f64,
@@ -221,7 +226,29 @@ struct Guard<'a> {
     /// The tool grown by `leave`; `None` where it cannot be grown (a slid
     /// pose cannot then be proven, so none is kept).
     grown: Option<openchuck_types::tool::profile::RevolvedProfile>,
+    /// The leave zones, each with its grown tool; empty for the whole part
+    /// with `leave`, `None` where a zone's tool cannot be grown.
+    zones: Option<Vec<ZoneFit<'a>>>,
     guards: &'a [&'a dyn SurfaceSource],
+}
+
+impl<'a> Guard<'a> {
+    fn new(
+        input: &'a StrategyInput<'a>,
+        tolerance: f64,
+        leave: f64,
+        zones: &[LeaveZone<'a>],
+        guards: &'a [&'a dyn SurfaceSource],
+    ) -> Self {
+        Self {
+            input,
+            tolerance,
+            leave,
+            grown: crate::cutter::grow_profile(input.tool, leave).ok(),
+            zones: crate::wrap_fit::zone_fits(zones, input.tool).ok(),
+            guards,
+        }
+    }
 }
 
 impl Guard<'_> {
@@ -259,24 +286,7 @@ pub(crate) fn apply(
     stepover: f64,
     extras: Extras<'_>,
 ) -> Applied {
-    // One guard for each stock to leave in use, smallest first.
-    let mut leaves: Vec<f64> = std::iter::once(extras.leave)
-        .chain(extras.zones.iter().map(|z| z.1))
-        .collect();
-    leaves.sort_by(f64::total_cmp);
-    leaves.dedup();
-    let guards: Vec<Guard<'_>> = leaves
-        .iter()
-        .map(|&leave| Guard {
-            input,
-            tolerance,
-            leave,
-            grown: crate::cutter::grow_profile(input.tool, leave).ok(),
-            guards: &extras.guards,
-        })
-        .collect();
-    let zones = &extras.zones;
-    let default_leave = extras.leave;
+    let guard = Guard::new(input, tolerance, extras.leave, extras.zones, &extras.guards);
     let lines = extras.lines;
     let contact_offset = extras.contact_offset;
     // Each pass is planned alone, so the result is the same at any thread
@@ -285,20 +295,7 @@ pub(crate) fn apply(
     let planned: Vec<(Vec<Plan>, Vec<f64>)> =
         crate::parallel::map_each_in_order(&numbered, |(n, pass)| {
             let halves = lines.get(*n).map_or(&[][..], Vec::as_slice);
-            // The stock to leave at each point: its zone's, the largest
-            // where zones overlap, else the operation's.
-            let which: Vec<usize> = pass
-                .points
-                .iter()
-                .map(|point| {
-                    let leave = leave_at(zones, point.contact, tolerance, default_leave);
-                    leaves
-                        .iter()
-                        .position(|l| l.total_cmp(&leave).is_eq())
-                        .unwrap_or(0)
-                })
-                .collect();
-            let plans = plan_pass(pass, &guards, &which, limit, halves, contact_offset);
+            let plans = plan_pass(pass, &guard, limit, halves, contact_offset);
             (plans, halves.to_vec())
         });
     let mut stretches: Vec<Stretch> = Vec::new();
@@ -396,22 +393,6 @@ fn moved(pass: &Pass, plans: &[Plan], input: &StrategyInput<'_>) -> Pass {
     pass
 }
 
-/// The stock to leave at `contact`: that of the leave zone it lies on, the
-/// largest where zones overlap, else `default`.
-fn leave_at(
-    zones: &[(&dyn SurfaceSource, f64)],
-    contact: Point3,
-    tolerance: f64,
-    default: f64,
-) -> f64 {
-    zones
-        .iter()
-        .filter(|(surface, _)| surface.within(contact, tolerance + surface.contact_accuracy()))
-        .map(|z| z.1)
-        .reduce(f64::max)
-        .unwrap_or(default)
-}
-
 /// Each point's plan. A point below the limit by more than the tolerance
 /// whose contact is on a straight flank of the tool that the lift leaves
 /// it on is kept where the moved tool is proven clear of the part, and so
@@ -419,21 +400,12 @@ fn leave_at(
 /// lifted, which needs no proof (see the module's text).
 fn plan_pass(
     pass: &Pass,
-    guards: &[Guard<'_>],
-    which: &[usize],
+    guard: &Guard<'_>,
     limit: f64,
     halves: &[f64],
     contact_offset: f64,
 ) -> Vec<Plan> {
-    let Some(first) = guards.first() else {
-        return Vec::new();
-    };
-    let (input, tolerance) = (first.input, first.tolerance);
-    let guard_at = |i: usize| {
-        guards
-            .get(which.get(i).copied().unwrap_or(0))
-            .unwrap_or(first)
-    };
+    let (input, tolerance) = (guard.input, guard.tolerance);
     let mut plans: Vec<Plan> = pass
         .points
         .iter()
@@ -460,7 +432,6 @@ fn plan_pass(
                 return Plan::Lifted(lift);
             };
             let across = shift.across;
-            let guard = guard_at(i);
             let tip = point.tip + axis.get() * lift + across;
             if across.length() > 0.0
                 && (guard.held(tip.x, tip.x) || !pose_clear(guard, tip, point.tip, axis))
@@ -500,12 +471,6 @@ fn plan_pass(
             let was = |k: usize| pass.points.get(k).map(|p| (p.tip, p.a));
             let (Some(w0), Some(w1)) = (was(i), was(i + 1)) else {
                 continue;
-            };
-            // The larger stock to leave of its two ends proves the move.
-            let guard = if which.get(i) >= which.get(i + 1) {
-                guard_at(i)
-            } else {
-                guard_at(i + 1)
             };
             if move_clear(guard, (w0, w1), (a.0, a.1), (b.0, b.1)) {
                 if let Some(slot) = proven.get_mut(i) {
@@ -631,20 +596,37 @@ fn flank_shift(
 /// surfaces and the allowance: the tool grown by the stock to leave, dropped
 /// along its own axis from the spindle side onto each surface, as the
 /// strategies place their points, first touches with its tip this far above
-/// `tip` (negative where it stands clear). The drop meets the whole surface
-/// in the tool's column, so a tool that would cut anything there, or into
-/// the allowance, reads above zero. Infinite where the tool cannot be grown.
+/// `tip` (negative where it stands clear). With leave zones, each zone's
+/// surface is met by the tool grown by that zone's amount, and the highest
+/// counts, so no zone's amount stands for another's. The drop meets the
+/// whole surface in the tool's column, so a tool that would cut anything
+/// there, or into its allowance, reads above zero. Infinite where a tool
+/// cannot be grown.
 fn cut_into(guard: &Guard<'_>, tip: Point3, axis: UnitVec3) -> f64 {
-    let Some(tool) = guard.grown.as_ref() else {
+    let (Some(tool), Some(zones)) = (guard.grown.as_ref(), guard.zones.as_ref()) else {
         return f64::INFINITY;
     };
-    let line = ToolLine {
-        origin: tip + axis.get() * -guard.leave,
-        axis,
+    let drop = |surface: &dyn SurfaceSource, tool, leave: f64| {
+        let line = ToolLine {
+            origin: tip + axis.get() * -leave,
+            axis,
+        };
+        surface.drop_tool(tool, &line).map(|c| c.offset)
     };
-    std::iter::once(guard.input.surface)
-        .chain(guard.guards.iter().copied())
-        .filter_map(|surface| surface.drop_tool(tool, &line).map(|c| c.offset))
+    let part = zones
+        .is_empty()
+        .then(|| drop(guard.input.surface, tool, guard.leave))
+        .flatten();
+    zones
+        .iter()
+        .filter_map(|z| drop(z.surface, &z.profile, z.leave))
+        .chain(part)
+        .chain(
+            guard
+                .guards
+                .iter()
+                .filter_map(|&surface| drop(surface, tool, guard.leave)),
+        )
         .fold(f64::NEG_INFINITY, f64::max)
 }
 
@@ -1026,26 +1008,8 @@ mod tests {
                 keep_out,
                 shank: None,
             };
-            {
-                // Two guards, one for each stock to leave in use; the point
-                // is checked with the one for `leave` (a zone's own amount).
-                let guard = |leave: f64| Guard {
-                    input: &input,
-                    tolerance: 0.01,
-                    leave,
-                    grown: crate::cutter::grow_profile(&profile, leave).ok(),
-                    guards,
-                };
-                let which = usize::from(leave > 0.0);
-                plan_pass(
-                    pass,
-                    &[guard(0.0), guard(leave)],
-                    &vec![which; pass.points.len()],
-                    -5.0,
-                    &[],
-                    0.0,
-                )
-            }
+            let guard = Guard::new(&input, 0.01, leave, &[], guards);
+            plan_pass(pass, &guard, -5.0, &[], 0.0)
         };
         let plans =
             |surface: &crate::MeshSurface, pass: &Pass| plans_with(surface, pass, &[], 0.0, &[]);
@@ -1115,30 +1079,6 @@ mod tests {
                 ..Pass::default()
             }
         };
-        // Each point is checked with the stock to leave of its own zone: the
-        // block 0.14 mm from the slid tool is kept at a zone of 0, lifted at
-        // a zone of 0.3, and the zones' amounts reach `apply` per point.
-        let near_zone = block(0.0);
-        let far_zone = block(-10.0);
-        let contact = one.points[0].contact;
-        let on_contact = {
-            let c = contact;
-            // A sliver through the contact, so it lies on the zone's surface.
-            let section = [(-0.3, -0.001), (0.3, -0.001), (0.3, 0.001), (-0.3, 0.001)]
-                .map(|(dy, dz)| (c.y + dy, c.z + dz));
-            crate::MeshSurface::new(&openchuck_testkit::parts::prism(
-                &section,
-                c.x - 0.3,
-                c.x + 0.3,
-                2,
-            ))
-            .unwrap()
-        };
-        let zones: [(&dyn SurfaceSource, f64); 3] =
-            [(&far_zone, 0.5), (&on_contact, 0.3), (&near_zone, 0.7)];
-        assert!((leave_at(&zones, contact, 0.01, 0.1) - 0.3).abs() < 1e-12);
-        assert!((leave_at(&zones[..1], contact, 0.01, 0.1) - 0.1).abs() < 1e-12);
-        assert!((leave_at(&[], contact, 0.01, 0.1) - 0.1).abs() < 1e-12);
         let none: [&dyn SurfaceSource; 0] = [];
         assert!(kept(
             &plans_with(&far_block, &along_x, &none, 0.0, &[(8.0, 9.0)])[0]

@@ -638,7 +638,7 @@ fn generate_unsettled(
                 crate::lowest_tip::Extras {
                     guards: guard_surfaces(region),
                     leave: operation_leave,
-                    zones: zones.iter().map(|z| (z.surface, z.leave)).collect(),
+                    zones,
                     ..Default::default()
                 },
             );

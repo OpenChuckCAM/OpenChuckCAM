@@ -8,7 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 mod support;
-use support::{Fixture, generate, run, tool};
+use support::{Fixture, generate, generate_in_zones, run, tool};
 
 use std::collections::BTreeMap;
 
@@ -16,12 +16,14 @@ use openchuck_path::assemble::UnreachedReason;
 use openchuck_path::lowest_tip::parameter::{LIMIT_TIP_Z, LOWEST_TIP_Z};
 use openchuck_path::params::names;
 use openchuck_path::{
-    GeneratedPath, IndexedFinishing, MeshSurface, ParameterValue, SimultaneousFinishing, Strategy,
-    topic,
+    GeneratedPath, HelicalFinishing, IndexedFinishing, LeaveZone, MeshSurface, ParameterValue,
+    SimultaneousFinishing, Strategy, topic,
 };
 use openchuck_testkit::gouge::{Outline, Pose, max_gouge, min_clearance};
 use openchuck_testkit::parts::{RadialPart, prism};
+use openchuck_types::geometry::Point3;
 use openchuck_types::ir::MoveKind;
+use openchuck_types::mesh::TriangleMesh;
 use openchuck_types::tool::ToolShape;
 use openchuck_types::units::{Degrees, Millimetres};
 
@@ -421,4 +423,179 @@ fn req_op_30_req_op_12_between_the_slide_checks_samples_the_path_cuts_nothing_ei
         now.depth,
         now.at
     );
+}
+
+/// The hub with its fin and a ridge along X on both faces of the fin, 1 mm
+/// thick about `zr` and reaching `yr` from the fin's middle plane: a step
+/// beside the tool where it rests its taper on the fin.
+fn ridged(yr: f64, zr: f64) -> TriangleMesh {
+    let mut section = hub_fin();
+    section.truncate(section.len() - 2);
+    section.extend([
+        (1.0, zr - 0.5),
+        (yr, zr - 0.5),
+        (yr, zr + 0.5),
+        (1.0, zr + 0.5),
+        (1.0, 35.0),
+        (-1.0, 35.0),
+        (-1.0, zr + 0.5),
+        (-yr, zr + 0.5),
+        (-yr, zr - 0.5),
+        (-1.0, zr - 0.5),
+    ]);
+    prism(&section, 0.0, 6.0, 6)
+}
+
+/// The triangles of `mesh` whose corners all pass `keep`.
+fn part_of(mesh: &TriangleMesh, keep: impl Fn(Point3) -> bool) -> TriangleMesh {
+    let triangles = (0..mesh.triangles.len())
+        .filter(|&t| mesh.triangle(t).unwrap().into_iter().all(&keep))
+        .map(|t| mesh.triangles[t])
+        .collect();
+    TriangleMesh {
+        vertices: mesh.vertices.clone(),
+        triangles,
+    }
+}
+
+/// Points of `mesh`'s surface no more than 0.3 mm apart, sorted along X:
+/// the clearance to them is the tool's to the part, wherever on the tool.
+fn samples(mesh: &TriangleMesh) -> Vec<Point3> {
+    let mut out = Vec::new();
+    for t in 0..mesh.triangles.len() {
+        let [a, b, c] = mesh.triangle(t).unwrap();
+        let longest = (b - a).length().max((c - a).length()).max((c - b).length());
+        let n = (longest / 0.3).ceil().max(1.0) as usize;
+        for u in 0..=n {
+            for w in 0..=n - u {
+                out.push(a + (b - a) * (u as f64 / n as f64) + (c - a) * (w as f64 / n as f64));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.x.total_cmp(&b.x));
+    out
+}
+
+/// The clearance of the tool at `pose` to the sampled surface near it.
+fn clearance(outline: &Outline, samples: &[Point3], pose: &Pose) -> f64 {
+    let lo = samples.partition_point(|s| s.x < pose.tip.x - 4.0);
+    let hi = samples.partition_point(|s| s.x <= pose.tip.x + 4.0);
+    samples[lo..hi].iter().fold(f64::INFINITY, |least, s| {
+        let d = *s - pose.tip;
+        let z = d.dot(pose.axis);
+        let v = d - pose.axis * z;
+        if z < -2.0 || v.dot(v) > 25.0 {
+            least
+        } else {
+            least.min(outline.clearance(v.length(), z))
+        }
+    })
+}
+
+/// Helical finishing of `mesh` with leave zones, each a part of it with its
+/// own stock to leave, at a Lowest tip Z of -12 mm. Every point's contact is
+/// the one the strategy gives (off the part by about the zone's amount).
+/// Asserts that no move comes closer to a zone than its amount allows, and
+/// returns, for each zone, how many tips held at the limit still cut its
+/// surface to that amount: the flank cuts kept.
+fn zoned_keeps(mesh: &TriangleMesh, operation: f64, zones: &[(TriangleMesh, f64)]) -> Vec<usize> {
+    const HELD: f64 = -12.0;
+    let taper = tool(
+        ToolShape::TaperedBall {
+            tip_radius: Millimetres(0.5),
+            taper_half_angle: Degrees(4.0),
+        },
+        6.0,
+    );
+    let f = Fixture::new(MeshSurface::new(mesh).unwrap(), 36.0, &taper);
+    let outline = Outline::new(&f.tool);
+    let surfaces: Vec<MeshSurface> = zones
+        .iter()
+        .map(|(m, _)| MeshSurface::new(m).unwrap())
+        .collect();
+    let leave_zones: Vec<LeaveZone<'_>> = surfaces
+        .iter()
+        .zip(zones)
+        .map(|(surface, (_, leave))| LeaveZone {
+            surface,
+            leave: *leave,
+        })
+        .collect();
+    let mut v = values(1.0, Some(HELD));
+    v.insert(
+        names::STOCK_TO_LEAVE.to_owned(),
+        ParameterValue::Number(operation),
+    );
+    let input = f.input();
+    let path = run(|ctx| generate_in_zones(&HelicalFinishing, &input, None, &leave_zones, &v, ctx))
+        .unwrap();
+    let near: Vec<(Vec<Point3>, f64)> = zones.iter().map(|(m, l)| (samples(m), *l)).collect();
+    // The default tolerance and the mesh's chord error, as above.
+    let allowed = 0.015;
+    let poses = along_moves(&f, &path, 1.0, (-100.0, 100.0));
+    for (points, leave) in &near {
+        let least = poses
+            .iter()
+            .map(|p| clearance(&outline, points, p))
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            least >= leave - allowed,
+            "the tool comes {least:.4} mm from a zone left {leave} mm"
+        );
+    }
+    let held: Vec<Pose> = path
+        .group
+        .segments
+        .iter()
+        .filter(|s| s.kind == MoveKind::Cutting)
+        .filter(|s| (f.rotary.to_axis(s.end.tip, s.end.a).height - HELD).abs() < 1e-6)
+        .map(|s| Pose {
+            tip: s.end.tip,
+            axis: s.end.axis.get(),
+        })
+        .collect();
+    near.iter()
+        .map(|(points, leave)| {
+            held.iter()
+                .filter(|p| (clearance(&outline, points, p) - leave).abs() < 0.03)
+                .count()
+        })
+        .collect()
+}
+
+#[test]
+fn req_op_30_req_op_11_a_zone_with_stock_to_leave_keeps_its_allowance_beside_a_step() {
+    // The operation leaves nothing and one zone 0.5 mm: a slide checked with
+    // the ungrown tool would end 0.09 mm from the ridge.
+    let mesh = ridged(3.5, 25.0);
+    let kept = zoned_keeps(&mesh, 0.0, &[(mesh.clone(), 0.5)]);
+    assert!(kept[0] > 50, "only {kept:?} flank cuts kept");
+}
+
+#[test]
+fn req_op_30_req_op_11_a_zone_with_less_stock_than_the_operation_keeps_its_flank_cuts() {
+    // The operation leaves 0.5 mm and the hub 0.2 mm; the flank cuts kept
+    // on this part are the hub's. A slide checked with the tool grown by
+    // 0.5 mm would read the hub's own surface as cut and only lift, leaving
+    // it uncut.
+    let mesh = ridged(2.5, 25.0);
+    let hub = part_of(&mesh, |p| p.z <= 12.0);
+    let mut rest = mesh.clone();
+    rest.triangles.retain(|t| !hub.triangles.contains(t));
+    let kept = zoned_keeps(&mesh, 0.5, &[(hub, 0.2), (rest, 0.5)]);
+    assert!(kept[0] > 50, "only {kept:?} flank cuts kept on the hub");
+}
+
+#[test]
+fn req_op_30_req_op_11_a_slide_on_one_zone_leaves_the_next_zones_allowance() {
+    // The fin's wall is left nothing and its ridge 0.5 mm: a slide checked
+    // only with the wall's amount would cut 0.4 mm into the ridge's.
+    let mesh = ridged(3.5, 25.0);
+    let ridge = part_of(&mesh, |p| {
+        p.y.abs() >= 1.0 - 1e-9 && (24.5 - 1e-9..=25.5 + 1e-9).contains(&p.z)
+    });
+    assert!(!ridge.triangles.is_empty());
+    let mut rest = mesh.clone();
+    rest.triangles.retain(|t| !ridge.triangles.contains(t));
+    zoned_keeps(&mesh, 0.0, &[(ridge, 0.5), (rest, 0.0)]);
 }

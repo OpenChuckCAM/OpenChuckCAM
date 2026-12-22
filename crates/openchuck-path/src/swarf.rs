@@ -3214,7 +3214,7 @@ fn swarf(
                 guards: crate::strategy::guard_surfaces(Some(region)),
                 leave: settings.stock_to_leave,
                 contact_offset: settings.stock_to_leave,
-                zones: Vec::new(),
+                zones: &[],
             },
         );
         passes = applied.passes;
