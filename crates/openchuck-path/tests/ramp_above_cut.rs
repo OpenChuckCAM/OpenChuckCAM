@@ -233,9 +233,10 @@ fn req_op_11_a_plunge_between_cut_passes_is_unchanged() {
 }
 
 /// Passes along X at A 0 over the same stretch, the tip at each height in
-/// turn, as layers of a slot the tool's own width.
+/// turn, as layers of a slot the tool's own width. The second field is the
+/// number of moves each pass is made of.
 #[derive(Debug)]
-struct Slot(Vec<f64>);
+struct Slot(Vec<f64>, u32);
 
 impl Strategy for Slot {
     fn name(&self) -> &str {
@@ -262,11 +263,11 @@ impl Strategy for Slot {
             .0
             .iter()
             .map(|&height| openchuck_path::Pass {
-                points: (0..=60)
+                points: (0..=self.1)
                     .map(|k| {
                         let tip = input.rotary.to_model(
                             AxisPosition {
-                                along: 5.0 + 0.5 * f64::from(k),
+                                along: 5.0 + 30.0 * f64::from(k) / f64::from(self.1),
                                 across: 0.0,
                                 height,
                             },
@@ -312,7 +313,7 @@ fn req_op_11_a_ramp_down_a_slot_starts_above_its_floor_not_its_walls() {
         let f = Fixture::new(MeshSurface::new(&part.mesh(3, 72)).unwrap(), STOCK, &tool);
         let input = f.input();
         let path =
-            run(|ctx| generate(&Slot(layers.to_vec()), &input, &values("ramp"), ctx)).unwrap();
+            run(|ctx| generate(&Slot(layers.to_vec(), 60), &input, &values("ramp"), ctx)).unwrap();
         let all = entries(&path);
         assert_eq!(all.len(), layers.len(), "{all:?}");
         // The round stock stands highest beside the tool's edge at the
@@ -431,7 +432,7 @@ fn req_op_11_req_op_12_a_ramp_before_taller_stock_starts_above_the_stock_it_ente
         stock: &stock,
         ..f.input()
     };
-    let path = run(|ctx| generate(&Slot(vec![8.0]), &input, &values("ramp"), ctx)).unwrap();
+    let path = run(|ctx| generate(&Slot(vec![8.0], 60), &input, &values("ramp"), ctx)).unwrap();
     let ramps = ramp_starts(&f, &path);
     assert_eq!(ramps.len(), 1);
     let h = height(&f, ramps[0]);
@@ -482,7 +483,8 @@ fn req_op_11_req_op_12_a_ramp_beside_a_shoulder_s_skin_starts_above_the_stock_un
                 stock: &stock,
                 ..f.input()
             };
-            let path = run(|ctx| generate(&Slot(vec![8.0]), &input, &values("ramp"), ctx)).unwrap();
+            let path =
+                run(|ctx| generate(&Slot(vec![8.0], 60), &input, &values("ramp"), ctx)).unwrap();
             let all = entries(&path);
             assert_eq!(all.len(), 1);
             let rapid = height(&f, all[0].0);
@@ -506,4 +508,53 @@ fn req_op_11_req_op_12_a_ramp_beside_a_shoulder_s_skin_starts_above_the_stock_un
             }
         }
     }
+}
+
+#[test]
+fn req_op_11_a_ramp_whose_shorter_legs_pass_the_limit_uses_the_whole_stretch() {
+    // Stock 9 mm from the axis that steps up to 10 mm at X 17, over a pass
+    // 30 mm long. Legs that stop short of the step are at most 12 mm long,
+    // and 2 mm down at this angle would take more than the 10,000 legs
+    // allowed. Legs over the whole pass take fewer, so the ramp is made with
+    // them, from above the step, instead of being refused.
+    let part = Cylinder {
+        radius: 5.0,
+        length: 40.0,
+    };
+    let flat = openchuck_types::tool::ToolShape::FlatEnd;
+    let f = Fixture::new(
+        MeshSurface::new(&part.mesh(3, 72)).unwrap(),
+        STOCK,
+        &support::tool(flat, 6.0),
+    );
+    let cylinder = |radius, x_start, x_end| openchuck_path::stock::AnalyticStock::Cylinder {
+        radius,
+        x_start,
+        x_end,
+    };
+    let stock = Stepped {
+        low: cylinder(9.0, -5.0, 17.0),
+        high: cylinder(10.0, 17.0, 60.0),
+    };
+    let input = openchuck_path::StrategyInput {
+        stock: &stock,
+        ..f.input()
+    };
+    let angle = 1.5e-5_f64.atan().to_degrees();
+    assert!(2.0 / (12.0 * angle.to_radians().tan()) > 10_000.0);
+    let mut values = values("ramp");
+    values.insert(names::RAMP_ANGLE.into(), ParameterValue::Number(angle));
+    let path = run(|ctx| generate(&Slot(vec![8.0], 1), &input, &values, ctx)).unwrap();
+    let ramps = ramp_starts(&f, &path);
+    assert_eq!(ramps.len(), 1);
+    let h = height(&f, ramps[0]);
+    assert!((h - (10.0 + APPROACH)).abs() < 1e-6, "it starts at {h}");
+    let far = path
+        .group
+        .segments
+        .iter()
+        .filter(|s| s.kind == MoveKind::LeadIn)
+        .map(|s| s.end.tip.x)
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!((far - 35.0).abs() < 1e-6, "a leg reaches X {far}");
 }
