@@ -1005,9 +1005,9 @@ impl<'a> Entry<'a> {
             })
     }
 
-    /// Emits the moves of a ramp that follows the toolpath: up to its start
-    /// if the tool is lower, to its start's angle and position at the
-    /// tool's height, down to the start, then along it. The way down to the
+    /// Emits the moves of a ramp that follows the toolpath: up to
+    /// [`Self::rapid_stop`] if the tool is lower, to its start's angle and
+    /// position at the tool's height, down to the start, then along it. The way down to the
     /// start is a rapid as far as [`Self::rapid_stop`], fed below it.
     ///
     /// Each move stands on its floor: the height, on the tool line through
@@ -1055,14 +1055,17 @@ impl<'a> Entry<'a> {
             )
             .with_setting(crate::params::names::ENTRY));
         }
-        if start.height > b.at().height + EPS {
-            b.retract(start.height)?;
-        }
+        // Never lower than the start. The link before has left the tool over
+        // the start, or at the retract height, so nothing stands on the way
+        // across; what the tool's edge meets at the start is cleared here,
+        // not left to the link.
+        let stop = self.rapid_stop(b, stock, common, start, a);
+        b.retract(stop)?;
         let height = b.at().height;
         let over = b.rotary.to_model(AxisPosition { height, ..start }, a);
         let pose = b.pose(over, a);
         b.push(MoveKind::Rapid, pose, None, None)?;
-        rapid_to(b, self.rapid_stop(b, stock, common, start, a))?;
+        rapid_to(b, stop)?;
         if b.at().height > start.height + EPS {
             let pose = b.pose(b.rotary.to_model(start, a), a);
             b.push(kind, pose, None, Some(common.plunge_feed))?;
@@ -2493,6 +2496,75 @@ mod tests {
         openchuck_types::geometry::Aabb {
             min: openchuck_types::geometry::Point3::new(-far, -far, -far),
             max: openchuck_types::geometry::Point3::new(far, far, far),
+        }
+    }
+
+    /// OP-11, OP-12 (review of #786): the rapid across to a ramp's start
+    /// clears what the tool's edge meets there, wherever the tool was left. A
+    /// 2 mm ball 10 mm from the start, lower than the start or a little higher,
+    /// goes to a ramp starting 9.5 mm from the axis, its edge 0.2 mm into
+    /// stock that stands to 12 mm. It crosses 13 mm up and is fed down.
+    #[test]
+    fn req_op_11_req_op_12_the_rapid_across_to_a_ramp_s_start_clears_the_edge_s_stock() {
+        let stock = crate::stock::AnalyticStock::Cylinder {
+            radius: 12.0,
+            x_start: 10.8,
+            x_end: 20.0,
+        };
+        for from in [9.0, 10.0] {
+            super::super::tests::link_between_across(
+                2.0,
+                0.0,
+                (0.0, from, 0.0),
+                (10.0, 9.5, 0.0),
+                |b, head, common| {
+                    let entry = Entry {
+                        style: EntryStyle::Ramp,
+                        single_point_plunge: true,
+                        steeper_near_axis: false,
+                        tan_max: 0.05,
+                        nub_radius: None,
+                        tool_radius: 1.0,
+                        depth_setting: 0.0,
+                        ramp_tan: 0.05,
+                        helix_radius: 0.5,
+                        lead_radius: 1.0,
+                        leave: 0.0,
+                        tolerance: 0.01,
+                        chord: 0.005,
+                        grown: None,
+                        probe_height: 30.0,
+                        beside: None,
+                        cutter: b.profile.clone(),
+                    };
+                    let view = View {
+                        stock: &stock,
+                        wide: true,
+                        less: None,
+                    };
+                    let start = b.rotary.to_axis(head.tip, head.a);
+                    let end = AxisPosition {
+                        along: start.along - 2.0,
+                        height: 9.4,
+                        ..start
+                    };
+                    let moves = [(start, head.a), (end, head.a)];
+                    let kind = MoveKind::LeadIn;
+                    entry
+                        .emit(b, view, common, 1, &moves, &[9.0, 9.0], kind)
+                        .unwrap();
+                    let mut fed = false;
+                    for s in &b.segments {
+                        let at = b.rotary.to_axis(s.end.tip, s.end.a);
+                        fed |= s.kind != MoveKind::Rapid;
+                        assert_eq!(s.kind == MoveKind::Rapid, !fed, "rapids come first");
+                        if !fed && at.along > 9.0 {
+                            assert!((at.height - 13.0).abs() < 1e-9, "from {from}: {at:?}");
+                        }
+                    }
+                    assert_eq!(b.at(), end);
+                },
+            );
         }
     }
 }

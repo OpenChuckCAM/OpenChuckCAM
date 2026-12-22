@@ -4069,7 +4069,7 @@ mod tests {
 
     /// As [`link_between`], with the tool's axis `across` the rotary axis at
     /// both ends of the link.
-    fn link_between_across<R>(
+    pub(super) fn link_between_across<R>(
         diameter: f64,
         across: f64,
         from: (f64, f64, f64),
