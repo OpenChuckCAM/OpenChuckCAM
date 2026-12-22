@@ -163,7 +163,8 @@ pub(super) fn plan(
     let mut edge_top = f64::NEG_INFINITY;
     let mut base_top = f64::NEG_INFINITY;
     let mut base_low = f64::INFINITY;
-    // The tip's mean distance from the axis round the ring, by angle.
+    // The tip's mean distance from the axis round the ring, by angle:
+    // `swept` is that distance times the angle in degrees.
     let mut swept = 0.0;
     let mut turned = 0.0;
     for &(pos, a) in &ring {
@@ -195,9 +196,17 @@ pub(super) fn plan(
     if stock_top <= head.height + EPS && cap.is_none_or(|c| edge_top - c <= head.height + EPS) {
         return Err(Refusal::NothingToDescend);
     }
-    // The first turn is up to `swept * tan` below the ramp's start.
+    // Offsets back from the first point (degrees) of each ring point, from
+    // 0 at the closing point down the ring to `whole` at the first point.
+    let back: Vec<f64> = ring.iter().map(|&(_, a)| (a_end - a).abs()).collect();
     let least = cap.map_or(f64::NEG_INFINITY, |c| {
-        capped_start(edge_top, swept * tan, c, approach)
+        // The ramp goes down by its real travel, which is longer than the arc
+        // at the mean radius where the ring moves across the machine.
+        let positions: Vec<AxisPosition> = ring.iter().map(|&(p, _)| p).collect();
+        let turn = real_travel(&back, &positions)
+            .last()
+            .map_or(0.0, |t| t * tan);
+        capped_start(edge_top, turn, c, approach)
     });
     let top = (stock_top.max(base_top) + approach).max(least);
     // Arc length needed at the mean radius, as an angle; the loop below adds
@@ -205,9 +214,6 @@ pub(super) fn plan(
     let run = (top - base_low) / tan;
     let mut delta = (run / radius.max(EPS)).to_degrees();
     let whole = (a_end - a0).abs();
-    // Offsets back from the first point (degrees) of each ring point, from
-    // 0 at the closing point down the ring to `whole` at the first point.
-    let back: Vec<f64> = ring.iter().map(|&(_, a)| (a_end - a).abs()).collect();
     // Where the pass rises just before its first point the ramp needs more
     // than `delta` to start at `top`: a turn more each time.
     loop {

@@ -33,7 +33,7 @@ The owner's screenshot is the blisk of the #786 owner check, operation 2, face f
 8. **NFR-12.** Nothing here says a program is safe. Generated G-code remains the user's to verify before it is run on a machine.
 9. **Largest depth per traverse, when set, holds the feed too** (the owner's answer, 22 Dec 2026, relayed: "Cap when set"). At 0 nothing here is limited. Above 0, the setting (at most the tool radius, as for the legs) is the deepest the tool's edge may go in one move into the stock its whole width meets, on the straight feed and on the ramp's first traverse:
    - over a back-and-forth ramp's stretch, the ramp starts no lower than `top(s) + s · tan(angle) - setting` at each travel `s`, where `top(s)` is the highest stock under the whole width there, because the first leg is `s · tan(angle)` lower by then;
-   - round a ring, no lower than the highest such stock plus one turn's drop, less the setting;
+   - round a ring, no lower than the highest such stock plus one turn's drop, less the setting. The drop is the ring's own length, as the ramp travels it, times `tan(angle)`;
    - on the rotary axis, no lower than the highest such stock less the setting. The turning descent after it is not held to the setting, as before (decision 0695);
    - never higher than the approach distance above that stock, where a ramp started before this record;
    - a pass that item 1 would feed straight down beside a skin deeper than the setting is ramped.
@@ -138,6 +138,7 @@ The one longer feed is a pass of a single point, plunged as Plunge where no ramp
 - `req_op_11_a_ramp_whose_shorter_legs_pass_the_limit_uses_the_whole_stretch` (item 4);
 - `req_op_11_req_op_12_a_pass_that_runs_into_stock_at_the_tool_s_edge_is_ramped` and `req_op_11_a_pass_that_leaves_the_stock_at_the_tool_s_edge_is_fed_straight_down` (item 1: whether a pass is ramped);
 - `req_op_11_a_skin_beside_a_ramp_is_cut_no_deeper_than_the_largest_depth_per_traverse`, `req_op_11_a_skin_beside_a_ring_is_cut_no_deeper_than_the_largest_depth_per_traverse`, `req_op_11_a_pass_beside_a_skin_only_is_ramped_when_the_skin_passes_the_set_depth` and `req_op_11_the_feed_to_a_descent_on_the_axis_cuts_no_deeper_than_the_set_depth` (item 9; each fails without it: the skin beside the ramp was cut 6.75 mm deep in one move with 0.5 mm set).
+- `req_op_11_a_capped_ring_ramp_starts_one_turn_s_drop_less_the_set_depth_above_the_skin`, `req_op_11_the_first_turn_of_a_ring_that_wavers_along_x_stays_within_the_set_depth` and `req_op_11_the_first_turn_of_a_ring_that_changes_height_stays_within_the_set_depth` (item 9 round a ring, corrected in review: one turn's drop had been worked out from degrees as if they were radians, so a capped ring's ramp started the full approach distance above the skin, at 11 mm instead of 9.939 mm for a ring 8 mm from the axis at 0.5 degrees with 0.5 mm set. It was never too low. The six programs of the blisk with 0.5 mm set, above, are byte-identical after the correction).
 
 Unit tests: `req_op_11_req_op_12_a_ramp_s_stretch_stops_before_taller_stock`, `req_op_11_legs_stay_within_the_stretch_the_start_was_measured_over` and `req_op_11_legs_are_counted_over_the_stretch_they_use_not_the_whole_pass`.
 

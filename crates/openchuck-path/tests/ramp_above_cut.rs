@@ -793,11 +793,18 @@ fn req_op_11_a_pass_beside_a_skin_only_is_ramped_when_the_skin_passes_the_set_de
 }
 
 /// One ring round the part at a place along X, the tip at a height above the
-/// axis.
+/// axis. `wander` gives how far it is from that place and that height at a
+/// fraction of the turn.
 #[derive(Debug)]
 struct Ring {
     along: f64,
     height: f64,
+    wander: fn(f64) -> (f64, f64),
+}
+
+/// A ring that keeps to its place and its height.
+fn level(_: f64) -> (f64, f64) {
+    (0.0, 0.0)
 }
 
 impl Strategy for Ring {
@@ -823,11 +830,12 @@ impl Strategy for Ring {
         let points = (0..=72)
             .map(|k| {
                 let a = Degrees(5.0 * f64::from(k));
+                let (along, up) = (self.wander)(f64::from(k) / 72.0);
                 let tip = input.rotary.to_model(
                     openchuck_path::rotary::AxisPosition {
-                        along: self.along,
+                        along: self.along + along,
                         across: 0.0,
-                        height: self.height,
+                        height: self.height + up,
                     },
                     a,
                 );
@@ -859,6 +867,7 @@ fn req_op_11_a_skin_beside_a_ring_is_cut_no_deeper_than_the_largest_depth_per_tr
     let ring = Ring {
         along: 5.0,
         height: 8.0,
+        wander: level,
     };
     for low in [8.5, 7.0] {
         let stock = Stepped {
@@ -886,6 +895,107 @@ fn req_op_11_a_skin_beside_a_ring_is_cut_no_deeper_than_the_largest_depth_per_tr
     }
 }
 
+/// The path of `ring` beside a skin `skin` mm from the axis that ends 2.3 mm
+/// along X, over stock at 8.5 mm, ramped at `angle` degrees with Largest depth
+/// per traverse at `cap`; and the deepest it cuts a skin of that height.
+fn ring_beside_a_skin(f: &Fixture, ring: &Ring, skin: f64, angle: f64, cap: f64) -> (f64, f64) {
+    let cylinder = |radius, x_end| openchuck_path::stock::AnalyticStock::Cylinder {
+        radius,
+        x_start: -5.0,
+        x_end,
+    };
+    let stock = Stepped {
+        low: cylinder(8.5, 60.0),
+        high: cylinder(skin, 2.3),
+    };
+    let input = openchuck_path::StrategyInput {
+        stock: &stock,
+        ..f.input()
+    };
+    let mut v = values("ramp");
+    v.insert(names::RAMP_ANGLE.into(), ParameterValue::Number(angle));
+    v.insert(
+        names::RAMP_DEPTH_PER_TRAVERSE.into(),
+        ParameterValue::Number(cap),
+    );
+    let path = run(|ctx| generate(ring, &input, &v, ctx)).unwrap();
+    let starts = ramp_starts(f, &path);
+    assert_eq!(starts.len(), 1);
+    let deepest = deepest_visit(f, &path, skin, |p| {
+        Some((p.a.0.rem_euclid(360.0) * 1e4).round() as i64 % 3_600_000)
+    });
+    (height(f, starts[0]), deepest)
+}
+
+#[test]
+fn req_op_11_a_capped_ring_ramp_starts_one_turn_s_drop_less_the_set_depth_above_the_skin() {
+    // At 0.5 degrees one turn round a ring 8 mm from the axis goes down
+    // 2 pi 8 tan(0.5) = 0.439 mm. So that the first turn is 0.5 mm into a skin
+    // 10 mm from the axis by its end, the ramp starts at 9.939 mm: no lower,
+    // and no higher, which would only be turns in the air.
+    let f = flat_fixture();
+    let ring = Ring {
+        along: 5.0,
+        height: 8.0,
+        wander: level,
+    };
+    let (start, deepest) = ring_beside_a_skin(&f, &ring, 10.0, 0.5, CAP);
+    let turn = std::f64::consts::TAU * 8.0 * 0.5_f64.to_radians().tan();
+    let want = 10.0 + turn - CAP;
+    assert!((start - want).abs() < 1e-6, "it starts at {start}");
+    assert!(deepest <= CAP + 1e-6, "the skin is cut {deepest} mm deep");
+}
+
+#[test]
+fn req_op_11_the_first_turn_of_a_ring_that_wavers_along_x_stays_within_the_set_depth() {
+    // Every other point of the ring is a little further along X, within the
+    // path tolerance, so it is still one ring; the ramp travels further in a
+    // turn, and goes down further, than round the circle at its mean radius.
+    let f = flat_fixture();
+    let ring = Ring {
+        along: 5.0,
+        height: 8.0,
+        wander: |t| (0.004 * ((t * 72.0).round() % 2.0), 0.0),
+    };
+    let (start, deepest) = ring_beside_a_skin(&f, &ring, 10.0, 0.5, CAP);
+    let travel = std::f64::consts::TAU * 8.0 + 72.0 * 0.004;
+    let want = 10.0 + travel * 0.5_f64.to_radians().tan() - CAP;
+    assert!((start - want).abs() < 1e-6, "it starts at {start}");
+    assert!(deepest <= CAP + 1e-6, "the skin is cut {deepest} mm deep");
+}
+
+#[test]
+fn req_op_11_the_first_turn_of_a_ring_that_changes_height_stays_within_the_set_depth() {
+    // The ring climbs 1.2 mm and drops back in its last 10 degrees, faster
+    // than the ramp angle: there the ramp follows the pass down, to 2.4 mm
+    // below the top of the skin, so with 2 mm set it must have been round
+    // there before. The other ring rises and falls gently.
+    let f = flat_fixture();
+    let sudden = Ring {
+        along: 5.0,
+        height: 8.0,
+        wander: |t| {
+            let last = 350.0 / 360.0;
+            let up = if t <= last {
+                t / last
+            } else {
+                (1.0 - t) / (1.0 - last)
+            };
+            (0.0, 1.2 * up)
+        },
+    };
+    let (_, deepest) = ring_beside_a_skin(&f, &sudden, 10.4, 1.5, 2.0);
+    assert!(deepest <= 2.0 + 1e-6, "the skin is cut {deepest} mm deep");
+    let gentle = Ring {
+        along: 5.0,
+        height: 8.0,
+        wander: |t| (0.0, 0.05 * (1.0 - (std::f64::consts::TAU * t).cos())),
+    };
+    let (start, deepest) = ring_beside_a_skin(&f, &gentle, 10.0, 0.5, CAP);
+    assert!(deepest <= CAP + 1e-6, "the skin is cut {deepest} mm deep");
+    assert!(start < 10.0, "it starts at {start}");
+}
+
 #[test]
 fn req_op_11_the_feed_to_a_descent_on_the_axis_cuts_no_deeper_than_the_set_depth() {
     // A pass on the rotary axis beside a skin 10 mm from the axis at the
@@ -902,6 +1012,7 @@ fn req_op_11_the_feed_to_a_descent_on_the_axis_cuts_no_deeper_than_the_set_depth
     let ring = Ring {
         along: 45.0,
         height: 0.0,
+        wander: level,
     };
     for low in [cylinder(2.0, -5.0, 60.0), cylinder(2.0, -5.0, 42.0)] {
         let stock = Stepped {
