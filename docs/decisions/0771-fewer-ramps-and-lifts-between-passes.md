@@ -149,6 +149,7 @@ What they show:
 | A link meets no more stock than the passes beside it; a link that cannot stay down does not stop the later ones | `req_op_14_req_sim_06_a_link_cuts_no_more_than_the_passes_beside_it_do`, `req_op_14_req_gc_07_a_link_that_cannot_stay_down_does_not_stop_the_later_ones` |
 | A thin wall beside the tool is no hindrance, and one across the way is never cut | `req_op_14_req_op_12_a_link_along_a_wall_thinner_than_the_tool_stays_down`, `req_op_12_req_nfr_12_a_link_through_a_thin_wall_is_not_kept_down` |
 | The stock to leave holds all along, and at a sharp edge | `req_op_12_req_op_14_a_link_leaves_the_stock_to_leave_all_along`, `req_op_11_req_op_12_a_link_leaves_the_stock_to_leave_at_a_sharp_edge` |
+| Ends that leave less than the stock to leave must agree, and the link comes no nearer than they do | `req_op_12_req_op_11_ends_that_leave_less_must_agree_and_the_link_leaves_no_less` |
 | A link goes down no faster than a plunge | `req_op_14_a_link_goes_down_no_faster_than_the_plunge_feed` |
 | The gouge check asks for no finer tessellation of a STEP part | `req_nfr_04_req_op_12_the_gouge_check_of_a_link_asks_for_no_finer_tessellation` |
 | Hidden passes do not cut again what the main passes finished | `req_op_20_req_op_14_hidden_passes_do_not_cut_again_what_the_main_passes_finished`, and the unit tests of `simultaneous/left_over.rs` |

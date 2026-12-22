@@ -4970,6 +4970,21 @@ mod tests {
         }
     }
 
+    /// Decision record 0771: where the ends leave less than the stock to
+    /// leave, both must leave the same, and the link comes no nearer the part
+    /// than they do. With 0.4 mm to leave and both ends 0.2 mm off, a link
+    /// over a flat stays down; one over a bump 0.1 mm high does not, nor does
+    /// one between ends that leave 0.2 mm and 0.3 mm.
+    #[test]
+    fn req_op_12_req_op_11_ends_that_leave_less_must_agree_and_the_link_leaves_no_less() {
+        let flat = || slab((-10.0, 10.0), 5.0, 10.0);
+        let link = |part: &_, end: f64| stays_down_over(part, 0.4, (0.0, 10.2), (3.5, end));
+        assert!(link(&flat(), 10.2));
+        assert!(!link(&flat(), 10.3));
+        let bump = both(flat(), &slab((1.6, 1.9), 10.0, 10.1));
+        assert!(!link(&bump, 10.2));
+    }
+
     /// Decision record 0771: a move need only leave the operation's stock.
     /// Both ends stand 0.6 mm off the part and the middle 0.35 mm: with
     /// 0.3 mm to leave the link stays down, and with 0.4 mm it does not.

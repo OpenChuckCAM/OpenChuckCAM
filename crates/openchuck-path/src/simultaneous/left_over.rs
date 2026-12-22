@@ -349,6 +349,31 @@ mod tests {
     }
 
     #[test]
+    fn req_op_14_two_stretches_left_that_meet_at_a_point_stay_one_pass() {
+        // Finished 8 mm either side of the middle, where the pass has its
+        // only point between the ends: each stretch left is cut out to that
+        // point, so parting them there would only add a lift and an entry.
+        let (mesh, tool) = (block(), ball());
+        let main = main_passes(-8.0, 8.0, LEAVE);
+        let pass = Pass {
+            points: vec![
+                at(0.0, -16.0, LEAVE),
+                at(0.0, 0.0, LEAVE),
+                at(0.0, 16.0, LEAVE),
+            ],
+            ..Pass::default()
+        };
+        let left = LeftOver::new(
+            rotary(),
+            &tool,
+            main.iter(),
+            Slicer::new(&mesh),
+            (STEPOVER, LEAVE, TOLERANCE),
+        );
+        assert_eq!(left.cut_back(0.0, &pass), vec![pass.clone()]);
+    }
+
+    #[test]
     fn req_nfr_07_a_long_move_is_measured_between_its_points() {
         // The pass is one move, finished at both ends and not in its middle.
         let (mesh, tool) = (block(), ball());
