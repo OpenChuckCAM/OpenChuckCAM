@@ -2302,7 +2302,7 @@ mod tests {
             .map(|k| (f64::from(k), 10.0 + 0.04 * f64::from(k)))
             .collect();
         let (reach, top) = near_stretch(&gentle, 10.0, 2.0, 0.5);
-        assert!(reach == 10.0 && (top - 10.4).abs() < 1e-12);
+        assert!((reach - 10.0).abs() < 1e-12 && (top - 10.4).abs() < 1e-12);
         // Taller stock where the ramp starts is not avoided.
         let first: Vec<(f64, f64)> = (0..=10)
             .map(|k| (f64::from(k), if k < 2 { 16.0 } else { 10.0 }))

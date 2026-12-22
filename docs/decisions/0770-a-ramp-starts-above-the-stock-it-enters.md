@@ -98,6 +98,8 @@ Pass 1 stays high under item 6: stock left beside the blade stands under the too
 
 `openchuck-cli simulate` passes on all three, and no rapid removes material. The deepest overcut is the same before and after, at the same place: blisk 0.0558 mm (the swarf pass's known figure), crankshaft 0.0459 mm, baluster 0.0490 mm. The simulation's cell is 0.1 mm.
 
+**The tutorial piece.** Its golden program (`testdata/golden/examples/baluster_makera-z1.nc`) changes and was written again. The rough goes from 29,235 to 23,401 moves and from 54:12 to 45:27, and `simulate` still gives 12,100 mm³ removed by it, 0.924 mm most material left and 0.0490 mm deepest overcut. Of the program's 121 runs of cutting moves 69 are identical, and none of the other 52 goes lower than before. The finish does not ramp and is byte-identical. The user guide's figures are updated; its pictures still show the earlier program.
+
 **Generation time.** The blisk's rough takes 68 to 71 s to generate, 56 to 60 s before (release build, alone on the machine), for less than half the moves. The listed long test of the blisk roughed in rings takes 282 s, 191 s before, on the same machine.
 
 **Tests** (`openchuck-path`, `tests/ramp_above_cut.rs`; each fails on `73d66bff`):
