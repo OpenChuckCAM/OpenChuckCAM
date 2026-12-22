@@ -146,7 +146,7 @@ Each group header shows a count and a "+" button (22 pixels):
 2. An enable box (operations).
 3. The status mark.
 4. An icon or colour swatch.
-5. The name, cut with an ellipsis.
+5. The name, cut with an ellipsis where the row has no room for all of it, so that no text of a row covers another at any width of the panel (issue #1318). An operation's estimated time (SIM-08) stands between the name and the chip. It is left out when it would leave the name less than 32 pixels, and the chip always stays. What an operation's row cuts or leaves out (the whole name, "Estimated time 1:23:45", with "(out of date)" once it no longer holds) is at the top of its tool chip's tooltip, on hover and while the row has the keyboard. The Operations header's total time is left out in the same way when it would run into the group's title.
 6. A chip (tool number, triangle count, work offset).
 7. A row action: progress and cancel while running, or the visibility eye on operations (every step; open, or struck through when hidden; saved with the project; [decision 0169](../decisions/0169-playback-window-and-path-visibility.md)).
 
