@@ -5,9 +5,10 @@ use super::{Kind, MAX_BYTES, Metadata, Snapshot, invalid};
 use crate::ProjectError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// Recovery lives beside, never among, tracked project files.
 pub const DIRECTORY: &str = ".openchuck-recovery";
@@ -15,6 +16,13 @@ pub const DIRECTORY: &str = ".openchuck-recovery";
 /// The canonical folder whose writer last owned this recovery data
 /// (decision 0460). Older builds ignore the file.
 const ORIGIN: &str = "origin";
+/// How long a writer waits for the lock before it reports another owner. The
+/// application holds the lock for a moment itself: startup discovery probes
+/// it (`Catalog::read`), and a dropped writer keeps it until its worker ends.
+/// Another instance holds it for as long as its project is open.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+/// The pause between two attempts at the lock.
+const LOCK_RETRY: Duration = Duration::from_millis(10);
 /// A canonical folder path is far shorter; anything larger is damaged.
 const ORIGIN_LIMIT: u64 = 64 * 1024;
 
@@ -170,6 +178,20 @@ fn record_origin(dir: &Path, root: &Path) -> Result<(), ProjectError> {
     match here.to_str() {
         Some(text) => replace(dir, ORIGIN, text),
         None => Ok(()),
+    }
+}
+
+/// Take the writer lock, waiting up to [`LOCK_WAIT`] for a holder that is
+/// about to let go (issue #1316). Any other failure is reported at once.
+fn lock_writer(lock: &File) -> Result<(), TryLockError> {
+    let started = Instant::now();
+    loop {
+        match lock.try_lock() {
+            Err(TryLockError::WouldBlock) if started.elapsed() < LOCK_WAIT => {
+                std::thread::sleep(LOCK_RETRY);
+            }
+            result => return result,
+        }
     }
 }
 
@@ -356,6 +378,8 @@ impl Catalog {
 impl Store {
     /// Acquire portable OS ownership; lock files remain but cannot stay
     /// locked after a process exits. Only recovery files are created here.
+    /// Waits up to two seconds for a lock another holder is about to
+    /// release, so call it on a worker, never on the interface thread.
     pub fn open(root: &Path) -> Result<Self, ProjectError> {
         let dir = root.join(DIRECTORY);
         if let Ok(meta) = std::fs::symlink_metadata(&dir)
@@ -383,7 +407,7 @@ impl Store {
             .write(true)
             .open(&lock_path)
             .map_err(|e| io(&lock_path, e))?;
-        lock.try_lock().map_err(|e| {
+        lock_writer(&lock).map_err(|e| {
             invalid(format!(
                 "another application owns recovery for '{}': {e}",
                 root.display()
