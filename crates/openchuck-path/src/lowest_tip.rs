@@ -37,10 +37,12 @@ use crate::assemble::{MAX_UNREACHED_POINTS, Unreached, UnreachedReason};
 use crate::cutter::ToolLine;
 use crate::notice::{Level, Notice, topic};
 use crate::params::{ParameterKind, ParameterSpec, Parameters, Unit};
+use crate::simultaneous::hidden::{ShankDisc, shank_disc};
 use crate::strategy::{LeaveZone, Pass, StrategyInput};
 use crate::surface::SurfaceSource;
 use crate::wrap_fit::ZoneFit;
 use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
+use openchuck_types::tool::profile::RevolvedProfile;
 use openchuck_types::units::Degrees;
 
 /// The names of the Lowest tip settings.
@@ -225,7 +227,7 @@ struct Guard<'a> {
     leave: f64,
     /// The tool grown by `leave`; `None` where it cannot be grown (a slid
     /// pose cannot then be proven, so none is kept).
-    grown: Option<openchuck_types::tool::profile::RevolvedProfile>,
+    grown: Option<RevolvedProfile>,
     /// The leave zones, each with its grown tool; empty for the whole part
     /// with `leave`, `None` where a zone's tool cannot be grown.
     zones: Option<Vec<ZoneFit<'a>>>,
@@ -325,7 +327,7 @@ pub(crate) fn apply(
                     let s = open.get_or_insert_with(|| Stretch {
                         lo: c,
                         hi: c,
-                        x: (point.tip.x, point.tip.x),
+                        x: (contact.x, contact.x),
                         angles: Vec::new(),
                         length: 0.0,
                         lift: 0.0,
@@ -340,7 +342,7 @@ pub(crate) fn apply(
                             *h = h.max(*v);
                         }
                     }
-                    s.x = (s.x.0.min(point.tip.x), s.x.1.max(point.tip.x));
+                    s.x = (s.x.0.min(contact.x), s.x.1.max(contact.x));
                     s.angles.push(point.a.0.rem_euclid(TURN));
                     if s.points.is_empty() {
                         s.length = 0.0;
@@ -603,34 +605,67 @@ fn flank_shift(
 /// there, or into its allowance, reads above zero. Infinite where a tool
 /// cannot be grown.
 fn cut_into(guard: &Guard<'_>, tip: Point3, axis: UnitVec3) -> f64 {
-    let (Some(tool), Some(zones)) = (guard.grown.as_ref(), guard.zones.as_ref()) else {
-        return f64::INFINITY;
-    };
-    let drop = |surface: &dyn SurfaceSource, tool, leave: f64| {
+    highest(guard, |surface, tool, leave| {
         let line = ToolLine {
             origin: tip + axis.get() * -leave,
             axis,
         };
         surface.drop_tool(tool, &line).map(|c| c.offset)
+    })
+}
+
+/// As [`cut_into`], for the shank where it is wider than the cutting part:
+/// its disc ([`shank_disc`]), grown by the same stock to leave, dropped on
+/// the same surfaces from where the shank starts. Negative infinity without
+/// such a shank; infinite for one that cannot be measured.
+fn shank_into(guard: &Guard<'_>, tip: Point3, axis: UnitVec3) -> f64 {
+    let shank = guard.input.shank;
+    highest(guard, |surface, tool, leave| {
+        // The drop takes the tool above its profile as a cylinder of its
+        // end radius, so any length of disc measures the whole shank.
+        match shank_disc(tool, shank, leave, 1.0) {
+            ShankDisc::None => None,
+            ShankDisc::Invalid => Some(f64::INFINITY),
+            ShankDisc::Disc(disc, height) => {
+                let line = ToolLine {
+                    origin: tip + axis.get() * (height - leave),
+                    axis,
+                };
+                surface.drop_tool(&disc, &line).map(|c| c.offset)
+            }
+        }
+    })
+}
+
+/// The highest `measure` over every surface the guard protects, each with
+/// the grown tool and the stock to leave it is protected with. Infinite
+/// where a tool cannot be grown.
+fn highest(
+    guard: &Guard<'_>,
+    measure: impl Fn(&dyn SurfaceSource, &RevolvedProfile, f64) -> Option<f64>,
+) -> f64 {
+    let (Some(tool), Some(zones)) = (guard.grown.as_ref(), guard.zones.as_ref()) else {
+        return f64::INFINITY;
     };
     let part = zones
         .is_empty()
-        .then(|| drop(guard.input.surface, tool, guard.leave))
+        .then(|| measure(guard.input.surface, tool, guard.leave))
         .flatten();
     zones
         .iter()
-        .filter_map(|z| drop(z.surface, &z.profile, z.leave))
+        .filter_map(|z| measure(z.surface, &z.profile, z.leave))
         .chain(part)
         .chain(
             guard
                 .guards
                 .iter()
-                .filter_map(|&surface| drop(surface, tool, guard.leave)),
+                .filter_map(|&surface| measure(surface, tool, guard.leave)),
         )
         .fold(f64::NEG_INFINITY, f64::max)
 }
 
-/// Whether the slid tool at `tip` cuts no more than the tolerance, or than
+/// Whether the slid tool's shank stands clear within the tolerance, and its
+/// cutting part cuts no more than the tolerance, or than
 /// the strategy's own tool at `original` (a tip, along the same axis) did:
 /// a strategy's own positions may sit up to its own tolerance in the part,
 /// which a steep wall shows many times larger along the axis. What the
@@ -638,6 +673,7 @@ fn cut_into(guard: &Guard<'_>, tip: Point3, axis: UnitVec3) -> f64 {
 fn pose_clear(guard: &Guard<'_>, tip: Point3, original: Point3, axis: UnitVec3) -> bool {
     let own = cut_into(guard, original, axis).min(OWN_CUT * guard.tolerance);
     cut_into(guard, tip, axis) <= guard.tolerance.max(own)
+        && shank_into(guard, tip, axis) <= guard.tolerance
 }
 
 /// The most, in tolerances along the tool axis, that a strategy's own tool
@@ -827,7 +863,7 @@ mod tests {
     use crate::stock::{AcceptAll, AnalyticStock};
     use crate::strategy::CutPoint;
     use openchuck_types::machine::MachineProfile;
-    use openchuck_types::tool::profile::{ProfilePiece, RevolvedProfile};
+    use openchuck_types::tool::profile::ProfilePiece;
     use openchuck_types::tool::{Tool, ToolShape};
     use openchuck_types::units::Millimetres;
 
@@ -1086,6 +1122,195 @@ mod tests {
         assert!(lifted(
             &plans_with(&far_block, &along_x, &none, 0.0, &[(0.5, 3.0)])[0]
         ));
+    }
+
+    /// A 3 mm tapered ball, its cutting end well inside its 6 mm shank.
+    fn short_flute() -> RevolvedProfile {
+        Tool {
+            shape: ToolShape::TaperedBall {
+                tip_radius: Millimetres(0.5),
+                taper_half_angle: Degrees(4.0),
+            },
+            diameter: Millimetres(3.0),
+            flute_length: Millimetres(20.0),
+            overall_length: Millimetres(50.0),
+            shank_diameter: Millimetres(6.0),
+            flute_count: 2,
+            material: None,
+            centre_cutting: Some(true),
+            stick_out: None,
+        }
+        .profile()
+        .unwrap()
+    }
+
+    /// What one lowest-tip unit test places a tool against.
+    struct Scene {
+        profile: RevolvedProfile,
+        rotary: RotaryMapping,
+        machine: MachineProfile,
+        stock: AnalyticStock,
+        tags: openchuck_types::ir::PathTags,
+    }
+
+    impl Scene {
+        fn new(profile: RevolvedProfile) -> Self {
+            let machine = MachineProfile::example_x_rotary();
+            Self {
+                profile,
+                rotary: RotaryMapping::of_profile(&machine),
+                machine,
+                stock: AnalyticStock::Cylinder {
+                    radius: 36.0,
+                    x_start: -20.0,
+                    x_end: 20.0,
+                },
+                tags: openchuck_types::ir::PathTags {
+                    operation: "op".into(),
+                    setup: "setup".into(),
+                    tool: "tool".into(),
+                },
+            }
+        }
+
+        fn at(&self, along: f64, across: f64, height: f64) -> Point3 {
+            self.rotary.to_model(
+                AxisPosition {
+                    along,
+                    across,
+                    height,
+                },
+                Degrees(0.0),
+            )
+        }
+
+        fn input<'a>(
+            &'a self,
+            surface: &'a crate::MeshSurface,
+            shank: Option<crate::strategy::Shank>,
+        ) -> StrategyInput<'a> {
+            StrategyInput {
+                surface,
+                stock: &self.stock,
+                collision: &AcceptAll,
+                tool: &self.profile,
+                rotary: self.rotary,
+                clearance: self.machine.clearance,
+                max_feeds: self.machine.max_feeds,
+                tags: &self.tags,
+                facing: None,
+                keep_out: &[],
+                shank,
+            }
+        }
+
+        /// A block 0.6 mm square along X, about `(along, across, height)`.
+        fn block(&self, along: f64, across: f64, height: f64) -> crate::MeshSurface {
+            let c = self.at(along, across, height);
+            let section = [(-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3)]
+                .map(|(dy, dz)| (c.y + dy, c.z + dz));
+            crate::MeshSurface::new(&openchuck_testkit::parts::prism(
+                &section,
+                c.x - 0.3,
+                c.x + 0.3,
+                2,
+            ))
+            .unwrap()
+        }
+    }
+
+    #[test]
+    fn req_op_30_req_op_20_a_slide_that_would_put_the_shank_in_the_part_is_lifted_only() {
+        // The shank is wider than the taper where the flutes end, and a slide
+        // moves it across with the tool: it is checked like the cutting part.
+        let scene = Scene::new(short_flute());
+        let profile = scene.profile.clone();
+        let shank = crate::strategy::Shank {
+            radius: 3.0,
+            height: 20.0,
+        };
+        assert!(profile.cutting_radius() < 2.0);
+        let up = scene.rotary.tool_axis(Degrees(0.0)).get();
+        let side = scene.at(0.0, 1.0, 0.0) - scene.at(0.0, 0.0, 0.0);
+        let point = |along: f64| {
+            let tip = scene.at(along, 0.0, -20.0);
+            CutPoint {
+                tip,
+                a: Degrees(0.0),
+                contact: tip + up * 12.0 + side * taper_radius(&profile, 12.0),
+            }
+        };
+        let slid = 8.0 * 4.0f64.to_radians().tan();
+        // Where only the slid shank reaches: the block spans 2.6 to 3.2 mm
+        // from the slid axis, the cutting end reaches 1.5 mm and the shank
+        // 3 mm. The shank of the tool as given stops short of it.
+        let beside = |along: f64| scene.block(along, slid + 2.9, 14.0);
+        let plans = |surface: &crate::MeshSurface,
+                     pass: &Pass,
+                     shank: Option<crate::strategy::Shank>,
+                     leave: f64| {
+            let input = scene.input(surface, shank);
+            let guard = Guard::new(&input, 0.01, leave, &[], &[]);
+            plan_pass(pass, &guard, -12.0, &[], 0.0)
+        };
+        let kept = |p: &Plan| matches!(p, Plan::Kept(..));
+        let lifted = |p: &Plan| matches!(p, Plan::Lifted(_));
+        let one = Pass {
+            points: vec![point(0.0)],
+            ..Pass::default()
+        };
+        assert!(kept(&plans(&beside(0.0), &one, None, 0.0)[0]));
+        assert!(lifted(&plans(&beside(0.0), &one, Some(shank), 0.0)[0]));
+        assert!(kept(&plans(&beside(-10.0), &one, Some(shank), 0.0)[0]));
+        // Along a move between two slid points, too.
+        let two = Pass {
+            points: vec![point(0.0), point(10.0)],
+            ..Pass::default()
+        };
+        assert!(
+            plans(&beside(-10.0), &two, Some(shank), 0.0)
+                .iter()
+                .all(kept)
+        );
+        assert!(
+            plans(&beside(5.0), &two, Some(shank), 0.0)
+                .iter()
+                .all(lifted)
+        );
+        // The shank leaves the stock to leave as the cutting part does.
+        let near = scene.block(0.0, slid + 3.5, 14.0);
+        assert!(kept(&plans(&near, &one, Some(shank), 0.0)[0]));
+        assert!(lifted(&plans(&near, &one, Some(shank), 0.4)[0]));
+    }
+
+    #[test]
+    fn req_op_30_the_area_left_is_placed_at_the_uncut_surface_not_the_tool_tip() {
+        // The tool stands beside what it cuts, so a lifted point's tip and
+        // the surface it leaves are at different X.
+        let scene = Scene::new(tapered());
+        let along_x = scene.at(1.0, 0.0, 0.0) - scene.at(0.0, 0.0, 0.0);
+        let points = [0.0, 1.0]
+            .map(|along| {
+                let tip = scene.at(along, 0.0, -20.0);
+                CutPoint {
+                    tip,
+                    a: Degrees(0.0),
+                    contact: tip + along_x * 0.4,
+                }
+            })
+            .to_vec();
+        let surface = scene.block(-10.0, 0.0, 0.0);
+        let input = scene.input(&surface, None);
+        let pass = Pass {
+            points,
+            ..Pass::default()
+        };
+        let applied = apply(vec![pass], &input, -5.0, 0.01, 1.0, Extras::default());
+        let x = applied.unreached[0].x;
+        assert!(
+            (x.0 - 0.4).abs() < 1e-9 && (x.1 - 1.4).abs() < 1e-9,
+            "{x:?}"
+        );
     }
 
     #[test]

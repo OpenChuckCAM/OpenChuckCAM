@@ -87,7 +87,7 @@ use crate::strategy::{CutPoint, Pass, Strategy, StrategyInput, StrategyOutput};
 
 pub use crate::helical::{CHORD_FACTOR, CONSTRAINED_SPACING};
 
-mod hidden;
+pub(crate) mod hidden;
 
 /// The registry name of [`SimultaneousFinishing`].
 pub const NAME: &str = "simultaneous_finishing";

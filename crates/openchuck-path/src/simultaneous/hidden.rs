@@ -524,7 +524,7 @@ pub(super) fn body(
 /// What [`shank_disc`] gives for a shank: nothing to measure, the disc to
 /// measure, or a disc that cannot be built.
 #[derive(Debug)]
-pub(super) enum ShankDisc {
+pub(crate) enum ShankDisc {
     /// No shank wider than the cutting part, or no part above where it
     /// starts: the shank meets nothing, so the pose is clear of it.
     None,
@@ -550,7 +550,7 @@ pub(super) enum ShankDisc {
 /// positive (no part above where the shank starts); [`ShankDisc::Invalid`]
 /// where a shank exists but its disc cannot be built. The reach is never
 /// clamped: a shorter disc would leave the part above it unmeasured.
-pub(super) fn shank_disc(
+pub(crate) fn shank_disc(
     grown: &RevolvedProfile,
     shank: Option<Shank>,
     leave: f64,

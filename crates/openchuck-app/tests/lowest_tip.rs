@@ -18,7 +18,7 @@ use openchuck_app::project::{
     Item, Operation, OrderKey, ParameterValue, Placement, Setup, ToolSnapshot,
 };
 use openchuck_app::setup::{Millimetres, Stock, builtin};
-use openchuck_app::{Application, Command, Threads};
+use openchuck_app::{Application, Command, PostSelection, Threads};
 use openchuck_path::RotaryMapping;
 use openchuck_path::lowest_tip::parameter::{LIMIT_TIP_Z, LOWEST_TIP_Z};
 use openchuck_testkit::parts::prism;
@@ -245,15 +245,21 @@ fn req_op_30_the_tip_stays_at_the_lowest_tip_z_on_the_mesh_part_and_messages_say
 fn req_op_30_req_gc_07_with_the_limit_off_the_program_is_byte_identical() {
     // An operation saved before the setting existed has none of its values;
     // one with the setting turned off writes the same program.
-    let (dir, app) = project("absent", 6.0, None, &[]);
+    let z1 = || Some(PostSelection::Builtin("makera-z1".into()));
+    let (dir, mut app) = project("gc07", 6.0, None, &[]);
+    app.set_post(z1());
     let absent = app.regenerate().unwrap().gcode;
+    assert!(!absent.is_empty(), "no program without the setting");
     std::fs::remove_dir_all(dir).unwrap();
     let off = vec![
         (LIMIT_TIP_Z, ParameterValue::Flag(false)),
         (LOWEST_TIP_Z, ParameterValue::Number(-5.0)),
     ];
-    let (dir, app) = project("off", 6.0, None, &off);
-    assert_eq!(app.regenerate().unwrap().gcode, absent);
+    let (dir, mut app) = project("gc07", 6.0, None, &off);
+    app.set_post(z1());
+    let gcode = app.regenerate().unwrap().gcode;
+    assert!(!gcode.is_empty(), "no program with the setting off");
+    assert_eq!(gcode, absent);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
