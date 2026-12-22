@@ -154,7 +154,7 @@ What they show:
 | The gouge check asks for no finer tessellation of a STEP part | `req_nfr_04_req_op_12_the_gouge_check_of_a_link_asks_for_no_finer_tessellation` |
 | Hidden passes do not cut again what the main passes finished | `req_op_20_req_op_14_hidden_passes_do_not_cut_again_what_the_main_passes_finished`, and the unit tests of `simultaneous/left_over.rs` |
 
-**Existing tests.** All of `openchuck-path` passes (333 unit and 1,118 integration tests). Of the other crates' tests, three in `openchuck-app` failed at first and pass now:
+**Existing tests.** All of `openchuck-path` passes (333 unit and 1,118 integration tests). The tests of all other crates were run in full on the final code: 3,417 pass and one fails, `req_ui_04_picking_a_million_triangles_stays_within_its_budget` in `openchuck-geom`. It is a time budget (2 s to build a hierarchy, 2.2 to 2.4 s in this container), in a crate the change does not touch, and `main` failed it in two of three runs on the same machine. Three tests in `openchuck-app` failed at first and pass now:
 
 - `req_op_11_req_op_03_roughing_leaves_at_least_the_largest_and_finishing_each_its_own` found the sharp edge of decision item 2. The code was changed, not the test.
 - The golden program of the tutorial baluster was read line by line and written again. That reading found the descents of decision item 6.
@@ -179,4 +179,4 @@ In the project of #1167, *Trunk and loop* goes from 0.26 to 0.27 mm² and *Bough
 
 **Coverage:** 639 of the 660 changed lines that hold code (96.8%), from the unit tests of `assemble` and `left_over`, `tests/stay_down_links.rs` and the new test of `tests/simultaneous_hidden.rs` alone, so a lower bound. The nightly run measures the whole crate. The lines not reached are the answers to a tool that cannot be grown, a move too long to sample, a turn that cannot be made or a stretch with no points (NFR-07), a link refused by the last gouge proof or by the collision oracle, and the note for hidden surfaces the main passes finish entirely.
 
-**Not verified:** nothing was cut on a machine. Generation times are single runs. The app tests were run in full before the last two fixes (decision items 2, sharp edges, and 6), and after them only the three tests above.
+**Not verified:** nothing was cut on a machine. Generation times are single runs. The crankshaft and the blisk were simulated with plunge entry, not with ramp entry.
