@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Lowest tool tip (OP-30; decision record 0768; issue #1309).
+//! Lowest tool tip (OP-30; decision record 0772; issue #1309).
 //!
 //! An operation of any strategy can set the lowest point its tool tip may
 //! reach, in millimetres in machine Z from the rotary axis (negative below
@@ -872,7 +872,7 @@ mod tests {
 
     #[test]
     fn req_op_30_only_a_straight_flank_slides_and_its_slide_keeps_the_contact() {
-        // Decision record 0768 item 4: a contact on a straight piece of the
+        // Decision record 0772 item 4: a contact on a straight piece of the
         // profile that the lift leaves it on slides along that piece's line,
         // lift times its slope across; the contact stays on the tool.
         let profile = tapered();
@@ -937,7 +937,7 @@ mod tests {
 
     #[test]
     fn req_op_30_req_op_12_a_slide_that_would_cut_the_part_is_lifted_only() {
-        // Decision record 0768 item 4: a slid position, and every move to
+        // Decision record 0772 item 4: a slid position, and every move to
         // and from one, is checked clear of the part; where either cuts it,
         // the point is lifted only. The part is a small block where the slid
         // tool would stand (or move), which neither the tool as given nor

@@ -175,7 +175,7 @@ impl FormSection {
             // answer to Q1).
             "adaptive_work_limit" => Self::Advanced,
             // How low the tool tip may go, for every strategy (OP-30;
-            // decision record 0768).
+            // decision record 0772).
             "limit_tip_z" | "lowest_tip_z" => Self::Advanced,
             // The entry settings past the basic ones (decision
             // 0695, Q9).

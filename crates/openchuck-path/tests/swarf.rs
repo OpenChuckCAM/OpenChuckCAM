@@ -3395,7 +3395,7 @@ fn req_op_11_req_op_12_swarf_keeps_its_own_allowance_beside_the_faces_outside_it
     }
 }
 
-// ---- Lowest tip Z (OP-30; decision record 0768) -------------------------------
+// ---- Lowest tip Z (OP-30; decision record 0772) -------------------------------
 
 /// The 6 degree draft cone of radius 10 at X 30 from Z -16 to -10, below the
 /// rotary axis, with the matching taper: the flank goes down to a tip 16.8

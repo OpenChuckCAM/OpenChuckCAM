@@ -580,7 +580,7 @@ pub fn check_path(
 
 /// How far below the rotary axis's height a fed move's tip must go for the
 /// flute warning to name Limit tip depth, in millimetres (OP-30; decision
-/// record 0768): a tool facing an end cuts to the axis, never meaningfully
+/// record 0772): a tool facing an end cuts to the axis, never meaningfully
 /// below it, so only a tip reaching down beside the part passes this.
 pub const DEEP_TIP: f64 = 1.0;
 
@@ -588,13 +588,13 @@ pub const DEEP_TIP: f64 = 1.0;
 /// is when the limit is off and the tip goes more than [`DEEP_TIP`] below
 /// the rotary axis. An application adding its own advice on the limit to
 /// the warning looks for these, so it gives that advice in the same cases
-/// (OP-30; decision record 0768).
+/// (OP-30; decision record 0772).
 pub const OFFER_TIP_LIMIT: &str = ", or turn on Limit tip depth to keep the tip higher";
 
 /// [`check_path`], with the warning naming Limit tip depth as a way out when
 /// `offer_tip_limit` is set and a fed move takes the tip more than
 /// [`DEEP_TIP`] below the rotary axis: the shared services set it while the
-/// operation's limit is off (OP-30; decision record 0768).
+/// operation's limit is off (OP-30; decision record 0772).
 pub(crate) fn check_path_offering(
     input: &StrategyInput<'_>,
     path: &crate::assemble::GeneratedPath,
@@ -655,7 +655,7 @@ fn warn_past_flutes(
     if worst.depth <= flutes + SLACK {
         return None;
     }
-    // Holding the tip higher (OP-30; decision record 0768) comes before
+    // Holding the tip higher (OP-30; decision record 0772) comes before
     // Finishing layers, which ends the list.
     let tip = if offer_tip_limit { OFFER_TIP_LIMIT } else { "" };
     let layers = if parameter.is_some() {

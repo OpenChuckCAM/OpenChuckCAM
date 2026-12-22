@@ -154,7 +154,7 @@ pub enum UnreachedReason {
     },
     /// The tool reaches it only with its tip below the operation's Lowest
     /// tip Z, so it was lifted to that height and the material is left
-    /// (any strategy; OP-30, decision record 0768).
+    /// (any strategy; OP-30, decision record 0772).
     BelowLowestTip {
         /// The largest lift in the area, in millimetres: no more material
         /// than this is left along the tool axis.

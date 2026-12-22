@@ -474,7 +474,7 @@ fn req_op_30_req_imp_02_the_tip_stays_at_the_lowest_tip_z_on_the_step_hub_with_a
     // half angle: without a limit its tapered side rests on the fin's outer
     // edge with the tip 35 mm below the axis; with Limit tip depth on, no
     // move takes the tip below the Lowest tip Z (OP-30; decision record
-    // 0768).
+    // 0772).
     let mut tool = ball();
     tool.name = "4 degree tapered ball".into();
     tool.tool.shape = ToolShape::TaperedBall {

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.94.0 (issue #1309; decision 0768, proposed; breaking, output change only with the new setting on)
+## 0.94.0 (issue #1309; decision 0772, accepted; breaking, output change only with the new setting on)
 
 - **Changed (breaking):** `assemble::UnreachedReason` gains `BelowLowestTip { lift }`, an area left because its tip was held at the operation's Lowest tip Z (`lift`, the largest lift in it, in mm). A host that matches the enum exhaustively adds the arm.
 - **Added:** the module `lowest_tip`, with the parameter names `LIMIT_TIP_Z` (`limit_tip_z`, a flag, off by default) and `LOWEST_TIP_Z` (`lowest_tip_z`, mm in machine Z from the rotary axis, 0 by default). Both are among `params::common_parameters`, so every strategy's schema has them. With the flag on, `generate`, `generate_in_region` and `generate_in_zones` lift each cut point whose tip is below the limit along the tool axis to it before assembly. Where the point's contact is on a straight piece of the profile and stays on it, the tool also moves across its axis along that piece's line, so it still touches the same contact, if the moved pose and its moves pass the drop check within the tolerance; the other points are lifted with their contact points. Each run of points lifted (not kept) by more than the tolerance is reported as an unreached area, and give one warning with the topic `topic::LOWEST_TIP` (added). Off or absent, the path is unchanged.

@@ -623,7 +623,7 @@ fn generate_unsettled(
     let mid = part_middle(input);
     let (passes, notes) = keep_clear(passes, notes, input.keep_out, mid)?;
     // The operation's Lowest tip Z, for every strategy (OP-30; decision
-    // record 0768): each tip below it is lifted to it along the tool axis
+    // record 0772): each tip below it is lifted to it along the tool axis
     // before the passes are assembled, so the entries, links and feeds are
     // made from the lifted points. Off, the passes are unchanged.
     let tip_limit = crate::lowest_tip::limit(&parameters)?;

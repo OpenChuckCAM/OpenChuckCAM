@@ -3148,7 +3148,7 @@ fn swarf(
         notes.push(Notice::information(path.note(settings.tolerance, limit)).about(topic::SWARF));
         for run in &path.runs {
             // Half the height of the ruling each pose's flank cuts, along
-            // the tool axis, for Limit tip depth (decision record 0768).
+            // the tool axis, for Limit tip depth (decision record 0772).
             let ca = Flank::of(input.tool).map_or(1.0, |f| f.half_angle.cos());
             ruling_halves.push(run.iter().map(|p| 0.5 * p.ruling_length * ca).collect());
             passes.push(Pass {
@@ -3196,7 +3196,7 @@ fn swarf(
         });
     }
     context.report("swarf", total, Some(total));
-    // The operation's Lowest tip Z (OP-30; decision record 0768) is applied
+    // The operation's Lowest tip Z (OP-30; decision record 0772) is applied
     // here, because swarf's cut is a line along the flank, not a point: the
     // line that stays on the flank is kept and the part that slides off its
     // lower end is reported. Every tip is then at or above the limit, so the

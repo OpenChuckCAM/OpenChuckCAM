@@ -1,6 +1,6 @@
-# 0768: Lowest tool tip: a limit in machine Z from the rotary axis, for every strategy (OP-30; issue #1309)
+# 0772: Lowest tool tip: a limit in machine Z from the rotary axis, for every strategy (OP-30; issue #1309)
 
-- **Status:** Proposed on 20 Dec 2026, for issue #1309. The project owner chose the requirement and its measure (a new OP-30, the tip's machine Z from the rotary axis) and the default (off, with the warning suggesting a value) on 20 Dec 2026, relayed, and asked for an assessment of whether the setting should cover more strategies or be a machine setting. The scope below is that assessment's conclusion, for the owner to accept with the record. On 21 Dec 2026 (relayed) the owner did not accept the first version, which only lifted the tool and reported what that left, and asked for the surface to be kept in the same pass where it can be: item 4 is that design, with what it cannot keep.
+- **Status:** Accepted by the project owner on 2026-12-22 (answer to Q-149), relayed by the coordinator (decision 0049). Originally: proposed on 20 Dec 2026, for issue #1309. The project owner chose the requirement and its measure (a new OP-30, the tip's machine Z from the rotary axis) and the default (off, with the warning suggesting a value) on 20 Dec 2026, relayed, and asked for an assessment of whether the setting should cover more strategies or be a machine setting. The scope below is that assessment's conclusion, for the owner to accept with the record. On 21 Dec 2026 (relayed) the owner did not accept the first version, which only lifted the tool and reported what that left, and asked for the surface to be kept in the same pass where it can be: item 4 is that design, with what it cannot keep.
 - **Date:** 20 Dec 2026.
 - **Issue:** [#1309](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1309) (limit how deep the tool tip may go in simultaneous 4-axis finishing; tapered tools reach far past the rotary axis).
 - **Requirements:** adds **OP-30** (P1) to `docs/requirements.md`, the owner's text with the scope below. Relations: OP-11 (common parameters), OP-12 (gouge protection), OP-05, OP-20, TL-04 (the flute check), GC-07 and NFR-06 (determinism), NFR-07, NFR-12. `docs/architecture.md` is not edited.
@@ -27,7 +27,7 @@ Two kinds of position give it, both accepted by the gouge check (OP-12) because 
 
 Setting **Largest lean on hidden surfaces** to 0 changes nothing on the mesh part: the main passes do it, not only the hidden-surface passes.
 
-![A tapered tool resting on the hub beside the fin, its tip far below the axis; the same tool lifted only, clear of the point it cut; and lifted and slid along its flank, still on that point](0768-lowest-tool-tip.svg)
+![A tapered tool resting on the hub beside the fin, its tip far below the axis; the same tool lifted only, clear of the point it cut; and lifted and slid along its flank, still on that point](0772-lowest-tool-tip.svg)
 
 ### Which strategies do it
 
@@ -116,7 +116,7 @@ flowchart TD
 - **A depth below the stock surface.** Rejected by the owner: harder to predict on box stock and after earlier operations.
 - **A machine setting.** Rejected above (item 3).
 - **On by default, from the tool's stick-out.** Rejected by the owner: the stick-out is usually not filled in, and a computed value is a guess at the holder's shape until holders are modelled; a value applied by itself would change programs when a user fills in the stick-out.
-- **Lift only, and report everything it leaves** (this record's first version). Not accepted by the owner (21 Dec 2026): where the tool's flank was cutting, the surface can be kept in the same pass, which saves a second operation.
+- **Lift only, and report everything it leaves** (this record's first version). Rejected by the owner (21 Dec 2026): where the tool's flank was cutting, the surface can be kept in the same pass, which saves a second operation.
 - **Prove each slid pose and move with the tool gap query** (decision 0729) in place of the drop check. Tried first. A cone pressed against a convex surface along a line is that query's hardest case, and the tests took over 9 minutes of CPU each in a debug build, against seconds. The drop check is how every strategy places its own points, and it was checked independently here (Verification). A strategy's Thorough check (decision 0729) still applies to its own moves.
 - **Keep tip cuts too, by choosing another A.** Not done: it re-plans the point (a new orientation and contact) rather than moving the tool, which is the strategy's work. The owner's answer keeps reporting these.
 - **Leave the lifted stretches out of the pass instead of lifting them.** Rejected: the passes would break and relink around each stretch, adding retracts, where lifting keeps the pass whole and cuts what the tool still reaches.

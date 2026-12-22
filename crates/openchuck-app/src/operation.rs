@@ -1225,7 +1225,7 @@ fn generate_unnamed(
     // The flute warning names Limit tip depth when the limit is off and
     // the tip goes deep below the rotary axis; where the tool's stick-out
     // is known, that warning also suggests a Lowest tip Z that keeps the
-    // end of the stick-out above the stock (OP-30; decision record 0768,
+    // end of the stick-out above the stock (OP-30; decision record 0772,
     // the owner's answer to Q-135). The path library does not know the
     // stick-out, and the suggestion goes only where the library offered
     // the limit, never on a flute warning whose tip stayed high.
@@ -1877,7 +1877,7 @@ struct BrepLimits {
     neighbours: Option<BrepSurface>,
     /// For swarf, every face of the part outside the face set, so a tool
     /// slid by Limit tip depth is checked against the whole part and not
-    /// only the faces that share an edge with the selection (decision 0768).
+    /// only the faces that share an edge with the selection (decision 0772).
     outside: Option<BrepSurface>,
     warnings: Vec<Notice>,
 }
@@ -2375,13 +2375,13 @@ fn keep_out_of(
 /// its middle keeps from a held region (decision 0161).
 /// How far above the stock the end of a tool's stick-out is kept by the
 /// Lowest tip Z the flute warning suggests, in millimetres (OP-30; decision
-/// record 0768): room for the collet nut, which is wider than the tool.
+/// record 0772): room for the collet nut, which is wider than the tool.
 pub(crate) const TIP_LIMIT_MARGIN: f64 = 2.0;
 
 /// The sentence the flute warning gains for a tool whose stick-out is
 /// known: a Lowest tip Z that keeps the end of the stick-out
 /// [`TIP_LIMIT_MARGIN`] above the stock's farthest radius from the rotary
-/// axis (OP-30; decision record 0768, the owner's answer to Q-135). A
+/// axis (OP-30; decision record 0772, the owner's answer to Q-135). A
 /// suggestion to check, not a promise that the holder clears (NFR-12).
 pub(crate) fn tip_limit_suggestion(stick_out: f64, stock_radius: f64) -> String {
     let lowest = stock_radius - stick_out + TIP_LIMIT_MARGIN;
@@ -5520,7 +5520,7 @@ mod limits_cancel {
             .collect()
     }
 
-    /// OP-30 (decision 0768 item 4): a swarf tool slid by Lowest tip Z is
+    /// OP-30 (decision 0772 item 4): a swarf tool slid by Lowest tip Z is
     /// checked against the whole part, so the limits carry every face the
     /// selection leaves out, not only those that share an edge with it (a
     /// riser behind a ledge shares none).

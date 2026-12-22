@@ -697,7 +697,7 @@ pub fn common_parameters() -> Vec<ParameterSpec> {
     ]
     .into_iter()
     // The lowest the tool tip may go, for every strategy (OP-30; decision
-    // record 0768).
+    // record 0772).
     .chain(crate::lowest_tip::specs())
     .collect()
 }

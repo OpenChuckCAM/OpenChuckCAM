@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The lowest tool tip through the application (OP-30, GC-07, NFR-12;
-//! decision record 0768; issue #1309): the hub with one radial fin as a
+//! decision record 0772; issue #1309): the hub with one radial fin as a
 //! mesh part, finished with a tapered ball of 4 degrees half angle. The same
 //! part as a STEP file is in `step_strategies.rs`, which needs the kernel.
 #![allow(

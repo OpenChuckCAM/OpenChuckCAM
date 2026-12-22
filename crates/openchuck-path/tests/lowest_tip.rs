@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The lowest tool tip (OP-30; decision record 0768; issue #1309): a hub
+//! The lowest tool tip (OP-30; decision record 0772; issue #1309): a hub
 //! with one radial fin, finished with a tapered ball of 4 degrees half
 //! angle. Without a limit the tool reaches down beside the hub, its tip far
 //! below the rotary axis; with Limit tip depth on, no move takes the tip
