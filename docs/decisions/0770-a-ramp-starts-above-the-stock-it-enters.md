@@ -1,6 +1,6 @@
 # 0770: A ramp starts above the stock it enters, not above stock its edge brushes or its legs reach (OP-11, OP-12, NFR-04, NFR-06, NFR-07, NFR-12, GC-07; issue #786)
 
-- **Status:** Proposed by lane lane-786 on 21 Dec 2026.
+- **Status:** Accepted by the project owner on 22 Dec 2026 (answer to Q-146), relayed (decision 0049). Originally: Proposed by lane lane-786 on 21 Dec 2026.
 - **Date:** 21 Dec 2026.
 - **Issue:** [#786](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/786), the owner's comment of 21 Dec 2026 on the owner check: "ramping starts from much higher than the approach distance".
 - **Requirements:** OP-11 (entry and exit moves), OP-12 (no gouge), NFR-04 (generation time), NFR-06 and GC-07 (determinism), NFR-07 (no crash), NFR-12 (the user verifies the program). `docs/requirements.md` and `docs/architecture.md` are not edited.
