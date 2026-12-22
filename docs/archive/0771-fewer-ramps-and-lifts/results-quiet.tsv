@@ -34,6 +34,3 @@ new	blisk-step-axial-plunge	Rough	gen 28.4	moves 19274	ramps 0	plunges 925	lifts
 new	blisk-step-axial-plunge	Axial	gen 195.9	moves 143862	ramps 0	plunges 3319	lifts 3319	down 558	total 18128	cut 6985	entry 4774	link 4931	rapid 1438	other 0	cf9cc4f9b4c28a98
 new	tree	End facing	gen 13.2	moves 582	ramps 0	plunges 84	lifts 84	down 0	total 524	cut 274	entry 17	link 0	rapid 233	other 0	fb06d60e277608a7
 new	tree	Rough	gen 247.6	moves 58266	ramps 0	plunges 1382	lifts 1382	down 603	total 8482	cut 4111	entry 1337	link 1446	rapid 1587	other 0	8ddaef3af52fea7d
-new	tree	Semi-finish	gen 205.8	moves 70013	ramps 0	plunges 219	lifts 219	down 108	total 5942	cut 5121	entry 167	link 206	rapid 448	other 0	2aa42cff1f5b6eb8
-new	tree	Boughs	gen 105.9	moves 70096	ramps 0	plunges 26	lifts 26	down 1	total 2320	cut 2109	entry 89	link 79	rapid 42	other 0	78e8ed3c359ae837
-new	tree	Trunk and loop	gen 324.6	moves 74756	ramps 0	plunges 117	lifts 117	down 123	total 1776	cut 1459	entry 57	link 60	rapid 200	other 0	4f057e42ce1c9c8b

@@ -11,7 +11,7 @@ Nothing here is part of the program.
 - `results-base.tsv`: earlier runs of `base`, several at once except the `tree` lines, so only the `tree` generation times are a measure.
 - `results-loaded.tsv`: runs beside other work: the counts and machining times are good, the generation times are not a measure.
 
-The `new` lines were made with the final code of the change, 22 Dec 2026. The projects named `-step-` are the same parts from their STEP files.
+The `new` lines were made with the change, 22 Dec 2026. Hidden passes were last changed after them; every project with hidden surfaces was then run again, and lines whose toolpath differed were replaced (the last lines of `results-loaded.tsv`). The hashes of the others are the same. The projects named `-step-` are the same parts from their STEP files.
 
 `tree` is the project attached to issue #1167. It is not copied here.
 

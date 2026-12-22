@@ -11,16 +11,20 @@
 //!
 //! **The measure.** The surface is sampled along the pass, on the sections
 //! at its X and at a quarter and a half of the stepover either side, which
-//! is the strip the pass is there to finish. A sample is finished when the
-//! tool at some pose of the main passes came within the stock to leave, the
-//! ridge and the tolerance of it. What cannot be measured counts as left.
+//! is the strip the pass is there to finish. A sample is finished when what
+//! stands on it, measured out along its normal, is no more than the stock to
+//! leave, the ridge and the tolerance: the point that far out lies in the
+//! cutting part of the tool at some pose of the main passes, with none of
+//! the part between. So a tool on the other side of a thin wall, or a shank
+//! above the flutes, finishes nothing. What cannot be measured counts as
+//! left.
 //!
 //! **What is kept.** Every sample left, a tool radius either way along the
 //! pass, out to the pass's own points, so every move kept is one the pass
 //! had. A finished stretch shorter than a link that may stay down is cut
 //! through: stepping over it would save nothing.
 
-use openchuck_types::geometry::Point3;
+use openchuck_types::geometry::{Point3, UnitVec3};
 use openchuck_types::tool::RevolvedProfile;
 
 use super::hidden::{Chain, Slicer};
@@ -28,6 +32,7 @@ use crate::adaptive::{Pose, machine_poses, pose_step};
 use crate::cutter;
 use crate::rotary::RotaryMapping;
 use crate::strategy::Pass;
+use crate::surface::SurfaceSource;
 
 /// The strip a contour finishes, as shares of the stepover either side of
 /// its X; its own section is first.
@@ -49,6 +54,10 @@ const MOST_SAMPLES: usize = 10_000;
 /// reach of a link that stays down ([`crate::assemble::STAY_DOWN_REACH`]).
 const CUT_THROUGH: f64 = crate::assemble::STAY_DOWN_REACH;
 
+/// The cosine of the largest angle between a facet and the exact face it was
+/// made from.
+const SAME_FACE: f64 = 0.7;
+
 /// The surface as the main passes left it.
 pub(super) struct LeftOver<'a> {
     rotary: RotaryMapping,
@@ -56,25 +65,30 @@ pub(super) struct LeftOver<'a> {
     radius: f64,
     stepover: f64,
     leave: f64,
+    /// How far a point of the triangles may lie from the part's own face, or
+    /// the tolerance where that is more: nothing nearer is another wall.
+    slack: f64,
     /// The most a finished point stands over the stock to leave.
     pub(super) ridge: f64,
+    surface: &'a dyn SurfaceSource,
     slicer: Slicer<'a>,
     /// Every pose of the main passes, by X.
     poses: Vec<Pose>,
 }
 
 impl<'a> LeftOver<'a> {
-    /// What `passes` leave on the surface `slicer` cuts across.
+    /// What `passes` leave on `surface`.
     pub(super) fn new<'p>(
         rotary: RotaryMapping,
         tool: &'a RevolvedProfile,
         passes: impl Iterator<Item = &'p Pass>,
-        slicer: Slicer<'a>,
+        surface: &'a dyn SurfaceSource,
         (stepover, leave, tolerance): (f64, f64, f64),
     ) -> Self {
         let radius = tool.cutting_radius();
-        let ridge = tolerance + stepover * stepover / (8.0 * radius);
-        let step = pose_step(radius, ridge);
+        let ridge = tolerance + cusp(radius, stepover);
+        // Between two poses the tool leaves less than the tolerance.
+        let step = pose_step(radius, ridge.min(5.0 * tolerance));
         let mut poses: Vec<Pose> = passes
             .flat_map(|p| machine_poses(&rotary, p, step, |tip, _| tip.x))
             .collect();
@@ -85,50 +99,133 @@ impl<'a> LeftOver<'a> {
             radius,
             stepover,
             leave,
+            slack: surface.tool_gap_accuracy().max(tolerance),
             ridge,
-            slicer,
+            surface,
+            slicer: Slicer::new(surface.tessellation()),
             poses,
         }
     }
 
-    /// Whether the main passes finished the surface at `p`.
-    fn finished(&self, p: Point3) -> bool {
+    /// Whether the main passes finished the surface at `p`, whose normal out
+    /// of the material is `out`.
+    fn finished(&self, p: Point3, out: UnitVec3) -> bool {
         let within = self.leave + self.ridge;
-        let reach = self.radius + within.max(0.0);
-        let from = self.poses.partition_point(|q| q.s < p.x - reach);
-        let to = self.poses.partition_point(|q| q.s <= p.x + reach);
+        let top = p + out.get() * within;
+        let from = self.poses.partition_point(|q| q.s < top.x - self.radius);
+        let to = self.poses.partition_point(|q| q.s <= top.x + self.radius);
         self.poses.get(from..to).unwrap_or(&[]).iter().any(|q| {
-            cutter::bound_at(self.radius, q.tip, q.axis, p) <= within
-                && cutter::clearance_at(self.tool, q.tip, q.axis, p) <= within
-        })
+            // The profile goes on up as the shank does; only the flutes cut.
+            (top - q.tip).dot(q.axis.get()) <= self.tool.top()
+                && cutter::bound_at(self.radius, q.tip, q.axis, top) <= 0.0
+                && cutter::clearance_at(self.tool, q.tip, q.axis, top) <= 0.0
+        }) && self.open(p, out, within)
+    }
+
+    /// The point `q` of a facet with this normal on the part's own face, and
+    /// the normal out of the material there. Triangles made from exact faces
+    /// need not all be wound as their faces are, so the face says which way
+    /// is out; a mesh's facets say it themselves. Where the nearest face is
+    /// another one, at an edge, it is the facet's normal by `outward`.
+    fn out_of(&self, q: Point3, normal: UnitVec3, outward: f64) -> Option<(Point3, UnitVec3)> {
+        self.surface
+            .project(q)
+            .filter(|s| s.position.is_some() && s.normal.get().dot(normal.get()).abs() > SAME_FACE)
+            .map(|s| (s.point, s.normal))
+            .or_else(|| Some((q, UnitVec3::new(normal.get() * outward).ok()?)))
+    }
+
+    /// Whether no wall stands within `depth` of `p` along `out`.
+    fn open(&self, p: Point3, out: UnitVec3, depth: f64) -> bool {
+        // From past where the ray may still meet the surface it starts on.
+        let mut from = self.slack;
+        for _ in 0..4 {
+            if from >= depth {
+                return true;
+            }
+            let Some(hit) = self
+                .surface
+                .cast_ray(p + out.get() * from, out, depth - from)
+            else {
+                return true;
+            };
+            if hit.normal.get().dot(out.get()) < 0.0 {
+                return false;
+            }
+            from += hit.distance + 1e-6;
+        }
+        false
+    }
+
+    fn sections(&self, x: f64) -> Vec<Vec<Chain>> {
+        STRIP
+            .iter()
+            .map(|f| self.slicer.chains(x + f * self.stepover))
+            .collect()
+    }
+
+    /// Whether the main passes finished the surface at each of `points` on
+    /// the contour `on` (its X, and the way out of the material along its
+    /// facets' normals), over the strip across it that a pass there would
+    /// finish.
+    pub(super) fn finished_at(&self, on: (f64, f64), points: &[Point3]) -> Vec<bool> {
+        let sections = self.sections(on.0);
+        points
+            .iter()
+            .map(|p| self.strip_finished(&sections, on.1, *p))
+            .collect()
+    }
+
+    /// Whether the main passes finished the surface all along the move from
+    /// `p` to `q` on the contour `on`.
+    pub(super) fn finished_along(&self, on: (f64, f64), p: Point3, q: Point3) -> bool {
+        let n = self.parts(p.distance(q));
+        let points: Vec<Point3> = (0..=n)
+            .map(|k| p + (q - p) * (k as f64 / n as f64))
+            .collect();
+        self.finished_at(on, &points).into_iter().all(|f| f)
+    }
+
+    /// The parts a stretch `length` long is sampled in.
+    fn parts(&self, length: f64) -> usize {
+        ((length / (SAMPLE * self.radius)).ceil().max(1.0) as usize).min(MOST_SAMPLES)
     }
 
     /// Whether the strip across the pass at `p` is finished on every section.
-    /// A section with nothing within [`STEEP`] stepovers of `p` has no part
-    /// of the strip: the surface ends there, or stands across the axis, and
-    /// a pass at one X does not finish such a face.
-    fn strip_finished(&self, sections: &[Vec<Chain>], p: Point3) -> bool {
+    /// A section with nothing that faces as `p` does within [`STEEP`]
+    /// stepovers of it has no part of the strip: the surface ends there, or
+    /// stands across the axis, and a pass at one X does not finish such a
+    /// face.
+    fn strip_finished(&self, sections: &[Vec<Chain>], outward: f64, p: Point3) -> bool {
         let most = STEEP * self.stepover + self.leave.abs();
-        sections.iter().enumerate().all(|(k, chains)| {
+        let nearest = |chains: &[Chain], facing: Option<UnitVec3>| {
             chains
                 .iter()
-                .filter_map(|c| c.nearest(p))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .filter(|(_, d)| *d <= most)
-                .map_or(k > 0, |(q, _)| self.finished(q))
-        })
+                .filter_map(|c| c.nearest_facing(p, facing))
+                .min_by(|a, b| a.2.total_cmp(&b.2))
+                .filter(|(_, _, d)| *d <= most)
+        };
+        let finished = |(q, normal, _): (Point3, UnitVec3, f64)| {
+            self.out_of(q, normal, outward)
+                .is_some_and(|(q, out)| self.finished(q, out))
+        };
+        let mut sections = sections.iter();
+        let Some(own) = sections.next().and_then(|chains| nearest(chains, None)) else {
+            return false;
+        };
+        // The face opposite, on a thin wall, may be the nearer one beside
+        // the pass's own section: only the face the pass is on is its strip.
+        finished(own) && sections.all(|chains| nearest(chains, Some(own.1)).is_none_or(finished))
     }
 
-    /// The pass of the contour at `x` cut back to what is left to cut, in
-    /// its own order: nothing where the main passes finished all of it.
-    pub(super) fn cut_back(&self, x: f64, pass: &Pass) -> Vec<Pass> {
+    /// The pass of the contour `on` (as [`finished_at`](Self::finished_at))
+    /// cut back to what is left to cut, in its own order: nothing where the
+    /// main passes finished all of it.
+    pub(super) fn cut_back(&self, on: (f64, f64), pass: &Pass) -> Vec<Pass> {
         if pass.points.len() < 2 || !(self.radius > 0.0 && self.ridge.is_finite()) {
             return vec![pass.clone()];
         }
-        let sections: Vec<Vec<Chain>> = STRIP
-            .iter()
-            .map(|f| self.slicer.chains(x + f * self.stepover))
-            .collect();
+        let sections = self.sections(on.0);
         // Where the pass's points lie along it, and the stretches to cut.
         let mut at = vec![0.0];
         let mut left: Vec<(f64, f64)> = Vec::new();
@@ -143,11 +240,11 @@ impl<'a> LeftOver<'a> {
         for w in pass.points.windows(2) {
             let [p, q] = w else { continue };
             let length = p.contact.distance(q.contact);
-            let n = ((length / (SAMPLE * self.radius)).ceil().max(1.0) as usize).min(MOST_SAMPLES);
+            let n = self.parts(length);
             for k in 0..=n {
                 let t = k as f64 / n as f64;
                 let c = crate::load_relief::blend(&self.rotary, p, q, t).contact;
-                if !self.strip_finished(&sections, c) {
+                if !self.strip_finished(&sections, on.1, c) {
                     keep(s + t * length);
                 }
             }
@@ -183,6 +280,13 @@ impl<'a> LeftOver<'a> {
     }
 }
 
+/// The height two passes of a ball of `radius` a `stepover` apart leave
+/// between them on a flat, mm; the whole radius where they do not overlap.
+fn cusp(radius: f64, stepover: f64) -> f64 {
+    let half = 0.5 * stepover;
+    radius - (radius * radius - half * half).max(0.0).sqrt()
+}
+
 /// The length of a pass along the tool's tip, mm.
 pub(super) fn length(pass: &Pass) -> f64 {
     pass.points
@@ -204,6 +308,7 @@ mod tests {
     use openchuck_types::units::{Degrees, Millimetres};
 
     use super::*;
+    use crate::MeshSurface;
     use crate::rotary::AxisPosition;
     use crate::strategy::CutPoint;
 
@@ -294,15 +399,15 @@ mod tests {
     }
 
     fn cut_back(passes: &[Pass]) -> Vec<Pass> {
-        let (mesh, tool) = (block(), ball());
+        let (surface, tool) = (MeshSurface::new(&block()).unwrap(), ball());
         LeftOver::new(
             rotary(),
             &tool,
             passes.iter(),
-            Slicer::new(&mesh),
+            &surface,
             (STEPOVER, LEAVE, TOLERANCE),
         )
-        .cut_back(0.0, &own())
+        .cut_back((0.0, 1.0), &own())
     }
 
     fn across(p: &CutPoint) -> f64 {
@@ -353,7 +458,7 @@ mod tests {
         // Finished 8 mm either side of the middle, where the pass has its
         // only point between the ends: each stretch left is cut out to that
         // point, so parting them there would only add a lift and an entry.
-        let (mesh, tool) = (block(), ball());
+        let (surface, tool) = (MeshSurface::new(&block()).unwrap(), ball());
         let main = main_passes(-8.0, 8.0, LEAVE);
         let pass = Pass {
             points: vec![
@@ -367,16 +472,16 @@ mod tests {
             rotary(),
             &tool,
             main.iter(),
-            Slicer::new(&mesh),
+            &surface,
             (STEPOVER, LEAVE, TOLERANCE),
         );
-        assert_eq!(left.cut_back(0.0, &pass), vec![pass.clone()]);
+        assert_eq!(left.cut_back((0.0, 1.0), &pass), vec![pass.clone()]);
     }
 
     #[test]
     fn req_nfr_07_a_long_move_is_measured_between_its_points() {
         // The pass is one move, finished at both ends and not in its middle.
-        let (mesh, tool) = (block(), ball());
+        let (surface, tool) = (MeshSurface::new(&block()).unwrap(), ball());
         let mut main = main_passes(-20.0, -6.4, LEAVE);
         main.extend(main_passes(6.4, 20.0, LEAVE));
         let pass = Pass {
@@ -387,9 +492,273 @@ mod tests {
             rotary(),
             &tool,
             main.iter(),
-            Slicer::new(&mesh),
+            &surface,
             (STEPOVER, LEAVE, TOLERANCE),
         );
-        assert_eq!(left.cut_back(0.0, &pass), vec![pass.clone()]);
+        assert_eq!(left.cut_back((0.0, 1.0), &pass), vec![pass.clone()]);
+    }
+
+    /// A prism along X from X -10 to 10 with this section, (across, height)
+    /// at A 0, counter-clockwise.
+    fn part(section: &[(f64, f64)]) -> MeshSurface {
+        let mut ring: Vec<(f64, f64)> = section
+            .iter()
+            .map(|&(a, h)| {
+                let p = spot(0.0, a, h);
+                (p.y, p.z)
+            })
+            .collect();
+        let area: f64 = (0..ring.len())
+            .map(|i| {
+                let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+                p.0 * q.1 - q.0 * p.1
+            })
+            .sum();
+        if area < 0.0 {
+            ring.reverse();
+        }
+        MeshSurface::new(&openchuck_testkit::parts::prism(&ring, -10.0, 10.0, 2)).unwrap()
+    }
+
+    fn spot(x: f64, across: f64, height: f64) -> Point3 {
+        rotary().to_model(
+            AxisPosition {
+                along: x,
+                across,
+                height,
+            },
+            Degrees(0.0),
+        )
+    }
+
+    /// A pass through these contacts, for what of it is kept.
+    fn through(contacts: impl Iterator<Item = Point3>) -> Pass {
+        Pass {
+            points: contacts
+                .map(|contact| CutPoint {
+                    tip: contact,
+                    a: Degrees(0.0),
+                    contact,
+                })
+                .collect(),
+            ..Pass::default()
+        }
+    }
+
+    /// The main passes finish the top of a plate 0.1 mm thick, thinner than
+    /// the ridge their stepover may leave: the face under it is as near the
+    /// tool as a finished surface is, and no tool was ever on its side.
+    #[test]
+    fn req_op_20_req_op_14_the_far_face_of_a_thin_wall_is_not_finished_from_this_side() {
+        let plate = part(&[(-20.0, 9.9), (20.0, 9.9), (20.0, 10.0), (-20.0, 10.0)]);
+        let tool = ball();
+        let main = main_passes(-20.0, 20.0, 0.0);
+        let left = LeftOver::new(rotary(), &tool, main.iter(), &plate, (1.6, 0.0, TOLERANCE));
+        assert!(left.ridge > 0.2, "{}", left.ridge);
+        let face = |height: f64| through((-8..=8).map(|k| spot(0.0, 2.0 * f64::from(k), height)));
+        assert_eq!(left.cut_back((0.0, 1.0), &face(9.9)), vec![face(9.9)]);
+        assert_eq!(left.cut_back((0.0, 1.0), &face(10.0)), Vec::new());
+    }
+
+    /// A tool behind the next wall finishes nothing through it: the point
+    /// the ridge away from the surface is in the tool, with the wall between.
+    #[test]
+    fn req_op_20_req_op_14_a_tool_beyond_another_wall_finishes_nothing() {
+        // A floor 9 mm up under a plate 0.3 mm thick, 0.3 mm above it, open
+        // at the sides; the stepover leaves a ridge of over 0.6 mm.
+        let slotted = part(&[
+            (-20.0, 5.0),
+            (20.0, 5.0),
+            (20.0, 9.4),
+            (-19.0, 9.4),
+            (-19.0, 9.7),
+            (20.0, 9.7),
+            (20.0, 10.0),
+            (-20.0, 10.0),
+        ]);
+        let tool = ball();
+        let main = main_passes(-20.0, 20.0, 0.0);
+        let left = LeftOver::new(
+            rotary(),
+            &tool,
+            main.iter(),
+            &slotted,
+            (2.7, 0.0, TOLERANCE),
+        );
+        assert!(left.ridge > 0.6, "{}", left.ridge);
+        let at = |height: f64| left.finished_at((0.0, 1.0), &[spot(0.0, 0.0, height)]);
+        assert_eq!(at(9.4), vec![false], "the floor of the slot");
+        assert_eq!(at(10.0), vec![true], "the top");
+    }
+
+    /// A wall 16 mm deep beside a tool with 12 mm of flute: what stands
+    /// beside the shank was not cut, so the pass up the wall is kept there.
+    #[test]
+    fn req_op_20_req_op_14_a_wall_beside_the_shank_is_not_finished() {
+        let wall = part(&[(0.0, -6.0), (20.0, -6.0), (20.0, 10.0), (0.0, 10.0)]);
+        let tool = ball();
+        // The side of the tool on the wall, its tip 6 mm under the axis.
+        let end = |x: f64| CutPoint {
+            tip: spot(x, -tool.cutting_radius(), -6.0),
+            a: Degrees(0.0),
+            contact: spot(x, 0.0, 0.0),
+        };
+        let main = Pass {
+            points: vec![end(-5.0), end(5.0)],
+            ..Pass::default()
+        };
+        let left = LeftOver::new(
+            rotary(),
+            &tool,
+            std::iter::once(&main),
+            &wall,
+            (STEPOVER, 0.0, TOLERANCE),
+        );
+        let up = through((-4..=10).map(|h| spot(0.0, 0.0, f64::from(h))));
+        let kept = left.cut_back((0.0, 1.0), &up);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        let height = |p: &CutPoint| rotary().to_axis(p.contact, Degrees(0.0)).height;
+        let points = &kept[0].points;
+        // The flutes reach 6 mm up, and a tool radius is kept beyond that.
+        let from = height(&points[0]);
+        assert!((3.0..=5.0).contains(&from), "{from}");
+        assert_eq!(points.last(), up.points.last());
+    }
+
+    /// What a hidden contour found at a place the main passes finished is
+    /// not said, whether its passes are all left out or only some: nothing
+    /// is left uncut there. What it found where stock is left still is.
+    #[test]
+    fn req_op_20_req_op_12_a_place_the_main_passes_finished_is_not_reported_uncut() {
+        use crate::simultaneous::{Clash, Findings, Gouge};
+        let gouge = |from: f64, to: f64| Gouge {
+            points: [
+                spot(0.0, from, 10.0),
+                spot(0.0, to, 10.0),
+                spot(0.0, 30.0, 3.0),
+            ],
+            a: (0.0, 0.0),
+            depth: 0.05,
+            width: 3.175,
+            thin: None,
+            found: true,
+            hull: false,
+        };
+        let clash = |across: f64| Clash {
+            at: crate::assemble::ShankBreak { x: 0.0, a: across },
+            point: spot(0.0, across, 10.0),
+        };
+        let found = Findings {
+            lean: 20.0,
+            lean_at: Some((0.0, 0.0)),
+            under: 0.02,
+            // Finished, across the edge of what is, and left.
+            gouges: vec![gouge(-12.0, -10.0), gouge(-2.0, 2.0), gouge(8.0, 10.0)],
+            shank_breaks: vec![clash(-10.0), clash(10.0)],
+            ..Findings::default()
+        };
+        let (surface, tool) = (MeshSurface::new(&block()).unwrap(), ball());
+        let told = |to: f64| {
+            let main = main_passes(-20.0, to, LEAVE);
+            let left = LeftOver::new(
+                rotary(),
+                &tool,
+                main.iter(),
+                &surface,
+                (STEPOVER, LEAVE, TOLERANCE),
+            );
+            let on = (0.0, 1.0);
+            let none_kept = left.cut_back(on, &own()).is_empty();
+            found.where_left(none_kept, |p, q| left.finished_along(on, p, q))
+        };
+        // The main passes finish the flat up to 0 across, then all of it.
+        let half = told(0.0);
+        assert_eq!(half.gouges, found.gouges[1..]);
+        assert_eq!(half.shank_breaks, found.shank_breaks[1..]);
+        assert_eq!((half.lean, half.under), (20.0, 0.02));
+        let whole = told(20.0);
+        assert_eq!((whole.gouges, whole.shank_breaks), (Vec::new(), Vec::new()));
+        assert_eq!((whole.lean_at, whole.under), (None, 0.0));
+    }
+
+    /// A part with exact faces: `faces` stands for them, and its triangles
+    /// lie 0.02 mm under them, wound the other way.
+    #[derive(Debug)]
+    struct Exact {
+        faces: MeshSurface,
+        triangles: TriangleMesh,
+    }
+
+    impl SurfaceSource for Exact {
+        fn bounds(&self) -> openchuck_types::geometry::Aabb {
+            self.faces.bounds()
+        }
+
+        fn project(&self, point: Point3) -> Option<crate::surface::SurfacePoint> {
+            self.faces
+                .project(point)
+                .map(|s| crate::surface::SurfacePoint {
+                    position: Some(crate::surface::FacePosition {
+                        face: 0,
+                        uv: crate::Uv { u: 0.0, v: 0.0 },
+                    }),
+                    ..s
+                })
+        }
+
+        fn cast_ray(
+            &self,
+            origin: Point3,
+            direction: UnitVec3,
+            max_distance: f64,
+        ) -> Option<crate::surface::RayHit> {
+            self.faces.cast_ray(origin, direction, max_distance)
+        }
+
+        fn tessellation(&self) -> &TriangleMesh {
+            &self.triangles
+        }
+
+        fn drop_tool(
+            &self,
+            profile: &RevolvedProfile,
+            line: &crate::cutter::ToolLine,
+        ) -> Option<crate::cutter::Contact> {
+            self.faces.drop_tool(profile, line)
+        }
+
+        fn tool_gap_accuracy(&self) -> f64 {
+            0.02
+        }
+    }
+
+    /// The triangles of exact faces are not the part: which way is out, and
+    /// where the surface lies, are read from the face, so what the main
+    /// passes finished is seen as finished whichever way they are wound.
+    #[test]
+    fn req_op_20_req_op_14_exact_faces_say_which_side_of_their_triangles_is_out() {
+        let mut triangles = part(&[(-20.0, 5.0), (20.0, 5.0), (20.0, 9.98), (-20.0, 9.98)])
+            .tessellation()
+            .clone();
+        for t in &mut triangles.triangles {
+            t.swap(1, 2);
+        }
+        let exact = Exact {
+            faces: MeshSurface::new(&block()).unwrap(),
+            triangles,
+        };
+        let tool = ball();
+        let kept = |main: &[Pass]| {
+            LeftOver::new(
+                rotary(),
+                &tool,
+                main.iter(),
+                &exact,
+                (STEPOVER, LEAVE, TOLERANCE),
+            )
+            .cut_back((0.0, 1.0), &own())
+        };
+        assert_eq!(kept(&main_passes(-20.0, 20.0, LEAVE)), Vec::new());
+        assert_eq!(kept(&[]), vec![own()]);
     }
 }

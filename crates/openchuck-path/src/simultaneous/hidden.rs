@@ -362,6 +362,36 @@ impl Chain {
         out
     }
 
+    /// The point nearest `p` on the segments whose facet normals point the
+    /// way `facing` does (every segment without it), with that facet's
+    /// normal and the distance. Facets of no area have no normal and are
+    /// passed over; their neighbours hold their ends.
+    pub(super) fn nearest_facing(
+        &self,
+        p: Point3,
+        facing: Option<UnitVec3>,
+    ) -> Option<(Point3, UnitVec3, f64)> {
+        let n = self.points.len();
+        let segs = if self.closed { n } else { n.saturating_sub(1) };
+        let mut best: Option<(Point3, UnitVec3, f64)> = None;
+        for (i, normal) in self.normals.iter().enumerate().take(segs) {
+            let (Some(&a), Some(&b)) = (self.points.get(i), self.points.get((i + 1) % n)) else {
+                continue;
+            };
+            let Ok(normal) = UnitVec3::new(*normal) else {
+                continue;
+            };
+            if facing.is_some_and(|f| f.get().dot(normal.get()) <= 0.0) {
+                continue;
+            }
+            let (q, dist) = nearest_on(a, b, p);
+            if best.is_none_or(|(_, _, b)| dist < b) {
+                best = Some((q, normal, dist));
+            }
+        }
+        best
+    }
+
     /// The point of the chain nearest `p`, and its distance.
     pub(super) fn nearest(&self, p: Point3) -> Option<(Point3, f64)> {
         let n = self.points.len();
@@ -371,21 +401,26 @@ impl Chain {
             let (Some(&a), Some(&b)) = (self.points.get(i), self.points.get((i + 1) % n)) else {
                 continue;
             };
-            let d = b - a;
-            let l2 = d.dot(d);
-            let t = if l2 > 0.0 {
-                ((p - a).dot(d) / l2).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let q = a + d * t;
-            let dist = (p - q).length();
+            let (q, dist) = nearest_on(a, b, p);
             if best.is_none_or(|(_, b)| dist < b) {
                 best = Some((q, dist));
             }
         }
         best
     }
+}
+
+/// The point of the segment from `a` to `b` nearest `p`, and its distance.
+fn nearest_on(a: Point3, b: Point3, p: Point3) -> (Point3, f64) {
+    let d = b - a;
+    let l2 = d.dot(d);
+    let t = if l2 > 0.0 {
+        ((p - a).dot(d) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let q = a + d * t;
+    (q, (p - q).length())
 }
 
 /// What a point of a contour is.
@@ -448,6 +483,13 @@ pub(super) struct Contour {
 impl Contour {
     pub(super) fn length(&self) -> f64 {
         self.s.last().copied().unwrap_or(0.0)
+    }
+
+    /// The way out of the material along its facets' normals: +1, or -1 for
+    /// the tessellation of exact faces wound the other way. A mesh's own
+    /// winding is what the tool is placed by, so there it is always +1.
+    pub(super) fn outward(&self) -> f64 {
+        if self.exact { self.sense } else { 1.0 }
     }
 
     /// The point at `t` along the contour, 0 to 1.
@@ -706,8 +748,14 @@ pub(super) struct Settings {
 impl Plan<'_> {
     /// The hidden surfaces of the part between `settings.x0` and `x1`: the
     /// contours that finish what the tool reaches, and the areas it does
-    /// not (OP-20).
-    pub(super) fn hidden(&self, settings: Settings) -> Hidden {
+    /// not (OP-20). A point the tool does not reach is left out of the areas
+    /// where `finished` says, for a contour and points on it, that the main
+    /// passes finished it all the same (decision record 0771).
+    pub(super) fn hidden(
+        &self,
+        settings: Settings,
+        finished: &(dyn Fn(&Contour, &[Point3]) -> Vec<bool> + Sync),
+    ) -> Hidden {
         let mesh = self.input.surface.tessellation();
         let slicer = Slicer::new(mesh);
         let length = settings.x1 - settings.x0;
@@ -748,7 +796,7 @@ impl Plan<'_> {
         .into_iter()
         .flatten()
         .collect();
-        let unreached = self.areas(&contours, dx, settings);
+        let unreached = self.areas(&contours, dx, settings, finished);
         contours.retain(|c| {
             c.samples
                 .iter()
@@ -1314,28 +1362,32 @@ impl Plan<'_> {
     }
 
     /// The areas the tool cannot reach: the unreached points of the
-    /// contours, less the corners beside points the tool finished, grouped
-    /// by reason into areas of neighbouring points.
-    fn areas(&self, contours: &[Contour], dx: f64, settings: Settings) -> Vec<Unreached> {
+    /// contours, less the corners beside points the tool finished and the
+    /// points the main passes `finished`, grouped by reason into areas of
+    /// neighbouring points.
+    fn areas(
+        &self,
+        contours: &[Contour],
+        dx: f64,
+        settings: Settings,
+        finished: &(dyn Fn(&Contour, &[Point3]) -> Vec<bool> + Sync),
+    ) -> Vec<Unreached> {
         // (contour, sample) of every point to report.
         let mut kept: Vec<(usize, usize)> = Vec::new();
-        for (c, contour) in contours.iter().enumerate() {
-            let corners = self.corners(contour);
-            for (i, s) in contour.samples.iter().enumerate() {
-                let Status::Unreached(reason) = s.status else {
-                    continue;
-                };
-                if s.probe
-                    || (reason == UnreachedReason::TooNarrow
-                        && corners.get(i).copied().unwrap_or(false))
-                {
-                    continue;
-                }
-                if !self.in_scope(s.point) {
-                    continue;
-                }
-                kept.push((c, i));
+        let candidates = parallel::map_each_in_order(contours, |contour| {
+            let mut left = self.unreached_samples(contour);
+            let points: Vec<Point3> = left
+                .iter()
+                .filter_map(|i| contour.samples.get(*i).map(|s| s.point))
+                .collect();
+            if !points.is_empty() {
+                let mut done = finished(contour, &points).into_iter();
+                left.retain(|_| !done.next().unwrap_or(false));
             }
+            left
+        });
+        for (c, left) in candidates.into_iter().enumerate() {
+            kept.extend(left.into_iter().map(|i| (c, i)));
         }
         let sample = |k: &(usize, usize)| {
             contours
@@ -1471,6 +1523,24 @@ impl Plan<'_> {
                 .then(a.x.0.total_cmp(&b.x.0))
                 .then(a.a.0.total_cmp(&b.a.0))
         });
+        out
+    }
+
+    /// The samples of `contour` to report as not reached: in the operation's
+    /// scope, and not the corners beside points the tool finished.
+    fn unreached_samples(&self, contour: &Contour) -> Vec<usize> {
+        let corners = self.corners(contour);
+        let mut out = Vec::new();
+        for (i, s) in contour.samples.iter().enumerate() {
+            let Status::Unreached(reason) = s.status else {
+                continue;
+            };
+            let corner =
+                reason == UnreachedReason::TooNarrow && corners.get(i).copied().unwrap_or(false);
+            if !s.probe && !corner && self.in_scope(s.point) {
+                out.push(i);
+            }
+        }
         out
     }
 

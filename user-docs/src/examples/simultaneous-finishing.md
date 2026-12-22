@@ -71,7 +71,7 @@ Surfaces it cannot see straight on
 : "surfaces hidden from the drive (such as the walls of a slot, an undercut, or sides of the section facing each other) between X 10.160 and 29.951 are finished with passes of their own after the main ones; where the tool is placed to reach them, every 0.2 mm along each pass, it is on the surface normal; between those places the tool axis turns evenly, and along the passes it is up to 2.2 degrees from the surface normal; the tool above its flutes is taken as no wider than its cutting part". The webs between the pins face each other, so they get passes of their own. The tool reaches every point of them on its normal; between the places it is put, 0.2 mm apart, the normal of the fillets turns faster than the tool axis, which turns evenly, so the axis is up to 2.2° from the normal there. A warning of its own goes with it, "Tool holder (operation 'Finish')": "the tool holder is not checked on the passes that finish the surfaces hidden from the drive between X 10.160 and 29.951, where the tool leans up to 2.2 degrees". Check the holder's clearance yourself where the tool leans.
 
 Hidden surfaces already finished
-: "the main passes already finish part of the surfaces hidden from the drive, to within 0.026 mm of the stock to leave: 596 of the 638 mm of the passes of their own there are not cut again". Hidden means that the program could not see the surface straight on when it planned the main passes, not that the ball did not cut it. Where the round of the ball finished it on the way past, it is left alone, and only the rest is cut. The 0.026 mm is the tolerance and the ridge this stepover leaves between any two passes.
+: "the main passes already finish part of the surfaces hidden from the drive, to within 0.026 mm of the stock to leave: 594 of the 638 mm of the passes of their own there are not cut again". Hidden means that the program could not see the surface straight on when it planned the main passes, not that the ball did not cut it. Where the round of the ball finished it on the way past, it is left alone, and only the rest is cut. The 0.026 mm is the tolerance and the ridge this stepover leaves between any two passes.
 
 Inside corners, a warning
 : "Inside corners (operation 'Finish'): at X 10.000, 15.000, 25.000 and 30.000 faces across the rotary axis meet a section that does not surround the axis in an inside corner: where a corner is sharper than the tool's radius, this tool's round end (radius 1.587 mm) leaves up to about 0.66 mm across it; a flat end can finish them". A ball cannot cut a sharp inside corner; plan another operation if those corners matter.
@@ -135,8 +135,8 @@ The operation is not generated, and the export is blocked until it is fixed. Set
 
 | Finish | Moves, both operations | Largest tilt used | On hidden surfaces |
 | --- | --- | --- | --- |
-| Defaults (lead 0, tilt 10) | 166,439 | 39.1° | on the normal where placed; up to 2.2° from it along the passes |
-| **Lead angle** 10 | 171,578 | 39.1° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
+| Defaults (lead 0, tilt 10) | 166,456 | 39.1° | on the normal where placed; up to 2.2° from it along the passes |
+| **Lead angle** 10 | 171,595 | 39.1° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
 | **Pattern** axial, **Lead angle** 10 | not generated | | |
 
 With the defaults the finish removes 1,355 mm³ after the roughing's 34,515 mm³, and the roughing is by far the longer program: its programmed time is 7 h 37 min against the finish's 29 min. Read the simulation's own lines under **Results** for the most material left and for any overcut, and look at each place they name before you run anything.

@@ -4861,6 +4861,19 @@ mod tests {
         from: (f64, f64),
         to: (f64, f64),
     ) -> Option<f64> {
+        let (made, seconds) = link_over(block, across, leave, from, to);
+        (made == StayDown::Made).then_some(seconds)
+    }
+
+    /// As [`stays_down_beside`]: what came of the link, and the time of what
+    /// it wrote.
+    fn link_over(
+        block: &openchuck_types::mesh::TriangleMesh,
+        across: f64,
+        leave: f64,
+        from: (f64, f64),
+        to: (f64, f64),
+    ) -> (StayDown, f64) {
         let surface = crate::MeshSurface::new(block).unwrap();
         let tags = openchuck_types::ir::PathTags {
             operation: "op".into(),
@@ -4892,8 +4905,8 @@ mod tests {
                     stock_to_leave: Millimetres(leave),
                     ..*common
                 };
-                (stay_down_link(b, &input, &stock, &common, &link_to(head, 40.0)) == StayDown::Made)
-                    .then(|| b.segments.iter().map(|s| s.duration.0).sum())
+                let made = stay_down_link(b, &input, &stock, &common, &link_to(head, 40.0));
+                (made, b.segments.iter().map(|s| s.duration.0).sum())
             },
         )
     }
@@ -4983,6 +4996,113 @@ mod tests {
         assert!(!link(&flat(), 10.3));
         let bump = both(flat(), &slab((1.6, 1.9), 10.0, 10.1));
         assert!(!link(&bump, 10.2));
+    }
+
+    /// A rib 0.06 mm thick across the way, standing 0.06 mm over the floor
+    /// at height 10.
+    fn rib(x: f64) -> openchuck_types::mesh::TriangleMesh {
+        slab((x - 0.03, x + 0.03), 10.0, 10.06)
+    }
+
+    /// A part met only between the samples of a link: a 2 mm ball on a 3.5 mm
+    /// link is sampled each 0.5 mm, and the rib stands midway between two.
+    /// The round of the ball is 0.02 mm up over the rib at either, so each
+    /// sample stands within the layer the cheap check allows, and only the
+    /// gap proof over the whole move sees the 0.06 mm cut.
+    #[test]
+    fn req_op_12_req_nfr_12_a_link_that_cuts_only_between_its_samples_is_not_proven() {
+        let floor = || slab((-10.0, 10.0), 5.0, 10.0);
+        let link = |part: &_| link_over(part, 0.0, 0.0, (0.0, 10.0), (3.5, 10.0)).0;
+        assert!(link(&floor()) == StayDown::Made);
+        assert!(link(&both(floor(), &rib(1.75))) == StayDown::Unproven);
+    }
+
+    /// Of passes across a floor 1.5 mm apart, how many of the links between
+    /// them lift, with a rib between the first `ribs` pairs.
+    fn links_that_lift(passes: usize, ribs: usize) -> Vec<bool> {
+        let apart = 1.5;
+        let floor = slab((-5.0, apart * passes as f64 + 5.0), 5.0, 10.0);
+        let part = (0..ribs).fold(floor, |part, k| both(part, &rib(apart * (k as f64 + 0.5))));
+        let surface = crate::MeshSurface::new(&part).unwrap();
+        let tags = openchuck_types::ir::PathTags {
+            operation: "op".into(),
+            setup: "setup".into(),
+            tool: "tool".into(),
+        };
+        let machine = MachineProfile::example_x_rotary();
+        let token = openchuck_types::job::CancelToken::new();
+        let context = JobContext::new(&token, &openchuck_types::job::NoProgress);
+        link_between_across(
+            2.0,
+            0.0,
+            (0.0, 10.0, 0.0),
+            (0.0, 10.0, 0.0),
+            |b, _, common| {
+                let stock = Pins(Vec::new());
+                let input = StrategyInput {
+                    surface: &surface,
+                    stock: &stock,
+                    collision: &AcceptAll,
+                    tool: b.profile,
+                    rotary: b.rotary,
+                    clearance: machine.clearance,
+                    max_feeds: machine.max_feeds,
+                    tags: &tags,
+                    facing: None,
+                    keep_out: &[],
+                    shank: None,
+                };
+                let rows: Vec<Pass> = (0..passes)
+                    .map(|k| {
+                        let side = if k % 2 == 0 { 2.0 } else { -2.0 };
+                        let point = |across: f64| {
+                            let at = AxisPosition {
+                                along: apart * k as f64,
+                                across,
+                                height: 10.0,
+                            };
+                            let tip = b.rotary.to_model(at, Degrees(0.0));
+                            CutPoint {
+                                tip,
+                                a: Degrees(0.0),
+                                contact: tip,
+                            }
+                        };
+                        Pass {
+                            low_link: true,
+                            points: vec![point(-side), point(side)],
+                            ..Pass::default()
+                        }
+                    })
+                    .collect();
+                let path = assemble(&rows, &input, common, &context).unwrap();
+                let mut lifted = Vec::new();
+                let mut up = None;
+                for s in &path.group.segments {
+                    if s.kind == MoveKind::Cutting {
+                        lifted.extend(up.take());
+                        up = Some(false);
+                    } else if let Some(up) = &mut up {
+                        *up |= b.rotary.to_axis(s.end.tip, s.end.a).height > 10.1;
+                    }
+                }
+                lifted
+            },
+        )
+    }
+
+    /// Decision record 0771: links that fail the gouge proof cost the most,
+    /// so an assembly tries on while no more than [`STAY_DOWN_PATIENCE`]
+    /// more have failed than stayed down, and then stops. With 16 failed the
+    /// clear links after them still stay down; with one more none does.
+    #[test]
+    fn req_op_14_req_nfr_04_an_assembly_stops_trying_links_after_sixteen_more_failed_proofs() {
+        assert_eq!(STAY_DOWN_PATIENCE, 16);
+        for (ribs, tried_on) in [(3, true), (16, true), (17, false)] {
+            let lifted = links_that_lift(22, ribs);
+            let expected: Vec<bool> = (0..21).map(|k| k < ribs || !tried_on).collect();
+            assert_eq!(lifted, expected, "{ribs} ribs");
+        }
     }
 
     /// Decision record 0771: a move need only leave the operation's stock.

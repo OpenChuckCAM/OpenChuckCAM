@@ -1012,9 +1012,17 @@ struct Findings {
     lean: f64,
     lean_at: Option<(f64, f64)>,
     /// Where a pass broke because the shank would meet the part.
-    shank_breaks: Vec<crate::assemble::ShankBreak>,
+    shank_breaks: Vec<Clash>,
     /// Where a move was left out because it would gouge the surface.
     gouges: Vec<Gouge>,
+}
+
+/// A place where the pass broke because the shank would meet the part: as
+/// it is told, and the surface point the pass was to cut there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Clash {
+    at: crate::assemble::ShankBreak,
+    point: Point3,
 }
 
 /// A move left out because following the surface there would gouge it
@@ -1067,7 +1075,7 @@ struct Refined {
     points: Vec<Option<Node>>,
     under: f64,
     /// Where the pass broke because the shank would meet the part.
-    breaks: Vec<crate::assemble::ShankBreak>,
+    breaks: Vec<Clash>,
     /// Where a move was left out because it would gouge the surface.
     gouges: Vec<Gouge>,
     /// How many more times the move being refined may be split because its
@@ -1474,16 +1482,34 @@ fn run(
     // where the tool reaches them, and the rest are reported (OP-20;
     // decision record 0368). A part with none gets nothing more.
     context.check_cancelled()?;
+    // What the main passes left there, measured once something is hidden:
+    // much of what no ray meets is finished by the round of the tool on them
+    // (issue #1167, decision record 0771).
+    let measured = std::sync::OnceLock::new();
+    let left = || {
+        measured.get_or_init(|| {
+            left_over::LeftOver::new(
+                input.rotary,
+                input.tool,
+                passes.iter().chain(groups.iter().flatten()),
+                input.surface,
+                (stepover, leave, tolerance),
+            )
+        })
+    };
     let found = {
         let _timing = context.time_stage("hidden surfaces");
-        plan.hidden(hidden::Settings {
-            stepover,
-            lead,
-            max_tilt,
-            max_lean,
-            x0,
-            x1,
-        })
+        plan.hidden(
+            hidden::Settings {
+                stepover,
+                lead,
+                max_tilt,
+                max_lean,
+                x0,
+                x1,
+            },
+            &|c, points| left().finished_at((c.x, c.outward()), points),
+        )
     };
     plan.contours = found.contours;
     let reach = hidden_reach(&plan);
@@ -1531,34 +1557,32 @@ fn run(
         );
         Ok(Some((cut, found)))
     });
-    // Each is cut back to what the passes before it left: much of what no
-    // ray meets is finished by the round of the tool on the main passes
-    // (issue #1167, decision record 0771).
+    // Each is cut back to what the passes before it left, and what it found
+    // is kept only where they left something: a place they finished is not
+    // left uncut, whether or not a pass of its own reaches it.
     let mut cuts = cuts.into_iter().collect::<Result<Vec<_>>>()?;
     let (mut made, mut cut_back, mut ridge) = (0.0, 0.0, 0.0);
-    if cuts.iter().flatten().any(|c| !c.0.is_empty()) {
+    if !cuts.is_empty() {
         let _timing = context.time_stage("left over");
-        let left = left_over::LeftOver::new(
-            input.rotary,
-            input.tool,
-            passes.iter().chain(groups.iter().flatten()),
-            hidden::Slicer::new(input.surface.tessellation()),
-            (stepover, leave, tolerance),
-        );
+        let left = left();
         ridge = left.ridge;
-        let kept: Vec<Result<Vec<Pass>>> = parallel::map_each_in_order(&indices, |&k| {
+        let kept: Vec<ContourCut> = parallel::map_each_in_order(&indices, |&k| {
             context.check_cancelled()?;
-            let (Some(Some((cut, _))), Some(c)) = (cuts.get(k), plan.contours.get(k)) else {
-                return Ok(Vec::new());
+            let (Some(Some((cut, found))), Some(c)) = (cuts.get(k), plan.contours.get(k)) else {
+                return Ok(None);
             };
-            Ok(cut.iter().flat_map(|p| left.cut_back(c.x, p)).collect())
+            let on = (c.x, c.outward());
+            let kept: Vec<Pass> = cut.iter().flat_map(|p| left.cut_back(on, p)).collect();
+            let found = found.where_left(kept.is_empty() && !cut.is_empty(), |p, q| {
+                left.finished_along(on, p, q)
+            });
+            Ok(Some((kept, found)))
         });
         for (cut, kept) in cuts.iter_mut().zip(kept) {
-            let kept = kept?;
-            if let Some((cut, _)) = cut {
-                made += cut.iter().map(left_over::length).sum::<f64>();
+            if let (Some(cut), Some(kept)) = (cut, kept?) {
+                made += cut.0.iter().map(left_over::length).sum::<f64>();
                 *cut = kept;
-                cut_back += cut.iter().map(left_over::length).sum::<f64>();
+                cut_back += cut.0.iter().map(left_over::length).sum::<f64>();
             }
         }
     }
@@ -1704,7 +1728,7 @@ fn run(
             .about(topic::HIDDEN_SURFACES),
         );
     }
-    let shank_breaks = places(std::mem::take(&mut findings.shank_breaks));
+    let shank_breaks = places(findings.shank_breaks.iter().map(|b| b.at).collect());
     let gouged = gouge_areas(std::mem::take(&mut findings.gouges), tolerance);
     // With the check on, a part where no move can be proven (a wall thinner
     // than the layer all round) gets no pass at all: the operation is
@@ -2501,6 +2525,30 @@ fn contour_axis_plan(c: &hidden::Contour) -> AxisPlan {
 
 impl Findings {
     /// Takes in what another run of the plan found.
+    /// What a hidden contour found, less the places where the main passes
+    /// finished the surface from one point to another (`finished`); with none
+    /// of its passes kept (`none_kept`), nothing said of them either.
+    fn where_left(&self, none_kept: bool, finished: impl Fn(Point3, Point3) -> bool) -> Self {
+        let mut out = if none_kept {
+            Self {
+                mesh: self.mesh,
+                ..Self::default()
+            }
+        } else {
+            Self {
+                shank_breaks: Vec::new(),
+                gouges: Vec::new(),
+                ..self.clone()
+            }
+        };
+        out.shank_breaks = self.shank_breaks.clone();
+        out.shank_breaks.retain(|b| !finished(b.point, b.point));
+        out.gouges = self.gouges.clone();
+        // The third point is where the tool would cut in, not what is left.
+        out.gouges.retain(|g| !finished(g.points[0], g.points[1]));
+        out
+    }
+
     fn merge(&mut self, other: &Self) {
         if other.slope > self.slope {
             self.slope = other.slope;
@@ -3647,7 +3695,7 @@ impl<'a> Plan<'a> {
         track: &Track,
         axis: &AxisPlan,
         t: f64,
-    ) -> (Option<Node>, Option<crate::assemble::ShankBreak>) {
+    ) -> (Option<Node>, Option<Clash>) {
         let Some(drive) = self.drive_at(track, t) else {
             return (None, None);
         };
@@ -3705,9 +3753,12 @@ impl<'a> Plan<'a> {
             })
         };
         let lost = || {
-            clashes().then_some(crate::assemble::ShankBreak {
-                x: drive.point.x,
-                a: a.0,
+            clashes().then_some(Clash {
+                at: crate::assemble::ShankBreak {
+                    x: drive.point.x,
+                    a: a.0,
+                },
+                point: drive.point,
             })
         };
         if let Some(region) = self.region
@@ -4187,7 +4238,7 @@ impl<'a> Plan<'a> {
         a: &Node,
         b: &Node,
         depth: u32,
-        middle: Option<(Option<Node>, Option<crate::assemble::ShankBreak>)>,
+        middle: Option<(Option<Node>, Option<Clash>)>,
         out: &mut Refined,
     ) -> Result<()> {
         let t = 0.5 * (a.t + b.t);
@@ -4249,9 +4300,12 @@ impl<'a> Plan<'a> {
                 } else if clash_mid() {
                     // The shank still meets the part after every halving:
                     // the pass breaks here, and the move is a link.
-                    out.breaks.push(crate::assemble::ShankBreak {
-                        x: mid.contact.contact.x,
-                        a: mid.a.0,
+                    out.breaks.push(Clash {
+                        at: crate::assemble::ShankBreak {
+                            x: mid.contact.contact.x,
+                            a: mid.a.0,
+                        },
+                        point: mid.contact.contact,
                     });
                     out.points.push(None);
                     broken = true;
@@ -4828,7 +4882,7 @@ impl<'a> Plan<'a> {
         let ts: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64).collect();
         // Where a seed is lost because the shank would meet the part, the
         // pass breaks there and the break is said (decision record 0368).
-        let (nodes, lost): (Vec<Option<Node>>, Vec<Option<crate::assemble::ShankBreak>>) =
+        let (nodes, lost): (Vec<Option<Node>>, Vec<Option<Clash>>) =
             parallel::map_in_order(&ts, |t| self.node_or_lost(track, axis, *t))
                 .into_iter()
                 .unzip();
@@ -7490,6 +7544,57 @@ mod tests {
             body: None,
             contours: Vec::new(),
         }
+    }
+
+    /// The walls of a slot narrower than the tool are an area it cannot
+    /// reach; the points of them the main passes finished all the same are
+    /// not reported as left uncut (decision record 0771).
+    #[test]
+    fn req_op_20_req_op_12_an_unreached_place_the_main_passes_finished_is_not_reported() {
+        // A bar 20 mm square with a slot 2 mm wide and 4 mm deep in its top.
+        let section = [
+            (-10.0, -10.0),
+            (10.0, -10.0),
+            (10.0, 10.0),
+            (1.0, 10.0),
+            (1.0, 6.0),
+            (-1.0, 6.0),
+            (-1.0, 10.0),
+            (-10.0, 10.0),
+        ];
+        let mesh = openchuck_testkit::parts::prism(&section, 0.0, 20.0, 10);
+        let surface = crate::MeshSurface::new(&mesh).unwrap();
+        let ball = ball_of(1.5);
+        let fixture = Fixture::new(12.0, 0.0, 20.0);
+        let input = fixture.input(&surface, &ball);
+        let cancel = CancelToken::new();
+        let zones = [section::Zone {
+            x0: 0.0,
+            x1: 20.0,
+            centres: None,
+        }];
+        let plan = plan_of(&input, &zones, None, &cancel, 30.0);
+        let settings = hidden::Settings {
+            stepover: 1.0,
+            lead: 0.0,
+            max_tilt: 0.0,
+            max_lean: 90.0,
+            x0: 0.0,
+            x1: 20.0,
+        };
+        let areas = |finished: fn(Point3) -> bool| {
+            plan.hidden(settings, &|_, points| {
+                points.iter().map(|p| finished(*p)).collect()
+            })
+            .unreached
+        };
+        let all = areas(|_| false);
+        assert!(all.iter().any(|u| u.x.1 > 19.0), "{all:?}");
+        assert_eq!(areas(|_| true), Vec::new());
+        // Finished past X 10: the areas end there.
+        let half = areas(|p| p.x > 10.0);
+        assert!(!half.is_empty());
+        assert!(half.iter().all(|u| u.x.1 <= 10.5), "{half:?}");
     }
 
     /// A ball (an analytic sphere's mesh) of radius 8 about X 10, as fine

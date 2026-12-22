@@ -13,7 +13,6 @@ new	crankshaft-simul-plunge	Simultaneous	gen 46.2	moves 20195	ramps 0	plunges 14
 new	crankshaft-helical-plunge	Rough	gen 70.6	moves 36531	ramps 0	plunges 606	lifts 606	down 2	total 7765	cut 3882	entry 400	link 349	rapid 3135	other 0	f9aaec96f99f57af
 new	crankshaft-helical-plunge	Helical	gen 303.8	moves 70556	ramps 0	plunges 1387	lifts 1387	down 50	total 12724	cut 4454	entry 1370	link 1446	rapid 5454	other 0	055adcd165637fa8
 new	blisk-simul-plunge	Rough	gen 28.8	moves 18402	ramps 0	plunges 926	lifts 926	down 0	total 4618	cut 1553	entry 924	link 960	rapid 1181	other 0	a3618f4df11d0420
-new	blisk-simul-plunge	Simultaneous	gen 480.9	moves 182548	ramps 0	plunges 566	lifts 566	down 20	total 12926	cut 10002	entry 589	link 561	rapid 1774	other 0	2e795ac17afba888
 new	blisk-helical-plunge	Rough	gen 23.6	moves 18402	ramps 0	plunges 926	lifts 926	down 0	total 4618	cut 1553	entry 924	link 960	rapid 1181	other 0	a9b7030c6b25d94b
 new	blisk-helical-plunge	Helical	gen 237.6	moves 96792	ramps 0	plunges 553	lifts 553	down 61	total 10416	cut 6412	entry 351	link 380	rapid 3272	other 0	a69e288419e9166b
 new	crankshaft-axial-ramp	Rough	gen 116.6	moves 146521	ramps 501	plunges 106	lifts 607	down 1	total 26973	cut 3882	entry 19608	link 348	rapid 3135	other 0	ba796892d2368f69
@@ -22,3 +21,7 @@ new	blisk-axial-ramp	Rough	gen 43.6	moves 115456	ramps 918	plunges 8	lifts 926	d
 new	blisk-axial-ramp	Axial	gen 942.7	moves 951796	ramps 1156	plunges 13	lifts 1169	down 272	total 73549	cut 5201	entry 65759	link 1206	rapid 1382	other 0	5d8c16da4e2f4ac7
 new	blisk-helical-ramp	Rough	gen 43.8	moves 115456	ramps 918	plunges 8	lifts 926	down 0	total 25890	cut 1553	entry 22177	link 960	rapid 1199	other 0	e35676572ae4fe82
 new	blisk-helical-ramp	Helical	gen 811.0	moves 345944	ramps 558	plunges 16	lifts 574	down 40	total 49411	cut 6412	entry 39476	link 390	rapid 3134	other 0	321fc7cceb6bbdfb
+new	blisk-simul-plunge	Simultaneous	gen 525.7	moves 183395	ramps 0	plunges 566	lifts 566	down 20	total 12953	cut 10039	entry 587	link 561	rapid 1766	other 0	165b854964e4848c
+new	tree	Semi-finish	gen 453.9	moves 77220	ramps 0	plunges 314	lifts 314	down 92	total 6710	cut 5582	entry 183	link 216	rapid 729	other 0	38bbbb67b3065b7b
+new	tree	Boughs	gen 201.4	moves 70096	ramps 0	plunges 26	lifts 26	down 1	total 2320	cut 2109	entry 89	link 79	rapid 42	other 0	b156f439598ab68a
+new	tree	Trunk and loop	gen 708.9	moves 74735	ramps 0	plunges 117	lifts 117	down 123	total 1779	cut 1458	entry 57	link 60	rapid 204	other 0	0447b47147adc8b7
