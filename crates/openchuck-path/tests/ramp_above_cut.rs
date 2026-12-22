@@ -614,3 +614,319 @@ fn req_op_11_a_pass_that_leaves_the_stock_at_the_tool_s_edge_is_fed_straight_dow
     );
     assert_eq!(all[0].1, 1);
 }
+
+/// Stock with a skin standing beside the tool: `low` everywhere, and a slab
+/// from `from` mm to one side of the plane of the axis, up to `top` mm along
+/// the tool at A 0.
+#[derive(Debug)]
+struct SideSkin {
+    low: openchuck_path::stock::AnalyticStock,
+    up: openchuck_types::geometry::Vec3,
+    side: openchuck_types::geometry::Vec3,
+    from: f64,
+    top: f64,
+}
+
+impl SideSkin {
+    fn along(
+        &self,
+        p: openchuck_types::geometry::Point3,
+        way: openchuck_types::geometry::Vec3,
+    ) -> f64 {
+        way.x * p.x + way.y * p.y + way.z * p.z
+    }
+}
+
+impl openchuck_path::stock::StockModel for SideSkin {
+    fn contains(&self, p: openchuck_types::geometry::Point3) -> bool {
+        self.low.contains(p)
+            || (self.along(p, self.side) >= self.from && self.along(p, self.up) <= self.top)
+    }
+    fn ray_entry(
+        &self,
+        origin: openchuck_types::geometry::Point3,
+        direction: openchuck_types::geometry::UnitVec3,
+        max_distance: f64,
+    ) -> Option<f64> {
+        let low = self.low.ray_entry(origin, direction, max_distance);
+        // Only rays down the tool at A 0 are cast here.
+        let d = (self.along(origin, self.up) - self.top).max(0.0);
+        let skin = (self.along(origin, self.side) >= self.from && d <= max_distance).then_some(d);
+        match (low, skin) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+    fn max_radius(&self) -> Option<f64> {
+        Some(self.top + 3.0)
+    }
+}
+
+/// The deepest any entry move cuts stock standing up to `top` beside the
+/// tool at the place it ends at, below the lowest the tool was there before;
+/// `place` names the place.
+fn deepest_visit(
+    f: &Fixture,
+    path: &GeneratedPath,
+    top: f64,
+    place: impl Fn(ToolPose) -> Option<i64>,
+) -> f64 {
+    let mut low: BTreeMap<i64, f64> = BTreeMap::new();
+    let mut deepest = 0.0_f64;
+    for s in &path.group.segments {
+        if !matches!(s.kind, MoveKind::LeadIn | MoveKind::Plunge) {
+            continue;
+        }
+        let Some(at) = place(s.end) else { continue };
+        let h = height(f, s.end);
+        let before = low.entry(at).or_insert(top);
+        deepest = deepest.max(*before - h);
+        *before = before.min(h);
+    }
+    deepest
+}
+
+const CAP: f64 = 0.5;
+
+fn capped(entry: &str) -> BTreeMap<String, ParameterValue> {
+    let mut v = values(entry);
+    v.insert(
+        names::RAMP_DEPTH_PER_TRAVERSE.into(),
+        ParameterValue::Number(CAP),
+    );
+    v
+}
+
+/// A 6 mm flat end over a part 5 mm in radius.
+fn flat_fixture() -> Fixture {
+    let part = Cylinder {
+        radius: 5.0,
+        length: 40.0,
+    };
+    Fixture::new(
+        MeshSurface::new(&part.mesh(3, 72)).unwrap(),
+        STOCK,
+        &support::tool(openchuck_types::tool::ToolShape::FlatEnd, 6.0),
+    )
+}
+
+#[test]
+fn req_op_11_a_skin_beside_a_ramp_is_cut_no_deeper_than_the_largest_depth_per_traverse() {
+    // A skin 0.3 mm thick stands 16 mm high along the whole pass, at the
+    // tool's side; the stock under the tool stands at 8.5 mm. With Largest
+    // depth per traverse at 0 the tool is fed past the skin to 9.5 mm. Set
+    // to 0.5 mm, no move of the entry cuts the skin deeper than that: not
+    // the feed down to the ramp, nor the ramp's first leg, nor a later one.
+    let f = flat_fixture();
+    let origin = f.rotary.to_model(
+        openchuck_path::rotary::AxisPosition {
+            along: 0.0,
+            across: 0.0,
+            height: 0.0,
+        },
+        openchuck_types::units::Degrees(0.0),
+    );
+    let axis = |across, height| {
+        f.rotary.to_model(
+            openchuck_path::rotary::AxisPosition {
+                along: 0.0,
+                across,
+                height,
+            },
+            openchuck_types::units::Degrees(0.0),
+        ) - origin
+    };
+    let stock = SideSkin {
+        low: openchuck_path::stock::AnalyticStock::Cylinder {
+            radius: 8.5,
+            x_start: -5.0,
+            x_end: 60.0,
+        },
+        up: axis(0.0, 1.0),
+        side: axis(1.0, 0.0),
+        from: 2.7,
+        top: 16.0,
+    };
+    let input = openchuck_path::StrategyInput {
+        stock: &stock,
+        ..f.input()
+    };
+    let make = |v: &BTreeMap<String, ParameterValue>| {
+        run(|ctx| generate(&Slot(vec![8.0], 60), &input, v, ctx)).unwrap()
+    };
+    let at_x = |p: ToolPose| Some((p.tip.x * 1e6).round() as i64);
+    let free = make(&values("ramp"));
+    let h = height(&f, ramp_starts(&f, &free)[0]);
+    assert!((h - (8.5 + APPROACH)).abs() < 1e-6, "it starts at {h}");
+    let path = make(&capped("ramp"));
+    assert_eq!(ramp_starts(&f, &path).len(), 1);
+    let deepest = deepest_visit(&f, &path, 16.0, at_x);
+    assert!(deepest <= CAP + 1e-6, "the skin is cut {deepest} mm deep");
+    // No higher than the skin asks: the feed takes some of it.
+    let h = height(&f, ramp_starts(&f, &path)[0]);
+    assert!(h < 16.0, "it starts at {h}");
+}
+
+#[test]
+fn req_op_11_a_pass_beside_a_skin_only_is_ramped_when_the_skin_passes_the_set_depth() {
+    // The stock ends 2.5 mm behind the first point, so only the tool's edge
+    // meets it. Fed straight down in one move with the setting at 0; set to
+    // 0.5 mm the pass is ramped down through it, and set above the depth of
+    // the skin (0.4 mm here) it is fed down as before.
+    let f = flat_fixture();
+    for (top, ramps) in [(16.0, 1), (8.4, 0)] {
+        let stock = openchuck_path::stock::AnalyticStock::Cylinder {
+            radius: top,
+            x_start: -5.0,
+            x_end: 2.5,
+        };
+        let input = openchuck_path::StrategyInput {
+            stock: &stock,
+            ..f.input()
+        };
+        let path = run(|ctx| generate(&Slot(vec![8.0], 60), &input, &capped("ramp"), ctx)).unwrap();
+        let starts = ramp_starts(&f, &path);
+        assert_eq!(starts.len(), ramps, "stock {top} mm from the axis");
+        let start = starts.first().map_or(8.0, |p| height(&f, *p));
+        assert!(top - start <= CAP + 1e-6, "it starts at {start}");
+    }
+}
+
+/// One ring round the part at a place along X, the tip at a height above the
+/// axis.
+#[derive(Debug)]
+struct Ring {
+    along: f64,
+    height: f64,
+}
+
+impl Strategy for Ring {
+    fn name(&self) -> &str {
+        "test_ring"
+    }
+    fn label(&self) -> &str {
+        "Ring (test)"
+    }
+    fn description(&self) -> &str {
+        "A strategy for tests."
+    }
+    fn schema(&self) -> openchuck_path::ParameterSchema {
+        openchuck_path::ParameterSchema::with_common(Vec::new())
+    }
+    fn passes(
+        &self,
+        input: &openchuck_path::StrategyInput<'_>,
+        _: &openchuck_path::Parameters,
+        _: &openchuck_types::job::JobContext<'_>,
+    ) -> openchuck_path::Result<Vec<openchuck_path::Pass>> {
+        use openchuck_types::units::Degrees;
+        let points = (0..=72)
+            .map(|k| {
+                let a = Degrees(5.0 * f64::from(k));
+                let tip = input.rotary.to_model(
+                    openchuck_path::rotary::AxisPosition {
+                        along: self.along,
+                        across: 0.0,
+                        height: self.height,
+                    },
+                    a,
+                );
+                openchuck_path::CutPoint {
+                    tip,
+                    a,
+                    contact: tip,
+                }
+            })
+            .collect();
+        Ok(vec![openchuck_path::Pass {
+            points,
+            ..openchuck_path::Pass::default()
+        }])
+    }
+}
+
+#[test]
+fn req_op_11_a_skin_beside_a_ring_is_cut_no_deeper_than_the_largest_depth_per_traverse() {
+    // A ring beside a skin 10 mm from the axis, at the tool's edge, over
+    // stock at 8.5 mm. At 0.5 degrees one turn goes down 0.44 mm, within the
+    // setting, so the ramp goes round; at 3 degrees it goes back and forth.
+    let f = flat_fixture();
+    let cylinder = |radius, x_start, x_end| openchuck_path::stock::AnalyticStock::Cylinder {
+        radius,
+        x_start,
+        x_end,
+    };
+    let ring = Ring {
+        along: 5.0,
+        height: 8.0,
+    };
+    for low in [8.5, 7.0] {
+        let stock = Stepped {
+            low: cylinder(low, -5.0, 60.0),
+            high: cylinder(10.0, -5.0, 2.3),
+        };
+        let input = openchuck_path::StrategyInput {
+            stock: &stock,
+            ..f.input()
+        };
+        for angle in [0.5, 3.0] {
+            let mut v = capped("ramp");
+            v.insert(names::RAMP_ANGLE.into(), ParameterValue::Number(angle));
+            let path = run(|ctx| generate(&ring, &input, &v, ctx)).unwrap();
+            assert_eq!(ramp_starts(&f, &path).len(), 1);
+            // The places the ring's own points name.
+            let deepest = deepest_visit(&f, &path, 10.0, |p| {
+                Some((p.a.0.rem_euclid(360.0) * 1e4).round() as i64 % 3_600_000)
+            });
+            assert!(
+                deepest <= CAP + 1e-6,
+                "at {angle} degrees over {low} mm the skin is cut {deepest} mm deep"
+            );
+        }
+    }
+}
+
+#[test]
+fn req_op_11_the_feed_to_a_descent_on_the_axis_cuts_no_deeper_than_the_set_depth() {
+    // A pass on the rotary axis beside a skin 10 mm from the axis at the
+    // tool's edge, over stock at 2 mm, or over none. The part turns while
+    // the tool goes down on the axis; before it turns, the tool is fed no
+    // deeper than the setting into the skin.
+    let f = flat_fixture();
+    let cylinder = |radius, x_start, x_end| openchuck_path::stock::AnalyticStock::Cylinder {
+        radius,
+        x_start,
+        x_end,
+    };
+    // Past the end of the part, at X 40.
+    let ring = Ring {
+        along: 45.0,
+        height: 0.0,
+    };
+    for low in [cylinder(2.0, -5.0, 60.0), cylinder(2.0, -5.0, 42.0)] {
+        let stock = Stepped {
+            low,
+            high: cylinder(10.0, -5.0, 42.3),
+        };
+        let input = openchuck_path::StrategyInput {
+            stock: &stock,
+            ..f.input()
+        };
+        let path = run(|ctx| generate(&ring, &input, &capped("ramp"), ctx)).unwrap();
+        let first_turn = path
+            .group
+            .segments
+            .iter()
+            .scan(path.group.start, |before, s| {
+                let was = std::mem::replace(before, s.end);
+                Some((was, s))
+            })
+            .find(|(was, s)| s.kind != MoveKind::Rapid && (s.end.a.0 - was.a.0).abs() > 1e-9)
+            .map(|(was, _)| height(&f, was))
+            .unwrap();
+        assert!(
+            first_turn >= 10.0 - CAP - 1e-6,
+            "the tool is fed down to {first_turn} before the part turns"
+        );
+    }
+}

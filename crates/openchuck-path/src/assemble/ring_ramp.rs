@@ -20,6 +20,7 @@
 
 use openchuck_types::units::Degrees;
 
+use super::entry::capped_start;
 use super::{Builder, EPS, View};
 use crate::rotary::AxisPosition;
 use crate::strategy::CutPoint;
@@ -133,7 +134,9 @@ pub(super) enum Refusal {
 /// Plans the ramp round the ring `points[..=end]` (a closed ring that turns
 /// A the way `sign` says), against `stock`, from the approach distance
 /// above the highest stock under the ring. `probe_height` is a height above
-/// all the stock (the retract height), from which it is probed.
+/// all the stock (the retract height), from which it is probed. With a `cap`
+/// neither the feed down to the ramp nor its first turn goes deeper than that
+/// into what the tool's edge meets (decision record 0770).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn plan(
     b: &Builder<'_>,
@@ -144,6 +147,7 @@ pub(super) fn plan(
     end: usize,
     sign: f64,
     probe_height: f64,
+    cap: Option<f64>,
 ) -> Result<RingRamp, Refusal> {
     let ring: Vec<(AxisPosition, f64)> = points
         .iter()
@@ -155,6 +159,8 @@ pub(super) fn plan(
     };
     // The highest stock under the tool anywhere round the ring.
     let mut stock_top = f64::NEG_INFINITY;
+    // The highest the tool's whole width meets, where that is capped.
+    let mut edge_top = f64::NEG_INFINITY;
     let mut base_top = f64::NEG_INFINITY;
     let mut base_low = f64::INFINITY;
     // The tip's mean distance from the axis round the ring, by angle.
@@ -169,6 +175,12 @@ pub(super) fn plan(
         if let Some(d) = super::under_tool_entry(b, stock, over, Degrees(a), probe_height, travel) {
             stock_top = stock_top.max(probe_height - d);
         }
+        if cap.is_some()
+            && let Some(d) =
+                super::footprint_entry(b, stock, over, Degrees(a), probe_height, travel)
+        {
+            edge_top = edge_top.max(probe_height - d);
+        }
         base_top = base_top.max(pos.height);
         base_low = base_low.min(pos.height);
     }
@@ -180,10 +192,14 @@ pub(super) fn plan(
         }
     }
     let radius = if turned > 0.0 { swept / turned } else { 0.0 };
-    if stock_top <= head.height + EPS {
+    if stock_top <= head.height + EPS && cap.is_none_or(|c| edge_top - c <= head.height + EPS) {
         return Err(Refusal::NothingToDescend);
     }
-    let top = stock_top.max(base_top) + approach;
+    // The first turn is up to `swept * tan` below the ramp's start.
+    let least = cap.map_or(f64::NEG_INFINITY, |c| {
+        capped_start(edge_top, swept * tan, c, approach)
+    });
+    let top = (stock_top.max(base_top) + approach).max(least);
     // Arc length needed at the mean radius, as an angle; the loop below adds
     // turns until the ramp, measured on its real path, starts at `top`.
     let run = (top - base_low) / tan;
@@ -321,7 +337,9 @@ fn real_travel(offsets: &[f64], positions: &[AxisPosition]) -> Vec<f64> {
 /// moves straight down from the approach distance above the stock to the
 /// first cut point `head`, at `a0`, while A turns the way `sign` says, as
 /// many turns as a ramp at `tan` would take round a ring at the tool's
-/// cutting radius `tool_radius`. `step` is the largest A step, degrees.
+/// cutting radius `tool_radius`. With a `cap` the feed down to where the
+/// turning starts goes no deeper than that into what the tool's edge meets;
+/// the descent itself is not held to it. `step` is the largest A step, degrees.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn plan_on_axis(
     b: &Builder<'_>,
@@ -332,6 +350,7 @@ pub(super) fn plan_on_axis(
     a0: f64,
     sign: f64,
     probe_height: f64,
+    cap: Option<f64>,
     tool_radius: f64,
     step: f64,
 ) -> Result<RingRamp, Refusal> {
@@ -341,16 +360,25 @@ pub(super) fn plan_on_axis(
     };
     let travel = (probe_height - head.height).max(0.0);
     let mut stock_top = f64::NEG_INFINITY;
+    let mut edge_top = f64::NEG_INFINITY;
     for k in 0..36 {
         let a = Degrees(a0 - sign * 10.0 * f64::from(k));
         if let Some(d) = super::under_tool_entry(b, stock, over, a, probe_height, travel) {
             stock_top = stock_top.max(probe_height - d);
         }
+        if cap.is_some()
+            && let Some(d) = super::footprint_entry(b, stock, over, a, probe_height, travel)
+        {
+            edge_top = edge_top.max(probe_height - d);
+        }
     }
-    if stock_top <= head.height + EPS {
+    let least = cap.map_or(f64::NEG_INFINITY, |c| {
+        capped_start(edge_top, 0.0, c, approach)
+    });
+    if stock_top.max(least) <= head.height + EPS {
         return Err(Refusal::NothingToDescend);
     }
-    let rise = stock_top + approach - head.height;
+    let rise = (stock_top + approach).max(least) - head.height;
     let turns = rise / (tan * std::f64::consts::TAU * tool_radius.max(EPS));
     if !turns.is_finite() || turns > MAX_TURNS {
         return Err(Refusal::TooManyTurns {

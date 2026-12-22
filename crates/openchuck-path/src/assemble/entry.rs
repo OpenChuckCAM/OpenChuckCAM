@@ -669,16 +669,19 @@ impl<'a> Entry<'a> {
         // first point, or only its edge is and the pass stays clear of stock
         // over its first tool radius, as beside a skin on a shoulder. Stock
         // only the edge meets at the first point may be stock the pass runs
-        // into, which a plunge would leave to be cut at its full depth
-        // (decision record 0770).
+        // into, which a plunge would leave to be cut at its full depth, and
+        // where Largest depth per traverse is set the edge goes no deeper
+        // than that in one move (decision record 0770).
         if here <= goal.height + EPS {
-            let edge_met =
-                self.rapid_stop(b, stock, common, goal, a0) > goal.height + approach + EPS;
+            // How deep the tool's edge would go into the stock beside it.
+            let edge = self.rapid_stop(b, stock, common, goal, a0) - approach - goal.height;
+            let edge_met = edge > EPS;
+            let within_cap = self.feed_cap().is_none_or(|cap| edge <= cap + EPS);
             let runs_clear = || {
                 stock_top_along(b, stock, &path, radius.min(total), self.probe_height)
                     <= goal.height + EPS
             };
-            if !edge_met || (total >= minimum && runs_clear()) {
+            if !edge_met || (total >= minimum && within_cap && runs_clear()) {
                 return plunge(b, stock, common, &head);
             }
         }
@@ -735,6 +738,20 @@ impl<'a> Entry<'a> {
             longest_at(self.ramp_tan).0.min(total),
             self.probe_height,
         );
+        // Where Largest depth per traverse is set, the stock the tool's whole
+        // width meets, its edge included, over the same stretch.
+        let edges = self.feed_cap().map(|cap| {
+            let reach = longest_at(self.ramp_tan).0.min(total);
+            let whole = stock_tops_by(
+                super::footprint_entry,
+                b,
+                stock,
+                &path,
+                reach,
+                self.probe_height,
+            );
+            (whole, cap)
+        });
         let stretch_at = |tan: f64, near: bool| {
             let full = longest_at(tan).0.min(total);
             let (reach, top) = if near {
@@ -742,7 +759,18 @@ impl<'a> Entry<'a> {
             } else {
                 (full, top_within(&tops, full))
             };
-            (reach, here.max(top) + approach)
+            let start = here.max(top) + approach;
+            // The first leg is `s * tan` below the ramp's start at a travel
+            // of `s`, and goes no deeper than the cap into the stock there.
+            let least = edges.as_ref().map_or(f64::NEG_INFINITY, |(whole, cap)| {
+                let past = whole.partition_point(|&(s, _)| s < reach - EPS);
+                whole
+                    .iter()
+                    .take(past + 1)
+                    .map(|&(s, top)| capped_start(top, s.min(reach) * tan, *cap, approach))
+                    .fold(f64::NEG_INFINITY, f64::max)
+            });
+            (reach, start.max(least))
         };
         let what = match shape {
             Shape::Line => "line",
@@ -941,6 +969,16 @@ impl<'a> Entry<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The deepest the feed down to a ramp's start, and the ramp's first
+    /// traverse after it, may cut the stock at the tool's edge in one move:
+    /// the Largest depth per traverse, held to the tool radius as for the
+    /// ramp's own legs, or none where the setting is 0 (decision record
+    /// 0770, the owner's answer).
+    fn feed_cap(&self) -> Option<f64> {
+        (self.depth_setting > 0.0)
+            .then(|| largest_depth_per_traverse(self.tool_radius, self.depth_setting, None, None).0)
     }
 
     /// The height the rapid down to a ramp's `start` at `a` stops at: the
@@ -1153,6 +1191,7 @@ impl<'a> Entry<'a> {
                     head.a.0,
                     sign,
                     self.probe_height,
+                    self.feed_cap(),
                     radius,
                     self.angle_step(radius).to_degrees(),
                 )
@@ -1208,6 +1247,7 @@ impl<'a> Entry<'a> {
                 end,
                 sign,
                 self.probe_height,
+                self.feed_cap(),
             )
         });
         let plan = match planned {
@@ -2133,6 +2173,13 @@ fn stock_top_along(
     top_within(&stock_tops_along(b, stock, path, reach, probe), reach)
 }
 
+/// The lowest a ramp may start so that, `drop` below its start, it goes no
+/// deeper than `cap` into stock standing up to `top` beside the tool: never
+/// more than the approach distance above that stock.
+pub(super) fn capped_start(top: f64, drop: f64, cap: f64, approach: f64) -> f64 {
+    top + (drop - cap).min(approach)
+}
+
 /// The highest of the `tops` of [`stock_tops_along`] that legs `reach` long
 /// may pass: those up to it, and the first past it.
 fn top_within(tops: &[(f64, f64)], reach: f64) -> f64 {
@@ -2176,13 +2223,29 @@ fn stock_tops_along(
     reach: f64,
     probe: f64,
 ) -> Vec<(f64, f64)> {
+    stock_tops_by(super::under_tool_entry, b, stock, path, reach, probe)
+}
+
+/// How far down the tool meets stock at a pose: [`super::under_tool_entry`],
+/// or [`super::footprint_entry`] for its whole width.
+type Meets = fn(&Builder<'_>, View<'_>, AxisPosition, Degrees, f64, f64) -> Option<f64>;
+
+/// [`stock_tops_along`], with the stock met as `meets` finds it.
+fn stock_tops_by(
+    meets: Meets,
+    b: &Builder<'_>,
+    stock: View<'_>,
+    path: &[(AxisPosition, Degrees)],
+    reach: f64,
+    probe: f64,
+) -> Vec<(f64, f64)> {
     let spacing = (0.5 * b.tool_radius).max(1e-3);
     let top_at = |pos: AxisPosition, a: Degrees| {
         let over = AxisPosition {
             height: probe,
             ..pos
         };
-        super::under_tool_entry(b, stock, over, a, probe, 2.0 * probe.abs() + 1.0)
+        meets(b, stock, over, a, probe, 2.0 * probe.abs() + 1.0)
             .map_or(f64::NEG_INFINITY, |d| probe - d)
     };
     let mut tops = Vec::new();

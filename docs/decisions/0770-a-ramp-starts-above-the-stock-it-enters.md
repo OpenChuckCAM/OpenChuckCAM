@@ -31,12 +31,20 @@ The owner's screenshot is the blisk of the #786 owner check, operation 2, face f
 6. **Real stock where the ramp goes in still raises it.** A skin thicker than a quarter of the radius, or an uncut step under the tool, is entered by the ramp from above.
 7. **Nothing new to set.** It holds for every Ramp entry, saved operations included. Plunge, Tangent arc and Descending helix entries and links are unchanged.
 8. **NFR-12.** Nothing here says a program is safe. Generated G-code remains the user's to verify before it is run on a machine.
+9. **Largest depth per traverse, when set, holds the feed too** (the owner's answer, 22 Dec 2026, relayed: "Cap when set"). At 0 nothing here is limited. Above 0, the setting (at most the tool radius, as for the legs) is the deepest the tool's edge may go in one move into the stock its whole width meets, on the straight feed and on the ramp's first traverse:
+   - over a back-and-forth ramp's stretch, the ramp starts no lower than `top(s) + s · tan(angle) - setting` at each travel `s`, where `top(s)` is the highest stock under the whole width there, because the first leg is `s · tan(angle)` lower by then;
+   - round a ring, no lower than the highest such stock plus one turn's drop, less the setting;
+   - on the rotary axis, no lower than the highest such stock less the setting. The turning descent after it is not held to the setting, as before (decision 0695);
+   - never higher than the approach distance above that stock, where a ramp started before this record;
+   - a pass that item 1 would feed straight down beside a skin deeper than the setting is ramped.
 
 ```mermaid
 flowchart TD
   W[Stock under the tool's whole width] --> R[Rapid stops the approach distance above it]
   T[Stock within 3/4 of the radius, less the operation's own cuts] --> N{Any over the first tool radius of the pass?}
-  N -- no --> P[Fed straight down to the pass]
+  N -- no --> E{Largest depth per traverse set, and the skin deeper?}
+  E -- no --> P[Fed straight down to the pass]
+  E -- yes --> H[Ramp starts higher, so no move cuts the skin deeper than the setting]
   R --> P
   N -- yes --> L{Taller stock along the legs?}
   L -- no --> S[Ramp starts the approach distance above it]
@@ -45,7 +53,10 @@ flowchart TD
   M -- yes --> S
   M -- no --> F[Whole stretch, started above the taller stock]
   R --> D[Fed straight down to the ramp's start]
-  S --> D
+  S --> K{Setting above 0?}
+  K -- no --> D
+  K -- yes --> H
+  H --> D
 ```
 
 ## Alternatives considered
@@ -58,7 +69,8 @@ flowchart TD
 
 ## Consequences
 
-- On its way down to the ramp the tool may cut, with its edge and at the plunge feed, a strip up to a quarter of its radius wide (0.375 mm for a 3 mm tool) and as deep as the stock beside it. **This is the part of the rule for the owner to weigh:** a ramp used to descend through such a strip in steps. The largest case seen is the blisk's swarf pass, which now feeds 10.2 mm straight down with the 0.3 mm roughing skin at the tool's side. The ramp notes give the depth per traverse of the ramp, not the depth of this feed.
+- With Largest depth per traverse at 0, its default, the tool may cut on its way down to the ramp, with its edge and at the plunge feed, a strip up to a quarter of its radius wide (0.375 mm for a 3 mm tool) and as deep as the stock beside it. A ramp used to descend through such a strip in steps. The largest case seen is the blisk's swarf pass, which now feeds 10.2 mm straight down with the 0.3 mm roughing skin at the tool's side. The ramp notes give the depth per traverse of the ramp, not the depth of this feed.
+- With the setting above 0 that depth is held (item 9), and ramps are longer. The cap reads the tool's whole width as the rapid does, so where the record cannot show within a cell that a wall beside the tool is already cut, the ramp starts as if the wall were a skin: high, as before this record, less the depth set. That costs time in air, never a deeper cut.
 - Passes stepped over by less than a quarter of the radius beside an earlier pass meet only such a strip, so their ramps are short.
 - Where the legs stop short of taller stock, the pass meets that stock at its full depth, as it does after a plunge. Before, the ramp had cut down through the first part of it.
 - A skin thicker than a quarter of the tool radius still starts the ramp above it.
@@ -90,6 +102,19 @@ Pass 1 stays high under item 6: stock left beside the blade stands under the too
 | Simultaneous, hub floor | 68,773 | 56,033 | 2,114 s | 1,201 s |
 | Swarf, blade wall | 317 | 104 | 95.7 s | 29.4 s |
 
+**The same blisk with Largest depth per traverse at 0.5 mm** (item 9), with and without the cap. The longest straight feed down includes the approach distance of 1 mm.
+
+| Operation | Cut time, no cap | Cut time, cap | Longest feed down, no cap | Longest feed down, cap |
+| --- | --- | --- | --- | --- |
+| Rough | 35,993 s | 55,472 s | 10.29 mm | 1.50 mm (one reported plunge: 3.01 mm) |
+| Face flow, hub floor | 287 s | 377 s | 4.45 mm | 1.50 mm |
+| Pencil, whole part | 413 s | 501 s | 4.26 mm | 1.35 mm |
+| Simultaneous, blade wall | 1,537 s | 1,537 s | 1.05 mm | 1.05 mm |
+| Simultaneous, hub floor | 1,207 s | 1,243 s | 4.18 mm | 1.50 mm |
+| Swarf, blade wall | 25.7 s | 81.4 s | 10.38 mm | 1.26 mm |
+
+The one longer feed is a pass of a single point, plunged as Plunge where no ramp fits asks and named in a note. `simulate` passes, deepest overcut 0.0558 mm as before. With the setting at 0 every program of the three projects is byte-identical with and without the cap.
+
 **The other two projects of the owner check.**
 
 | Operation | Moves before | Moves after | Cut time before | Cut time after |
@@ -111,7 +136,8 @@ Pass 1 stays high under item 6: stock left beside the blade stands under the too
 - `req_op_11_req_op_12_a_ramp_beside_a_shoulder_s_skin_starts_above_the_stock_under_the_tool` (cause 2: a 0.3 mm skin is fed past with the rapid stopped above it; a 0.6 mm skin still starts the ramp above it);
 - `req_op_11_req_op_12_a_ramp_before_taller_stock_starts_above_the_stock_it_enters` (cause 3);
 - `req_op_11_a_ramp_whose_shorter_legs_pass_the_limit_uses_the_whole_stretch` (item 4);
-- `req_op_11_req_op_12_a_pass_that_runs_into_stock_at_the_tool_s_edge_is_ramped` and `req_op_11_a_pass_that_leaves_the_stock_at_the_tool_s_edge_is_fed_straight_down` (item 1: whether a pass is ramped).
+- `req_op_11_req_op_12_a_pass_that_runs_into_stock_at_the_tool_s_edge_is_ramped` and `req_op_11_a_pass_that_leaves_the_stock_at_the_tool_s_edge_is_fed_straight_down` (item 1: whether a pass is ramped);
+- `req_op_11_a_skin_beside_a_ramp_is_cut_no_deeper_than_the_largest_depth_per_traverse`, `req_op_11_a_skin_beside_a_ring_is_cut_no_deeper_than_the_largest_depth_per_traverse`, `req_op_11_a_pass_beside_a_skin_only_is_ramped_when_the_skin_passes_the_set_depth` and `req_op_11_the_feed_to_a_descent_on_the_axis_cuts_no_deeper_than_the_set_depth` (item 9; each fails without it: the skin beside the ramp was cut 6.75 mm deep in one move with 0.5 mm set).
 
 Unit tests: `req_op_11_req_op_12_a_ramp_s_stretch_stops_before_taller_stock`, `req_op_11_legs_stay_within_the_stretch_the_start_was_measured_over` and `req_op_11_legs_are_counted_over_the_stretch_they_use_not_the_whole_pass`.
 
