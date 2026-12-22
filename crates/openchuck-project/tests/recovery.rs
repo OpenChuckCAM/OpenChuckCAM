@@ -195,6 +195,38 @@ fn req_prj_08_single_instance_lock_and_unexpected_termination_discovery() {
     assert_eq!(found.snapshots.len(), 1);
 }
 
+/// The application itself holds the lock for a moment: startup discovery
+/// probes it with a shared lock, and a writer that was dropped releases it
+/// when its worker ends. Neither may cost the opened project its writer, so
+/// opening waits for them (issue #1316).
+#[test]
+fn req_prj_08_a_writer_waits_for_a_lock_that_is_held_for_a_moment() {
+    let folder = Folder::new();
+    drop(Store::open(&folder.0).unwrap());
+    let lock = || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(folder.0.join(".openchuck-recovery/writer.lock"))
+            .unwrap()
+    };
+    for shared in [true, false] {
+        let holder = lock();
+        if shared {
+            holder.try_lock_shared().unwrap();
+        } else {
+            holder.try_lock().unwrap();
+        }
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(holder);
+        });
+        let opened = Store::open(&folder.0);
+        release.join().unwrap();
+        assert!(opened.is_ok(), "shared: {shared}: {:?}", opened.err());
+    }
+}
+
 #[test]
 fn req_prj_08_save_and_clean_exit_preserve_newer_state_and_retained_choices() {
     let folder = Folder::new();

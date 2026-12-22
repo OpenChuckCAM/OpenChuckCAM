@@ -17,27 +17,32 @@ use openchuck_app::settings::SettingsFile;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// A saved project `name`, registered for recovery, whose last session ended
-/// unexpectedly with one checkpoint named "`name` checkpoint".
-pub(super) fn crashed(folder: &Path, config: &Path, name: &str) {
-    file::save(&Project::new(format!("{name} saved")), folder).unwrap();
-    let mut session = Session::open(folder.to_owned(), config.to_owned(), 3).unwrap();
+/// Wait until the recovery writer of `name` owns its folder. A writer that
+/// cannot own it reports a problem once and stops, so it can never become
+/// ready: the wait fails at once with that reason (issue #1316, where it was
+/// dropped and the wait ran to its limit).
+pub(super) fn wait_ready(session: &mut Session, name: &str) {
     // A hang guard only (issue #941): on a loaded runner the session took over 60 s to
     // report Ready, so the limit is 300 s; a real hang still fails.
     let deadline = Instant::now() + crate::testing::wait_limit(300);
-    while !session
-        .poll(Duration::ZERO)
-        .iter()
-        .any(|n| matches!(n, Notice::Ready))
-    {
+    while !session.is_ready() {
+        for notice in session.poll(Duration::ZERO) {
+            if let Notice::Problem(e) = notice {
+                panic!("the recovery writer of {name} stopped: {e}");
+            }
+        }
         assert!(
             Instant::now() < deadline,
             "timed out waiting for the recovery writer of {name} to be ready"
         );
         std::thread::sleep(Duration::from_millis(1));
     }
-    drop(session);
-    // Its own deadline, so a slow readiness above cannot spend this one's budget (issue #1033).
+}
+
+/// Wait until no writer owns the recovery folder of `name`: a dropped one
+/// holds it until its worker ends.
+pub(super) fn wait_released(folder: &Path, name: &str) {
+    // Its own deadline, so a slow wait before it cannot spend this one's budget (issue #1033).
     let deadline = Instant::now() + crate::testing::wait_limit(300);
     while Catalog::read(folder).unwrap().live {
         assert!(
@@ -46,6 +51,18 @@ pub(super) fn crashed(folder: &Path, config: &Path, name: &str) {
         );
         std::thread::sleep(Duration::from_millis(1));
     }
+}
+
+/// A saved project `name`, registered for recovery, whose last session ended
+/// unexpectedly with one checkpoint named "`name` checkpoint".
+pub(super) fn crashed(folder: &Path, config: &Path, name: &str) {
+    file::save(&Project::new(format!("{name} saved")), folder).unwrap();
+    // A project that was open in a rig just dropped may still have its writer (issue #1316).
+    wait_released(folder, name);
+    let mut session = Session::open(folder.to_owned(), config.to_owned(), 3).unwrap();
+    wait_ready(&mut session, name);
+    drop(session);
+    wait_released(folder, name);
     let mut store = Store::open(folder).unwrap();
     let snapshot = Snapshot::capture(
         &Project::new(format!("{name} checkpoint")),

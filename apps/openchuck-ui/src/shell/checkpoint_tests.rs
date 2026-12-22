@@ -4,6 +4,7 @@
 use super::{
     Shell,
     frame_tests::{Rig, temp},
+    open_recovery_tests::{wait_ready, wait_released},
 };
 use openchuck_app::project::recovery::{Catalog, Kind, Snapshot, Store};
 use openchuck_app::settings::SettingsFile;
@@ -19,25 +20,9 @@ pub(super) fn ready_project(name: &str) -> Rig {
     let config = root.join("config");
     file::save(&Project::new("saved"), &project).unwrap();
     let mut session = Session::open(project.clone(), config.clone(), 3).unwrap();
-    let deadline = Instant::now() + crate::testing::wait_limit(60);
-    loop {
-        if session
-            .poll(Duration::ZERO)
-            .iter()
-            .any(|n| matches!(n, Notice::Ready))
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    wait_ready(&mut session, name);
     drop(session);
-    // Its own deadline, so a slow wait above cannot spend this one's budget (issue #1033).
-    let deadline = Instant::now() + crate::testing::wait_limit(60);
-    while Catalog::read(&project).unwrap().live {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    wait_released(&project, name);
     let mut store = Store::open(&project).unwrap();
     for (kind, revision, name) in [
         (Kind::Periodic, 1, "periodic state"),
@@ -287,12 +272,7 @@ fn req_prj_08_req_ui_07_pending_field_text_is_excluded_and_recovery_cancel_prese
     super::pending_edit_tests::type_unconfirmed(&mut rig, "Stepover", "1.6");
     let root = rig.shell.app.as_ref().unwrap().location().to_owned();
     let mut session = Session::open(root.clone(), root.join("test-config"), 3).unwrap();
-    let deadline = Instant::now() + crate::testing::wait_limit(60);
-    while !session.is_ready() {
-        session.poll(Duration::ZERO);
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    wait_ready(&mut session, "the edited project");
     let app = rig.shell.app.as_ref().unwrap();
     session.tick(
         Duration::ZERO,
@@ -324,12 +304,7 @@ fn req_prj_08_req_ui_07_pending_field_text_is_excluded_and_recovery_cancel_prese
         openchuck_app::checkpoints::recover(&root, &choice.id, &choice.metadata.project_id);
     assert!(recovered.is_err()); // another live writer is not crash recovery
     drop(session);
-    // Its own deadline, so a slow wait above cannot spend this one's budget (issue #1033).
-    let deadline = Instant::now() + crate::testing::wait_limit(60);
-    while Catalog::read(&root).unwrap().live {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    wait_released(&root, "the edited project");
     let recovered =
         openchuck_app::checkpoints::recover(&root, &choice.id, &choice.metadata.project_id)
             .unwrap();
