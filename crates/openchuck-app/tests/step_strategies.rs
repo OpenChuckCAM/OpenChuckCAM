@@ -2230,3 +2230,52 @@ fn req_op_28_req_nfr_07_a_note_names_the_tool_centre_beyond_the_face_edge() {
         );
     }
 }
+
+#[test]
+fn req_op_05_req_op_06_simultaneous_finishing_follows_the_notches_of_the_crankshaft() {
+    // Issue #1311: where a pin meets a face across the axis, the ball rests
+    // in a notch, and the exact face nearest its centre changes with the
+    // least move; the plan then followed a normal that jumped by up to 90
+    // degrees and the note on the tilt used read 88.3 degrees, with
+    // 0.2143 mm of material left. The normal is now the direction from the
+    // contact to the ball's centre, a face along the axis is no guide to
+    // the axis, and the plan is steep where the target jumps.
+    let job = Job {
+        part: "crankshaft",
+        transform: vec![TransformStep::CentreOnRotaryAxis],
+        operations: vec![("simultaneous_finishing", vec![])],
+    };
+    let (dir, app, _) = build(&job, "notch");
+    let result = app
+        .regenerate()
+        .unwrap_or_else(|e| panic!("crankshaft: {e}"));
+    let note = result
+        .notes
+        .iter()
+        .find(|m| m.contains("largest tilt used"))
+        .expect("the note on the tilt used");
+    let tilt: f64 = note
+        .split("largest tilt used is ")
+        .nth(1)
+        .and_then(|t| t.split(' ').next())
+        .and_then(|t| t.parse().ok())
+        .expect("the tilt in the note");
+    assert!(tilt < 40.0, "{note}");
+    let warning = result
+        .groups
+        .iter()
+        .flat_map(|g| &g.warnings)
+        .find(|w| w.text.contains("leave up to"));
+    let left: f64 = match warning {
+        None => 0.0,
+        Some(w) => w
+            .text
+            .split("leave up to ")
+            .nth(1)
+            .and_then(|t| t.split(' ').next())
+            .and_then(|t| t.parse().ok())
+            .unwrap_or_else(|| panic!("the amount in the warning: {}", w.text)),
+    };
+    assert!(left < 0.15, "{left}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

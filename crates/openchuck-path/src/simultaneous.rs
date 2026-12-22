@@ -878,6 +878,10 @@ struct Drive {
     phi: f64,
     /// Whether the answer came from an exact face.
     exact: bool,
+    /// Whether the ball touches the part at two surfaces (the notch where a
+    /// pin meets a face across the axis): which of them is nearest changes
+    /// with the least move, so the normal's angle is no guide (issue #1311).
+    ambiguous: bool,
     /// The continuous seed's first drop, along the drive's ray, where it
     /// has been made (a round tip): `Some(None)` where it found nothing, so
     /// the seed does not drop on the same line again (OI-2286).
@@ -930,6 +934,10 @@ struct Node {
     /// The normal's in-plane angle and the tool axis angle, degrees.
     phi_n: f64,
     phi: f64,
+    /// Whether the surface slopes so far along the axis that the normal's
+    /// angle across it is no guide to the tool's (`steep`); the tilt note
+    /// leaves such a pose out, the note on the slope reports it.
+    free: bool,
     /// A tool raised at the middle of a straight move (decision record 0363
     /// item 2), whose axis is the move's, not one chosen for a normal.
     raised: bool,
@@ -3047,6 +3055,114 @@ fn polar(v: Vec3) -> Option<f64> {
     (v.y.abs() > 1e-15 || v.z.abs() > 1e-15).then(|| v.z.atan2(v.y).to_degrees())
 }
 
+/// Whether the drive's surface faces so nearly along the rotary axis that the
+/// polar angle of its normal across the axis says nothing about where the
+/// tool should point: a face across the axis (a web beside a pin) has a
+/// normal along X, whose part across the axis is noise and jumps as the ball
+/// rolls onto or off the face (issue #1311).
+fn faces_along(d: &Drive) -> bool {
+    d.ambiguous || steep(d)
+}
+
+/// Whether the drive's surface slopes more than 60 degrees along the axis.
+fn steep(d: &Drive) -> bool {
+    d.normal.get().y.hypot(d.normal.get().z) < FACES_ALONG
+}
+
+/// The part of a normal across the rotary axis, below which the surface
+/// faces along it (about 10 degrees from the axis).
+const FACES_ALONG: f64 = 0.5;
+
+/// How far the drive may turn across a stretch of free samples for them to
+/// be left to their neighbours, degrees.
+const FREE_SPAN: f64 = 30.0;
+
+/// How far along the part such a stretch may run, mm: on an axial pass the
+/// drive angle does not change, so the length is the only measure.
+const FREE_LENGTH: f64 = 2.0;
+
+/// How far the angle of the drive must change between two neighbouring
+/// samples, beyond twice the largest tilt, to be searched for a jump, degrees.
+const JUMP_MARGIN: f64 = 5.0;
+
+/// How far the ball's centre is moved to test whether its contact is
+/// ambiguous, mm, and the change of the normal's angle that says it is,
+/// degrees.
+const AMBIGUITY_STEP: f64 = 0.05;
+const AMBIGUITY_ANGLE: f64 = 15.0;
+
+/// Halvings of the interval between two samples when locating a jump.
+const JUMP_HALVINGS: usize = 30;
+
+/// The samples of a run with the short stretches `free` marks left to their
+/// neighbours. A stretch of free samples that the drive crosses in no more
+/// than [`FREE_SPAN`] degrees and [`FREE_LENGTH`] mm (`drive` gives each
+/// sample's X and drive angle) is
+/// noise or a notch: between two other samples it is left out, so the plan
+/// runs straight across it; at an end it takes the angle of the nearest other
+/// sample. A longer stretch (a dome's nose, a steep shoulder the drive winds
+/// round several times) keeps its own angles, which turn with the drive, and
+/// the winding the samples already have; the angles stay continuous where
+/// samples were left out.
+fn settle_free(samples: Vec<(f64, f64)>, free: &[bool], drive: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let n = samples.len();
+    let at = |k: usize| drive.get(k).copied().unwrap_or((0.0, 0.0));
+    let is_free = |k: usize| free.get(k) == Some(&true);
+    // For each sample: `Some(replacement)` for what a short free stretch
+    // becomes (`None` inside means left out), absent for kept samples.
+    let mut action: Vec<Option<Option<f64>>> = vec![None; n];
+    let mut k = 0;
+    while k < n {
+        if !is_free(k) {
+            k += 1;
+            continue;
+        }
+        let start = k;
+        while k < n && is_free(k) {
+            k += 1;
+        }
+        // The free stretch is start..k; its neighbours are start - 1 and k.
+        let before = start.checked_sub(1);
+        let after = (k < n).then_some(k);
+        let (first, last) = match (before, after) {
+            (Some(f), Some(t)) => (f, t),
+            (None, Some(t)) => (start, t),
+            (Some(f), None) => (f, n.saturating_sub(1)),
+            (None, None) => continue,
+        };
+        let ((x0, th0), (x1, th1)) = (at(first), at(last));
+        if (th1 - th0).abs() > FREE_SPAN || (x1 - x0).abs() > FREE_LENGTH {
+            continue;
+        }
+        let fill = match (before, after) {
+            (Some(b), _) => samples.get(b).map(|s| s.1),
+            (None, Some(a)) => samples.get(a).map(|s| s.1),
+            (None, None) => None,
+        };
+        let value = match (before, after) {
+            (Some(_), Some(_)) => None,
+            _ => fill,
+        };
+        for slot in action.iter_mut().take(k).skip(start) {
+            *slot = Some(value);
+        }
+    }
+    let mut out: Vec<(f64, f64)> = Vec::with_capacity(n);
+    for (j, &(t, target)) in samples.iter().enumerate() {
+        let target = match action.get(j).copied().flatten() {
+            Some(None) => continue,
+            Some(Some(fill)) => fill,
+            None => target,
+        };
+        let target = match out.last() {
+            Some(&(_, previous)) => near(target, previous),
+            None => target,
+        };
+        out.push((t, target));
+    }
+    out
+}
+
 /// The equivalent of `angle` (degrees) nearest `previous`.
 fn near(angle: f64, previous: f64) -> f64 {
     angle + TURN * ((previous - angle) / TURN).round()
@@ -3093,6 +3209,7 @@ impl<'a> Plan<'a> {
             normal,
             phi,
             exact,
+            ambiguous: false,
             first,
         })
     }
@@ -3113,12 +3230,33 @@ impl<'a> Plan<'a> {
         if let Some(q) = self.input.surface.project(centre)
             && q.position.is_some()
         {
-            let phi = polar(q.normal.get())?;
+            // At an edge of the part the face normal there is one of
+            // several (or their mean) and jumps with the contact; the
+            // direction from the contact to the ball's centre is the normal
+            // the ball touches with, and turns continuously as the ball rolls
+            // round the edge (issue #1311).
+            let normal = match UnitVec3::new(centre - q.point) {
+                Ok(to_centre) if to_centre.get().dot(q.normal.get()) > 0.0 => to_centre,
+                _ => q.normal,
+            };
+            let phi = polar(normal.get())?;
+            // The same, with the centre moved a little either way across the
+            // ray: a different surface nearest says the ball is in a notch.
+            let across = Vec3::new(0.0, -line.axis.get().z, line.axis.get().y) * AMBIGUITY_STEP;
+            let ambiguous = [across, -across].into_iter().any(|d| {
+                self.input
+                    .surface
+                    .project(centre + d)
+                    .and_then(|r| UnitVec3::new(centre + d - r.point).ok())
+                    .and_then(|n| polar(n.get()))
+                    .is_some_and(|other| (near(other, phi) - phi).abs() > AMBIGUITY_ANGLE)
+            });
             return Some(Drive {
                 point: q.point,
-                normal: q.normal,
+                normal,
                 phi,
                 exact: true,
+                ambiguous,
                 first: Some(Some(first)),
             });
         }
@@ -3141,6 +3279,7 @@ impl<'a> Plan<'a> {
             normal,
             phi,
             exact: false,
+            ambiguous: false,
             first: Some(Some(first)),
         })
     }
@@ -3158,6 +3297,7 @@ impl<'a> Plan<'a> {
             normal,
             phi: polar(normal.get()).unwrap_or(0.0),
             exact,
+            ambiguous: false,
             first: None,
         })
     }
@@ -3233,6 +3373,39 @@ impl<'a> Plan<'a> {
         self.axis_plan_from(track, lead, max_tilt, None, findings)
     }
 
+    /// Where the drive's angle jumps between samples `a` and `b` of `track`
+    /// (each a `t` and its drive): the last `t` before the jump and the first
+    /// after it, found by halving towards the larger change, with their drives
+    /// (issue #1311). `None` where a halving finds no surface or a face along
+    /// the axis, whose angle says nothing.
+    fn locate_jump(
+        &self,
+        track: &Track,
+        a: (f64, Drive),
+        b: (f64, Drive),
+    ) -> Option<[(f64, Drive); 2]> {
+        let (mut lo, mut hi) = (a, b);
+        for _ in 0..JUMP_HALVINGS {
+            let t = 0.5 * (lo.0 + hi.0);
+            let (x, th) = track.at(t);
+            let d = self.drive(track, x, th)?;
+            if faces_along(&d) {
+                return None;
+            }
+            let reference = lo.1.phi;
+            let (before, after) = (
+                (near(d.phi, reference) - reference).abs(),
+                (near(hi.1.phi, d.phi) - d.phi).abs(),
+            );
+            if before >= after {
+                hi = (t, d);
+            } else {
+                lo = (t, d);
+            }
+        }
+        Some([lo, hi])
+    }
+
     /// As [`Self::axis_plan`], with the tool's angle at the start of the
     /// track held at `pin` where that is within `max_tilt` of the target
     /// there: a ring starts with the angle the step before it held, so the
@@ -3251,16 +3424,66 @@ impl<'a> Plan<'a> {
             let (x, th) = track.at(*t);
             self.drive(track, x, th)
         });
+        // Where the target jumps between two samples on an exact part (the
+        // ball passing from one face to another), the plan is steep at the jump and level
+        // either side, so the tool is on each surface's normal up to it
+        // (issue #1311).
+        let gaps: Vec<usize> = drives
+            .windows(2)
+            .enumerate()
+            .filter(|(_, pair)| match pair {
+                [Some(a), Some(b)] => {
+                    a.exact
+                        && b.exact
+                        && !faces_along(a)
+                        && !faces_along(b)
+                        && (near(b.phi, a.phi) - a.phi).abs() > 2.0 * max_tilt + JUMP_MARGIN
+                }
+                _ => false,
+            })
+            .map(|(k, _)| k)
+            .collect();
+        let located: Vec<Option<[(f64, Drive); 2]>> = parallel::map_in_order(&gaps, |&k| {
+            let (Some((ta, Some(a))), Some((tb, Some(b)))) = (
+                ts.get(k).zip(drives.get(k)).map(|(t, d)| (*t, *d)),
+                ts.get(k + 1).zip(drives.get(k + 1)).map(|(t, d)| (*t, *d)),
+            ) else {
+                return None;
+            };
+            self.locate_jump(track, (ta, a), (tb, b))
+        });
+        let mut at_gap = gaps.iter().zip(&located).peekable();
+        let mut samples: Vec<(f64, Option<Drive>)> = Vec::with_capacity(ts.len() + 2 * gaps.len());
+        for (k, (t, d)) in ts.iter().zip(&drives).enumerate() {
+            samples.push((*t, *d));
+            if let Some((_, Some([lo, hi]))) = at_gap.next_if(|(g, _)| **g == k) {
+                samples.push((lo.0, Some(lo.1)));
+                samples.push((hi.0, Some(hi.1)));
+            }
+        }
+        let (ts, drives): (Vec<f64>, Vec<Option<Drive>>) = samples.into_iter().unzip();
         let offset = lead * track.travel();
         let mut plan = AxisPlan::default();
         let mut run: Vec<(f64, f64)> = Vec::new();
+        // Which samples of `run` rest on a face that faces along the axis
+        // (`faces_along`): their angle is no guide to the tool's.
+        let mut free: Vec<bool> = Vec::new();
+        let mut drive_angles: Vec<(f64, f64)> = Vec::new();
         // Whether the first run starts at `t = 0` held at the pin.
         let mut pinned = false;
-        let flush = |run: &mut Vec<(f64, f64)>, plan: &mut AxisPlan, pinned: &mut bool| {
+        let flush = |run: &mut Vec<(f64, f64)>,
+                     free: &mut Vec<bool>,
+                     drive_angles: &mut Vec<(f64, f64)>,
+                     plan: &mut AxisPlan,
+                     pinned: &mut bool| {
             if run.is_empty() {
                 return;
             }
-            let samples = std::mem::take(run);
+            let samples = settle_free(
+                std::mem::take(run),
+                &std::mem::take(free),
+                &std::mem::take(drive_angles),
+            );
             if std::mem::take(pinned) {
                 let lo: Vec<f64> = samples
                     .iter()
@@ -3286,7 +3509,7 @@ impl<'a> Plan<'a> {
                         (Some(&(_, previous)), _) => near(target, previous),
                         (None, Some(held)) if *t == 0.0 => {
                             let target = near(target, held);
-                            if (held - target).abs() <= max_tilt {
+                            if (held - target).abs() <= max_tilt || faces_along(d) {
                                 pinned = true;
                                 held
                             } else {
@@ -3295,12 +3518,26 @@ impl<'a> Plan<'a> {
                         }
                         (None, _) => target,
                     };
+                    free.push(faces_along(d) && !(pinned && run.is_empty()));
+                    drive_angles.push(track.at(*t));
                     run.push((*t, target));
                 }
-                None => flush(&mut run, &mut plan, &mut pinned),
+                None => flush(
+                    &mut run,
+                    &mut free,
+                    &mut drive_angles,
+                    &mut plan,
+                    &mut pinned,
+                ),
             }
         }
-        flush(&mut run, &mut plan, &mut pinned);
+        flush(
+            &mut run,
+            &mut free,
+            &mut drive_angles,
+            &mut plan,
+            &mut pinned,
+        );
         plan
     }
 
@@ -3446,6 +3683,7 @@ impl<'a> Plan<'a> {
                 normal: drive.normal,
                 phi_n: near(drive.phi, phi),
                 phi,
+                free: steep(&drive),
                 raised: false,
             }),
             None,
@@ -4674,7 +4912,9 @@ impl<'a> Plan<'a> {
             findings.slope = slope;
             findings.slope_at = Some(n.contact.contact);
         }
-        if !n.raised {
+        // On a face that faces along the axis the normal's angle across it
+        // is no target (issue #1311); the slope above reports it.
+        if !n.raised && !n.free {
             findings.tilt = findings.tilt.max((n.phi - n.phi_n - offset).abs());
         }
     }
@@ -5530,6 +5770,88 @@ mod tests {
             depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0), 0.02)),
             None
         );
+    }
+
+    /// The samples of a run that rest on a face along the axis take no part
+    /// in the plan (issue #1311, OP-06): leading and trailing ones take the
+    /// angle of the nearest other sample, ones between are left out, the
+    /// angles stay continuous, and a run of nothing else keeps its own.
+    #[test]
+    fn req_op_06_samples_on_a_face_along_the_axis_are_left_to_their_neighbours() {
+        let run = vec![
+            (0.0, 50.0),
+            (0.1, 10.0),
+            (0.2, 11.0),
+            (0.3, 80.0),
+            (0.4, 12.0),
+            (0.5, 90.0),
+        ];
+        // Each sample a degree of drive angle on: every stretch is short.
+        let drive: Vec<(f64, f64)> = (0..6).map(|k| (0.0, f64::from(k))).collect();
+        let free = [true, false, false, true, false, true];
+        let settled = settle_free(run.clone(), &free, &drive);
+        let angles: Vec<f64> = settled.iter().map(|s| s.1).collect();
+        assert_eq!(angles, vec![10.0, 10.0, 11.0, 12.0, 12.0]);
+        let ts: Vec<f64> = settled.iter().map(|s| s.0).collect();
+        assert_eq!(ts, vec![0.0, 0.1, 0.2, 0.4, 0.5]);
+        // Angles stay continuous across a turn.
+        let wrapped = settle_free(
+            vec![(0.0, 350.0), (0.1, 99.0), (0.2, 370.0)],
+            &[false, true, false],
+            &[(0.0, 0.0), (0.0, 1.0), (0.0, 2.0)],
+        );
+        assert_eq!(wrapped, vec![(0.0, 350.0), (0.2, 370.0)]);
+        // Nothing but such samples: their own angles.
+        assert_eq!(settle_free(run.clone(), &[true; 6], &drive), run);
+    }
+
+    /// A steep stretch the drive winds round (a dome's nose, a shoulder over
+    /// several turns) keeps its own angles and their winding, at the end of
+    /// a run, in its middle, and after a pinned first sample alone (issue
+    /// #1311, review; OP-06).
+    #[test]
+    fn req_op_06_a_steep_stretch_the_drive_winds_round_keeps_its_angles() {
+        // Four samples a turn: 0, 90, 180, 270 degrees of drive angle on.
+        let drive: Vec<(f64, f64)> = (0..16).map(|k| (0.0, 90.0 * f64::from(k))).collect();
+        let turning: Vec<(f64, f64)> = (0..16)
+            .map(|k| (f64::from(k), 90.0 * f64::from(k)))
+            .collect();
+        // The last twelve are free: a nose.
+        let mut free = vec![false; 4];
+        free.extend([true; 12]);
+        assert_eq!(settle_free(turning.clone(), &free, &drive), turning);
+        // The first twelve: the start of a track.
+        let mut free = vec![true; 12];
+        free.extend([false; 4]);
+        assert_eq!(settle_free(turning.clone(), &free, &drive), turning);
+        // Eight in the middle (two turns): the winding survives.
+        let mut free = vec![false; 4];
+        free.extend([true; 8]);
+        free.extend([false; 4]);
+        assert_eq!(settle_free(turning.clone(), &free, &drive), turning);
+        // A ring pinned at its first sample, the rest steep.
+        let mut free = vec![false];
+        free.extend([true; 15]);
+        assert_eq!(settle_free(turning.clone(), &free, &drive), turning);
+    }
+
+    /// On an axial pass the drive angle is constant, so a steep stretch is
+    /// short only if it is short along the part (issue #1311, review).
+    #[test]
+    fn req_op_06_a_long_steep_stretch_of_an_axial_pass_keeps_its_angles() {
+        let samples: Vec<(f64, f64)> = (0..10)
+            .map(|k| (f64::from(k), if k < 3 { 30.0 } else { 90.0 }))
+            .collect();
+        // One sample a millimetre: the last seven are steep, 6 mm long.
+        let drive: Vec<(f64, f64)> = (0..10).map(|k| (f64::from(k), 0.0)).collect();
+        let mut free = vec![false; 3];
+        free.extend([true; 7]);
+        assert_eq!(settle_free(samples.clone(), &free, &drive), samples);
+        // A stretch of one millimetre is still left to its neighbours.
+        let free = [
+            false, false, false, true, false, false, false, false, false, false,
+        ];
+        assert_eq!(settle_free(samples, &free, &drive).len(), 9);
     }
 
     /// Issue #1206. A cut found over the top face of the cube at its edge
