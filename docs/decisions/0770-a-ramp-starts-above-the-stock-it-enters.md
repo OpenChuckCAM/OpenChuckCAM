@@ -87,7 +87,18 @@ Pass 1 stays high under item 6: stock left beside the blade stands under the too
 | Simultaneous, hub floor | 68,773 | 56,033 | 2,114 s | 1,201 s |
 | Swarf, blade wall | 317 | 104 | 95.7 s | 29.4 s |
 
-`openchuck-cli simulate` on it passes: deepest overcut 0.0558 mm, the swarf pass's known figure and the owner check's, and no rapid removes material.
+**The other two projects of the owner check.**
+
+| Operation | Moves before | Moves after | Cut time before | Cut time after |
+| --- | --- | --- | --- | --- |
+| Crankshaft, rough along | 161,181 | 65,427 | 46,401 s | 18,243 s |
+| Crankshaft, simultaneous spiral | 35,443 | 32,440 | 4,295 s | 3,825 s |
+| Baluster, rough | 20,527 | 17,941 | 2,464 s | 2,173 s |
+| Baluster, finish (helical) | 20,828 | 20,110 | 1,790 s | 1,669 s |
+
+`openchuck-cli simulate` passes on all three, and no rapid removes material. The deepest overcut is the same before and after, at the same place: blisk 0.0558 mm (the swarf pass's known figure), crankshaft 0.0459 mm, baluster 0.0490 mm. The simulation's cell is 0.1 mm.
+
+**Generation time.** The blisk's rough takes 68 to 71 s to generate, 56 to 60 s before (release build, alone on the machine), for less than half the moves. The listed long test of the blisk roughed in rings takes 282 s, 191 s before, on the same machine.
 
 **Tests** (`openchuck-path`, `tests/ramp_above_cut.rs`; each fails on `73d66bff`):
 
