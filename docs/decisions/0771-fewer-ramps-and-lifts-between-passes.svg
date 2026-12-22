@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 800" width="760" height="800" font-family="sans-serif" font-size="12">
+  <title>A link that stays down, the layer its gouge check reads, and a hidden pass cut back</title>
+  <rect width="760" height="800" fill="#ffffff"/>
+  <!-- 1: the link and the stock the two passes meet -->
+  <text x="20" y="22" font-size="14" font-weight="bold">1. The stock a link may meet: the most the two passes meet near it</text>
+  <polygon points="20,190 740,190 740,150 20,150" fill="#e3d9c6" stroke="#444"/>
+  <text x="30" y="175">part</text>
+  <path d="M20 150 L20 112 L110 112 L110 100 L200 100 L200 118 L300 118 L300 106 L430 106 L430 116 L520 116 L520 98 L640 98 L640 112 L740 112 L740 150 Z" fill="#f3e6b3" stroke="#a88a1e"/>
+  <text x="30" y="132">stock left by roughing, uneven</text>
+  <line x1="60" y1="142" x2="270" y2="142" stroke="#1f5fa8" stroke-width="3"/>
+  <text x="66" y="92" fill="#1f5fa8">pass before</text>
+  <line x1="270" y1="142" x2="440" y2="142" stroke="#c62828" stroke-width="3" stroke-dasharray="7 4"/>
+  <text x="300" y="92" fill="#c62828">link at cutting feed</text>
+  <line x1="440" y1="142" x2="700" y2="142" stroke="#1f5fa8" stroke-width="3"/>
+  <text x="540" y="90" fill="#1f5fa8">next pass</text>
+  <line x1="110" y1="60" x2="270" y2="60" stroke="#555"/><line x1="440" y1="60" x2="600" y2="60" stroke="#555"/>
+  <text x="140" y="52">4 tool radii</text><text x="475" y="52">4 tool radii</text>
+  <line x1="110" y1="98" x2="640" y2="98" stroke="#2e7d32" stroke-dasharray="3 3"/>
+  <text x="645" y="70" fill="#2e7d32">limit: the most</text><text x="645" y="84" fill="#2e7d32">either pass meets</text>
+  <text x="20" y="210">Before: the link lifted where its middle met more than its two ends did, 0.01 mm being enough.</text>
+  <!-- 2: the layer -->
+  <text x="20" y="250" font-size="14" font-weight="bold">2. The gouge check looks one thin layer past the stock to leave</text>
+  <rect x="150" y="275" width="26" height="120" fill="#e3d9c6" stroke="#444"/>
+  <text x="112" y="410">thin blade</text>
+  <rect x="150" y="275" width="6" height="120" fill="#c62828" opacity="0.5"/><rect x="170" y="275" width="6" height="120" fill="#c62828" opacity="0.5"/>
+  <circle cx="222" cy="345" r="40" fill="#cfe3f5" stroke="#1f5fa8" stroke-width="1.5"/>
+  <text x="208" y="349" fill="#1f5fa8">ball</text>
+  <text x="275" y="315">Clear of the blade. A search a tool diameter deep also read the</text>
+  <text x="275" y="331">far face, with the ball behind it, as a cut. The layer (red) does not.</text>
+  <rect x="640" y="275" width="26" height="120" fill="#e3d9c6" stroke="#444"/>
+  <rect x="640" y="275" width="6" height="120" fill="#c62828" opacity="0.5"/><rect x="660" y="275" width="6" height="120" fill="#c62828" opacity="0.5"/>
+  <circle cx="676" cy="345" r="40" fill="#cfe3f5" fill-opacity="0.6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="275" y="365">A ball that cuts the blade has to pass through the</text>
+  <text x="275" y="381">layer under its near face, so it is always read.</text>
+  <!-- 3: hidden pass -->
+  <text x="20" y="445" font-size="14" font-weight="bold">3. A hidden pass keeps only what the main passes left</text>
+  <polygon points="20,610 20,560 740,560 740,610" fill="#e3d9c6" stroke="#444"/>
+  <path d="M20 560 L20 548 Q40 560 60 548 Q80 560 100 548 Q120 560 140 548 Q160 560 180 548 Q200 560 220 548 Q240 560 260 548 L285 515 L520 515 L545 548 Q565 560 585 548 Q605 560 625 548 Q645 560 665 548 Q685 560 705 548 Q722 560 740 548 L740 560 Z" fill="#f3e6b3" stroke="#a88a1e"/>
+  <text x="30" y="535">ridge of the stepover: finished</text>
+  <text x="365" y="543">left: more</text>
+  <text x="590" y="535">finished</text>
+  <line x1="20" y1="470" x2="740" y2="470" stroke="#999" stroke-width="3" stroke-dasharray="7 4"/>
+  <text x="24" y="463" fill="#666">hidden pass before</text>
+  <line x1="235" y1="495" x2="570" y2="495" stroke="#1f5fa8" stroke-width="4"/>
+  <text x="330" y="488" fill="#1f5fa8">kept, a tool radius either way</text>
+  <!-- 4: a sharp edge -->
+  <text x="20" y="640" font-size="14" font-weight="bold">4. A sharp edge: the faces alone read more room than there is</text>
+  <rect x="20" y="730" width="200" height="50" fill="#e3d9c6" stroke="#444"/>
+  <text x="30" y="760">part</text>
+  <circle cx="268" cy="709" r="45" fill="#cfe3f5" stroke="#1f5fa8" stroke-width="1.5"/>
+  <circle cx="268" cy="709" r="57" fill="none" stroke="#c62828" stroke-dasharray="4 3"/>
+  <text x="256" y="713" fill="#1f5fa8">ball</text>
+  <line x1="220" y1="730" x2="226.8" y2="727" stroke="#c62828" stroke-width="3"/>
+  <text x="345" y="690">No point of the ball is over the top face, so that face measures nothing,</text>
+  <text x="345" y="706">though the edge is nearer the ball than the stock to leave.</text>
+  <text x="345" y="730" fill="#c62828">The ball grown by the stock to leave (dashed) meets the edge: the link lifts.</text>
+</svg>

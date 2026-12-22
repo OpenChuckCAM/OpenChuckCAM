@@ -1,0 +1,179 @@
+# 0771: Fewer ramps and lifts: links stay down whatever the entry, by a limit taken from the passes they join, and hidden passes cut only what is left (OP-11, OP-12, OP-14, OP-20, OP-29, GC-07, NFR-06, NFR-12; issues #1035, #1167 and #1317)
+
+- **Status:** Proposed on 21 Dec 2026. Waiting for the project owner; nothing here is accepted yet.
+- **Date:** 21 Dec 2026.
+- **Issues:** [#1035](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1035) part C (no new ramp where the link stays down), which the owner held (Q-031) and released on 21 Dec 2026; [#1167](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1167) (short revisits of an area); [#1317](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1317) (links rarely stay down on stock that earlier operations left, OI-2364). None is closed by this record.
+- **Requirements:** OP-11 (entries), OP-14 (links), OP-12 (never cut into the model beyond the tolerance), OP-20 (hidden surfaces), OP-29 (tool load), GC-07 and NFR-06 (determinism), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
+- **Amends:** [0749](0749-links-between-adjacent-passes-stay-down.md) decision item 1 (the entry, the part and the stock conditions), its amendment of 14 Dec 2026 (the stock a link may meet) and its stop after four declined links; [0750](0750-a-ramp-starts-above-what-earlier-passes-left.md) item 9 (part C held); [0368](0368-simultaneous-finishing-of-hidden-surfaces.md) (which hidden passes are cut).
+- **Open items:** closes OI-2336 and OI-2364 (issue #1317) when accepted; raises OI-2370 and OI-2371.
+- **Library API:** no public change; the output changes.
+
+## Context
+
+An entry is the slowest part of a program that has many short passes. A ramp goes down at the plunge feed at a few degrees, so 1 mm of descent takes tens of millimetres of travel. Measured on `main` with ramp entry, the entries are 86% of the blisk's roughing time, 91% of its axial finishing and 87% of the baluster's axial finishing.
+
+Three things made entries that were not needed:
+
+1. **A link was only tried with plunge entry.** With a ramp or a helix the tool always lifted and ramped down again, even where the next pass started a stepover away. Ramp is the default for new roughing (decision 0736).
+2. **On stock an earlier operation left, links almost never stayed down** (issue #1317, OI-2364). A link was declined where its middle met 0.01 mm more stock than its two ends did, and roughed stock is uneven by far more than that. Four declined links in a row then ended the trying for the rest of the operation. Beside a thin blade the gouge check read the blade's far face and declined every link (issue #1235).
+3. **Simultaneous finishing cut finished surface again.** A surface counts as hidden by whether the drive's rays meet it, not by whether the tool reached it. In the project of #1167 (a tree of thin boughs), the round of the ball on the main passes had finished much of what no ray met, and each short pass there had its own lift and entry.
+
+## Decision
+
+![A link and the stock it may meet, the layer the gouge check reads, and a hidden pass cut back](0771-fewer-ramps-and-lifts-between-passes.svg)
+
+```mermaid
+flowchart TD
+  L[Next pass starts within 4 tool radii] --> E{Entry}
+  E -- Tangent arc --> X[Lift, and enter as before]
+  E -- Plunge --> K
+  E -- Ramp or helix --> D{Link descends no more steeply than the ramp angle?}
+  D -- no --> X
+  D -- yes --> K{Clear of held regions?}
+  K -- no --> X
+  K -- yes --> T{One tool drop a sample: could it be clear of the part?}
+  T -- no --> X
+  T -- yes --> S{Stock no more than the two passes meet near it, plus the tolerance?}
+  S -- no --> X
+  S -- yes --> N{Tool grown by the stock to leave clear of sharp edges?}
+  N -- no --> X
+  N -- yes --> G{Gap proof over the whole move}
+  G -- not proven --> C[Count it] --> X
+  G -- proven --> M[One move at the cutting feed, going down no faster than a plunge; no entry]
+```
+
+1. **Any entry but the tangent arc may be replaced by a link that stays down.** The pass it reaches has no ramp, helix or plunge. With ramp or helix entry the link goes down no more steeply than the ramp angle, so a tool that cannot plunge is never asked to. A tangent arc is chosen for the mark it leaves on the surface, so it stays.
+2. **The gouge check looks four tolerances past the stock to leave**, not a tool diameter. A tool that cuts the part passes through the layer just below its surface, so it is always read; a wall thinner than the tool no longer reads as material the tool stands in. On a STEP part the check looks at least four times the tessellation's own error, up to a tool diameter: a gap query refines the triangles to a quarter of what it looks at, and refining the tree of #1167 to 0.01 mm ran for over 40 minutes without finishing. Looking farther can only decline a link. The link leaves the operation's stock to leave, less the tolerance, all along. Where an end itself leaves less, both ends must agree within the tolerance and the link comes no nearer than the nearer one.
+   **Sharp edges are checked apart**, with the tool grown by the stock to leave, as the passes themselves are placed. The gap query measures each face along its own normal, over that face, so it proves that the tool does not enter the part, but not how near it passes outside an edge (part 4 of the figure). Without this check, a roughing link past the corner of a cube left 0.71 mm there of the 0.8 mm asked for. 0749 has the same gap, and rarely met it.
+3. **A link may meet as much stock as the two passes it joins meet within 4 tool radii of it**, plus the tolerance. That stock is read by rays only, which find only material that is there, so the limit is never set too high. The link's own reading keeps the bounds of issue #1215, which are never too low.
+4. **Only a failed gouge proof counts towards giving up**, and the operation stops trying once those outnumber the links that stayed down by more than 16. The cheap checks come first (one tool drop a sample, then the stock), and one part of the proof may split into at most 2,000 pieces.
+5. **A hidden pass is cut back to what the main passes left.** The surface is measured along the pass, across the strip it is there to finish. A stretch is finished where a main pass came within the stock to leave, the tolerance and the ridge of the stepover, `stepover² / (8 × radius)`. Stretches left are kept with a tool radius either side. A finished stretch under 4 tool radii between two kept ones is cut through, since stepping over it would save nothing. A note says how much was not cut again.
+
+6. **A link goes down no faster than the plunge feed**, since it takes the place of a plunge. 0749 held only roughing's links to it.
+
+### Safety
+
+- **Gouges.** Every link is proven over its whole length, the turn of A included, by the gap query of decision 0729. A link that cannot be proven lifts. The collision oracle is still asked.
+- **Stock to leave.** A link leaves it, less one and a half tolerances, at sharp edges as on faces. One older limit stays, OI-2370: a link between two selections with a small stock to leave can cross a selection with a larger one, over at most 4 tool radii, and leave only the smaller amount there. It does not cut the part.
+- **Tool load.** The link cuts no deeper than the passes beside it already do. It can cut at full width where they cut a stepover, as the first pass into a layer and a ramp do, over at most 4 tool radii. Roughing links lie at the depth of their layer. Limit tool load (OP-29) shapes the passes and not the links, as before.
+- **Surface.** The hidden passes left out leave at most the ridge the operation's own stepover leaves between two passes.
+- The program is still the user's to verify (NFR-12).
+
+## Options considered
+
+| Question | Option | Result |
+| --- | --- | --- |
+| Stock a link may meet | The two ends plus the tolerance (0749, today) | Almost no link stays down on roughed stock |
+| | The ends plus one cell of the stock model (0.1 mm) | A number about the model and not the cut; a quarter of the baluster's declined links are over it |
+| | **The most the two passes meet near the link** | Taken: the tool is already loaded that much there |
+| Giving up | Four declined in a row (0749, today) | Ends early: 16 of 372 allowed links on the crankshaft |
+| | Never | The adaptive roughing test takes 148 s against 89 s, for links that cannot be proven |
+| | **More than 16 failed proofs beyond the links made** | Taken |
+| Reach of a link | 10 times longer (40 tool radii) | The blisk's roughing gains nothing (0 of 926 links); the baluster's saves 8 of 84 ramps, 3.6% of its time |
+| | **4 tool radii (0749, today)** | Kept: the tool load of a long full-width link is not worth it |
+| Short revisits (#1167) | Join the passes that adaptive spacing adds to the pass beside them | Built and measured. It moves 4 of 1,126 passes on the blisk, 1 of 1,470 on the crankshaft, none of 69 on the baluster's helical finishing, 86 of 1,126 on the blisk with ramps and 16 of 344 on the baluster with ramps, where it saves 2.9%. It changes the order of cutting and needs a breaking field on `Pass`. Not taken |
+| | Drop small added passes | The same as a larger **Allowed excess**, which the user already sets. Not taken |
+| | **Cut hidden passes back to what is left** | Taken: it is where #1167's revisits are |
+
+## Figures
+
+The same projects on `main` and with the change. Machining times are the program's own estimate. Generation times are single runs with nothing else on a 4-core machine and vary by about a fifth between runs. The projects, the program that measured them and every line are in [the archive folder](../archive/0771-fewer-ramps-and-lifts/README.md). A dash marks runs made beside other work, whose times are no measure. An operation's lifts are how often it leaves the cut to reach its next pass, each with an entry after it.
+
+**The project of #1167** (STEP, plunge entry):
+
+| Operation | Lifts | Links that stay down | Machining time, s | Generation, s |
+| --- | --- | --- | --- | --- |
+| End facing | 84 → 84 | 0 → 0 | 524 → 524 | 15 → 20 |
+| Rough | 1,995 → 1,382 | 16 → 603 | 9,324 → 8,482 | 206 → 248 |
+| Semi-finish (simultaneous) | 500 → 219 | 0 → 108 | 7,072 → 5,942 | 164 → 206 |
+| Boughs (face flow) | 27 → 26 | 0 → 1 | 2,321 → 2,320 | 145 → 106 |
+| Trunk and loop (simultaneous) | 240 → 117 | 0 → 123 | 1,908 → 1,776 | 444 → 325 |
+| **All** | **2,846 → 1,828** | 16 → 835 | **21,149 → 19,044** | 972 → 897 |
+
+**Ramp entry:**
+
+| Part and operation | Ramps | Lifts | Links that stay down | Machining, s | Generation, s |
+| --- | --- | --- | --- | --- | --- |
+| Baluster, rotary roughing | 84 → 84 | 110 → 107 | 0 → 3 | 3,252 → 3,251 | 8 → 10 |
+| Baluster, axial finishing | 515 → 345 | 516 → 346 | 0 → 170 | 24,157 → 17,258 | 265 → 208 |
+| Baluster, helical finishing | 86 → 81 | 101 → 95 | 0 → 6 | 7,916 → 7,567 | - |
+| Blisk, rotary roughing | 918 → 918 | 926 → 926 | 0 → 0 | 25,890 → 25,890 | - |
+| Blisk, axial finishing | 1,427 → 1,156 | 1,441 → 1,169 | 0 → 272 | 88,946 → 73,549 | - |
+| Blisk, helical finishing | 596 → 558 | 614 → 574 | 0 → 40 | 52,061 → 49,411 | - |
+| Crankshaft, rotary roughing | 502 → 501 | 608 → 607 | 0 → 1 | 26,985 → 26,973 | - |
+| Crankshaft, axial finishing | 1,824 → 1,142 | 1,864 → 1,175 | 0 → 680 | 87,113 → 52,230 | - |
+
+**Plunge entry:**
+
+| Part and operation | Lifts | Links that stay down | Machining, s | Generation, s |
+| --- | --- | --- | --- | --- |
+| Baluster, rotary roughing | 110 → 103 | 0 → 7 | 1,852 → 1,847 | 7 → 6 |
+| Baluster, axial finishing | 350 → 243 | 166 → 273 | 3,046 → 2,756 | 51 → 61 |
+| Baluster, helical finishing | 101 → 89 | 0 → 12 | 4,562 → 4,542 | 31 → 39 |
+| Baluster, simultaneous finishing | 2 → 2 | 0 → 0 | 1,656 → 1,656 | 14 → 18 |
+| Blisk, rotary roughing | 926 → 926 | 0 → 0 | 4,618 → 4,618 | 20 → 24 |
+| Blisk, axial finishing | 1,441 → 1,020 | 0 → 421 | 9,295 → 8,569 | 157 → 208 |
+| Blisk, helical finishing | 614 → 553 | 0 → 61 | 10,503 → 10,416 | - |
+| Blisk, simultaneous finishing | 602 → 566 | 0 → 20 | 13,371 → 12,926 | - |
+| Crankshaft, rotary roughing | 608 → 606 | 0 → 2 | 7,766 → 7,765 | 76 → 64 |
+| Crankshaft, axial finishing | 1,851 → 1,103 | 13 → 752 | 7,492 → 6,230 | 108 → 287 |
+| Crankshaft, helical finishing | 1,437 → 1,387 | 0 → 50 | 12,835 → 12,724 | - |
+| Crankshaft, simultaneous finishing | 107 → 14 | 0 → 1 | 2,078 → 1,672 | - |
+| Blisk (STEP), rotary roughing | 925 → 925 | 0 → 0 | 4,600 → 4,600 | 34 → 28 |
+| Blisk (STEP), axial finishing | 3,873 → 3,319 | 4 → 558 | 19,053 → 18,128 | 197 → 196 |
+| Crankshaft (STEP), rotary roughing | 600 → 598 | 0 → 2 | 7,762 → 7,761 | 105 → 64 |
+| Crankshaft (STEP), axial finishing | 2,419 → 1,257 | 18 → 1,171 | 8,661 → 6,822 | 157 → 339 |
+
+What they show:
+
+- Finishing on stock that roughing left gains most, which is what #1317 asked for.
+- Roughing the blisk, the baluster and the crankshaft hardly changes, since their passes start out of a link's reach. Roughing the tree does.
+- **Generation takes longer where many links are proven**: two to three times as long for the crankshaft's axial finishing. Each link that stays down costs a proof, and so does each one that fails it.
+
+## Consequences
+
+- Programs change for rotary roughing, for finishing with **Links between passes** on **Stay low where clear**, and for simultaneous finishing of parts with hidden surfaces. **Retract to the clearance** on a part with no hidden surface is unchanged.
+- No new setting and no project schema change.
+- The tutorial's program changes by 13 s of 1 h 21 min. The guide's screenshots of it, and the counts read from them, wait for a re-capture (OI-2371).
+- **What is left.** Most of the blisk's roughing ramps start a pass in another channel between blades, out of a link's reach. Only another order of the passes would remove them.
+
+## Verification
+
+22 Dec 2026, a 4-core Linux container, on the final code of the change.
+
+**Tests written for it** (`openchuck-path`):
+
+| What must hold | Tests |
+| --- | --- |
+| A pass whose link stays down has no ramp; a lead keeps its arc; a pass out of reach still ramps | `req_op_11_req_op_14_a_pass_whose_link_stays_down_has_no_ramp`, `req_op_11_a_pass_entered_by_a_lead_keeps_it`, `req_op_11_req_op_14_a_ramped_pass_out_of_reach_still_ramps` |
+| A link meets no more stock than the passes beside it; a link that cannot stay down does not stop the later ones | `req_op_14_req_sim_06_a_link_cuts_no_more_than_the_passes_beside_it_do`, `req_op_14_req_gc_07_a_link_that_cannot_stay_down_does_not_stop_the_later_ones` |
+| A thin wall beside the tool is no hindrance, and one across the way is never cut | `req_op_14_req_op_12_a_link_along_a_wall_thinner_than_the_tool_stays_down`, `req_op_12_req_nfr_12_a_link_through_a_thin_wall_is_not_kept_down` |
+| The stock to leave holds all along, and at a sharp edge | `req_op_12_req_op_14_a_link_leaves_the_stock_to_leave_all_along`, `req_op_11_req_op_12_a_link_leaves_the_stock_to_leave_at_a_sharp_edge` |
+| A link goes down no faster than a plunge | `req_op_14_a_link_goes_down_no_faster_than_the_plunge_feed` |
+| The gouge check asks for no finer tessellation of a STEP part | `req_nfr_04_req_op_12_the_gouge_check_of_a_link_asks_for_no_finer_tessellation` |
+| Hidden passes do not cut again what the main passes finished | `req_op_20_req_op_14_hidden_passes_do_not_cut_again_what_the_main_passes_finished`, and the unit tests of `simultaneous/left_over.rs` |
+
+**Existing tests.** All of `openchuck-path` passes (331 unit and 1,118 integration tests). Of the other crates' tests, three in `openchuck-app` failed at first and pass now:
+
+- `req_op_11_req_op_03_roughing_leaves_at_least_the_largest_and_finishing_each_its_own` found the sharp edge of decision item 2. The code was changed, not the test.
+- The golden program of the tutorial baluster was read line by line and written again. That reading found the descents of decision item 6.
+- `req_op_29_req_sim_16_a_new_simultaneous_finish_on_the_crankshaft_blank_is_relieved` expected a note on short heavy stretches that lay on hidden passes no longer cut. The simulation finds the same 74 stretches over the limit and the same heaviest cut as on `main`. The test now asks for the warning about those.
+
+In `openchuck-path`, the two pass order tests on the crankshaft use a stepover of 0.5 mm in place of 1 mm, since at 1 mm the main passes finish 246 of the 271 mm of hidden passes and leave nothing to order. The comparison path of the A counter test in `tests/roughing.rs` now lifts where the real one must. An A axis with limits no longer lifts for a reset it never makes.
+
+**Simulation of the real parts**, `main` and the change, `openchuck-cli simulate` with a 0.1 mm cell:
+
+| Part and finish | Heaviest cut, finish (mm²; limit 6.35) | Stretches over the limit | Deepest overcut (mm) | Most material left (mm) |
+| --- | --- | --- | --- | --- |
+| Baluster, axial, ramp | 3.88 → 3.88 | 0 → 0 | 0.0507 → 0.0507 | 0.8585 → 0.8585 |
+| Baluster, helical, plunge | 4.33 → 4.33 | 0 → 0 | 0.0495 → 0.0495 | 0.9237 → 0.9237 |
+| Blisk, axial, plunge | 4.45 → 4.45 | 0 → 0 | 0.0546 → 0.0546 | at least 3.0 → at least 3.0 |
+| Crankshaft, axial, plunge | 1.95 → 1.95 | 0 → 0 | 0.0427 → 0.0427 | 1.3362 → 1.3362 |
+| Crankshaft, simultaneous, plunge | 6.63 → 5.91 | 13 → 0 | 0.0459 → 0.0459 | 2.0 → 2.0 |
+| The project of #1167, semi-finish | 1.83 → 1.83 | 0 → 0 | 0.0993 → 0.0993 (whole job) | 0.3948 → 0.3948 (whole job) |
+
+In the project of #1167, *Trunk and loop* goes from 0.26 to 0.27 mm² and *Boughs* stays at 0.36 mm². The heaviest cut of the roughing is the same in every project. The deepest overcut and the most material left are at the same points before and after, so no link or shortened pass is the worst place of any part. The crankshaft and blisk with ramp entry were measured for ramps and time, but not simulated.
+
+**Other checks:** `cargo fmt`, `cargo clippy --workspace --all-targets`, `cargo xtask records`, `numbering`, `deps`, `licences` and `trace`, and `cargo semver-checks` on the four library crates, which asks for no version bump. COVERAGE
+
+**Not verified:** nothing was cut on a machine. Generation times are single runs. The app tests were run in full before the last two fixes (decision items 2, sharp edges, and 6), and after them only the three tests above.

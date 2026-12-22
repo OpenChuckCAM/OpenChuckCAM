@@ -640,6 +640,55 @@ fn req_op_20_blades_without_a_hub_are_finished_on_both_sides() {
 }
 
 #[test]
+fn req_op_20_req_op_14_hidden_passes_do_not_cut_again_what_the_main_passes_finished() {
+    // Issue #1167, decision record 0771: the semi-finishing of the issue's
+    // project (0.8 mm stepover, 0.2 mm left, a 3.175 mm ball) on blades. The
+    // main passes finish part of their sides, so the passes of their own
+    // there leave that out, say so, and still leave no more than the stock
+    // to leave and the ridge of the stepover anywhere on the sides.
+    const LEAVE: f64 = 0.2;
+    const STEP: f64 = 0.8;
+    let blades: Vec<Vec<(f64, f64)>> = [90.0, 210.0, 330.0]
+        .iter()
+        .map(|a| blade(*a, 3.0, 12.0, 2.0))
+        .collect();
+    let mesh = join(
+        &blades
+            .iter()
+            .map(|b| prism(b, 0.0, 15.0, 30))
+            .collect::<Vec<_>>(),
+    );
+    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 16.0, &ball(DIAMETER));
+    let path = generate_on(
+        &f,
+        &f.input(),
+        &[(names::STEPOVER, STEP), (names::STOCK_TO_LEAVE, LEAVE)],
+    );
+    let note = path
+        .notices
+        .iter()
+        .find(|n| n.text.contains("already finish"))
+        .unwrap_or_else(|| panic!("no note: {:?}", path.notices));
+    assert!(!note.is_warning());
+    assert!(note.text.contains("are not cut again"), "{}", note.text);
+    let outline = Outline::new(&f.tool);
+    let poses = poses_along(&path, &f.rotary, 4);
+    let ridge = TOLERANCE + STEP * STEP / (4.0 * DIAMETER);
+    for (k, b) in blades.iter().enumerate() {
+        let side = |p: (f64, f64), q: (f64, f64)| {
+            let lerp = |t: f64| (p.0 + t * (q.0 - p.0), p.1 + t * (q.1 - p.1));
+            on_segment(lerp(2.0 / 9.0), lerp(8.0 / 9.0), (3.0, 12.0), 0.25)
+        };
+        let mut points = side(b[0], b[1]);
+        points.extend(side(b[3], b[2]));
+        let (most, deepest) = extremes(&left_on(&outline, &poses, &points, 1.0));
+        eprintln!("blade {k}: {deepest:.4} to {most:.4} mm left, ridge {ridge:.4}");
+        assert!(most <= LEAVE + ridge + TOLERANCE, "blade {k}: {most}");
+        assert!(deepest >= LEAVE - TOLERANCE, "blade {k}: {deepest}");
+    }
+}
+
+#[test]
 fn req_op_20_a_wall_needing_more_lean_than_the_limit_is_reported_with_its_parameter() {
     // The keyway's walls need the tool to lean far from their normal (the
     // side of the tool); a limit of 30 degrees leaves them, and says which

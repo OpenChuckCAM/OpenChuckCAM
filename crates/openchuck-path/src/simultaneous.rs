@@ -88,6 +88,7 @@ use crate::strategy::{CutPoint, Pass, Strategy, StrategyInput, StrategyOutput};
 pub use crate::helical::{CHORD_FACTOR, CONSTRAINED_SPACING};
 
 pub(crate) mod hidden;
+mod left_over;
 
 /// The registry name of [`SimultaneousFinishing`].
 pub const NAME: &str = "simultaneous_finishing";
@@ -159,6 +160,9 @@ const MIN_ALONG: f64 = 0.5;
 /// How many times a move that still cuts in after [`MAX_DEPTH`] halvings
 /// may be kept as two moves through the raised tool at its middle.
 const RAISES: u32 = 12;
+
+/// The least length of hidden passes not cut again that is worth a note, mm.
+const MIN_NOTED_SAVING: f64 = 1.0;
 
 /// How many times the limit of an allowed region is bisected.
 const EDGE_STEPS: u32 = 12;
@@ -1527,9 +1531,40 @@ fn run(
         );
         Ok(Some((cut, found)))
     });
+    // Each is cut back to what the passes before it left: much of what no
+    // ray meets is finished by the round of the tool on the main passes
+    // (issue #1167, decision record 0771).
+    let mut cuts = cuts.into_iter().collect::<Result<Vec<_>>>()?;
+    let (mut made, mut cut_back, mut ridge) = (0.0, 0.0, 0.0);
+    if cuts.iter().flatten().any(|c| !c.0.is_empty()) {
+        let _timing = context.time_stage("left over");
+        let left = left_over::LeftOver::new(
+            input.rotary,
+            input.tool,
+            passes.iter().chain(groups.iter().flatten()),
+            hidden::Slicer::new(input.surface.tessellation()),
+            (stepover, leave, tolerance),
+        );
+        ridge = left.ridge;
+        let kept: Vec<Result<Vec<Pass>>> = parallel::map_each_in_order(&indices, |&k| {
+            context.check_cancelled()?;
+            let (Some(Some((cut, _))), Some(c)) = (cuts.get(k), plan.contours.get(k)) else {
+                return Ok(Vec::new());
+            };
+            Ok(cut.iter().flat_map(|p| left.cut_back(c.x, p)).collect())
+        });
+        for (cut, kept) in cuts.iter_mut().zip(kept) {
+            let kept = kept?;
+            if let Some((cut, _)) = cut {
+                made += cut.iter().map(left_over::length).sum::<f64>();
+                *cut = kept;
+                cut_back += cut.iter().map(left_over::length).sum::<f64>();
+            }
+        }
+    }
     let mut area = None;
     for (k, cut) in cuts.into_iter().enumerate() {
-        let Some((cut, found)) = cut? else {
+        let Some((cut, found)) = cut else {
             continue;
         };
         let Some(c) = plan.contours.get(k) else {
@@ -1614,7 +1649,7 @@ fn run(
     notes.extend(ring_note);
     notes.extend(faces::note(&turned));
     let mut hidden_warning = None;
-    if findings.lean_at.is_some() {
+    if findings.lean_at.is_some() && (cut_back > 0.0 || made <= 0.0) {
         let shank = if plan.body.is_some() {
             "the shank, wider than the cutting part, is kept clear of the part, as on every pass"
         } else {
@@ -1644,6 +1679,29 @@ fn run(
                 xp2 = crate::words::n(hidden_x.1)
             ))
             .about(topic::TOOL_HOLDER),
+        );
+    }
+    if made - cut_back > MIN_NOTED_SAVING {
+        // Said after the passes' own note, or in place of it where the main
+        // passes left nothing for them.
+        let to = format!("to within {ridge:.3} mm of the stock to leave");
+        notes.push(
+            Notice::information(if cut_back > 0.0 {
+                format!(
+                    "the main passes already finish part of the surfaces hidden from the drive, \
+                     {to}: {:.0} of the {made:.0} mm of the passes of their own there are not \
+                     cut again",
+                    made - cut_back
+                )
+            } else {
+                format!(
+                    "the main passes already finish the surfaces hidden from the drive between \
+                     {xp1} and {xp2}, {to}, so these get no passes of their own",
+                    xp1 = crate::words::x(hidden_x.0),
+                    xp2 = crate::words::n(hidden_x.1)
+                )
+            })
+            .about(topic::HIDDEN_SURFACES),
         );
     }
     let shank_breaks = places(std::mem::take(&mut findings.shank_breaks));

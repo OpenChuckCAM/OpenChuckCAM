@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (issues #1035, #1167 and #1317; decision 0771, accepted; not breaking, output change)
+
+- **Changed, output change (links that stay down; issue #1035 part C):** a link between adjacent passes may stay down with ramp and helix entry, not only with plunge entry; the pass it reaches has no entry, and the link descends no more steeply than the ramp angle. Tangent-arc entry keeps its lifts.
+- **Changed, output change (links that stay down; issue #1317):** the gouge proof looks no further than four tolerances past the stock to leave, so a thin wall beside the tool does not read as material it stands in; the stock a link may meet is the most the two passes it joins meet within four tool radii of it, plus the tolerance, not only what its two ends meet; a link is ruled out by one tool drop for each sample before any gap query; and only links whose gouge proof failed count towards giving up, at 16 more than have stayed down (it was four declined in a row for any reason).
+- **Fixed, output change (links that stay down):** a link leaves the stock to leave outside a sharp edge of the part as well as over its faces, and goes down no faster than the plunge feed in finishing as in roughing.
+- **Changed, output change (simultaneous finishing of hidden surfaces; issue #1167):** each hidden pass is cut back to the stretches where the main passes left more than the stock to leave, the tolerance and the ridge of the stepover, with a tool radius either side. A finished stretch shorter than four tool radii between two that are kept is cut through. A note (topic `HIDDEN_SURFACES`) says how much is not cut again.
+
 ## 0.94.0 (issue #1309; decision 0772, accepted; breaking, output change only with the new setting on)
 
 - **Changed (breaking):** `assemble::UnreachedReason` gains `BelowLowestTip { lift }`, an area left because its tip was held at the operation's Lowest tip Z (`lift`, the largest lift in it, in mm). A host that matches the enum exhaustively adds the arm.

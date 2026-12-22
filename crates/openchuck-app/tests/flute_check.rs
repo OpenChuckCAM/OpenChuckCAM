@@ -824,16 +824,19 @@ fn req_op_29_req_sim_16_a_new_simultaneous_finish_on_the_crankshaft_blank_is_rel
     );
     // Measured on 8 Dec 2026: off, 907 of 2,210 stretches past the 12.70
     // mm² limit, the heaviest 92.81 mm²; on, 66 of 62,823, the heaviest
-    // 26.06 mm², in short stretches the relief leaves and warns of.
+    // 26.06 mm². On 22 Dec 2026: 944 of 1,715, and 74 of 56,487.
     assert!(5 * on < off, "off {off}, on {on}");
     assert!(
         2.0 * on_heaviest < off_heaviest,
         "off {off_heaviest}, on {on_heaviest}"
     );
+    // The short stretches the relief left lay on passes over hidden surfaces
+    // that the main passes had finished, and those are no longer cut
+    // (decision record 0771); what is still heavy is warned of by its load.
     assert!(
         warnings
             .iter()
-            .any(|w| w.contains("shorter than three tool diameters")),
+            .any(|w| w.contains("stretches of the path have a cut section")),
         "{warnings:?}"
     );
     assert!(

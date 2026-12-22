@@ -363,7 +363,7 @@ impl Chain {
     }
 
     /// The point of the chain nearest `p`, and its distance.
-    fn nearest(&self, p: Point3) -> Option<(Point3, f64)> {
+    pub(super) fn nearest(&self, p: Point3) -> Option<(Point3, f64)> {
         let n = self.points.len();
         let segs = if self.closed { n } else { n.saturating_sub(1) };
         let mut best: Option<(Point3, f64)> = None;
