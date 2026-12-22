@@ -23,7 +23,7 @@ The owner's screenshot is the blisk of the #786 owner check, operation 2, face f
 
 ## Decision
 
-1. **Under the tool means within three quarters of the cutting radius of its axis.** A ramp starts the approach distance above the highest stock there, over the stretch its legs use. Stock that only the outer quarter meets does not raise it.
+1. **Under the tool means within three quarters of the cutting radius of its axis.** A ramp starts the approach distance above the highest stock there, over the stretch its legs use. Stock that only the outer quarter meets does not raise it. Whether a pass is ramped at all is judged the same way, over at least its first tool radius of travel and not at its first point only: where only the tool's edge is over stock at the first point and the pass runs into that stock, it is ramped from above it. Where the pass stays clear of it, there is nothing to ramp into, and the tool is fed straight down beside it.
 2. **The rapid is not lowered with it.** It stops the approach distance above everything the tool's whole width may touch, read as before (decision 0750), or at the ramp's start where that is higher. From there the tool is fed straight down, at the plunge feed, to the ramp's start. What the edge meets on the way, at most a strip a quarter of the radius wide, is cut by the tool's side.
 3. **The cut record is still read as a bound within that reach.** Tops over discs are read out to three quarters of the radius, or less where a cell of the record's grid could not show a slot of the tool's own width to be cut, or where the tool is steeper than 45 degrees over a cell. A tool that is that steep from its tip keeps the whole reach. Where the record gives no top over the tool, the start is the whole width's, as before.
 4. **Legs stop short of taller stock.** The legs use the longest stretch over which the stock stands no more than half the approach distance higher than over the first tool radius of the pass. They are never shorter than the tool radius where the path allows it. Where the shorter legs would pass the limits on a ramp's legs or moves, the whole stretch is used as before.
@@ -35,7 +35,10 @@ The owner's screenshot is the blisk of the #786 owner check, operation 2, face f
 ```mermaid
 flowchart TD
   W[Stock under the tool's whole width] --> R[Rapid stops the approach distance above it]
-  T[Stock within 3/4 of the radius, less the operation's own cuts] --> L{Taller stock along the legs?}
+  T[Stock within 3/4 of the radius, less the operation's own cuts] --> N{Any over the first tool radius of the pass?}
+  N -- no --> P[Fed straight down to the pass]
+  R --> P
+  N -- yes --> L{Taller stock along the legs?}
   L -- no --> S[Ramp starts the approach distance above it]
   L -- yes --> C[Legs cut short, at least the tool radius]
   C --> M{Within the limits on legs and moves?}
@@ -80,7 +83,7 @@ Pass 1 stays high under item 6: stock left beside the blade stands under the too
 
 | Operation | Moves before | Moves after | Cut time before | Cut time after |
 | --- | --- | --- | --- | --- |
-| Rough | 191,050 | 99,175 | 87,970 s | 42,267 s |
+| Rough | 191,050 | 99,439 | 87,970 s | 42,401 s |
 | Face flow, hub floor | 8,204 | 4,581 | 699 s | 329 s |
 | Pencil, whole part | 11,249 | 5,611 | 972 s | 436 s |
 | Simultaneous, blade wall | 20,117 | 16,647 | 4,037 s | 3,236 s |
@@ -91,7 +94,7 @@ Pass 1 stays high under item 6: stock left beside the blade stands under the too
 
 | Operation | Moves before | Moves after | Cut time before | Cut time after |
 | --- | --- | --- | --- | --- |
-| Crankshaft, rough along | 161,181 | 65,427 | 46,401 s | 18,243 s |
+| Crankshaft, rough along | 161,181 | 65,431 | 46,401 s | 18,245 s |
 | Crankshaft, simultaneous spiral | 35,443 | 32,440 | 4,295 s | 3,825 s |
 | Baluster, rough | 20,527 | 17,941 | 2,464 s | 2,173 s |
 | Baluster, finish (helical) | 20,828 | 20,110 | 1,790 s | 1,669 s |
@@ -102,11 +105,13 @@ Pass 1 stays high under item 6: stock left beside the blade stands under the too
 
 **Generation time.** The blisk's rough takes 68 to 71 s to generate, 56 to 60 s before (release build, alone on the machine), for less than half the moves. The listed long test of the blisk roughed in rings takes 282 s, 191 s before, on the same machine.
 
-**Tests** (`openchuck-path`, `tests/ramp_above_cut.rs`; each fails on `73d66bff`):
+**Tests** (`openchuck-path`, `tests/ramp_above_cut.rs`). The first three fail on `73d66bff`; the others hold the new rule to its limits:
 
 - `req_op_11_a_ramp_down_a_slot_starts_above_its_floor_not_its_walls` (cause 1; ball and flat, 6 and 3 mm);
 - `req_op_11_req_op_12_a_ramp_beside_a_shoulder_s_skin_starts_above_the_stock_under_the_tool` (cause 2: a 0.3 mm skin is fed past with the rapid stopped above it; a 0.6 mm skin still starts the ramp above it);
-- `req_op_11_req_op_12_a_ramp_before_taller_stock_starts_above_the_stock_it_enters` (cause 3).
+- `req_op_11_req_op_12_a_ramp_before_taller_stock_starts_above_the_stock_it_enters` (cause 3);
+- `req_op_11_a_ramp_whose_shorter_legs_pass_the_limit_uses_the_whole_stretch` (item 4);
+- `req_op_11_req_op_12_a_pass_that_runs_into_stock_at_the_tool_s_edge_is_ramped` and `req_op_11_a_pass_that_leaves_the_stock_at_the_tool_s_edge_is_fed_straight_down` (item 1: whether a pass is ramped).
 
 Unit tests: `req_op_11_req_op_12_a_ramp_s_stretch_stops_before_taller_stock`, `req_op_11_legs_stay_within_the_stretch_the_start_was_measured_over` and `req_op_11_legs_are_counted_over_the_stretch_they_use_not_the_whole_pass`.
 

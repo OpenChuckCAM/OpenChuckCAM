@@ -651,11 +651,8 @@ impl<'a> Entry<'a> {
         };
         let total = travel_of(&path);
         let approach = common.approach_distance.0;
-        // The stock over the first point: none means nothing to descend into.
+        // The stock under the tool at the first point.
         let here = stock_top_along(b, stock, &path, 0.0, self.probe_height);
-        if here <= goal.height + EPS {
-            return plunge(b, stock, common, &head);
-        }
         // The shortest stretch a ramp goes back and forth over: ten path
         // tolerances, at most the tool radius (decision 0543 D3 as amended
         // for issue #687, accepted). The angle holds on any length (each leg
@@ -668,6 +665,23 @@ impl<'a> Entry<'a> {
         // for the host's check of a tool that cannot cut straight down.
         let radius = input.tool.cutting_radius();
         let minimum = (RAMP_MINIMUM_TOLERANCES * self.tolerance).min(radius);
+        // Nothing to descend into: no part of the tool is over stock at the
+        // first point, or only its edge is and the pass stays clear of stock
+        // over its first tool radius, as beside a skin on a shoulder. Stock
+        // only the edge meets at the first point may be stock the pass runs
+        // into, which a plunge would leave to be cut at its full depth
+        // (decision record 0770).
+        if here <= goal.height + EPS {
+            let edge_met =
+                self.rapid_stop(b, stock, common, goal, a0) > goal.height + approach + EPS;
+            let runs_clear = || {
+                stock_top_along(b, stock, &path, radius.min(total), self.probe_height)
+                    <= goal.height + EPS
+            };
+            if !edge_met || (total >= minimum && runs_clear()) {
+                return plunge(b, stock, common, &head);
+            }
+        }
         // The longest leg at an angle, and the largest depth per traverse
         // that holds it with its bound. A leg of length S takes `2 S tan`
         // at its far end, so S is at most half the largest depth per

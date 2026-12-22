@@ -558,3 +558,59 @@ fn req_op_11_a_ramp_whose_shorter_legs_pass_the_limit_uses_the_whole_stretch() {
         .fold(f64::NEG_INFINITY, f64::max);
     assert!((far - 35.0).abs() < 1e-6, "a leg reaches X {far}");
 }
+
+/// A 6 mm flat end down to 8 mm from the axis along X from 5 mm, into round
+/// stock 16 mm from the axis between two places along X.
+fn into_stock_between(x_start: f64, x_end: f64) -> (Fixture, GeneratedPath) {
+    let part = Cylinder {
+        radius: 5.0,
+        length: 40.0,
+    };
+    let flat = openchuck_types::tool::ToolShape::FlatEnd;
+    let f = Fixture::new(
+        MeshSurface::new(&part.mesh(3, 72)).unwrap(),
+        STOCK,
+        &support::tool(flat, 6.0),
+    );
+    let stock = openchuck_path::stock::AnalyticStock::Cylinder {
+        radius: STOCK,
+        x_start,
+        x_end,
+    };
+    let input = openchuck_path::StrategyInput {
+        stock: &stock,
+        ..f.input()
+    };
+    let path = run(|ctx| generate(&Slot(vec![8.0], 60), &input, &values("ramp"), ctx)).unwrap();
+    (f, path)
+}
+
+#[test]
+fn req_op_11_req_op_12_a_pass_that_runs_into_stock_at_the_tool_s_edge_is_ramped() {
+    // The stock starts 2.5 mm ahead of the first point: only the outer
+    // quarter of the 3 mm radius is over it there, but the pass runs into it
+    // at its full depth within the first tool radius. The pass is ramped
+    // from above that stock, not plunged and then cut 8 mm deep in one go.
+    let (f, path) = into_stock_between(7.5, 60.0);
+    let ramps = ramp_starts(&f, &path);
+    assert_eq!(ramps.len(), 1, "the pass has no ramp");
+    let h = height(&f, ramps[0]);
+    assert!((h - (STOCK + APPROACH)).abs() < 1e-6, "it starts at {h}");
+}
+
+#[test]
+fn req_op_11_a_pass_that_leaves_the_stock_at_the_tool_s_edge_is_fed_straight_down() {
+    // The stock ends 2.5 mm behind the first point, so the pass runs away
+    // from it: only the strip at the tool's edge is met, on the way down, at
+    // the plunge feed from the approach distance above it.
+    let (f, path) = into_stock_between(-5.0, 2.5);
+    assert!(ramp_starts(&f, &path).is_empty(), "nothing to ramp into");
+    let all = entries(&path);
+    assert_eq!(all.len(), 1, "{all:?}");
+    let h = height(&f, all[0].0);
+    assert!(
+        (h - (STOCK + APPROACH)).abs() < 1e-6,
+        "the rapid stops at {h}"
+    );
+    assert_eq!(all[0].1, 1);
+}
