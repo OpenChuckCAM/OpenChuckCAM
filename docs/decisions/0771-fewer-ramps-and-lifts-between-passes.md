@@ -154,7 +154,7 @@ What they show:
 | The gouge check asks for no finer tessellation of a STEP part | `req_nfr_04_req_op_12_the_gouge_check_of_a_link_asks_for_no_finer_tessellation` |
 | Hidden passes do not cut again what the main passes finished | `req_op_20_req_op_14_hidden_passes_do_not_cut_again_what_the_main_passes_finished`, and the unit tests of `simultaneous/left_over.rs` |
 
-**Existing tests.** All of `openchuck-path` passes (331 unit and 1,118 integration tests). Of the other crates' tests, three in `openchuck-app` failed at first and pass now:
+**Existing tests.** All of `openchuck-path` passes (333 unit and 1,118 integration tests). Of the other crates' tests, three in `openchuck-app` failed at first and pass now:
 
 - `req_op_11_req_op_03_roughing_leaves_at_least_the_largest_and_finishing_each_its_own` found the sharp edge of decision item 2. The code was changed, not the test.
 - The golden program of the tutorial baluster was read line by line and written again. That reading found the descents of decision item 6.
@@ -175,6 +175,8 @@ In `openchuck-path`, the two pass order tests on the crankshaft use a stepover o
 
 In the project of #1167, *Trunk and loop* goes from 0.26 to 0.27 mm² and *Boughs* stays at 0.36 mm². The heaviest cut of the roughing is the same in every project. The deepest overcut and the most material left are at the same points before and after, so no link or shortened pass is the worst place of any part. The crankshaft and blisk with ramp entry were measured for ramps and time, but not simulated.
 
-**Other checks:** `cargo fmt`, `cargo clippy --workspace --all-targets`, `cargo xtask records`, `numbering`, `deps`, `licences` and `trace`, and `cargo semver-checks` on the four library crates, which asks for no version bump. COVERAGE
+**Other checks:** `cargo fmt`, `cargo clippy --workspace --all-targets`, `cargo xtask records`, `numbering`, `deps`, `licences` and `trace`, and `cargo semver-checks` on the four library crates, which asks for no version bump.
+
+**Coverage:** 639 of the 660 changed lines that hold code (96.8%), from the unit tests of `assemble` and `left_over`, `tests/stay_down_links.rs` and the new test of `tests/simultaneous_hidden.rs` alone, so a lower bound. The nightly run measures the whole crate. The lines not reached are the answers to a tool that cannot be grown, a move too long to sample, a turn that cannot be made or a stretch with no points (NFR-07), a link refused by the last gouge proof or by the collision oracle, and the note for hidden surfaces the main passes finish entirely.
 
 **Not verified:** nothing was cut on a machine. Generation times are single runs. The app tests were run in full before the last two fixes (decision items 2, sharp edges, and 6), and after them only the three tests above.
