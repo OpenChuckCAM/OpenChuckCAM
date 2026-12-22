@@ -1,11 +1,11 @@
 # 0771: Fewer ramps and lifts: links stay down whatever the entry, by a limit taken from the passes they join, and hidden passes cut only what is left (OP-11, OP-12, OP-14, OP-20, OP-29, GC-07, NFR-06, NFR-12; issues #1035, #1167 and #1317)
 
-- **Status:** Proposed on 21 Dec 2026. Waiting for the project owner; nothing here is accepted yet.
+- **Status:** Accepted by the project owner on 22 Dec 2026, relayed (decision 0049). Originally: Proposed on 21 Dec 2026.
 - **Date:** 21 Dec 2026.
 - **Issues:** [#1035](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1035) part C (no new ramp where the link stays down), which the owner held (Q-031) and released on 21 Dec 2026; [#1167](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1167) (short revisits of an area); [#1317](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1317) (links rarely stay down on stock that earlier operations left, OI-2364). None is closed by this record.
 - **Requirements:** OP-11 (entries), OP-14 (links), OP-12 (never cut into the model beyond the tolerance), OP-20 (hidden surfaces), OP-29 (tool load), GC-07 and NFR-06 (determinism), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
 - **Amends:** [0749](0749-links-between-adjacent-passes-stay-down.md) decision item 1 (the entry, the part and the stock conditions), its amendment of 14 Dec 2026 (the stock a link may meet) and its stop after four declined links; [0750](0750-a-ramp-starts-above-what-earlier-passes-left.md) item 9 (part C held); [0368](0368-simultaneous-finishing-of-hidden-surfaces.md) (which hidden passes are cut).
-- **Open items:** closes OI-2336 and OI-2364 (issue #1317) when accepted; raises OI-2370 and OI-2371.
+- **Open items:** closes OI-2336 and OI-2364 (issue #1317); raises OI-2370 and OI-2371.
 - **Library API:** no public change; the output changes.
 
 ## Context
