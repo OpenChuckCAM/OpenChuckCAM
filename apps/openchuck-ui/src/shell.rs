@@ -3864,6 +3864,9 @@ mod facing_labels_tests;
 mod tool_chip_tests;
 
 #[cfg(test)]
+mod tree_row_tests;
+
+#[cfg(test)]
 mod tooltip_tests;
 
 #[cfg(test)]
