@@ -1284,6 +1284,42 @@ mod tests {
     }
 
     #[test]
+    fn req_op_30_req_op_11_a_shank_wider_by_less_than_the_stock_to_leave_still_keeps_it() {
+        // A shank 0.2 mm wider than the cutting part, with 0.4 mm to leave:
+        // the grown cutting part does not stand for the grown shank.
+        let scene = Scene::new(short_flute());
+        let profile = scene.profile.clone();
+        let cutter = profile.cutting_radius();
+        let shank = crate::strategy::Shank {
+            radius: cutter + 0.2,
+            height: 20.0,
+        };
+        let up = scene.rotary.tool_axis(Degrees(0.0)).get();
+        let side = scene.at(0.0, 1.0, 0.0) - scene.at(0.0, 0.0, 0.0);
+        let tip = scene.at(0.0, 0.0, -20.0);
+        let pass = Pass {
+            points: vec![CutPoint {
+                tip,
+                a: Degrees(0.0),
+                contact: tip + up * 12.0 + side * taper_radius(&profile, 12.0),
+            }],
+            ..Pass::default()
+        };
+        let slid = 8.0 * 4.0f64.to_radians().tan();
+        // The block's near face is 0.5 mm outside the cutting radius from
+        // the slid axis: clear of the grown cutting part, 0.1 mm inside
+        // what the shank must leave.
+        let block = scene.block(0.0, slid + cutter + 0.5 + 0.3, 14.0);
+        let plans = |shank: Option<crate::strategy::Shank>| {
+            let input = scene.input(&block, shank);
+            let guard = Guard::new(&input, 0.01, 0.4, &[], &[]);
+            plan_pass(&pass, &guard, -12.0, &[], 0.0)
+        };
+        assert!(matches!(plans(None)[0], Plan::Kept(..)));
+        assert!(matches!(plans(Some(shank))[0], Plan::Lifted(_)));
+    }
+
+    #[test]
     fn req_op_30_the_area_left_is_placed_at_the_uncut_surface_not_the_tool_tip() {
         // The tool stands beside what it cuts, so a lifted point's tip and
         // the surface it leaves are at different X.

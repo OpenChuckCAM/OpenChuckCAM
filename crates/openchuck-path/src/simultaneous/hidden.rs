@@ -563,16 +563,18 @@ pub(crate) fn shank_disc(
     if !(shank.radius.is_finite() && shank.height.is_finite()) {
         return ShankDisc::Invalid;
     }
-    if shank.radius <= end.radius.0 {
-        return ShankDisc::None;
-    }
     if !reach.is_finite() {
         return ShankDisc::Invalid;
     }
     if reach <= 0.0 {
         return ShankDisc::None;
     }
+    // Both sides with the allowance: the grown cutting part's end already
+    // has it, so a shank wider by less than it is still wider.
     let radius = shank.radius + leave;
+    if radius <= end.radius.0 {
+        return ShankDisc::None;
+    }
     let disc = ToolProfile {
         segments: vec![
             ProfileSegment::Line {
