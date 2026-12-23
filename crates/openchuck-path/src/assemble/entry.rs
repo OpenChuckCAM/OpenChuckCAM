@@ -296,10 +296,23 @@ impl<'a> Entry<'a> {
         }
     }
 
-    /// True when a pass is entered by a plain plunge at its first point, so
-    /// a tool already there needs no entry (OP-14).
-    pub(super) fn is_plunge(&self) -> bool {
-        self.style == EntryStyle::Plunge
+    /// True when the tool may go from where it is, `from`, to a pass's first
+    /// point `to` in the cut, with no entry of its own (OP-11, OP-14,
+    /// decision record 0773). A lead keeps its own way in, and with a ramp or
+    /// a helix the tool goes down no more steeply than the ramp angle.
+    pub(super) fn may_stay_down(
+        &self,
+        (from, a0): (AxisPosition, Degrees),
+        (to, a1): (AxisPosition, Degrees),
+    ) -> bool {
+        match self.style {
+            EntryStyle::Plunge => true,
+            EntryStyle::Lead => false,
+            EntryStyle::Ramp | EntryStyle::Helix => {
+                let down = from.height - to.height;
+                down <= self.tolerance || down <= self.ramp_tan * step_length(from, a0, to, a1)
+            }
+        }
     }
 
     /// Moves from the pass's last point; only the `lead` style has one.

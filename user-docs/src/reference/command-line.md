@@ -194,7 +194,7 @@ openchuck-cli regenerate baluster --post makera-z1 --tool-numbers keep --out bal
 `tool-numbers` shows `T104 Z1 O-flute 3.175x25` and `T204 Z1 ball 3.175x22`. The project's roughing tool, T104, may be too long to clear the workholding within the Z travel on the Makera Z1 (the [tutorial](../tutorial/07-operations.md) explains it), which is a possible collision, so `regenerate` writes the files only with `--acknowledge-collision-warnings`: read the warning first. The last command checks the program, writes `01-setup-1.nc`, `baluster-setup-sheet.html` and `baluster-setup-sheet.pdf` into `baluster-out`, and prints:
 
 ```text
-  01-setup-1.nc: 41677 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 4060.0 s, toolpath 4059.5 s)
+  01-setup-1.nc: 41648 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 4064.8 s, toolpath 4064.3 s)
 wrote baluster-out/baluster-setup-sheet.html
 wrote baluster-out/baluster-setup-sheet.pdf
 baluster: 2 toolpath groups, 1 G-code files
@@ -209,13 +209,15 @@ warning: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): limit tool l
 note: Feed limit (operation 'Rough'): 13234 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 11.0 mm/min to stay within the machine's capabilities.
 note: Feed limit (operation 'Finish'): 19443 moves were limited by the machine's feed limits. In the worst case the target was 500.0 mm/min, but the move was reduced to 0.5 mm/min to stay within the machine's capabilities.
 note: Shoulders (operation 'Rough'): the part has a step across the rotary axis (a shoulder facing along X): the tool makes one extra turn round the axis, without moving along it, at X 49.889, so the shoulder keeps only the stock to leave.
+note: Links (operation 'Rough'): 3 links between adjacent passes stayed down: one move at the cutting feed, checked against the part and the stock, with no lift.
 note: Ramp entry (operation 'Rough'): 23 passes, from pass 37 to pass 91 (37, 38, 39 ... 57, 75, 91) are single points with no path for a ramp to follow, so they are entered by a straight plunge, as Plunge where no ramp fits asks; a plunge takes the whole descent in one move, a depth per traverse of up to 1.678 mm.
 note: Free ends (operation 'Finish'): the end face at X 61.000 has nothing beyond it: the tool goes down beside it in 5 layers of 1 mm to the rotary axis, turning once round the axis in each.
 note: Held region (operation 'Finish'): no part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear.
-note: Rotary axis (operation 'Finish'): moves 19490 to 19561 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed set is 500.0 mm/min.
-summary: operation 'Rough': 23401 moves, cut length 10289.2 mm, A travel 78074.1 deg, 11 A unwinds, programmed time 45:27, estimated time 45:27
-summary: operation 'Finish': 20112 moves, cut length 6177.2 mm, A travel 47257.6 deg, 0 A unwinds, programmed time 26:44, estimated time 26:44
-estimate: 1:12:12 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 2 tool changes taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
+note: Links (operation 'Finish'): 6 links between adjacent passes stayed down: one move at the cutting feed, checked against the part and the stock, with no lift.
+note: Rotary axis (operation 'Finish'): moves 19480 to 19551 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed set is 500.0 mm/min.
+summary: operation 'Rough': 23393 moves, cut length 10286.2 mm, A travel 78074.1 deg, 11 A unwinds, programmed time 45:26, estimated time 45:26
+summary: operation 'Finish': 20091 moves, cut length 6160.0 mm, A travel 47257.6 deg, 0 A unwinds, programmed time 26:34, estimated time 26:34
+estimate: 1:12:00 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 2 tool changes taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
 short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
 checks before writing the G-code:
 warning: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): ... (the two warnings above, again)
@@ -225,7 +227,7 @@ warning: Operation 'Finish' has not been simulated. Run the simulation to see wh
 warning: writing with 1 possible collision acknowledged for this run: check each before running the program
 ```
 
-`validate`, `regenerate` and `simulate` print each message of the run as the program's **Results** tab shows it: a `warning:` line for something that may be a problem when you machine, and a `note:` line for information, where the goal was met with a compromise. Each line starts with what it is about, as in Messages: "Held region (operation 'Finish'): …". The moves the machine's feed limits slowed are one `note:` line for each operation, and notes about consecutive moves that say the same thing are one line, with the moves' numbers ("moves 19490 to 19561 (72 moves)").
+`validate`, `regenerate` and `simulate` print each message of the run as the program's **Results** tab shows it: a `warning:` line for something that may be a problem when you machine, and a `note:` line for information, where the goal was met with a compromise. Each line starts with what it is about, as in Messages: "Held region (operation 'Finish'): …". The moves the machine's feed limits slowed are one `note:` line for each operation, and notes about consecutive moves that say the same thing are one line, with the moves' numbers ("moves 19480 to 19551 (72 moves)").
 
 Each command runs on its own, so the `simulate` run before does not count as a simulation for `regenerate`: read its result yourself. Measure the machine values on your own machine, confirmed or not (see [Confirm machine profile values](../how-to/confirm-machine-values.md)).
 

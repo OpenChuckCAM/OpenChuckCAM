@@ -237,6 +237,8 @@ struct Left {
     /// its radial extent from the axis.
     column: Option<Column>,
     discs: bool,
+    /// Stock round the bar over a stretch of X, to a radius.
+    band: Option<((f64, f64), f64)>,
 }
 
 /// A column's model X, direction across the axis and radial extent.
@@ -246,6 +248,12 @@ const WIDTH: f64 = 0.05;
 
 impl Left {
     fn in_column(&self, p: Point3) -> bool {
+        if let Some(((x0, x1), radius)) = self.band
+            && (x0..=x1).contains(&p.x)
+            && p.y.hypot(p.z) <= radius
+        {
+            return true;
+        }
         let Some((x, (dy, dz), (lo, hi))) = self.column else {
             return false;
         };
@@ -290,7 +298,17 @@ impl StockModel for Left {
         if !self.discs {
             return None;
         }
-        let bar = self.bar.top_over_disc(centre, axis, radius)?;
+        let mut bar = self.bar.top_over_disc(centre, axis, radius)?;
+        if let Some(((x0, x1), r)) = self.band
+            && centre.x + radius >= x0
+            && centre.x - radius <= x1
+        {
+            // The band's crown, over the disc's nearest line to the axis.
+            let a = axis.get();
+            let off = (centre.y * a.z - centre.z * a.y).abs() - radius;
+            let over = (r * r - off.max(0.0).powi(2)).max(0.0).sqrt();
+            bar = bar.max(over - (centre.y * a.y + centre.z * a.z));
+        }
         let Some((x, (dy, dz), (lo, hi))) = self.column else {
             return Some(bar);
         };
@@ -334,6 +352,7 @@ fn req_op_14_req_op_11_req_sim_06_a_thin_column_between_the_rays_stops_a_link_st
         bar: f.stock,
         column,
         discs: true,
+        band: None,
     };
     // Without the column the link stays down at the surface.
     let clear = on_a_bar(&f, &bar(None));
@@ -384,6 +403,7 @@ fn req_op_14_req_op_12_req_sim_06_a_column_the_ends_clear_but_the_middle_cuts_st
         bar: f.stock,
         column,
         discs: true,
+        band: None,
     };
     let clear = on_a_bar(&f, &bar(None));
     assert!(
@@ -443,6 +463,7 @@ fn req_op_14_req_sim_06_a_link_on_uneven_stock_that_cuts_no_more_in_the_middle_s
         bar: f.stock,
         column,
         discs: true,
+        band: None,
     };
     let clear = on_a_bar(&f, &bar(None));
     let (a, b) = first_link(&clear);
@@ -472,6 +493,7 @@ fn req_op_14_req_sim_06_stock_beside_the_path_that_the_cutter_never_reaches_does
         bar: f.stock,
         column,
         discs: true,
+        band: None,
     };
     let clear = on_a_bar(&f, &bar(None));
     let (a, b) = first_link(&clear);
@@ -486,4 +508,200 @@ fn req_op_14_req_sim_06_stock_beside_the_path_that_the_cutter_never_reaches_does
         "{:?}",
         links(&beside)
     );
+}
+
+/// The entries of a path: runs of ramp, lead or plunge moves.
+fn entries(p: &GeneratedPath) -> usize {
+    let down = |k: MoveKind| matches!(k, MoveKind::LeadIn | MoveKind::Plunge);
+    let mut last = false;
+    let mut n = 0;
+    for s in &p.group.segments {
+        n += usize::from(down(s.kind) && !last);
+        last = down(s.kind);
+    }
+    n
+}
+
+/// How many times a path lifts between two cuts.
+fn lifts(p: &GeneratedPath) -> usize {
+    let mut up = true;
+    let mut n = 0;
+    for s in &p.group.segments {
+        let now = s.kind != MoveKind::Cutting && s.end.tip.y.hypot(s.end.tip.z) > PART + 0.3;
+        n += usize::from(now && !up);
+        up = now || (up && s.kind != MoveKind::Cutting);
+    }
+    // The last way out is not between two cuts.
+    n.saturating_sub(1)
+}
+
+fn with_entry(style: &str, stepover: f64) -> BTreeMap<String, ParameterValue> {
+    let mut v = values(stepover, parameter::LOW);
+    v.insert(
+        names::ENTRY.to_owned(),
+        ParameterValue::Text(style.to_owned()),
+    );
+    v.insert(names::RAMP_ANGLE.to_owned(), num(3.0));
+    v
+}
+
+#[test]
+fn req_op_11_req_op_14_a_pass_whose_link_stays_down_has_no_ramp() {
+    // Issue #1035 part C, decision record 0773: with a ramp or a helix the
+    // tool ramps down once; every later pass is reached in the cut, by the
+    // link a plunge entry gets, with no entry of its own.
+    let f = fixture(&cylinder(), PART + 1.0);
+    let plunge = axial(&f, &with_entry("plunge", 3.0));
+    for style in ["ramp", "helix"] {
+        let path = axial(&f, &with_entry(style, 3.0));
+        assert!(passes(&path) > 4);
+        assert_eq!(entries(&path), 1, "{style}");
+        assert_eq!(links(&path), links(&plunge), "{style}");
+        assert!(path.notices.iter().any(|n| n.text.contains("stayed down")));
+    }
+}
+
+#[test]
+fn req_op_11_a_pass_entered_by_a_lead_keeps_it() {
+    // A lead is asked for so that the tool meets the surface on an arc.
+    let f = fixture(&cylinder(), PART + 1.0);
+    let path = axial(&f, &with_entry("lead", 3.0));
+    assert_eq!(entries(&path), passes(&path));
+    assert!(!path.notices.iter().any(|n| n.text.contains("stayed down")));
+}
+
+#[test]
+fn req_op_11_req_op_14_a_ramped_pass_out_of_reach_still_ramps() {
+    let f = fixture(&cylinder(), PART + 1.0);
+    let path = axial(&f, &with_entry("ramp", 30.0));
+    assert_eq!(entries(&path), passes(&path));
+}
+
+#[test]
+fn req_op_14_req_sim_06_a_link_cuts_no_more_than_the_passes_beside_it_do() {
+    // Decision record 0773 (OI-2364): earlier operations leave uneven stock.
+    // The passes run through a band 0.5 mm over the bar, 5 mm from the end
+    // where the first link is made. A column 0.4 mm over the bar on the
+    // link is less than they cut, so the link stays down though neither of
+    // its ends meets any; one 0.7 mm over it is more, so the link lifts.
+    let f = fixture(&cylinder(), PART);
+    let bar = |column, band| Left {
+        bar: f.stock,
+        column,
+        discs: true,
+        band,
+    };
+    let clear = on_a_bar(&f, &bar(None, None));
+    let (a, b) = first_link(&clear);
+    let (t0, t1) = (a.z.atan2(a.y), b.z.atan2(b.y));
+    let turn =
+        (t1 - t0 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    let mid = t0 + 0.5 * turn;
+    let inwards = if b.x > 10.0 { b.x - 5.0 } else { b.x + 5.0 };
+    let band = Some(((inwards - 0.5, inwards + 0.5), PART + 0.5));
+    let column = |over: f64| Some((b.x, (mid.cos(), mid.sin()), (PART - 1.0, PART + over)));
+    let lifted = |left: &Left| {
+        links(&on_a_bar(&f, left))
+            .first()
+            .is_some_and(|(_, r)| *r > PART + 0.3)
+    };
+    assert!(!lifted(&bar(column(0.4), band)), "less than the passes cut");
+    assert!(lifted(&bar(column(0.7), band)), "more than the passes cut");
+    assert!(lifted(&bar(column(0.4), None)), "the passes cut nothing");
+}
+
+#[test]
+fn req_op_14_req_gc_07_a_link_that_cannot_stay_down_does_not_stop_the_later_ones() {
+    // Decision record 0773 (OI-2364): the assembly used to give up after
+    // four links in a row that could not stay down. Six in a row are stopped
+    // here by columns, and the rest still stay down.
+    let f = fixture(&cylinder(), PART);
+    let clear = on_a_bar(
+        &f,
+        &Left {
+            bar: f.stock,
+            column: None,
+            discs: true,
+            band: None,
+        },
+    );
+    let ends = link_ends(&clear);
+    assert!(ends.len() > 10);
+    let columns = Columns {
+        bar: f.stock,
+        columns: ends
+            .iter()
+            .take(6)
+            .map(|(a, b)| {
+                let (t0, t1) = (a.z.atan2(a.y), b.z.atan2(b.y));
+                let turn = (t1 - t0 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+                    - std::f64::consts::PI;
+                let mid = t0 + 0.5 * turn;
+                Left {
+                    bar: f.stock,
+                    column: Some((b.x, (mid.cos(), mid.sin()), (PART - 1.0, PART + 0.7))),
+                    discs: true,
+                    band: None,
+                }
+            })
+            .collect(),
+    };
+    let mut input = f.input();
+    input.stock = &columns;
+    let path =
+        run(|ctx| generate(&AxialFinishing, &input, &values(3.0, parameter::LOW), ctx)).unwrap();
+    assert_eq!(lifts(&clear), 0);
+    assert_eq!(lifts(&path), 6, "the six links the columns stand on");
+}
+
+/// The bar with several columns.
+#[derive(Debug)]
+struct Columns {
+    bar: AnalyticStock,
+    columns: Vec<Left>,
+}
+
+impl StockModel for Columns {
+    fn contains(&self, p: Point3) -> bool {
+        self.bar.contains(p) || self.columns.iter().any(|c| c.contains(p))
+    }
+
+    fn ray_entry(&self, origin: Point3, direction: UnitVec3, max: f64) -> Option<f64> {
+        self.columns
+            .iter()
+            .filter_map(|c| c.ray_entry(origin, direction, max))
+            .reduce(f64::min)
+    }
+
+    fn max_radius(&self) -> Option<f64> {
+        Some(PART + 2.0)
+    }
+
+    fn x_extent(&self) -> Option<(f64, f64)> {
+        self.bar.x_extent()
+    }
+
+    fn left_by_earlier_operations(&self) -> bool {
+        true
+    }
+
+    fn top_over_disc(&self, centre: Point3, axis: UnitVec3, radius: f64) -> Option<f64> {
+        self.columns
+            .iter()
+            .filter_map(|c| c.top_over_disc(centre, axis, radius))
+            .reduce(f64::max)
+    }
+}
+
+/// Where each link of a path between two cuts starts and ends.
+fn link_ends(p: &GeneratedPath) -> Vec<(Point3, Point3)> {
+    let mut out = Vec::new();
+    let mut prev = p.group.start;
+    for s in &p.group.segments {
+        if s.kind == MoveKind::Linking && prev.tip.y.hypot(prev.tip.z) < PART + 0.05 {
+            out.push((prev.tip, s.end.tip));
+        }
+        prev = s.end;
+    }
+    out
 }

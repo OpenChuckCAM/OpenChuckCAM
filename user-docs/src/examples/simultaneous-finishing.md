@@ -70,6 +70,9 @@ The slope along the axis
 Surfaces it cannot see straight on
 : "surfaces hidden from the drive (such as the walls of a slot, an undercut, or sides of the section facing each other) between X 10.160 and 29.951 are finished with passes of their own after the main ones; where the tool is placed to reach them, every 0.2 mm along each pass, it is on the surface normal; between those places the tool axis turns evenly, and along the passes it is up to 2.2 degrees from the surface normal; the tool above its flutes is taken as no wider than its cutting part". The webs between the pins face each other, so they get passes of their own. The tool reaches every point of them on its normal; between the places it is put, 0.2 mm apart, the normal of the fillets turns faster than the tool axis, which turns evenly, so the axis is up to 2.2° from the normal there. A warning of its own goes with it, "Tool holder (operation 'Finish')": "the tool holder is not checked on the passes that finish the surfaces hidden from the drive between X 10.160 and 29.951, where the tool leans up to 2.2 degrees". Check the holder's clearance yourself where the tool leans.
 
+Hidden surfaces already finished
+: "the main passes already finish part of the surfaces hidden from the drive, to within 0.026 mm of the stock to leave: 594 of the 638 mm of the passes of their own there are not cut again". Hidden means that the program could not see the surface straight on when it planned the main passes, not that the ball did not cut it. Where the round of the ball finished it on the way past, it is left alone, and only the rest is cut. The 0.026 mm is the tolerance and the ridge this stepover leaves between any two passes.
+
 Inside corners, a warning
 : "Inside corners (operation 'Finish'): at X 10.000, 15.000, 25.000 and 30.000 faces across the rotary axis meet a section that does not surround the axis in an inside corner: where a corner is sharper than the tool's radius, this tool's round end (radius 1.587 mm) leaves up to about 0.66 mm across it; a flat end can finish them". A ball cannot cut a sharp inside corner; plan another operation if those corners matter.
 
@@ -77,7 +80,7 @@ Material left, a warning
 : "Material left (operation 'Finish'): some moves leave up to 0.1217 mm of material, more than the tolerance, because the surface changes faster than the path can follow." Tick **Deviation colours** in the **Simulate** step to see where.
 
 Tool load, a warning
-: "Tool load (operation 'Finish', tool 'Z1 ball 3.175x22'): limit tool load left 8 heavy stretches shorter than three tool diameters as they are, the deepest with the tool tip at X 16.589, A 360.8°, with 20.295 mm of stock over the pass where the largest cut section allows 2.000 mm. Relieving so short a stretch would only peck at it; rough it first or lower the stepover there." The roughing has two **Tool load** warnings of its own. Read them all: they name places where the tool meets more stock than its cutting data allows for.
+: "Tool load (operation 'Finish', tool 'Z1 ball 3.175x22'): limit tool load left 6 heavy stretches shorter than three tool diameters as they are, the deepest with the tool tip at X 16.790, A 1442.0°, with 20.284 mm of stock over the pass where the largest cut section allows 2.000 mm. Relieving so short a stretch would only peck at it; rough it first or lower the stepover there." The roughing has two **Tool load** warnings of its own. Read them all: they name places where the tool meets more stock than its cutting data allows for.
 
 The finish also says that it drops the tool on "the STEP part's exact faces, to within 0.0001 mm", while the roughing uses the tessellation.
 
@@ -132,11 +135,11 @@ The operation is not generated, and the export is blocked until it is fixed. Set
 
 | Finish | Moves, both operations | Largest tilt used | On hidden surfaces |
 | --- | --- | --- | --- |
-| Defaults (lead 0, tilt 10) | 175,961 | 39.1° | on the normal where placed; up to 2.2° from it along the passes |
-| **Lead angle** 10 | 180,471 | 39.1° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
+| Defaults (lead 0, tilt 10) | 107,469 | 39.1° | on the normal where placed; up to 2.2° from it along the passes |
+| **Lead angle** 10 | 112,608 | 39.1° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
 | **Pattern** axial, **Lead angle** 10 | not generated | | |
 
-With the defaults the finish removes 821 mm³ after the roughing's 39,104 mm³, and the roughing is by far the longer program: its programmed time is 8 h 20 min against the finish's 38 min. Read the simulation's own lines under **Results** for the most material left and for any overcut, and look at each place they name before you run anything.
+With the defaults the finish removes 1,355 mm³ after the roughing's 34,515 mm³, and the roughing is by far the longer program: its programmed time is 4 h 21 min against the finish's 29 min. Read the simulation's own lines under **Results** for the most material left and for any overcut, and look at each place they name before you run anything.
 
 Over the pins the machine moves Y and Z while A turns. Before you run it, play the finish in the **Simulate** step and watch the tool over each pin: the program tells you how far the tool leaned, but only the simulation and an air cut show you what the machine does.
 
