@@ -194,7 +194,7 @@ openchuck-cli regenerate baluster --post makera-z1 --tool-numbers keep --out bal
 `tool-numbers` shows `T104 Z1 O-flute 3.175x25` and `T204 Z1 ball 3.175x22`. The project's roughing tool, T104, may be too long to clear the workholding within the Z travel on the Makera Z1 (the [tutorial](../tutorial/07-operations.md) explains it), which is a possible collision, so `regenerate` writes the files only with `--acknowledge-collision-warnings`: read the warning first. The last command checks the program, writes `01-setup-1.nc`, `baluster-setup-sheet.html` and `baluster-setup-sheet.pdf` into `baluster-out`, and prints:
 
 ```text
-  01-setup-1.nc: 47518 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 4562.5 s, toolpath 4561.9 s)
+  01-setup-1.nc: 41677 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 4060.0 s, toolpath 4059.5 s)
 wrote baluster-out/baluster-setup-sheet.html
 wrote baluster-out/baluster-setup-sheet.pdf
 baluster: 2 toolpath groups, 1 G-code files
@@ -213,9 +213,9 @@ note: Ramp entry (operation 'Rough'): 23 passes, from pass 37 to pass 91 (37, 38
 note: Free ends (operation 'Finish'): the end face at X 61.000 has nothing beyond it: the tool goes down beside it in 5 layers of 1 mm to the rotary axis, turning once round the axis in each.
 note: Held region (operation 'Finish'): no part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear.
 note: Rotary axis (operation 'Finish'): moves 19490 to 19561 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed set is 500.0 mm/min.
-summary: operation 'Rough': 29235 moves, cut length 12391.5 mm, A travel 93291.3 deg, 11 A unwinds, programmed time 54:12, estimated time 54:12
+summary: operation 'Rough': 23401 moves, cut length 10289.2 mm, A travel 78074.1 deg, 11 A unwinds, programmed time 45:27, estimated time 45:27
 summary: operation 'Finish': 20112 moves, cut length 6177.2 mm, A travel 47257.6 deg, 0 A unwinds, programmed time 26:44, estimated time 26:44
-estimate: 1:20:57 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 2 tool changes taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
+estimate: 1:12:12 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 2 tool changes taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
 short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
 checks before writing the G-code:
 warning: Tool load (operation 'Rough', tool 'Z1 O-flute 3.175x25'): ... (the two warnings above, again)

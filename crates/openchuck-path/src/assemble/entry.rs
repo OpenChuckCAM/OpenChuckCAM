@@ -269,7 +269,7 @@ impl<'a> Entry<'a> {
             return Ok(());
         };
         match self.ring_plan(b, input, stock, common, pass, points, rapids)? {
-            Some(RingEntry::Ramp(plan)) => return self.ring_ramp(b, input, common, pass, &plan),
+            Some(RingEntry::Ramp(plan)) => return self.ring_ramp(b, stock, common, pass, &plan),
             Some(RingEntry::BackAndForth { end, tan }) => {
                 return self.follow(b, input, stock, common, pass, points, end, Shape::Ring(tan));
             }
@@ -651,11 +651,8 @@ impl<'a> Entry<'a> {
         };
         let total = travel_of(&path);
         let approach = common.approach_distance.0;
-        // The stock over the first point: none means nothing to descend into.
+        // The stock under the tool at the first point.
         let here = stock_top_along(b, stock, &path, 0.0, self.probe_height);
-        if here <= goal.height + EPS {
-            return plunge(b, stock, common, &head);
-        }
         // The shortest stretch a ramp goes back and forth over: ten path
         // tolerances, at most the tool radius (decision 0543 D3 as amended
         // for issue #687, accepted). The angle holds on any length (each leg
@@ -668,6 +665,26 @@ impl<'a> Entry<'a> {
         // for the host's check of a tool that cannot cut straight down.
         let radius = input.tool.cutting_radius();
         let minimum = (RAMP_MINIMUM_TOLERANCES * self.tolerance).min(radius);
+        // Nothing to descend into: no part of the tool is over stock at the
+        // first point, or only its edge is and the pass stays clear of stock
+        // over its first tool radius, as beside a skin on a shoulder. Stock
+        // only the edge meets at the first point may be stock the pass runs
+        // into, which a plunge would leave to be cut at its full depth, and
+        // where Largest depth per traverse is set the edge goes no deeper
+        // than that in one move (decision record 0770).
+        if here <= goal.height + EPS {
+            // How deep the tool's edge would go into the stock beside it.
+            let edge = self.rapid_stop(b, stock, common, goal, a0) - approach - goal.height;
+            let edge_met = edge > EPS;
+            let within_cap = self.feed_cap().is_none_or(|cap| edge <= cap + EPS);
+            let runs_clear = || {
+                stock_top_along(b, stock, &path, radius.min(total), self.probe_height)
+                    <= goal.height + EPS
+            };
+            if !edge_met || (total >= minimum && within_cap && runs_clear()) {
+                return plunge(b, stock, common, &head);
+            }
+        }
         // The longest leg at an angle, and the largest depth per traverse
         // that holds it with its bound. A leg of length S takes `2 S tan`
         // at its far end, so S is at most half the largest depth per
@@ -707,9 +724,53 @@ impl<'a> Entry<'a> {
         // so taller stock past the legs neither raises the ramp's start nor
         // refuses it (CodeRabbit on #930). Shortened legs (see
         // `path_ramp::back_and_forth`) stay within it.
-        let top_at = |tan: f64| {
-            let reach = longest_at(tan).0.min(total);
-            here.max(stock_top_along(b, stock, &path, reach, self.probe_height)) + approach
+        //
+        // Where the stock further along that stretch stands higher than at
+        // its start, the legs stop short of it instead (decision record 0770;
+        // issue #786), so that a wall the pass meets on its way does not put
+        // the ramp's start at the wall's top: at least the tool radius long,
+        // as every ramp's, and as long as they start no more than half the
+        // approach distance higher for it.
+        let tops = stock_tops_along(
+            b,
+            stock,
+            &path,
+            longest_at(self.ramp_tan).0.min(total),
+            self.probe_height,
+        );
+        // Where Largest depth per traverse is set, the stock the tool's whole
+        // width meets, its edge included, over the same stretch.
+        let edges = self.feed_cap().map(|cap| {
+            let reach = longest_at(self.ramp_tan).0.min(total);
+            let whole = stock_tops_by(
+                super::footprint_entry,
+                b,
+                stock,
+                &path,
+                reach,
+                self.probe_height,
+            );
+            (whole, cap)
+        });
+        let stretch_at = |tan: f64, near: bool| {
+            let full = longest_at(tan).0.min(total);
+            let (reach, top) = if near {
+                near_stretch(&tops, full, radius.min(full), 0.5 * approach)
+            } else {
+                (full, top_within(&tops, full))
+            };
+            let start = here.max(top) + approach;
+            // The first leg is `s * tan` below the ramp's start at a travel
+            // of `s`, and goes no deeper than the cap into the stock there.
+            let least = edges.as_ref().map_or(f64::NEG_INFINITY, |(whole, cap)| {
+                let past = whole.partition_point(|&(s, _)| s < reach - EPS);
+                whole
+                    .iter()
+                    .take(past + 1)
+                    .map(|&(s, top)| capped_start(top, s.min(reach) * tan, *cap, approach))
+                    .fold(f64::NEG_INFINITY, f64::max)
+            });
+            (reach, start.max(least))
         };
         let what = match shape {
             Shape::Line => "line",
@@ -747,29 +808,29 @@ impl<'a> Entry<'a> {
         // more than 10 turns at its start radius, steeper as for a ring
         // (decision 0543 section 4, point 3), the angle fitted to the rise
         // the stock under the ramp actually gives at that angle.
-        let (tan, top, longest, bound) = match shape {
+        let (tan, top, reach, longest, bound) = match shape {
             Shape::Spiral(r) => {
                 let per_turn = std::f64::consts::TAU * r.max(EPS);
                 let (fitted, tan, at_max) = self.steepen(|tan| {
-                    let top = top_at(tan);
+                    let (reach, top) = stretch_at(tan, true);
                     // The descent down to the lowest point of the stretch
                     // the legs use, as the stock is probed (D5), not of the
                     // whole pass (CodeRabbit on #930, issue #951).
-                    let low = lowest_along(&path, longest_at(tan).0.min(total));
+                    let low = lowest_along(&path, reach);
                     let turns = (top - low.min(goal.height)) / tan / per_turn;
                     if !turns.is_finite() || turns > ring_ramp::MAX_TURNS {
                         Err(ring_ramp::Refusal::TooManyTurns { radius: r, turns })
                     } else {
-                        Ok(top)
+                        Ok((reach, top))
                     }
                 });
                 match fitted {
-                    Ok(top) => {
+                    Ok((reach, top)) => {
                         if tan > self.ramp_tan * (1.0 + 1e-12) {
                             b.steepened_ramps.push((pass, tan.atan().to_degrees()));
                         }
                         let (longest, bound) = longest_at(tan);
-                        (tan, top, longest, bound)
+                        (tan, top, reach, longest, bound)
                     }
                     Err(ring_ramp::Refusal::TooManyTurns { .. })
                         if at_max && self.single_point_plunge =>
@@ -808,13 +869,15 @@ impl<'a> Entry<'a> {
             // its bound (see `longest_at`): lines and partial rings too.
             Shape::Line | Shape::Arc => {
                 let (longest, bound) = longest_at(self.ramp_tan);
-                (self.ramp_tan, top_at(self.ramp_tan), longest, bound)
+                let (reach, top) = stretch_at(self.ramp_tan, true);
+                (self.ramp_tan, top, reach, longest, bound)
             }
             // A whole ring held to the bound: the angle its ramp round it
             // was planned at, named in the note below when steeper.
             Shape::Ring(tan) => {
                 let (longest, bound) = longest_at(tan);
-                (tan, top_at(tan), longest, bound)
+                let (reach, top) = stretch_at(tan, true);
+                (tan, top, reach, longest, bound)
             }
         };
         if matches!(shape, Shape::Ring(_)) && tan > self.ramp_tan * (1.0 + 1e-12) {
@@ -827,8 +890,14 @@ impl<'a> Entry<'a> {
             legs,
             steep,
             depth: cut,
-        } = super::path_ramp::back_and_forth(&path, top, tan, minimum, radius, longest).map_err(
-            |refusal| {
+        } = super::path_ramp::back_and_forth(&path, top, tan, minimum, radius, longest, reach)
+            .or_else(|_| {
+                // Short legs take more of them, which may pass the limits
+                // where legs over the whole stretch do not.
+                let (reach, top) = stretch_at(tan, false);
+                super::path_ramp::back_and_forth(&path, top, tan, minimum, radius, longest, reach)
+            })
+            .map_err(|refusal| {
                 let (text, setting) = match refusal {
                     super::path_ramp::Refusal::TooShort { length } => (
                         format!(
@@ -862,9 +931,8 @@ impl<'a> Entry<'a> {
                     ),
                 };
                 PathError::refused(crate::topic::RAMP_ENTRY, text).with_setting(setting)
-            },
-        )?;
-        self.emit(b, input, common, pass, &moves, &floors, MoveKind::LeadIn)?;
+            })?;
+        self.emit(b, stock, common, pass, &moves, &floors, MoveKind::LeadIn)?;
         // Legs are at least the tool radius where the stretch allows, so
         // only a stretch shorter than the radius, or a spiral's legs bounded
         // near the axis, leave them shorter.
@@ -903,9 +971,44 @@ impl<'a> Entry<'a> {
         Ok(())
     }
 
-    /// Emits the moves of a ramp that follows the toolpath: up to its start
-    /// if the tool is lower, to its start's angle and position at the
-    /// tool's height, down to the start, then along it.
+    /// The deepest the feed down to a ramp's start, and the ramp's first
+    /// traverse after it, may cut the stock at the tool's edge in one move:
+    /// the Largest depth per traverse, held to the tool radius as for the
+    /// ramp's own legs, or none where the setting is 0 (decision record
+    /// 0770, the owner's answer).
+    fn feed_cap(&self) -> Option<f64> {
+        (self.depth_setting > 0.0)
+            .then(|| largest_depth_per_traverse(self.tool_radius, self.depth_setting, None, None).0)
+    }
+
+    /// The height the rapid down to a ramp's `start` at `a` stops at: the
+    /// start itself, or the approach distance above everything the tool's
+    /// whole width may touch there where that is higher, as beside a wall
+    /// of a slot the operation's earlier passes cut or the skin roughing
+    /// left on a shoulder. From there down to the start the tool is fed (decision record 0770).
+    fn rapid_stop(
+        &self,
+        b: &Builder<'_>,
+        stock: View<'_>,
+        common: &CommonParameters,
+        start: AxisPosition,
+        a: Degrees,
+    ) -> f64 {
+        let over = AxisPosition {
+            height: self.probe_height,
+            ..start
+        };
+        let travel = (self.probe_height - start.height).max(0.0);
+        super::footprint_entry(b, stock, over, a, self.probe_height, travel)
+            .map_or(start.height, |d| {
+                (self.probe_height - d + common.approach_distance.0).max(start.height)
+            })
+    }
+
+    /// Emits the moves of a ramp that follows the toolpath: up to
+    /// [`Self::rapid_stop`] if the tool is lower, to its start's angle and
+    /// position at the tool's height, down to the start, then along it. The way down to the
+    /// start is a rapid as far as [`Self::rapid_stop`], fed below it.
     ///
     /// Each move stands on its floor: the height, on the tool line through
     /// it, of the pass's own point beneath it (or of the floor the plan
@@ -922,7 +1025,7 @@ impl<'a> Entry<'a> {
     fn emit(
         &self,
         b: &mut Builder<'_>,
-        _input: &StrategyInput<'_>,
+        stock: View<'_>,
         common: &CommonParameters,
         pass: usize,
         moves: &[(AxisPosition, Degrees)],
@@ -952,14 +1055,21 @@ impl<'a> Entry<'a> {
             )
             .with_setting(crate::params::names::ENTRY));
         }
-        if start.height > b.at().height + EPS {
-            b.retract(start.height)?;
-        }
+        // Never lower than the start. The link before has left the tool over
+        // the start, or at the retract height, so nothing stands on the way
+        // across; what the tool's edge meets at the start is cleared here,
+        // not left to the link.
+        let stop = self.rapid_stop(b, stock, common, start, a);
+        b.retract(stop)?;
         let height = b.at().height;
         let over = b.rotary.to_model(AxisPosition { height, ..start }, a);
         let pose = b.pose(over, a);
         b.push(MoveKind::Rapid, pose, None, None)?;
-        rapid_to(b, start.height)?;
+        rapid_to(b, stop)?;
+        if b.at().height > start.height + EPS {
+            let pose = b.pose(b.rotary.to_model(start, a), a);
+            b.push(kind, pose, None, Some(common.plunge_feed))?;
+        }
         for (pos, a) in moves.iter().skip(1) {
             let tip = b.rotary.to_model(*pos, *a);
             let pose = b.pose(tip, *a);
@@ -1084,6 +1194,7 @@ impl<'a> Entry<'a> {
                     head.a.0,
                     sign,
                     self.probe_height,
+                    self.feed_cap(),
                     radius,
                     self.angle_step(radius).to_degrees(),
                 )
@@ -1139,6 +1250,7 @@ impl<'a> Entry<'a> {
                 end,
                 sign,
                 self.probe_height,
+                self.feed_cap(),
             )
         });
         let plan = match planned {
@@ -1486,7 +1598,7 @@ impl<'a> Entry<'a> {
     fn ring_ramp(
         &self,
         b: &mut Builder<'_>,
-        input: &StrategyInput<'_>,
+        stock: View<'_>,
         common: &CommonParameters,
         pass: usize,
         plan: &RingRamp,
@@ -1496,7 +1608,7 @@ impl<'a> Entry<'a> {
         } else {
             MoveKind::LeadIn
         };
-        self.emit(b, input, common, pass, &plan.moves, &plan.floors, kind)?;
+        self.emit(b, stock, common, pass, &plan.moves, &plan.floors, kind)?;
         if plan.follows_steep_drop {
             b.steep_ramps.push(pass);
         }
@@ -2050,10 +2162,10 @@ fn lowest_along(path: &[(AxisPosition, Degrees)], reach: f64) -> f64 {
     low
 }
 
-/// The highest stock under the tool's footprint along `path` from its first
-/// point up to a travel of `reach` (decision 0543 D5), probed from `probe`
-/// (above all the stock) at most half a tool radius apart; negative
-/// infinity where there is none.
+/// The highest stock under the tool along `path` from its first point up to
+/// a travel of `reach` (decision 0543 D5), probed from `probe` (above all the
+/// stock) at most half a tool radius apart; negative infinity where there is
+/// none.
 fn stock_top_along(
     b: &Builder<'_>,
     stock: View<'_>,
@@ -2061,46 +2173,112 @@ fn stock_top_along(
     reach: f64,
     probe: f64,
 ) -> f64 {
+    top_within(&stock_tops_along(b, stock, path, reach, probe), reach)
+}
+
+/// The lowest a ramp may start so that, `drop` below its start, it goes no
+/// deeper than `cap` into stock standing up to `top` beside the tool: never
+/// more than the approach distance above that stock.
+pub(super) fn capped_start(top: f64, drop: f64, cap: f64, approach: f64) -> f64 {
+    top + (drop - cap).min(approach)
+}
+
+/// The highest of the `tops` of [`stock_tops_along`] that legs `reach` long
+/// may pass: those up to it, and the first past it.
+fn top_within(tops: &[(f64, f64)], reach: f64) -> f64 {
+    let past = tops.partition_point(|&(s, _)| s < reach - EPS);
+    tops.iter()
+        .take(past + 1)
+        .map(|&(_, top)| top)
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// The longest stretch, of the `tops` of [`stock_tops_along`], up to `full`
+/// and no shorter than `least`, over which the stock stands no more than
+/// `slack` higher than over a stretch of `least`; and the highest stock
+/// over it (decision record 0770).
+fn near_stretch(tops: &[(f64, f64)], full: f64, least: f64, slack: f64) -> (f64, f64) {
+    let whole = top_within(tops, full);
+    let limit = top_within(tops, least) + slack;
+    if whole <= limit {
+        return (full, whole);
+    }
+    // A stretch ends at a probe, so every probe it passes is within it.
+    let reach = tops
+        .iter()
+        .take_while(|&&(_, top)| top <= limit)
+        .map(|&(s, _)| s)
+        .last()
+        .unwrap_or(0.0)
+        .clamp(least, full);
+    (reach, top_within(tops, reach))
+}
+
+/// The stock under the tool at places along `path`, as the travel to each
+/// from its first point and the height of the stock there, negative infinity
+/// where there is none: from the first point to the first place at or past a
+/// travel of `reach`, at most half a tool radius apart, probed from `probe`
+/// (above all the stock).
+fn stock_tops_along(
+    b: &Builder<'_>,
+    stock: View<'_>,
+    path: &[(AxisPosition, Degrees)],
+    reach: f64,
+    probe: f64,
+) -> Vec<(f64, f64)> {
+    stock_tops_by(super::under_tool_entry, b, stock, path, reach, probe)
+}
+
+/// How far down the tool meets stock at a pose: [`super::under_tool_entry`],
+/// or [`super::footprint_entry`] for its whole width.
+type Meets = fn(&Builder<'_>, View<'_>, AxisPosition, Degrees, f64, f64) -> Option<f64>;
+
+/// [`stock_tops_along`], with the stock met as `meets` finds it.
+fn stock_tops_by(
+    meets: Meets,
+    b: &Builder<'_>,
+    stock: View<'_>,
+    path: &[(AxisPosition, Degrees)],
+    reach: f64,
+    probe: f64,
+) -> Vec<(f64, f64)> {
     let spacing = (0.5 * b.tool_radius).max(1e-3);
-    let mut top = f64::NEG_INFINITY;
-    let mut probe_at = |pos: AxisPosition, a: Degrees| {
+    let top_at = |pos: AxisPosition, a: Degrees| {
         let over = AxisPosition {
             height: probe,
             ..pos
         };
-        if let Some(d) = super::footprint_entry(b, stock, over, a, probe, 2.0 * probe.abs() + 1.0) {
-            top = top.max(probe - d);
-        }
+        meets(b, stock, over, a, probe, 2.0 * probe.abs() + 1.0)
+            .map_or(f64::NEG_INFINITY, |d| probe - d)
     };
+    let mut tops = Vec::new();
     let Some(&(first, a0)) = path.first() else {
-        return top;
+        return tops;
     };
-    probe_at(first, a0);
+    tops.push((0.0, top_at(first, a0)));
     let mut travelled = 0.0;
     for w in path.windows(2) {
         let [(q, b0), (p, a)] = w else { continue };
-        if travelled >= reach {
-            break;
-        }
         let length = step_length(*q, *b0, *p, *a);
         let n = ((length / spacing).ceil() as usize).clamp(1, 10_000);
         for k in 1..=n {
-            let f = k as f64 / n as f64;
-            if travelled + f * length > reach + spacing {
-                break;
+            if tops.last().is_some_and(|&(s, _)| s >= reach - EPS) {
+                return tops;
             }
-            probe_at(
-                AxisPosition {
-                    along: q.along + f * (p.along - q.along),
-                    across: q.across + f * (p.across - q.across),
-                    height: q.height + f * (p.height - q.height),
-                },
-                Degrees(b0.0 + f * (a.0 - b0.0)),
-            );
+            let f = k as f64 / n as f64;
+            let at = AxisPosition {
+                along: q.along + f * (p.along - q.along),
+                across: q.across + f * (p.across - q.across),
+                height: q.height + f * (p.height - q.height),
+            };
+            tops.push((
+                travelled + f * length,
+                top_at(at, Degrees(b0.0 + f * (a.0 - b0.0))),
+            ));
         }
         travelled += length;
     }
-    top
+    tops
 }
 
 /// The angle of a refusal of too many turns: the Ramp angle, or the
@@ -2188,6 +2366,30 @@ mod tests {
     /// ramp at its start radius, the Largest depth per traverse setting (0
     /// the tool radius, more held to it) and the tool-load cap, and says
     /// which held it.
+    #[test]
+    fn req_op_11_req_op_12_a_ramp_s_stretch_stops_before_taller_stock() {
+        // Probes 1 mm apart: low stock, then a wall from 5 mm on.
+        let wall: Vec<(f64, f64)> = (0..=10)
+            .map(|k| (f64::from(k), if k < 5 { 10.0 } else { 16.0 }))
+            .collect();
+        // Up to the last probe before the wall.
+        assert_eq!(near_stretch(&wall, 10.0, 2.0, 0.5), (4.0, 10.0));
+        // Never shorter than the least a leg may be, wall or not.
+        assert_eq!(near_stretch(&wall, 10.0, 6.0, 0.5), (10.0, 16.0));
+        assert_eq!(near_stretch(&wall, 10.0, 4.5, 0.5), (10.0, 16.0));
+        // A rise within the slack keeps the whole stretch, started above it.
+        let gentle: Vec<(f64, f64)> = (0..=10)
+            .map(|k| (f64::from(k), 10.0 + 0.04 * f64::from(k)))
+            .collect();
+        let (reach, top) = near_stretch(&gentle, 10.0, 2.0, 0.5);
+        assert!((reach - 10.0).abs() < 1e-12 && (top - 10.4).abs() < 1e-12);
+        // Taller stock where the ramp starts is not avoided.
+        let first: Vec<(f64, f64)> = (0..=10)
+            .map(|k| (f64::from(k), if k < 2 { 16.0 } else { 10.0 }))
+            .collect();
+        assert_eq!(near_stretch(&first, 10.0, 2.0, 0.5), (10.0, 16.0));
+    }
+
     #[test]
     fn req_op_11_a_ramp_s_largest_depth_per_traverse_is_the_least_of_its_bounds() {
         use DepthBound::{OneTurn, Setting, ToolLoadLimit, ToolRadius};
@@ -2294,6 +2496,75 @@ mod tests {
         openchuck_types::geometry::Aabb {
             min: openchuck_types::geometry::Point3::new(-far, -far, -far),
             max: openchuck_types::geometry::Point3::new(far, far, far),
+        }
+    }
+
+    /// OP-11, OP-12 (review of #786): the rapid across to a ramp's start
+    /// clears what the tool's edge meets there, wherever the tool was left. A
+    /// 2 mm ball 10 mm from the start, lower than the start or a little higher,
+    /// goes to a ramp starting 9.5 mm from the axis, its edge 0.2 mm into
+    /// stock that stands to 12 mm. It crosses 13 mm up and is fed down.
+    #[test]
+    fn req_op_11_req_op_12_the_rapid_across_to_a_ramp_s_start_clears_the_edge_s_stock() {
+        let stock = crate::stock::AnalyticStock::Cylinder {
+            radius: 12.0,
+            x_start: 10.8,
+            x_end: 20.0,
+        };
+        for from in [9.0, 10.0] {
+            super::super::tests::link_between_across(
+                2.0,
+                0.0,
+                (0.0, from, 0.0),
+                (10.0, 9.5, 0.0),
+                |b, head, common| {
+                    let entry = Entry {
+                        style: EntryStyle::Ramp,
+                        single_point_plunge: true,
+                        steeper_near_axis: false,
+                        tan_max: 0.05,
+                        nub_radius: None,
+                        tool_radius: 1.0,
+                        depth_setting: 0.0,
+                        ramp_tan: 0.05,
+                        helix_radius: 0.5,
+                        lead_radius: 1.0,
+                        leave: 0.0,
+                        tolerance: 0.01,
+                        chord: 0.005,
+                        grown: None,
+                        probe_height: 30.0,
+                        beside: None,
+                        cutter: b.profile.clone(),
+                    };
+                    let view = View {
+                        stock: &stock,
+                        wide: true,
+                        less: None,
+                    };
+                    let start = b.rotary.to_axis(head.tip, head.a);
+                    let end = AxisPosition {
+                        along: start.along - 2.0,
+                        height: 9.4,
+                        ..start
+                    };
+                    let moves = [(start, head.a), (end, head.a)];
+                    let kind = MoveKind::LeadIn;
+                    entry
+                        .emit(b, view, common, 1, &moves, &[9.0, 9.0], kind)
+                        .unwrap();
+                    let mut fed = false;
+                    for s in &b.segments {
+                        let at = b.rotary.to_axis(s.end.tip, s.end.a);
+                        fed |= s.kind != MoveKind::Rapid;
+                        assert_eq!(s.kind == MoveKind::Rapid, !fed, "rapids come first");
+                        if !fed && at.along > 9.0 {
+                            assert!((at.height - 13.0).abs() < 1e-9, "from {from}: {at:?}");
+                        }
+                    }
+                    assert_eq!(b.at(), end);
+                },
+            );
         }
     }
 }

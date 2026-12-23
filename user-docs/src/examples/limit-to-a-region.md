@@ -87,11 +87,11 @@ The finish now has 2,785 moves instead of about 20,100, and removes 217 mm³. Th
 
 | Finish limited by | Moves, both operations | Removed, both operations |
 | --- | --- | --- |
-| nothing (the whole part) | 49,347 | 14,224 mm³ |
-| **Cut on**: Finial ball | 32,020 | 12,317 mm³ |
-| **Avoid**: Finial ball, **Cut short** | 46,411 | 14,064 mm³ |
+| nothing (the whole part) | 43,513 | 14,224 mm³ |
+| **Cut on**: Finial ball | 26,186 | 12,317 mm³ |
+| **Avoid**: Finial ball, **Cut short** | 40,577 | 14,064 mm³ |
 
-The roughing is the same in every row: 29,235 moves and 12,100 mm³.
+The roughing is the same in every row: 23,401 moves and 12,100 mm³. The pictures were taken with an earlier version, whose ramps into the roughing passes were longer, so they show 5,834 moves more for the roughing and for the total.
 
 Avoid splits the path where it stops short of the set: here the finish with the ball avoided has 17,176 moves, against 20,112 over the whole part, and a set elsewhere can make it longer. The strategy's description says that "selections and gaps can split the spiral into separate cuts". After you add a set, look at the path, the move count in the Results tab and the programmed time in **Post and export...** again, not only at the picture.
 
