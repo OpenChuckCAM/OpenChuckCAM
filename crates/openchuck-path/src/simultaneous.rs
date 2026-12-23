@@ -87,7 +87,7 @@ use crate::strategy::{CutPoint, Pass, Strategy, StrategyInput, StrategyOutput};
 
 pub use crate::helical::{CHORD_FACTOR, CONSTRAINED_SPACING};
 
-mod hidden;
+pub(crate) mod hidden;
 
 /// The registry name of [`SimultaneousFinishing`].
 pub const NAME: &str = "simultaneous_finishing";
@@ -2311,6 +2311,10 @@ pub(crate) fn unreached_list(
                     "left uncut: following the surface here would gouge the finished surface, \
                      cutting about {depth:.3} mm into it, more than the tolerance of \
                      {tolerance} mm"
+                ),
+                // Shared generation's (OP-30), listed in its own warning.
+                UnreachedReason::BelowLowestTip { lift } => format!(
+                    "left uncut by up to {lift:.3} mm: the tip was held at the Lowest tip Z"
                 ),
             };
             format!(

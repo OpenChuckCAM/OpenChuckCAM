@@ -96,6 +96,7 @@ pub mod helical;
 pub mod holes;
 pub mod indexed;
 pub mod load_relief;
+pub mod lowest_tip;
 mod move_proof;
 pub mod notice;
 pub mod order;

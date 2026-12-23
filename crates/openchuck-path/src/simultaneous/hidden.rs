@@ -524,7 +524,7 @@ pub(super) fn body(
 /// What [`shank_disc`] gives for a shank: nothing to measure, the disc to
 /// measure, or a disc that cannot be built.
 #[derive(Debug)]
-pub(super) enum ShankDisc {
+pub(crate) enum ShankDisc {
     /// No shank wider than the cutting part, or no part above where it
     /// starts: the shank meets nothing, so the pose is clear of it.
     None,
@@ -550,7 +550,7 @@ pub(super) enum ShankDisc {
 /// positive (no part above where the shank starts); [`ShankDisc::Invalid`]
 /// where a shank exists but its disc cannot be built. The reach is never
 /// clamped: a shorter disc would leave the part above it unmeasured.
-pub(super) fn shank_disc(
+pub(crate) fn shank_disc(
     grown: &RevolvedProfile,
     shank: Option<Shank>,
     leave: f64,
@@ -563,16 +563,18 @@ pub(super) fn shank_disc(
     if !(shank.radius.is_finite() && shank.height.is_finite()) {
         return ShankDisc::Invalid;
     }
-    if shank.radius <= end.radius.0 {
-        return ShankDisc::None;
-    }
     if !reach.is_finite() {
         return ShankDisc::Invalid;
     }
     if reach <= 0.0 {
         return ShankDisc::None;
     }
+    // Both sides with the allowance: the grown cutting part's end already
+    // has it, so a shank wider by less than it is still wider.
     let radius = shank.radius + leave;
+    if radius <= end.radius.0 {
+        return ShankDisc::None;
+    }
     let disc = ToolProfile {
         segments: vec![
             ProfileSegment::Line {
@@ -1350,6 +1352,8 @@ impl Plan<'_> {
             // The move test's (decision record 0729, Q4).
             UnreachedReason::WouldGouge { .. } => 5,
             UnreachedReason::ThinWall { .. } => 6,
+            // Shared generation's only (OP-30).
+            UnreachedReason::BelowLowestTip { .. } => 7,
         };
         // Neighbours: the same reason, on the same or a neighbouring
         // section, near enough.

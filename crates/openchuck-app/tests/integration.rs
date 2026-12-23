@@ -46,6 +46,8 @@ mod import_preview;
 mod lead_example;
 #[path = "library.rs"]
 mod library;
+#[path = "lowest_tip.rs"]
+mod lowest_tip;
 #[path = "material_preset.rs"]
 mod material_preset;
 #[path = "model.rs"]

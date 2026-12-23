@@ -1207,7 +1207,7 @@ fn generate_unnamed(
     let framed =
         context.with_work_frame(openchuck_types::position::WorkFrame::of_setup(&setup.frame));
     let context = &framed;
-    let path = if zones.is_empty() {
+    let mut path = if zones.is_empty() {
         match &constraint {
             Some(region) => generate_in_region(strategy, &input, region, &values, context)?,
             None => generate(strategy, &input, &values, context)?,
@@ -1222,6 +1222,28 @@ fn generate_unnamed(
             context,
         )?
     };
+    // The flute warning names Limit tip depth when the limit is off and
+    // the tip goes deep below the rotary axis; where the tool's stick-out
+    // is known, that warning also suggests a Lowest tip Z that keeps the
+    // end of the stick-out above the stock (OP-30; decision record 0772,
+    // the owner's answer to Q-135). The path library does not know the
+    // stick-out, and the suggestion goes only where the library offered
+    // the limit, never on a flute warning whose tip stayed high.
+    if !parameters
+        .flag(openchuck_path::lowest_tip::parameter::LIMIT_TIP_Z)
+        .unwrap_or(false)
+        && let Some(stick_out) = snapshot.tool.stick_out
+        && let Some(radius) = stock.max_radius()
+    {
+        for notice in path.notices.iter_mut().filter(|n| {
+            n.topic.as_deref() == Some(openchuck_path::topic::FLUTE_LENGTH)
+                && n.text.contains(openchuck_path::flutes::OFFER_TIP_LIMIT)
+        }) {
+            notice
+                .text
+                .push_str(&tip_limit_suggestion(stick_out.0, radius));
+        }
+    }
     // A pass that a ramp or a lead enters by a straight plunge into the
     // stock (a single point, a ring on the rotary axis, a face nub, a ramp
     // over a stretch shorter than the tool radius, a lead whose descent to
@@ -1853,6 +1875,10 @@ struct BrepLimits {
     watched: Vec<(String, Protection, BrepSurface)>,
     /// The faces that share an edge with the face set (decision 0532).
     neighbours: Option<BrepSurface>,
+    /// For swarf, every face of the part outside the face set, so a tool
+    /// slid by Limit tip depth is checked against the whole part and not
+    /// only the faces that share an edge with the selection (decision 0772).
+    outside: Option<BrepSurface>,
     warnings: Vec<Notice>,
 }
 
@@ -1879,10 +1905,22 @@ impl BrepLimits {
         } else {
             None
         };
+        let outside = if swarf {
+            let rest: Vec<FaceId> = brep
+                .faces
+                .iter()
+                .map(|f| f.id)
+                .filter(|f| !choice.faces.contains(f))
+                .collect();
+            surface(&rest)?
+        } else {
+            None
+        };
         if choice.boundary.is_none()
             && choice.avoid.is_empty()
             && choice.check.is_empty()
             && neighbours.is_none()
+            && outside.is_none()
         {
             return Ok(None);
         }
@@ -1941,6 +1979,7 @@ impl BrepLimits {
             check: surface(&check)?,
             watched,
             neighbours,
+            outside,
             warnings,
         }))
     }
@@ -1966,6 +2005,7 @@ impl BrepLimits {
             boundary_limits: self.boundary_limits,
             watch,
             neighbours: self.neighbours.as_ref().map(|s| s as _),
+            outside: self.outside.as_ref().map(|s| s as _),
             ..RegionConstraint::default()
         }
     }
@@ -2333,6 +2373,26 @@ fn keep_out_of(
 
 /// The largest radius of `tool`, its cutting profile or its shank: how far
 /// its middle keeps from a held region (decision 0161).
+/// How far above the stock the end of a tool's stick-out is kept by the
+/// Lowest tip Z the flute warning suggests, in millimetres (OP-30; decision
+/// record 0772): room for the collet nut, which is wider than the tool.
+pub(crate) const TIP_LIMIT_MARGIN: f64 = 2.0;
+
+/// The sentence the flute warning gains for a tool whose stick-out is
+/// known: a Lowest tip Z that keeps the end of the stick-out
+/// [`TIP_LIMIT_MARGIN`] above the stock's farthest radius from the rotary
+/// axis (OP-30; decision record 0772, the owner's answer to Q-135). A
+/// suggestion to check, not a promise that the holder clears (NFR-12).
+pub(crate) fn tip_limit_suggestion(stick_out: f64, stock_radius: f64) -> String {
+    let lowest = stock_radius - stick_out + TIP_LIMIT_MARGIN;
+    format!(
+        ". With this tool's stick-out of {stick_out:.3} mm, a Lowest tip Z of {lowest:.3} mm \
+         or higher keeps the end of the stick-out {TIP_LIMIT_MARGIN:.0} mm above the stock's \
+         {stock_radius:.3} mm radius from the rotary axis; the holder and collet are not \
+         checked, so check them in the simulation"
+    )
+}
+
 pub(crate) fn tool_reach(
     profile: &openchuck_types::tool::profile::RevolvedProfile,
     tool: &openchuck_types::tool::Tool,
@@ -5458,6 +5518,37 @@ mod limits_cancel {
             .into_iter()
             .map(|s| s.gap_triangles(0.001).unwrap().mesh.triangles.len())
             .collect()
+    }
+
+    /// OP-30 (decision 0772 item 4): a swarf tool slid by Lowest tip Z is
+    /// checked against the whole part, so the limits carry every face the
+    /// selection leaves out, not only those that share an edge with it (a
+    /// riser behind a ledge shares none).
+    #[test]
+    fn req_op_30_swarf_limits_carry_every_unselected_face_for_the_slide_check() {
+        let model = openchuck_testkit::brep::shouldered_shaft(8);
+        let ids: Vec<FaceId> = model.faces.iter().map(|f| f.id).collect();
+        let selected = ids[5];
+        let choice = BrepChoice {
+            faces: vec![selected],
+            edges: Vec::new(),
+            boundary: None,
+            avoid: Vec::new(),
+            check: Vec::new(),
+        };
+        let limits = BrepLimits::of(&model, &choice, true, &CancelToken::new())
+            .unwrap()
+            .expect("swarf limits");
+        let outside = limits.outside.as_ref().expect("the rest of the part");
+        let neighbours = limits.neighbours.as_ref().expect("neighbours");
+        let count = |s: &super::BrepSurface| s.gap_triangles(1.0e6).unwrap().mesh.triangles.len();
+        assert!(
+            count(outside) > count(neighbours),
+            "the unselected faces are only the neighbours"
+        );
+        let watch = limits.watch();
+        let constraint = limits.constraint(&watch);
+        assert!(constraint.outside.is_some());
     }
 
     #[test]

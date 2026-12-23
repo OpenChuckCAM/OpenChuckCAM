@@ -468,6 +468,64 @@ fn req_op_20_req_op_05_a_shank_wider_than_the_ball_breaks_no_pass_with_exact_con
 }
 
 #[test]
+fn req_op_30_req_imp_02_the_tip_stays_at_the_lowest_tip_z_on_the_step_hub_with_a_fin() {
+    // Issue #1309 on its STEP part (`hub_fin.step`, the exact form of the
+    // mesh in `lowest_tip.rs`), finished with a tapered ball of 4 degrees
+    // half angle: without a limit its tapered side rests on the fin's outer
+    // edge with the tip 35 mm below the axis; with Limit tip depth on, no
+    // move takes the tip below the Lowest tip Z (OP-30; decision record
+    // 0772).
+    let mut tool = ball();
+    tool.name = "4 degree tapered ball".into();
+    tool.tool.shape = ToolShape::TaperedBall {
+        tip_radius: Millimetres(0.5),
+        taper_half_angle: openchuck_types::units::Degrees(4.0),
+    };
+    tool.tool.diameter = Millimetres(6.0);
+    tool.tool.shank_diameter = Millimetres(6.0);
+    tool.tool.flute_length = Millimetres(40.0);
+    tool.tool.overall_length = Millimetres(50.0);
+    // Made along Z with the hub on the axis: turned onto X, not centred,
+    // so the hub stays on the axis.
+    let transform = vec![TransformStep::Rotate {
+        axis: Axis::Y,
+        angle: Degrees(90.0),
+    }];
+    let lowest = |app: &Application, run: &openchuck_app::Regeneration| {
+        let rotary = openchuck_path::RotaryMapping::of_profile(app.project().machine().unwrap());
+        run.toolpath
+            .groups
+            .iter()
+            .flat_map(|g| &g.segments)
+            .map(|s| rotary.to_axis(s.end.tip, s.end.a).height)
+            .fold(f64::INFINITY, f64::min)
+    };
+    for (limit, tag) in [(None, "free"), (Some(-5.0), "limited")] {
+        let mut parameters = vec![("stepover", n(2.0))];
+        if let Some(z) = limit {
+            parameters.push(("limit_tip_z", ParameterValue::Flag(true)));
+            parameters.push(("lowest_tip_z", n(z)));
+        }
+        let job = Job {
+            part: "hub_fin",
+            transform: transform.clone(),
+            operations: vec![("simultaneous_finishing", parameters)],
+        };
+        let (dir, app, _) = build_with(&job, tag, tool.clone());
+        let run = app.regenerate().unwrap_or_else(|e| panic!("{tag}: {e}"));
+        let low = lowest(&app, &run);
+        match limit {
+            None => assert!(
+                low < -20.0,
+                "without the limit the tip reaches only {low:.3}"
+            ),
+            Some(z) => assert!(low >= z - 1e-6, "the tip reaches {low:.6}"),
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn req_imp_02_req_op_03_req_op_09_roughing_then_rest_and_pencil_on_a_step_part_do_not_gouge() {
     for part in ["cylinder", "filleted_box"] {
         check(&Job {

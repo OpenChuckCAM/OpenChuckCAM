@@ -152,6 +152,14 @@ pub enum UnreachedReason {
         /// part with exact faces; `None` on a mesh.
         face: Option<u32>,
     },
+    /// The tool reaches it only with its tip below the operation's Lowest
+    /// tip Z, so it was lifted to that height and the material is left
+    /// (any strategy; OP-30, decision record 0772).
+    BelowLowestTip {
+        /// The largest lift in the area, in millimetres: no more material
+        /// than this is left along the tool axis.
+        lift: f64,
+    },
 }
 
 /// A place where a strategy broke a pass because the tool's shank, wider

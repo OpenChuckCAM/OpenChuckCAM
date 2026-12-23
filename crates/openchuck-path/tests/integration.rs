@@ -114,6 +114,8 @@ mod indexed;
 mod lead_follows;
 #[path = "load_relief.rs"]
 mod load_relief;
+#[path = "lowest_tip.rs"]
+mod lowest_tip;
 #[path = "pass_order.rs"]
 mod pass_order;
 #[path = "pathing.rs"]
