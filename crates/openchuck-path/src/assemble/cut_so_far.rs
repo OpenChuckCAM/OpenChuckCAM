@@ -779,6 +779,36 @@ impl<'a> LessCut<'a> {
         (found, own)
     }
 
+    /// How far from its axis a probe of the tool `profile` reads the tops
+    /// over discs where a wall beside it is not to count.
+    ///
+    /// A cell of the disc's grid counts as cut only where all of it is
+    /// inside one recorded position, so over a slot of the tool's own width
+    /// the cells the tool's edge crosses never do, nor does what the edge
+    /// draws in by between two positions along a move: the discs stop short
+    /// of both. Where the profile is steeper than 45 degrees over a cell, as
+    /// near the rim of a ball end, a cell reads the slot's own wall higher
+    /// than it is wide, and the tool meets what is there with its side: the
+    /// discs stop where that begins. A tool that is that steep from its tip,
+    /// as an engraving cutter, keeps the whole reach, which only starts a
+    /// ramp higher.
+    pub(crate) fn under_reach(&self, profile: &RevolvedProfile) -> f64 {
+        const STEPS: u32 = 64;
+        let radius = self.cut.radius;
+        let half = radius + self.stock.top_over_disc_margin().max(0.0);
+        let cell = 2.0 * half / CELLS as f64 * std::f64::consts::SQRT_2;
+        let along = 0.5 / PER_RADIUS;
+        let edge = (radius * (1.0 - along * along).sqrt() - cell).max(0.0);
+        (0..=STEPS)
+            .map(|k| edge * f64::from(k) / f64::from(STEPS))
+            .take_while(|&r| {
+                let rise = |r: f64| profile.height_at(r.min(radius)).unwrap_or(f64::INFINITY);
+                rise(r + cell) - rise(r) <= cell
+            })
+            .last()
+            .unwrap_or(edge)
+    }
+
     /// The stock before what the record holds is taken away.
     pub(crate) fn under(&self) -> &'a dyn StockModel {
         self.stock

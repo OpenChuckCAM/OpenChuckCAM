@@ -641,7 +641,9 @@ pub fn common_parameters() -> Vec<ParameterSpec> {
              Ramp angle, and takes more of them instead. A whole ring whose one turn round \
              itself would go deeper is ramped back and forth over itself in the same way. 0 \
              uses the tool's cutting radius, and a larger value is held to it. A descent on the \
-             rotary axis is not held to it.",
+             rotary axis is not held to it. Above 0 it also holds the straight feed down to the \
+             ramp's start, where the tool's edge may cut stock standing beside it: the ramp then \
+             starts higher. At 0 that feed is not limited.",
             Unit::Millimetres,
             0.0,
             false,

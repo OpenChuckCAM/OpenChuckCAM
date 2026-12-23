@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (issue #786; decision 0770; not breaking, output change)
+
+- **Fixed, output change (Entry Ramp, every strategy):** a ramp starts the approach distance above the stock within three quarters of the cutting radius of the tool's axis, not above what only the tool's edge meets (the wall of a slot the operation's earlier passes cut, the skin an earlier operation left on a shoulder). The rapid down still stops the approach distance above everything under the tool's whole width; the rest of the way to the ramp's start is a move at the plunge feed. Where `ramp_depth_per_traverse` is above 0, that move and the ramp's first traverse go no deeper than it (at most the tool radius) into what the tool's edge meets, so the ramp starts higher. In the stock a pass carries (`Pass::stock`), a stripe standing between the lines cast under the tool raises the ramp's start, and the rapid's stop with it, where that stock gives `top_over_disc`.
+- **Changed, output change (a back-and-forth ramp):** its legs stop before stock along the pass that stands more than half the approach distance higher than where the ramp goes in, down to legs of the tool radius, so that stock no longer raises the ramp's start. Where the shorter legs would pass the limits on a ramp's moves or legs, the whole stretch is used as before.
+- **Fixed, output change (a back-and-forth ramp):** the legs are counted from the lowest point of the stretch they use, not of the whole pass, so a pass that falls away along the part no longer gets legs that run over it again once the ramp is down.
+
 ## Unreleased (issue #1305 and #1311; decision 0769, proposed; not breaking, output change)
 
 - **Fixed (Face flow):** the note that the tool's centre runs beyond a face's edge writes its X range with `words::x_span`, so it is settled from the work zero like every other position in a message.

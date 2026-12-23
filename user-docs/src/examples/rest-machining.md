@@ -60,7 +60,7 @@ Scroll the Results list down to the volumes:
 
 | | Removed | Moves |
 | --- | --- | --- |
-| Rough (3.175 mm flat end) | 12,100 mm³ | 29,235 |
+| Rough (3.175 mm flat end) | 12,100 mm³ | 23,401 |
 | Finish (3.175 mm ball) | 2,124 mm³ | 20,112 |
 | Rest (2 mm ball) | 42 mm³ | 2,760 |
 
@@ -84,7 +84,7 @@ The first line says what happened:
 
 > Earlier operations (operation 'Rest'): rest machining cleans up material that earlier operations left, and no earlier operation of this setup has cut: the setup's own stock is taken, so all of the part counts as having material left.
 
-The operation now plans 106,168 moves and takes about 2 hours 22 minutes of programmed time, more than the roughing and the finish together (about 1 hour 21 minutes), with a 2 mm tool and its **Stepdown** at 0. It is a warning, not an error, and a path is made. Read it as "this is not the job you meant": tick the roughing and the finish again, or use a roughing operation for bulk material.
+The operation now plans 106,168 moves and takes about 2 hours 22 minutes of programmed time, more than the roughing and the finish together (about 1 hour 12 minutes), with a 2 mm tool and its **Stepdown** at 0. It is a warning, not an error, and a path is made. Read it as "this is not the job you meant": tick the roughing and the finish again, or use a roughing operation for bulk material.
 
 ## Common mistakes
 
