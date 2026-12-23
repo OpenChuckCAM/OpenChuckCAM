@@ -753,7 +753,7 @@ impl Plan<'_> {
     /// contours that finish what the tool reaches, and the areas it does
     /// not (OP-20). A point the tool does not reach is left out of the areas
     /// where `finished` says, for a contour and points on it, that the main
-    /// passes finished it all the same (decision record 0771).
+    /// passes finished it all the same (decision record 0773).
     pub(super) fn hidden(
         &self,
         settings: Settings,

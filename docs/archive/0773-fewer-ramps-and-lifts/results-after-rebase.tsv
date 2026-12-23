@@ -1,0 +1,8 @@
+base	baluster-axial-ramp	Rough	gen 16.7	moves 23401	ramps 70	plunges 40	lifts 110	down 0	total 2727	cut 1547	entry 904	link 33	rapid 243	other 0	50b8f18cc7019acb
+base	baluster-axial-ramp	Axial	gen 735.8	moves 284341	ramps 515	plunges 1	lifts 516	down 0	total 13531	cut 2058	entry 10540	link 437	rapid 497	other 0	60b9ae594b1e92a2
+new	baluster-axial-ramp	Rough	gen 24.3	moves 23393	ramps 70	plunges 37	lifts 107	down 3	total 2726	cut 1547	entry 903	link 37	rapid 238	other 0	60c4aceac5175d72
+new	baluster-axial-ramp	Axial	gen 591.8	moves 190537	ramps 345	plunges 1	lifts 346	down 170	total 10248	cut 2058	entry 7409	link 305	rapid 477	other 0	a9b8fca1b5fd4cfa
+new	guide0	Rough	gen 232.8	moves 88033	ramps 466	plunges 133	lifts 599	down 1	total 15665	cut 3876	entry 8142	link 317	rapid 3329	other 0	cac96226fd24172c
+new	guide0	Finish	gen 137.4	moves 19436	ramps 0	plunges 23	lifts 23	down 1	total 1737	cut 1636	entry 17	link 17	rapid 67	other 0	3b1dcc31e40e3105
+new	guide10	Rough	gen 231.0	moves 88033	ramps 466	plunges 133	lifts 599	down 1	total 15665	cut 3876	entry 8142	link 317	rapid 3329	other 0	a1147c7ab0b198e0
+new	guide10	Finish	gen 98.8	moves 24575	ramps 0	plunges 27	lifts 27	down 1	total 1980	cut 1859	entry 19	link 22	rapid 80	other 0	b42a7ed31a06bdbc

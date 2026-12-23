@@ -298,7 +298,7 @@ impl<'a> Entry<'a> {
 
     /// True when the tool may go from where it is, `from`, to a pass's first
     /// point `to` in the cut, with no entry of its own (OP-11, OP-14,
-    /// decision record 0771). A lead keeps its own way in, and with a ramp or
+    /// decision record 0773). A lead keeps its own way in, and with a ramp or
     /// a helix the tool goes down no more steeply than the ramp angle.
     pub(super) fn may_stay_down(
         &self,

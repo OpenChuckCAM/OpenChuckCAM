@@ -1,6 +1,7 @@
-# 0771: Fewer ramps and lifts: links stay down whatever the entry, by a limit taken from the passes they join, and hidden passes cut only what is left (OP-11, OP-12, OP-14, OP-20, OP-29, GC-07, NFR-06, NFR-12; issues #1035, #1167 and #1317)
+# 0773: Fewer ramps and lifts: links stay down whatever the entry, by a limit taken from the passes they join, and hidden passes cut only what is left (OP-11, OP-12, OP-14, OP-20, OP-29, GC-07, NFR-06, NFR-12; issues #1035, #1167 and #1317)
 
 - **Status:** Accepted by the project owner on 22 Dec 2026, relayed (decision 0049). Originally: Proposed on 21 Dec 2026.
+- **Number:** accepted as record 0771 and renumbered 0773 on 23 Dec 2026, because `main` took 0772 first and a new record is numbered above the highest there. The decision is the one accepted.
 - **Date:** 21 Dec 2026.
 - **Issues:** [#1035](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1035) part C (no new ramp where the link stays down), which the owner held (Q-031) and released on 21 Dec 2026; [#1167](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1167) (short revisits of an area); [#1317](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1317) (links rarely stay down on stock that earlier operations left, OI-2364). None is closed by this record.
 - **Requirements:** OP-11 (entries), OP-14 (links), OP-12 (never cut into the model beyond the tolerance), OP-20 (hidden surfaces), OP-29 (tool load), GC-07 and NFR-06 (determinism), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
@@ -20,7 +21,7 @@ Three things made entries that were not needed:
 
 ## Decision
 
-![A link and the stock it may meet, the layer the gouge check reads, and a hidden pass cut back](0771-fewer-ramps-and-lifts-between-passes.svg)
+![A link and the stock it may meet, the layer the gouge check reads, and a hidden pass cut back](0773-fewer-ramps-and-lifts-between-passes.svg)
 
 ```mermaid
 flowchart TD
@@ -77,7 +78,7 @@ flowchart TD
 
 ## Figures
 
-The same projects on `main` and with the change. Machining times are the program's own estimate. Generation times are single runs with nothing else on a 4-core machine and vary by about a fifth between runs. The projects, the program that measured them and every line are in [the archive folder](../archive/0771-fewer-ramps-and-lifts/README.md). A dash marks runs made beside other work, whose times are no measure. An operation's lifts are how often it leaves the cut to reach its next pass, each with an entry after it.
+The same projects on `main` and with the change. Machining times are the program's own estimate. Generation times are single runs with nothing else on a 4-core machine and vary by about a fifth between runs. The projects, the program that measured them and every line are in [the archive folder](../archive/0773-fewer-ramps-and-lifts/README.md). A dash marks runs made beside other work, whose times are no measure. An operation's lifts are how often it leaves the cut to reach its next pass, each with an entry after it.
 
 **The project of #1167** (STEP, plunge entry):
 
@@ -136,7 +137,7 @@ What they show:
 
 - Programs change for rotary roughing, for finishing with **Links between passes** on **Stay low where clear**, and for simultaneous finishing of parts with hidden surfaces. **Retract to the clearance** on a part with no hidden surface is unchanged.
 - No new setting and no project schema change.
-- The tutorial's program changes by 13 s of 1 h 21 min. The guide's screenshots of it, and the counts read from them, wait for a re-capture (OI-2371).
+- The tutorial's program changes by 12 s of 1 h 12 min. The guide's screenshots of it, and the counts read from them, wait for a re-capture (OI-2371).
 - **What is left.** Most of the blisk's roughing ramps start a pass in another channel between blades, out of a link's reach. Only another order of the passes would remove them.
 
 ## Verification
@@ -184,5 +185,12 @@ In the project of #1167, *Trunk and loop* goes from 0.26 to 0.27 mm² and *Bough
 **Other checks:** `cargo fmt`, `cargo clippy --workspace --all-targets`, `cargo xtask records`, `numbering`, `deps`, `licences` and `trace`, and `cargo semver-checks` on the four library crates, which asks for no version bump.
 
 **Coverage:** 1,289 of the 1,339 changed lines that hold code (96.3%), from the unit tests of `assemble` and `left_over`, those on unreached places, `tests/stay_down_links.rs` and one test of `tests/simultaneous_hidden.rs` alone, so a lower bound. The nightly run measures the whole crate. The lines not reached are the answers to a tool that cannot be grown, a move too long to sample, a turn that cannot be made or a stretch with no points (NFR-07), a link refused by the collision oracle, a hidden pass that breaks where the shank would touch, and the note for hidden surfaces the main passes finish entirely.
+
+**After the rebase of 23 Dec 2026** on `main` at 8eba8b82, which had taken in [decision 0770](0770-a-ramp-starts-above-the-stock-it-enters.md) (ramps start lower) and [decision 0772](0772-lowest-tool-tip.md) (Limit tip depth):
+
+- **The ramp-entry times under *Figures* are from before 0770**, which made every ramp shorter, with and without this change. So less time is saved. Measured again on both sides, with the same ramps and lifts saved: the baluster's axial finish with ramp entry has 515 → 345 ramps, 516 → 346 lifts and takes 13,531 → 10,248 s (24,157 → 17,258 s before), and its roughing 110 → 107 lifts and 2,727 → 2,726 s. The crankshaft and the blisk with ramp entry were not measured again. The plunge-entry figures do not depend on ramps.
+- **Limit tip depth lifts passes after a strategy has made them**, so decision item 5 would have taken a surface for finished where the main pass over it was then lifted off it. A main pass now counts only in the stretches the limit leaves where they are, so more hidden passes are kept and never fewer. With the limit off nothing changes. Tests: `req_op_20_req_op_30_main_passes_lifted_by_the_tip_limit_leave_no_hidden_pass_out`, which failed first, and `req_op_20_req_op_30_a_main_pass_the_tip_limit_lifts_finishes_nothing`. A link stays above the limit by itself: it is one straight move in the machine's axes between two points that are.
+- The golden program of the tutorial was written again. Against `main` it differs by its 9 links that stay down and two time comments.
+- Every test of `openchuck-path` and `openchuck-app` in the default profile, the command-line tests and the 61 tests of `openchuck-app` that need the STEP kernel were run again and pass.
 
 **Not verified:** nothing was cut on a machine. Generation times are single runs. The crankshaft and the blisk were simulated with plunge entry, not with ramp entry.

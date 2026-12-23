@@ -1754,12 +1754,12 @@ pub(crate) const STAY_DOWN_REACH: f64 = 4.0;
 
 /// The most pieces the gouge proof of one part of a link may split before
 /// the part is taken as not proven, and the link lifted (decision record
-/// 0771): it bounds the time a link that cannot be proven costs. A count, so
+/// 0773): it bounds the time a link that cannot be proven costs. A count, so
 /// the output is the same on every run (GC-07, NFR-06).
 const STAY_DOWN_PIECES: usize = 2_000;
 
 /// How far the gouge check of a link looks past the stock to leave, in
-/// tolerances (decision record 0771).
+/// tolerances (decision record 0773).
 const STAY_DOWN_LAYER: f64 = 4.0;
 
 /// How far the gouge check of a link looks from the part: a layer past the
@@ -1768,7 +1768,7 @@ const STAY_DOWN_LAYER: f64 = 4.0;
 /// which on a large part takes far longer than the operation; so the check
 /// looks no less far than needs none, as far as a tool diameter. Looking
 /// farther never lets a gouge through; it can decline a link beside a wall
-/// thinner than that (decision record 0771).
+/// thinner than that (decision record 0773).
 fn stay_down_limit(leave: f64, tolerance: f64, radius: f64, accuracy: f64) -> f64 {
     let layer = leave + STAY_DOWN_LAYER * tolerance;
     layer.max((4.0 * accuracy).min(2.0 * radius + tolerance))
@@ -1827,7 +1827,7 @@ fn places_along<'a>(
 }
 
 /// How many more links than have stayed down may fail the gouge proof before
-/// the rest of the assembly stops trying (decision record 0771). Only a
+/// the rest of the assembly stops trying (decision record 0773). Only a
 /// failed proof counts: it costs a gap query for each part of the link, and
 /// beside a steep wall that turns with A the bound can stay too loose to
 /// prove a link that is clear. The count is in pass order, so the output is
@@ -1850,7 +1850,7 @@ enum StayDown {
 const STAY_DOWN_BATCH: usize = 8;
 
 /// Whether a move leaves `leave` of stock round the part's sharp edges too
-/// (OP-11, decision record 0771). The gap query measures each face along its
+/// (OP-11, decision record 0773). The gap query measures each face along its
 /// own normal, over the face, so it proves that the tool does not enter the
 /// part, and not how near it passes outside an edge. The tool grown by
 /// `leave` in every direction must therefore stand clear of the part, as it
@@ -1891,7 +1891,7 @@ fn leaves_at_edges(
 
 /// Links the tool from where it is to the start of the next pass in one
 /// straight move at the cutting feed with no lift, when that is safe (OP-14,
-/// OP-12, NFR-12; issues #1171 and #1160; decision records 0749 and 0771).
+/// OP-12, NFR-12; issues #1171 and #1160; decision records 0749 and 0773).
 ///
 /// It is safe when all of these hold, and otherwise nothing is written and
 /// the link is made as before:
@@ -1930,7 +1930,7 @@ fn stay_down_link(
     // leave, either way: a tool that enters the part passes through the
     // layer below its surface and reads it, while a wall thinner than the
     // tool beside it (a blade) does not read as material the tool stands in
-    // from the wall's far face (issue #1235, decision record 0771).
+    // from the wall's far face (issue #1235, decision record 0773).
     let leave = common.stock_to_leave.0.max(0.0);
     let limit = stay_down_limit(leave, tolerance, radius, input.surface.tool_gap_accuracy());
     let sample = |f: f64| AxisPosition {
@@ -4953,7 +4953,7 @@ mod tests {
         a
     }
 
-    /// Issues #1235 and #1167, decision record 0771: a wall thinner than the
+    /// Issues #1235 and #1167, decision record 0773: a wall thinner than the
     /// tool. A 2 mm ball rests on a plate 0.5 mm thick; looking a tool's
     /// diameter past the surface, the gouge check took the tool for standing
     /// in the material above the plate's far face, and no link over a thin
@@ -4983,7 +4983,7 @@ mod tests {
         }
     }
 
-    /// Decision record 0771: where the ends leave less than the stock to
+    /// Decision record 0773: where the ends leave less than the stock to
     /// leave, both must leave the same, and the link comes no nearer the part
     /// than they do. With 0.4 mm to leave and both ends 0.2 mm off, a link
     /// over a flat stays down; one over a bump 0.1 mm high does not, nor does
@@ -5091,7 +5091,7 @@ mod tests {
         )
     }
 
-    /// Decision record 0771: links that fail the gouge proof cost the most,
+    /// Decision record 0773: links that fail the gouge proof cost the most,
     /// so an assembly tries on while no more than [`STAY_DOWN_PATIENCE`]
     /// more have failed than stayed down, and then stops. With 16 failed the
     /// clear links after them still stay down; with one more none does.
@@ -5105,7 +5105,7 @@ mod tests {
         }
     }
 
-    /// Decision record 0771: a move need only leave the operation's stock.
+    /// Decision record 0773: a move need only leave the operation's stock.
     /// Both ends stand 0.6 mm off the part and the middle 0.35 mm: with
     /// 0.3 mm to leave the link stays down, and with 0.4 mm it does not.
     #[test]
@@ -5129,7 +5129,7 @@ mod tests {
     }
 
     /// A link that goes down takes the place of a plunge, so it goes down no
-    /// faster than the plunge feed (OP-14, decision record 0771): 2 mm at 300
+    /// faster than the plunge feed (OP-14, decision record 0773): 2 mm at 300
     /// mm/min is 0.4 s, whether straight down or on a slope, though the
     /// cutting feed is 1,000 mm/min. Going up is not held to it.
     #[test]

@@ -1,6 +1,6 @@
-# Evidence: entries and lifts before and after decision 0771
+# Evidence: entries and lifts before and after decision 0773
 
-Cited by [decision 0771](../../decisions/0771-fewer-ramps-and-lifts-between-passes.md), *Figures* and *Verification*. Release builds in a 4-core Linux container. `base` is `main` before the change; `new` is the change.
+Cited by [decision 0773](../../decisions/0773-fewer-ramps-and-lifts-between-passes.md), *Figures* and *Verification*. Release builds in a 4-core Linux container. `base` is `main` before the change; `new` is the change.
 
 Nothing here is part of the program.
 
@@ -10,8 +10,9 @@ Nothing here is part of the program.
 - `results-quiet.tsv`: runs with nothing else on the machine. The generation times quoted in the record come from here, and for `base` on `tree` from `results-base.tsv`.
 - `results-base.tsv`: earlier runs of `base`, several at once except the `tree` lines, so only the `tree` generation times are a measure.
 - `results-loaded.tsv`: runs beside other work: the counts and machining times are good, the generation times are not a measure.
+- `results-after-rebase.tsv`: 23 Dec 2026, `base` is `main` at 8eba8b82 (decisions 0770 and 0772 in) and `new` the change rebased on it: the baluster with ramp entry, and the guide's simultaneous finishing example with a lead of 0 (`guide0`) and 10 (`guide10`), on the change alone. Made beside other work, so the generation times are not a measure.
 
-The `new` lines were made with the change, 22 Dec 2026. Hidden passes were last changed after them; every project with hidden surfaces was then run again, and lines whose toolpath differed were replaced (the last lines of `results-loaded.tsv`). The hashes of the others are the same. The projects named `-step-` are the same parts from their STEP files.
+The `new` lines of the other files were made with the change, 22 Dec 2026. Hidden passes were last changed after them; every project with hidden surfaces was then run again, and lines whose toolpath differed were replaced (the last lines of `results-loaded.tsv`). The hashes of the others are the same. The projects named `-step-` are the same parts from their STEP files.
 
 `tree` is the project attached to issue #1167. It is not copied here.
 

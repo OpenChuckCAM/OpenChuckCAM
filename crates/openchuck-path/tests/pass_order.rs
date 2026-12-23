@@ -37,7 +37,7 @@ fn values(pass_order: &str) -> BTreeMap<String, ParameterValue> {
     [
         // At 1 mm the main passes of simultaneous finishing finish all but
         // 25 mm of the hidden surfaces to the ridge of the stepover
-        // (decision record 0771), which leaves too little to order.
+        // (decision record 0773), which leaves too little to order.
         (names::STEPOVER, ParameterValue::Number(0.5)),
         (names::FEED, ParameterValue::Number(600.0)),
         (names::PLUNGE_FEED, ParameterValue::Number(150.0)),

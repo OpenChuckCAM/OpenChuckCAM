@@ -832,7 +832,7 @@ fn req_op_29_req_sim_16_a_new_simultaneous_finish_on_the_crankshaft_blank_is_rel
     );
     // The short stretches the relief left lay on passes over hidden surfaces
     // that the main passes had finished, and those are no longer cut
-    // (decision record 0771); what is still heavy is warned of by its load.
+    // (decision record 0773); what is still heavy is warned of by its load.
     assert!(
         warnings
             .iter()

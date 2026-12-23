@@ -1484,17 +1484,28 @@ fn run(
     context.check_cancelled()?;
     // What the main passes left there, measured once something is hidden:
     // much of what no ray meets is finished by the round of the tool on them
-    // (issue #1167, decision record 0771).
+    // (issue #1167, decision record 0773).
+    let tip_limit = crate::lowest_tip::limit(parameters)?;
     let measured = std::sync::OnceLock::new();
     let left = || {
         measured.get_or_init(|| {
-            left_over::LeftOver::new(
-                input.rotary,
-                input.tool,
-                passes.iter().chain(groups.iter().flatten()),
-                input.surface,
-                (stepover, leave, tolerance),
-            )
+            let main = || passes.iter().chain(groups.iter().flatten());
+            let measure = |main: &mut dyn Iterator<Item = &Pass>| {
+                left_over::LeftOver::new(
+                    input.rotary,
+                    input.tool,
+                    main,
+                    input.surface,
+                    (stepover, leave, tolerance),
+                )
+            };
+            match tip_limit {
+                // Limit tip depth lifts passes after they are made (OP-30).
+                Some(limit) => measure(
+                    &mut left_over::not_lifted(&input.rotary, main(), (limit, tolerance)).iter(),
+                ),
+                None => measure(&mut main()),
+            }
         })
     };
     let found = {
@@ -7548,7 +7559,7 @@ mod tests {
 
     /// The walls of a slot narrower than the tool are an area it cannot
     /// reach; the points of them the main passes finished all the same are
-    /// not reported as left uncut (decision record 0771).
+    /// not reported as left uncut (decision record 0773).
     #[test]
     fn req_op_20_req_op_12_an_unreached_place_the_main_passes_finished_is_not_reported() {
         // A bar 20 mm square with a slot 2 mm wide and 4 mm deep in its top.

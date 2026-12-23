@@ -547,7 +547,7 @@ fn with_entry(style: &str, stepover: f64) -> BTreeMap<String, ParameterValue> {
 
 #[test]
 fn req_op_11_req_op_14_a_pass_whose_link_stays_down_has_no_ramp() {
-    // Issue #1035 part C, decision record 0771: with a ramp or a helix the
+    // Issue #1035 part C, decision record 0773: with a ramp or a helix the
     // tool ramps down once; every later pass is reached in the cut, by the
     // link a plunge entry gets, with no entry of its own.
     let f = fixture(&cylinder(), PART + 1.0);
@@ -579,7 +579,7 @@ fn req_op_11_req_op_14_a_ramped_pass_out_of_reach_still_ramps() {
 
 #[test]
 fn req_op_14_req_sim_06_a_link_cuts_no_more_than_the_passes_beside_it_do() {
-    // Decision record 0771 (OI-2364): earlier operations leave uneven stock.
+    // Decision record 0773 (OI-2364): earlier operations leave uneven stock.
     // The passes run through a band 0.5 mm over the bar, 5 mm from the end
     // where the first link is made. A column 0.4 mm over the bar on the
     // link is less than they cut, so the link stays down though neither of
@@ -612,7 +612,7 @@ fn req_op_14_req_sim_06_a_link_cuts_no_more_than_the_passes_beside_it_do() {
 
 #[test]
 fn req_op_14_req_gc_07_a_link_that_cannot_stay_down_does_not_stop_the_later_ones() {
-    // Decision record 0771 (OI-2364): the assembly used to give up after
+    // Decision record 0773 (OI-2364): the assembly used to give up after
     // four links in a row that could not stay down. Six in a row are stopped
     // here by columns, and the rest still stay down.
     let f = fixture(&cylinder(), PART);

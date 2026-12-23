@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! What the main passes left on the surfaces hidden from the drive (OP-20,
-//! OP-14; issue #1167; decision record 0771).
+//! OP-14; issue #1167; decision record 0773).
 //!
 //! A surface is taken as hidden by how the drive's rays meet it, not by what
 //! the tool cut: beside a thin bough, the round of the tool on a main pass
@@ -282,6 +282,31 @@ impl<'a> LeftOver<'a> {
     }
 }
 
+/// The stretches of `passes` that Limit tip depth leaves where they are
+/// (OP-30, decision record 0772): it lifts every tip below `limit` after the
+/// strategy has made its passes, so what the tool would have finished there,
+/// or on the way there, is no evidence that it is finished. A lift within the
+/// tolerance is none. A point the limit slides along the tool's flank counts
+/// as lifted too: whether it slides is known only later, and the cost is a
+/// surface cut twice.
+pub(super) fn not_lifted<'p>(
+    rotary: &RotaryMapping,
+    passes: impl Iterator<Item = &'p Pass>,
+    (limit, tolerance): (f64, f64),
+) -> Vec<Pass> {
+    passes
+        .flat_map(|pass| {
+            pass.points
+                .split(|p| rotary.to_axis(p.tip, p.a).height < limit - tolerance)
+                .filter(|points| !points.is_empty())
+                .map(|points| Pass {
+                    points: points.to_vec(),
+                    ..Pass::default()
+                })
+        })
+        .collect()
+}
+
 /// The height two passes of a ball of `radius` a `stepover` apart leave
 /// between them on a flat, mm; the whole radius where they do not overlap.
 fn cusp(radius: f64, stepover: f64) -> f64 {
@@ -419,6 +444,32 @@ mod tests {
     #[test]
     fn req_op_20_req_op_14_a_pass_over_what_the_main_passes_finished_is_not_cut() {
         assert_eq!(cut_back(&main_passes(-20.0, 20.0, LEAVE)), Vec::new());
+    }
+
+    #[test]
+    fn req_op_20_req_op_30_a_main_pass_the_tip_limit_lifts_finishes_nothing() {
+        // One pass down into a valley and out again; the limit lifts its
+        // third point, so neither the move to it nor the one from it runs
+        // where it was made.
+        let heights = [3.0, 1.0, -2.0, 1.0, 3.0, -0.005];
+        let points: Vec<CutPoint> = (0i32..)
+            .zip(heights)
+            .map(|(k, h)| at(f64::from(k), 0.0, h - 10.0))
+            .collect();
+        let pass = Pass {
+            points: points.clone(),
+            ..Pass::default()
+        };
+        let kept = |limit: f64| -> Vec<Vec<CutPoint>> {
+            not_lifted(&rotary(), [&pass].into_iter(), (limit, TOLERANCE))
+                .into_iter()
+                .map(|p| p.points)
+                .collect()
+        };
+        // The last point is under the limit by less than the tolerance.
+        assert_eq!(kept(0.0), vec![points[..2].to_vec(), points[3..].to_vec()]);
+        assert_eq!(kept(-5.0), vec![points.clone()]);
+        assert_eq!(kept(5.0), Vec::<Vec<CutPoint>>::new());
     }
 
     #[test]

@@ -135,11 +135,11 @@ The operation is not generated, and the export is blocked until it is fixed. Set
 
 | Finish | Moves, both operations | Largest tilt used | On hidden surfaces |
 | --- | --- | --- | --- |
-| Defaults (lead 0, tilt 10) | 166,456 | 39.1° | on the normal where placed; up to 2.2° from it along the passes |
-| **Lead angle** 10 | 171,595 | 39.1° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
+| Defaults (lead 0, tilt 10) | 107,469 | 39.1° | on the normal where placed; up to 2.2° from it along the passes |
+| **Lead angle** 10 | 112,608 | 39.1° from the normal plus the lead | on the normal plus the lead where placed; up to 12.2° from the normal along the passes |
 | **Pattern** axial, **Lead angle** 10 | not generated | | |
 
-With the defaults the finish removes 1,355 mm³ after the roughing's 34,515 mm³, and the roughing is by far the longer program: its programmed time is 7 h 37 min against the finish's 29 min. Read the simulation's own lines under **Results** for the most material left and for any overcut, and look at each place they name before you run anything.
+With the defaults the finish removes 1,355 mm³ after the roughing's 34,515 mm³, and the roughing is by far the longer program: its programmed time is 4 h 21 min against the finish's 29 min. Read the simulation's own lines under **Results** for the most material left and for any overcut, and look at each place they name before you run anything.
 
 Over the pins the machine moves Y and Z while A turns. Before you run it, play the finish in the **Simulate** step and watch the tool over each pin: the program tells you how far the tool leaned, but only the simulation and an air cut show you what the machine does.
 
