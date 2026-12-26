@@ -825,6 +825,8 @@ fn req_op_29_req_sim_16_a_new_simultaneous_finish_on_the_crankshaft_blank_is_rel
     // Measured on 8 Dec 2026: off, 907 of 2,210 stretches past the 12.70
     // mm² limit, the heaviest 92.81 mm²; on, 66 of 62,823, the heaviest
     // 26.06 mm². On 22 Dec 2026: 944 of 1,715, and 74 of 56,487.
+    // On 26 Dec 2026, the layers following the stock (decision record
+    // 0774): 60 of 37,032, the heaviest 21.07 mm².
     assert!(5 * on < off, "off {off}, on {on}");
     assert!(
         2.0 * on_heaviest < off_heaviest,

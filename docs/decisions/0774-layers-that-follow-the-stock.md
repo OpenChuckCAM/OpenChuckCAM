@@ -18,12 +18,12 @@ Roughing first makes this rarer but does not cure it: the one stretch still reli
 
 ![Layers before and now, and a layer beside a step in the stock](0774-layers-that-follow-the-stock.svg)
 
-1. **A layer is a share of the stock at each point (replaces rule 5's equal raise).** With `n` layers over a stretch, layer `k` stands `(n - k) / n` of the way from the pass to the top of the stock, at every point along it. The pass itself is still the last. The number of layers does not change: the deepest stock over the least depth allowed, rounded up, the same all along the stretch. So no layer takes more than before, and where the stock is equally deep all along, the layers are the same as before.
+1. **A layer is a share of the stock at each point (replaces rule 5's equal raise, in finishing).** With `n` layers over a stretch, layer `k` stands `(n - k) / n` of the way from the pass to the top of the stock, at every point along it. The pass itself is still the last. The number of layers does not change: the deepest stock over the least depth allowed, rounded up, the same all along the stretch. So no layer takes more than before, and where the stock is equally deep all along, the layers are the same as before.
 2. **The top of the stock** at a point is the highest reading within a tenth of the tool's diameter along the pass. A layer is therefore already up when it meets taller stock, instead of running into its side, and this is the only place it stands above the stock. Where there is no stock over the pass at all (past the end of the bar, or a gap), the layer runs on level from the stock beside it: nothing is cut there.
 3. **How a layer goes down (amends rule 6).** The depth a layer has in the material grows no faster than the Ramp angle along the pass, so on level stock it goes down from one layer to the next as before.
    - Where the stock falls gradually, so that the layer itself falls by up to 60 degrees along the tool's travel, the tool follows it down at the depth it has. Square to the travel, that depth is no more than on the level.
    - A steeper fall is a step. The layer comes down beside it at once, but only as far as what is already cut there, and ramps into the material from there.
-   - Climbing is not limited.
+   - Climbing is not limited, and where the pass goes down a wall into deeper stock, the layer takes its share there at once, as the pass itself goes straight down. That share is within the depth allowed.
 4. **When a layer is done.** The tool goes back and forth until the layer is reached at every point whose stock is deeper than allowed. Shallower stock can never overload a cut, so no traverse is repeated for it. A dip shorter than a tool diameter would take many traverses at the ramp angle, which is the pecking the owner ruled out, so the traverses of a layer are bounded by what a dip one diameter long needs. The next layer then passes level over the dip from the stock beside it, so the cut there stays within what is allowed, but for the ramp's fall across the dip.
 5. **Points are counted as they are made** against Most points for layers, because the number of traverses now depends on the stock's shape. A stretch where one traverse for each layer is already too many is refused before any are made. The messages are the same.
 
@@ -39,13 +39,13 @@ flowchart TD
   M -- yes --> P["The pass itself"]
 ```
 
-All the finishing strategies with Limit tool load (helical, axial, indexed and simultaneous) make their layers in this one place, so they all change. So does rotary roughing, whose two halves are now half of the stock at each point.
+All the finishing strategies with Limit tool load (helical, axial, indexed and simultaneous) make their layers in this one place, so they all change. Rotary roughing is left as it is: its one extra layer stands level at half the stock's deepest, at most half a Stepdown up, and its programs do not change.
 
 ## Consequences
 
-- **The layers still go over the whole stretch.** Over shallow stock they are thin cuts instead of air, so the program gets little or no shorter from this change alone (see the figures below). Roughing first is still the way to a short program, and the guide says so.
+- **The layers still go over the whole stretch.** Over shallow stock they are thin cuts instead of air, so the program gets only a little shorter, or no shorter, from this change alone (see the figures below). Roughing first is still the way to a short program, and the guide says so.
 - **A layer's height changes along the pass** where the stock's does, so 0698's acceptance criteria on smoothness (turns between moves, and reversals along the tool axis) are to be read against the stock's own shape as well as the final pass's.
-- **Programs change** only for operations with Limit tool load on, and only where the depth of the stock varies along a heavy stretch. No project or library schema changes.
+- **Programs change** only for finishing operations with Limit tool load on, and only where the depth of the stock varies along a heavy stretch. No project or library schema changes.
 - **NFR-12:** a layer that follows the stock is not a statement that the cut is safe. The simulation's measure afterwards is the check, and the G-code is the user's to verify.
 
 ## Alternatives considered
@@ -53,8 +53,42 @@ All the finishing strategies with Limit tool load (helical, axial, indexed and s
 - **Trim the layers where they leave the stock.** It would save the most time, but it lifts inside a stretch, which rule 7 forbids.
 - **Hold each layer level and clamp it to the top of the stock.** It also stays within the stock, but over shallow stock the first layers would only rub along the surface, and the stock there would then be cut in few, uneven layers.
 - **Limit every descent to the Ramp angle, in air too.** At 3 degrees a 10 mm step takes 190 mm to come down, all of it above the stock: the fault again.
-- **Come down only to what is already cut on every fall, gradual or not.** Built first and measured. On a box blank the stock rises and falls four times a turn, and the foot of each dip then needs many traverses at the ramp angle: the crankshaft test's path was five times as long (296,076 stretches of one tool diameter, against 56,487 before the change).
+- **Come down only to what is already cut on every fall, gradual or not.** Built first and measured. On a box blank the stock rises and falls four times a turn, and the foot of each dip then needs many traverses at the ramp angle: the crankshaft test's path was five times as long (296,076 stretches measured, against 56,487 before the change).
 
 ## Verification
 
-@@V@@
+On `main` `bc7662f` (0.94.0) and this branch, in a Linux cloud container (4 cores). Only the public crankshaft and synthetic parts were used; nothing was cut or air-cut.
+
+**The public crankshaft, uncut bar, limit 6.35 mm².** The example project (STEP, 38 mm bar, Z1 ball 3.175x22) with one new finishing operation and no roughing, as in the check pack, through `openchuck-cli regenerate` and `simulate`, release builds. "Above the bar" is read from the G-code: cutting moves (the fed links and entries included) whose tool tip ends more than 0.05 mm above the bar under the tool's disc, by length of travel. It is not the review's measure of length, so its percentages differ from the review's.
+
+| Finish | Limit tool load | Furthest above the bar | Length above the bar | Programmed time |
+| --- | --- | --- | --- | --- |
+| Simultaneous | off | 0.9 mm | 2.1% | 28:34 |
+| | on, before | 15.9 mm | 10.9% | 1:19:43 |
+| | **on, now** | **1.0 mm** | **2.1%** | **1:18:46** |
+| Axial | off | 1.0 mm | 8.5% | 44:41 |
+| | on, before | 18.1 mm | 11.9% | 1:20:38 |
+| | **on, now** | **1.0 mm** | **10.5%** | **1:20:46** |
+| Helical | off | 1.0 mm | 16.5% | 41:33 |
+| | on, before | 17.8 mm | 17.9% | 52:40 |
+| | **on, now** | **1.0 mm** | **13.4%** | **48:30** |
+| Indexed | off | 1.0 mm | 16.3% | 1:31 |
+| | on, before | 18.4 mm | 30.3% | 6:34 |
+| | **on, now** | **1.0 mm** | **4.8%** | **4:45** |
+
+What is left above the bar is up to 1.0 mm, as with the limit off: the fed links and entries at the approach distance, not the layers.
+
+- **The load.** The heaviest cut section is the same or a little lower in all four: simultaneous 17.38 before and 17.26 mm² now, axial 45.50, helical 55.40, indexed 48.18. The deepest overcut is unchanged in all four (0.0427 to 0.0459 mm).
+- **Stretches past the limit:** simultaneous 116 before and 106 now, helical 2,223 and 2,255, axial 1,082 and 1,281, indexed 94 and 305. **Axial and indexed count more.** The simulation counts one stretch for each move, so a path of more moves counts more for the same load. By travel, axial has 416 mm past the limit before and 470 mm now, and indexed 101 and 149 mm. Of the increase, all of indexed's and 46 of axial's 54 mm is between 6.35 and 7.0 mm², within about a tenth of the limit. The likely reason is that where the pass goes down a wall into a pocket, a layer now takes its whole share there in one traverse, where before the ramp often split it over two. The Tool load warning still names them.
+- **After roughing,** the simultaneous finish takes 28:56 (28:59 before) and the roughing's program is the same length, moves and time as before.
+- For every run but the simultaneous programs on the uncut bar, the simulations included, the tools' flute length and stick-out were changed in scratch copies (25 mm and 26 mm), because the example's own tools raise a warning that must be acknowledged before a program is written.
+
+**Tests, by name:**
+
+- `openchuck-path`, `load_relief::req_op_29_no_layer_runs_above_the_stock`: helical, axial, indexed and simultaneous finishing over a square bar and over a bar with a step half way along; no layer move ends above the stock within a tenth of a diameter of it. Against the old code it fails, 4.8 mm above the stock. It takes about 30 s.
+- `openchuck-path`, unit tests in `load_relief`: `req_op_29_each_layer_is_its_share_of_the_stock_at_every_point`, `req_op_29_gradual_dips_in_the_stock_take_no_more_traverses_than_level_stock`, `req_op_29_a_layer_goes_into_material_no_steeper_than_the_ramp_beside_a_step`, `req_op_29_a_dip_too_short_to_ramp_into_is_not_pecked_at`, `req_op_29_over_a_gap_in_the_stock_a_layer_runs_on_level` and `req_op_29_req_nfr_07_the_layers_stop_at_the_points_they_may_make` (which replaces the test of the estimate made before).
+- `load_relief::req_op_29_a_stock_read_by_rays_is_read_across_the_tool` now looks for raised cuts where the rib is under the tool's edge, not on the shallow turns before it, whose layers no longer stand high.
+- `openchuck-app`, `flute_check::req_op_29_req_sim_16_a_new_simultaneous_finish_on_the_crankshaft_blank_is_relieved` (STL, box blank): with the limit on, 60 of 37,032 stretches past it, the heaviest 21.07 mm² (74 of 56,487 on 22 Dec 2026).
+- @@RUN@@
+
+**Not verified:** how the layers look in the application's Simulate step, and generation time on the owner's computer (OI-2340); a leaned tool's layers against the shank and holder beyond what generation checks; coverage (it runs nightly). The guide's screenshots were not taken again.

@@ -766,6 +766,13 @@ fn relieve_with(
             context.check_cancelled()?;
             let axis = |a: Degrees| input.rotary.tool_axis(a).get();
             let room = most_points.saturating_sub(points_made);
+            // Finishing's layers follow the stock; roughing's half stands
+            // level, at most half a Stepdown up (decision record 0774).
+            let tops = if roughing.is_some() {
+                vec![deepest; span.len()]
+            } else {
+                stock_heights(&span, diameter)
+            };
             // Refused before making any where one traverse a layer is
             // already too many; the layers count the rest as they go.
             let layers = if span.len().saturating_mul(n - 1) > room {
@@ -774,6 +781,7 @@ fn relieve_with(
                 layered(
                     &axis,
                     &span,
+                    &tops,
                     &span_allowed,
                     n,
                     slope,
@@ -1124,9 +1132,9 @@ enum Layers {
 /// The layers over one heavy stretch `span` as one pass: `n - 1` layers above
 /// the pass (the pass itself is the last), cut back and forth and never
 /// retracting (rules 5 to 7). Each layer stands the same share of the way
-/// from the pass to the top of the stock at every point, so it stays within
-/// the stock (decision record 0774): layer `k` is `(n - k) / n` of the
-/// height of the stock there. Its depth in the material grows no faster than
+/// from the pass to `tops` at every point: layer `k` is `(n - k) / n` of it.
+/// With the height of the stock there ([`stock_heights`]) it stays within
+/// the stock (decision record 0774). Its depth in the material grows no faster than
 /// `slope` (rise over run). It follows a gradual fall of the stock at the
 /// depth it has; beside a step ([`STEEPEST_FOLLOWED`]) it comes down only to
 /// what an earlier traverse left, where it cuts nothing. `allowed` is the depth each station
@@ -1136,6 +1144,7 @@ enum Layers {
 fn layered(
     axis: &dyn Fn(Degrees) -> Vec3,
     span: &[&Station],
+    tops: &[f64],
     allowed: &[f64],
     n: usize,
     slope: f64,
@@ -1157,12 +1166,12 @@ fn layered(
     }
     let mut columns: Vec<Column<'_>> = span
         .iter()
-        .zip(stock_heights(span, diameter))
+        .zip(tops)
         .zip(allowed)
         .map(|((st, top), allowed)| Column {
             st,
-            top,
-            left: top,
+            top: *top,
+            left: *top,
             allowed: *allowed,
         })
         .collect();
@@ -1465,7 +1474,8 @@ mod tests {
         let axis = |_: Degrees| Vec3::new(0.0, 0.0, 1.0);
         let allowed = vec![allowed; span.len()];
         let slope = 3.0_f64.to_radians().tan();
-        match layered(&axis, &span, &allowed, n, slope, 1.0, room, &context)
+        let tops = stock_heights(&span, 1.0);
+        match layered(&axis, &span, &tops, &allowed, n, slope, 1.0, room, &context)
             .unwrap()
             .unwrap()
         {
@@ -1622,7 +1632,12 @@ mod tests {
         let span: Vec<&Station> = stations.iter().collect();
         let axis = |_: Degrees| Vec3::new(0.0, 0.0, 1.0);
         let allowed = vec![1.0; span.len()];
-        assert!(layered(&axis, &span, &allowed, 10, 0.05, 1.0, 1_000_000, &context).is_err());
+        assert!(
+            layered(
+                &axis, &span, &allowed, &allowed, 10, 0.05, 1.0, 1_000_000, &context
+            )
+            .is_err()
+        );
     }
 
     /// Stations every tenth of a 4 mm tool along 200 mm, with the depth
