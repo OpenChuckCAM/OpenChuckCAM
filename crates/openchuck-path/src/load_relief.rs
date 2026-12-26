@@ -370,6 +370,12 @@ pub fn layer_count(deepest: f64, allowed: f64) -> usize {
 /// more is refused with the setting to change (NFR-07).
 pub const MOST_LAYERS: usize = 10_000;
 
+/// The steepest fall of a layer along the tool's travel, rise over run, that
+/// the tool follows down at the depth it has: 60 degrees. A steeper fall is
+/// a step in the stock, and the tool ramps into the stock below it (decision
+/// record 0774).
+const STEEPEST_FOLLOWED: f64 = 1.732;
+
 /// The names of the Limit tool load settings.
 pub mod parameter {
     /// Relieve heavy stretches in layers: on or off.
@@ -1120,9 +1126,10 @@ enum Layers {
 /// retracting (rules 5 to 7). Each layer stands the same share of the way
 /// from the pass to the top of the stock at every point, so it stays within
 /// the stock (decision record 0774): layer `k` is `(n - k) / n` of the
-/// height of the stock there. It goes down into material no steeper than
-/// `slope` (rise over run); down to what an earlier traverse left, where it
-/// cuts nothing, it follows the stock. `allowed` is the depth each station
+/// height of the stock there. Its depth in the material grows no faster than
+/// `slope` (rise over run). It follows a gradual fall of the stock at the
+/// depth it has; beside a step ([`STEEPEST_FOLLOWED`]) it comes down only to
+/// what an earlier traverse left, where it cuts nothing. `allowed` is the depth each station
 /// may take, `axis` the tool axis at a rotary angle and `room` the most
 /// points to make.
 #[allow(clippy::too_many_arguments)]
@@ -1175,19 +1182,37 @@ fn layered(
         while traverse < most {
             traverse += 1.0;
             context.check_cancelled()?;
-            let mut last: Option<f64> = None;
+            // The station before: its place, its point and axis, and the
+            // layer's height there.
+            let mut last: Option<(f64, Point3, Vec3, f64)> = None;
             for c in &mut columns {
                 checks.tick(context)?;
+                let axis = axis(c.st.point.a);
+                let tip = c.st.point.tip;
                 let target = c.top * share;
-                let run = last.map_or(0.0, |s| (c.st.s - s).abs());
-                last = Some(c.st.s);
-                // The first layer starts at its height, as the pass does.
-                let h = height.map_or(target, |h| (h.min(c.left) - run * slope).max(target));
+                let h = match (height, last) {
+                    // The first layer starts at its height, as the pass does.
+                    (None, _) => target,
+                    (Some(h), None) => h.max(target),
+                    (Some(h), Some((s, from, from_axis, before))) => {
+                        let run = (c.st.s - s).abs();
+                        let fall = (before - target).max(0.0);
+                        // How far the tool travels up there: more than along
+                        // the pass, where it turns about the axis.
+                        let travel = ((tip + axis * target) - (from + from_axis * target)).length();
+                        let follow = if fall <= STEEPEST_FOLLOWED * travel {
+                            h - fall
+                        } else {
+                            h
+                        };
+                        (follow.min(c.left) - run * slope).max(target)
+                    }
+                };
+                last = Some((c.st.s, tip, axis, target));
                 height = Some(h);
                 c.left = c.left.min(h);
-                let axis = axis(c.st.point.a);
                 let raised = CutPoint {
-                    tip: c.st.point.tip + axis * h,
+                    tip: tip + axis * h,
                     a: c.st.point.a,
                     contact: c.st.point.contact + axis * h,
                 };
@@ -1495,6 +1520,27 @@ mod tests {
                 assert!(near <= 0.1, "layer {k} at {x}: {near} off");
             }
         }
+    }
+
+    #[test]
+    fn req_op_29_gradual_dips_in_the_stock_take_no_more_traverses_than_level_stock() {
+        // A bar with flats, turned under the tool: the stock rises and
+        // falls between 4 and 7 mm deep every 6 mm. Each layer follows it at
+        // its own depth, so it takes the traverses level stock takes, and
+        // does not go over the stretch again for the foot of every dip.
+        let wavy = stretch(|x| 5.5 + 1.5 * (std::f64::consts::TAU * x / 6.0).cos());
+        let level = stretch(|_| 7.0);
+        let points = layers_over(&wavy, 2.0, 4, 1_000_000).unwrap();
+        let on_level = layers_over(&level, 2.0, 4, 1_000_000).unwrap();
+        assert!(
+            points.len() <= on_level.len(),
+            "{} points, {} on level stock",
+            points.len(),
+            on_level.len()
+        );
+        // The tool starts each layer from the last at the ramp's slope, so
+        // what it takes is the layer's share and no more.
+        assert!(deepest_cut(&wavy, &points) <= 2.0);
     }
 
     #[test]
