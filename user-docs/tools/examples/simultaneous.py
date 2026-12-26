@@ -8,8 +8,8 @@ testdata/examples/crankshaft-simultaneous/generate.py. The click positions belon
 of the build they were taken with, at 1920 x 1080; change them and the page together.
 
 Note (Dec 2026): the positions below are those of the current Inspector, but on the current build the
-example gives a different run from the one the page quotes (the roughing makes about 151,000 moves and
-the results show Errors 1); see OI-2362 before re-capturing and rewrite the page from the new run.
+example gives a different run from the one the pictures show (107,470 moves, 0 errors and 6 warnings);
+see OI-2362 before re-capturing and bring the page into line with the new run.
 """
 
 PROJECT = "testdata/examples/crankshaft-simultaneous/crankshaft-project"
