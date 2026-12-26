@@ -216,7 +216,7 @@ note: Held region (operation 'Finish'): no part of the tool comes within 0.500 m
 note: Links (operation 'Finish'): 6 links between adjacent passes stayed down: one move at the cutting feed, checked against the part and the stock, with no lift.
 note: Rotary axis (operation 'Finish'): moves 19480 to 19551 (72 moves): A turns with the contact point at the rotary axis during these moves, so the contact point barely moves and the rotary axis's speed limit sets the time taken (0.167 s); the feed set is 500.0 mm/min.
 summary: operation 'Rough': 23393 moves, cut length 10286.2 mm, A travel 78074.1 deg, 11 A unwinds, programmed time 45:26, estimated time 45:26
-summary: operation 'Finish': 20091 moves, cut length 6160.0 mm, A travel 47257.6 deg, 0 A unwinds, programmed time 26:34, estimated time 26:34
+summary: operation 'Finish': 20091 moves, cut length 6151.6 mm, A travel 47257.6 deg, 0 A unwinds, programmed time 26:34, estimated time 26:34
 estimate: 1:12:00 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 2 tool changes taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
 short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
 checks before writing the G-code:
