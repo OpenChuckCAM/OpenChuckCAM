@@ -1,6 +1,6 @@
 # Run output for the #693 (OI-992) check
 
-The command-line output behind the tables in [`../CHECK.md`](../CHECK.md). Release build of `main` at `6b039e5` (0.62.0), Linux x86_64, 4 threads, 24 Nov 2026.
+The command-line output behind the tables in [`../CHECK.md`](../CHECK.md). Nightly pre-release `openchuckcam-nightly-20261226-bc7662f99` (0.94.0), Linux x86_64, 4 threads, 26 Dec 2026.
 
 | File | Command |
 | --- | --- |

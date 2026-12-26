@@ -36,18 +36,18 @@ The project is synthetic, built from the public baluster (`testdata/examples/bal
 - [`project-report/`](project-report/): the built-in Makera Z1 profile, mode **Report**.
 - [`project-slowdown/`](project-slowdown/): the same project, with only the machine copy's mode set to **Slow down**, marked unconfirmed ("set by hand for this check").
 
-Both have two operations: **Rough** (rotary roughing, flat end 104) and **Fine finish** (the one above).
+Both are saved at project schema 32, so they need the nightly of 26 Dec 2026 or later. Both have two operations: **Rough** (rotary roughing, flat end 104) and **Fine finish** (the one above).
 
 ### The programs, as generated here
 
-`main` at `6b039e5` (0.62.0), Linux, `openchuck-cli --threads 4 regenerate <project> --post makera-z1 --tool-numbers keep --grouping operation --out <dir> --acknowledge-collision-warnings`. The one acknowledged warning is **Tool length** on tool 104, used by Rough only; see stage 3.
+Nightly pre-release of 26 Dec 2026 (0.94.0, commit `bc7662f99`), Linux, `openchuck-cli --threads 4 regenerate <project> --post makera-z1 --tool-numbers keep --grouping operation --out <dir> --acknowledge-collision-warnings`. The one acknowledged warning is **Tool length** on tool 104, used by Rough only; see stage 3.
 
 | File | Size | SHA-256 |
 | --- | --- | --- |
-| [`programs/report/01-setup-1-rough.nc`](programs/report/01-setup-1-rough.nc) | 207,521 | `7c121e460ee923449d68a3f1e464db699074e6d309758225e0e7bdf1d4a2eefe` |
-| [`programs/report/02-setup-1-fine-finish.nc`](programs/report/02-setup-1-fine-finish.nc) | 102,860 | `f6eecf263928b10741a8770cfd215fc67eb9c87aee161adf9da4d0e4254551d9` |
-| [`programs/slowdown/01-setup-1-rough.nc`](programs/slowdown/01-setup-1-rough.nc) | 207,524 | `5db419efbcacf8bfba497f26f5b3da90a34bcdc8d50690ba5c74fc64ea86b921` |
-| [`programs/slowdown/02-setup-1-fine-finish.nc`](programs/slowdown/02-setup-1-fine-finish.nc) | 102,639 | `6c04ceb50b60083fe45cca9a93b0abdd634d2ec4620e9fb9aed0ce99854fd48c` |
+| [`programs/report/01-setup-1-rough.nc`](programs/report/01-setup-1-rough.nc) | 207,616 | `a9d649d409293e7593b3e8ba3709abf8be39f1d9973f9ad0adc0b94bffb8aea3` |
+| [`programs/report/02-setup-1-fine-finish.nc`](programs/report/02-setup-1-fine-finish.nc) | 103,007 | `941153a9013c1c78599131b4d2e1693e1cc68c1f43201fe4e2d9461396812cab` |
+| [`programs/slowdown/01-setup-1-rough.nc`](programs/slowdown/01-setup-1-rough.nc) | 207,619 | `b2134945ab862d2e727e03933483b73789fbc6e6a8ff7b9f39f972b7a282c43f` |
+| [`programs/slowdown/02-setup-1-fine-finish.nc`](programs/slowdown/02-setup-1-fine-finish.nc) | 102,766 | `3ae03ea0882da72174c20576d0fc51ad1d2b4a14a1cb83411979cf0b4574af2c` |
 
 The two Rough files differ only in the project name in their first line.
 
@@ -55,19 +55,22 @@ What the application reports for **Fine finish**, with the settings it used (7 m
 
 | | Report | Slow down |
 | --- | --- | --- |
-| Command line, when posting | warning: "Short blocks (operation 'Fine finish'): 64 windows below 7.000 ms averaged over 32 blocks …; 2599 moves below the limit, longest run 14, worst window before slowdown 5.031 ms, original effective feed 791.808 mm/min. Report leaves the program unchanged; slowdown would add 0.413 s." | note: the same counts, then "Slow down lengthened 626 moves and added 0.413 s." |
+| Command line, when posting | warning: "Short blocks (operation 'Fine finish'): 64 windows below 7.000 ms averaged over 32 blocks …; 2584 moves below the limit, longest run 14, worst window before slowdown 5.037 ms, original effective feed 790.892 mm/min. Report leaves the program unchanged; slowdown would add 0.403 s." | note: the same counts, then "Slow down lengthened 626 moves and added 0.403 s." |
 | Moves in the file | 4,659 | 4,659 |
-| Lines that differ | — | 612, every one only in its F word, plus the header and the time comment |
-| Cut time (replay) | 136.5 s | 136.9 s |
-| Operation comment | "about 287 s" | "about 288 s" |
+| Lines that differ | — | 610 only in the F word, plus the header and the time comment |
+| Cut time (replay) | 137.8 s | 138.2 s |
+| Operation comment | "about 288 s" | "about 289 s" |
 | Program extent | X 9.125 to 62.588, Z 0 to 45 (tip to the axis at the free end), A 0 to 2160° (6 turns), then the unwind `G92.4 A0 S0` | the same |
 | Simulation (0.1 mm cell) | Fine finish 5013 moves, 1118.7 mm³; most left 1.3016 mm; deepest overcut 0.0475 mm | identical |
+| Tool load warning (Fine finish) | 48 stretches above the 6.35 mm² limit; heaviest 7.72 mm² | the same |
+
+The tool load warning does not matter for the air cut. It does for a cut in material: see stage 3.
 
 The slowed moves are spread along the whole length (X 9 to 62), in runs on every pass, wherever the profile curves.
 
 <details><summary>How the projects were made (to regenerate them)</summary>
 
-From a checkout of `main` at `6b039e5` or later:
+First made from a checkout of `main` at `6b039e5`, then resaved with the nightly of 26 Dec 2026 (`openchuck-cli resave`, schema 29 to 32):
 
 ```sh
 B=owner-checks/693-short-block-slowdown
@@ -92,11 +95,11 @@ In the application, the same change is made in the project panel: **Machine prof
 
 ### Screenshots
 
-True captures from the release build of `main` at `6b039e5`, taken on Xvfb with Mesa lavapipe at 1600 × 900. Both show the **Post and export** dialog after Generate and Simulate, with the default "One file per setup". The short-block lines are the same per operation.
+True captures from the nightly of 26 Dec 2026 (`bc7662f99`), taken on Xvfb with Mesa lavapipe at 1600 × 900. Both show the **Post and export** dialog after Generate and Simulate, with the default "One file per setup" (so the SHA-256 shown is not one of the table's). The short-block lines are the same per operation.
 
-1. Report: "Short blocks — Fine finish: Report, 7.000 ms over 32 blocks … 64 affected windows before slowdown; worst average 5.031 ms; 2599 moves below the limit, longest run 14 … 0.413 s would be added by Slow down."
+1. Report: "Short blocks — Fine finish: Report, 7.000 ms over 32 blocks … 64 affected windows before slowdown; worst average 5.037 ms; 2584 moves below the limit, longest run 14 … 0.403 s would be added by Slow down."
    ![Post and export dialog for the Report project](screens/1-export-report.png)
-2. Slow down: the same counts, "… 0.413 s added".
+2. Slow down: the same counts, "… 0.403 s added".
    ![Post and export dialog for the Slow down project](screens/2-export-slowdown.png)
 
 ## Before anything runs on the machine
@@ -115,10 +118,10 @@ True captures from the release build of `main` at `6b039e5`, taken on Xvfb with 
 
 ### Stage 1: simulator comparison (in the application; no machine)
 
-1. Use a nightly build of 24 Nov 2026 or later. Open [`project-report/`](project-report/).
-2. **Operations**, then **Generate** (about a minute). Then **Continue to simulate**. Under **BY OPERATION**, write down Fine finish's moves and removed mm³. Then write down the worst values: largest overcut and largest material left.
-3. Click **Post and export...** and choose the **Makera Z1** post and **One file per operation**. The short-block analysis runs when the program is posted, so its result is in this dialog, under **Files to write**, and not in Messages after Generate (screenshot 1). Write down the **Short blocks — Fine finish** numbers: affected windows, worst average in ms, moves below the limit, longest run, and the seconds Slow down would add. Choose an output folder and click **Write G-code**.
-4. Open [`project-slowdown/`](project-slowdown/) and repeat steps 2 and 3, writing to another folder. The dialog now reads "Short-block settings: Slow down …" and, for Fine finish, "… 0.413 s added" (screenshot 2). The simulation numbers must be **identical** to Report's.
+1. Use the nightly build of 26 Dec 2026 (0.94.0, `bc7662f99`) or later. A later build may give different figures and hashes: note its version. Open [`project-report/`](project-report/).
+2. **Operations**, then **Generate** (about a minute). Then **Continue to simulate**. Under **BY OPERATION**, write down Fine finish's moves and removed mm³. Then write down the worst values: largest overcut and largest material left. A **Tool load** warning for Fine finish in **Messages** is expected.
+3. Click **Post and export...** and choose the **Makera Z1** post and **One file per operation**. The short-block analysis runs when the program is posted, so its result is in this dialog, under **Files to write**, and not in Messages after Generate (screenshot 1). Write down the **Short blocks — Fine finish** numbers: affected windows, worst average in ms, moves below the limit, longest run, and the seconds Slow down would add. Choose an output folder, scroll to the foot of the dialog, tick **I will verify this G-code before running it on a machine** (asked once per project) and **I have read the possible collisions…** (the Rough tool length warning; see stage 3), and click **Write G-code**.
+4. Open [`project-slowdown/`](project-slowdown/) and repeat steps 2 and 3, writing to another folder. The dialog now reads "Short-block settings: Slow down …" and, for Fine finish, "… 0.403 s added" (screenshot 2). The simulation numbers must be **identical** to Report's.
 5. Compare the two Fine finish files with the F words taken out. Only the header (the name and the time comment) may differ:
    - PowerShell:
      ```powershell
@@ -136,8 +139,8 @@ Run only the **Fine finish** file of each project: `02-setup-1-fine-finish.nc`. 
 6. Record the firmware (controller and ESP32), the **delivery method** (WiFi upload, USB, or played from the controller's storage) and how it is played. Start a phone video with sound for every run.
 7. **Report file, 10 %** override: watch the first 20 lines with a hand near the stop, then let it run. Expect no alarm and every line accepted; motion as simulated (passes along X, with A stepping between passes, six turns of A in all); the unwind at the end. Stop on anything unexpected.
 8. **Slow down file, 10 %:** the same.
-9. Only if steps 7 and 8 had no unexpected motion: **Report file at 100 %.** Time the whole operation (from the plunge after `S12000 M3` to the last fed move) against its comment, "about 287 s". Listen and watch for stutter, hesitation or pauses between passes and on the curves.
-10. **Slow down file at 100 %:** the same, against "about 288 s".
+9. Only if steps 7 and 8 had no unexpected motion: **Report file at 100 %.** Time the whole operation (from the plunge after `S12000 M3` to the last fed move) against its comment, "about 288 s". Listen and watch for stutter, hesitation or pauses between passes and on the curves.
+10. **Slow down file at 100 %:** the same, against "about 289 s".
 11. **Report file at 100 % again.** This A-B-A order shows whether a stutter follows the program or comes and goes with the transfer.
 
 ### Stage 3 (optional, later): cut in tooling board
@@ -147,6 +150,7 @@ Only after stage 2 passes, and only when you choose to:
 - Cut both programs in the same material with the real tools. Rough with 104, then Fine finish with 204.
 - Rough first lifts the **Tool length** warning on 104: its library stick-out of 29.3 mm keeps the tip inside the 45 mm clearance radius at the top of the Z travel. Check clearance by jogging, as for the first cut, or use a shorter stick-out.
 - Compare by eye and touch, and with a profile gauge or calipers at the same X: any difference in finish or size on the curves, and how the cut sounded.
+- Fine finish carries a **Tool load** warning on 204: 48 stretches with a cut section above 6.35 mm², the heaviest 7.72 mm². Decide whether to accept that load before cutting. Changing the operation to lower it would change the programs, and stage 2 would need repeating.
 - The 6 mm stepover leaves visible ridges (up to about 1.3 mm in the simulation). Compare the two parts with each other, not with the model.
 
 ## Pass and fail
@@ -179,8 +183,8 @@ Stage 1 (application):
 Stage 2 (air cut, no tool, no material):
   Report 10 %:     result ___ , alarms ___
   Slow down 10 %:  result ___ , alarms ___
-  Report 100 %:    predicted 287 s, measured ___ s, ratio ___ ; stutter / pauses: none / where (line or X)
-  Slow down 100 %: predicted 288 s, measured ___ s, ratio ___ ; stutter / pauses: none / where
+  Report 100 %:    predicted 288 s, measured ___ s, ratio ___ ; stutter / pauses: none / where (line or X)
+  Slow down 100 %: predicted 289 s, measured ___ s, ratio ___ ; stutter / pauses: none / where
   Report 100 % again: measured ___ s ; stutter / pauses:
 Stage 3 (if done): material ___ ; differences seen ___
 Result: PASS / FAIL (what)
