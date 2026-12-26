@@ -408,6 +408,10 @@ priority = 79
 # Issue #1017, 10 Dec 2026: step_strategies' shank wider than the ball on the revolved spline with
 # exact contact on, 67 to 70 s uninstrumented (debug, kernel tests, 4 cores, idle), simultaneous
 # finishing of the whole part once.
+# Issue #1338, 26 Dec 2026: step_strategies' crankshaft example, roughed, finished and simulated as
+# the user guide sets it up, 267 s uninstrumented alone (debug, kernel tests, 4 cores), most of it
+# generating the two paths. The simulation's cell is 0.25 mm; at the default 0.1 mm, on 2 threads,
+# it took 375 s.
 # SIMUL-EDGE 13 Dec 2026 (issue #710): simultaneous_never_cuts over many generated parts (12 cases,
 # every pose proven by the independent checker), 462 s uninstrumented alone (debug, 4 cores); the
 # 3-case default test takes 44 s alone and stays in.
@@ -517,6 +521,7 @@ default-filter = '''not (
   | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces))
   | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_contact))
   | (binary_id(=openchuck-app::step_strategies) & test(=req_op_20_req_op_05_a_shank_wider_than_the_ball_breaks_no_pass_with_exact_contact_on))
+  | (binary_id(=openchuck-app::step_strategies) & test(=req_op_12_req_sim_05_the_crankshaft_example_generates_and_simulates_without_errors))
   | (binary_id(=openchuck-path::integration) & test(=simultaneous_never_cuts::req_op_12_simultaneous_never_cuts_beyond_the_tolerance_over_many_parts))
 )'''
 
@@ -538,6 +543,7 @@ default-filter = '''not (
 # SIMUL-EDGE 29 Nov 2026: step_accuracy's flat end within the refinement bound, 96 s (see the coverage profile).
 # SIMUL-EDGE 2 Dec 2026: step_accuracy's selection set holding a flat end's contact, 151 s (see the coverage profile).
 # Issue #1017, 10 Dec 2026: step_strategies' shank wider than the ball, 67 to 70 s (see the coverage profile).
+# Issue #1338, 26 Dec 2026: step_strategies' crankshaft example, 267 s (see the coverage profile).
 # SIMUL-EDGE 13 Dec 2026: simultaneous_never_cuts over many generated parts, 462 s (see the coverage profile).
 # PATH-QUALITY 29 Nov 2026 (issue #1013): facing_approach's thread-count test of Round on the Baluster bar, 110 s (see the coverage profile).
 # CI-HYGIENE 3 Dec 2026 (OI-2330): seven tests over a minute, 69 to 252 s (see the coverage profile).
@@ -648,6 +654,7 @@ default-filter = '''
   | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_12_with_the_check_on_a_flat_end_rests_within_the_refinement_bound_of_the_exact_faces))
   | (binary_id(=openchuck-app::step_accuracy) & test(=req_op_02_req_op_12_with_the_check_on_a_selection_set_holds_a_flat_end_s_contact))
   | (binary_id(=openchuck-app::step_strategies) & test(=req_op_20_req_op_05_a_shank_wider_than_the_ball_breaks_no_pass_with_exact_contact_on))
+  | (binary_id(=openchuck-app::step_strategies) & test(=req_op_12_req_sim_05_the_crankshaft_example_generates_and_simulates_without_errors))
   | (binary_id(=openchuck-path::integration) & test(=simultaneous_never_cuts::req_op_12_simultaneous_never_cuts_beyond_the_tolerance_over_many_parts))
 '''
 

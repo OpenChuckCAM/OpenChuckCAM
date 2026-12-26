@@ -29,6 +29,7 @@ use openchuck_app::project::{
     SelectionTarget, Setup, ToolSnapshot,
 };
 use openchuck_app::setup::{Millimetres, Stock, builtin};
+use openchuck_app::simulation::SimulationSettings;
 use openchuck_app::{Application, Command, PostSelection, Threads};
 use openchuck_geom::transform::{brep_placement, transform_brep};
 use openchuck_import::step::StepImporter;
@@ -2277,5 +2278,89 @@ fn req_op_05_req_op_06_simultaneous_finishing_follows_the_notches_of_the_cranksh
             .unwrap_or_else(|| panic!("the amount in the warning: {}", w.text)),
     };
     assert!(left < 0.15, "{left}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Copies the folder `from` to `to`, with everything in it.
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let copy = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_folder(&path, &copy);
+        } else {
+            std::fs::copy(&path, &copy).unwrap();
+        }
+    }
+}
+
+#[test]
+fn req_op_12_req_sim_05_the_crankshaft_example_generates_and_simulates_without_errors() {
+    // Issue #1338: the user guide's simultaneous finishing example, set up as
+    // its page says: a new roughing with Stepdown 1, then a new simultaneous
+    // finish, both with the defaults the Add dialog gives. Its roughing cut
+    // the part 3 mm deep at the end of a pin (issue #1306), which the results
+    // counted as an error; the tests of that fix use synthetic round pins.
+    // An error of a simulation is material cut from the part, or removed by a
+    // rapid, deeper than one cell. The cell is 0.25 mm, not the default 0.1,
+    // to keep the test shorter: the overcut it guards against was 3 mm.
+    let dir = std::env::temp_dir().join(format!("openchuck-crank-example-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_folder(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/examples/crankshaft-simultaneous/crankshaft-project"),
+        &dir,
+    );
+    let mut app = Application::open(&dir, Threads::All).unwrap();
+    app.execute(Command::SetSimulation(SimulationSettings {
+        cell: Millimetres(0.25),
+    }))
+    .unwrap();
+    let setup = app.project().setups().first().unwrap().id;
+    let tool = |app: &Application, name: &str| {
+        let found = app.project().tools().iter().find(|t| t.name == name);
+        found.unwrap_or_else(|| panic!("no tool {name}")).id
+    };
+    let (flat, ball) = (
+        tool(&app, "Z1 O-flute 3.175x25"),
+        tool(&app, "Z1 ball 3.175x22"),
+    );
+    let rough = app
+        .add_operation("Rough", "rotary_roughing", setup, Some(flat))
+        .unwrap();
+    app.set_parameter(rough, "stepdown", Some(n(1.0))).unwrap();
+    app.add_operation("Finish", "simultaneous_finishing", setup, Some(ball))
+        .unwrap();
+
+    let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
+    let simulation = run.simulation.as_ref().expect("the run was simulated");
+    assert_eq!(simulation.setups.len(), 1);
+    let setup = &simulation.setups[0];
+    let names: Vec<&str> = setup
+        .operations
+        .iter()
+        .map(|o| o.operation.as_str())
+        .collect();
+    assert_eq!(names, ["Rough", "Finish"]);
+    for operation in &setup.operations {
+        assert!(
+            operation.removed_volume > 0.0,
+            "{} cut nothing",
+            operation.operation
+        );
+        let deep: Vec<_> = operation
+            .rapid_cuts
+            .iter()
+            .filter(|c| c.deeper_than_cell())
+            .collect();
+        assert!(deep.is_empty(), "{}: {deep:?}", operation.operation);
+    }
+    let deviation = setup.deviation.as_ref().expect("compared with the part");
+    assert_eq!(
+        deviation.overcut_count, 0,
+        "overcut beyond {} mm, the worst {:?}",
+        deviation.overcut_limit, deviation.worst_overcut
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
