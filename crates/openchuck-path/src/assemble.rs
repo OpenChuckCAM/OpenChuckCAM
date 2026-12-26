@@ -1894,43 +1894,133 @@ fn leaves_at_edges(
     })
 }
 
-/// Whether the tool stays the stock to leave, less the tolerance, off the
-/// part on a straight move of the machine from `p` to `q`, A the short way
-/// round, at every quarter of its radius (decision record 0775). It says
-/// where a link that stays down is worth asking for: [`stay_down_link`]
-/// proves the whole move, and lifts where it cannot.
-pub(crate) fn link_is_clear(
+/// The gap between the part and `tool` standing at `line`, where a link that
+/// stays down starts or ends, mm; `limit` where nothing is nearer.
+fn end_gap(
+    input: &StrategyInput<'_>,
+    tool: &openchuck_types::tool::RevolvedProfile,
+    limit: f64,
+    line: &crate::cutter::ToolLine,
+) -> f64 {
+    input
+        .surface
+        .tool_gap(tool, line, &crate::gap::GapQuery::pose(limit))
+        .map_or(limit, |g| g.lower.min(limit))
+}
+
+/// How near the part a link that stays down may come between ends with the
+/// gaps `ends` ([`end_gap`]): what the gap query must read all along it, and
+/// what a dropped tool, which has no error of the triangles, must. `None`
+/// where the ends rule the link out.
+fn link_limits(
     input: &StrategyInput<'_>,
     leave: f64,
     tolerance: f64,
-    p: &CutPoint,
-    q: &CutPoint,
-) -> bool {
-    let radius = input.tool.cutting_radius();
-    let leave = leave.max(0.0);
-    let Ok(grown) = crate::cutter::grow_profile(input.tool, leave) else {
-        return false;
-    };
-    let turn = (crate::rotary::nearest_turn(q.a, p.a).0 - p.a.0)
-        .abs()
-        .to_radians()
-        * p.tip.y.hypot(p.tip.z).max(q.tip.y.hypot(q.tip.z));
-    let samples = ((p.tip.distance(q.tip) + turn) / (0.25 * radius)).ceil();
-    if !(samples <= MAX_LINK_SAMPLES as f64) {
-        return false;
+    ends: (f64, f64),
+) -> Option<(f64, f64)> {
+    let nearer = ends.0.min(ends.1);
+    // Each end must be proven clear of every face it stands over; a wall
+    // thinner than the layer still reads as material an end stands in.
+    if nearer < -tolerance {
+        return None;
     }
-    let samples = samples.max(1.0) as usize;
-    (0..=samples).all(|k| {
-        let c = crate::load_relief::blend(&input.rotary, p, q, k as f64 / samples as f64);
-        let axis = input.rotary.tool_axis(c.a);
-        let line = crate::cutter::ToolLine {
-            origin: c.tip,
-            axis,
-        };
-        input.surface.drop_tool(&grown, &line).is_none_or(|rest| {
-            (c.tip + axis.get() * (-leave) - rest.tip).dot(axis.get()) >= -tolerance
+    // The query takes the triangles' own error off what it reads, more on
+    // one side of the tool than on another, so a tool that leaves the
+    // operation's stock can read that much less (decision record 0775). It
+    // is allowed for up to the layer, and a move is never let into the part
+    // by more than the tolerance.
+    let error = input
+        .surface
+        .tool_gap_accuracy()
+        .min(STAY_DOWN_LAYER * tolerance);
+    let reads = (leave - tolerance - error).max(-tolerance);
+    if nearer >= reads {
+        // Both ends leave the operation's stock: the move leaves it too.
+        Some((reads, leave - tolerance))
+    } else if (ends.0 - ends.1).abs() <= tolerance {
+        Some((nearer - tolerance, nearer - tolerance))
+    } else {
+        // Ends that leave different stock, as at the join of two regions:
+        // the nearer would be left short of the farther's allowance.
+        None
+    }
+}
+
+/// Where a link that stays down is worth asking for (decision record 0775):
+/// the tests of [`stay_down_link`] that cost little. That function proves
+/// the whole move, and lifts where it cannot.
+pub(crate) struct LinkTest<'a> {
+    input: &'a StrategyInput<'a>,
+    /// The tool grown by the stock to leave.
+    grown: openchuck_types::tool::RevolvedProfile,
+    leave: f64,
+    tolerance: f64,
+    limit: f64,
+}
+
+impl<'a> LinkTest<'a> {
+    /// The test for `input`; `None` where the tool cannot be grown by
+    /// `leave`.
+    pub(crate) fn new(input: &'a StrategyInput<'a>, leave: f64, tolerance: f64) -> Option<Self> {
+        let leave = leave.max(0.0);
+        let accuracy = input.surface.tool_gap_accuracy();
+        Some(Self {
+            input,
+            grown: crate::cutter::grow_profile(input.tool, leave).ok()?,
+            leave,
+            tolerance,
+            limit: stay_down_limit(leave, tolerance, input.tool.cutting_radius(), accuracy),
         })
-    })
+    }
+
+    fn line(&self, at: &CutPoint) -> crate::cutter::ToolLine {
+        crate::cutter::ToolLine {
+            origin: at.tip,
+            axis: self.input.rotary.tool_axis(at.a),
+        }
+    }
+
+    /// The gap at an end of a link, for [`Self::clear`].
+    pub(crate) fn end(&self, at: &CutPoint) -> f64 {
+        end_gap(self.input, self.input.tool, self.limit, &self.line(at))
+    }
+
+    /// Whether an end with this gap rules out every link to it.
+    pub(crate) fn rules_out(&self, end: f64) -> bool {
+        end < -self.tolerance
+    }
+
+    /// Whether the tool may go from `p` to `q`, whose gaps are `ends`,
+    /// without lifting: the ends allow it, and at every quarter of the
+    /// tool's radius on the straight move of the machine, A the short way
+    /// round, the tool stays the stock to leave, less the tolerance, off the
+    /// part.
+    pub(crate) fn clear(&self, p: &CutPoint, q: &CutPoint, ends: (f64, f64)) -> bool {
+        if link_limits(self.input, self.leave, self.tolerance, ends).is_none() {
+            return false;
+        }
+        let turn = (crate::rotary::nearest_turn(q.a, p.a).0 - p.a.0)
+            .abs()
+            .to_radians()
+            * p.tip.y.hypot(p.tip.z).max(q.tip.y.hypot(q.tip.z));
+        let apart = 0.25 * self.input.tool.cutting_radius();
+        let samples = ((p.tip.distance(q.tip) + turn) / apart).ceil();
+        if !(samples <= MAX_LINK_SAMPLES as f64) {
+            return false;
+        }
+        let samples = samples.max(1.0) as usize;
+        (0..=samples).all(|k| {
+            let at = crate::load_relief::blend(&self.input.rotary, p, q, k as f64 / samples as f64);
+            let line = self.line(&at);
+            let up = line.axis.get();
+            self.input
+                .surface
+                .drop_tool(&self.grown, &line)
+                .is_none_or(|rest| {
+                    (line.origin + up * (-self.leave) - rest.tip).dot(up) >= -self.tolerance
+                })
+        })
+    }
 }
 
 /// Links the tool from where it is to the start of the next pass in one
@@ -1943,14 +2033,15 @@ pub(crate) fn link_is_clear(
 /// - both ends are proven clear of the part, to within the tolerance;
 /// - the tool is no nearer the part anywhere on the move than the stock to
 ///   leave where both ends are that far from it, and else than the nearer
-///   end, where the two ends are alike; less the tolerance either way,
-///   proven over the whole move by the gap query ([`crate::gap`]), the A
+///   end, where the two ends are alike; less the tolerance either way and
+///   what the gap query's own error may take off ([`link_limits`]), proven over the whole move by the gap query ([`crate::gap`]), the A
 ///   turn included, and round sharp edges by the grown tool
 ///   ([`leaves_at_edges`]);
 /// - the stock under the tool's footprint at every sample of the move
 ///   (half a tool radius apart, A included) stands no higher than the two
 ///   passes themselves meet within [`STAY_DOWN_REACH`] tool radii of the
-///   link, plus the tolerance, so the move cuts no deeper than they do; and
+///   link, plus the tolerance, so the move cuts no deeper than they do, or
+///   the move is shorter than [`SHORT_LINK`]; and
 /// - the collision oracle allows the move.
 fn stay_down_link(
     b: &mut Builder<'_>,
@@ -2015,39 +2106,9 @@ fn stay_down_link(
     if standing < -STAY_DOWN_LAYER * tolerance {
         return StayDown::Declined;
     }
-    let at_end = |tip: Point3, a: Degrees| {
-        input
-            .surface
-            .tool_gap(b.profile, &line(tip, a), &crate::gap::GapQuery::pose(limit))
-            .map_or(limit, |g| g.lower.min(limit))
-    };
-    let (e0, e1) = (at_end(t0, a0), at_end(t1, a1));
-    let nearer = e0.min(e1);
-    // Each end must be proven clear of every face it stands over; a wall
-    // thinner than the layer still reads as material an end stands in.
-    if nearer < -tolerance {
-        return StayDown::Declined;
-    }
-    // The query takes the triangles' own error off what it reads, more on
-    // one side of the tool than on another, so a tool that leaves the
-    // operation's stock can read that much less (decision record 0775). It
-    // is allowed for up to the layer, and a move is never let into the part
-    // by more than the tolerance.
-    let error = input
-        .surface
-        .tool_gap_accuracy()
-        .min(STAY_DOWN_LAYER * tolerance);
-    let reads = (leave - tolerance - error).max(-tolerance);
-    // What the gap query must read, and what a dropped tool, which has no
-    // such error, must.
-    let (allowed, dropped) = if nearer >= reads {
-        // Both ends leave the operation's stock: the move leaves it too.
-        (reads, leave - tolerance)
-    } else if (e0 - e1).abs() <= tolerance {
-        (nearer - tolerance, nearer - tolerance)
-    } else {
-        // Ends that leave different stock, as at the join of two regions:
-        // the nearer would be left short of the farther's allowance.
+    let at_end = |tip: Point3, a: Degrees| end_gap(input, b.profile, limit, &line(tip, a));
+    let ends = (at_end(t0, a0), at_end(t1, a1));
+    let Some((allowed, dropped)) = link_limits(input, leave, tolerance, ends) else {
         return StayDown::Declined;
     };
     if dropped > 0.0 && standing < dropped {

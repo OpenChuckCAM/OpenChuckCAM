@@ -43,6 +43,7 @@ use std::sync::OnceLock;
 
 use openchuck_types::machine::MaxFeeds;
 
+use crate::assemble::LinkTest;
 use crate::notice::{Notice, topic};
 use crate::params::{ParameterKind, ParameterSpec};
 use crate::rotary::RotaryMapping;
@@ -382,25 +383,28 @@ fn join(
 ) -> (Vec<Vec<Pass>>, Vec<Vec<Pass>>, usize) {
     let radius = joining.input.tool.cutting_radius();
     let rotary = &joining.input.rotary;
-    if !(radius > 0.0 && feed.is_finite() && feed > 0.0) {
+    let test = LinkTest::new(joining.input, joining.leave, joining.tolerance)
+        .filter(|_| radius > 0.0 && feed.is_finite() && feed > 0.0);
+    let Some(test) = test else {
         return (
             main.into_iter().map(|p| vec![p]).collect(),
             groups.into_iter().map(|g| g.passes).collect(),
             0,
         );
-    }
+    };
     let stops = stops(rotary, &main, STOPS * radius, |p, q| {
         link_minutes(p, q, rates, feed)
     });
     let mut by_x: Vec<(f64, usize)> = stops.iter().map(|s| s.at.tip.x).zip(0..).collect();
     by_x.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let detours = Detours {
+        gaps: stops.iter().map(|_| OnceLock::new()).collect(),
         stops,
         by_x,
         rates,
         feed,
         reach: crate::assemble::STAY_DOWN_REACH * radius,
-        joining,
+        test,
     };
     let extra: Vec<Extra<'_>> = groups
         .iter()
@@ -657,13 +661,15 @@ struct Extra<'a> {
 struct Detours<'a> {
     /// In the order the main passes reach them.
     stops: Vec<Stop>,
+    /// The gap to the part at each stop, once it has been asked for.
+    gaps: Vec<OnceLock<f64>>,
     /// The X of each stop and its place in `stops`, by X.
     by_x: Vec<(f64, usize)>,
     rates: Rates,
     feed: f64,
     /// The longest link that stays down, mm.
     reach: f64,
-    joining: Joining<'a>,
+    test: LinkTest<'a>,
 }
 
 /// The stops near one end of an extra pass, in the order the main passes
@@ -671,6 +677,8 @@ struct Detours<'a> {
 /// whether that link is clear of the part, once it has been asked.
 struct EndStops {
     at: CutPoint,
+    /// The gap to the part there, once it has been asked for.
+    gap: OnceLock<f64>,
     stops: Vec<(usize, f64, OnceLock<bool>)>,
 }
 
@@ -684,9 +692,24 @@ impl Detours<'_> {
         }
     }
 
-    fn clear(&self, p: &CutPoint, q: &CutPoint) -> bool {
-        let j = &self.joining;
-        crate::assemble::link_is_clear(j.input, j.leave, j.tolerance, p, q)
+    /// Whether the tool may stay down between the stop with the place
+    /// `stop` in the list and the end `at` of an extra pass.
+    fn clear(&self, stop: usize, end: &EndStops) -> bool {
+        let gap = self.gap(end);
+        // Nothing links to an end that reads as inside the part.
+        if self.test.rules_out(gap) {
+            return false;
+        }
+        let (Some(s), Some(known)) = (self.stops.get(stop), self.gaps.get(stop)) else {
+            return false;
+        };
+        let there = *known.get_or_init(|| self.test.end(&s.at));
+        self.test.clear(&s.at, &end.at, (there, gap))
+    }
+
+    /// The gap to the part at an end of an extra pass.
+    fn gap(&self, end: &EndStops) -> f64 {
+        *end.gap.get_or_init(|| self.test.end(&end.at))
     }
 
     /// Minutes to lift from `p` to the clearance radius and come back down
@@ -727,27 +750,25 @@ impl Detours<'_> {
     /// Where a whole turn is cut from, starting at the point of it that is
     /// nearest in time to a main pass.
     fn turn(&self, pass: &Pass) -> Option<(Detour, Pass)> {
-        let mut tries: Vec<(f64, usize, &Stop)> = Vec::new();
+        let mut tries: Vec<(f64, usize, usize, EndStops)> = Vec::new();
         for (k, p) in pass.points.iter().enumerate().skip(1) {
-            let best = self
-                .near(p)
-                .stops
+            let mut near = self.near(p);
+            let best = std::mem::take(&mut near.stops)
                 .into_iter()
-                .filter_map(|(s, t, _)| Some((t, self.stops.get(s)?)))
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            if let Some((t, s)) = best
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((s, t, _)) = best
                 && 2.0 * t <= self.lift(p, p)
             {
-                tries.push((t, k, s));
+                tries.push((t, k, s, near));
             }
         }
         tries.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        tries.iter().take(MOST_TRIED).find_map(|(t, k, s)| {
-            let p = pass.points.get(*k)?;
-            self.clear(&s.at, p).then(|| {
+        tries.iter().take(MOST_TRIED).find_map(|(t, k, s, end)| {
+            let place = self.stops.get(*s)?.place;
+            self.clear(*s, end).then(|| {
                 let detour = Detour {
-                    leave: s.place,
-                    resume: s.place,
+                    leave: place,
+                    resume: place,
                     minutes: 2.0 * t,
                 };
                 (detour, turn_from(pass, *k))
@@ -770,7 +791,11 @@ impl Detours<'_> {
             })
             .collect();
         stops.sort_by_key(|s| s.0);
-        EndStops { at: *at, stops }
+        EndStops {
+            at: *at,
+            gap: OnceLock::new(),
+            stops,
+        }
     }
 
     /// The quickest detour from a main pass in to the end `first` and back
@@ -784,6 +809,12 @@ impl Detours<'_> {
         most: f64,
         either_way: bool,
     ) -> Option<(Detour, bool)> {
+        if [first, last]
+            .iter()
+            .any(|e| e.stops.is_empty() || self.test.rules_out(self.gap(e)))
+        {
+            return None;
+        }
         for _ in 0..MOST_TRIED {
             let there = self.quickest(first, last, most).map(|q| (q, false));
             let other = either_way
@@ -806,10 +837,9 @@ impl Detours<'_> {
             };
             let clear = |end: &EndStops, k: usize| {
                 let (stop, _, known) = end.stops.get(k)?;
-                let stop = self.stops.get(*stop)?;
                 known
-                    .get_or_init(|| self.clear(&stop.at, &end.at))
-                    .then_some(stop.place)
+                    .get_or_init(|| self.clear(*stop, end))
+                    .then_some(self.stops.get(*stop)?.place)
             };
             if let (Some(leave), Some(resume)) = (clear(enter, leave), clear(exit, resume)) {
                 let detour = Detour {
@@ -938,10 +968,10 @@ fn pairs(
         let ([p0, p1], [q0, q1]) = (detours.ends(p)?, detours.ends(q)?);
         let (first, turn) = if ri { (p1, p0) } else { (p0, p1) };
         let (back, last) = if rj { (q1, q0) } else { (q0, q1) };
-        let (turn, back) = (&turn.at, &back.at);
-        let between = detours.link(turn, back);
+        let between = detours.link(&turn.at, &back.at);
         let most = cost(i) + cost(j) - between;
-        if most <= 0.0 || !detours.clear(turn, back) {
+        let gaps = || (detours.gap(turn), detours.gap(back));
+        if most <= 0.0 || !detours.test.clear(&turn.at, &back.at, gaps()) {
             return None;
         }
         let (mut detour, reversed) = detours.find(first, last, most, true)?;

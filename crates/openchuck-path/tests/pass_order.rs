@@ -4,7 +4,9 @@
 //! faces across the axis and the passes on hidden surfaces are cut beside
 //! the passes of their region instead of after them all. The checks are on
 //! the crankshaft (`stl/crankshaft.stl`), whose webs have faces across the
-//! axis and surfaces hidden from the drive.
+//! axis and surfaces hidden from the drive. With links that stay low those
+//! passes are cut from within the main ones (issue #1167; decision record
+//! 0775).
 #![allow(
     clippy::unwrap_used,
     clippy::float_cmp,
@@ -14,9 +16,10 @@
 
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use openchuck_path::axial::parameter::{LINK_HEIGHT, LOW};
 use openchuck_path::params::names;
 use openchuck_path::{
     GeneratedPath, HelicalFinishing, MeshSurface, ParameterValue, SimultaneousFinishing, Strategy,
@@ -193,5 +196,136 @@ fn req_op_14_req_sim_08_the_crankshaft_extra_passes_are_cut_beside_their_region(
         };
         assert!(told(&by_region), "{:?}", by_region.notices);
         assert!(!told(&after));
+    }
+}
+
+/// [`values`] with links that stay low where the way is clear.
+fn low(pass_order: &str) -> BTreeMap<String, ParameterValue> {
+    let mut v = values(pass_order);
+    v.insert(LINK_HEIGHT.to_owned(), ParameterValue::Text(LOW.to_owned()));
+    v
+}
+
+/// `strategy` on the crankshaft with low links, after the main passes and by
+/// region.
+fn both_low(strategy: &dyn Strategy) -> (GeneratedPath, GeneratedPath) {
+    let f = Fixture::new(
+        MeshSurface::new(&crankshaft()).unwrap(),
+        18.0,
+        &ball(DIAMETER),
+    );
+    let get = |o: &str| run(|ctx| generate(strategy, &f.input(), &low(o), ctx)).unwrap();
+    (get(order::AFTER_MAIN), get(order::BY_REGION))
+}
+
+/// Every place a cutting move goes through, the one it starts from included,
+/// rounded. A plunge starts above the surface and is no cut of it.
+fn places(path: &GeneratedPath) -> BTreeSet<[i64; 4]> {
+    let r = |v: f64| (v * 1e4).round() as i64;
+    let mut out = BTreeSet::new();
+    let mut from = path.group.start;
+    for s in &path.group.segments {
+        if s.kind == MoveKind::Cutting {
+            for at in [&from, &s.end] {
+                let a = r(at.a.0.rem_euclid(360.0)) % r(360.0);
+                out.insert([r(at.tip.x), r(at.tip.y), r(at.tip.z), a]);
+            }
+        }
+        from = s.end;
+    }
+    out
+}
+
+/// Whether a note says that passes were cut from within the main ones.
+fn says_joined(path: &GeneratedPath) -> bool {
+    path.notices
+        .iter()
+        .any(|n| n.text.contains("are cut as the main passes reach them"))
+}
+
+/// How often the tool leaves the cut at the machine's rapid rate.
+fn lifts(path: &GeneratedPath) -> usize {
+    path.group
+        .segments
+        .windows(2)
+        .filter(|w| w[0].kind != MoveKind::Rapid && w[1].kind == MoveKind::Rapid)
+        .count()
+}
+
+#[test]
+fn req_op_14_req_op_12_req_sim_08_low_links_cut_the_extra_passes_from_within_the_main_ones() {
+    for strategy in [
+        &SimultaneousFinishing as &dyn Strategy,
+        &HelicalFinishing as &dyn Strategy,
+    ] {
+        let (after, by_region) = both_low(strategy);
+        // Every place the tool cuts at in the old order it still cuts at, so
+        // the material left is the same (OP-12).
+        let (old, new) = (places(&after), places(&by_region));
+        let missing: Vec<_> = old.difference(&new).collect();
+        let (l0, l1) = (lifts(&after), lifts(&by_region));
+        let (t0, t1) = (duration(&after), duration(&by_region));
+        eprintln!(
+            "{}: {l0} -> {l1} lifts, {t0:.1} -> {t1:.1} s, {missing:?} of {} places missing",
+            strategy.name(),
+            old.len()
+        );
+        assert!(missing.is_empty(), "{missing:?}");
+        assert!(l1 < l0, "{l0} {l1}");
+        assert!(t1 < t0, "{t0} {t1}");
+        // The user is told. Helical finishing's turns here are arcs between
+        // the webs: going back to the helix from their far end would cut
+        // most of a turn twice, so they are cut beside it as before.
+        if strategy.name() == SimultaneousFinishing.name() {
+            assert!(says_joined(&by_region), "{:?}", by_region.notices);
+        }
+    }
+}
+
+#[test]
+fn req_gc_07_req_nfr_06_joined_passes_are_identical_at_1_2_and_n_threads() {
+    let f = Fixture::new(
+        MeshSurface::new(&crankshaft()).unwrap(),
+        18.0,
+        &ball(DIAMETER),
+    );
+    let v = low(order::BY_REGION);
+    let runs = openchuck_testkit::determinism::check(|| {
+        let path = run(|ctx| generate(&SimultaneousFinishing, &f.input(), &v, ctx)).unwrap();
+        format!("{:?} {:?}", path.group, path.notices).into_bytes()
+    })
+    .unwrap();
+    assert_eq!(runs.len(), 4);
+}
+
+#[test]
+fn req_op_14_req_op_04_a_turn_at_a_shoulder_is_cut_as_the_helix_comes_by() {
+    // A shaft with two shoulders: each has a whole turn, which starts and
+    // ends beside the helix.
+    let part = openchuck_testkit::parts::revolve(
+        &[
+            (0.0, 5.0),
+            (15.0, 5.0),
+            (15.0, 9.0),
+            (30.0, 9.0),
+            (30.0, 6.0),
+            (45.0, 6.0),
+        ],
+        90,
+    );
+    let f = Fixture::new(MeshSurface::new(&part).unwrap(), 12.0, &ball(DIAMETER));
+    let get = |o: &str| run(|ctx| generate(&HelicalFinishing, &f.input(), &low(o), ctx)).unwrap();
+    let (after, by_region) = (get(order::AFTER_MAIN), get(order::BY_REGION));
+    assert!(says_joined(&by_region), "{:?}", by_region.notices);
+    assert!(!says_joined(&after));
+    assert!(lifts(&by_region) < lifts(&after));
+    assert!(duration(&by_region) < duration(&after));
+    // Turned the same way all along (OP-15): A never goes back while it cuts.
+    let mut a = by_region.group.start.a.0;
+    for s in &by_region.group.segments {
+        if s.kind == MoveKind::Cutting {
+            assert!(s.end.a.0 >= a - 1e-9, "{a} {:?}", s.end.a);
+        }
+        a = s.end.a.0;
     }
 }
