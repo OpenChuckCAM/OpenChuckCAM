@@ -10,12 +10,19 @@
 //! back along the part for them; with [`AFTER_MAIN`] they are cut after the
 //! main passes, as before.
 //!
+//! Where the operation links its passes low, an extra pass is first cut from
+//! within a main pass ([`join`], decision record 0775, issue #1167): the tool
+//! leaves the main pass as it comes by, cuts the extra pass and goes on, with
+//! no lift. The passes that cannot be reached so are then placed as below.
+//!
 //! What may not change is fixed by the strategy, not here: the main passes
-//! keep their order, and every pass keeps its points, its direction and its
-//! way round (OP-15, no reversal in a cut). A group moves as one, so a turn
-//! split into pieces, or the contours of one hidden area, stay together, and
-//! never goes before the first main pass. Every link is still made and
-//! checked by the shared assembly (OP-14, SET-09).
+//! keep their order, direction and way round, and every move of them is
+//! still cut, a few of them twice. A turn keeps its way round (OP-15) and may
+//! start elsewhere on itself; a contour on a hidden surface, which has no
+//! direction of its own, may be cut from its other end. A group that is not
+//! joined moves as one, so a turn split into pieces stays together, and never
+//! goes before the first main pass. Every link is still made and checked by
+//! the shared assembly (OP-14, SET-09).
 //!
 //! A group goes where the links it changes travel least along X, A the short
 //! way round deciding a tie (the assembly fits each pass by whole turns to
@@ -32,11 +39,14 @@
 //! Deterministic (GC-07, NFR-06): the groups are placed one after another
 //! in the order given, and a tie goes to the earliest place.
 
+use std::sync::OnceLock;
+
 use openchuck_types::machine::MaxFeeds;
 
 use crate::notice::{Notice, topic};
 use crate::params::{ParameterKind, ParameterSpec};
-use crate::strategy::Pass;
+use crate::rotary::RotaryMapping;
+use crate::strategy::{CutPoint, Pass, StrategyInput};
 
 /// The parameter's name.
 pub const PARAMETER: &str = "pass_order";
@@ -54,8 +64,10 @@ pub fn spec() -> ParameterSpec {
         label: "Pass order".to_owned(),
         description: "By region: the turns at faces across the axis and the passes on hidden \
                       surfaces are cut beside the passes of their region, where that saves \
-                      time between passes. After main passes: they are cut after all the \
-                      main passes, as before. The passes themselves are the same either way."
+                      time between passes. With Links between passes set to stay low, they \
+                      are cut from within the main passes wherever the tool can stay down. \
+                      After main passes: they are cut after all the main passes, as before. \
+                      The same surface is cut either way."
             .to_owned(),
         kind: ParameterKind::Choice {
             options: vec![BY_REGION.to_owned(), AFTER_MAIN.to_owned()],
@@ -204,57 +216,784 @@ fn cutting(blocks: &[Vec<Pass>], rates: Rates, feed: f64) -> f64 {
         .sum()
 }
 
+/// Passes cut beside their region, in their order.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Group {
+    /// The passes.
+    pub passes: Vec<Pass>,
+    /// Whether each may be cut from either end: a contour on a hidden
+    /// surface may, a turn at a face keeps the way the operation turns
+    /// (OP-15).
+    pub either_way: bool,
+}
+
+/// What joining the extra passes into the main ones needs to know: whether
+/// the tool can stay down on the way (decision record 0775).
+#[derive(Clone, Copy)]
+pub(crate) struct Joining<'a> {
+    /// The operation's surface, tool and rotary axis.
+    pub input: &'a StrategyInput<'a>,
+    /// The stock to leave, mm.
+    pub leave: f64,
+    /// The tolerance, mm.
+    pub tolerance: f64,
+}
+
 /// The passes in their order, and what the order did, for the user.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Arranged {
     /// The passes, in cutting order.
     pub passes: Vec<Pass>,
-    /// A note saying what cutting by region did or why it did not, when it
+    /// Notes saying what cutting by region did or why it did not, when it
     /// was asked for and there was something to move.
-    pub note: Option<Notice>,
+    pub notes: Vec<Notice>,
 }
 
 /// `main` then `groups`, in the order `order` (the parameter's value) asks
 /// for, the cutting at `feed` mm per minute. `after_main` (and any value
-/// but `by_region`) keeps them as given, with no note.
+/// but `by_region`) keeps them as given, with no note. With `joining` (the
+/// operation asks for low links) each extra pass is cut from within a main
+/// pass where the tool can stay down on the way there and back
+/// ([`join`]); without it no main pass is interrupted, since every link
+/// would then lift.
 pub(crate) fn arrange(
     order: &str,
     main: Vec<Pass>,
-    groups: Vec<Vec<Pass>>,
-    rates: Rates,
-    feed: f64,
+    groups: Vec<Group>,
+    (rates, feed): (Rates, f64),
+    joining: Option<Joining<'_>>,
 ) -> Arranged {
-    if order == BY_REGION {
-        by_region(main, groups, rates, feed)
-    } else {
-        Arranged {
+    if order != BY_REGION {
+        return Arranged {
             passes: main
                 .into_iter()
-                .chain(groups.into_iter().flatten())
+                .chain(groups.into_iter().flat_map(|g| g.passes))
                 .collect(),
-            note: None,
+            notes: Vec::new(),
+        };
+    }
+    let extra: usize = groups.iter().map(|g| g.passes.len()).sum();
+    let (main, groups, joined) = match joining {
+        Some(j) => join(main, groups, rates, feed, j),
+        None => (
+            main.into_iter().map(|p| vec![p]).collect(),
+            groups.into_iter().map(|g| g.passes).collect(),
+            0,
+        ),
+    };
+    let rest = by_region(main, groups, rates, feed);
+    let note = (joined > 0).then(|| {
+        Notice::information(format!(
+            "{joined} of the {extra} passes at faces across the rotary axis and on surfaces \
+             hidden from the drive are cut as the main passes reach them (pass order by region): \
+             the tool leaves the main pass, cuts the extra pass and goes on from about where it left"
+        ))
+        .about(topic::PASS_ORDER)
+    });
+    Arranged {
+        passes: rest.passes,
+        notes: note.into_iter().chain(rest.notes).collect(),
+    }
+}
+
+/// The most links tried for one extra pass, the quickest places first. A
+/// count, so the result is the same on every run (GC-07, NFR-06).
+const MOST_TRIED: usize = 1_024;
+
+/// How far apart the places an extra pass may be cut from are along a main
+/// pass, in tool radii.
+const STOPS: f64 = 0.25;
+
+/// The share of a millimetre, and of a degree, within which a turn ends
+/// where it began.
+const CLOSED: f64 = 1e-6;
+
+/// A place on the main passes: the pass, the move that starts at its point
+/// `index`, and how far along that move, as a fraction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Place {
+    pass: usize,
+    index: usize,
+    t: f64,
+}
+
+impl Place {
+    fn compare(&self, other: &Self) -> std::cmp::Ordering {
+        (self.pass, self.index)
+            .cmp(&(other.pass, other.index))
+            .then(self.t.total_cmp(&other.t))
+    }
+}
+
+/// A place with the tool there and the minutes the main pass takes to reach
+/// it from its start.
+#[derive(Debug, Clone, Copy)]
+struct Stop {
+    place: Place,
+    at: CutPoint,
+    minutes: f64,
+}
+
+/// Where the main pass is left for some extra passes, and where it goes on
+/// from: the same place or one the tool passed shortly before.
+#[derive(Debug, Clone, Copy)]
+struct Detour {
+    leave: Place,
+    resume: Place,
+    /// The minutes of its two links and of the moves made twice.
+    minutes: f64,
+}
+
+/// Extra passes cut from within a main pass, one after the other.
+struct Joined {
+    detour: Detour,
+    /// Their places in the list of extra passes, each with the pass as it is
+    /// then cut.
+    passes: Vec<(usize, Pass)>,
+}
+
+/// Each pass of `groups` cut from within a main pass, where the tool can go
+/// from it to the pass and back without lifting (OP-14, issue #1167,
+/// decision record 0775).
+///
+/// The tool leaves the main pass at one place, cuts the extra pass and goes
+/// on along the main pass from the place it left or one shortly before it.
+/// So a contour round a thin bough is left for near one of its ends and come
+/// back from near the other. The moves of the main pass between the two are
+/// then made twice. The places are the ones that take least time for the two
+/// links and those moves ([`Detours::find`]). Two contours side by side are
+/// cut as a pair, down one and back along the other, where that takes less
+/// time than cutting each alone, or where neither can be cut alone since one
+/// of its ends lies too deep to go back from ([`pairs`]).
+///
+/// The main pass is cut in two at points on its own moves and every part of
+/// it is still cut, so the surface left is the same. The assembly proves
+/// each link in full and lifts where it cannot.
+///
+/// Gives the main passes, each cut into blocks (a stretch of it with the
+/// passes cut at its end), the passes that found no place, in runs, and how
+/// many found one.
+fn join(
+    main: Vec<Pass>,
+    groups: Vec<Group>,
+    rates: Rates,
+    feed: f64,
+    joining: Joining<'_>,
+) -> (Vec<Vec<Pass>>, Vec<Vec<Pass>>, usize) {
+    let radius = joining.input.tool.cutting_radius();
+    let rotary = &joining.input.rotary;
+    if !(radius > 0.0 && feed.is_finite() && feed > 0.0) {
+        return (
+            main.into_iter().map(|p| vec![p]).collect(),
+            groups.into_iter().map(|g| g.passes).collect(),
+            0,
+        );
+    }
+    let stops = stops(rotary, &main, STOPS * radius, |p, q| {
+        link_minutes(p, q, rates, feed)
+    });
+    let mut by_x: Vec<(f64, usize)> = stops.iter().map(|s| s.at.tip.x).zip(0..).collect();
+    by_x.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let detours = Detours {
+        stops,
+        by_x,
+        rates,
+        feed,
+        reach: crate::assemble::STAY_DOWN_REACH * radius,
+        joining,
+    };
+    let extra: Vec<Extra<'_>> = groups
+        .iter()
+        .enumerate()
+        .flat_map(|(group, g)| {
+            g.passes.iter().map(move |pass| Extra {
+                pass,
+                group,
+                either_way: g.either_way,
+                ends: OnceLock::new(),
+            })
+        })
+        .collect();
+    let mut alone = crate::parallel::map_in_order(&extra, |e| detours.alone(e));
+    let mut at: Vec<Joined> = Vec::new();
+    for ((i, j), joined) in pairs(&extra, &alone, &detours) {
+        for k in [i, j] {
+            if let Some(slot) = alone.get_mut(k) {
+                *slot = None;
+            }
+        }
+        at.push(joined);
+    }
+    at.extend(alone.into_iter().enumerate().filter_map(|(k, found)| {
+        found.map(|(detour, pass)| Joined {
+            detour,
+            passes: vec![(k, pass)],
+        })
+    }));
+    let mut taken = vec![false; extra.len()];
+    for (k, _) in at.iter().flat_map(|j| &j.passes) {
+        if let Some(t) = taken.get_mut(*k) {
+            *t = true;
         }
     }
+    let mut taken = taken.into_iter();
+    let left: Vec<Vec<Pass>> = groups
+        .into_iter()
+        .map(|g| {
+            g.passes
+                .into_iter()
+                .filter(|_| !taken.next().unwrap_or(false))
+                .collect::<Vec<Pass>>()
+        })
+        .flat_map(|g| runs(g, detours.reach))
+        .collect();
+    let joined = at.iter().map(|j| j.passes.len()).sum();
+    // In the order the main passes reach them; passes left for at one place
+    // keep the order given.
+    at.sort_by(|p, q| {
+        let first = |j: &Joined| j.passes.first().map(|p| p.0);
+        (p.detour.leave.compare(&q.detour.leave)).then(first(p).cmp(&first(q)))
+    });
+    let mut at = at.into_iter().peekable();
+    let mut blocks: Vec<Vec<Pass>> = Vec::new();
+    for (i, pass) in main.into_iter().enumerate() {
+        let mut from: Option<Place> = None;
+        while let Some(joined) = at.next_if(|j| j.detour.leave.pass == i) {
+            let points = stretch(rotary, &pass, from, Some(joined.detour.leave));
+            let extra = joined.passes.into_iter().map(|p| p.1);
+            match blocks.last_mut() {
+                // A second pass from the same place has nothing cut before it.
+                Some(block) if points.len() < 2 && from.is_some() => block.extend(extra),
+                _ => {
+                    let piece = Pass {
+                        points,
+                        helical_pass_start: pass.helical_pass_start && from.is_none(),
+                        ..pass.clone()
+                    };
+                    blocks.push(std::iter::once(piece).chain(extra).collect());
+                }
+            }
+            from = Some(joined.detour.resume);
+        }
+        if from.is_none() {
+            blocks.push(vec![pass]);
+            continue;
+        }
+        let points = stretch(rotary, &pass, from, None);
+        if points.len() > 1 {
+            blocks.push(vec![Pass {
+                points,
+                helical_pass_start: false,
+                ..pass
+            }]);
+        }
+    }
+    (blocks, left, joined)
+}
+
+/// `passes` in runs, each starting within `reach` of where the one before
+/// ended: what is left of a hidden area along the whole part is not carried
+/// to one place.
+fn runs(passes: Vec<Pass>, reach: f64) -> Vec<Vec<Pass>> {
+    let mut out: Vec<Vec<Pass>> = Vec::new();
+    for pass in passes {
+        let last = out.last().and_then(|r| r.last()?.points.last());
+        let near = match (last, pass.points.first()) {
+            (Some(p), Some(q)) => p.tip.distance(q.tip) <= reach,
+            _ => false,
+        };
+        match out.last_mut() {
+            Some(run) if near => run.push(pass),
+            _ => out.push(vec![pass]),
+        }
+    }
+    out
+}
+
+/// Minutes for a straight move from `p` to `q` at `feed`, A going the short
+/// way round no faster than it may turn.
+fn link_minutes(p: &CutPoint, q: &CutPoint, rates: Rates, feed: f64) -> f64 {
+    let turn = (q.a.0 - p.a.0).rem_euclid(360.0);
+    (p.tip.distance(q.tip) / feed).max(turn.min(360.0 - turn) / rates.turning)
+}
+
+/// The point at `place` on `pass`, on the machine's own straight move.
+fn point_at(rotary: &RotaryMapping, pass: &Pass, place: Place) -> Option<CutPoint> {
+    let p = pass.points.get(place.index)?;
+    if place.t <= 0.0 {
+        return Some(*p);
+    }
+    let q = pass.points.get(place.index + 1)?;
+    Some(crate::load_relief::blend(rotary, p, q, place.t))
+}
+
+/// The points of `pass` from one place to another, or from its start and to
+/// its end.
+fn stretch(
+    rotary: &RotaryMapping,
+    pass: &Pass,
+    from: Option<Place>,
+    to: Option<Place>,
+) -> Vec<CutPoint> {
+    if let (Some(f), Some(t)) = (from, to)
+        && f == t
+    {
+        return Vec::new();
+    }
+    let mut points: Vec<CutPoint> = from
+        .and_then(|f| point_at(rotary, pass, f))
+        .into_iter()
+        .collect();
+    let first = from.map_or(0, |f| f.index + 1);
+    let end = to.map_or(pass.points.len(), |t| t.index + 1);
+    points.extend_from_slice(pass.points.get(first..end).unwrap_or(&[]));
+    if let Some(t) = to.filter(|t| t.t > 0.0) {
+        points.extend(point_at(rotary, pass, t));
+    }
+    points
+}
+
+/// The places on `main` where an extra pass may be cut, about `spacing` mm
+/// apart along the tip, on its points and between them, and its end but not
+/// its start.
+/// A pass with moves of its own kind (a drilled hole's pecks, an entry at
+/// the plunge feed) or its own stock is never interrupted.
+fn stops(
+    rotary: &RotaryMapping,
+    main: &[Pass],
+    spacing: f64,
+    minutes: impl Fn(&CutPoint, &CutPoint) -> f64,
+) -> Vec<Stop> {
+    let mut out = Vec::new();
+    for (i, pass) in main.iter().enumerate() {
+        if !pass.rapids.is_empty() || !pass.plunge_fed.is_empty() || pass.stock.is_some() {
+            continue;
+        }
+        let mut so_far = 0.0;
+        let mut last: Option<CutPoint> = None;
+        // The tip's travel since the last place taken.
+        let mut since = 0.0;
+        for (index, p) in pass.points.iter().enumerate() {
+            let parts = pass
+                .points
+                .get(index + 1)
+                .map_or(1.0, |q| (p.tip.distance(q.tip) / spacing).ceil());
+            let parts = if parts.is_finite() {
+                parts.clamp(1.0, 1.0e4) as usize
+            } else {
+                1
+            };
+            for k in 0..parts {
+                let place = Place {
+                    pass: i,
+                    index,
+                    t: k as f64 / parts as f64,
+                };
+                let Some(at) = point_at(rotary, pass, place) else {
+                    continue;
+                };
+                so_far += last.map_or(0.0, |l| minutes(&l, &at));
+                since += last.map_or(0.0, |l| l.tip.distance(at.tip));
+                last = Some(at);
+                let end = index + 1 == pass.points.len();
+                if index + k > 0 && (end || since >= 0.5 * spacing) {
+                    since = 0.0;
+                    out.push(Stop {
+                        place,
+                        at,
+                        minutes: so_far,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `pass`, a whole turn that ends where it began, from its point `start`.
+/// The same moves in the same way round (OP-15).
+fn turn_from(pass: &Pass, start: usize) -> Pass {
+    let round = match (pass.points.first(), pass.points.last()) {
+        (Some(p), Some(q)) => q.a.0 - p.a.0,
+        _ => 0.0,
+    };
+    let mut points = pass.points.get(start..).unwrap_or(&[]).to_vec();
+    points.extend(
+        pass.points
+            .get(1..=start)
+            .unwrap_or(&[])
+            .iter()
+            .map(|p| CutPoint {
+                a: openchuck_types::units::Degrees(p.a.0 + round),
+                ..*p
+            }),
+    );
+    Pass {
+        points,
+        ..pass.clone()
+    }
+}
+
+/// Whether `pass` is a whole turn that ends where it began.
+fn is_turn(pass: &Pass) -> bool {
+    match pass.points.as_slice() {
+        [p, .., q] => {
+            p.tip.distance(q.tip) <= CLOSED && ((q.a.0 - p.a.0).abs() - 360.0).abs() <= CLOSED
+        }
+        _ => false,
+    }
+}
+
+/// An extra pass, its group and whether it may be cut from either end.
+struct Extra<'a> {
+    pass: &'a Pass,
+    group: usize,
+    either_way: bool,
+    /// The stops near its first and its last point, once asked for.
+    ends: OnceLock<Option<[EndStops; 2]>>,
+}
+
+/// What a detour from the main passes is chosen by.
+struct Detours<'a> {
+    /// In the order the main passes reach them.
+    stops: Vec<Stop>,
+    /// The X of each stop and its place in `stops`, by X.
+    by_x: Vec<(f64, usize)>,
+    rates: Rates,
+    feed: f64,
+    /// The longest link that stays down, mm.
+    reach: f64,
+    joining: Joining<'a>,
+}
+
+/// The stops near one end of an extra pass, in the order the main passes
+/// reach them: each with the minutes of a link between it and that end, and
+/// whether that link is clear of the part, once it has been asked.
+struct EndStops {
+    at: CutPoint,
+    stops: Vec<(usize, f64, OnceLock<bool>)>,
+}
+
+impl Detours<'_> {
+    /// Minutes for a link that stays down; infinite beyond its reach.
+    fn link(&self, p: &CutPoint, q: &CutPoint) -> f64 {
+        if p.tip.distance(q.tip) <= self.reach {
+            link_minutes(p, q, self.rates, self.feed)
+        } else {
+            f64::INFINITY
+        }
+    }
+
+    fn clear(&self, p: &CutPoint, q: &CutPoint) -> bool {
+        let j = &self.joining;
+        crate::assemble::link_is_clear(j.input, j.leave, j.tolerance, p, q)
+    }
+
+    /// Minutes to lift from `p` to the clearance radius and come back down
+    /// to `q`: a detour that takes longer is not worth making.
+    fn lift(&self, p: &CutPoint, q: &CutPoint) -> f64 {
+        let out = |c: &CutPoint| (self.rates.clearance - c.tip.y.hypot(c.tip.z)).max(0.0);
+        (out(p) + out(q)) / self.rates.z
+    }
+
+    /// Where `extra` is cut from by itself, and the pass as it is then cut:
+    /// the other way along where that is allowed and quicker, or from
+    /// another of its points where it is a whole turn.
+    fn alone(&self, extra: &Extra<'_>) -> Option<(Detour, Pass)> {
+        let pass = extra.pass;
+        let (first, last) = match pass.points.as_slice() {
+            [first, .., last] => (first, last),
+            _ => return None,
+        };
+        if is_turn(pass) {
+            return self.turn(pass);
+        }
+        let [a, b] = self.ends(extra)?;
+        let (detour, reversed) = self.find(a, b, self.lift(first, last), extra.either_way)?;
+        Some((detour, along(pass, reversed)))
+    }
+
+    /// The stops near the two ends of `extra`.
+    fn ends<'e>(&self, extra: &'e Extra<'_>) -> Option<&'e [EndStops; 2]> {
+        extra
+            .ends
+            .get_or_init(|| match extra.pass.points.as_slice() {
+                [first, .., last] => Some([self.near(first), self.near(last)]),
+                _ => None,
+            })
+            .as_ref()
+    }
+
+    /// Where a whole turn is cut from, starting at the point of it that is
+    /// nearest in time to a main pass.
+    fn turn(&self, pass: &Pass) -> Option<(Detour, Pass)> {
+        let mut tries: Vec<(f64, usize, &Stop)> = Vec::new();
+        for (k, p) in pass.points.iter().enumerate().skip(1) {
+            let best = self
+                .near(p)
+                .stops
+                .into_iter()
+                .filter_map(|(s, t, _)| Some((t, self.stops.get(s)?)))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((t, s)) = best
+                && 2.0 * t <= self.lift(p, p)
+            {
+                tries.push((t, k, s));
+            }
+        }
+        tries.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        tries.iter().take(MOST_TRIED).find_map(|(t, k, s)| {
+            let p = pass.points.get(*k)?;
+            self.clear(&s.at, p).then(|| {
+                let detour = Detour {
+                    leave: s.place,
+                    resume: s.place,
+                    minutes: 2.0 * t,
+                };
+                (detour, turn_from(pass, *k))
+            })
+        })
+    }
+
+    /// The stops within the reach of a link of `at`.
+    fn near(&self, at: &CutPoint) -> EndStops {
+        let from = |x: f64| self.by_x.partition_point(|&(sx, _)| sx < x);
+        let (lo, hi) = (from(at.tip.x - self.reach), from(at.tip.x + self.reach));
+        let mut stops: Vec<(usize, f64, OnceLock<bool>)> = self
+            .by_x
+            .get(lo..hi)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|&(_, k)| {
+                let minutes = self.link(&self.stops.get(k)?.at, at);
+                minutes.is_finite().then_some((k, minutes, OnceLock::new()))
+            })
+            .collect();
+        stops.sort_by_key(|s| s.0);
+        EndStops { at: *at, stops }
+    }
+
+    /// The quickest detour from a main pass in to the end `first` and back
+    /// from the end `last`, or the other way with `either_way` (then true is
+    /// given with it), that takes no more than `most` minutes and whose two
+    /// links are clear of the part.
+    fn find(
+        &self,
+        first: &EndStops,
+        last: &EndStops,
+        most: f64,
+        either_way: bool,
+    ) -> Option<(Detour, bool)> {
+        for _ in 0..MOST_TRIED {
+            let there = self.quickest(first, last, most).map(|q| (q, false));
+            let other = either_way
+                .then(|| self.quickest(last, first, most).map(|q| (q, true)))
+                .flatten();
+            let ((minutes, leave, resume), reversed) = match (there, other) {
+                (Some(a), Some(b)) => {
+                    if b.0.0 < a.0.0 {
+                        b
+                    } else {
+                        a
+                    }
+                }
+                (a, b) => a.or(b)?,
+            };
+            let (enter, exit) = if reversed {
+                (last, first)
+            } else {
+                (first, last)
+            };
+            let clear = |end: &EndStops, k: usize| {
+                let (stop, _, known) = end.stops.get(k)?;
+                let stop = self.stops.get(*stop)?;
+                known
+                    .get_or_init(|| self.clear(&stop.at, &end.at))
+                    .then_some(stop.place)
+            };
+            if let (Some(leave), Some(resume)) = (clear(enter, leave), clear(exit, resume)) {
+                let detour = Detour {
+                    leave,
+                    resume,
+                    minutes,
+                };
+                return Some((detour, reversed));
+            }
+        }
+        None
+    }
+
+    /// The quickest way in to one end at a stop and back from the other to
+    /// that stop or one before it on the same main pass, of the links not
+    /// known to meet the part: the minutes and the two places in the lists of
+    /// the ends. The moves between the two stops are made twice and count.
+    fn quickest(
+        &self,
+        enter: &EndStops,
+        exit: &EndStops,
+        most: f64,
+    ) -> Option<(f64, usize, usize)> {
+        let open = |s: &(usize, f64, OnceLock<bool>)| s.2.get() != Some(&false);
+        let mut best: Option<(f64, usize, usize)> = None;
+        // The best stop to come back to so far: its minutes less the main
+        // pass's there, its place in the list and its pass.
+        let mut back: Option<(f64, usize, usize)> = None;
+        let mut next = 0;
+        for (k, stop) in enter.stops.iter().enumerate() {
+            let Some(leave) = self.stops.get(stop.0) else {
+                continue;
+            };
+            while let Some(e) = exit.stops.get(next).filter(|e| e.0 <= stop.0) {
+                if let Some(s) = self.stops.get(e.0).filter(|_| open(e)) {
+                    let cost = e.1 - s.minutes;
+                    if back.is_none_or(|b| b.2 != s.place.pass || cost < b.0) {
+                        back = Some((cost, next, s.place.pass));
+                    }
+                }
+                next += 1;
+            }
+            if let Some((b, r, _)) = back.filter(|b| b.2 == leave.place.pass && open(stop)) {
+                let all = stop.1 + leave.minutes + b;
+                if all <= most && best.is_none_or(|(t, ..)| all < t) {
+                    best = Some((all, k, r));
+                }
+            }
+        }
+        best
+    }
+}
+
+/// `pass`, or the same moves from its last point to its first.
+fn along(pass: &Pass, reversed: bool) -> Pass {
+    let mut pass = pass.clone();
+    if reversed {
+        pass.points.reverse();
+    }
+    pass
+}
+
+/// The most neighbours of an extra pass tried as the other of a pair, the
+/// nearest first.
+const MOST_NEIGHBOURS: usize = 6;
+
+/// Pairs of passes of one group that are cut on one detour, down one and
+/// back along the other, with where each pair is cut from. `alone` is the
+/// detour of each by itself.
+///
+/// Only passes that may be cut from either end are paired. A pair is worth
+/// what it saves against its two passes each alone, or lifted to where one
+/// cannot be; the pairs that save most are taken first, and each pass is in
+/// one pair at most.
+fn pairs(
+    extra: &[Extra<'_>],
+    alone: &[Option<(Detour, Pass)>],
+    detours: &Detours<'_>,
+) -> Vec<((usize, usize), Joined)> {
+    let ends = |k: usize| {
+        extra
+            .get(k)
+            .filter(|e| e.either_way && !is_turn(e.pass))
+            .and_then(|e| match e.pass.points.as_slice() {
+                [first, .., last] => Some((first, last)),
+                _ => None,
+            })
+    };
+    // Each pair of neighbours once, joined at their nearest ends.
+    let mut asked: Vec<(usize, usize, bool, bool)> = Vec::new();
+    for (i, e) in extra.iter().enumerate() {
+        let Some((p0, p1)) = ends(i) else { continue };
+        let mut beside: Vec<(f64, usize, bool, bool)> = extra
+            .iter()
+            .enumerate()
+            .skip(i + 1)
+            .filter(|(_, f)| f.group == e.group)
+            .filter_map(|(j, _)| ends(j).map(|q| (j, q)))
+            .flat_map(|(j, (q0, q1))| {
+                // Cut the first from `p0` unless reversed, and so the second.
+                [
+                    (detours.link(p1, q0), j, false, false),
+                    (detours.link(p1, q1), j, false, true),
+                    (detours.link(p0, q0), j, true, false),
+                    (detours.link(p0, q1), j, true, true),
+                ]
+            })
+            .filter(|b| b.0.is_finite())
+            .collect();
+        beside.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        asked.extend(
+            beside
+                .iter()
+                .take(MOST_NEIGHBOURS)
+                .map(|&(_, j, ri, rj)| (i, j, ri, rj)),
+        );
+    }
+    // What a pass costs by itself, in minutes over cutting it.
+    let cost = |k: usize| match (alone.get(k), ends(k)) {
+        (Some(Some((d, _))), _) => d.minutes,
+        (_, Some((p, q))) => detours.lift(p, q),
+        _ => 0.0,
+    };
+    let made = crate::parallel::map_in_order(&asked, |&(i, j, ri, rj)| {
+        let (p, q) = (extra.get(i)?, extra.get(j)?);
+        let ([p0, p1], [q0, q1]) = (detours.ends(p)?, detours.ends(q)?);
+        let (first, turn) = if ri { (p1, p0) } else { (p0, p1) };
+        let (back, last) = if rj { (q1, q0) } else { (q0, q1) };
+        let (turn, back) = (&turn.at, &back.at);
+        let between = detours.link(turn, back);
+        let most = cost(i) + cost(j) - between;
+        if most <= 0.0 || !detours.clear(turn, back) {
+            return None;
+        }
+        let (mut detour, reversed) = detours.find(first, last, most, true)?;
+        detour.minutes += between;
+        let saved = cost(i) + cost(j) - detour.minutes;
+        let mut passes = vec![
+            (i, along(p.pass, reversed != ri)),
+            (j, along(q.pass, reversed != rj)),
+        ];
+        if reversed {
+            passes.reverse();
+        }
+        Some((saved, (i, j), Joined { detour, passes }))
+    });
+    let mut made: Vec<_> = made.into_iter().flatten().collect();
+    made.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut taken = vec![false; extra.len()];
+    made.into_iter()
+        .filter(|(_, (i, j), _)| {
+            let free =
+                !taken.get(*i).copied().unwrap_or(true) && !taken.get(*j).copied().unwrap_or(true);
+            if free {
+                for k in [*i, *j] {
+                    if let Some(t) = taken.get_mut(k) {
+                        *t = true;
+                    }
+                }
+            }
+            free
+        })
+        .map(|(_, pair, joined)| (pair, joined))
+        .collect()
 }
 
 /// Each group placed after the main pass (or group already placed) where
 /// its links travel least along X, never before the first main pass; kept
 /// as given unless that travels less in all within the time allowed.
-fn by_region(main: Vec<Pass>, groups: Vec<Vec<Pass>>, rates: Rates, feed: f64) -> Arranged {
+///
+/// `main` is the main passes in blocks: one pass each, or a stretch of a
+/// main pass with the extra passes cut at its end ([`join`]).
+fn by_region(main: Vec<Vec<Pass>>, groups: Vec<Vec<Pass>>, rates: Rates, feed: f64) -> Arranged {
     // Nothing to move: the order is as given, at no cost.
     if groups.iter().all(|g| ends(g).is_none()) {
         return Arranged {
-            passes: main
-                .into_iter()
-                .chain(groups.into_iter().flatten())
-                .collect(),
-            note: None,
+            passes: main.into_iter().chain(groups).flatten().collect(),
+            notes: Vec::new(),
         };
     }
     // Every block once, the main passes first and then the groups; the two
     // orders are lists of indices into it, so no pass is copied.
     let main_count = main.len();
-    let blocks: Vec<Vec<Pass>> = main.into_iter().map(|p| vec![p]).chain(groups).collect();
+    let blocks: Vec<Vec<Pass>> = main.into_iter().chain(groups).collect();
     let block_ends: Vec<Option<(End, End)>> = blocks.iter().map(|b| ends(b)).collect();
     let end_of = |i: usize| block_ends.get(i).copied().flatten();
     let old: Vec<usize> = (0..blocks.len()).collect();
@@ -339,7 +1078,10 @@ fn by_region(main: Vec<Pass>, groups: Vec<Vec<Pass>>, rates: Rates, feed: f64) -
         .filter_map(|&i| slots.get_mut(i).and_then(Option::take))
         .flatten()
         .collect();
-    Arranged { passes, note }
+    Arranged {
+        passes,
+        notes: note.into_iter().collect(),
+    }
 }
 
 #[cfg(test)]
@@ -351,8 +1093,6 @@ mod tests {
     use openchuck_types::units::Degrees;
 
     use super::*;
-    use crate::strategy::CutPoint;
-
     fn point(x: f64, a: f64) -> CutPoint {
         let tip = Point3::new(x, 0.0, 10.0);
         CutPoint {
@@ -387,7 +1127,25 @@ mod tests {
         rates: Rates,
         feed: f64,
     ) -> Vec<Pass> {
-        arrange(order, main, groups, rates, feed).passes
+        whole(order, main, groups, rates, feed).passes
+    }
+
+    /// Arranged with every link lifting, so no main pass is interrupted.
+    fn whole(
+        order: &str,
+        main: Vec<Pass>,
+        groups: Vec<Vec<Pass>>,
+        rates: Rates,
+        feed: f64,
+    ) -> Arranged {
+        let groups = groups
+            .into_iter()
+            .map(|passes| Group {
+                passes,
+                either_way: false,
+            })
+            .collect();
+        arrange(order, main, groups, (rates, feed), None)
     }
 
     /// A finishing feed, mm per minute.
@@ -556,10 +1314,10 @@ mod tests {
     fn req_sim_08_the_note_says_what_the_order_did() {
         let main = vec![pass(0.0, 10.0, 0.0, 0.0), pass(10.0, 20.0, 0.0, 0.0)];
         let near = vec![vec![pass(10.0, 10.0, 0.0, 0.0)]];
-        let after = arrange(AFTER_MAIN, main.clone(), near.clone(), rates(), FEED);
-        assert_eq!(after.note, None);
-        let moved = arrange(BY_REGION, main.clone(), near, rates(), FEED);
-        let note = moved.note.unwrap().text;
+        let after = whole(AFTER_MAIN, main.clone(), near.clone(), rates(), FEED);
+        assert_eq!(after.notes, Vec::new());
+        let moved = whole(BY_REGION, main.clone(), near, rates(), FEED);
+        let note = moved.notes[0].text.clone();
         assert!(
             note.contains("travels 0.0 mm along the part between passes instead of 10.0 mm"),
             "{note}"
@@ -570,11 +1328,14 @@ mod tests {
             "{note}"
         );
         let far = vec![vec![pass(10.0, 10.0, 180.0, 180.0)]];
-        let kept = arrange(BY_REGION, main.clone(), far, rates(), 1.0e6);
-        let note = kept.note.unwrap().text;
+        let kept = whole(BY_REGION, main.clone(), far, rates(), 1.0e6);
+        let note = kept.notes[0].text.clone();
         assert!(note.contains("are cut after the main passes"), "{note}");
         let last = vec![vec![pass(20.0, 20.0, 0.0, 0.0)]];
-        assert_eq!(arrange(BY_REGION, main, last, rates(), FEED).note, None);
+        assert_eq!(
+            whole(BY_REGION, main, last, rates(), FEED).notes,
+            Vec::new()
+        );
     }
 
     #[test]
@@ -588,9 +1349,9 @@ mod tests {
                 .cloned()
                 .chain(groups.iter().flatten().cloned())
                 .collect();
-            let out = arrange(BY_REGION, main.clone(), groups, rates(), FEED);
+            let out = whole(BY_REGION, main.clone(), groups, rates(), FEED);
             assert_eq!(out.passes, expected);
-            assert_eq!(out.note, None);
+            assert_eq!(out.notes, Vec::new());
         }
     }
 
@@ -640,5 +1401,338 @@ mod tests {
         assert!((r.link(p, q) - r.link(p, back)).abs() < 1e-12);
         assert!((p.travel(q) - p.travel(back)).abs() < 1e-12);
         assert!((p.travel(back) - 20.0 * TIE).abs() < 1e-12);
+    }
+
+    // Joining extra passes into the main ones (decision record 0775).
+
+    /// The radius of the ball, mm.
+    const BALL: f64 = 1.5;
+
+    /// A feed at which staying down for a few millimetres takes less time
+    /// than lifting to the clearance and back, mm per minute.
+    const FAST: f64 = 3_000.0;
+
+    /// A bar 40 mm along X and 20 mm square whose top is at height 10 at A
+    /// 0, with the ribs `(x0, x1, y0, y1)` standing 3 mm over it.
+    fn bar(ribs: &[(f64, f64, f64, f64)]) -> openchuck_types::mesh::TriangleMesh {
+        let square = |y0: f64, y1: f64, z0: f64, z1: f64| [(y0, z0), (y1, z0), (y1, z1), (y0, z1)];
+        ribs.iter().fold(
+            openchuck_testkit::parts::prism(&square(-10.0, 10.0, -10.0, 10.0), 0.0, 40.0, 2),
+            |part, r| {
+                openchuck_testkit::parts::join(&[
+                    part,
+                    openchuck_testkit::parts::prism(&square(r.2, r.3, 10.0, 13.0), r.0, r.1, 2),
+                ])
+            },
+        )
+    }
+
+    /// `run` with what joining needs, on `part`.
+    fn joining_on<R>(
+        part: &openchuck_types::mesh::TriangleMesh,
+        run: impl FnOnce(Joining<'_>) -> R,
+    ) -> R {
+        let surface = crate::MeshSurface::new(part).unwrap();
+        let machine = MachineProfile::example_x_rotary();
+        let tags = openchuck_types::ir::PathTags {
+            operation: "op".into(),
+            setup: "setup".into(),
+            tool: "tool".into(),
+        };
+        let mm = openchuck_types::units::Millimetres;
+        let ball = openchuck_types::tool::Tool {
+            shape: openchuck_types::tool::ToolShape::BallEnd,
+            diameter: mm(2.0 * BALL),
+            flute_length: mm(12.0),
+            overall_length: mm(50.0),
+            shank_diameter: mm(2.0 * BALL),
+            flute_count: 2,
+            material: None,
+            centre_cutting: None,
+            stick_out: None,
+        }
+        .profile()
+        .unwrap();
+        let stock = crate::AnalyticStock::Box(openchuck_types::geometry::Aabb {
+            min: Point3::new(0.0, -10.0, -10.0),
+            max: Point3::new(40.0, 10.0, 10.0),
+        });
+        let input = StrategyInput {
+            surface: &surface,
+            stock: &stock,
+            collision: &crate::AcceptAll,
+            tool: &ball,
+            rotary: RotaryMapping::of_profile(&machine),
+            clearance: machine.clearance,
+            max_feeds: machine.max_feeds,
+            tags: &tags,
+            facing: None,
+            keep_out: &[],
+            shank: None,
+        };
+        run(Joining {
+            input: &input,
+            leave: 0.0,
+            tolerance: 0.01,
+        })
+    }
+
+    /// A pass on the bar's top through `at`, (X, Y).
+    fn on_top(at: &[(f64, f64)]) -> Pass {
+        Pass {
+            points: at
+                .iter()
+                .map(|&(x, y)| {
+                    let tip = Point3::new(x, y, 10.0);
+                    CutPoint {
+                        tip,
+                        a: Degrees(0.0),
+                        contact: tip,
+                    }
+                })
+                .collect(),
+            ..Pass::default()
+        }
+    }
+
+    /// `main` and one group `extra` by region on the bar with `ribs`.
+    fn joined(
+        ribs: &[(f64, f64, f64, f64)],
+        main: Vec<Pass>,
+        extra: Vec<Pass>,
+        either_way: bool,
+    ) -> Arranged {
+        joined_at(FAST, ribs, main, extra, either_way)
+    }
+
+    /// [`joined`] with the cutting at `feed`.
+    fn joined_at(
+        feed: f64,
+        ribs: &[(f64, f64, f64, f64)],
+        main: Vec<Pass>,
+        extra: Vec<Pass>,
+        either_way: bool,
+    ) -> Arranged {
+        joining_on(&bar(ribs), |j| {
+            let group = Group {
+                passes: extra,
+                either_way,
+            };
+            arrange(BY_REGION, main, vec![group], (rates(), feed), Some(j))
+        })
+    }
+
+    fn xs(p: &Pass) -> (f64, f64) {
+        (p.points[0].tip.x, p.points[p.points.len() - 1].tip.x)
+    }
+
+    /// Whether the passes along `y` 0 cut all of X 0 to 40, whole and in one
+    /// direction, moves made twice allowed.
+    fn cuts_the_whole_main(out: &Arranged) -> bool {
+        let mut to = 0.0;
+        for p in out.passes.iter().filter(|p| p.points[0].tip.y == 0.0) {
+            let (a, b) = xs(p);
+            if a > to + 1e-9 || p.points.windows(2).any(|w| w[1].tip.x < w[0].tip.x) {
+                return false;
+            }
+            to = b;
+        }
+        (to - 40.0).abs() < 1e-9
+    }
+
+    #[test]
+    fn req_op_14_req_op_12_an_extra_pass_is_cut_from_within_the_main_pass() {
+        // Out to Y 3 and back 1 mm further on: its two ends are beside the
+        // main pass, near X 20, in the middle of a 40 mm move.
+        let main = vec![Pass {
+            helical_pass_start: true,
+            ..on_top(&[(0.0, 0.0), (40.0, 0.0)])
+        }];
+        let extra = on_top(&[(20.0, 1.0), (20.0, 4.0), (21.0, 4.0), (21.0, 1.0)]);
+        let out = joined(&[], main.clone(), vec![extra.clone()], true);
+        assert_eq!(out.passes.len(), 3, "{:?}", out.passes);
+        // The main pass is left and gone on with beside the extra pass, not
+        // at either of its ends, and all of it is still cut.
+        assert!((xs(&out.passes[0]).1 - 20.5).abs() < 1.0);
+        assert!((xs(&out.passes[2]).0 - 20.5).abs() < 1.0);
+        assert!(cuts_the_whole_main(&out));
+        let mut back = extra.points.clone();
+        back.reverse();
+        let cut = &out.passes[1].points;
+        assert!(*cut == extra.points || *cut == back);
+        // Only the first piece starts the traversal: the others would lift
+        // for the controller's A counter (decision record 0247).
+        let starts: Vec<bool> = out.passes.iter().map(|p| p.helical_pass_start).collect();
+        assert_eq!(starts, [true, false, false]);
+        // The user is told (SIM-08).
+        assert!(
+            out.notes[0].text.starts_with("1 of the 1 passes"),
+            "{:?}",
+            out.notes
+        );
+        // Where every link lifts, no main pass is interrupted.
+        let lifted = arrange_passes(BY_REGION, main, vec![vec![extra]], rates(), FEED);
+        assert_eq!(lifted.len(), 2);
+    }
+
+    #[test]
+    fn req_op_14_req_op_12_a_contour_is_left_for_at_one_end_and_come_back_from_at_the_other() {
+        // 13 mm along the main pass: no one place on it is within a link's
+        // reach (6 mm) of both ends.
+        let extra = on_top(&[(14.0, 1.0), (27.0, 1.0)]);
+        let main = || vec![on_top(&[(0.0, 0.0), (40.0, 0.0)])];
+        let out = joined(&[], main(), vec![extra.clone()], true);
+        // At a slow feed the moves cut twice take longer than a lift, and
+        // the main pass is not left for it.
+        let slow = joined_at(100.0, &[], main(), vec![extra.clone()], true);
+        assert_eq!(slow.passes.len(), 2, "{:?}", slow.passes);
+        assert_eq!(out.passes.len(), 3, "{:?}", out.passes);
+        // The main pass goes on past it, the tool cuts it backwards and goes
+        // on from near its start: a few millimetres are cut twice, none left.
+        let (left, resumed) = (xs(&out.passes[0]).1, xs(&out.passes[2]).0);
+        assert!(left > resumed, "{left} {resumed}");
+        assert_eq!(xs(&out.passes[1]), (27.0, 14.0));
+        assert!(cuts_the_whole_main(&out));
+        // A pass that must keep its direction is never turned round (OP-15).
+        let kept = joined(&[], main(), vec![extra], false);
+        let own = kept.passes.iter().find(|p| p.points[0].tip.y != 0.0);
+        assert_eq!(xs(own.unwrap()), (14.0, 27.0));
+        assert!(cuts_the_whole_main(&kept));
+    }
+
+    #[test]
+    fn req_op_14_two_contours_side_by_side_are_cut_down_one_and_back_along_the_other() {
+        // Each leads 9 mm away from the main pass, where no link reaches
+        // back from: alone, neither could be cut without lifting.
+        let extra = vec![
+            on_top(&[(20.0, 1.0), (20.0, 10.0)]),
+            on_top(&[(20.8, 10.0), (20.8, 1.0)]),
+        ];
+        let main = vec![on_top(&[(0.0, 0.0), (40.0, 0.0)])];
+        let alone = joined(&[], main.clone(), extra[..1].to_vec(), true);
+        assert_eq!(alone.passes.len(), 2, "{:?}", alone.passes);
+        let out = joined(&[], main, extra, true);
+        assert_eq!(out.passes.len(), 4, "{:?}", out.passes);
+        let ends = |p: &Pass| (p.points[0].tip.y, p.points[p.points.len() - 1].tip.y);
+        assert_eq!(ends(&out.passes[1]), (1.0, 10.0));
+        assert_eq!(ends(&out.passes[2]), (10.0, 1.0));
+        assert!(cuts_the_whole_main(&out));
+    }
+
+    #[test]
+    fn req_op_12_req_nfr_12_a_pass_behind_a_wall_is_not_joined() {
+        // The wall stands 3 mm over the top, between the main pass and the
+        // extra one, along all of the bar.
+        let extra = on_top(&[(20.0, 5.0), (21.0, 5.0)]);
+        let main = vec![on_top(&[(0.0, 0.0), (40.0, 0.0)])];
+        assert_eq!(
+            joined(&[], main.clone(), vec![extra.clone()], true)
+                .passes
+                .len(),
+            3
+        );
+        let out = joined(
+            &[(0.0, 40.0, 2.0, 3.0)],
+            main.clone(),
+            vec![extra.clone()],
+            true,
+        );
+        assert_eq!(out.passes, vec![main[0].clone(), extra]);
+        assert!(!out.notes.iter().any(|n| n.text.contains("of the 1 passes")));
+    }
+
+    #[test]
+    fn req_op_15_a_turn_starts_where_the_main_pass_comes_by() {
+        // Eight points round, starting on the far side from A 90.
+        let t = turn(10.0, 0.0);
+        let from = turn_from(&t, 3);
+        assert!(is_turn(&t) && is_turn(&from));
+        assert_eq!(from.points.len(), t.points.len());
+        assert_eq!(from.points[0], t.points[3]);
+        // The same way round all the way, a whole turn in all.
+        assert!(from.points.windows(2).all(|w| w[1].a.0 > w[0].a.0));
+        let round = from.points[from.points.len() - 1].a.0 - from.points[0].a.0;
+        assert!((round - 360.0).abs() < 1e-9);
+        assert!(!is_turn(&pass(0.0, 0.0, 0.0, 300.0)));
+        // Joined, it is cut from the main pass's own angle there: a main
+        // pass that stands at A 90 while a turn at A 0 to 360 is asked for.
+        let round_bar = openchuck_testkit::parts::revolve(&[(0.0, 10.0), (40.0, 10.0)], 180);
+        let at = |x: f64, a: f64| {
+            let rotary = RotaryMapping::of_profile(&MachineProfile::example_x_rotary());
+            let tip = rotary.to_model(
+                crate::rotary::AxisPosition {
+                    along: x,
+                    across: 0.0,
+                    height: 10.0,
+                },
+                Degrees(a),
+            );
+            CutPoint {
+                tip,
+                a: Degrees(a),
+                contact: tip,
+            }
+        };
+        let whole = Pass {
+            points: (0..=36).map(|k| at(20.0, 10.0 * f64::from(k))).collect(),
+            ..Pass::default()
+        };
+        let main = Pass {
+            points: vec![at(0.0, 90.0), at(40.0, 90.0)],
+            ..Pass::default()
+        };
+        let out = joining_on(&round_bar, |j| {
+            let group = Group {
+                passes: vec![whole],
+                either_way: false,
+            };
+            arrange(BY_REGION, vec![main], vec![group], (rates(), FEED), Some(j))
+        });
+        assert_eq!(out.passes.len(), 3, "{:?}", out.passes);
+        let cut = &out.passes[1].points;
+        assert!((cut[0].a.0 - 90.0).abs() < 1e-9 && (cut[36].a.0 - 450.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn req_op_14_passes_that_cannot_be_joined_go_beside_their_region_in_runs() {
+        // Three passes far from the main one: two near each other, one not.
+        let far = |x: f64| on_top(&[(x, 9.0), (x + 1.0, 9.0)]);
+        let runs = runs(vec![far(2.0), far(4.0), far(30.0)], 6.0);
+        let counts: Vec<usize> = runs.iter().map(Vec::len).collect();
+        assert_eq!(counts, [2, 1]);
+    }
+
+    #[test]
+    fn req_nfr_07_joining_with_a_bad_feed_or_no_points_changes_nothing() {
+        let main = vec![on_top(&[(0.0, 0.0), (40.0, 0.0)])];
+        let extra = on_top(&[(20.0, 1.0), (21.0, 1.0)]);
+        joining_on(&bar(&[]), |j| {
+            for feed in [0.0, f64::NAN] {
+                let group = Group {
+                    passes: vec![extra.clone()],
+                    either_way: true,
+                };
+                let out = arrange(
+                    BY_REGION,
+                    main.clone(),
+                    vec![group],
+                    (rates(), feed),
+                    Some(j),
+                );
+                assert_eq!(out.passes.len(), 2);
+            }
+            let group = Group {
+                passes: vec![Pass::default(), on_top(&[(5.0, 1.0)])],
+                either_way: true,
+            };
+            let out = arrange(
+                BY_REGION,
+                main.clone(),
+                vec![group],
+                (rates(), FEED),
+                Some(j),
+            );
+            assert_eq!(out.passes.len(), 3);
+        });
     }
 }

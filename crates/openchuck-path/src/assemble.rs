@@ -1774,6 +1774,11 @@ fn stay_down_limit(leave: f64, tolerance: f64, radius: f64, accuracy: f64) -> f6
     layer.max((4.0 * accuracy).min(2.0 * radius + tolerance))
 }
 
+/// The length, in tool radii, up to which a link that stays down is taken to
+/// meet only the stock its two passes meet: how far beside its line the
+/// stock is probed (decision record 0775).
+const SHORT_LINK: f64 = 0.25;
+
 /// A link that may stay down.
 struct StayDownLink<'a> {
     /// Where the next pass starts.
@@ -1889,6 +1894,45 @@ fn leaves_at_edges(
     })
 }
 
+/// Whether the tool stays the stock to leave, less the tolerance, off the
+/// part on a straight move of the machine from `p` to `q`, A the short way
+/// round, at every quarter of its radius (decision record 0775). It says
+/// where a link that stays down is worth asking for: [`stay_down_link`]
+/// proves the whole move, and lifts where it cannot.
+pub(crate) fn link_is_clear(
+    input: &StrategyInput<'_>,
+    leave: f64,
+    tolerance: f64,
+    p: &CutPoint,
+    q: &CutPoint,
+) -> bool {
+    let radius = input.tool.cutting_radius();
+    let leave = leave.max(0.0);
+    let Ok(grown) = crate::cutter::grow_profile(input.tool, leave) else {
+        return false;
+    };
+    let turn = (crate::rotary::nearest_turn(q.a, p.a).0 - p.a.0)
+        .abs()
+        .to_radians()
+        * p.tip.y.hypot(p.tip.z).max(q.tip.y.hypot(q.tip.z));
+    let samples = ((p.tip.distance(q.tip) + turn) / (0.25 * radius)).ceil();
+    if !(samples <= MAX_LINK_SAMPLES as f64) {
+        return false;
+    }
+    let samples = samples.max(1.0) as usize;
+    (0..=samples).all(|k| {
+        let c = crate::load_relief::blend(&input.rotary, p, q, k as f64 / samples as f64);
+        let axis = input.rotary.tool_axis(c.a);
+        let line = crate::cutter::ToolLine {
+            origin: c.tip,
+            axis,
+        };
+        input.surface.drop_tool(&grown, &line).is_none_or(|rest| {
+            (c.tip + axis.get() * (-leave) - rest.tip).dot(axis.get()) >= -tolerance
+        })
+    })
+}
+
 /// Links the tool from where it is to the start of the next pass in one
 /// straight move at the cutting feed with no lift, when that is safe (OP-14,
 /// OP-12, NFR-12; issues #1171 and #1160; decision records 0749 and 0773).
@@ -1984,17 +2028,29 @@ fn stay_down_link(
     if nearer < -tolerance {
         return StayDown::Declined;
     }
-    let allowed = if nearer >= leave - tolerance {
+    // The query takes the triangles' own error off what it reads, more on
+    // one side of the tool than on another, so a tool that leaves the
+    // operation's stock can read that much less (decision record 0775). It
+    // is allowed for up to the layer, and a move is never let into the part
+    // by more than the tolerance.
+    let error = input
+        .surface
+        .tool_gap_accuracy()
+        .min(STAY_DOWN_LAYER * tolerance);
+    let reads = (leave - tolerance - error).max(-tolerance);
+    // What the gap query must read, and what a dropped tool, which has no
+    // such error, must.
+    let (allowed, dropped) = if nearer >= reads {
         // Both ends leave the operation's stock: the move leaves it too.
-        leave - tolerance
+        (reads, leave - tolerance)
     } else if (e0 - e1).abs() <= tolerance {
-        nearer - tolerance
+        (nearer - tolerance, nearer - tolerance)
     } else {
         // Ends that leave different stock, as at the join of two regions:
         // the nearer would be left short of the farther's allowance.
         return StayDown::Declined;
     };
-    if allowed > 0.0 && standing < allowed {
+    if dropped > 0.0 && standing < dropped {
         return StayDown::Declined;
     }
     let sweep = rotary.to_model(to, a0) - t0;
@@ -2170,7 +2226,11 @@ fn stay_down_link(
             .fold(f64::NEG_INFINITY, f64::max)
     };
     let mut met = ends;
-    if most > met + tolerance {
+    // A move shorter than the probes beside it are apart cuts only within
+    // half of that of where one of the passes cuts, as deep as they do
+    // (decision record 0775).
+    let short = reach + turn <= SHORT_LINK * radius;
+    if !short && most > met + tolerance {
         // What the passes meet is read by rays alone, which find only
         // material that is there: never a cell or a band too high.
         for (tip, a) in link.beside(&rotary, radius) {
@@ -2190,11 +2250,11 @@ fn stay_down_link(
             return StayDown::Declined;
         }
     }
-    if allowed > 0.0
+    if dropped > 0.0
         && !leaves_at_edges(
             input,
             b.profile,
-            allowed,
+            dropped,
             tolerance,
             (travel, furthest + 2.0 * radius),
             |f| {

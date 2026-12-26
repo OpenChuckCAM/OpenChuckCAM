@@ -588,7 +588,7 @@ impl Strategy for RestMachining {
             .filter(|w| turns.iter().all(|t| (t - w).abs() >= walls.smallest))
             .collect();
         let mut ring_note = None;
-        let mut order_note = None;
+        let mut order_notes = Vec::new();
         let mut passes = if crate::helical::in_rings(parameters) {
             // Rings and the steps between them, each cut only where material
             // is left; a step with nothing to cut is left to the shared
@@ -654,11 +654,24 @@ impl Strategy for RestMachining {
             let arranged = crate::order::arrange(
                 parameters.text(crate::order::PARAMETER)?,
                 passes,
-                groups,
-                crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
-                parameters.number(names::FEED)?,
+                groups
+                    .into_iter()
+                    .map(|passes| crate::order::Group {
+                        passes,
+                        either_way: false,
+                    })
+                    .collect(),
+                (
+                    crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
+                    parameters.number(names::FEED)?,
+                ),
+                crate::axial::low_links_asked(parameters).then_some(crate::order::Joining {
+                    input,
+                    leave,
+                    tolerance,
+                }),
             );
-            order_note = arranged.note;
+            order_notes = arranged.notes;
             arranged.passes
         };
         // The free ends, in layers down beside them (decision record 0344).
@@ -726,7 +739,7 @@ impl Strategy for RestMachining {
             2.0 * input.tool.cutting_radius(),
         ));
         notes.extend(faces::note(&turns));
-        notes.extend(order_note);
+        notes.extend(order_notes);
         warnings.extend(faces::held_warning(&found.held));
         notes.extend(free.notes);
         // Every pass may be linked low when asked (decision 0521).

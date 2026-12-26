@@ -1597,6 +1597,7 @@ fn run(
             }
         }
     }
+    let turns = groups.len();
     let mut area = None;
     for (k, cut) in cuts.into_iter().enumerate() {
         let Some((cut, found)) = cut else {
@@ -1615,14 +1616,28 @@ fn run(
     let arranged = crate::order::arrange(
         parameters.text(crate::order::PARAMETER)?,
         passes,
-        groups,
-        crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
-        parameters.number(names::FEED)?,
+        groups
+            .into_iter()
+            .enumerate()
+            .map(|(k, passes)| crate::order::Group {
+                passes,
+                either_way: k >= turns,
+            })
+            .collect(),
+        (
+            crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
+            parameters.number(names::FEED)?,
+        ),
+        crate::axial::low_links_asked(parameters).then_some(crate::order::Joining {
+            input,
+            leave,
+            tolerance,
+        }),
     );
     let passes = arranged.passes;
 
     let mut notes = Vec::new();
-    notes.extend(arranged.note);
+    notes.extend(arranged.notes);
     if let Some(at) = findings.slope_at
         && findings.slope > 0.05
     {
