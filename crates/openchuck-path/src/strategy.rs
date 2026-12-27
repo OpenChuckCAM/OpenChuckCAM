@@ -595,7 +595,8 @@ fn generate_unsettled(
 /// the operation, and a ramp with too little room is a straight plunge, for
 /// which the host refuses a tool that cannot cut straight down. No operation
 /// is refused for the order of its passes: it is made again, interrupting a
-/// main pass only where the entries fit, and then not at all (decision record
+/// main pass only where the entries fit, and then not at all. Where every
+/// path has straight plunges, the one with the fewest is kept (decision record
 /// 0775; NFR-07).
 fn make_whole_if_need_be(
     strategy: &dyn Strategy,
@@ -607,9 +608,10 @@ fn make_whole_if_need_be(
 ) -> Result<GeneratedPath> {
     let style = EntryParameters::read(parameters)?.style;
     // What came of the first run with main passes interrupted, in words, and
-    // the first path made so that has straight plunges in it.
+    // of the paths with straight plunges in them the one with the fewest, the
+    // first of those with as many: it has the most passes joined.
     let mut why: Option<String> = None;
-    let mut plunging: Option<GeneratedPath> = None;
+    let mut fewest: Option<GeneratedPath> = None;
     let mut joins = Joins::Anywhere;
     loop {
         let asked = parameters.with_joins(joins);
@@ -627,19 +629,24 @@ fn make_whole_if_need_be(
                 });
             }
             // A path with plunges is better than none.
-            Err(refusal) => return plunging.ok_or(refusal),
+            Err(refusal) => return fewest.ok_or(refusal),
             Ok(path) if style == EntryStyle::Ramp && !path.straight_plunges.is_empty() => {
+                let count = path.straight_plunges.len();
+                let best = match fewest.take() {
+                    Some(best) if best.straight_plunges.len() <= count => best,
+                    _ if interrupted => path,
+                    _ => said_whole(path, why.as_deref()),
+                };
                 if !interrupted {
-                    // Whole main passes have plunges as well, so they are not
-                    // for the order.
-                    return Ok(plunging.unwrap_or_else(|| said_whole(path, why.as_deref())));
+                    return Ok(best);
                 }
+                fewest = Some(best);
+                // Whole main passes may have some as well, but fewer.
                 why.get_or_insert_with(|| {
-                    "a ramp would have too little room somewhere, and the tool would go straight \
-                     down into the stock there"
+                    "a ramp would have too little room in more places, and the tool would go \
+                     straight down into the stock there"
                         .to_owned()
                 });
-                plunging.get_or_insert(path);
             }
             Ok(path) if interrupted => return Ok(path),
             Ok(path) => return Ok(said_whole(path, why.as_deref())),
@@ -1166,7 +1173,8 @@ mod tests {
 
     /// A strategy that joins extra passes wherever it may, and says so. Each
     /// order it is asked for is kept. Those in `refused` have a pass of one
-    /// point in the stock, which no ramp can be made into, only a plunge.
+    /// point in the stock, which no ramp can be made into, only a plunge: as
+    /// many as the times the order is listed.
     #[derive(Debug, Default)]
     struct Joining {
         refused: Vec<Joins>,
@@ -1211,9 +1219,13 @@ mod tests {
                 ..Pass::default()
             };
             self.asked.lock().unwrap().push(p.joins());
-            let bad = self.refused.contains(&p.joins());
+            let bad = self.refused.iter().filter(|j| **j == p.joins());
             Ok(std::iter::once(pass(&[5.0, 35.0], 10.0))
-                .chain(bad.then(|| pass(&[20.0], 8.0)))
+                .chain(
+                    (0_u8..)
+                        .zip(bad)
+                        .map(|(i, _)| pass(&[20.0 - 5.0 * f64::from(i)], 8.0)),
+                )
                 .collect())
         }
         fn passes_with_notes(
@@ -1351,10 +1363,39 @@ mod tests {
         let (asked, plunges, why) = made(&ALL[..2], &[]);
         assert_eq!((asked, plunges), (ALL.to_vec(), 0));
         assert!(why.unwrap().contains("straight down"));
-        // Whole main passes have them too, or cannot be made: the plunges are
+        // Whole main passes have as many, or cannot be made: the plunges are
         // not for the order, and the first path stands.
         assert_eq!(made(&ALL, &[]), (ALL.to_vec(), 1, None));
         assert_eq!(made(&ALL[..2], &ALL[2..]), (ALL.to_vec(), 1, None));
+    }
+
+    #[test]
+    fn req_nfr_07_req_tl_04_the_path_with_the_fewest_straight_plunges_is_kept() {
+        // The orders with a plunge, listed once for each, those refused, and
+        // whether the path kept is the one with whole main passes.
+        let kept = |plunges: &[Joins], refuses: &[Joins]| {
+            let strategy = Joining {
+                refused: plunges.to_vec(),
+                refuses: refuses.to_vec(),
+                joined: ALL.to_vec(),
+                ..Joining::default()
+            };
+            let (asked, path) = orders(strategy, "ramp", true);
+            assert_eq!(asked, ALL);
+            let count = path.as_ref().unwrap().straight_plunges.len();
+            (count, whole(&path).is_some())
+        };
+        let (a, e, n) = (Anywhere, WhereEntered, Nowhere);
+        // Trying the entries leaves fewer, and whole main passes no fewer
+        // than that: the joined path stands.
+        assert_eq!(kept(&[a, a, a, e, n], &[]), (1, false));
+        assert_eq!(kept(&[a, a, a, e], &[n]), (1, false));
+        // Whole main passes have the fewest, and the user is told.
+        assert_eq!(kept(&[a, a, a, e, e, n], &[]), (1, true));
+        assert_eq!(kept(&[a, a, e, e, n], &[]), (1, true));
+        assert_eq!(kept(&[e, e, n], &[a]), (1, true));
+        // A later path with more is not taken.
+        assert_eq!(kept(&[a, e, e, e, n, n], &[]), (1, false));
     }
 
     /// The internal references a user-facing text may not hold: a decision
