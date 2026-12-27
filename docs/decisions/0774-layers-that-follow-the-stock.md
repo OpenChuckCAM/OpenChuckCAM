@@ -1,6 +1,6 @@
 # 0774: Limit tool load's layers follow the stock: each layer is the same share of the stock at every point (OP-29, SIM-16, GC-07, NFR-06, NFR-07, NFR-12; issue #844)
 
-- **Status:** Proposed on 26 Dec 2026, for the project owner to accept. Item 3's limit is the owner's answer of 27 Dec 2026 (relayed).
+- **Status:** Accepted by the project owner on 27 Dec 2026 (relayed; decision 0049), with its amendment of decision 0698. Item 3's limit is the owner's answer of the same day (relayed).
 - **Date:** 26 Dec 2026.
 - **Issue:** [#844](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/844): the owner's test of 26 Dec 2026 found the layers running far above the material, and the review after it recommended this change. The issue stays open for the owner's check (OI-2340).
 - **Requirements:** OP-29 (Limit tool load), SIM-16 (the tool-load measure), GC-07 and NFR-06 (determinism), NFR-07 (bounded, clear errors), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
