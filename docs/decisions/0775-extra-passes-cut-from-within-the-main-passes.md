@@ -37,13 +37,13 @@ flowchart TD
 3. **A whole turn may start at any of its points**, the same way round (OP-15). 0297 fixed the start angle, and nothing on the surface depends on it. **A contour on a hidden surface may be cut from either end**: it has no direction of its own, and 0368 already reverses every other one. With a **Lead angle** other than 0 it is not turned round, alone or in a pair: the lead leans the tool towards the way it travels, so the other way round it would lean away.
 4. **Two contours beside each other may be cut as a pair**, down one and back along the other, where that is quicker, or where one end of each lies too deep between thin boughs for a link.
 5. **What cannot be joined is placed as by 0520**, a hidden area's passes now in runs that lie within a link's reach, not all as one group.
-6. **Only where a link may stay low.** With **Retract to the clearance**, and with **Tangent arc** entry, which keeps an arc into every pass (0773), every link lifts, so interrupting a main pass would only add lifts and arcs in the middle of it. **After main passes** is unchanged too. With **Ramp** or **Descending helix** entry a link goes down no more steeply than the ramp angle (0773). The search and the assembly ask that by the same test, each way on its own: a pass a little below the main one may be reached too steeply and left easily. Nor is a main pass left across a held region, where the assembly lifts.
-7. **The user is told** how many of the extra passes were joined. The note on hidden surfaces (0368, 0660) no longer says that their passes come "after the main ones", nor does the description of **Largest lean on hidden surfaces**: by region that is not so.
+6. **Only where a link may stay low.** With **Retract to the clearance**, and with **Tangent arc** entry, which keeps an arc into every pass (0773), every link lifts, so interrupting a main pass would only add lifts and arcs in the middle of it. **After main passes** is unchanged too. With **Ramp** or **Descending helix** entry a link goes down no more steeply than the ramp angle (0773). The search and the assembly ask that by the same test, each way on its own: a pass a little below the main one may be reached too steeply and left easily. Nor is a main pass left across a held region, where the assembly lifts. With **Ramp** entry a main pass is cut only into pieces long enough to ramp into, ten tolerances or the tool radius (0543), so that a link that lifts after all does not make the operation refuse a piece it made itself.
+7. **The user is told** how many of the extra passes were joined. The note of 0520 on where the rest go then speaks of "the other" passes. The note on hidden surfaces (0368, 0660) no longer says that their passes come "after the main ones", nor does the description of **Largest lean on hidden surfaces**: by region that is not so.
 
 Two rules of 0773 for links are eased, in every operation that has such links:
 
-8. **The error of the gap query itself no longer counts as a difference between two ends.** On a STEP part the query takes the triangles' error, 0.026 mm here, off what it reads, more on one side of the tool than on the other. Ends that leave the stock to leave then read as different, and the link was refused. They may now read that much less, up to four tolerances. A dropped tool, which has no such error, must still show the full stock to leave less the tolerance, at the samples and round sharp edges. A link is still never allowed to read more than the tolerance inside the part.
-9. **A link no longer than a quarter of the tool's radius is not compared with the stock its passes meet.** All of it lies within an eighth of a radius of where one of the two passes cuts anyway. Links of a few hundredths of a millimetre were refused over how coarsely the stock beside them is read.
+8. **The error of the gap query itself no longer counts as a difference between two ends.** On a STEP part the query takes the triangles' error, 0.026 mm here, off what it reads, more on one side of the tool than on the other. Ends that leave the stock to leave then read as different, and the link was refused. They may now read that much less, up to four tolerances. A dropped tool, which has no such error, must still show the full stock to leave less the tolerance, at the samples and round sharp edges. Two ends alike that read less than the full stock may do so for this reason, or because their selection leaves less than the operation: a link that keeps either the full stock as above, or what the two ends leave less the tolerance as in 0773, stays down. A link is still never allowed to read more than the tolerance inside the part.
+9. **A link no longer than a quarter of the tool's radius is not compared with the stock its passes meet.** A turn of A counts by how far it moves the stock farthest from the rotary axis, not only the tip: near the axis the tip hardly moves while the tool above it swings through the stock. So all of the link lies within an eighth of a radius of where one of the two passes cuts anyway. Links of a few hundredths of a millimetre were refused over how coarsely the stock beside them is read.
 
 ### Safety
 
@@ -67,22 +67,24 @@ Before (`main` at bc7662f9) and after. Machining times are the program's own est
 | Operation | Lifts | Links that stay down | X between cuts, mm | Sweeps | Machining, s |
 | --- | --- | --- | --- | --- | --- |
 | End facing | 84 → 84 | 0 → 0 | 0 → 0 | 0 → 0 | 524 → 524 |
-| Rough | 1,382 → 1,367 | 603 → 611 | 17,849 → 17,846 | 1,090 → 1,090 | 8,482 → 8,471 |
-| **Semi-finish** (simultaneous) | **234 → 95** | 106 → 432 | **438 → 117** | **11 → 3** | 6,091 → 5,827 |
+| Rough | 1,382 → 1,373 | 603 → 609 | 17,849 → 17,846 | 1,090 → 1,090 | 8,482 → 8,476 |
+| **Semi-finish** (simultaneous) | **234 → 102** | 106 → 425 | **438 → 117** | **11 → 3** | 6,091 → 5,845 |
 | Boughs (face flow) | 26 → 26 | 1 → 1 | 172 → 172 | 282 → 282 | 2,320 → 2,320 |
-| Trunk and loop (simultaneous) | 117 → 106 | 123 → 150 | 115 → 116 | 1 → 1 | 1,780 → 1,715 |
+| Trunk and loop (simultaneous) | 117 → 114 | 123 → 142 | 115 → 117 | 1 → 1 | 1,780 → 1,738 |
 
 **Other parts** (plunge entry):
 
 | Part and operation | Lifts | Links that stay down | X between cuts, mm | Sweeps | Machining, s |
 | --- | --- | --- | --- | --- | --- |
 | Crankshaft, simultaneous | 14 → 12 | 1 → 12 | 100 → 2 | 5 → 1 | 1,672 → 1,583 |
-| Blisk, simultaneous | 566 → 412 | 20 → 470 | 625 → 391 | 12 → 5 | 12,953 → 12,314 |
+| Blisk, simultaneous | 566 → 414 | 20 → 468 | 625 → 391 | 12 → 5 | 12,953 → 12,321 |
 | Crankshaft, helical | 1,387 → 1,384 | 50 → 51 | 163 → 171 | 3 → 3 | 12,724 → 12,651 |
 | Baluster, helical | 89 → 89 | 12 → 12 | 147 → 147 | 6 → 6 | 4,542 → 4,542 |
-| Crankshaft, axial | 1,103 → 1,035 | 752 → 820 | 7,462 → 7,461 | 857 → 857 | 6,230 → 6,094 |
+| Crankshaft, axial | 1,103 → 1,053 | 752 → 802 | 7,462 → 7,462 | 857 → 857 | 6,230 → 6,128 |
 
-**With a ramp entry** the crankshaft's simultaneous finish lifts 11 times and takes 1,783 s. When the search did not yet ask the ramp angle (ed042387) it lifted 15 times and took 1,838 s. The figures above are for plunge entry with no lead angle, which that and the lead rule do not touch: the crankshaft's and the semi-finish's toolpaths, generated again after them, are the same to the last digit.
+**With a ramp entry** the crankshaft's simultaneous finish lifts 11 times and takes 1,783 s. When the search did not yet ask the ramp angle it lifted 15 times and took 1,838 s. The figures above are for plunge entry with no lead angle.
+
+**Holding turns near the rotary axis to the stock** (item 9) costs some lifts. While a very short link was measured at the tip alone, the semi-finish lifted 95 times and took 5,827 s, and Trunk and loop 106 times and 1,715 s.
 
 What they show:
 
@@ -90,7 +92,7 @@ What they show:
 - **The other operations of the project.** Trunk and loop never had a second pass. Rough and Boughs turn back often because their pattern is rows or layers along X; this change does not touch that order.
 - **The crankshaft's helical finish joins nothing.** Its turns are arcs between the webs, and going back to the helix from their far end would cut most of a turn twice. Its cutting time falls by 55 s only because **Limit tool load** adds its relief by the stock standing at the time; with that off the cutting takes 4,173 and 4,175 s.
 - **A little is cut twice**: the semi-finish cuts for 5,359 s in place of 5,264 s, the blisk for 10,518 s in place of 10,039 s, each less than the time saved on lifts.
-- **Generation takes longer.** The semi-finish alone on a quiet machine: 286 → 322 s, single runs.
+- **Generation takes longer.** The semi-finish alone on a quiet machine: 197 → 242 s, single runs one after the other.
 
 ## Consequences
 
@@ -108,15 +110,16 @@ What they show:
 | A turn keeps its way round and starts beside the main pass | `req_op_15_a_turn_starts_where_the_main_pass_comes_by`, `req_op_14_req_op_04_a_turn_at_a_shoulder_is_cut_as_the_helix_comes_by` |
 | No main pass is interrupted with Tangent arc entry, in any strategy with a pass order | `req_op_11_req_op_14_only_an_entry_that_may_stay_down_joins`, `req_op_14_req_op_11_no_main_pass_is_interrupted_with_tangent_arc_entry` |
 | With a ramp or a helix no main pass is left for a link steeper than the ramp angle, in or out, and a pair is cut the way round that is not | `req_op_11_req_op_14_no_main_pass_is_left_for_a_link_steeper_than_the_ramp`, `req_op_11_req_op_14_a_pair_is_cut_the_way_the_ramp_allows` |
+| No piece of a main pass is too short to ramp into | `req_op_11_req_nfr_07_no_piece_of_a_main_pass_is_too_short_to_ramp_into` |
 | Nor over a held region | `req_op_14_req_op_12_no_main_pass_is_left_over_a_held_region` |
 | A contour with a lead angle keeps its direction | `req_op_15_req_op_20_a_contour_with_a_lead_angle_is_not_turned_round` |
-| The note on hidden surfaces agrees with the order | `req_sim_08_req_op_20_the_hidden_surfaces_note_agrees_with_the_order` |
+| The notes agree with the order and with each other | `req_sim_08_req_op_20_the_hidden_surfaces_note_agrees_with_the_order`, `req_sim_08_the_notes_agree_where_only_some_passes_are_joined` |
 | Nothing is joined through a wall, to an end no link may reach, or where a lift is quicker | `req_op_12_req_nfr_12_a_pass_behind_a_wall_is_not_joined`, `req_op_14_req_op_12_no_main_pass_is_left_for_an_end_no_link_may_reach`, and the second test above |
 | What is left goes beside its region in runs; bad input changes nothing | `req_op_14_passes_that_cannot_be_joined_go_beside_their_region_in_runs`, `req_nfr_07_joining_with_a_bad_feed_or_no_points_changes_nothing` |
-| The gap query's own error does not lift a link, and a real difference still does; only a very short link is spared the stock check | `req_op_14_req_op_12_the_gap_query_s_own_error_does_not_lift_a_link`, `req_op_14_req_op_29_a_very_short_link_is_not_held_to_the_stock_beside_it` |
+| The gap query's own error does not lift a link, and a real difference still does; only a very short link is spared the stock check | `req_op_14_req_op_12_the_gap_query_s_own_error_does_not_lift_a_link`, `req_op_14_req_op_12_ends_that_leave_a_little_less_alike_stay_down`, `req_op_14_req_op_29_a_very_short_link_is_not_held_to_the_stock_beside_it`, `req_op_14_req_op_29_a_turn_near_the_axis_is_held_to_the_stock` |
 | The same output at any thread count | `req_gc_07_req_nfr_06_joined_passes_are_identical_at_1_2_and_n_threads` |
 
-**Existing tests.** All of `openchuck-path` (1,523 tests) and of `openchuck-app` and `openchuck-cli` (1,312 tests) pass in the default profile, golden programs included and unchanged.
+**Existing tests.** All of `openchuck-path` (1,527 tests) and of `openchuck-app` and `openchuck-cli` (1,312 tests) pass in the default profile, golden programs included and unchanged.
 
 **Coverage**, before the rules for the entry and the lead angle were added: 951 of the 1,001 changed lines that hold code (95%), from the unit tests of `order` and `assemble`, `tests/pass_order.rs` and `tests/stay_down_links.rs` alone, so a lower bound. Half of the rest is the call in `rest.rs`, which the rest machining tests reach, and the parts of a test's stand-in surface that are not asked for; the others are answers to missing points or a move that cannot be sampled (NFR-07).
 

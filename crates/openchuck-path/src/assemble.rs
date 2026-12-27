@@ -1916,19 +1916,20 @@ fn end_gap(
 
 /// How near the part a link that stays down may come between ends with the
 /// gaps `ends` ([`end_gap`]): what the gap query must read all along it, and
-/// what a dropped tool, which has no error of the triangles, must. `None`
-/// where the ends rule the link out.
+/// what a dropped tool, which has no error of the triangles, must. A link
+/// that keeps either of the two, where there are two, is as good as the
+/// passes it joins; none are given where the ends rule the link out.
 fn link_limits(
     input: &StrategyInput<'_>,
     leave: f64,
     tolerance: f64,
     ends: (f64, f64),
-) -> Option<(f64, f64)> {
+) -> [Option<(f64, f64)>; 2] {
     let nearer = ends.0.min(ends.1);
     // Each end must be proven clear of every face it stands over; a wall
     // thinner than the layer still reads as material an end stands in.
     if nearer < -tolerance {
-        return None;
+        return [None, None];
     }
     // The query takes the triangles' own error off what it reads, more on
     // one side of the tool than on another, so a tool that leaves the
@@ -1940,16 +1941,16 @@ fn link_limits(
         .tool_gap_accuracy()
         .min(STAY_DOWN_LAYER * tolerance);
     let reads = (leave - tolerance - error).max(-tolerance);
-    if nearer >= reads {
-        // Both ends leave the operation's stock: the move leaves it too.
-        Some((reads, leave - tolerance))
-    } else if (ends.0 - ends.1).abs() <= tolerance {
-        Some((nearer - tolerance, nearer - tolerance))
-    } else {
-        // Ends that leave different stock, as at the join of two regions:
-        // the nearer would be left short of the farther's allowance.
-        None
-    }
+    // Both ends leave the operation's stock: the move leaves it too.
+    let whole = (nearer >= reads).then_some((reads, leave - tolerance));
+    // Or both leave the same, less than it: the move leaves that. Ends that
+    // read a little less may do so by the query's error or because a
+    // selection leaves less than the operation, so both are tried. Ends that
+    // leave different stock, as at the join of two regions, are neither: the
+    // nearer would be left short of the farther's allowance.
+    let alike = (nearer < leave - tolerance && (ends.0 - ends.1).abs() <= tolerance)
+        .then_some((nearer - tolerance, nearer - tolerance));
+    [whole, alike]
 }
 
 /// Where a link that stays down is worth asking for (decision record 0775):
@@ -1986,6 +1987,13 @@ impl<'a> LinkTest<'a> {
         })
     }
 
+    /// Whether the operation's entry has room at the start of `points`, a
+    /// piece of a main pass, should the tool have to lift to it.
+    pub(crate) fn has_room(&self, points: &[CutPoint]) -> bool {
+        let radius = self.input.tool.cutting_radius();
+        self.in_the_cut.has_room(&self.input.rotary, points, radius)
+    }
+
     /// Whether the operation's entry lets the tool go from `p` to `q` in the
     /// cut, A the short way round. The other way may differ: a ramp angle
     /// holds only the way down.
@@ -2019,7 +2027,7 @@ impl<'a> LinkTest<'a> {
     /// part.
     pub(crate) fn clear(&self, p: &CutPoint, q: &CutPoint, ends: (f64, f64)) -> bool {
         let along = |c: &CutPoint| self.input.rotary.to_axis(c.tip, c.a).along;
-        if link_limits(self.input, self.leave, self.tolerance, ends).is_none()
+        if link_limits(self.input, self.leave, self.tolerance, ends) == [None, None]
             || crosses(self.input.keep_out, along(p), along(q))
         {
             return false;
@@ -2133,10 +2141,12 @@ fn stay_down_link(
     }
     let at_end = |tip: Point3, a: Degrees| end_gap(input, b.profile, limit, &line(tip, a));
     let ends = (at_end(t0, a0), at_end(t1, a1));
-    let Some((allowed, dropped)) = link_limits(input, leave, tolerance, ends) else {
-        return StayDown::Declined;
-    };
-    if dropped > 0.0 && standing < dropped {
+    let mut limits: Vec<(f64, f64)> = link_limits(input, leave, tolerance, ends)
+        .into_iter()
+        .flatten()
+        .filter(|&(_, dropped)| dropped <= 0.0 || standing >= dropped)
+        .collect();
+    if limits.is_empty() {
         return StayDown::Declined;
     }
     let sweep = rotary.to_model(to, a0) - t0;
@@ -2292,9 +2302,10 @@ fn stay_down_link(
     // Where A turns, stock far from the rotary axis moves farther than the
     // tip does, so the part a recheck stands for is widened by the turn of
     // the stock's largest radius, not only of the tip's (review of #1215).
+    let stock_radius = stock.max_radius().filter(|r| r.is_finite());
+    let turned = (a1.0 - a0.0).abs().to_radians();
     let fine_spread = {
-        let stock_radius = stock.max_radius().filter(|r| r.is_finite()).unwrap_or(0.0);
-        let turn_of_stock = (a1.0 - a0.0).abs().to_radians() * stock_radius;
+        let turn_of_stock = turned * stock_radius.unwrap_or(0.0);
         (0.5 * (reach + turn.max(turn_of_stock)) / (steps * SUB) as f64).max(between / SUB as f64)
     };
     let cleared = |k: usize, bound: f64| {
@@ -2314,8 +2325,14 @@ fn stay_down_link(
     let mut met = ends;
     // A move shorter than the probes beside it are apart cuts only within
     // half of that of where one of the passes cuts, as deep as they do
-    // (decision record 0775).
-    let short = reach + turn <= SHORT_LINK * radius;
+    // (decision record 0775). So must the stock farthest from the rotary
+    // axis move, not only the tip.
+    let turn_of_any = if turned > 0.0 {
+        turn.max(stock_radius.map_or(f64::INFINITY, |r| turned * r))
+    } else {
+        0.0
+    };
+    let short = reach + turn_of_any <= SHORT_LINK * radius;
     if !short && most > met + tolerance {
         // What the passes meet is read by rays alone, which find only
         // material that is there: never a cell or a band too high.
@@ -2336,49 +2353,54 @@ fn stay_down_link(
             return StayDown::Declined;
         }
     }
-    if dropped > 0.0
-        && !leaves_at_edges(
-            input,
-            b.profile,
-            dropped,
-            tolerance,
-            (travel, furthest + 2.0 * radius),
-            |f| {
-                let a = Degrees(a0.0 + f * (a1.0 - a0.0));
-                line(rotary.to_model(sample(f), a), a)
-            },
-        )
-    {
+    limits.retain(|&(_, dropped)| {
+        dropped <= 0.0
+            || leaves_at_edges(
+                input,
+                b.profile,
+                dropped,
+                tolerance,
+                (travel, furthest + 2.0 * radius),
+                |f| {
+                    let a = Degrees(a0.0 + f * (a1.0 - a0.0));
+                    line(rotary.to_model(sample(f), a), a)
+                },
+            )
+    });
+    if limits.is_empty() {
         return StayDown::Declined;
     }
     // Each part is proven alone, so whether any fails does not depend on the
     // order they are tried in: they are tried a few at a time, in parallel
     // (issue #1161: the proof was most of an operation's time on a part with
     // many exact faces), and no batch is begun after one that failed.
-    let failed = crate::parallel::any_in_batches(parts, STAY_DOWN_BATCH, |k| {
-        let (f0, f1) = (k as f64 / parts as f64, (k + 1) as f64 / parts as f64);
-        let start = t0 + sweep * f0;
-        let origin = rotation.map_or(start, |r| r.point + turn_by(start - r.point, f0 * angle));
-        let axis = openchuck_types::geometry::UnitVec3::new(turn_by(
-            rotary.tool_axis(a0).get(),
-            f0 * angle,
-        ))
-        .unwrap_or(rotary.tool_axis(a0));
-        let mut query = crate::gap::GapQuery::swept(turn_by(sweep * (f1 - f0), f0 * angle), limit)
-            .accept_above(allowed)
-            .within_pieces(STAY_DOWN_PIECES);
-        if let Some(r) = rotation {
-            query = query.rotating(crate::gap::Rotation {
-                angle: (f1 - f0) * angle,
-                ..r
-            });
-        }
-        input
-            .surface
-            .tool_gap(b.profile, &crate::cutter::ToolLine { origin, axis }, &query)
-            .is_some_and(|g| g.lower < allowed)
-    });
-    if failed {
+    let fails = |allowed: f64| {
+        crate::parallel::any_in_batches(parts, STAY_DOWN_BATCH, |k| {
+            let (f0, f1) = (k as f64 / parts as f64, (k + 1) as f64 / parts as f64);
+            let start = t0 + sweep * f0;
+            let origin = rotation.map_or(start, |r| r.point + turn_by(start - r.point, f0 * angle));
+            let axis = openchuck_types::geometry::UnitVec3::new(turn_by(
+                rotary.tool_axis(a0).get(),
+                f0 * angle,
+            ))
+            .unwrap_or(rotary.tool_axis(a0));
+            let mut query =
+                crate::gap::GapQuery::swept(turn_by(sweep * (f1 - f0), f0 * angle), limit)
+                    .accept_above(allowed)
+                    .within_pieces(STAY_DOWN_PIECES);
+            if let Some(r) = rotation {
+                query = query.rotating(crate::gap::Rotation {
+                    angle: (f1 - f0) * angle,
+                    ..r
+                });
+            }
+            input
+                .surface
+                .tool_gap(b.profile, &crate::cutter::ToolLine { origin, axis }, &query)
+                .is_some_and(|g| g.lower < allowed)
+        })
+    };
+    if limits.iter().all(|&(allowed, _)| fails(allowed)) {
         return StayDown::Unproven;
     }
     // One move at the cutting feed; the oracle may refuse it.
@@ -5033,39 +5055,46 @@ mod tests {
         from: (f64, f64),
         to: (f64, f64),
     ) -> (StayDown, f64) {
+        let level = |at: (f64, f64)| (at.0, at.1, 0.0);
+        link_turning(surface, stock, across, leave, level(from), level(to))
+    }
+
+    /// [`link_on`] between two ends (X, height, A).
+    fn link_turning(
+        surface: &dyn crate::surface::SurfaceSource,
+        stock: &Pins,
+        across: f64,
+        leave: f64,
+        from: (f64, f64, f64),
+        to: (f64, f64, f64),
+    ) -> (StayDown, f64) {
         let tags = openchuck_types::ir::PathTags {
             operation: "op".into(),
             setup: "setup".into(),
             tool: "tool".into(),
         };
         let machine = MachineProfile::example_x_rotary();
-        link_between_across(
-            2.0,
-            across,
-            (from.0, from.1, 0.0),
-            (to.0, to.1, 0.0),
-            |b, head, common| {
-                let input = StrategyInput {
-                    surface,
-                    stock,
-                    collision: &AcceptAll,
-                    tool: b.profile,
-                    rotary: b.rotary,
-                    clearance: machine.clearance,
-                    max_feeds: machine.max_feeds,
-                    tags: &tags,
-                    facing: None,
-                    keep_out: &[],
-                    shank: None,
-                };
-                let common = CommonParameters {
-                    stock_to_leave: Millimetres(leave),
-                    ..*common
-                };
-                let made = stay_down_link(b, &input, stock, &common, &link_to(head, 40.0));
-                (made, b.segments.iter().map(|s| s.duration.0).sum())
-            },
-        )
+        link_between_across(2.0, across, from, to, |b, head, common| {
+            let input = StrategyInput {
+                surface,
+                stock,
+                collision: &AcceptAll,
+                tool: b.profile,
+                rotary: b.rotary,
+                clearance: machine.clearance,
+                max_feeds: machine.max_feeds,
+                tags: &tags,
+                facing: None,
+                keep_out: &[],
+                shank: None,
+            };
+            let common = CommonParameters {
+                stock_to_leave: Millimetres(leave),
+                ..*common
+            };
+            let made = stay_down_link(b, &input, stock, &common, &link_to(head, 40.0));
+            (made, b.segments.iter().map(|s| s.duration.0).sum())
+        })
     }
 
     /// A block from X `x0` to `x1`, 10 mm across, from height `low` to
@@ -5255,6 +5284,47 @@ mod tests {
         };
         assert!(link(0.2));
         assert!(!link(1.0));
+    }
+
+    /// Decision record 0775: near the rotary axis the tip hardly moves while
+    /// A turns, but the tool above it swings through the stock, so such a
+    /// link is not a short one. A pin stands 3 mm out, just past the side of
+    /// the tool of radius 1 mm at one end of a turn of 90 degrees.
+    #[test]
+    fn req_op_14_req_op_29_a_turn_near_the_axis_is_held_to_the_stock() {
+        let surface = crate::MeshSurface::new(&slab((50.0, 60.0), 5.0, 10.0)).unwrap();
+        let link = |pins: Vec<_>, turn: f64| {
+            let (from, to) = ((0.0, 0.1, 0.0), (0.0, 0.1, turn));
+            link_turning(&surface, &Pins(pins), 0.0, 0.0, from, to).0 == StayDown::Made
+        };
+        let beside = (1.04_f64 / 3.0).asin().to_degrees();
+        for turn in [90.0, -90.0] {
+            assert!(link(Vec::new(), turn));
+            assert!(!link(vec![(0.0, beside.copysign(turn), 2.99, 3.0)], turn));
+        }
+    }
+
+    /// Decision record 0775: two ends that leave the same, a little less
+    /// than the operation's stock, as in a selection with less of its own,
+    /// are held to what they leave, whatever the gap query's error.
+    #[test]
+    fn req_op_14_req_op_12_ends_that_leave_a_little_less_alike_stay_down() {
+        let link = |part: &_, accuracy: f64| {
+            let surface = ReadsLow {
+                part: crate::MeshSurface::new(part).unwrap(),
+                less: 0.0,
+                accuracy,
+            };
+            let none = Pins(Vec::new());
+            link_on(&surface, &none, 0.0, 0.2, (0.0, 10.17), (2.0, 10.17)).0 == StayDown::Made
+        };
+        let floor = || slab((-10.0, 10.0), 5.0, 10.0);
+        for accuracy in [0.0, 0.03] {
+            assert!(link(&floor(), accuracy), "{accuracy}");
+            // Less than the ends leave is still not let through.
+            let bump = both(floor(), &slab((0.4, 0.7), 10.0, 10.03));
+            assert!(!link(&bump, accuracy), "{accuracy}");
+        }
     }
 
     /// A rib 0.06 mm thick across the way, standing 0.06 mm over the floor

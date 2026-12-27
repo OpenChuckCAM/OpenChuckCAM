@@ -1,0 +1,21 @@
+fixed2	tree	End facing	gen 10.4	moves 582	ramps 0	plunges 84	lifts 84	down 0	total 524	cut 274	entry 17	link 0	rapid 233	other 0	hops 0	sweeps 0	fb06d60e277608a7
+fixed2	tree	Rough	gen 255.9	moves 58230	ramps 0	plunges 1373	lifts 1373	down 609	total 8476	cut 4111	entry 1335	link 1445	rapid 1585	other 0	hops 17846	sweeps 1090	a1b85747035df84b
+fixed2	tree	Semi-finish	gen 282.2	moves 73028	ramps 0	plunges 102	lifts 102	down 425	total 5845	cut 5359	entry 75	link 206	rapid 206	other 0	hops 117	sweeps 3	42c4d86ea8408564
+fixed2	tree	Boughs	gen 100.7	moves 70096	ramps 0	plunges 26	lifts 26	down 1	total 2320	cut 2109	entry 89	link 79	rapid 42	other 0	hops 172	sweeps 282	5ff145e75900b68e
+fixed2	tree	Trunk and loop	gen 465.0	moves 74810	ramps 0	plunges 114	lifts 114	down 142	total 1738	cut 1461	entry 55	link 66	rapid 156	other 0	hops 117	sweeps 1	2d603bdea2e27270
+fixed2	crankshaft-helical-plunge	Rough	gen 43.2	moves 36531	ramps 0	plunges 606	lifts 606	down 2	total 7765	cut 3882	entry 400	link 349	rapid 3135	other 0	hops 1089	sweeps 37	6853ef391cd3c7d3
+fixed2	crankshaft-helical-plunge	Helical	gen 195.5	moves 69616	ramps 0	plunges 1384	lifts 1384	down 51	total 12651	cut 4399	entry 1364	link 1438	rapid 5451	other 0	hops 171	sweeps 3	aa66bfc884fe6ca7
+fixed2	baluster-helical-plunge	Rough	gen 4.5	moves 13742	ramps 0	plunges 103	lifts 103	down 7	total 1847	cut 1547	entry 37	link 39	rapid 223	other 0	hops 452	sweeps 17	dbfe614b9ceab3b0
+fixed2	baluster-helical-plunge	Helical	gen 34.9	moves 52160	ramps 0	plunges 89	lifts 89	down 12	total 4542	cut 4061	entry 81	link 99	rapid 301	other 0	hops 147	sweeps 6	2b34ae14731081cb
+fixed2	crankshaft-axial-plunge	Rough	gen 44.0	moves 36531	ramps 0	plunges 606	lifts 606	down 2	total 7765	cut 3882	entry 400	link 349	rapid 3135	other 0	hops 1089	sweeps 37	bd3d40948f9a056b
+fixed2	crankshaft-axial-plunge	Axial	gen 187.6	moves 52952	ramps 0	plunges 1053	lifts 1053	down 802	total 6128	cut 3573	entry 852	link 967	rapid 737	other 0	hops 7462	sweeps 857	7648528ef2bf3425
+fixed2	baluster-axial-ramp	Rough	gen 7.8	moves 23393	ramps 70	plunges 37	lifts 107	down 3	total 2726	cut 1547	entry 903	link 37	rapid 238	other 0	hops 458	sweeps 17	596c06f473ded749
+fixed2	baluster-axial-ramp	Axial	gen 236.4	moves 190537	ramps 345	plunges 1	lifts 346	down 170	total 10248	cut 2058	entry 7409	link 305	rapid 477	other 0	hops 3452	sweeps 461	5ec796c06338b25c
+fixed2	crankshaft-helical-plunge-no-load-limit	Rough	gen 43.7	moves 36531	ramps 0	plunges 606	lifts 606	down 2	total 7765	cut 3882	entry 400	link 349	rapid 3135	other 0	hops 1089	sweeps 37	6853ef391cd3c7d3
+fixed2	crankshaft-helical-plunge-no-load-limit	Helical	gen 189.3	moves 65270	ramps 0	plunges 1379	lifts 1379	down 51	total 12400	cut 4175	entry 1362	link 1437	rapid 5426	other 0	hops 154	sweeps 3	5b49a6d81af8e532
+fixed2	blisk-simul-plunge	Rough	gen 14.1	moves 18402	ramps 0	plunges 926	lifts 926	down 0	total 4618	cut 1553	entry 924	link 960	rapid 1181	other 0	hops 719	sweeps 23	2690a736b716aeb4
+fixed2	blisk-simul-plunge	Simultaneous	gen 433.3	moves 193235	ramps 0	plunges 414	lifts 414	down 468	total 12321	cut 10518	entry 508	link 624	rapid 671	other 0	hops 391	sweeps 5	9b3fb01f90c7e603
+fixed2	crankshaft-simul-plunge	Rough	gen 49.5	moves 36531	ramps 0	plunges 606	lifts 606	down 2	total 7765	cut 3882	entry 400	link 349	rapid 3135	other 0	hops 1089	sweeps 37	0088763ec14dcd5c
+fixed2	crankshaft-simul-plunge	Simultaneous	gen 26.8	moves 18984	ramps 0	plunges 12	lifts 12	down 12	total 1583	cut 1539	entry 13	link 18	rapid 13	other 0	hops 2	sweeps 1	e74c7fa733dd1e97
+fixed2	crankshaft-simul-ramp	Rough	gen 99.2	moves 88780	ramps 479	plunges 128	lifts 607	down 1	total 15641	cut 3882	entry 8228	link 348	rapid 3183	other 0	hops 1091	sweeps 37	d9bfecfc14bd682d
+fixed2	crankshaft-simul-ramp	Simultaneous	gen 34.8	moves 20595	ramps 10	plunges 1	lifts 11	down 13	total 1783	cut 1539	entry 213	link 17	rapid 14	other 0	hops 7	sweeps 1	41b3b6373fd6c75e
