@@ -298,11 +298,10 @@ fn req_gc_07_req_nfr_06_joined_passes_are_identical_at_1_2_and_n_threads() {
     assert_eq!(runs.len(), 4);
 }
 
-#[test]
-fn req_op_14_req_op_04_a_turn_at_a_shoulder_is_cut_as_the_helix_comes_by() {
-    // A shaft with two shoulders: each has a whole turn, which starts and
-    // ends beside the helix.
-    let part = openchuck_testkit::parts::revolve(
+/// A shaft with two shoulders: each has a whole turn, which starts and ends
+/// beside the helix.
+fn shaft() -> TriangleMesh {
+    openchuck_testkit::parts::revolve(
         &[
             (0.0, 5.0),
             (15.0, 5.0),
@@ -312,8 +311,12 @@ fn req_op_14_req_op_04_a_turn_at_a_shoulder_is_cut_as_the_helix_comes_by() {
             (45.0, 6.0),
         ],
         90,
-    );
-    let f = Fixture::new(MeshSurface::new(&part).unwrap(), 12.0, &ball(DIAMETER));
+    )
+}
+
+#[test]
+fn req_op_14_req_op_04_a_turn_at_a_shoulder_is_cut_as_the_helix_comes_by() {
+    let f = Fixture::new(MeshSurface::new(&shaft()).unwrap(), 12.0, &ball(DIAMETER));
     let get = |o: &str| run(|ctx| generate(&HelicalFinishing, &f.input(), &low(o), ctx)).unwrap();
     let (after, by_region) = (get(order::AFTER_MAIN), get(order::BY_REGION));
     assert!(says_joined(&by_region), "{:?}", by_region.notices);
@@ -328,4 +331,79 @@ fn req_op_14_req_op_04_a_turn_at_a_shoulder_is_cut_as_the_helix_comes_by() {
         }
         a = s.end.a.0;
     }
+}
+
+#[test]
+fn req_op_14_req_op_11_no_main_pass_is_interrupted_with_tangent_arc_entry() {
+    // With a tangent arc every pass keeps its own arc in and out, so every
+    // link lifts and a joined pass would cost a lift and two arcs more.
+    let f = Fixture::new(MeshSurface::new(&shaft()).unwrap(), 12.0, &ball(DIAMETER));
+    for strategy in [
+        &HelicalFinishing as &dyn Strategy,
+        &SimultaneousFinishing as &dyn Strategy,
+    ] {
+        let get = |o: &str| {
+            let mut v = low(o);
+            v.insert(
+                names::ENTRY.to_owned(),
+                ParameterValue::Text("lead".to_owned()),
+            );
+            run(|ctx| generate(strategy, &f.input(), &v, ctx)).unwrap()
+        };
+        let (after, by_region) = (get(order::AFTER_MAIN), get(order::BY_REGION));
+        assert!(!says_joined(&by_region), "{:?}", by_region.notices);
+        assert_eq!(lifts(&by_region), lifts(&after), "{}", strategy.name());
+    }
+}
+
+#[test]
+fn req_op_15_req_op_20_a_contour_with_a_lead_angle_is_not_turned_round() {
+    // The lead leans the tool towards its travel, so a contour cut from its
+    // other end would lean it away.
+    // A round bar with a slot along it, whose walls are hidden.
+    let mut section: Vec<(f64, f64)> = (8..=82)
+        .map(|k| {
+            let t = (90.0 + 4.0 * f64::from(k)).to_radians();
+            (10.0 * t.cos(), 10.0 * t.sin())
+        })
+        .collect();
+    let (y, _) = section[0];
+    section.extend([(-y, 3.0), (y, 3.0)]);
+    let part = openchuck_testkit::parts::prism(&section, 0.0, 20.0, 4);
+    let f = Fixture::new(MeshSurface::new(&part).unwrap(), 12.0, &ball(DIAMETER));
+    let reversed = |lead: f64| {
+        let get = |o: &str| {
+            let mut v = low(o);
+            v.insert("lead_angle".to_owned(), ParameterValue::Number(lead));
+            run(|ctx| generate(&SimultaneousFinishing, &f.input(), &v, ctx)).unwrap()
+        };
+        let (after, by_region) = (get(order::AFTER_MAIN), get(order::BY_REGION));
+        let moves = |p: &GeneratedPath| -> BTreeSet<[[i64; 4]; 2]> {
+            cuts(p)
+                .iter()
+                .flat_map(|c| c.windows(2).map(|w| [w[0], w[1]]).collect::<Vec<_>>())
+                .collect()
+        };
+        let new = moves(&by_region);
+        moves(&after)
+            .iter()
+            .filter(|m| !new.contains(*m) && new.contains(&[m[1], m[0]]))
+            .count()
+    };
+    // Without a lead some are, or this would show nothing.
+    assert!(reversed(0.0) > 0);
+    assert_eq!(reversed(10.0), 0);
+}
+
+#[test]
+fn req_sim_08_req_op_20_the_hidden_surfaces_note_agrees_with_the_order() {
+    let (_, by_region) = both_low(&SimultaneousFinishing);
+    assert!(says_joined(&by_region));
+    let note = by_region
+        .notices
+        .iter()
+        .find(|n| n.text.starts_with("surfaces hidden from the drive"))
+        .unwrap();
+    assert!(note.text.contains("passes of their own"), "{}", note.text);
+    assert!(!note.text.contains("after the main"), "{}", note.text);
 }

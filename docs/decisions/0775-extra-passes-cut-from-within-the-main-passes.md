@@ -18,7 +18,7 @@ By region (0520) puts the extra passes, the turns at faces across the axis and t
 
 ```mermaid
 flowchart TD
-  X[Extra pass] --> L{By region, and links that stay low?}
+  X[Extra pass] --> L{By region, links that stay low, and an entry other than Tangent arc?}
   L -- no --> O[Placed as by 0520]
   L -- yes --> T{Whole turn?}
   T -- yes --> S[Start it at the point nearest a main pass]
@@ -34,11 +34,11 @@ flowchart TD
 
 1. **An extra pass is cut from within a main pass** where the tool can go there and back without lifting. The tool leaves the main pass, cuts the extra pass, and goes on from the same place or from one it passed shortly before. The places are up to a quarter of a tool radius apart, and the ones taken cost least time for the two links and the moves cut twice. If that takes longer than lifting out to the clearance and back, the pass is not joined.
 2. **The main pass is still cut whole**, in its order, direction and way round. It is only cut in two on its own moves.
-3. **A whole turn may start at any of its points**, the same way round (OP-15). 0297 fixed the start angle, and nothing on the surface depends on it. **A contour on a hidden surface may be cut from either end**: it has no direction of its own, and 0368 already reverses every other one.
+3. **A whole turn may start at any of its points**, the same way round (OP-15). 0297 fixed the start angle, and nothing on the surface depends on it. **A contour on a hidden surface may be cut from either end**: it has no direction of its own, and 0368 already reverses every other one. With a **Lead angle** other than 0 it is not turned round, alone or in a pair: the lead leans the tool towards the way it travels, so the other way round it would lean away.
 4. **Two contours beside each other may be cut as a pair**, down one and back along the other, where that is quicker, or where one end of each lies too deep between thin boughs for a link.
 5. **What cannot be joined is placed as by 0520**, a hidden area's passes now in runs that lie within a link's reach, not all as one group.
-6. **Only with links that stay low.** With **Retract to the clearance** every link lifts, so interrupting a main pass would only add lifts. **After main passes** is unchanged too.
-7. **The user is told** how many of the extra passes were joined.
+6. **Only where a link may stay low.** With **Retract to the clearance**, and with **Tangent arc** entry, which keeps an arc into every pass (0773), every link lifts, so interrupting a main pass would only add lifts and arcs in the middle of it. **After main passes** is unchanged too. With **Ramp** or **Descending helix** entry a link goes down no more steeply than the ramp angle (0773). The search and the assembly ask that by the same test, each way on its own: a pass a little below the main one may be reached too steeply and left easily. Nor is a main pass left across a held region, where the assembly lifts.
+7. **The user is told** how many of the extra passes were joined. The note on hidden surfaces (0368, 0660) no longer says that their passes come "after the main ones", nor does the description of **Largest lean on hidden surfaces**: by region that is not so.
 
 Two rules of 0773 for links are eased, in every operation that has such links:
 
@@ -82,6 +82,8 @@ Before (`main` at bc7662f9) and after. Machining times are the program's own est
 | Baluster, helical | 89 → 89 | 12 → 12 | 147 → 147 | 6 → 6 | 4,542 → 4,542 |
 | Crankshaft, axial | 1,103 → 1,035 | 752 → 820 | 7,462 → 7,461 | 857 → 857 | 6,230 → 6,094 |
 
+**With a ramp entry** the crankshaft's simultaneous finish lifts 11 times and takes 1,783 s. When the search did not yet ask the ramp angle (ed042387) it lifted 15 times and took 1,838 s. The figures above are for plunge entry with no lead angle, which that and the lead rule do not touch: the crankshaft's and the semi-finish's toolpaths, generated again after them, are the same to the last digit.
+
 What they show:
 
 - **The semi-finish no longer has a second pass over the part.** The tool still turns back along X three times, for the passes that could not be joined.
@@ -104,14 +106,19 @@ What they show:
 | Every place cut in the old order is still cut, with fewer lifts and less time; the user is told | `req_op_14_req_op_12_req_sim_08_low_links_cut_the_extra_passes_from_within_the_main_ones` |
 | A pass is cut from the middle of a main pass; a contour is left for at one end and come back from at the other; two are cut as a pair | `req_op_14_req_op_12_an_extra_pass_is_cut_from_within_the_main_pass`, `req_op_14_req_op_12_a_contour_is_left_for_at_one_end_and_come_back_from_at_the_other`, `req_op_14_two_contours_side_by_side_are_cut_down_one_and_back_along_the_other` |
 | A turn keeps its way round and starts beside the main pass | `req_op_15_a_turn_starts_where_the_main_pass_comes_by`, `req_op_14_req_op_04_a_turn_at_a_shoulder_is_cut_as_the_helix_comes_by` |
+| No main pass is interrupted with Tangent arc entry, in any strategy with a pass order | `req_op_11_req_op_14_only_an_entry_that_may_stay_down_joins`, `req_op_14_req_op_11_no_main_pass_is_interrupted_with_tangent_arc_entry` |
+| With a ramp or a helix no main pass is left for a link steeper than the ramp angle, in or out, and a pair is cut the way round that is not | `req_op_11_req_op_14_no_main_pass_is_left_for_a_link_steeper_than_the_ramp`, `req_op_11_req_op_14_a_pair_is_cut_the_way_the_ramp_allows` |
+| Nor over a held region | `req_op_14_req_op_12_no_main_pass_is_left_over_a_held_region` |
+| A contour with a lead angle keeps its direction | `req_op_15_req_op_20_a_contour_with_a_lead_angle_is_not_turned_round` |
+| The note on hidden surfaces agrees with the order | `req_sim_08_req_op_20_the_hidden_surfaces_note_agrees_with_the_order` |
 | Nothing is joined through a wall, to an end no link may reach, or where a lift is quicker | `req_op_12_req_nfr_12_a_pass_behind_a_wall_is_not_joined`, `req_op_14_req_op_12_no_main_pass_is_left_for_an_end_no_link_may_reach`, and the second test above |
 | What is left goes beside its region in runs; bad input changes nothing | `req_op_14_passes_that_cannot_be_joined_go_beside_their_region_in_runs`, `req_nfr_07_joining_with_a_bad_feed_or_no_points_changes_nothing` |
 | The gap query's own error does not lift a link, and a real difference still does; only a very short link is spared the stock check | `req_op_14_req_op_12_the_gap_query_s_own_error_does_not_lift_a_link`, `req_op_14_req_op_29_a_very_short_link_is_not_held_to_the_stock_beside_it` |
 | The same output at any thread count | `req_gc_07_req_nfr_06_joined_passes_are_identical_at_1_2_and_n_threads` |
 
-**Existing tests.** All of `openchuck-path` (1,513 tests) and of `openchuck-app` and `openchuck-cli` (1,312 tests) pass in the default profile, golden programs included and unchanged. After those runs only the wording of the note and tests changed; the tests of `order`, `assemble`, `pass_order.rs` and `stay_down_links.rs` were run again.
+**Existing tests.** All of `openchuck-path` (1,523 tests) and of `openchuck-app` and `openchuck-cli` (1,312 tests) pass in the default profile, golden programs included and unchanged.
 
-**Coverage:** 951 of the 1,001 changed lines that hold code (95%), from the unit tests of `order` and `assemble`, `tests/pass_order.rs` and `tests/stay_down_links.rs` alone, so a lower bound. Half of the rest is the call in `rest.rs`, which the rest machining tests reach, and the parts of a test's stand-in surface that are not asked for; the others are answers to missing points or a move that cannot be sampled (NFR-07).
+**Coverage**, before the rules for the entry and the lead angle were added: 951 of the 1,001 changed lines that hold code (95%), from the unit tests of `order` and `assemble`, `tests/pass_order.rs` and `tests/stay_down_links.rs` alone, so a lower bound. Half of the rest is the call in `rest.rs`, which the rest machining tests reach, and the parts of a test's stand-in surface that are not asked for; the others are answers to missing points or a move that cannot be sampled (NFR-07).
 
 **Simulation** of the owner's rough and semi-finish, `openchuck-cli simulate`, 0.1 mm cell. The most material left is the same, 0.7995 mm at the same point, and there is no overcut before or after. The heaviest cut of the semi-finish goes from 1.83 to 3.54 mm² (the limit is 6.35), with no stretch over it.
 

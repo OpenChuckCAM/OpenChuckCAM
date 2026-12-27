@@ -66,7 +66,8 @@ pub fn spec() -> ParameterSpec {
         description: "By region: the turns at faces across the axis and the passes on hidden \
                       surfaces are cut beside the passes of their region, where that saves \
                       time between passes. With Links between passes set to stay low, they \
-                      are cut from within the main passes wherever the tool can stay down. \
+                      are cut from within the main passes wherever the tool can stay down, \
+                      which it never does with Tangent arc entry. \
                       After main passes: they are cut after all the main passes, as before. \
                       The same surface is cut either way."
             .to_owned(),
@@ -224,7 +225,7 @@ pub(crate) struct Group {
     pub passes: Vec<Pass>,
     /// Whether each may be cut from either end: a contour on a hidden
     /// surface may, a turn at a face keeps the way the operation turns
-    /// (OP-15).
+    /// (OP-15), and so does a contour the tool leans along (OP-20).
     pub either_way: bool,
 }
 
@@ -238,6 +239,30 @@ pub(crate) struct Joining<'a> {
     pub leave: f64,
     /// The tolerance, mm.
     pub tolerance: f64,
+    /// What the operation's entry lets a link do.
+    pub entry: crate::assemble::InTheCut,
+}
+
+impl<'a> Joining<'a> {
+    /// What joining needs, or `None` where every link would lift: the
+    /// operation does not ask for low links, or its entry is a tangent arc,
+    /// which every pass keeps.
+    pub(crate) fn asked(
+        parameters: &crate::params::Parameters,
+        input: &'a StrategyInput<'a>,
+        leave: f64,
+        tolerance: f64,
+    ) -> crate::Result<Option<Self>> {
+        let entry = crate::params::EntryParameters::read(parameters)?;
+        let entry = crate::assemble::InTheCut::new(&entry, tolerance);
+        let asked = crate::axial::low_links_asked(parameters) && entry.ever();
+        Ok(asked.then_some(Self {
+            input,
+            leave,
+            tolerance,
+            entry,
+        }))
+    }
 }
 
 /// The passes in their order, and what the order did, for the user.
@@ -253,7 +278,7 @@ pub(crate) struct Arranged {
 /// `main` then `groups`, in the order `order` (the parameter's value) asks
 /// for, the cutting at `feed` mm per minute. `after_main` (and any value
 /// but `by_region`) keeps them as given, with no note. With `joining` (the
-/// operation asks for low links) each extra pass is cut from within a main
+/// operation asks for low links and its entry allows them) each extra pass is cut from within a main
 /// pass where the tool can stay down on the way there and back
 /// ([`join`]); without it no main pass is interrupted, since every link
 /// would then lift.
@@ -384,8 +409,13 @@ fn join(
 ) -> (Vec<Vec<Pass>>, Vec<Vec<Pass>>, usize) {
     let radius = joining.input.tool.cutting_radius();
     let rotary = &joining.input.rotary;
-    let test = LinkTest::new(joining.input, joining.leave, joining.tolerance)
-        .filter(|_| radius > 0.0 && feed.is_finite() && feed > 0.0);
+    let test = LinkTest::new(
+        joining.input,
+        joining.leave,
+        joining.tolerance,
+        joining.entry,
+    )
+    .filter(|_| radius > 0.0 && feed.is_finite() && feed > 0.0);
     let Some(test) = test else {
         return (
             main.into_iter().map(|p| vec![p]).collect(),
@@ -674,13 +704,32 @@ struct Detours<'a> {
 }
 
 /// The stops near one end of an extra pass, in the order the main passes
-/// reach them: each with the minutes of a link between it and that end, and
-/// whether that link is clear of the part, once it has been asked.
+/// reach them.
 struct EndStops {
     at: CutPoint,
     /// The gap to the part there, once it has been asked for.
     gap: OnceLock<f64>,
-    stops: Vec<(usize, f64, OnceLock<bool>)>,
+    stops: Vec<Near>,
+}
+
+/// A stop near an end of an extra pass, and the link between the two.
+struct Near {
+    /// Its place in the list of stops.
+    stop: usize,
+    minutes: f64,
+    /// Whether the entry lets the tool go from the stop to the end.
+    may_enter: bool,
+    /// Whether the entry lets it go from the end back to the stop.
+    may_exit: bool,
+    /// Whether the link is clear of the part, once it has been asked.
+    clear: OnceLock<bool>,
+}
+
+impl Near {
+    /// Not known to meet the part.
+    fn open(&self) -> bool {
+        self.clear.get() != Some(&false)
+    }
 }
 
 impl Detours<'_> {
@@ -733,7 +782,8 @@ impl Detours<'_> {
             return self.turn(pass);
         }
         let [a, b] = self.ends(extra)?;
-        let (detour, reversed) = self.find(a, b, self.lift(first, last), extra.either_way)?;
+        let (detour, reversed) =
+            self.find(a, b, self.lift(first, last), [true, extra.either_way])?;
         Some((detour, along(pass, reversed)))
     }
 
@@ -756,11 +806,12 @@ impl Detours<'_> {
             let mut near = self.near(p);
             let best = std::mem::take(&mut near.stops)
                 .into_iter()
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((s, t, _)) = best
-                && 2.0 * t <= self.lift(p, p)
+                .filter(|s| s.may_enter && s.may_exit)
+                .min_by(|a, b| a.minutes.total_cmp(&b.minutes));
+            if let Some(s) = best
+                && 2.0 * s.minutes <= self.lift(p, p)
             {
-                tries.push((t, k, s, near));
+                tries.push((s.minutes, k, s.stop, near));
             }
         }
         tries.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -781,17 +832,24 @@ impl Detours<'_> {
     fn near(&self, at: &CutPoint) -> EndStops {
         let from = |x: f64| self.by_x.partition_point(|&(sx, _)| sx < x);
         let (lo, hi) = (from(at.tip.x - self.reach), from(at.tip.x + self.reach));
-        let mut stops: Vec<(usize, f64, OnceLock<bool>)> = self
+        let mut stops: Vec<Near> = self
             .by_x
             .get(lo..hi)
             .unwrap_or(&[])
             .iter()
             .filter_map(|&(_, k)| {
-                let minutes = self.link(&self.stops.get(k)?.at, at);
-                minutes.is_finite().then_some((k, minutes, OnceLock::new()))
+                let stop = &self.stops.get(k)?.at;
+                let minutes = self.link(stop, at);
+                minutes.is_finite().then(|| Near {
+                    stop: k,
+                    minutes,
+                    may_enter: self.test.entry_allows(stop, at),
+                    may_exit: self.test.entry_allows(at, stop),
+                    clear: OnceLock::new(),
+                })
             })
             .collect();
-        stops.sort_by_key(|s| s.0);
+        stops.sort_by_key(|s| s.stop);
         EndStops {
             at: *at,
             gap: OnceLock::new(),
@@ -800,15 +858,15 @@ impl Detours<'_> {
     }
 
     /// The quickest detour from a main pass in to the end `first` and back
-    /// from the end `last`, or the other way with `either_way` (then true is
-    /// given with it), that takes no more than `most` minutes and whose two
+    /// from the end `last`, or the other way (then true is given with it),
+    /// of those `ways` allows, that takes no more than `most` minutes and whose two
     /// links are clear of the part.
     fn find(
         &self,
         first: &EndStops,
         last: &EndStops,
         most: f64,
-        either_way: bool,
+        ways: [bool; 2],
     ) -> Option<(Detour, bool)> {
         if [first, last]
             .iter()
@@ -817,8 +875,10 @@ impl Detours<'_> {
             return None;
         }
         for _ in 0..MOST_TRIED {
-            let there = self.quickest(first, last, most).map(|q| (q, false));
-            let other = either_way
+            let there = ways[0]
+                .then(|| self.quickest(first, last, most).map(|q| (q, false)))
+                .flatten();
+            let other = ways[1]
                 .then(|| self.quickest(last, first, most).map(|q| (q, true)))
                 .flatten();
             let ((minutes, leave, resume), reversed) = match (there, other) {
@@ -837,10 +897,10 @@ impl Detours<'_> {
                 (first, last)
             };
             let clear = |end: &EndStops, k: usize| {
-                let (stop, _, known) = end.stops.get(k)?;
-                known
-                    .get_or_init(|| self.clear(*stop, end))
-                    .then_some(self.stops.get(*stop)?.place)
+                let near = end.stops.get(k)?;
+                near.clear
+                    .get_or_init(|| self.clear(near.stop, end))
+                    .then_some(self.stops.get(near.stop)?.place)
             };
             if let (Some(leave), Some(resume)) = (clear(enter, leave), clear(exit, resume)) {
                 let detour = Detour {
@@ -855,8 +915,8 @@ impl Detours<'_> {
     }
 
     /// The quickest way in to one end at a stop and back from the other to
-    /// that stop or one before it on the same main pass, of the links not
-    /// known to meet the part: the minutes and the two places in the lists of
+    /// that stop or one before it on the same main pass, of the links the
+    /// entry allows that way and not known to meet the part: the minutes and the two places in the lists of
     /// the ends. The moves between the two stops are made twice and count.
     fn quickest(
         &self,
@@ -864,27 +924,28 @@ impl Detours<'_> {
         exit: &EndStops,
         most: f64,
     ) -> Option<(f64, usize, usize)> {
-        let open = |s: &(usize, f64, OnceLock<bool>)| s.2.get() != Some(&false);
         let mut best: Option<(f64, usize, usize)> = None;
         // The best stop to come back to so far: its minutes less the main
         // pass's there, its place in the list and its pass.
         let mut back: Option<(f64, usize, usize)> = None;
         let mut next = 0;
         for (k, stop) in enter.stops.iter().enumerate() {
-            let Some(leave) = self.stops.get(stop.0) else {
+            let Some(leave) = self.stops.get(stop.stop) else {
                 continue;
             };
-            while let Some(e) = exit.stops.get(next).filter(|e| e.0 <= stop.0) {
-                if let Some(s) = self.stops.get(e.0).filter(|_| open(e)) {
-                    let cost = e.1 - s.minutes;
+            while let Some(e) = exit.stops.get(next).filter(|e| e.stop <= stop.stop) {
+                if let Some(s) = self.stops.get(e.stop).filter(|_| e.may_exit && e.open()) {
+                    let cost = e.minutes - s.minutes;
                     if back.is_none_or(|b| b.2 != s.place.pass || cost < b.0) {
                         back = Some((cost, next, s.place.pass));
                     }
                 }
                 next += 1;
             }
-            if let Some((b, r, _)) = back.filter(|b| b.2 == leave.place.pass && open(stop)) {
-                let all = stop.1 + leave.minutes + b;
+            if let Some((b, r, _)) =
+                back.filter(|b| b.2 == leave.place.pass && stop.may_enter && stop.open())
+            {
+                let all = stop.minutes + leave.minutes + b;
                 if all <= most && best.is_none_or(|(t, ..)| all < t) {
                     best = Some((all, k, r));
                 }
@@ -972,10 +1033,16 @@ fn pairs(
         let between = detours.link(&turn.at, &back.at);
         let most = cost(i) + cost(j) - between;
         let gaps = || (detours.gap(turn), detours.gap(back));
-        if most <= 0.0 || !detours.test.clear(&turn.at, &back.at, gaps()) {
+        // The entry may allow the link between the two only one way.
+        let ways = [
+            detours.test.entry_allows(&turn.at, &back.at),
+            detours.test.entry_allows(&back.at, &turn.at),
+        ];
+        if most <= 0.0 || ways == [false, false] || !detours.test.clear(&turn.at, &back.at, gaps())
+        {
             return None;
         }
-        let (mut detour, reversed) = detours.find(first, last, most, true)?;
+        let (mut detour, reversed) = detours.find(first, last, most, ways)?;
         detour.minutes += between;
         let saved = cost(i) + cost(j) - detour.minutes;
         let mut passes = vec![
@@ -1124,6 +1191,9 @@ mod tests {
     use openchuck_types::units::Degrees;
 
     use super::*;
+    use crate::assemble::InTheCut;
+    use crate::params::{EntryParameters, EntryStyle};
+
     fn point(x: f64, a: f64) -> CutPoint {
         let tip = Point3::new(x, 0.0, 10.0);
         CutPoint {
@@ -1458,7 +1528,15 @@ mod tests {
         )
     }
 
-    /// `run` with what joining needs, on `part`.
+    fn entry(style: EntryStyle, ramp_angle: f64) -> EntryParameters {
+        EntryParameters {
+            style,
+            ramp_angle: Degrees(ramp_angle),
+            ..EntryParameters::PLUNGE
+        }
+    }
+
+    /// `run` with what joining needs, on `part`, with a plunge entry.
     fn joining_on<R>(
         part: &openchuck_types::mesh::TriangleMesh,
         run: impl FnOnce(Joining<'_>) -> R,
@@ -1505,7 +1583,153 @@ mod tests {
             input: &input,
             leave: 0.0,
             tolerance: 0.01,
+            entry: InTheCut::new(&EntryParameters::PLUNGE, 0.01),
         })
+    }
+
+    /// [`on_top`] with each point at a height of its own, (X, Y, Z).
+    fn over(at: &[(f64, f64, f64)]) -> Pass {
+        let mut pass = on_top(&at.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>());
+        for (p, at) in pass.points.iter_mut().zip(at) {
+            p.tip.z = at.2;
+        }
+        pass
+    }
+
+    /// `main` and one group `extra` that may go either way, with `e`.
+    fn entered(e: &EntryParameters, main: Pass, extra: Vec<Pass>) -> Arranged {
+        joining_on(&bar(&[]), |j| {
+            let group = Group {
+                passes: extra,
+                either_way: true,
+            };
+            let entry = InTheCut::new(e, 0.01);
+            let j = Joining { entry, ..j };
+            arrange(BY_REGION, vec![main], vec![group], (rates(), FAST), Some(j))
+        })
+    }
+
+    #[test]
+    fn req_op_11_req_op_14_no_main_pass_is_left_for_a_link_steeper_than_the_ramp() {
+        let main = |z: f64| over(&[(0.0, 0.0, z), (40.0, 0.0, z)]);
+        let extra = |z: f64| vec![over(&[(20.0, 2.0, z), (21.0, 2.0, z)])];
+        let plunge = entry(EntryStyle::Plunge, 3.0);
+        // 1 mm lower and 2 mm away, in clear air: down on the way in, then,
+        // for a pass over the main one, down on the way back.
+        for (m, e) in [(11.0, 10.0), (10.0, 11.0)] {
+            assert_eq!(entered(&plunge, main(m), extra(e)).passes.len(), 3);
+            for style in [EntryStyle::Ramp, EntryStyle::Helix] {
+                let at = |angle| {
+                    entered(&entry(style, angle), main(m), extra(e))
+                        .passes
+                        .len()
+                };
+                assert_eq!(at(3.0), 2, "{style:?} {m} {e}");
+                assert_eq!(at(45.0), 3, "{style:?} {m} {e}");
+            }
+        }
+        // Level, a ramp is as good as a plunge.
+        let ramp = entry(EntryStyle::Ramp, 3.0);
+        assert_eq!(entered(&ramp, main(10.0), extra(10.0)).passes.len(), 3);
+        // A whole turn goes in and out at one place, so down one way.
+        let mut turn = over(&[(20.0, 2.0, 11.0), (21.0, 2.0, 11.0), (20.0, 2.0, 11.0)]);
+        turn.points[2].a = Degrees(360.0);
+        assert!(is_turn(&turn));
+        let turns = |e| entered(e, main(10.0), vec![turn.clone()]).passes.len();
+        assert_eq!((turns(&plunge), turns(&ramp)), (3, 2));
+    }
+
+    #[test]
+    fn req_op_11_req_op_14_a_pair_is_cut_the_way_the_ramp_allows() {
+        // Two passes out from the main one and back; between them the way
+        // from `a` to `b` is up and the other way steeply down. Else the two
+        // ways are as good, and the one given first is cut first.
+        let a = over(&[(20.0, 1.0, 10.0), (20.0, 9.0, 10.0)]);
+        let b = over(&[(21.0, 1.0, 10.0), (21.0, 9.0, 11.0)]);
+        let a_first = |e: &EntryParameters, given: [&Pass; 2]| {
+            let main = over(&[(0.0, 0.0, 10.0), (40.0, 0.0, 10.0)]);
+            let out = entered(e, main, given.into_iter().cloned().collect());
+            let at = |x: f64| {
+                let is = |p: &Pass| p.points.iter().all(|c| c.tip.x == x && c.tip.y > 0.5);
+                out.passes.iter().position(is).unwrap()
+            };
+            // One detour: the two follow each other.
+            assert_eq!(at(20.0).abs_diff(at(21.0)), 1, "{:?}", out.passes);
+            assert_eq!(out.passes.len(), 4);
+            at(20.0) < at(21.0)
+        };
+        let plunge = entry(EntryStyle::Plunge, 3.0);
+        assert!(a_first(&plunge, [&a, &b]) && !a_first(&plunge, [&b, &a]));
+        let ramp = entry(EntryStyle::Ramp, 3.0);
+        assert!(a_first(&ramp, [&a, &b]) && a_first(&ramp, [&b, &a]));
+    }
+
+    #[test]
+    fn req_op_14_req_op_12_no_main_pass_is_left_over_a_held_region() {
+        // The assembly lifts over what holds the part.
+        let main = || on_top(&[(0.0, 0.0), (19.0, 0.0)]);
+        let extra = || vec![on_top(&[(21.0, 0.5), (21.0, 1.0)])];
+        let with = |keep_out: &[(f64, f64)]| {
+            joining_on(&bar(&[]), |j| {
+                let input = StrategyInput {
+                    keep_out,
+                    ..*j.input
+                };
+                let j = Joining { input: &input, ..j };
+                let group = Group {
+                    passes: extra(),
+                    either_way: true,
+                };
+                arrange(
+                    BY_REGION,
+                    vec![main()],
+                    vec![group],
+                    (rates(), FAST),
+                    Some(j),
+                )
+                .notes
+            })
+        };
+        let joined = |n: &[Notice]| n.iter().any(|n| n.text.contains("from within"));
+        assert!(joined(&with(&[])));
+        assert!(!joined(&with(&[(19.5, 20.5)])));
+    }
+
+    #[test]
+    fn req_op_11_req_op_14_only_an_entry_that_may_stay_down_joins() {
+        use crate::Strategy;
+        // A tangent arc keeps its own way in to every pass, so every link
+        // lifts, in each strategy that has a pass order.
+        let strategies: [&dyn Strategy; 3] = [
+            &crate::HelicalFinishing,
+            &crate::SimultaneousFinishing,
+            &crate::RestMachining,
+        ];
+        for strategy in strategies {
+            for style in EntryStyle::ALL {
+                for height in ["low", "retract"] {
+                    let text = |t: &str| crate::ParameterValue::Text(t.to_owned());
+                    let number = |n: &str| (n.to_owned(), crate::ParameterValue::Number(1.0));
+                    let values = [
+                        number(crate::params::names::STEPOVER),
+                        number(crate::params::names::FEED),
+                        number(crate::params::names::PLUNGE_FEED),
+                        (crate::params::names::ENTRY.to_owned(), text(style.name())),
+                        (
+                            crate::axial::parameter::LINK_HEIGHT.to_owned(),
+                            text(height),
+                        ),
+                    ]
+                    .into();
+                    let p = strategy.resolve_parameters(&values).unwrap();
+                    let asked = joining_on(&bar(&[]), |j| {
+                        Joining::asked(&p, j.input, 0.0, 0.01).unwrap().is_some()
+                    });
+                    let want = style != EntryStyle::Lead && height == "low";
+                    assert_eq!(asked, want, "{} {style:?} {height}", strategy.name());
+                }
+            }
+        }
     }
 
     /// A pass on the bar's top through `at`, (X, Y).

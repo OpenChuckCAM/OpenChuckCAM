@@ -41,6 +41,7 @@ mod beside;
 mod cut_so_far;
 pub(crate) use beside::Allowance;
 mod entry;
+pub(crate) use entry::InTheCut;
 mod pass_shape;
 mod path_ramp;
 mod ring_ramp;
@@ -1742,8 +1743,13 @@ fn leave(
 /// any of the intervals `keep_out` (SET-09), the held regions widened by
 /// the tool's radius, so it is not kept low there.
 fn crosses_keep_out(keep_out: &[(f64, f64)], b: &Builder<'_>, head: &CutPoint) -> bool {
-    let from = b.at().along;
     let to = b.rotary.to_axis(head.tip, head.a).along;
+    crosses(keep_out, b.at().along, to)
+}
+
+/// Whether a move along the rotary axis between two places meets one of
+/// `keep_out`.
+fn crosses(keep_out: &[(f64, f64)], from: f64, to: f64) -> bool {
     let (lo, hi) = (from.min(to), from.max(to));
     keep_out.iter().any(|&(a, c)| lo < c && hi > a)
 }
@@ -1956,12 +1962,18 @@ pub(crate) struct LinkTest<'a> {
     leave: f64,
     tolerance: f64,
     limit: f64,
+    in_the_cut: InTheCut,
 }
 
 impl<'a> LinkTest<'a> {
-    /// The test for `input`; `None` where the tool cannot be grown by
-    /// `leave`.
-    pub(crate) fn new(input: &'a StrategyInput<'a>, leave: f64, tolerance: f64) -> Option<Self> {
+    /// The test for `input` and the operation's entry; `None` where the tool
+    /// cannot be grown by `leave`.
+    pub(crate) fn new(
+        input: &'a StrategyInput<'a>,
+        leave: f64,
+        tolerance: f64,
+        in_the_cut: InTheCut,
+    ) -> Option<Self> {
         let leave = leave.max(0.0);
         let accuracy = input.surface.tool_gap_accuracy();
         Some(Self {
@@ -1970,7 +1982,17 @@ impl<'a> LinkTest<'a> {
             leave,
             tolerance,
             limit: stay_down_limit(leave, tolerance, input.tool.cutting_radius(), accuracy),
+            in_the_cut,
         })
+    }
+
+    /// Whether the operation's entry lets the tool go from `p` to `q` in the
+    /// cut, A the short way round. The other way may differ: a ramp angle
+    /// holds only the way down.
+    pub(crate) fn entry_allows(&self, p: &CutPoint, q: &CutPoint) -> bool {
+        let at = |c: &CutPoint, a| (self.input.rotary.to_axis(c.tip, a), a);
+        self.in_the_cut
+            .allows(at(p, p.a), at(q, crate::rotary::nearest_turn(q.a, p.a)))
     }
 
     fn line(&self, at: &CutPoint) -> crate::cutter::ToolLine {
@@ -1996,7 +2018,10 @@ impl<'a> LinkTest<'a> {
     /// round, the tool stays the stock to leave, less the tolerance, off the
     /// part.
     pub(crate) fn clear(&self, p: &CutPoint, q: &CutPoint, ends: (f64, f64)) -> bool {
-        if link_limits(self.input, self.leave, self.tolerance, ends).is_none() {
+        let along = |c: &CutPoint| self.input.rotary.to_axis(c.tip, c.a).along;
+        if link_limits(self.input, self.leave, self.tolerance, ends).is_none()
+            || crosses(self.input.keep_out, along(p), along(q))
+        {
             return false;
         }
         let turn = (crate::rotary::nearest_turn(q.a, p.a).0 - p.a.0)

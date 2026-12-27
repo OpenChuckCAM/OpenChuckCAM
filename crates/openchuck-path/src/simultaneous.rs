@@ -735,8 +735,8 @@ impl Strategy for SimultaneousFinishing {
                 parameter::MAX_HIDDEN_LEAN,
                 "Largest lean on hidden surfaces",
                 "Surfaces a straight approach from outside cannot see, such as the walls of a \
-                 slot or the side of a part facing another, are finished with their own passes \
-                 after the main one. Where the tool is placed to reach such a surface, every \
+                 slot or the side of a part facing another, are finished with passes of their \
+                 own. Where the tool is placed to reach such a surface, every \
                  0.2 mm along each pass, it aims at the surface normal plus the lead and leans \
                  from that as little as the part lets it reach, never more than this angle from \
                  the normal itself: 90 lets it cut a wall with its side, 0 keeps it on the normal \
@@ -1621,18 +1621,16 @@ fn run(
             .enumerate()
             .map(|(k, passes)| crate::order::Group {
                 passes,
-                either_way: k >= turns,
+                // A lead leans the tool towards its travel (OP-20), so a
+                // contour that has one keeps its direction.
+                either_way: k >= turns && lead == 0.0,
             })
             .collect(),
         (
             crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
             parameters.number(names::FEED)?,
         ),
-        crate::axial::low_links_asked(parameters).then_some(crate::order::Joining {
-            input,
-            leave,
-            tolerance,
-        }),
+        crate::order::Joining::asked(parameters, input, leave, tolerance)?,
     );
     let passes = arranged.passes;
 
@@ -1713,7 +1711,7 @@ fn run(
             Notice::information(format!(
                 "surfaces hidden from the drive (such as the walls of a slot, an undercut, or \
                  sides of the section facing each other) between {xp1} and {xp2} are finished \
-                 with passes of their own after the main ones; {}; {shank}",
+                 with passes of their own; {}; {shank}",
                 hidden_lean_text(&reach, lead, max_lean, findings.lean),
                 xp1 = crate::words::x(hidden_x.0),
                 xp2 = crate::words::n(hidden_x.1)

@@ -161,6 +161,52 @@ enum RingEntry {
     BackAndForth { end: usize, tan: f64 },
 }
 
+/// Whether an entry style lets the tool go on to the next pass in the cut,
+/// with no entry of its own (OP-11, OP-14, decision record 0773). The
+/// assembly and the search for places to leave a main pass (decision record
+/// 0775) ask the same question here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct InTheCut {
+    style: EntryStyle,
+    /// The tangent of the ramp angle.
+    ramp_tan: f64,
+    tolerance: f64,
+}
+
+impl InTheCut {
+    pub(crate) fn new(e: &EntryParameters, tolerance: f64) -> Self {
+        Self {
+            style: e.style,
+            ramp_tan: e.ramp_angle.0.to_radians().tan(),
+            tolerance,
+        }
+    }
+
+    /// False where the style lifts before every pass: a lead keeps its own
+    /// way in.
+    pub(crate) fn ever(&self) -> bool {
+        self.style != EntryStyle::Lead
+    }
+
+    /// True when the tool may go from `from` to a pass's first point `to`:
+    /// with a ramp or a helix it goes down no more steeply than the ramp
+    /// angle.
+    pub(crate) fn allows(
+        &self,
+        (from, a0): (AxisPosition, Degrees),
+        (to, a1): (AxisPosition, Degrees),
+    ) -> bool {
+        match self.style {
+            EntryStyle::Plunge => true,
+            EntryStyle::Lead => false,
+            EntryStyle::Ramp | EntryStyle::Helix => {
+                let down = from.height - to.height;
+                down <= self.tolerance || down <= self.ramp_tan * step_length(from, a0, to, a1)
+            }
+        }
+    }
+}
+
 pub(super) struct Entry<'a> {
     style: EntryStyle,
     /// A single-point pass under a ramp is plunged (decision 0543 D7).
@@ -298,21 +344,18 @@ impl<'a> Entry<'a> {
 
     /// True when the tool may go from where it is, `from`, to a pass's first
     /// point `to` in the cut, with no entry of its own (OP-11, OP-14,
-    /// decision record 0773). A lead keeps its own way in, and with a ramp or
-    /// a helix the tool goes down no more steeply than the ramp angle.
+    /// decision record 0773), as [`InTheCut`] says.
     pub(super) fn may_stay_down(
         &self,
-        (from, a0): (AxisPosition, Degrees),
-        (to, a1): (AxisPosition, Degrees),
+        from: (AxisPosition, Degrees),
+        to: (AxisPosition, Degrees),
     ) -> bool {
-        match self.style {
-            EntryStyle::Plunge => true,
-            EntryStyle::Lead => false,
-            EntryStyle::Ramp | EntryStyle::Helix => {
-                let down = from.height - to.height;
-                down <= self.tolerance || down <= self.ramp_tan * step_length(from, a0, to, a1)
-            }
+        InTheCut {
+            style: self.style,
+            ramp_tan: self.ramp_tan,
+            tolerance: self.tolerance,
         }
+        .allows(from, to)
     }
 
     /// Moves from the pass's last point; only the `lead` style has one.

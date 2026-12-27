@@ -7,6 +7,7 @@ Nothing here is part of the program.
 - `entry_measure.rs`: the measurement, an example program of `openchuck-app` copied in to build it and then removed. It is the one of [decision 0773's folder](../0773-fewer-ramps-and-lifts/README.md) with two columns more.
 - `results.tsv`: every line it printed. Runs were made beside other work, so the generation times are not a measure.
 - `results-quiet.tsv`: the semi-finish of `tree` alone, on full round stock, with nothing else running: the generation times the record quotes.
+- `results-entry.tsv`: the crankshaft with plunge and with ramp entry, and the semi-finish of `tree` alone, `new` against `fixed`, which is `new` with the ramp angle, the tangent arc and the lead angle taken into account. Runs were made beside other work, so the generation times are not a measure.
 - `simulate-base.txt`, `simulate-new.txt`: the summary of `openchuck-cli simulate`, 0.1 mm cell, on the rough and the semi-finish of `tree`, with no facing before them.
 
 `tree` is the project the owner supplied for issue #1167. It is not copied here. The other projects are written by `make-projects.sh` in decision 0773's folder, with `finish_to_a_point` taken out of the simultaneous operations, which have no such setting. `crankshaft-helical-plunge-no-load-limit` is `crankshaft-helical-plunge` with Limit tool load off in the finish.
