@@ -284,6 +284,14 @@ pub fn parameter_form(
         op.parameters.get(names::ENTRY),
         Some(ParameterValue::Text(style)) if style == "ramp"
     );
+    // The layers of Limit tool load use the Maximum ramp angle whatever the
+    // Entry (decision record 0774); roughing's stand level and do not.
+    let layers_use_angle = op.strategy != openchuck_path::roughing::NAME
+        && matches!(
+            op.parameters
+                .get(openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD),
+            Some(ParameterValue::Flag(true))
+        );
     let from_data = [names::FEED, names::PLUNGE_FEED, names::STEPOVER];
     // Exact STEP surface contact means something only on a STEP part
     // (decision record 0526): it is not shown for a mesh part.
@@ -387,6 +395,7 @@ pub fn parameter_form(
                 name: spec.name.clone(),
                 label: if spec.name == names::RAMP_BACK_AND_FORTH
                     || (!ramp
+                        && !(layers_use_angle && spec.name == names::RAMP_ANGLE_MAX)
                         && [
                             names::ALLOW_SINGLE_POINT_PLUNGE,
                             names::RAMP_STEEPER_NEAR_AXIS,

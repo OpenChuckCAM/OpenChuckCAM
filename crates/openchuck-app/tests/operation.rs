@@ -2891,6 +2891,33 @@ fn set_entry(
         .unwrap();
 }
 
+/// Limit tool load's layers use the Maximum ramp angle whatever the Entry,
+/// so the form does not call it inactive then (decision record 0774).
+#[test]
+fn req_op_29_req_op_11_the_maximum_ramp_angle_is_active_with_limit_tool_load() {
+    let (dir, mut app, op) = project("ramp-angle-layers");
+    let mut active = |on: bool, strategy: &str| {
+        let limit = openchuck_path::load_relief::parameter::LIMIT_TOOL_LOAD;
+        let mut operation = app.project().operation(op).unwrap().clone();
+        operation.strategy = strategy.to_owned();
+        app.execute(Command::Replace(Item::Operation(operation)))
+            .unwrap();
+        set_entry(&mut app, op, "plunge", &[(limit, ParameterValue::Flag(on))]);
+        let form = app.parameter_form(op).unwrap();
+        let field = form
+            .fields
+            .iter()
+            .find(|f| f.name == names::RAMP_ANGLE_MAX)
+            .unwrap();
+        !field.label.ends_with("(inactive)")
+    };
+    assert!(active(true, "helical_finishing"));
+    assert!(!active(false, "helical_finishing"));
+    // Roughing's extra layer stands level and does not use it.
+    assert!(!active(true, "rotary_roughing"));
+    drop(dir);
+}
+
 /// A pass that only turns the part (one ring) is ramped round itself, A
 /// turning the pass's way, from the application (decision 0543): the
 /// back-and-forth ramp refused it (#291). The old flag is shown inactive and

@@ -33,7 +33,7 @@
   <polyline points="20,557 300,557 312,590 640,617 740,617" fill="none" stroke="#2e7d32" stroke-width="2.5"/>
   <text x="325" y="560">down beside the step, through air only,</text>
   <text x="325" y="576">to what is cut already</text>
-  <text x="400" y="640">then into the material no steeper than the Ramp angle</text>
+  <text x="400" y="640">then into the material no steeper than the Maximum ramp angle</text>
   <text x="30" y="535">stock</text>
   <text x="20" y="683">The next traverse, coming back, cuts what the ramp left.</text>
 </svg>

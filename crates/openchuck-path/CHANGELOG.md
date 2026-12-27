@@ -2,7 +2,7 @@
 
 ## Unreleased (issue #844; decision 0774, proposed; not breaking, output change)
 
-- **Fixed, output change (Limit tool load on, where the depth of the stock varies along a heavy stretch):** each layer stands the same share of the way from the pass to the top of the stock at every point, instead of being raised by the deepest stock's share everywhere, so the layers no longer run above the stock. A layer goes down into material no more steeply than the ramp angle, and beside a step in the stock comes down only to what is already cut. The points are counted against Most points for layers as the layers are made, not from an estimate before.
+- **Fixed, output change (Limit tool load on, where the depth of the stock varies along a heavy stretch):** each layer stands the same share of the way from the pass to the top of the stock at every point, instead of being raised by the deepest stock's share everywhere, so the layers no longer run above the stock. A layer goes down into material at the ramp angle on level stock, and no more steeply than `ramp_angle_max` where the stock falls, small steps included. A layer is not gone over again where the next cut can take what is left within the limit. The points are counted against Most points for layers as the layers are made, not from an estimate before.
 
 ## Unreleased (issues #1035, #1167 and #1317; decision 0773, accepted; not breaking, output change)
 
