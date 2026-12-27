@@ -1,6 +1,6 @@
 # Evidence: extra passes cut from within the main passes, decision 0775
 
-Cited by [decision 0775](../../decisions/0775-extra-passes-cut-from-within-the-main-passes.md), *Figures* and *Verification*. Release builds in a 4-core Linux container, 26 and 27 Dec 2026. `base` is `main` at bc7662f9; `new` is the change at ed042388.
+Cited by [decision 0775](../../decisions/0775-extra-passes-cut-from-within-the-main-passes.md), *Figures* and *Verification*. Release builds in a 4-core Linux container, 26 and 27 Dec 2026. `base` is `main` at bc7662f9; `new` is the change at ed042387.
 
 Nothing here is part of the program.
 
