@@ -1,6 +1,6 @@
 # Evidence: extra passes cut from within the main passes, decision 0775
 
-Cited by [decision 0775](../../decisions/0775-extra-passes-cut-from-within-the-main-passes.md), *Figures* and *Verification*. Release builds in a 4-core Linux container, 26 and 27 Dec 2026. `base` is `main` at bc7662f9. The others are three states of the change: `new` is the first, `fixed` adds the rules for the ramp angle, the tangent arc and the lead angle, and `fixed2` is the change as it stands, which also holds a short turn near the rotary axis to the stock. **The record quotes `fixed2`** unless it says otherwise.
+Cited by [decision 0775](../../decisions/0775-extra-passes-cut-from-within-the-main-passes.md), *Figures* and *Verification*. Release builds in a 4-core Linux container, 26 and 27 Dec 2026. `base` is `main` at bc7662f9. The others are three states of the change: `new` is the first, `fixed` adds the rules for the ramp angle, the tangent arc and the lead angle, and `fixed2` is the change as it stands, which also holds a short turn near the rotary axis to the stock. **The record quotes `fixed2`** unless it says otherwise. Making a refused operation again (item 7 of the record) came later; `tree`, both crankshafts and the baluster give the same toolpaths with it, compared by hash.
 
 Nothing here is part of the program.
 

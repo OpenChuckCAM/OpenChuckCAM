@@ -165,7 +165,27 @@ pub struct ParameterSchema {
 
 /// Values checked against a schema, with defaults filled in.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Parameters(BTreeMap<String, ParameterValue>);
+pub struct Parameters {
+    values: BTreeMap<String, ParameterValue>,
+    /// How freely a main pass may be interrupted for an extra one: not a
+    /// value, but set by [`crate::strategy::generate`] when it makes an
+    /// operation again.
+    joins: Joins,
+}
+
+/// Where a main pass may be interrupted for an extra one, for an operation
+/// that asks for it (decision record 0775).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Joins {
+    /// Wherever the links there and back seem clear.
+    #[default]
+    Anywhere,
+    /// Only where the operation's own entry can also be made into every
+    /// piece, should a link lift.
+    WhereEntered,
+    /// Nowhere.
+    Nowhere,
+}
 
 impl ParameterSchema {
     /// The schema with the common parameters first, then `own`.
@@ -195,7 +215,10 @@ impl ParameterSchema {
             let value = resolve_one(spec, values.get(&spec.name))?;
             out.insert(spec.name.clone(), value);
         }
-        Ok(Parameters(out))
+        Ok(Parameters {
+            values: out,
+            joins: Joins::default(),
+        })
     }
 }
 
@@ -376,6 +399,19 @@ pub fn parse_angles(text: &str) -> std::result::Result<Vec<f64>, String> {
 }
 
 impl Parameters {
+    /// The same values, with main passes interrupted only as `joins` says.
+    pub(crate) fn with_joins(&self, joins: Joins) -> Self {
+        Self {
+            joins,
+            ..self.clone()
+        }
+    }
+
+    /// Where a main pass may be interrupted.
+    pub(crate) fn joins(&self) -> Joins {
+        self.joins
+    }
+
     /// The list of angles called `name`, in degrees.
     pub fn angles(&self, name: &str) -> Result<Vec<f64>> {
         parse_angles(self.text(name)?).map_err(|reason| PathError::parameter(name, reason))
@@ -383,12 +419,12 @@ impl Parameters {
 
     /// The value called `name`.
     pub fn get(&self, name: &str) -> Option<&ParameterValue> {
-        self.0.get(name)
+        self.values.get(name)
     }
 
     /// The number called `name`.
     pub fn number(&self, name: &str) -> Result<f64> {
-        match self.0.get(name) {
+        match self.values.get(name) {
             Some(ParameterValue::Number(v)) => Ok(*v),
             _ => Err(PathError::parameter(name, "expected a number")),
         }
@@ -399,7 +435,7 @@ impl Parameters {
     /// ([`ParameterKind::LengthOrTool`]). A diameter that is not a finite
     /// number at least zero is refused by name.
     pub fn length_or_tool(&self, name: &str, tool_diameter: f64) -> Result<f64> {
-        match self.0.get(name) {
+        match self.values.get(name) {
             Some(ParameterValue::Number(v)) => Ok(*v),
             Some(ParameterValue::Text(t)) if t == TOOL_DIAMETER => {
                 if tool_diameter.is_finite() && tool_diameter >= 0.0 {
@@ -420,7 +456,7 @@ impl Parameters {
 
     /// The whole number called `name`.
     pub fn integer(&self, name: &str) -> Result<i64> {
-        match self.0.get(name) {
+        match self.values.get(name) {
             Some(ParameterValue::Integer(v)) => Ok(*v),
             _ => Err(PathError::parameter(name, "expected a whole number")),
         }
@@ -428,7 +464,7 @@ impl Parameters {
 
     /// The flag called `name`.
     pub fn flag(&self, name: &str) -> Result<bool> {
-        match self.0.get(name) {
+        match self.values.get(name) {
             Some(ParameterValue::Flag(v)) => Ok(*v),
             _ => Err(PathError::parameter(name, "expected true or false")),
         }
@@ -436,7 +472,7 @@ impl Parameters {
 
     /// The text called `name`.
     pub fn text(&self, name: &str) -> Result<&str> {
-        match self.0.get(name) {
+        match self.values.get(name) {
             Some(ParameterValue::Text(v)) => Ok(v),
             _ => Err(PathError::parameter(name, "expected text")),
         }
@@ -444,7 +480,7 @@ impl Parameters {
 
     /// Every value, in name order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &ParameterValue)> {
-        self.0.iter().map(|(k, v)| (k.as_str(), v))
+        self.values.iter().map(|(k, v)| (k.as_str(), v))
     }
 }
 

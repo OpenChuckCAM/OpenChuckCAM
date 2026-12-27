@@ -407,3 +407,21 @@ fn req_sim_08_req_op_20_the_hidden_surfaces_note_agrees_with_the_order() {
     assert!(note.text.contains("passes of their own"), "{}", note.text);
     assert!(!note.text.contains("after the main"), "{}", note.text);
 }
+
+#[test]
+fn req_op_11_req_nfr_07_a_turn_no_helix_fits_into_is_cut_in_the_cut() {
+    // No helix fits beside a shoulder, so by itself its turn is refused. From
+    // within the main pass the tool goes on to it in the cut, with no entry.
+    let f = Fixture::new(MeshSurface::new(&shaft()).unwrap(), 12.0, &ball(DIAMETER));
+    let get = |o: &str| {
+        let mut v = low(o);
+        v.insert(
+            names::ENTRY.to_owned(),
+            ParameterValue::Text("helix".to_owned()),
+        );
+        run(|ctx| generate(&HelicalFinishing, &f.input(), &v, ctx))
+    };
+    let refused = get(order::AFTER_MAIN).unwrap_err().to_string();
+    assert!(refused.starts_with("Helix entry"), "{refused}");
+    assert!(says_joined(&get(order::BY_REGION).unwrap()));
+}

@@ -721,7 +721,12 @@ fn passes(
                     crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
                     parameters.number(names::FEED)?,
                 ),
-                crate::order::Joining::asked(parameters, input, leave, tolerance)?,
+                crate::order::Joining::asked(
+                    parameters,
+                    input,
+                    most_leave,
+                    region.and_then(|r| r.outside),
+                )?,
             );
             passes = arranged.passes;
             order_notes = arranged.notes;

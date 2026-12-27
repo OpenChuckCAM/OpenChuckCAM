@@ -24,7 +24,7 @@ use crate::assemble::{GeneratedPath, ShankBreak, Unreached, assemble_limited};
 use crate::error::{PathError, Result};
 use crate::notice::{Notice, topic};
 use crate::params::{
-    CommonParameters, EntryParameters, ParameterSchema, ParameterValue, Parameters,
+    CommonParameters, EntryParameters, Joins, ParameterSchema, ParameterValue, Parameters,
 };
 use crate::region::{BoundaryLimits, RegionConstraint};
 use crate::rotary::RotaryMapping;
@@ -562,8 +562,6 @@ fn generate_unsettled(
     let region = region.map(|r| r.for_contacts_on(&dropped_on));
     let region = region.as_ref();
     let parameters = strategy.resolve_parameters(values)?;
-    let mut common = CommonParameters::read(&parameters)?;
-    let entry = EntryParameters::read(&parameters)?;
     if let Some(bad) = zones.iter().find(|z| !z.leave.is_finite() || z.leave < 0.0) {
         return Err(PathError::refused(
             crate::topic::SELECTION_SET,
@@ -586,19 +584,89 @@ fn generate_unsettled(
             ),
         ));
     }
+    // Interrupting a main pass can ask for entries an uninterrupted one does
+    // not need, where a link has to lift after all, and one that does not fit
+    // refuses the operation. No operation is refused for the order of its
+    // passes: it is made again, interrupting a main pass only where the
+    // entries fit, and then not at all (decision record 0775; NFR-07).
+    let mut refused = None;
+    for joins in [Joins::Anywhere, Joins::WhereEntered] {
+        // A plunge needs no room, so there is nothing to try.
+        let plunge = parameters
+            .text(crate::params::names::ENTRY)
+            .is_ok_and(|e| e == crate::params::EntryStyle::Plunge.name());
+        if joins == Joins::WhereEntered && plunge {
+            continue;
+        }
+        let mut joined = false;
+        let made = generate_once(
+            strategy,
+            input,
+            region,
+            zones,
+            &parameters.with_joins(joins),
+            context,
+            &mut joined,
+        );
+        match made {
+            Err(why)
+                if joined
+                    && !matches!(why, PathError::Cancelled | PathError::OutOfMemory { .. }) =>
+            {
+                refused = Some(why);
+            }
+            // Nothing could be joined, so this is the order with every main
+            // pass whole.
+            made if !joined => return made.map(|path| said_whole(path, refused.as_ref())),
+            made => return made,
+        }
+    }
+    generate_once(
+        strategy,
+        input,
+        region,
+        zones,
+        &parameters.with_joins(Joins::Nowhere),
+        context,
+        &mut false,
+    )
+    .map(|path| said_whole(path, refused.as_ref()))
+}
+
+/// `path` with a note that no main pass is interrupted, since the operation
+/// was `refused` with some that were; as it is where it was not.
+fn said_whole(mut path: GeneratedPath, refused: Option<&PathError>) -> GeneratedPath {
+    path.notices
+        .extend(refused.map(crate::order::kept_whole_note));
+    path
+}
+
+/// One run of `strategy` with `parameters`, assembled and checked. `joined`
+/// is set once the strategy has cut extra passes from within its main ones.
+fn generate_once(
+    strategy: &dyn Strategy,
+    input: &StrategyInput<'_>,
+    region: Option<&RegionConstraint<'_>>,
+    zones: &[LeaveZone<'_>],
+    parameters: &Parameters,
+    context: &JobContext<'_>,
+    joined: &mut bool,
+) -> Result<GeneratedPath> {
+    let mut common = CommonParameters::read(parameters)?;
+    let entry = EntryParameters::read(parameters)?;
     let watched = region
         .filter(|_| !strategy.honours_restriction_options())
         .map_or(&[][..], |r| r.watch);
     let operation_leave = common.stock_to_leave.0;
     context.check_cancelled()?;
     let output = if zones.is_empty() {
-        strategy.passes_with_notes(input, region, &parameters, context)?
+        strategy.passes_with_notes(input, region, parameters, context)?
     } else {
         let most = zones
             .iter()
             .fold(common.stock_to_leave.0, |m, z| m.max(z.leave));
         common.stock_to_leave = openchuck_types::units::Millimetres(most);
-        strategy.passes_in_zones(input, region, zones, &parameters, context)?
+        strategy.passes_in_zones(input, region, zones, parameters, context)?
     };
     let StrategyOutput {
         passes,
@@ -606,6 +674,7 @@ fn generate_unsettled(
         unreached,
         shank_breaks,
     } = output;
+    *joined = crate::order::says_joined(&notices);
     // Warnings first, then information, each in the order given, as the
     // host has always read them (decision record 0175).
     let (mut warnings, notes): (Vec<Notice>, Vec<Notice>) =
@@ -626,7 +695,7 @@ fn generate_unsettled(
     // record 0772): each tip below it is lifted to it along the tool axis
     // before the passes are assembled, so the entries, links and feeds are
     // made from the lifted points. Off, the passes are unchanged.
-    let tip_limit = crate::lowest_tip::limit(&parameters)?;
+    let tip_limit = crate::lowest_tip::limit(parameters)?;
     let (passes, unreached) = match tip_limit {
         Some(limit) => {
             let applied = crate::lowest_tip::apply(
@@ -654,7 +723,7 @@ fn generate_unsettled(
         // A roughing drop goes down no faster than the plunge feed
         // (decision record 0548).
         let descent = strategy
-            .limits_descent_feed(&parameters)
+            .limits_descent_feed(parameters)
             .then_some(common.plunge_feed);
         assemble_limited(
             &passes,
@@ -681,7 +750,7 @@ fn generate_unsettled(
     // The flutes against the deepest cut (TL-04, NFR-07; decision records
     // 0509 and 0522), on the path as assembly wrote it: its angles are the
     // ones the tool turns through.
-    if !strategy.cuts_in_layers(&parameters) {
+    if !strategy.cuts_in_layers(parameters) {
         let _timing = context.time_stage("flute check");
         // Finishing layers is offered only where the operation shows it:
         // Limit tool load hides it (OP-29; the owner's answer A to decision
@@ -713,7 +782,7 @@ fn generate_unsettled(
     path.unreached = unreached;
     path.shank_breaks = shank_breaks;
     context.check_cancelled()?;
-    strategy.validate_path(input, &parameters, &path, context)?;
+    strategy.validate_path(input, parameters, &path, context)?;
     context.check_cancelled()?;
     Ok(path)
 }
@@ -1078,6 +1147,156 @@ impl Registry {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+    use super::*;
+    use crate::order::{joined_notice, kept_whole_note};
+
+    /// A strategy that joins extra passes wherever it may, and says so. Each
+    /// order it is asked for is kept. Those in `refused` have a pass of one
+    /// point, which no ramp can be made into.
+    #[derive(Debug)]
+    struct Joining {
+        refused: Vec<Joins>,
+        /// Those it finds something to join in.
+        joined: Vec<Joins>,
+        asked: std::sync::Mutex<Vec<Joins>>,
+    }
+
+    impl Strategy for Joining {
+        fn name(&self) -> &str {
+            "joining"
+        }
+        fn label(&self) -> &str {
+            "Joining"
+        }
+        fn description(&self) -> &str {
+            "Passes for a test."
+        }
+        fn schema(&self) -> ParameterSchema {
+            ParameterSchema::with_common(vec![])
+        }
+        fn passes(
+            &self,
+            _: &StrategyInput<'_>,
+            p: &Parameters,
+            _: &JobContext<'_>,
+        ) -> Result<Vec<Pass>> {
+            let pass = |xs: &[f64]| Pass {
+                points: xs
+                    .iter()
+                    .map(|&x| {
+                        let tip = Point3::new(x, 0.0, 10.0);
+                        CutPoint {
+                            tip,
+                            a: Degrees(0.0),
+                            contact: tip,
+                        }
+                    })
+                    .collect(),
+                ..Pass::default()
+            };
+            self.asked.lock().unwrap().push(p.joins());
+            let bad = self.refused.contains(&p.joins());
+            Ok(std::iter::once(pass(&[5.0, 35.0]))
+                .chain(bad.then(|| pass(&[20.0])))
+                .collect())
+        }
+        fn passes_with_notes(
+            &self,
+            input: &StrategyInput<'_>,
+            _: Option<&RegionConstraint<'_>>,
+            p: &Parameters,
+            context: &JobContext<'_>,
+        ) -> Result<StrategyOutput> {
+            Ok(StrategyOutput {
+                passes: self.passes(input, p, context)?,
+                notices: (self.joined.contains(&p.joins()))
+                    .then(|| joined_notice(1, 1))
+                    .into_iter()
+                    .collect(),
+                ..StrategyOutput::default()
+            })
+        }
+    }
+
+    #[test]
+    fn req_nfr_07_req_op_11_req_sim_08_joining_passes_never_refuses_an_operation() {
+        use Joins::{Anywhere, Nowhere, WhereEntered};
+        let part = openchuck_testkit::parts::prism(
+            &[(-10.0, -10.0), (10.0, -10.0), (10.0, 10.0), (-10.0, 10.0)],
+            0.0,
+            40.0,
+            2,
+        );
+        let surface = crate::MeshSurface::new(&part).unwrap();
+        // The orders asked for, whether the path says that it joins, whether
+        // it says why it does not, and the refusal.
+        let made = |style: &str, refused: &[Joins], joined: &[Joins]| {
+            let strategy = Joining {
+                refused: refused.to_vec(),
+                joined: joined.to_vec(),
+                asked: std::sync::Mutex::default(),
+            };
+            let values = [
+                ("stepover", ParameterValue::Number(1.0)),
+                ("feed", ParameterValue::Number(600.0)),
+                ("plunge_feed", ParameterValue::Number(100.0)),
+                ("allow_single_point_plunge", ParameterValue::Flag(false)),
+                ("entry", ParameterValue::Text(style.to_owned())),
+            ]
+            .map(|(k, v)| (k.to_owned(), v))
+            .into();
+            let path = crate::order::on_a_bar(&surface, |input| {
+                let cancel = openchuck_types::job::CancelToken::new();
+                let context = JobContext::new(&cancel, &openchuck_types::job::NoProgress);
+                generate(&strategy, input, &values, &context)
+            });
+            let asked = strategy.asked.into_inner().unwrap();
+            let says = |text: &str| {
+                path.as_ref()
+                    .is_ok_and(|p| p.notices.iter().any(|n| n.text.contains(text)))
+            };
+            (
+                asked,
+                says("from within the main passes"),
+                says("no main pass is interrupted"),
+                path.is_err(),
+            )
+        };
+        let both = [Anywhere, WhereEntered];
+        // As it is first made, where nothing is refused.
+        assert_eq!(
+            made("ramp", &[], &both),
+            (vec![Anywhere], true, false, false)
+        );
+        // Then only where the entries fit, and then not at all.
+        assert_eq!(
+            made("ramp", &[Anywhere], &both),
+            (both.to_vec(), true, false, false)
+        );
+        assert_eq!(
+            made("ramp", &both, &both),
+            (vec![Anywhere, WhereEntered, Nowhere], false, true, false)
+        );
+        // Where the entries leave nothing to join, that is the last order.
+        assert_eq!(
+            made("ramp", &[Anywhere], &[Anywhere]),
+            (both.to_vec(), false, true, false)
+        );
+        // A refusal that is not of the order stands, and is not sought twice
+        // where nothing was joined.
+        let all = [Anywhere, WhereEntered, Nowhere];
+        assert_eq!(
+            made("ramp", &all, &both),
+            (all.to_vec(), false, false, true)
+        );
+        assert_eq!(
+            made("ramp", &all, &[]),
+            (vec![Anywhere], false, false, true)
+        );
+        let note = kept_whole_note(&PathError::Strategy("why".to_owned()));
+        assert!(note.text.contains("(why)"), "{}", note.text);
+    }
+
     /// The internal references a user-facing text may not hold: a decision
     /// record, an open item or a requirement number (interface
     /// specification section 15; issue #634).
@@ -1187,8 +1406,6 @@ mod tests {
     use openchuck_types::geometry::UnitVec3;
     use openchuck_types::ir::{MoveKind, PathTags, Segment, ToolPose, ToolpathGroup};
     use openchuck_types::units::Seconds;
-
-    use super::*;
 
     fn point(x: f64) -> CutPoint {
         CutPoint {

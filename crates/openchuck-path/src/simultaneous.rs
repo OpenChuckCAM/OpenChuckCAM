@@ -1630,7 +1630,7 @@ fn run(
             crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
             parameters.number(names::FEED)?,
         ),
-        crate::order::Joining::asked(parameters, input, leave, tolerance)?,
+        crate::order::Joining::asked(parameters, input, leave, region.and_then(|r| r.outside))?,
     );
     let passes = arranged.passes;
 

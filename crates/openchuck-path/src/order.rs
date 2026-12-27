@@ -45,6 +45,7 @@ use openchuck_types::machine::MaxFeeds;
 
 use crate::assemble::LinkTest;
 use crate::notice::{Notice, topic};
+use crate::params::Joins;
 use crate::params::{ParameterKind, ParameterSpec};
 use crate::rotary::RotaryMapping;
 use crate::strategy::{CutPoint, Pass, StrategyInput};
@@ -235,32 +236,42 @@ pub(crate) struct Group {
 pub(crate) struct Joining<'a> {
     /// The operation's surface, tool and rotary axis.
     pub input: &'a StrategyInput<'a>,
-    /// The stock to leave, mm.
-    pub leave: f64,
-    /// The tolerance, mm.
-    pub tolerance: f64,
-    /// What the operation's entry lets a link do.
-    pub entry: crate::assemble::InTheCut,
+    /// Its common parameters, the stock to leave the one its entries and
+    /// links are checked with.
+    pub common: crate::params::CommonParameters,
+    /// Its entry.
+    pub entry: crate::params::EntryParameters,
+    /// The part's faces outside its selection, if it has one.
+    pub outside: Option<&'a dyn crate::surface::SurfaceSource>,
+    /// Whether only pieces the entry can be made into are allowed
+    /// ([`Joins::WhereEntered`]).
+    pub entered: bool,
 }
 
 impl<'a> Joining<'a> {
     /// What joining needs, or `None` where every link would lift: the
     /// operation does not ask for low links, or its entry is a tangent arc,
-    /// which every pass keeps.
+    /// which every pass keeps. `None` too where every main pass is to be cut
+    /// whole ([`Joins::Nowhere`]). `leave` is
+    /// the largest stock to leave of the operation, as the assembly takes it.
     pub(crate) fn asked(
         parameters: &crate::params::Parameters,
         input: &'a StrategyInput<'a>,
         leave: f64,
-        tolerance: f64,
+        outside: Option<&'a dyn crate::surface::SurfaceSource>,
     ) -> crate::Result<Option<Self>> {
         let entry = crate::params::EntryParameters::read(parameters)?;
-        let entry = crate::assemble::InTheCut::new(&entry, tolerance);
-        let asked = crate::axial::low_links_asked(parameters) && entry.ever();
+        let mut common = crate::params::CommonParameters::read(parameters)?;
+        common.stock_to_leave = openchuck_types::units::Millimetres(leave);
+        let asked = crate::axial::low_links_asked(parameters)
+            && parameters.joins() != Joins::Nowhere
+            && crate::assemble::InTheCut::new(&entry, common.tolerance.get().0).ever();
         Ok(asked.then_some(Self {
             input,
-            leave,
-            tolerance,
+            common,
             entry,
+            outside,
+            entered: parameters.joins() == Joins::WhereEntered,
         }))
     }
 }
@@ -308,19 +319,49 @@ pub(crate) fn arrange(
         ),
     };
     let rest = by_region(main, groups, (rates, feed), joined > 0);
-    let note = (joined > 0).then(|| {
-        Notice::information(format!(
-            "pass order by region cuts {} of the {extra} at faces across the rotary axis and on \
-             surfaces hidden from the drive from within the main passes: the tool leaves the main \
-             pass, cuts the extra pass and goes on from about where it left",
-            crate::words::counted(joined, "pass", "passes")
-        ))
-        .about(topic::PASS_ORDER)
-    });
+    let note = (joined > 0).then(|| joined_notice(joined, extra));
     Arranged {
         passes: rest.passes,
         notes: note.into_iter().chain(rest.notes).collect(),
     }
+}
+
+/// What the note on joined passes says of them.
+const FROM_WITHIN: &str = "from within the main passes";
+
+/// The note that `joined` of the `extra` passes are cut from within the main
+/// ones.
+pub(crate) fn joined_notice(joined: usize, extra: usize) -> Notice {
+    Notice::information(format!(
+        "pass order by region cuts {} of the {extra} at faces across the rotary axis and on \
+         surfaces hidden from the drive {FROM_WITHIN}: the tool leaves the main pass, cuts the \
+         extra pass and goes on from about where it left",
+        crate::words::counted(joined, "pass", "passes")
+    ))
+    .about(topic::PASS_ORDER)
+}
+
+/// Whether one of a strategy's `notices` says that it cut extra passes from
+/// within the main ones.
+pub(crate) fn says_joined(notices: &[Notice]) -> bool {
+    notices
+        .iter()
+        .any(|n| n.topic.as_deref() == Some(topic::PASS_ORDER) && n.text.contains(FROM_WITHIN))
+}
+
+/// The note where that could not be kept, since an operation cut so is
+/// refused for `why` (SIM-08, NFR-07).
+pub(crate) fn kept_whole_note(why: &crate::PathError) -> Notice {
+    let why = match why {
+        crate::PathError::Refused { text, .. } => text.clone(),
+        other => other.to_string(),
+    };
+    Notice::information(format!(
+        "no main pass is interrupted for the passes at faces across the rotary axis and on \
+         surfaces hidden from the drive: with some of them cut on the way, the operation could \
+         not be made ({why})"
+    ))
+    .about(topic::PASS_ORDER)
 }
 
 /// The most links tried for one extra pass, the quickest places first. A
@@ -411,9 +452,9 @@ fn join(
     let rotary = &joining.input.rotary;
     let test = LinkTest::new(
         joining.input,
-        joining.leave,
-        joining.tolerance,
-        joining.entry,
+        joining.common,
+        &joining.entry,
+        joining.outside,
     )
     .filter(|_| radius > 0.0 && feed.is_finite() && feed > 0.0);
     let Some(test) = test else {
@@ -471,7 +512,7 @@ fn join(
         let first = |j: &Joined| j.passes.first().map(|p| p.0);
         (p.detour.leave.compare(&q.detour.leave)).then(first(p).cmp(&first(q)))
     });
-    let at = with_room(at, &main, rotary, &detours.test);
+    let at = with_room(at, &main, rotary, &detours.test, joining.entered);
     let mut taken = vec![false; extra.len()];
     for (k, _) in at.iter().flat_map(|j| &j.passes) {
         if let Some(t) = taken.get_mut(*k) {
@@ -528,14 +569,20 @@ fn join(
 }
 
 /// Those of `at`, in the order the main passes reach them, that cut a main
-/// pass only into pieces the operation's entry has room for: where a link
+/// pass only into pieces long enough for the operation's entry: where a link
 /// has to lift after all, the tool enters such a piece anew, and a ramp into
 /// one too short would be refused (OP-11, NFR-07).
+///
+/// With `entered`, the entry must also be made, on trial, into every piece
+/// and every extra pass as it is then cut. That is not asked at first: a
+/// turn against a shoulder has no room for a helix at all, and is cut only
+/// since the tool goes on to it in the cut.
 fn with_room(
     at: Vec<Joined>,
     main: &[Pass],
     rotary: &RotaryMapping,
     test: &LinkTest<'_>,
+    entered: bool,
 ) -> Vec<Joined> {
     // Where the last main pass left is gone on with.
     let mut on: Option<Place> = None;
@@ -550,9 +597,16 @@ fn with_room(
             // the end of the pass, is no piece too short.
             let fits = |from, to| {
                 let piece = stretch(rotary, pass, from, to);
-                piece.len() < 2 || test.has_room(&piece)
+                piece.len() < 2
+                    || (test.has_room(&piece) && (!entered || test.may_enter(&piece, &[])))
             };
-            let kept = fits(from, Some(leave)) && fits(Some(resume), None);
+            let kept = fits(from, Some(leave))
+                && fits(Some(resume), None)
+                && (!entered
+                    || joined
+                        .passes
+                        .iter()
+                        .all(|(_, p)| test.may_enter(&p.points, &p.rapids)));
             if kept {
                 on = Some(resume);
             }
@@ -1229,6 +1283,54 @@ fn by_region(
     }
 }
 
+/// `run` with `surface` in a bar of stock 40 mm along X and 20 mm square, and
+/// a ball-end tool of 3 mm.
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+pub(crate) fn on_a_bar<R>(
+    surface: &dyn crate::surface::SurfaceSource,
+    run: impl FnOnce(&StrategyInput<'_>) -> R,
+) -> R {
+    let machine = openchuck_types::machine::MachineProfile::example_x_rotary();
+    let tags = openchuck_types::ir::PathTags {
+        operation: "op".into(),
+        setup: "setup".into(),
+        tool: "tool".into(),
+    };
+    let mm = openchuck_types::units::Millimetres;
+    let ball = openchuck_types::tool::Tool {
+        shape: openchuck_types::tool::ToolShape::BallEnd,
+        diameter: mm(2.0 * 1.5),
+        flute_length: mm(12.0),
+        overall_length: mm(50.0),
+        shank_diameter: mm(2.0 * 1.5),
+        flute_count: 2,
+        material: None,
+        centre_cutting: None,
+        stick_out: None,
+    }
+    .profile()
+    .unwrap();
+    let stock = crate::AnalyticStock::Box(openchuck_types::geometry::Aabb {
+        min: openchuck_types::geometry::Point3::new(0.0, -10.0, -10.0),
+        max: openchuck_types::geometry::Point3::new(40.0, 10.0, 10.0),
+    });
+    let input = StrategyInput {
+        surface,
+        stock: &stock,
+        collision: &crate::AcceptAll,
+        tool: &ball,
+        rotary: RotaryMapping::of_profile(&machine),
+        clearance: machine.clearance,
+        max_feeds: machine.max_feeds,
+        tags: &tags,
+        facing: None,
+        keep_out: &[],
+        shank: None,
+    };
+    run(&input)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::float_cmp)]
@@ -1238,7 +1340,6 @@ mod tests {
     use openchuck_types::units::Degrees;
 
     use super::*;
-    use crate::assemble::InTheCut;
     use crate::params::{EntryParameters, EntryStyle};
 
     fn point(x: f64, a: f64) -> CutPoint {
@@ -1553,9 +1654,6 @@ mod tests {
 
     // Joining extra passes into the main ones (decision record 0775).
 
-    /// The radius of the ball, mm.
-    const BALL: f64 = 1.5;
-
     /// A feed at which staying down for a few millimetres takes less time
     /// than lifting to the clearance and back, mm per minute.
     const FAST: f64 = 3_000.0;
@@ -1583,54 +1681,33 @@ mod tests {
         }
     }
 
+    fn common(tolerance: f64) -> crate::params::CommonParameters {
+        let mm = openchuck_types::units::Millimetres;
+        crate::params::CommonParameters {
+            tolerance: openchuck_types::units::Tolerance::new(mm(tolerance)).unwrap(),
+            stepover: mm(1.0),
+            stock_to_leave: mm(0.0),
+            feed: openchuck_types::units::FeedRate(FAST),
+            plunge_feed: openchuck_types::units::FeedRate(FAST),
+            retract: crate::params::Retract::Clearance,
+            approach_distance: mm(1.0),
+        }
+    }
+
     /// `run` with what joining needs, on `part`, with a plunge entry.
     fn joining_on<R>(
         part: &openchuck_types::mesh::TriangleMesh,
         run: impl FnOnce(Joining<'_>) -> R,
     ) -> R {
         let surface = crate::MeshSurface::new(part).unwrap();
-        let machine = MachineProfile::example_x_rotary();
-        let tags = openchuck_types::ir::PathTags {
-            operation: "op".into(),
-            setup: "setup".into(),
-            tool: "tool".into(),
-        };
-        let mm = openchuck_types::units::Millimetres;
-        let ball = openchuck_types::tool::Tool {
-            shape: openchuck_types::tool::ToolShape::BallEnd,
-            diameter: mm(2.0 * BALL),
-            flute_length: mm(12.0),
-            overall_length: mm(50.0),
-            shank_diameter: mm(2.0 * BALL),
-            flute_count: 2,
-            material: None,
-            centre_cutting: None,
-            stick_out: None,
-        }
-        .profile()
-        .unwrap();
-        let stock = crate::AnalyticStock::Box(openchuck_types::geometry::Aabb {
-            min: Point3::new(0.0, -10.0, -10.0),
-            max: Point3::new(40.0, 10.0, 10.0),
-        });
-        let input = StrategyInput {
-            surface: &surface,
-            stock: &stock,
-            collision: &crate::AcceptAll,
-            tool: &ball,
-            rotary: RotaryMapping::of_profile(&machine),
-            clearance: machine.clearance,
-            max_feeds: machine.max_feeds,
-            tags: &tags,
-            facing: None,
-            keep_out: &[],
-            shank: None,
-        };
-        run(Joining {
-            input: &input,
-            leave: 0.0,
-            tolerance: 0.01,
-            entry: InTheCut::new(&EntryParameters::PLUNGE, 0.01),
+        super::on_a_bar(&surface, |input| {
+            run(Joining {
+                input,
+                common: common(0.01),
+                entry: EntryParameters::PLUNGE,
+                outside: None,
+                entered: true,
+            })
         })
     }
 
@@ -1650,8 +1727,7 @@ mod tests {
                 passes: extra,
                 either_way: true,
             };
-            let entry = InTheCut::new(e, 0.01);
-            let j = Joining { entry, ..j };
+            let j = Joining { entry: *e, ..j };
             arrange(BY_REGION, vec![main], vec![group], (rates(), FAST), Some(j))
         })
     }
@@ -1727,8 +1803,8 @@ mod tests {
         let pieces = |style| {
             let out = joining_on(&bar(&[]), |j| {
                 let j = Joining {
-                    tolerance: 0.05,
-                    entry: InTheCut::new(&entry(style, 3.0), 0.05),
+                    common: common(0.05),
+                    entry: entry(style, 3.0),
                     ..j
                 };
                 let group = Group {
@@ -1759,6 +1835,106 @@ mod tests {
         let ramped = pieces(EntryStyle::Ramp);
         assert!(ramped.len() > 1, "{ramped:?}");
         assert!(ramped.iter().all(|l| *l >= 0.5), "{ramped:?}");
+    }
+
+    #[test]
+    fn req_op_11_req_nfr_07_a_pass_no_helix_fits_into_is_not_made_by_joining() {
+        // A helix of 2.25 mm goes down to the left of the cut, so it meets a
+        // rib 3 mm to that side that the cut itself runs clear of.
+        let main = || on_top(&[(0.0, 0.0), (40.0, 0.0)]);
+        let passes = |style, extra: Pass, ribs: &[(f64, f64, f64, f64)]| {
+            joining_on(&bar(ribs), |j| {
+                let j = Joining {
+                    entry: entry(style, 3.0),
+                    ..j
+                };
+                let group = Group {
+                    passes: vec![extra],
+                    either_way: true,
+                };
+                let out = arrange(
+                    BY_REGION,
+                    vec![main()],
+                    vec![group],
+                    (rates(), FAST),
+                    Some(j),
+                );
+                assert!(cuts_the_whole_main(&out));
+                out.passes
+            })
+        };
+        // The rib stands where the main pass would be gone on with.
+        let short = || on_top(&[(20.0, -2.0), (21.0, -2.0)]);
+        let rib = [(17.0, 24.0, 3.0, 5.0)];
+        assert_eq!(passes(EntryStyle::Plunge, short(), &rib).len(), 3);
+        assert_eq!(passes(EntryStyle::Helix, short(), &[]).len(), 3);
+        assert_eq!(passes(EntryStyle::Helix, short(), &rib).len(), 2);
+        // A contour cut from its other end, beside a rib there. Left as it
+        // is, it starts in the open.
+        let long = || on_top(&[(20.0, -2.0), (30.0, -2.0)]);
+        let rib = [(28.0, 32.0, -7.0, -5.0)];
+        let turned = passes(EntryStyle::Plunge, long(), &rib);
+        assert_eq!((turned.len(), xs(&turned[1])), (3, (30.0, 20.0)));
+        assert_eq!(passes(EntryStyle::Helix, long(), &[]).len(), 3);
+        let left = passes(EntryStyle::Helix, long(), &rib);
+        assert_eq!((left.len(), xs(&left[1])), (2, (20.0, 30.0)));
+    }
+
+    #[test]
+    fn req_op_11_req_nfr_07_a_spiral_is_not_gone_on_with_where_no_ramp_fits() {
+        // A spiral down a cone from 8 mm to 0.3 mm from the axis. A ramp may
+        // go 10 turns' length: 26 mm down at the wide end at 3 degrees, 2 mm
+        // where the tip is 0.7 mm out, with 10 mm of stock over it there.
+        let cone = openchuck_testkit::parts::revolve(&[(0.0, 8.0), (40.0, 0.3)], 90);
+        let rotary = RotaryMapping::of_profile(&MachineProfile::example_x_rotary());
+        let along = |at: &mut dyn Iterator<Item = (f64, f64)>| Pass {
+            points: at
+                .map(|(x, a)| {
+                    let at = crate::rotary::AxisPosition {
+                        along: x,
+                        across: 0.0,
+                        height: 8.0 - 7.7 * x / 40.0 + 0.04,
+                    };
+                    let tip = rotary.to_model(at, Degrees(a));
+                    CutPoint {
+                        tip,
+                        a: Degrees(a),
+                        contact: tip,
+                    }
+                })
+                .collect(),
+            ..Pass::default()
+        };
+        // Whether a contour at `x` is cut from within the spiral.
+        let joins = |e: EntryParameters, x: f64| {
+            joining_on(&cone, |j| {
+                let main = along(&mut (0..=3_900).map(|k| {
+                    let x = f64::from(k) / 100.0;
+                    (x, 360.0 * x)
+                }));
+                let extra = along(&mut [(x, 90.0), (x + 0.5, 90.0)].into_iter());
+                let group = Group {
+                    passes: vec![extra],
+                    either_way: true,
+                };
+                let j = Joining { entry: e, ..j };
+                let out = arrange(BY_REGION, vec![main], vec![group], (rates(), FAST), Some(j));
+                says_joined(&out.notes)
+            })
+        };
+        let ramp = entry(EntryStyle::Ramp, 3.0);
+        let plunge = entry(EntryStyle::Plunge, 3.0);
+        assert!(joins(plunge, 4.0) && joins(plunge, 38.0));
+        assert!(joins(ramp, 4.0));
+        assert!(!joins(ramp, 38.0));
+        // With the steeper ramp and the plunge there allowed, the entry is
+        // made, so nothing stands in the way.
+        let eased = EntryParameters {
+            steeper_near_axis: true,
+            allow_single_point_plunge: true,
+            ..ramp
+        };
+        assert!(joins(eased, 38.0));
     }
 
     #[test]
@@ -1848,7 +2024,7 @@ mod tests {
                     .into();
                     let p = strategy.resolve_parameters(&values).unwrap();
                     let asked = joining_on(&bar(&[]), |j| {
-                        Joining::asked(&p, j.input, 0.0, 0.01).unwrap().is_some()
+                        Joining::asked(&p, j.input, 0.0, None).unwrap().is_some()
                     });
                     let want = style != EntryStyle::Lead && height == "low";
                     assert_eq!(asked, want, "{} {style:?} {height}", strategy.name());

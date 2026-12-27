@@ -267,6 +267,32 @@ struct Builder<'a> {
     straight_plunges: Vec<usize>,
 }
 
+impl<'a> Builder<'a> {
+    /// A path with no moves yet, the tool at `start`.
+    fn new(input: &StrategyInput<'a>, start: ToolPose) -> Self {
+        Self {
+            rotary: input.rotary,
+            tool_radius: input.tool.cutting_radius(),
+            profile: input.tool,
+            max_feeds: input.max_feeds,
+            collision: input.collision,
+            pose: start,
+            contact: start.tip,
+            segments: Vec::new(),
+            notes: Vec::new(),
+            raised_entries: 0,
+            steep_ramps: Vec::new(),
+            fallback_plunges: Vec::new(),
+            ramp_loads: Vec::new(),
+            steepened_ramps: Vec::new(),
+            nubs: Vec::new(),
+            reversed_ramps: Vec::new(),
+            on_axis_ramps: Vec::new(),
+            straight_plunges: Vec::new(),
+        }
+    }
+}
+
 impl Builder<'_> {
     fn pose(&self, tip: Point3, a: Degrees) -> ToolPose {
         ToolPose {
@@ -705,26 +731,7 @@ pub(crate) fn assemble_limited(
         axis: rotary.tool_axis(first.a),
         a: first.a,
     };
-    let mut b = Builder {
-        rotary,
-        tool_radius: input.tool.cutting_radius(),
-        profile: input.tool,
-        max_feeds: input.max_feeds,
-        collision: input.collision,
-        pose: start,
-        contact: start_tip,
-        segments: Vec::new(),
-        notes: Vec::new(),
-        raised_entries: 0,
-        steep_ramps: Vec::new(),
-        fallback_plunges: Vec::new(),
-        ramp_loads: Vec::new(),
-        steepened_ramps: Vec::new(),
-        nubs: Vec::new(),
-        reversed_ramps: Vec::new(),
-        on_axis_ramps: Vec::new(),
-        straight_plunges: Vec::new(),
-    };
+    let mut b = Builder::new(input, start);
 
     // A ramp starts above what this operation's earlier passes have left,
     // not above the stock it was given (issue #1035 B, decision 0750).
@@ -1964,18 +1971,25 @@ pub(crate) struct LinkTest<'a> {
     tolerance: f64,
     limit: f64,
     in_the_cut: InTheCut,
+    /// The operation's entry, tried at the start of a pass.
+    entry: entry::Entry<'a>,
+    common: CommonParameters,
 }
 
 impl<'a> LinkTest<'a> {
-    /// The test for `input` and the operation's entry; `None` where the tool
-    /// cannot be grown by `leave`.
+    /// The test for `input` and the operation's parameters, with the part's
+    /// faces `outside` its selection, if it has one; `None` where the tool
+    /// cannot be grown by the stock to leave.
     pub(crate) fn new(
         input: &'a StrategyInput<'a>,
-        leave: f64,
-        tolerance: f64,
-        in_the_cut: InTheCut,
+        common: CommonParameters,
+        entry: &EntryParameters,
+        outside: Option<&'a dyn SurfaceSource>,
     ) -> Option<Self> {
-        let leave = leave.max(0.0);
+        let leave = common.stock_to_leave.0.max(0.0);
+        let tolerance = common.tolerance.get().0;
+        // As the assembly is given them (decision record 0701).
+        let beside = outside.map(|faces| (faces, Allowance::Tolerance));
         let accuracy = input.surface.tool_gap_accuracy();
         Some(Self {
             input,
@@ -1983,7 +1997,9 @@ impl<'a> LinkTest<'a> {
             leave,
             tolerance,
             limit: stay_down_limit(leave, tolerance, input.tool.cutting_radius(), accuracy),
-            in_the_cut,
+            in_the_cut: InTheCut::new(entry, tolerance),
+            entry: entry::Entry::new(input, &common, entry, beside).ok()?,
+            common,
         })
     }
 
@@ -1992,6 +2008,51 @@ impl<'a> LinkTest<'a> {
     pub(crate) fn has_room(&self, points: &[CutPoint]) -> bool {
         let radius = self.input.tool.cutting_radius();
         self.in_the_cut.has_room(&self.input.rotary, points, radius)
+    }
+
+    /// Whether the operation's own entry can be made into a pass with
+    /// `points` and `rapids`, should the tool have to lift to it: the entry
+    /// itself is made, with its settings and every check of its own, and
+    /// thrown away (OP-11, NFR-07). The stock is what the operation was
+    /// given, which is no less than what the passes before leave.
+    pub(crate) fn may_enter(&self, points: &[CutPoint], rapids: &[usize]) -> bool {
+        if self.in_the_cut.plunges() {
+            return true;
+        }
+        let rotary = &self.input.rotary;
+        let angles: Vec<Degrees> = points.iter().map(|p| p.a).collect();
+        let near = Degrees(0.0);
+        let unwrapped = unwrap_continuous(&angles, near);
+        let Ok(shift) = fit_range(&unwrapped, rotary.range, near, "pass") else {
+            return false;
+        };
+        let points: Vec<CutPoint> = points
+            .iter()
+            .zip(&unwrapped)
+            .map(|(p, a)| CutPoint {
+                a: Degrees(a.0 + shift),
+                ..*p
+            })
+            .collect();
+        let Some(head) = points.first() else {
+            return true;
+        };
+        let at = rotary.to_axis(head.tip, head.a);
+        let height = self.entry.probe_height().max(at.height);
+        let start = ToolPose {
+            tip: rotary.to_model(AxisPosition { height, ..at }, head.a),
+            axis: rotary.tool_axis(head.a),
+            a: head.a,
+        };
+        let stock = View {
+            stock: self.input.stock,
+            wide: false,
+            less: None,
+        };
+        let mut b = Builder::new(self.input, start);
+        self.entry
+            .enter(&mut b, self.input, stock, &self.common, 0, &points, rapids)
+            .is_ok()
     }
 
     /// Whether the operation's entry lets the tool go from `p` to `q` in the

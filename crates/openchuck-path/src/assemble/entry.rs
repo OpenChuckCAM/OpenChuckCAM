@@ -193,6 +193,11 @@ impl InTheCut {
         self.style != EntryStyle::Lead
     }
 
+    /// Whether the style is a plunge, which needs no room beside the cut.
+    pub(crate) fn plunges(&self) -> bool {
+        self.style == EntryStyle::Plunge
+    }
+
     /// Whether the style can make its entry into a pass with `points`, by
     /// their length alone: a ramp goes back and forth over the pass's own
     /// start, and refuses one too short for that ([`Entry::ramp`]).
@@ -1417,6 +1422,11 @@ impl<'a> Entry<'a> {
             plan.steepened = Some(tan.atan().to_degrees());
         }
         plan
+    }
+
+    /// The height above all the stock the entries are looked for from.
+    pub(super) fn probe_height(&self) -> f64 {
+        self.probe_height
     }
 
     /// The radius of the nubs plunged, or 0 when that is off.
