@@ -24,7 +24,8 @@ use crate::assemble::{GeneratedPath, ShankBreak, Unreached, assemble_limited};
 use crate::error::{PathError, Result};
 use crate::notice::{Notice, topic};
 use crate::params::{
-    CommonParameters, EntryParameters, Joins, ParameterSchema, ParameterValue, Parameters,
+    CommonParameters, EntryParameters, EntryStyle, Joins, ParameterSchema, ParameterValue,
+    Parameters,
 };
 use crate::region::{BoundaryLimits, RegionConstraint};
 use crate::rotary::RotaryMapping;
@@ -584,65 +585,81 @@ fn generate_unsettled(
             ),
         ));
     }
-    // Interrupting a main pass can ask for entries an uninterrupted one does
-    // not need, where a link has to lift after all, and one that does not fit
-    // refuses the operation. No operation is refused for the order of its
-    // passes: it is made again, interrupting a main pass only where the
-    // entries fit, and then not at all (decision record 0775; NFR-07).
-    let mut refused = None;
-    for joins in [Joins::Anywhere, Joins::WhereEntered] {
-        // A plunge needs no room, so there is nothing to try.
-        let plunge = parameters
-            .text(crate::params::names::ENTRY)
-            .is_ok_and(|e| e == crate::params::EntryStyle::Plunge.name());
-        if joins == Joins::WhereEntered && plunge {
-            continue;
-        }
-        let mut joined = false;
-        let made = generate_once(
-            strategy,
-            input,
-            region,
-            zones,
-            &parameters.with_joins(joins),
-            context,
-            &mut joined,
-        );
-        match made {
-            Err(why)
-                if joined
-                    && !matches!(why, PathError::Cancelled | PathError::OutOfMemory { .. }) =>
-            {
-                refused = Some(why);
-            }
-            // Nothing could be joined, so this is the order with every main
-            // pass whole.
-            made if !joined => return made.map(|path| said_whole(path, refused.as_ref())),
-            made => return made,
-        }
-    }
-    generate_once(
-        strategy,
-        input,
-        region,
-        zones,
-        &parameters.with_joins(Joins::Nowhere),
-        context,
-        &mut false,
-    )
-    .map(|path| said_whole(path, refused.as_ref()))
+    make_whole_if_need_be(strategy, input, region, zones, &parameters, context)
 }
 
-/// `path` with a note that no main pass is interrupted, since the operation
-/// was `refused` with some that were; as it is where it was not.
-fn said_whole(mut path: GeneratedPath, refused: Option<&PathError>) -> GeneratedPath {
-    path.notices
-        .extend(refused.map(crate::order::kept_whole_note));
+/// Runs `strategy`, and again where interrupting its main passes did harm.
+///
+/// Interrupting a main pass can ask for entries and points an uninterrupted
+/// one does not need. An entry that does not fit, or too many points, refuses
+/// the operation, and a ramp with too little room is a straight plunge, for
+/// which the host refuses a tool that cannot cut straight down. No operation
+/// is refused for the order of its passes: it is made again, interrupting a
+/// main pass only where the entries fit, and then not at all (decision record
+/// 0775; NFR-07).
+fn make_whole_if_need_be(
+    strategy: &dyn Strategy,
+    input: &StrategyInput<'_>,
+    region: Option<&RegionConstraint<'_>>,
+    zones: &[LeaveZone<'_>],
+    parameters: &Parameters,
+    context: &JobContext<'_>,
+) -> Result<GeneratedPath> {
+    let style = EntryParameters::read(parameters)?.style;
+    // What came of the first run with main passes interrupted, in words, and
+    // the first path made so that has straight plunges in it.
+    let mut why: Option<String> = None;
+    let mut plunging: Option<GeneratedPath> = None;
+    let mut joins = Joins::Anywhere;
+    loop {
+        let asked = parameters.with_joins(joins);
+        let made = generate_once(strategy, input, region, zones, &asked, context);
+        let interrupted = joins != Joins::Nowhere && asked.interrupted().is_marked();
+        match made {
+            Err(stop @ PathError::Cancelled) => return Err(stop),
+            Err(refusal) if interrupted && !matches!(refusal, PathError::OutOfMemory { .. }) => {
+                why.get_or_insert_with(|| {
+                    let text = match refusal {
+                        PathError::Refused { text, .. } => text,
+                        other => other.to_string(),
+                    };
+                    format!("the operation could not be made ({text})")
+                });
+            }
+            // A path with plunges is better than none.
+            Err(refusal) => return plunging.ok_or(refusal),
+            Ok(path) if style == EntryStyle::Ramp && !path.straight_plunges.is_empty() => {
+                if !interrupted {
+                    // Whole main passes have plunges as well, so they are not
+                    // for the order.
+                    return Ok(plunging.unwrap_or_else(|| said_whole(path, why.as_deref())));
+                }
+                why.get_or_insert_with(|| {
+                    "a ramp would have too little room somewhere, and the tool would go straight \
+                     down into the stock there"
+                        .to_owned()
+                });
+                plunging.get_or_insert(path);
+            }
+            Ok(path) if interrupted => return Ok(path),
+            Ok(path) => return Ok(said_whole(path, why.as_deref())),
+        }
+        joins = match joins {
+            // A plunge needs no room, so there is nothing to try.
+            Joins::Anywhere if style != EntryStyle::Plunge => Joins::WhereEntered,
+            _ => Joins::Nowhere,
+        };
+    }
+}
+
+/// `path` with a note that no main pass is interrupted, `why` saying what
+/// came of it where some were; as it is where none was.
+fn said_whole(mut path: GeneratedPath, why: Option<&str>) -> GeneratedPath {
+    path.notices.extend(why.map(crate::order::kept_whole_note));
     path
 }
 
-/// One run of `strategy` with `parameters`, assembled and checked. `joined`
-/// is set once the strategy has cut extra passes from within its main ones.
+/// One run of `strategy` with `parameters`, assembled and checked.
 fn generate_once(
     strategy: &dyn Strategy,
     input: &StrategyInput<'_>,
@@ -650,7 +667,6 @@ fn generate_once(
     zones: &[LeaveZone<'_>],
     parameters: &Parameters,
     context: &JobContext<'_>,
-    joined: &mut bool,
 ) -> Result<GeneratedPath> {
     let mut common = CommonParameters::read(parameters)?;
     let entry = EntryParameters::read(parameters)?;
@@ -674,7 +690,6 @@ fn generate_once(
         unreached,
         shank_breaks,
     } = output;
-    *joined = crate::order::says_joined(&notices);
     // Warnings first, then information, each in the order given, as the
     // host has always read them (decision record 0175).
     let (mut warnings, notes): (Vec<Notice>, Vec<Notice>) =
@@ -1148,14 +1163,15 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
     use super::*;
-    use crate::order::{joined_notice, kept_whole_note};
 
     /// A strategy that joins extra passes wherever it may, and says so. Each
     /// order it is asked for is kept. Those in `refused` have a pass of one
-    /// point, which no ramp can be made into.
-    #[derive(Debug)]
+    /// point in the stock, which no ramp can be made into, only a plunge.
+    #[derive(Debug, Default)]
     struct Joining {
         refused: Vec<Joins>,
+        /// Those it refuses itself, once it has joined.
+        refuses: Vec<Joins>,
         /// Those it finds something to join in.
         joined: Vec<Joins>,
         asked: std::sync::Mutex<Vec<Joins>>,
@@ -1180,11 +1196,11 @@ mod tests {
             p: &Parameters,
             _: &JobContext<'_>,
         ) -> Result<Vec<Pass>> {
-            let pass = |xs: &[f64]| Pass {
+            let pass = |xs: &[f64], z: f64| Pass {
                 points: xs
                     .iter()
                     .map(|&x| {
-                        let tip = Point3::new(x, 0.0, 10.0);
+                        let tip = Point3::new(x, 0.0, z);
                         CutPoint {
                             tip,
                             a: Degrees(0.0),
@@ -1196,8 +1212,8 @@ mod tests {
             };
             self.asked.lock().unwrap().push(p.joins());
             let bad = self.refused.contains(&p.joins());
-            Ok(std::iter::once(pass(&[5.0, 35.0]))
-                .chain(bad.then(|| pass(&[20.0])))
+            Ok(std::iter::once(pass(&[5.0, 35.0], 10.0))
+                .chain(bad.then(|| pass(&[20.0], 8.0)))
                 .collect())
         }
         fn passes_with_notes(
@@ -1207,20 +1223,23 @@ mod tests {
             p: &Parameters,
             context: &JobContext<'_>,
         ) -> Result<StrategyOutput> {
+            let passes = self.passes(input, p, context)?;
+            if self.joined.contains(&p.joins()) {
+                p.interrupted().mark();
+            }
+            if self.refuses.contains(&p.joins()) {
+                return Err(PathError::Strategy("too many points".to_owned()));
+            }
             Ok(StrategyOutput {
-                passes: self.passes(input, p, context)?,
-                notices: (self.joined.contains(&p.joins()))
-                    .then(|| joined_notice(1, 1))
-                    .into_iter()
-                    .collect(),
+                passes,
                 ..StrategyOutput::default()
             })
         }
     }
 
-    #[test]
-    fn req_nfr_07_req_op_11_req_sim_08_joining_passes_never_refuses_an_operation() {
-        use Joins::{Anywhere, Nowhere, WhereEntered};
+    /// The orders `strategy` is asked for with entry `style`, and the path.
+    /// With `plunge`, one is made where no ramp fits.
+    fn orders(strategy: Joining, style: &str, plunge: bool) -> (Vec<Joins>, Result<GeneratedPath>) {
         let part = openchuck_testkit::parts::prism(
             &[(-10.0, -10.0), (10.0, -10.0), (10.0, 10.0), (-10.0, 10.0)],
             0.0,
@@ -1228,73 +1247,114 @@ mod tests {
             2,
         );
         let surface = crate::MeshSurface::new(&part).unwrap();
-        // The orders asked for, whether the path says that it joins, whether
-        // it says why it does not, and the refusal.
-        let made = |style: &str, refused: &[Joins], joined: &[Joins]| {
+        let values = [
+            ("stepover", ParameterValue::Number(1.0)),
+            ("feed", ParameterValue::Number(600.0)),
+            ("plunge_feed", ParameterValue::Number(100.0)),
+            ("stock_to_leave", ParameterValue::Number(0.0)),
+            ("allow_single_point_plunge", ParameterValue::Flag(plunge)),
+            ("entry", ParameterValue::Text(style.to_owned())),
+        ]
+        .map(|(k, v)| (k.to_owned(), v))
+        .into();
+        let path = crate::order::on_a_bar(&surface, |input| {
+            let cancel = openchuck_types::job::CancelToken::new();
+            let context = JobContext::new(&cancel, &openchuck_types::job::NoProgress);
+            generate(&strategy, input, &values, &context)
+        });
+        (strategy.asked.into_inner().unwrap(), path)
+    }
+
+    /// The reason a path gives for no main pass being interrupted.
+    fn whole(path: &Result<GeneratedPath>) -> Option<&str> {
+        let says = "no main pass is interrupted";
+        let mut notices = path.as_ref().unwrap().notices.iter();
+        notices.find_map(|n| n.text.starts_with(says).then_some(n.text.as_str()))
+    }
+
+    use Joins::{Anywhere, Nowhere, WhereEntered};
+    const ALL: [Joins; 3] = [Anywhere, WhereEntered, Nowhere];
+
+    #[test]
+    fn req_nfr_07_req_op_11_req_sim_08_joining_passes_never_refuses_an_operation() {
+        let made = |refused: &[Joins], joined: &[Joins]| {
             let strategy = Joining {
                 refused: refused.to_vec(),
                 joined: joined.to_vec(),
-                asked: std::sync::Mutex::default(),
+                ..Joining::default()
             };
-            let values = [
-                ("stepover", ParameterValue::Number(1.0)),
-                ("feed", ParameterValue::Number(600.0)),
-                ("plunge_feed", ParameterValue::Number(100.0)),
-                ("allow_single_point_plunge", ParameterValue::Flag(false)),
-                ("entry", ParameterValue::Text(style.to_owned())),
-            ]
-            .map(|(k, v)| (k.to_owned(), v))
-            .into();
-            let path = crate::order::on_a_bar(&surface, |input| {
-                let cancel = openchuck_types::job::CancelToken::new();
-                let context = JobContext::new(&cancel, &openchuck_types::job::NoProgress);
-                generate(&strategy, input, &values, &context)
-            });
-            let asked = strategy.asked.into_inner().unwrap();
-            let says = |text: &str| {
-                path.as_ref()
-                    .is_ok_and(|p| p.notices.iter().any(|n| n.text.contains(text)))
-            };
-            (
-                asked,
-                says("from within the main passes"),
-                says("no main pass is interrupted"),
-                path.is_err(),
-            )
+            orders(strategy, "ramp", false)
         };
-        let both = [Anywhere, WhereEntered];
         // As it is first made, where nothing is refused.
-        assert_eq!(
-            made("ramp", &[], &both),
-            (vec![Anywhere], true, false, false)
-        );
+        let (asked, path) = made(&[], &ALL);
+        assert_eq!((&asked[..], whole(&path)), (&ALL[..1], None));
         // Then only where the entries fit, and then not at all.
-        assert_eq!(
-            made("ramp", &[Anywhere], &both),
-            (both.to_vec(), true, false, false)
-        );
-        assert_eq!(
-            made("ramp", &both, &both),
-            (vec![Anywhere, WhereEntered, Nowhere], false, true, false)
-        );
+        let (asked, path) = made(&ALL[..1], &ALL);
+        assert_eq!((&asked[..], whole(&path)), (&ALL[..2], None));
+        let (asked, path) = made(&ALL[..2], &ALL);
+        assert_eq!(asked, ALL);
+        assert!(whole(&path).unwrap().contains("could not be made ("));
         // Where the entries leave nothing to join, that is the last order.
-        assert_eq!(
-            made("ramp", &[Anywhere], &[Anywhere]),
-            (both.to_vec(), false, true, false)
-        );
+        let (asked, path) = made(&ALL[..1], &ALL[..1]);
+        assert_eq!(asked, ALL[..2]);
+        assert!(whole(&path).is_some());
         // A refusal that is not of the order stands, and is not sought twice
         // where nothing was joined.
-        let all = [Anywhere, WhereEntered, Nowhere];
-        assert_eq!(
-            made("ramp", &all, &both),
-            (all.to_vec(), false, false, true)
-        );
-        assert_eq!(
-            made("ramp", &all, &[]),
-            (vec![Anywhere], false, false, true)
-        );
-        let note = kept_whole_note(&PathError::Strategy("why".to_owned()));
-        assert!(note.text.contains("(why)"), "{}", note.text);
+        let (asked, path) = made(&ALL, &ALL);
+        assert!(asked == ALL && path.is_err());
+        let (asked, path) = made(&ALL, &[]);
+        assert!(asked == ALL[..1] && path.is_err());
+    }
+
+    #[test]
+    fn req_nfr_07_joining_passes_never_makes_a_strategy_refuse_the_operation() {
+        // Such as too many points for the layers of Limit tool load: the
+        // strategy gives no notices then, only the refusal.
+        let made = |style: &str, refuses: &[Joins], joined: &[Joins]| {
+            let strategy = Joining {
+                refuses: refuses.to_vec(),
+                joined: joined.to_vec(),
+                ..Joining::default()
+            };
+            orders(strategy, style, false)
+        };
+        let (asked, path) = made("ramp", &ALL[..2], &ALL);
+        assert_eq!(asked, ALL);
+        let why = whole(&path).unwrap();
+        assert!(why.contains("too many points"), "{why}");
+        // Which entries fit does not matter to a plunge.
+        let (asked, path) = made("plunge", &ALL[..2], &ALL);
+        assert_eq!(asked, [Anywhere, Nowhere]);
+        assert!(whole(&path).is_some());
+        // Not where nothing was joined.
+        let (asked, path) = made("ramp", &ALL, &[]);
+        assert!(asked == ALL[..1] && path.is_err());
+    }
+
+    #[test]
+    fn req_nfr_07_req_tl_04_joining_passes_adds_no_straight_plunge() {
+        // A host refuses a path with one for a tool that cannot cut straight
+        // down, so the path is made again as if it had been refused here.
+        let made = |refused: &[Joins], refuses: &[Joins]| {
+            let strategy = Joining {
+                refused: refused.to_vec(),
+                refuses: refuses.to_vec(),
+                joined: ALL.to_vec(),
+                ..Joining::default()
+            };
+            let (asked, path) = orders(strategy, "ramp", true);
+            let plunges = path.as_ref().unwrap().straight_plunges.len();
+            (asked, plunges, whole(&path).map(str::to_owned))
+        };
+        assert_eq!(made(&[], &[]), (vec![Anywhere], 0, None));
+        assert_eq!(made(&ALL[..1], &[]), (ALL[..2].to_vec(), 0, None));
+        let (asked, plunges, why) = made(&ALL[..2], &[]);
+        assert_eq!((asked, plunges), (ALL.to_vec(), 0));
+        assert!(why.unwrap().contains("straight down"));
+        // Whole main passes have them too, or cannot be made: the plunges are
+        // not for the order, and the first path stands.
+        assert_eq!(made(&ALL, &[]), (ALL.to_vec(), 1, None));
+        assert_eq!(made(&ALL[..2], &ALL[2..]), (ALL.to_vec(), 1, None));
     }
 
     /// The internal references a user-facing text may not hold: a decision

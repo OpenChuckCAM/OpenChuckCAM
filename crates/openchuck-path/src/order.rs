@@ -246,6 +246,8 @@ pub(crate) struct Joining<'a> {
     /// Whether only pieces the entry can be made into are allowed
     /// ([`Joins::WhereEntered`]).
     pub entered: bool,
+    /// Marked once a main pass is interrupted.
+    pub interrupted: &'a crate::params::Interrupted,
 }
 
 impl<'a> Joining<'a> {
@@ -255,7 +257,7 @@ impl<'a> Joining<'a> {
     /// whole ([`Joins::Nowhere`]). `leave` is
     /// the largest stock to leave of the operation, as the assembly takes it.
     pub(crate) fn asked(
-        parameters: &crate::params::Parameters,
+        parameters: &'a crate::params::Parameters,
         input: &'a StrategyInput<'a>,
         leave: f64,
         outside: Option<&'a dyn crate::surface::SurfaceSource>,
@@ -272,6 +274,7 @@ impl<'a> Joining<'a> {
             entry,
             outside,
             entered: parameters.joins() == Joins::WhereEntered,
+            interrupted: parameters.interrupted(),
         }))
     }
 }
@@ -318,6 +321,9 @@ pub(crate) fn arrange(
             0,
         ),
     };
+    if let Some(j) = joining.filter(|_| joined > 0) {
+        j.interrupted.mark();
+    }
     let rest = by_region(main, groups, (rates, feed), joined > 0);
     let note = (joined > 0).then(|| joined_notice(joined, extra));
     Arranged {
@@ -326,40 +332,24 @@ pub(crate) fn arrange(
     }
 }
 
-/// What the note on joined passes says of them.
-const FROM_WITHIN: &str = "from within the main passes";
-
 /// The note that `joined` of the `extra` passes are cut from within the main
 /// ones.
-pub(crate) fn joined_notice(joined: usize, extra: usize) -> Notice {
+fn joined_notice(joined: usize, extra: usize) -> Notice {
     Notice::information(format!(
         "pass order by region cuts {} of the {extra} at faces across the rotary axis and on \
-         surfaces hidden from the drive {FROM_WITHIN}: the tool leaves the main pass, cuts the \
-         extra pass and goes on from about where it left",
+         surfaces hidden from the drive from within the main passes: the tool leaves the main \
+         pass, cuts the extra pass and goes on from about where it left",
         crate::words::counted(joined, "pass", "passes")
     ))
     .about(topic::PASS_ORDER)
 }
 
-/// Whether one of a strategy's `notices` says that it cut extra passes from
-/// within the main ones.
-pub(crate) fn says_joined(notices: &[Notice]) -> bool {
-    notices
-        .iter()
-        .any(|n| n.topic.as_deref() == Some(topic::PASS_ORDER) && n.text.contains(FROM_WITHIN))
-}
-
-/// The note where that could not be kept, since an operation cut so is
-/// refused for `why` (SIM-08, NFR-07).
-pub(crate) fn kept_whole_note(why: &crate::PathError) -> Notice {
-    let why = match why {
-        crate::PathError::Refused { text, .. } => text.clone(),
-        other => other.to_string(),
-    };
+/// The note where that was not kept, `why` saying what comes of cutting some
+/// of the passes so (SIM-08, NFR-07).
+pub(crate) fn kept_whole_note(why: &str) -> Notice {
     Notice::information(format!(
         "no main pass is interrupted for the passes at faces across the rotary axis and on \
-         surfaces hidden from the drive: with some of them cut on the way, the operation could \
-         not be made ({why})"
+         surfaces hidden from the drive: with some of them cut on the way, {why}"
     ))
     .about(topic::PASS_ORDER)
 }
@@ -1707,6 +1697,7 @@ mod tests {
                 entry: EntryParameters::PLUNGE,
                 outside: None,
                 entered: true,
+                interrupted: &crate::params::Interrupted::default(),
             })
         })
     }
@@ -1905,36 +1896,45 @@ mod tests {
                 .collect(),
             ..Pass::default()
         };
-        // Whether a contour at `x` is cut from within the spiral.
-        let joins = |e: EntryParameters, x: f64| {
+        // Whether a contour from `x` on, `long`, is cut from within the spiral.
+        let joins = |e: EntryParameters, x: f64, long: f64| {
             joining_on(&cone, |j| {
                 let main = along(&mut (0..=3_900).map(|k| {
                     let x = f64::from(k) / 100.0;
                     (x, 360.0 * x)
                 }));
-                let extra = along(&mut [(x, 90.0), (x + 0.5, 90.0)].into_iter());
+                let extra = along(&mut [(x, 90.0), (x + long, 90.0)].into_iter());
                 let group = Group {
                     passes: vec![extra],
                     either_way: true,
                 };
                 let j = Joining { entry: e, ..j };
                 let out = arrange(BY_REGION, vec![main], vec![group], (rates(), FAST), Some(j));
-                says_joined(&out.notes)
+                assert_eq!(j.interrupted.is_marked(), out.passes.len() > 2);
+                out.passes.len() > 2
             })
         };
         let ramp = entry(EntryStyle::Ramp, 3.0);
         let plunge = entry(EntryStyle::Plunge, 3.0);
-        assert!(joins(plunge, 4.0) && joins(plunge, 38.0));
-        assert!(joins(ramp, 4.0));
-        assert!(!joins(ramp, 38.0));
-        // With the steeper ramp and the plunge there allowed, the entry is
-        // made, so nothing stands in the way.
-        let eased = EntryParameters {
+        assert!(joins(plunge, 4.0, 2.0) && joins(plunge, 38.0, 2.0));
+        assert!(joins(ramp, 4.0, 2.0));
+        assert!(!joins(ramp, 30.0, 2.0) && !joins(ramp, 38.0, 2.0));
+        // With a steeper ramp there allowed the entry is made, so nothing
+        // stands in the way, until its legs are shorter than the tool's
+        // radius: that is a plunge, for which a tool that cannot cut straight
+        // down is refused (TL-04). So is a plunge where no ramp fits, and a
+        // ramp over a contour shorter than the radius.
+        let steeper = EntryParameters {
             steeper_near_axis: true,
+            ..ramp
+        };
+        let plunged = EntryParameters {
             allow_single_point_plunge: true,
             ..ramp
         };
-        assert!(joins(eased, 38.0));
+        assert!(joins(steeper, 30.0, 2.0) && !joins(steeper, 38.0, 2.0));
+        assert!(!joins(plunged, 30.0, 2.0) && !joins(plunged, 38.0, 2.0));
+        assert!(joins(plunge, 4.0, 0.5) && !joins(ramp, 4.0, 0.5));
     }
 
     #[test]

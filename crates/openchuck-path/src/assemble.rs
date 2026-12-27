@@ -2013,7 +2013,9 @@ impl<'a> LinkTest<'a> {
     /// Whether the operation's own entry can be made into a pass with
     /// `points` and `rapids`, should the tool have to lift to it: the entry
     /// itself is made, with its settings and every check of its own, and
-    /// thrown away (OP-11, NFR-07). The stock is what the operation was
+    /// thrown away (OP-11, NFR-07). An entry that comes to a straight plunge
+    /// into the stock is none: a tool that cannot cut straight down is
+    /// refused for it (TL-04). The stock is what the operation was
     /// given, which is no less than what the passes before leave.
     pub(crate) fn may_enter(&self, points: &[CutPoint], rapids: &[usize]) -> bool {
         if self.in_the_cut.plunges() {
@@ -2053,6 +2055,7 @@ impl<'a> LinkTest<'a> {
         self.entry
             .enter(&mut b, self.input, stock, &self.common, 0, &points, rapids)
             .is_ok()
+            && b.straight_plunges.is_empty()
     }
 
     /// Whether the operation's entry lets the tool go from `p` to `q` in the

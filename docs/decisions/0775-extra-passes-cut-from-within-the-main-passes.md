@@ -30,10 +30,12 @@ flowchart TD
   N -- yes --> J
   N -- no --> R[In runs, placed as by 0520]
   J --> A[Assembly proves each link in full, and lifts where it cannot]
-  A --> F{Refused?}
+  A --> F{Refused, or a ramp that comes to a straight plunge?}
   F -- first time --> G[Again, joining only where the entry fits every piece]
   G --> F
   F -- again --> W[Again, every main pass whole]
+  W --> H{Refused, or a plunge there too, and an earlier try gave a path?}
+  H -- yes --> K[That path, the plunges are not for the order]
 ```
 
 1. **An extra pass is cut from within a main pass** where the tool can go there and back without lifting. The tool leaves the main pass, cuts the extra pass, and goes on from the same place or from one it passed shortly before. The places are up to a quarter of a tool radius apart, and the ones taken cost least time for the two links and the moves cut twice. If that takes longer than lifting out to the clearance and back, the pass is not joined.
@@ -42,7 +44,12 @@ flowchart TD
 4. **Two contours beside each other may be cut as a pair**, down one and back along the other, where that is quicker, or where one end of each lies too deep between thin boughs for a link.
 5. **What cannot be joined is placed as by 0520**, a hidden area's passes now in runs that lie within a link's reach, not all as one group.
 6. **Only where a link may stay low.** With **Retract to the clearance**, and with **Tangent arc** entry, which keeps an arc into every pass (0773), every link lifts, so interrupting a main pass would only add lifts and arcs in the middle of it. **After main passes** is unchanged too. With **Ramp** or **Descending helix** entry a link goes down no more steeply than the ramp angle (0773). The search and the assembly ask that by the same test, each way on its own: a pass a little below the main one may be reached too steeply and left easily. Nor is a main pass left across a held region, where the assembly lifts. With **Ramp** entry a main pass is cut only into pieces long enough to ramp into, ten tolerances or the tool radius (0543), so that a link that lifts after all does not make the operation refuse a piece it made itself.
-7. **Joining never refuses an operation that can be made without it.** Where a link lifts after all, the tool enters the rest of the main pass, or the extra pass, anew. A **Descending helix** may have no room there beside a wall, and a **Ramp** near the rotary axis may need more than its 10 turns' length; either refuses the whole operation (0026, 0695). So an operation that is refused with passes joined is made again, now joining only where the entry itself, with its own settings and checks, can be made on trial into every piece of the main pass and into every extra pass as it is then cut, from the other end where it is turned round. If it is still refused, it is made with every main pass whole, as with 0520, and a note gives the reason. The trial is not made at first, because it would lose passes that need no entry: a turn against a shoulder never has room for a helix, so by itself it is refused, but from within the main pass the tool goes on to it in the cut.
+7. **Joining never refuses an operation that can be made without it.** Where a link lifts after all, the tool enters the rest of the main pass, or the extra pass, anew. There are three ways that can refuse the whole operation:
+   - **The entry does not fit.** A **Descending helix** may have no room there beside a wall, and a **Ramp** near the rotary axis may need more than its 10 turns' length (0026, 0695).
+   - **The ramp is really a plunge.** Over a stretch shorter than the tool's radius, near the axis, or with **Plunge where no ramp fits**, the tool goes straight down into the stock. The path is made, but an operation whose tool cannot cut straight down is refused for it (0543, 0544).
+   - **The strategy itself refuses.** The pieces and the moves cut twice add points, which **Limit tool load** counts against **Most points for layers**.
+
+   So an operation with passes joined that is refused, or whose **Ramp** entry has such a plunge, is made again. Passes are then joined only where the entry itself, with its own settings and checks, can be made on trial, with no plunge, into every piece of the main pass and into every extra pass as it is then cut, from the other end where it is turned round. If that is no better, the operation is made with every main pass whole, as with 0520, and a note gives the reason. If that is refused, or has a plunge as well, the plunges are not for the order, and the first path that was made stands. The library does not know whether the tool can cut straight down, so it does this for every tool. With **Plunge** entry there is nothing to try, and the second step is left out. The trial is not made at first, because it would lose passes that need no entry: a turn against a shoulder never has room for a helix, so by itself it is refused, but from within the main pass the tool goes on to it in the cut.
 8. **The user is told** how many of the extra passes were joined. The note of 0520 on where the rest go then speaks of "the other" passes. The note on hidden surfaces (0368, 0660) no longer says that their passes come "after the main ones", nor does the description of **Largest lean on hidden surfaces**: by region that is not so.
 
 Two rules of 0773 for links are eased, in every operation that has such links:
@@ -87,9 +94,11 @@ Before (`main` at bc7662f9) and after. Machining times are the program's own est
 | Baluster, helical | 89 → 89 | 12 → 12 | 147 → 147 | 6 → 6 | 4,542 → 4,542 |
 | Crankshaft, axial | 1,103 → 1,053 | 752 → 802 | 7,462 → 7,462 | 857 → 857 | 6,230 → 6,128 |
 
-**With a ramp entry** the crankshaft's simultaneous finish lifts 11 times and takes 1,783 s. When the search did not yet ask the ramp angle it lifted 15 times and took 1,838 s. The figures above are for plunge entry with no lead angle.
+**With a ramp entry** the crankshaft's simultaneous finish lifts 11 times and takes 1,783 s. When the search did not yet ask the ramp angle it lifted 15 times and took 1,838 s. The figures above are for plunge entry with no lead angle. At least one ramp there came to a straight plunge into stock, so with item 7 the path is made again: on `main` at fa95e6f9 it lifts 11 times and takes 1,817 s, where the path with the plunge took 1,732 s.
 
 **Holding turns near the rotary axis to the stock** (item 10) costs some lifts. While a very short link was measured at the tip alone, the semi-finish lifted 95 times and took 5,827 s, and Trunk and loop 106 times and 1,715 s.
+
+**On `main` at fa95e6f9**, which plans the layers of **Limit tool load** anew (decision 0774), the finishes of the two crankshafts and the baluster take a little less time than above (1,532 s, 12,563 s and 4,533 s), with the same lifts. Item 7 does not change them, nor any operation of the owner's project.
 
 What they show:
 
@@ -102,7 +111,7 @@ What they show:
 ## Consequences
 
 - Programs change for helical finishing, simultaneous finishing and rest machining with **By region** and **Stay low where clear**, the defaults for a new operation. Through items 9 and 10, programs of any other operation with links that stay down may change too.
-- An operation refused with passes joined takes two or three times as long to generate, or to be refused, since it is made again.
+- An operation that is refused with passes joined, or whose ramps come to a straight plunge, takes two or three times as long to generate, or to be refused, since it is made again. With a tool that can cut straight down that is more than it needs, and it may have fewer passes joined.
 - No new setting and no project schema change.
 
 ## Verification
@@ -117,8 +126,10 @@ What they show:
 | No main pass is interrupted with Tangent arc entry, in any strategy with a pass order | `req_op_11_req_op_14_only_an_entry_that_may_stay_down_joins`, `req_op_14_req_op_11_no_main_pass_is_interrupted_with_tangent_arc_entry` |
 | With a ramp or a helix no main pass is left for a link steeper than the ramp angle, in or out, and a pair is cut the way round that is not | `req_op_11_req_op_14_no_main_pass_is_left_for_a_link_steeper_than_the_ramp`, `req_op_11_req_op_14_a_pair_is_cut_the_way_the_ramp_allows` |
 | No piece of a main pass is too short to ramp into | `req_op_11_req_nfr_07_no_piece_of_a_main_pass_is_too_short_to_ramp_into` |
-| A piece or an extra pass that no helix fits into beside a wall, or no ramp near the rotary axis, is not made when the entries are tried | `req_op_11_req_nfr_07_a_pass_no_helix_fits_into_is_not_made_by_joining`, `req_op_11_req_nfr_07_a_spiral_is_not_gone_on_with_where_no_ramp_fits` |
+| A piece or an extra pass that no helix fits into beside a wall, or no ramp near the rotary axis, or only one that is a plunge, is not made when the entries are tried | `req_op_11_req_nfr_07_a_pass_no_helix_fits_into_is_not_made_by_joining`, `req_op_11_req_nfr_07_a_spiral_is_not_gone_on_with_where_no_ramp_fits` |
 | An operation refused with passes joined is made again, with the entries tried and then with the main passes whole; the user is told | `req_nfr_07_req_op_11_req_sim_08_joining_passes_never_refuses_an_operation` |
+| So is one that the strategy refuses itself | `req_nfr_07_joining_passes_never_makes_a_strategy_refuse_the_operation` |
+| So is one with a straight plunge that whole main passes do not have; where they have one too, or are refused, the first path stands | `req_nfr_07_req_tl_04_joining_passes_adds_no_straight_plunge` |
 | A turn no helix fits into is still cut where the tool goes on to it in the cut | `req_op_11_req_nfr_07_a_turn_no_helix_fits_into_is_cut_in_the_cut` |
 | No main pass is left over a held region | `req_op_14_req_op_12_no_main_pass_is_left_over_a_held_region` |
 | A contour with a lead angle keeps its direction | `req_op_15_req_op_20_a_contour_with_a_lead_angle_is_not_turned_round` |
@@ -128,7 +139,7 @@ What they show:
 | The gap query's own error does not lift a link, and a real difference still does; only a very short link is spared the stock check | `req_op_14_req_op_12_the_gap_query_s_own_error_does_not_lift_a_link`, `req_op_14_req_op_12_ends_that_leave_a_little_less_alike_stay_down`, `req_op_14_req_op_29_a_very_short_link_is_not_held_to_the_stock_beside_it`, `req_op_14_req_op_29_a_turn_near_the_axis_is_held_to_the_stock` |
 | The same output at any thread count | `req_gc_07_req_nfr_06_joined_passes_are_identical_at_1_2_and_n_threads` |
 
-**Existing tests.** All of `openchuck-path` (1,531 tests) and of `openchuck-app` and `openchuck-cli` (1,312 tests) pass in the default profile, golden programs included and unchanged.
+**Existing tests.** All of `openchuck-path` (1,540 tests) and of `openchuck-app` and `openchuck-cli` (1,313 tests), on `main` at fa95e6f9, pass in the default profile, golden programs included and unchanged.
 
 **Coverage**, before the rules for the entry and the lead angle were added: 951 of the 1,001 changed lines that hold code (95%), from the unit tests of `order` and `assemble`, `tests/pass_order.rs` and `tests/stay_down_links.rs` alone, so a lower bound. Half of the rest is the call in `rest.rs`, which the rest machining tests reach, and the parts of a test's stand-in surface that are not asked for; the others are answers to missing points or a move that cannot be sampled (NFR-07).
 

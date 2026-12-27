@@ -171,6 +171,33 @@ pub struct Parameters {
     /// value, but set by [`crate::strategy::generate`] when it makes an
     /// operation again.
     joins: Joins,
+    /// Set by the strategy once it has interrupted one.
+    interrupted: Interrupted,
+}
+
+/// A mark that a strategy has interrupted a main pass for an extra one. It
+/// is shared by the copies of the [`Parameters`] a run is made with, so the
+/// mark is there also where the strategy then refuses the operation
+/// (decision record 0775; NFR-07). It says nothing about the values.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Interrupted(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Interrupted {
+    /// Marks it.
+    pub(crate) fn mark(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether it is marked.
+    pub(crate) fn is_marked(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl PartialEq for Interrupted {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// Where a main pass may be interrupted for an extra one, for an operation
@@ -218,6 +245,7 @@ impl ParameterSchema {
         Ok(Parameters {
             values: out,
             joins: Joins::default(),
+            interrupted: Interrupted::default(),
         })
     }
 }
@@ -399,10 +427,12 @@ pub fn parse_angles(text: &str) -> std::result::Result<Vec<f64>, String> {
 }
 
 impl Parameters {
-    /// The same values, with main passes interrupted only as `joins` says.
+    /// The same values for a new run, with main passes interrupted only as
+    /// `joins` says and none interrupted yet.
     pub(crate) fn with_joins(&self, joins: Joins) -> Self {
         Self {
             joins,
+            interrupted: Interrupted::default(),
             ..self.clone()
         }
     }
@@ -410,6 +440,11 @@ impl Parameters {
     /// Where a main pass may be interrupted.
     pub(crate) fn joins(&self) -> Joins {
         self.joins
+    }
+
+    /// The mark that a main pass has been interrupted.
+    pub(crate) fn interrupted(&self) -> &Interrupted {
+        &self.interrupted
     }
 
     /// The list of angles called `name`, in degrees.
