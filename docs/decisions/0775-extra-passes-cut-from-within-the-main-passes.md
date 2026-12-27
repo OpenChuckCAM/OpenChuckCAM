@@ -55,6 +55,60 @@ The assembly still proves every link over its whole length and lifts where it ca
 | --- | --- |
 | Return to the place the tool left | Tried first. A contour along a bough ends far from where it starts, so the way back lifted: more lifts than before |
 | **Leave near one end, go on near the other** | Taken. A few millimetres are cut twice |
-| Turn only as far round as the face goes | Tried. Many of the 42 turns are at walls that stand square to the axis over a short arc only. On the roughed stock the semi-finish took 5,581 s in place of 5,842 s, but with 168 lifts in place of 98. It changes what is cut, not the order. Left to the owner: OI-2372 |
+| Turn only as far round as the face goes | Tried. Many of the 42 turns are at walls that stand square to the axis over a short arc only. On the roughed stock the semi-finish took 5,581 s in place of 5,842 s, but with 168 lifts in place of 98 (an earlier build of this change). It changes what is cut, not the order. Left to the owner: OI-2372 |
 | Drive visible and hidden surfaces as one (OI-1450) | Deferred by the owner; a new strategy, not a change of order |
 
+## Figures
+
+Before (`main` at bc7662f9) and after. Machining times are the program's own estimate. *X between cuts* is the travel along X at the rapid rate. *Sweeps* is how often the tool sets off along X the other way for 10 mm or more, the retraces the owner asked to look for. Every line is in [the archive folder](../archive/0775-extra-passes-within-main-passes/README.md).
+
+**The owner's project of #1167:**
+
+| Operation | Lifts | Links that stay down | X between cuts, mm | Sweeps | Machining, s |
+| --- | --- | --- | --- | --- | --- |
+| End facing | 84 → 84 | 0 → 0 | 0 → 0 | 0 → 0 | 524 → 524 |
+| Rough | 1,382 → 1,367 | 603 → 611 | 17,849 → 17,846 | 1,090 → 1,090 | 8,482 → 8,471 |
+| **Semi-finish** (simultaneous) | **234 → 95** | 106 → 432 | **438 → 117** | **11 → 3** | 6,091 → 5,827 |
+| Boughs (face flow) | 26 → 26 | 1 → 1 | 172 → 172 | 282 → 282 | 2,320 → 2,320 |
+| Trunk and loop (simultaneous) | 117 → 106 | 123 → 150 | 115 → 116 | 1 → 1 | 1,780 → 1,715 |
+
+**Other parts** (plunge entry):
+
+| Part and operation | Lifts | Links that stay down | X between cuts, mm | Sweeps | Machining, s |
+| --- | --- | --- | --- | --- | --- |
+| Crankshaft, simultaneous | 14 → 12 | 1 → 12 | 100 → 2 | 5 → 1 | 1,672 → 1,583 |
+| Blisk, simultaneous | 566 → 412 | 20 → 470 | 625 → 391 | 12 → 5 | 12,953 → 12,314 |
+| Crankshaft, helical | 1,387 → 1,384 | 50 → 51 | 163 → 171 | 3 → 3 | 12,724 → 12,651 |
+| Baluster, helical | 89 → 89 | 12 → 12 | 147 → 147 | 6 → 6 | 4,542 → 4,542 |
+| Crankshaft, axial | 1,103 → 1,035 | 752 → 820 | 7,462 → 7,461 | 857 → 857 | 6,230 → 6,094 |
+
+What they show:
+
+- **The semi-finish no longer has a second pass over the part.** The tool still turns back along X three times, for the passes that could not be joined.
+- **The other operations of the project.** Trunk and loop never had a second pass. Rough and Boughs turn back often because their pattern is rows or layers along X; this change does not touch that order.
+- **The crankshaft's helical finish joins nothing.** Its turns are arcs between the webs, and going back to the helix from their far end would cut most of a turn twice. Its cutting time falls by 55 s only because **Limit tool load** adds its relief by the stock standing at the time; with that off the cutting takes 4,173 and 4,175 s.
+- **A little is cut twice**: the semi-finish cuts for 5,359 s in place of 5,264 s, the blisk for 10,518 s in place of 10,039 s, each less than the time saved on lifts.
+- **Generation takes longer.** The semi-finish alone on a quiet machine: 286 → 322 s, single runs.
+
+## Consequences
+
+- Programs change for helical finishing, simultaneous finishing and rest machining with **By region** and **Stay low where clear**, the defaults for a new operation. Through items 8 and 9, programs of any other operation with links that stay down may change too.
+- No new setting and no project schema change.
+
+## Verification
+
+26 and 27 Dec 2026, a 4-core Linux container.
+
+| What must hold | Tests (`openchuck-path`) |
+| --- | --- |
+| Every place cut in the old order is still cut, with fewer lifts and less time; the user is told | `req_op_14_req_op_12_req_sim_08_low_links_cut_the_extra_passes_from_within_the_main_ones` |
+| A pass is cut from the middle of a main pass; a contour is left for at one end and come back from at the other; two are cut as a pair | `req_op_14_req_op_12_an_extra_pass_is_cut_from_within_the_main_pass`, `req_op_14_req_op_12_a_contour_is_left_for_at_one_end_and_come_back_from_at_the_other`, `req_op_14_two_contours_side_by_side_are_cut_down_one_and_back_along_the_other` |
+| A turn keeps its way round and starts beside the main pass | `req_op_15_a_turn_starts_where_the_main_pass_comes_by`, `req_op_14_req_op_04_a_turn_at_a_shoulder_is_cut_as_the_helix_comes_by` |
+| Nothing is joined through a wall, or where a lift is quicker | `req_op_12_req_nfr_12_a_pass_behind_a_wall_is_not_joined`, and the second test above |
+| What is left goes beside its region in runs; bad input changes nothing | `req_op_14_passes_that_cannot_be_joined_go_beside_their_region_in_runs`, `req_nfr_07_joining_with_a_bad_feed_or_no_points_changes_nothing` |
+| The gap query's own error does not lift a link, and a real difference still does; only a very short link is spared the stock check | `req_op_14_req_op_12_the_gap_query_s_own_error_does_not_lift_a_link`, `req_op_14_req_op_29_a_very_short_link_is_not_held_to_the_stock_beside_it` |
+| The same output at any thread count | `req_gc_07_req_nfr_06_joined_passes_are_identical_at_1_2_and_n_threads` |
+
+**Simulation** of the owner's rough and semi-finish, `openchuck-cli simulate`, 0.1 mm cell. The most material left is the same, 0.7995 mm at the same point, and there is no overcut before or after. The heaviest cut of the semi-finish goes from 1.83 to 3.54 mm² (the limit is 6.35), with no stretch over it.
+
+**Not verified:** nothing was cut on a machine. Only the owner's rough and semi-finish were simulated, not the other parts.

@@ -2005,7 +2005,7 @@ impl<'a> LinkTest<'a> {
             * p.tip.y.hypot(p.tip.z).max(q.tip.y.hypot(q.tip.z));
         let apart = 0.25 * self.input.tool.cutting_radius();
         let samples = ((p.tip.distance(q.tip) + turn) / apart).ceil();
-        if !(samples <= MAX_LINK_SAMPLES as f64) {
+        if samples.is_nan() || samples > MAX_LINK_SAMPLES as f64 {
             return false;
         }
         let samples = samples.max(1.0) as usize;
@@ -4996,6 +4996,18 @@ mod tests {
         to: (f64, f64),
     ) -> (StayDown, f64) {
         let surface = crate::MeshSurface::new(block).unwrap();
+        link_on(&surface, &Pins(Vec::new()), across, leave, from, to)
+    }
+
+    /// As [`link_over`], on `surface` with `stock` left.
+    fn link_on(
+        surface: &dyn crate::surface::SurfaceSource,
+        stock: &Pins,
+        across: f64,
+        leave: f64,
+        from: (f64, f64),
+        to: (f64, f64),
+    ) -> (StayDown, f64) {
         let tags = openchuck_types::ir::PathTags {
             operation: "op".into(),
             setup: "setup".into(),
@@ -5008,10 +5020,9 @@ mod tests {
             (from.0, from.1, 0.0),
             (to.0, to.1, 0.0),
             |b, head, common| {
-                let stock = Pins(Vec::new());
                 let input = StrategyInput {
-                    surface: &surface,
-                    stock: &stock,
+                    surface,
+                    stock,
                     collision: &AcceptAll,
                     tool: b.profile,
                     rotary: b.rotary,
@@ -5026,7 +5037,7 @@ mod tests {
                     stock_to_leave: Millimetres(leave),
                     ..*common
                 };
-                let made = stay_down_link(b, &input, &stock, &common, &link_to(head, 40.0));
+                let made = stay_down_link(b, &input, stock, &common, &link_to(head, 40.0));
                 (made, b.segments.iter().map(|s| s.duration.0).sum())
             },
         )
@@ -5117,6 +5128,108 @@ mod tests {
         assert!(!link(&flat(), 10.3));
         let bump = both(flat(), &slab((1.6, 1.9), 10.0, 10.1));
         assert!(!link(&bump, 10.2));
+    }
+
+    /// A floor whose gap query takes the triangles' error off what it reads
+    /// past X 1, as on a STEP part, where it takes more off on one side of
+    /// the tool than on the other.
+    #[derive(Debug)]
+    struct ReadsLow {
+        part: crate::MeshSurface,
+        less: f64,
+        accuracy: f64,
+    }
+
+    impl crate::surface::SurfaceSource for ReadsLow {
+        fn bounds(&self) -> openchuck_types::geometry::Aabb {
+            self.part.bounds()
+        }
+
+        fn project(&self, point: Point3) -> Option<crate::surface::SurfacePoint> {
+            self.part.project(point)
+        }
+
+        fn cast_ray(
+            &self,
+            origin: Point3,
+            direction: openchuck_types::geometry::UnitVec3,
+            max_distance: f64,
+        ) -> Option<crate::surface::RayHit> {
+            self.part.cast_ray(origin, direction, max_distance)
+        }
+
+        fn tessellation(&self) -> &openchuck_types::mesh::TriangleMesh {
+            self.part.tessellation()
+        }
+
+        fn drop_tool(
+            &self,
+            profile: &openchuck_types::tool::RevolvedProfile,
+            line: &crate::cutter::ToolLine,
+        ) -> Option<crate::cutter::Contact> {
+            self.part.drop_tool(profile, line)
+        }
+
+        fn tool_gap(
+            &self,
+            profile: &openchuck_types::tool::RevolvedProfile,
+            line: &crate::cutter::ToolLine,
+            query: &crate::gap::GapQuery,
+        ) -> Option<crate::gap::ToolGap> {
+            self.part.tool_gap(profile, line, query).map(|mut g| {
+                if line.origin.x > 1.0 {
+                    g.lower -= self.less;
+                }
+                g
+            })
+        }
+
+        fn tool_gap_accuracy(&self) -> f64 {
+            self.accuracy
+        }
+    }
+
+    /// Decision record 0775: ends that both leave the stock to leave are
+    /// alike though the gap query reads one of them less by its own error.
+    /// It is allowed for no more than four tolerances (0.04 mm here), and
+    /// not where a dropped tool shows that less than the stock to leave,
+    /// less the tolerance, would be left on the way.
+    #[test]
+    fn req_op_14_req_op_12_the_gap_query_s_own_error_does_not_lift_a_link() {
+        let floor = || slab((-10.0, 10.0), 5.0, 10.0);
+        let link = |part: &_, less: f64, accuracy: f64| {
+            let surface = ReadsLow {
+                part: crate::MeshSurface::new(part).unwrap(),
+                less,
+                accuracy,
+            };
+            let none = Pins(Vec::new());
+            link_on(&surface, &none, 0.0, 0.2, (0.0, 10.2), (2.0, 10.2)).0 == StayDown::Made
+        };
+        assert!(link(&floor(), 0.03, 0.03));
+        // The same reading from a query without such an error is a real
+        // difference between the ends.
+        assert!(!link(&floor(), 0.03, 0.0));
+        assert!(!link(&floor(), 0.09, 0.09));
+        let bump = both(floor(), &slab((0.4, 0.7), 10.0, 10.03));
+        assert!(!link(&bump, 0.03, 0.03));
+    }
+
+    /// Decision record 0775: a link no longer than a quarter of the tool's
+    /// radius is not held to the stock its passes meet. A pin stands midway,
+    /// 0.998 mm across from a tool of radius 1 mm, so the tool brushes it
+    /// there and at neither end. The short link stays down; one 1 mm long
+    /// does not.
+    #[test]
+    fn req_op_14_req_op_29_a_very_short_link_is_not_held_to_the_stock_beside_it() {
+        let surface = crate::MeshSurface::new(&slab((-10.0, 10.0), 5.0, 10.0)).unwrap();
+        let link = |long: f64| {
+            let round = (0.998_f64 / 12.0).asin().to_degrees();
+            let pin = Pins(vec![(0.5 * long, round, 11.99, 12.0)]);
+            link_on(&surface, &pin, 0.0, 0.0, (0.0, 10.0), (long, 10.0)).0 == StayDown::Made
+        };
+        assert!(link(0.2));
+        assert!(!link(1.0));
     }
 
     /// A rib 0.06 mm thick across the way, standing 0.06 mm over the floor
