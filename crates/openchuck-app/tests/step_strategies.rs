@@ -29,7 +29,6 @@ use openchuck_app::project::{
     SelectionTarget, Setup, ToolSnapshot,
 };
 use openchuck_app::setup::{Millimetres, Stock, builtin};
-use openchuck_app::simulation::SimulationSettings;
 use openchuck_app::{Application, Command, PostSelection, Threads};
 use openchuck_geom::transform::{brep_placement, transform_brep};
 use openchuck_import::step::StepImporter;
@@ -2303,8 +2302,7 @@ fn req_op_12_req_sim_05_the_crankshaft_example_generates_and_simulates_without_e
     // the part 3 mm deep at the end of a pin (issue #1306), which the results
     // counted as an error; the tests of that fix use synthetic round pins.
     // An error of a simulation is material cut from the part, or removed by a
-    // rapid, deeper than one cell. The cell is 0.25 mm, not the default 0.1,
-    // to keep the test shorter: the overcut it guards against was 3 mm.
+    // rapid, deeper than one cell: the example's own, the default 0.1 mm.
     let dir = std::env::temp_dir().join(format!("openchuck-crank-example-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     copy_folder(
@@ -2313,10 +2311,6 @@ fn req_op_12_req_sim_05_the_crankshaft_example_generates_and_simulates_without_e
         &dir,
     );
     let mut app = Application::open(&dir, Threads::All).unwrap();
-    app.execute(Command::SetSimulation(SimulationSettings {
-        cell: Millimetres(0.25),
-    }))
-    .unwrap();
     let setup = app.project().setups().first().unwrap().id;
     let tool = |app: &Application, name: &str| {
         let found = app.project().tools().iter().find(|t| t.name == name);
@@ -2357,6 +2351,11 @@ fn req_op_12_req_sim_05_the_crankshaft_example_generates_and_simulates_without_e
         assert!(deep.is_empty(), "{}: {deep:?}", operation.operation);
     }
     let deviation = setup.deviation.as_ref().expect("compared with the part");
+    assert!(
+        (deviation.overcut_limit - 0.1).abs() < 1e-9,
+        "the example's cell is {} mm",
+        deviation.overcut_limit
+    );
     assert_eq!(
         deviation.overcut_count, 0,
         "overcut beyond {} mm, the worst {:?}",
