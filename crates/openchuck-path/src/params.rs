@@ -475,7 +475,8 @@ pub mod names {
     /// A ring or spiral ramp that would need more than 10 turns at the ramp
     /// angle uses a steeper angle (decision 0543 section 4, point 3).
     pub const RAMP_STEEPER_NEAR_AXIS: &str = "ramp_steeper_near_axis";
-    /// The steepest angle the steeper ramp near the axis may use.
+    /// The steepest angle the steeper ramp near the axis may use, and a
+    /// Limit tool load layer where the stock falls (decision record 0774).
     pub const RAMP_ANGLE_MAX: &str = "ramp_angle_max";
     /// Roughing rings round the rotary axis no wider than the face nub
     /// diameter are replaced by a plunge (decision 0543 section 4, point 3).
@@ -624,7 +625,7 @@ pub fn common_parameters() -> Vec<ParameterSpec> {
         ParameterSpec {
             name: RAMP_ANGLE_MAX.to_owned(),
             label: "Maximum ramp angle".to_owned(),
-            description: "The steepest angle the steeper ramp near the axis may use, and so the most depth per millimetre of travel it may take there. A value below the Ramp angle uses the Ramp angle.".to_owned(),
+            description: "The steepest angle the steeper ramp near the axis may use, and so the most depth per millimetre of travel it may take there. Also the steepest a Limit tool load layer of a finishing operation may go down into uncut material where the stock falls, whatever the Entry. A value below the Ramp angle uses the Ramp angle.".to_owned(),
             kind: ParameterKind::Number {
                 unit: Unit::Degrees,
                 min: Some(0.0),

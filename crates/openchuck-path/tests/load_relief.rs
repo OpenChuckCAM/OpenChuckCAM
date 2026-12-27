@@ -18,6 +18,7 @@ use openchuck_testkit::parts::{Cylinder, RadialPart};
 use openchuck_types::geometry::{Point3, UnitVec3};
 use openchuck_types::ir::{MoveKind, ToolPose};
 use openchuck_types::tool::ToolShape;
+use openchuck_types::units::Degrees;
 
 mod support;
 use rayon::prelude::*;
@@ -592,9 +593,9 @@ fn req_op_29_a_stock_read_by_rays_is_read_across_the_tool() {
     // CodeRabbit on #1136: where the stock answers no disc query, its depth
     // is read across the tool's disc, not only down its centre. A rib 1 mm
     // wide stands 2.7 mm over the stock beside it. The turns of the spiral
-    // up to 2 mm before the rib are relieved with the disc query, as the
-    // rib is under the tool's edge there and the zones of the turns line up
-    // (rule 4); read down the centre alone, they were not.
+    // just before the rib, with the rib under the tool's edge and not its
+    // centre, are cut in layers a share of the rib's height; read down the
+    // centre alone, they were not.
     let f = cylinder(13.5);
     let AnalyticStock::Cylinder { x_start, x_end, .. } = f.stock else {
         panic!("the fixture's stock is a cylinder");
@@ -621,7 +622,7 @@ fn req_op_29_a_stock_read_by_rays_is_read_across_the_tool() {
     let raised_before_the_rib = |path: &GeneratedPath| {
         path.group.segments.iter().any(|s| {
             s.kind == MoveKind::Cutting
-                && (12.6..=13.4).contains(&s.end.tip.x)
+                && (13.5..=14.9).contains(&s.end.tip.x)
                 && s.end.tip.y.hypot(s.end.tip.z) > 10.6
         })
     };
@@ -1098,4 +1099,81 @@ fn req_op_29_req_op_12_a_wider_shank_over_a_narrow_groove_keeps_its_layers() {
         deepest <= TOLERANCE + 2e-3,
         "a layer move cuts {deepest:.4} mm into the part"
     );
+}
+
+/// How far the tool tip stands above the top of `stock` at the end of each
+/// cutting move that is over the stock and off the part, mm: the stock is
+/// read over the tool's disc within a tenth of a diameter either way along X
+/// and round the part, how far ahead of taller stock a layer rises
+/// (decision record 0774).
+fn above_the_stock(f: &Fixture, stock: &dyn StockModel, path: &GeneratedPath) -> Vec<f64> {
+    let rotary = f.input().rotary;
+    path.group
+        .segments
+        .iter()
+        .filter(|s| s.kind == MoveKind::Cutting)
+        .filter(|s| s.end.tip.y.hypot(s.end.tip.z) > 10.0 + 2.0 * TOLERANCE)
+        .filter_map(|s| {
+            let turn = (0.3175_f64 / 10.0).to_degrees();
+            let top = [-turn, 0.0, turn]
+                .into_iter()
+                .map(|by| {
+                    let a = Degrees(s.end.a.value() + by);
+                    let at = rotary.to_model(rotary.to_axis(s.end.tip, s.end.a), a);
+                    stock
+                        .top_over_disc(at, rotary.tool_axis(a), 0.5 * 3.175 * 1.2 + TOLERANCE)
+                        .unwrap()
+                })
+                .fold(f64::NEG_INFINITY, f64::max);
+            // Beside the stock there is none to be above.
+            top.is_finite().then_some(-top)
+        })
+        .collect()
+}
+
+#[test]
+fn req_op_29_no_layer_runs_above_the_stock() {
+    // Issue #844, the owner's test of 26 Dec 2026: over a stretch deep in
+    // one place and shallow in another, the layers over the shallow stock
+    // ran up to 18 mm above it. Each layer is now a share of the stock at
+    // each point (decision record 0774). A square bar changes depth round
+    // the part, and a step half way along changes it along the part; every
+    // stock here is past the limit in both halves, so each pass is one
+    // stretch.
+    let f = cylinder(20.0);
+    let AnalyticStock::Cylinder { x_start, x_end, .. } = f.stock else {
+        panic!("the fixture's stock is a cylinder");
+    };
+    let square = |half: f64, from: f64, to: f64| {
+        AnalyticStock::Box(openchuck_types::geometry::Aabb {
+            min: Point3::new(from, -half, -half),
+            max: Point3::new(to, half, half),
+        })
+    };
+    let round = |radius: f64, from: f64, to: f64| AnalyticStock::Cylinder {
+        radius,
+        x_start: from,
+        x_end: to,
+    };
+    for (name, stock) in [
+        ("square", Stepped(vec![square(13.0, x_start, x_end)])),
+        (
+            "stepped",
+            Stepped(vec![round(13.0, x_start, x_end), round(19.0, 15.0, x_end)]),
+        ),
+    ] {
+        for s in STRATEGIES {
+            let mut values = limited(4.0);
+            values.push(("stepover", ParameterValue::Number(2.5)));
+            let path = made_in(&f, &stock, s, &values);
+            let above = above_the_stock(&f, &stock, &path);
+            assert!(above.len() > 100, "{name}, {}: no layers", s.name());
+            let worst = above.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            assert!(
+                worst <= 2.0 * TOLERANCE,
+                "{name}, {}: {worst} mm above the stock",
+                s.name()
+            );
+        }
+    }
 }

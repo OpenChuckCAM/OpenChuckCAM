@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 690" width="760" height="690" font-family="sans-serif" font-size="12">
+  <title>Layers raised by equal steps, layers that are a share of the stock, and how a layer meets a step in the stock</title>
+  <rect width="760" height="690" fill="#ffffff"/>
+  <!-- 1: before -->
+  <text x="20" y="22" font-size="14" font-weight="bold">1. Before: every layer raised by the deepest stock's share</text>
+  <polygon points="20,200 20,80 200,80 420,170 740,170 740,200" fill="#f3e6b3" stroke="#a88a1e"/>
+  <polygon points="20,215 740,215 740,200 20,200" fill="#e3d9c6" stroke="#444"/>
+  <text x="30" y="212" font-size="11">part</text>
+  <line x1="20" y1="110" x2="740" y2="110" stroke="#c62828" stroke-width="2"/>
+  <line x1="20" y1="140" x2="740" y2="140" stroke="#c62828" stroke-width="2"/>
+  <line x1="20" y1="170" x2="740" y2="170" stroke="#c62828" stroke-width="2"/>
+  <line x1="20" y1="200" x2="740" y2="200" stroke="#1f5fa8" stroke-width="3"/>
+  <text x="40" y="70">stock, deep here</text><text x="560" y="190">stock, shallow here</text>
+  <text x="440" y="100" fill="#c62828">layers in the air above the stock</text>
+  <!-- 2: after -->
+  <text x="20" y="255" font-size="14" font-weight="bold">2. Now: every layer is the same share of the stock at each point</text>
+  <polygon points="20,430 20,310 200,310 420,400 740,400 740,430" fill="#f3e6b3" stroke="#a88a1e"/>
+  <polygon points="20,445 740,445 740,430 20,430" fill="#e3d9c6" stroke="#444"/>
+  <text x="30" y="442" font-size="11">part</text>
+  <polyline points="20,340 200,340 420,407.5 740,407.5" fill="none" stroke="#2e7d32" stroke-width="2"/>
+  <polyline points="20,370 200,370 420,415 740,415" fill="none" stroke="#2e7d32" stroke-width="2"/>
+  <polyline points="20,400 200,400 420,422.5 740,422.5" fill="none" stroke="#2e7d32" stroke-width="2"/>
+  <line x1="20" y1="430" x2="740" y2="430" stroke="#1f5fa8" stroke-width="3"/>
+  <text x="40" y="300">top of the stock, depth d</text>
+  <text x="440" y="340" fill="#2e7d32">layers at 3/4, 2/4 and 1/4 of d</text>
+  <text x="440" y="358" fill="#1f5fa8">then the pass itself</text>
+  <text x="440" y="376">the most any layer takes: d/4, never more than allowed</text>
+  <!-- 3: a step -->
+  <text x="20" y="485" font-size="14" font-weight="bold">3. Beside a step in the stock (one layer, tool going right)</text>
+  <polygon points="20,650 20,510 300,510 300,590 740,590 740,650" fill="#f3e6b3" stroke="#a88a1e"/>
+  <polygon points="20,665 740,665 740,650 20,650" fill="#e3d9c6" stroke="#444"/>
+  <text x="30" y="662" font-size="11">part</text>
+  <polyline points="20,557 300,557 312,590 640,617 740,617" fill="none" stroke="#2e7d32" stroke-width="2.5"/>
+  <text x="325" y="560">down beside the step, through air only,</text>
+  <text x="325" y="576">to what is cut already</text>
+  <text x="400" y="640">then into the material no steeper than the Maximum ramp angle</text>
+  <text x="30" y="535">stock</text>
+  <text x="20" y="683">The next traverse, coming back, cuts what the ramp left.</text>
+</svg>

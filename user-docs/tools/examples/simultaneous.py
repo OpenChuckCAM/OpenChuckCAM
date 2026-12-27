@@ -8,7 +8,7 @@ testdata/examples/crankshaft-simultaneous/generate.py. The click positions belon
 of the build they were taken with, at 1920 x 1080; change them and the page together.
 
 Note (Dec 2026): the positions below are those of the current Inspector, but on the current build the
-example gives a different run from the one the pictures show (107,470 moves, 0 errors and 6 warnings);
+example gives a different run from the one the pictures show (106,835 moves, 0 errors and 6 warnings);
 the page's text and table already describe the current run. See OI-2362 before re-capturing, and
 update the captions and alt texts with the pictures.
 """
