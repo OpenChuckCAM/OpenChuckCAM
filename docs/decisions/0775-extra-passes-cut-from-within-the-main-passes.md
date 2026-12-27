@@ -104,10 +104,14 @@ What they show:
 | Every place cut in the old order is still cut, with fewer lifts and less time; the user is told | `req_op_14_req_op_12_req_sim_08_low_links_cut_the_extra_passes_from_within_the_main_ones` |
 | A pass is cut from the middle of a main pass; a contour is left for at one end and come back from at the other; two are cut as a pair | `req_op_14_req_op_12_an_extra_pass_is_cut_from_within_the_main_pass`, `req_op_14_req_op_12_a_contour_is_left_for_at_one_end_and_come_back_from_at_the_other`, `req_op_14_two_contours_side_by_side_are_cut_down_one_and_back_along_the_other` |
 | A turn keeps its way round and starts beside the main pass | `req_op_15_a_turn_starts_where_the_main_pass_comes_by`, `req_op_14_req_op_04_a_turn_at_a_shoulder_is_cut_as_the_helix_comes_by` |
-| Nothing is joined through a wall, or where a lift is quicker | `req_op_12_req_nfr_12_a_pass_behind_a_wall_is_not_joined`, and the second test above |
+| Nothing is joined through a wall, to an end no link may reach, or where a lift is quicker | `req_op_12_req_nfr_12_a_pass_behind_a_wall_is_not_joined`, `req_op_14_req_op_12_no_main_pass_is_left_for_an_end_no_link_may_reach`, and the second test above |
 | What is left goes beside its region in runs; bad input changes nothing | `req_op_14_passes_that_cannot_be_joined_go_beside_their_region_in_runs`, `req_nfr_07_joining_with_a_bad_feed_or_no_points_changes_nothing` |
 | The gap query's own error does not lift a link, and a real difference still does; only a very short link is spared the stock check | `req_op_14_req_op_12_the_gap_query_s_own_error_does_not_lift_a_link`, `req_op_14_req_op_29_a_very_short_link_is_not_held_to_the_stock_beside_it` |
 | The same output at any thread count | `req_gc_07_req_nfr_06_joined_passes_are_identical_at_1_2_and_n_threads` |
+
+**Existing tests.** All of `openchuck-path` (1,513 tests) and of `openchuck-app` and `openchuck-cli` (1,312 tests) pass in the default profile, golden programs included and unchanged. After those runs only the wording of the note and tests changed; the tests of `order`, `assemble`, `pass_order.rs` and `stay_down_links.rs` were run again.
+
+**Coverage:** 951 of the 1,001 changed lines that hold code (95%), from the unit tests of `order` and `assemble`, `tests/pass_order.rs` and `tests/stay_down_links.rs` alone, so a lower bound. Half of the rest is the call in `rest.rs`, which the rest machining tests reach, and the parts of a test's stand-in surface that are not asked for; the others are answers to missing points or a move that cannot be sampled (NFR-07).
 
 **Simulation** of the owner's rough and semi-finish, `openchuck-cli simulate`, 0.1 mm cell. The most material left is the same, 0.7995 mm at the same point, and there is no overcut before or after. The heaviest cut of the semi-finish goes from 1.83 to 3.54 mm² (the limit is 6.35), with no stretch over it.
 

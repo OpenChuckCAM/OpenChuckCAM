@@ -285,9 +285,10 @@ pub(crate) fn arrange(
     let rest = by_region(main, groups, rates, feed);
     let note = (joined > 0).then(|| {
         Notice::information(format!(
-            "{joined} of the {extra} passes at faces across the rotary axis and on surfaces \
-             hidden from the drive are cut as the main passes reach them (pass order by region): \
-             the tool leaves the main pass, cuts the extra pass and goes on from about where it left"
+            "pass order by region cuts {} of the {extra} at faces across the rotary axis and on \
+             surfaces hidden from the drive from within the main passes: the tool leaves the main \
+             pass, cuts the extra pass and goes on from about where it left",
+            crate::words::counted(joined, "pass", "passes")
         ))
         .about(topic::PASS_ORDER)
     });
@@ -1596,7 +1597,7 @@ mod tests {
         assert_eq!(starts, [true, false, false]);
         // The user is told (SIM-08).
         assert!(
-            out.notes[0].text.starts_with("1 of the 1 passes"),
+            out.notes[0].text.contains("cuts 1 pass of the 1 at faces"),
             "{:?}",
             out.notes
         );
@@ -1668,7 +1669,37 @@ mod tests {
             true,
         );
         assert_eq!(out.passes, vec![main[0].clone(), extra]);
-        assert!(!out.notes.iter().any(|n| n.text.contains("of the 1 passes")));
+        assert!(!out.notes.iter().any(|n| n.text.contains("from within")));
+    }
+
+    #[test]
+    fn req_op_14_req_op_12_no_main_pass_is_left_for_an_end_no_link_may_reach() {
+        // The far end stands 0.05 mm in the part, five times the tolerance:
+        // the assembly refuses any link to it, so leaving the main pass for
+        // it would only add a lift.
+        let main = || vec![on_top(&[(0.0, 0.0), (40.0, 0.0)])];
+        let mut extra = on_top(&[(20.0, 1.0), (21.0, 1.0)]);
+        assert_eq!(
+            joined(&[], main(), vec![extra.clone()], true).passes.len(),
+            3
+        );
+        extra.points[1].tip.z -= 0.05;
+        assert_eq!(
+            joined(&[], main(), vec![extra.clone()], true).passes.len(),
+            2
+        );
+        // Nor for a whole turn that stands so all round.
+        let mut turn = on_top(&[(20.0, 1.0), (21.0, 1.0), (20.0, 1.0)]);
+        turn.points[2].a = Degrees(360.0);
+        assert!(is_turn(&turn));
+        assert_eq!(
+            joined(&[], main(), vec![turn.clone()], false).passes.len(),
+            3
+        );
+        for p in &mut turn.points {
+            p.tip.z -= 0.05;
+        }
+        assert_eq!(joined(&[], main(), vec![turn], false).passes.len(), 2);
     }
 
     #[test]

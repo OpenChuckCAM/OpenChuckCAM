@@ -240,7 +240,7 @@ fn places(path: &GeneratedPath) -> BTreeSet<[i64; 4]> {
 fn says_joined(path: &GeneratedPath) -> bool {
     path.notices
         .iter()
-        .any(|n| n.text.contains("are cut as the main passes reach them"))
+        .any(|n| n.text.contains("from within the main passes"))
 }
 
 /// How often the tool leaves the cut at the machine's rapid rate.
