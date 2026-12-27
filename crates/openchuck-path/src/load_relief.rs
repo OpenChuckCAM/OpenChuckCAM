@@ -20,8 +20,8 @@ use openchuck_types::units::Degrees;
 use crate::error::{PathError, Result};
 use crate::notice::{Notice, topic};
 use crate::params::{
-    DEFAULT_RAMP_ANGLE, ParameterKind, ParameterSchema, ParameterSpec, ParameterValue, Parameters,
-    Unit, names,
+    DEFAULT_RAMP_ANGLE, DEFAULT_RAMP_ANGLE_MAX, ParameterKind, ParameterSchema, ParameterSpec,
+    ParameterValue, Parameters, Unit, names,
 };
 use crate::rotary::{AxisPosition, RotaryMapping};
 use crate::stock::StockModel;
@@ -370,12 +370,6 @@ pub fn layer_count(deepest: f64, allowed: f64) -> usize {
 /// more is refused with the setting to change (NFR-07).
 pub const MOST_LAYERS: usize = 10_000;
 
-/// The steepest fall of a layer along the tool's travel, rise over run, that
-/// the tool follows down at the depth it has: 60 degrees. A steeper fall is
-/// a step in the stock, and the tool ramps into the stock below it (decision
-/// record 0774).
-const STEEPEST_FOLLOWED: f64 = 1.732;
-
 /// The names of the Limit tool load settings.
 pub mod parameter {
     /// Relieve heavy stretches in layers: on or off.
@@ -590,6 +584,16 @@ fn relieve_with(
         .clamp(0.1, 89.0)
         .to_radians()
         .tan();
+    // The steepest a layer may go down into uncut material where the stock
+    // falls: the Maximum ramp angle, never less than the Ramp angle (the
+    // owner's answer, decision record 0774).
+    let steepest = parameters
+        .number(names::RAMP_ANGLE_MAX)
+        .unwrap_or(DEFAULT_RAMP_ANGLE_MAX)
+        .clamp(0.1, 89.0)
+        .to_radians()
+        .tan()
+        .max(slope);
     // The depth one pass may take (rule 1): the limit over the width it
     // cuts, the distance to the operation's earlier cut beside it (its
     // stepover) and the whole diameter where nothing of the operation has
@@ -785,6 +789,7 @@ fn relieve_with(
                     &span_allowed,
                     n,
                     slope,
+                    steepest,
                     diameter,
                     room,
                     context,
@@ -1134,10 +1139,10 @@ enum Layers {
 /// retracting (rules 5 to 7). Each layer stands the same share of the way
 /// from the pass to `tops` at every point: layer `k` is `(n - k) / n` of it.
 /// With the height of the stock there ([`stock_heights`]) it stays within
-/// the stock (decision record 0774). Its depth in the material grows no faster than
-/// `slope` (rise over run). It follows a gradual fall of the stock at the
-/// depth it has; beside a step ([`STEEPEST_FOLLOWED`]) it comes down only to
-/// what an earlier traverse left, where it cuts nothing. `allowed` is the depth each station
+/// the stock (decision record 0774). On level stock it goes
+/// down into material by `slope` (rise over run). Where the stock falls,
+/// gradually or by a step, it goes down into it no steeper than `steepest`,
+/// except as far as an earlier traverse already cut, where it cuts nothing. `allowed` is the depth each station
 /// may take, `axis` the tool axis at a rotary angle and `room` the most
 /// points to make.
 #[allow(clippy::too_many_arguments)]
@@ -1148,6 +1153,7 @@ fn layered(
     allowed: &[f64],
     n: usize,
     slope: f64,
+    steepest: f64,
     diameter: f64,
     room: usize,
     context: &JobContext,
@@ -1178,6 +1184,8 @@ fn layered(
     let mut points: Vec<CutPoint> = Vec::new();
     let mut checks = Checks::default();
     let mut height: Option<f64> = None;
+    // How much of the stock's fall the tool has still to come down by.
+    let mut behind = 0.0_f64;
     for k in 1..n {
         let share = (n - k) as f64 / n as f64;
         // Every traverse goes at least the ramp's fall over a diameter down
@@ -1209,12 +1217,15 @@ fn layered(
                         // How far the tool travels up there: more than along
                         // the pass, where it turns about the axis.
                         let travel = ((tip + axis * target) - (from + from_axis * target)).length();
-                        let follow = if fall <= STEEPEST_FOLLOWED * travel {
-                            h - fall
-                        } else {
-                            h
-                        };
-                        (follow.min(c.left) - run * slope).max(target)
+                        // Down by what the stock has fallen and by the
+                        // ramp, together no steeper than `steepest`; past
+                        // that, only to what is cut already. The rest of
+                        // the fall is made up further on.
+                        behind += fall;
+                        let down = (behind + run * slope).min(travel.max(run) * steepest);
+                        let to = (h - down).min(c.left).max(target);
+                        behind = (behind - (h - to).max(0.0)).clamp(0.0, to - target);
+                        to
                     }
                 };
                 last = Some((c.st.s, tip, axis, target));
@@ -1459,7 +1470,8 @@ mod tests {
     }
 
     /// The layers over `stations` with a 1 mm tool, `allowed` everywhere, at
-    /// a 3 degree ramp, as (X, height over the pass); `None` past `room`
+    /// a 3 degree Ramp angle and a 15 degree Maximum ramp angle, as (X,
+    /// height over the pass); `None` past `room`
     /// points.
     fn layers_over(
         stations: &[Station],
@@ -1474,10 +1486,13 @@ mod tests {
         let axis = |_: Degrees| Vec3::new(0.0, 0.0, 1.0);
         let allowed = vec![allowed; span.len()];
         let slope = 3.0_f64.to_radians().tan();
+        let steepest = 15.0_f64.to_radians().tan();
         let tops = stock_heights(&span, 1.0);
-        match layered(&axis, &span, &tops, &allowed, n, slope, 1.0, room, &context)
-            .unwrap()
-            .unwrap()
+        match layered(
+            &axis, &span, &tops, &allowed, n, slope, steepest, 1.0, room, &context,
+        )
+        .unwrap()
+        .unwrap()
         {
             Layers::Made(pass) => Some(
                 pass.points
@@ -1534,11 +1549,10 @@ mod tests {
 
     #[test]
     fn req_op_29_gradual_dips_in_the_stock_take_no_more_traverses_than_level_stock() {
-        // A bar with flats, turned under the tool: the stock rises and
-        // falls between 4 and 7 mm deep every 6 mm. Each layer follows it at
-        // its own depth, so it takes the traverses level stock takes, and
-        // does not go over the stretch again for the foot of every dip.
-        let wavy = stretch(|x| 5.5 + 1.5 * (std::f64::consts::TAU * x / 6.0).cos());
+        // The stock rises and falls by up to 15 degrees: each layer follows
+        // it at its own depth, so it takes the traverses level stock takes,
+        // and does not go over the stretch again for the foot of every dip.
+        let wavy = stretch(|x| 6.8 + 0.2 * (std::f64::consts::TAU * x / 6.0).cos());
         let level = stretch(|_| 7.0);
         let points = layers_over(&wavy, 2.0, 4, 1_000_000).unwrap();
         let on_level = layers_over(&level, 2.0, 4, 1_000_000).unwrap();
@@ -1548,21 +1562,50 @@ mod tests {
             points.len(),
             on_level.len()
         );
-        // The tool starts each layer from the last at the ramp's slope, so
-        // what it takes is the layer's share and no more.
         assert!(deepest_cut(&wavy, &points) <= 2.0);
     }
 
     #[test]
-    fn req_op_29_a_layer_goes_into_material_no_steeper_than_the_ramp_beside_a_step() {
+    fn req_op_29_a_layer_enters_falling_stock_no_steeper_than_the_maximum_ramp_angle() {
+        // The owner's answer on decision record 0774: where the stock falls,
+        // by a long steep slope or by small steps, a layer goes down into
+        // uncut material no more steeply than the Maximum ramp angle, 15
+        // degrees here. Below that it may only come down to what is cut.
+        let steepest = 15.0_f64.to_radians().tan();
+        let steep = |x: f64| 5.5 + 1.5 * (std::f64::consts::TAU * x / 6.0).cos();
+        let steps = |x: f64| 7.0 - 0.2 * x.floor();
+        for (name, stations) in [("steep", stretch(steep)), ("steps", stretch(steps))] {
+            let points = layers_over(&stations, 2.0, 4, 1_000_000).unwrap();
+            let mut left: Vec<f64> = stations.iter().map(|st| st.depth).collect();
+            for pair in points.windows(2) {
+                let [(x0, h0), (x, h)] = pair else { continue };
+                let l = &mut left[(x * 10.0).round() as usize];
+                if *h < *l - 1e-9 {
+                    assert!(
+                        h0 - h <= (x - x0).abs() * steepest + 1e-9,
+                        "{name}: down {} into material at {x}",
+                        h0 - h
+                    );
+                }
+                *l = l.min(*h);
+            }
+            // The load is still held, and in a handful of traverses.
+            assert!(deepest_cut(&stations, &points) <= 2.0 + 1e-9, "{name}");
+            let traverses = points.len() as f64 / 101.0;
+            assert!(traverses <= 18.0, "{name}: {traverses} traverses");
+        }
+    }
+
+    #[test]
+    fn req_op_29_a_layer_goes_into_material_no_steeper_than_the_maximum_ramp_angle_beside_a_step() {
         // 9 mm of stock that drops to 4 mm half way: the layers drop with
         // it, only to what is cut already, and go into the material below
-        // at the ramp's slope.
+        // at the Maximum ramp angle.
         let depth = |x: f64| if x < 5.0 { 9.0 } else { 4.0 };
         let stations = stretch(depth);
         let points = layers_over(&stations, 3.0, 3, 1_000_000).unwrap();
         assert!(deepest_cut(&stations, &points) <= 3.0 + 1e-9);
-        let slope = 3.0_f64.to_radians().tan();
+        let slope = 15.0_f64.to_radians().tan();
         let mut left: Vec<f64> = (0..=100).map(|k| if k <= 50 { 9.0 } else { 4.0 }).collect();
         let mut last: Option<(f64, f64)> = None;
         for (x, h) in points {
@@ -1634,7 +1677,7 @@ mod tests {
         let allowed = vec![1.0; span.len()];
         assert!(
             layered(
-                &axis, &span, &allowed, &allowed, 10, 0.05, 1.0, 1_000_000, &context
+                &axis, &span, &allowed, &allowed, 10, 0.05, 0.05, 1.0, 1_000_000, &context
             )
             .is_err()
         );
