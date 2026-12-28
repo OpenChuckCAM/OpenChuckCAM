@@ -1,6 +1,6 @@
 # 0775: Extra finishing passes are cut from within the main passes (OP-04, OP-12, OP-14, OP-15, OP-20, SIM-08, GC-07, NFR-06, NFR-12; issue #1167)
 
-- **Status:** Proposed by lane 1167 on 26 Dec 2026.
+- **Status:** Accepted by the project owner on 28 Dec 2026 (relayed; decision 0049), with its amendments of decisions 0520, 0297, 0410 and 0773.
 - **Date:** 26 Dec 2026.
 - **Issue:** [#1167](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/1167), the owner's feedback after [0773](0773-fewer-ramps-and-lifts-between-passes.md): much better, but "there is still an element of a second pass" with **Pass order** on **By region**; "there needs to be stronger merging of tool paths here".
 - **Requirements:** OP-14 (links), OP-12 (never cut into the model beyond the tolerance), OP-15 (direction), OP-04 and OP-20 (faces across the axis, hidden surfaces), SIM-08 (the user is told), GC-07 and NFR-06 (determinism), NFR-12 (the user verifies the G-code). `docs/requirements.md` and `docs/architecture.md` are not edited.
