@@ -122,7 +122,7 @@ What they show:
 
 | What must hold | Tests (`openchuck-path`) |
 | --- | --- |
-| Every place cut in the old order is still cut, with fewer lifts and less time; the user is told | `req_op_14_req_op_12_req_sim_08_low_links_cut_the_extra_passes_from_within_the_main_ones` |
+| Every cutting move of the old order is still cut from end to end, whole or in parts, with fewer lifts and less time; the user is told | `req_op_14_req_op_12_req_sim_08_low_links_cut_the_extra_passes_from_within_the_main_ones`, whose check is itself tested by `req_op_12_a_move_counts_as_cut_only_from_end_to_end` |
 | A pass is cut from the middle of a main pass; a contour is left for at one end and come back from at the other; two are cut as a pair | `req_op_14_req_op_12_an_extra_pass_is_cut_from_within_the_main_pass`, `req_op_14_req_op_12_a_contour_is_left_for_at_one_end_and_come_back_from_at_the_other`, `req_op_14_two_contours_side_by_side_are_cut_down_one_and_back_along_the_other` |
 | A turn keeps its way round and starts beside the main pass | `req_op_15_a_turn_starts_where_the_main_pass_comes_by`, `req_op_14_req_op_04_a_turn_at_a_shoulder_is_cut_as_the_helix_comes_by` |
 | No main pass is interrupted with Tangent arc entry, in any strategy with a pass order | `req_op_11_req_op_14_only_an_entry_that_may_stay_down_joins`, `req_op_14_req_op_11_no_main_pass_is_interrupted_with_tangent_arc_entry` |
@@ -142,7 +142,7 @@ What they show:
 | The gap query's own error does not lift a link, and a real difference still does; only a very short link is spared the stock check | `req_op_14_req_op_12_the_gap_query_s_own_error_does_not_lift_a_link`, `req_op_14_req_op_12_ends_that_leave_a_little_less_alike_stay_down`, `req_op_14_req_op_29_a_very_short_link_is_not_held_to_the_stock_beside_it`, `req_op_14_req_op_29_a_turn_near_the_axis_is_held_to_the_stock` |
 | The same output at any thread count | `req_gc_07_req_nfr_06_joined_passes_are_identical_at_1_2_and_n_threads` |
 
-**Existing tests.** All of `openchuck-path` (1,541 tests) and of `openchuck-app` and `openchuck-cli` (1,313 tests), on `main` at fa95e6f9, pass in the default profile, golden programs included and unchanged.
+**Existing tests.** All of `openchuck-path` (1,542 tests) and of `openchuck-app` and `openchuck-cli` (1,313 tests), on `main` at fa95e6f9, pass in the default profile, golden programs included and unchanged.
 
 **Coverage**, before the rules for the entry and the lead angle were added: 951 of the 1,001 changed lines that hold code (95%), from the unit tests of `order` and `assemble`, `tests/pass_order.rs` and `tests/stay_down_links.rs` alone, so a lower bound. Half of the rest is the call in `rest.rs`, which the rest machining tests reach, and the parts of a test's stand-in surface that are not asked for; the others are answers to missing points or a move that cannot be sampled (NFR-07).
 

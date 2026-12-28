@@ -22,10 +22,10 @@ use std::path::PathBuf;
 use openchuck_path::axial::parameter::{LINK_HEIGHT, LOW};
 use openchuck_path::params::names;
 use openchuck_path::{
-    GeneratedPath, HelicalFinishing, MeshSurface, ParameterValue, SimultaneousFinishing, Strategy,
-    order,
+    GeneratedPath, HelicalFinishing, MeshSurface, ParameterValue, RotaryMapping,
+    SimultaneousFinishing, Strategy, order,
 };
-use openchuck_types::ir::MoveKind;
+use openchuck_types::ir::{MoveKind, ToolPose};
 use openchuck_types::mesh::TriangleMesh;
 use support::{Fixture, ball, generate, read_binary_stl, run};
 
@@ -218,22 +218,79 @@ fn both_low(strategy: &dyn Strategy) -> (GeneratedPath, GeneratedPath) {
     (get(order::AFTER_MAIN), get(order::BY_REGION))
 }
 
-/// Every place a cutting move goes through, the one it starts from included,
-/// rounded. A plunge starts above the surface and is no cut of it.
-fn places(path: &GeneratedPath) -> BTreeSet<[i64; 4]> {
-    let r = |v: f64| (v * 1e4).round() as i64;
-    let mut out = BTreeSet::new();
+/// A cutting move's two ends, the tip and A on the machine's axes: a move is a
+/// straight line there, not in the part's frame, which turns with A.
+type Span = [[f64; 4]; 2];
+
+/// Every cutting move, the place it starts from included. A plunge starts
+/// above the surface and is no cut of it, nor is a link or a rapid.
+fn spans(path: &GeneratedPath) -> Vec<Span> {
+    let rotary = RotaryMapping::of_profile(&support::machine());
+    let place = |p: &ToolPose| {
+        let tip = rotary.to_axis(p.tip, p.a);
+        [tip.along, tip.across, tip.height, p.a.0]
+    };
+    let mut out = Vec::new();
     let mut from = path.group.start;
     for s in &path.group.segments {
         if s.kind == MoveKind::Cutting {
-            for at in [&from, &s.end] {
-                let a = r(at.a.0.rem_euclid(360.0)) % r(360.0);
-                out.insert([r(at.tip.x), r(at.tip.y), r(at.tip.z), a]);
-            }
+            out.push([place(&from), place(&s.end)]);
         }
         from = s.end;
     }
     out
+}
+
+/// How far apart two places may be and still be the same one, mm and degrees.
+const SAME: f64 = 1e-4;
+
+/// The spans of `old` that `new` does not cut from end to end, whichever way
+/// and however many whole turns of A away. One may be cut in parts, each
+/// going on along the span from where another ends; that both its ends are
+/// cut at is not enough.
+fn uncut(old: &[Span], new: &[Span]) -> Vec<Span> {
+    let cell = |v: f64| (v / SAME).floor() as i64;
+    // The spans of `new` by the cell of the tip at each end, that end first.
+    let mut from: BTreeMap<[i64; 3], Vec<Span>> = BTreeMap::new();
+    for &[p, q] in new {
+        for span in [[p, q], [q, p]] {
+            let key = [0, 1, 2].map(|i| cell(span[0][i]));
+            from.entry(key).or_default().push(span);
+        }
+    }
+    let near = |p: [f64; 4]| {
+        let c = [0, 1, 2].map(|i| cell(p[i]));
+        let cells =
+            (0..27).map(move |k| [c[0] + k / 9 - 1, c[1] + k / 3 % 3 - 1, c[2] + k % 3 - 1]);
+        cells.filter_map(|c| from.get(&c)).flatten()
+    };
+    let same = |p: [f64; 4], q: [f64; 4]| (0..4).all(|i| (p[i] - q[i]).abs() <= SAME);
+    let cut = |[p, q]: Span| {
+        let along: [f64; 4] = std::array::from_fn(|i| q[i] - p[i]);
+        let square: f64 = along.iter().map(|d| d * d).sum();
+        // Goes on from each place reached to those further along the span.
+        let mut reached = vec![(p, 0.0)];
+        while let Some((at, t)) = reached.pop() {
+            if same(at, q) {
+                return true;
+            }
+            for [start, end] in near(at) {
+                let turns = ((at[3] - start[3]) / 360.0).round() * 360.0;
+                let moved = |e: &[f64; 4]| [e[0], e[1], e[2], e[3] + turns];
+                let (start, end) = (moved(start), moved(end));
+                let u = (0..4).map(|i| (end[i] - p[i]) * along[i]).sum::<f64>() / square;
+                let on = std::array::from_fn(|i| p[i] + u * along[i]);
+                if same(start, at) && same(end, on) && u > t && (u <= 1.0 || same(end, q)) {
+                    reached.push((end, u));
+                }
+            }
+        }
+        false
+    };
+    old.iter()
+        .copied()
+        .filter(|&s| !same(s[0], s[1]) && !cut(s))
+        .collect()
 }
 
 /// Whether a note says that passes were cut from within the main ones.
@@ -253,24 +310,67 @@ fn lifts(path: &GeneratedPath) -> usize {
 }
 
 #[test]
+fn req_op_12_a_move_counts_as_cut_only_from_end_to_end() {
+    let at = |x: f64| [x, 1.0, 5.0, 30.0 * x];
+    let old = [[at(0.0), at(1.0)], [at(1.0), at(2.0)], [at(2.0), at(3.0)]];
+    let missing = |new: &[Span]| uncut(&old, new);
+    assert!(missing(&old).is_empty());
+    // Both ends of the second are cut at, but not the way between them.
+    assert_eq!(missing(&[old[0], old[2]]), [old[1]]);
+    // In parts, one of them back to front, a turn on, and one cut twice.
+    let turned = |p: [f64; 4]| [p[0], p[1], p[2], p[3] + 360.0];
+    let (first, second) = ([at(1.0), at(1.4)], [turned(at(2.0)), turned(at(1.4))]);
+    assert!(missing(&[old[0], first, first, second, old[2]]).is_empty());
+    // Not with a gap between the parts, nor by a way round, nor with A
+    // turned the other way.
+    let short = [at(1.5), at(2.0)];
+    assert_eq!(missing(&[old[0], first, short, old[2]]), [old[1]]);
+    let aside = [1.5, 1.1, 5.0, 45.0];
+    let round = [[at(1.0), aside], [aside, at(2.0)]];
+    assert_eq!(missing(&[old[0], round[0], round[1], old[2]]), [old[1]]);
+    let mut back = old[1];
+    back[1][3] -= 360.0;
+    assert_eq!(missing(&[old[0], back, old[2]]), [old[1]]);
+}
+
+#[test]
 fn req_op_14_req_op_12_req_sim_08_low_links_cut_the_extra_passes_from_within_the_main_ones() {
     for strategy in [
         &SimultaneousFinishing as &dyn Strategy,
         &HelicalFinishing as &dyn Strategy,
     ] {
         let (after, by_region) = both_low(strategy);
-        // Every place the tool cuts at in the old order it still cuts at, so
-        // the material left is the same (OP-12).
-        let (old, new) = (places(&after), places(&by_region));
-        let missing: Vec<_> = old.difference(&new).collect();
+        // Every move the tool cuts along in the old order it still cuts
+        // along, so the material left is the same (OP-12).
+        let (old, new) = (spans(&after), spans(&by_region));
+        let missing = uncut(&old, &new);
         let (l0, l1) = (lifts(&after), lifts(&by_region));
         let (t0, t1) = (duration(&after), duration(&by_region));
         eprintln!(
-            "{}: {l0} -> {l1} lifts, {t0:.1} -> {t1:.1} s, {missing:?} of {} places missing",
+            "{}: {l0} -> {l1} lifts, {t0:.1} -> {t1:.1} s, {} of {} cutting moves missing",
             strategy.name(),
+            missing.len(),
             old.len()
         );
         assert!(missing.is_empty(), "{missing:?}");
+        // The check sees one move in the middle of the path not cut, though
+        // both its ends still are.
+        let gone =
+            |cut: Span, missing: &[Span]| missing.len() == 1 && uncut(missing, &[cut]).is_empty();
+        let only = |i: &usize| {
+            let mut others = new.clone();
+            let cut = others.remove(*i);
+            gone(cut, &uncut(&old, &others))
+        };
+        let middle = (new.len() / 2..new.len()).find(only).unwrap();
+        for kind in [MoveKind::Rapid, MoveKind::Linking] {
+            let mut broken = by_region.clone();
+            let segments = broken.group.segments.iter_mut();
+            let mut cuts = segments.filter(|s| s.kind == MoveKind::Cutting);
+            cuts.nth(middle).unwrap().kind = kind;
+            let missing = uncut(&old, &spans(&broken));
+            assert!(gone(new[middle], &missing), "{kind:?} {missing:?}");
+        }
         assert!(l1 < l0, "{l0} {l1}");
         assert!(t1 < t0, "{t0} {t1}");
         // The user is told. Helical finishing's turns here are arcs between
