@@ -1,0 +1,12 @@
+summary: operation 'Rough': 63250 moves, cut length 81803.9 mm, A travel 6795.0 deg, 0 A unwinds, programmed time 2:28:34, estimated time 2:28:34
+summary: operation 'Semi-finish': 73041 moves, cut length 13297.2 mm, A travel 158372.9 deg, 0 A unwinds, programmed time 1:37:33, estimated time 1:37:33
+estimate: 4:06:07 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 2 tool changes taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
+  setup 'Setup 1': 1050 x 400 columns, 13.9 MB; material 168000.0 -> 39858.2 mm3
+    operation 'Rough': 63250 moves, 1176545 poses, removed 125820.7 mm3
+      tool load: heaviest cut section 5.52 mm2 (limit 6.35, 0 stretches past it); removal rate 1270 mm3/min on average over the cutting time, 5081 at most
+    operation 'Semi-finish': 73041 moves, 845421 poses, removed 2321.1 mm3
+      tool load: heaviest cut section 3.54 mm2 (limit 6.35, 0 stretches past it); removal rate 27 mm3/min on average over the cutting time, 539 at most
+    against the part: 5183229 surface samples, 3052646 counted
+      most material left: 0.7995 mm at X 78.416, Y -1.313, Z 0.083
+      no overcut found at the simulation's resolution
+simulated in 459.0 s

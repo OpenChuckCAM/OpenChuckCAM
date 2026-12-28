@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" font-family="sans-serif" font-size="14">
+  <title>Where an extra pass is cut from within a main pass</title>
+  <defs>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f5fa8"/></marker>
+    <marker id="o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c2570c"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2e7d32"/></marker>
+  </defs>
+  <rect width="900" height="560" fill="#ffffff"/>
+  <g fill="none" stroke-width="2.5">
+    <!-- 1 -->
+    <path d="M40 90H200" stroke="#1f5fa8" marker-end="url(#b)"/>
+    <path d="M204 90H400" stroke="#1f5fa8" marker-end="url(#b)"/>
+    <path d="M200 94L186 130" stroke="#2e7d32" stroke-dasharray="5 4" marker-end="url(#g)"/>
+    <path d="M186 134C120 160 130 215 200 215S280 160 214 134" stroke="#c2570c" marker-end="url(#o)"/>
+    <path d="M212 130L204 95" stroke="#2e7d32" stroke-dasharray="5 4" marker-end="url(#g)"/>
+    <!-- 2 -->
+    <path d="M490 90H760" stroke="#1f5fa8" marker-end="url(#b)"/>
+    <path d="M600 104H860" stroke="#1f5fa8" marker-end="url(#b)"/>
+    <path d="M760 94L752 156" stroke="#2e7d32" stroke-dasharray="5 4" marker-end="url(#g)"/>
+    <path d="M750 160H612" stroke="#c2570c" marker-end="url(#o)"/>
+    <path d="M608 156L600 108" stroke="#2e7d32" stroke-dasharray="5 4" marker-end="url(#g)"/>
+    <!-- 3 -->
+    <path d="M40 350H200" stroke="#1f5fa8" marker-end="url(#b)"/>
+    <path d="M212 350H400" stroke="#1f5fa8" marker-end="url(#b)"/>
+    <path d="M200 354V376" stroke="#2e7d32" stroke-dasharray="5 4" marker-end="url(#g)"/>
+    <path d="M200 380V488" stroke="#c2570c" marker-end="url(#o)"/>
+    <path d="M202 492H222" stroke="#2e7d32" stroke-dasharray="4 3" marker-end="url(#g)"/>
+    <path d="M226 488V380" stroke="#c2570c" marker-end="url(#o)"/>
+    <path d="M224 376L213 355" stroke="#2e7d32" stroke-dasharray="5 4" marker-end="url(#g)"/>
+    <!-- 4 -->
+    <path d="M490 350H640" stroke="#1f5fa8" marker-end="url(#b)"/>
+    <path d="M646 350H860" stroke="#1f5fa8" marker-end="url(#b)"/>
+    <circle cx="643" cy="430" r="58" stroke="#c2570c"/>
+    <path d="M640 354V368" stroke="#2e7d32" stroke-dasharray="4 3" marker-end="url(#g)"/>
+    <path d="M648 368V354" stroke="#2e7d32" stroke-dasharray="4 3" marker-end="url(#g)"/>
+    <path d="M684 389L692 400" stroke="#c2570c" marker-end="url(#o)"/>
+  </g>
+  <circle cx="585" cy="430" r="5" fill="#777777"/>
+  <g fill="#222222">
+    <text x="40" y="40" font-weight="bold">1. Both ends beside one place</text>
+    <text x="40" y="60">Left and gone on with there. Nothing is cut twice.</text>
+    <text x="490" y="40" font-weight="bold">2. A contour along the main pass</text>
+    <text x="490" y="60">Left near one end, gone on with near the other.</text>
+    <text x="600" y="190">cut twice: between the two places</text>
+    <text x="40" y="300" font-weight="bold">3. Two contours whose far ends lie deep</text>
+    <text x="40" y="320">Down one and back along the other.</text>
+    <text x="490" y="300" font-weight="bold">4. A whole turn at a face</text>
+    <text x="490" y="320">Starts where the main pass comes by, the same way round.</text>
+    <text x="510" y="435" fill="#555555">old start</text>
+  </g>
+  <g>
+    <path d="M40 535H80" stroke="#1f5fa8" stroke-width="2.5"/><text x="88" y="540">main pass</text>
+    <path d="M190 535H230" stroke="#c2570c" stroke-width="2.5"/><text x="238" y="540">extra pass</text>
+    <path d="M350 535H390" stroke="#2e7d32" stroke-width="2.5" stroke-dasharray="5 4"/><text x="398" y="540">link that stays down, no longer than 4 tool radii</text>
+  </g>
+</svg>

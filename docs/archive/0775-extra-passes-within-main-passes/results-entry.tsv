@@ -1,0 +1,9 @@
+fixed	crankshaft-simul-plunge	Rough	gen 46.6	moves 36531	ramps 0	plunges 606	lifts 606	down 2	total 7765	cut 3882	entry 400	link 349	rapid 3135	other 0	hops 1089	sweeps 37	0088763ec14dcd5c
+fixed	crankshaft-simul-plunge	Simultaneous	gen 25.3	moves 18984	ramps 0	plunges 12	lifts 12	down 12	total 1583	cut 1539	entry 13	link 18	rapid 13	other 0	hops 2	sweeps 1	e74c7fa733dd1e97
+new	crankshaft-simul-plunge	Rough	gen 49.0	moves 36531	ramps 0	plunges 606	lifts 606	down 2	total 7765	cut 3882	entry 400	link 349	rapid 3135	other 0	0088763ec14dcd5c
+new	crankshaft-simul-plunge	Simultaneous	gen 32.5	moves 18984	ramps 0	plunges 12	lifts 12	down 12	total 1583	cut 1539	entry 13	link 18	rapid 13	other 0	e74c7fa733dd1e97
+fixed	crankshaft-simul-ramp	Rough	gen 131.4	moves 88780	ramps 479	plunges 128	lifts 607	down 1	total 15641	cut 3882	entry 8228	link 348	rapid 3183	other 0	hops 1091	sweeps 37	d9bfecfc14bd682d
+fixed	crankshaft-simul-ramp	Simultaneous	gen 61.5	moves 20595	ramps 10	plunges 1	lifts 11	down 13	total 1783	cut 1539	entry 213	link 17	rapid 14	other 0	hops 7	sweeps 1	41b3b6373fd6c75e
+new	crankshaft-simul-ramp	Rough	gen 105.5	moves 88780	ramps 479	plunges 128	lifts 607	down 1	total 15641	cut 3882	entry 8228	link 348	rapid 3183	other 0	d9bfecfc14bd682d
+new	crankshaft-simul-ramp	Simultaneous	gen 59.3	moves 20892	ramps 14	plunges 1	lifts 15	down 9	total 1838	cut 1539	entry 262	link 22	rapid 14	other 0	95d2a2997d24f578
+fixed	semi	Semi-finish	gen 1122.3	moves 72944	ramps 0	plunges 81	lifts 81	down 446	total 6477	cut 5359	entry 388	link 525	rapid 205	other 0	hops 111	sweeps 3	dce6ffb6ca74573c

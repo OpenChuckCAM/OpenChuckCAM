@@ -161,6 +161,96 @@ enum RingEntry {
     BackAndForth { end: usize, tan: f64 },
 }
 
+/// The shortest stretch of a pass a ramp goes back and forth over, mm.
+fn shortest_ramp(tolerance: f64, tool_radius: f64) -> f64 {
+    (RAMP_MINIMUM_TOLERANCES * tolerance).min(tool_radius)
+}
+
+/// Whether an entry style lets the tool go on to the next pass in the cut,
+/// with no entry of its own (OP-11, OP-14, decision record 0773). The
+/// assembly and the search for places to leave a main pass (decision record
+/// 0775) ask the same question here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct InTheCut {
+    style: EntryStyle,
+    /// The tangent of the ramp angle.
+    ramp_tan: f64,
+    tolerance: f64,
+}
+
+impl InTheCut {
+    pub(crate) fn new(e: &EntryParameters, tolerance: f64) -> Self {
+        Self {
+            style: e.style,
+            ramp_tan: e.ramp_angle.0.to_radians().tan(),
+            tolerance,
+        }
+    }
+
+    /// False where the style lifts before every pass: a lead keeps its own
+    /// way in.
+    pub(crate) fn ever(&self) -> bool {
+        self.style != EntryStyle::Lead
+    }
+
+    /// Whether the style is a plunge, which needs no room beside the cut.
+    pub(crate) fn plunges(&self) -> bool {
+        self.style == EntryStyle::Plunge
+    }
+
+    /// Whether the style can make its entry into a pass with `points`, by
+    /// their length alone: a ramp goes back and forth over the pass's own
+    /// start, and refuses one too short for that ([`Entry::ramp`]).
+    pub(crate) fn has_room(
+        &self,
+        rotary: &crate::RotaryMapping,
+        points: &[CutPoint],
+        tool_radius: f64,
+    ) -> bool {
+        if self.style != EntryStyle::Ramp {
+            return true;
+        }
+        let upto = |end: usize| {
+            let path: Vec<(AxisPosition, Degrees)> = points
+                .iter()
+                .take(end + 1)
+                .map(|p| (rotary.to_axis(p.tip, p.a), p.a))
+                .collect();
+            travel_of(&path)
+        };
+        let last = points.len().saturating_sub(1);
+        let stretch = match pass_shape::start(rotary, points, &[], self.tolerance) {
+            Start::SinglePoint => return false,
+            Start::FullRing { .. } => return true,
+            Start::Spiral { .. } => upto(last),
+            Start::Line { end } => {
+                let line = upto(end);
+                if line < tool_radius { upto(last) } else { line }
+            }
+            Start::PartialRing { end, .. } => upto(end),
+        };
+        stretch >= shortest_ramp(self.tolerance, tool_radius)
+    }
+
+    /// True when the tool may go from `from` to a pass's first point `to`:
+    /// with a ramp or a helix it goes down no more steeply than the ramp
+    /// angle.
+    pub(crate) fn allows(
+        &self,
+        (from, a0): (AxisPosition, Degrees),
+        (to, a1): (AxisPosition, Degrees),
+    ) -> bool {
+        match self.style {
+            EntryStyle::Plunge => true,
+            EntryStyle::Lead => false,
+            EntryStyle::Ramp | EntryStyle::Helix => {
+                let down = from.height - to.height;
+                down <= self.tolerance || down <= self.ramp_tan * step_length(from, a0, to, a1)
+            }
+        }
+    }
+}
+
 pub(super) struct Entry<'a> {
     style: EntryStyle,
     /// A single-point pass under a ramp is plunged (decision 0543 D7).
@@ -298,21 +388,18 @@ impl<'a> Entry<'a> {
 
     /// True when the tool may go from where it is, `from`, to a pass's first
     /// point `to` in the cut, with no entry of its own (OP-11, OP-14,
-    /// decision record 0773). A lead keeps its own way in, and with a ramp or
-    /// a helix the tool goes down no more steeply than the ramp angle.
+    /// decision record 0773), as [`InTheCut`] says.
     pub(super) fn may_stay_down(
         &self,
-        (from, a0): (AxisPosition, Degrees),
-        (to, a1): (AxisPosition, Degrees),
+        from: (AxisPosition, Degrees),
+        to: (AxisPosition, Degrees),
     ) -> bool {
-        match self.style {
-            EntryStyle::Plunge => true,
-            EntryStyle::Lead => false,
-            EntryStyle::Ramp | EntryStyle::Helix => {
-                let down = from.height - to.height;
-                down <= self.tolerance || down <= self.ramp_tan * step_length(from, a0, to, a1)
-            }
+        InTheCut {
+            style: self.style,
+            ramp_tan: self.ramp_tan,
+            tolerance: self.tolerance,
         }
+        .allows(from, to)
     }
 
     /// Moves from the pass's last point; only the `lead` style has one.
@@ -677,7 +764,7 @@ impl<'a> Entry<'a> {
         // may go down into stock its edge has not cut, so the pass is listed
         // for the host's check of a tool that cannot cut straight down.
         let radius = input.tool.cutting_radius();
-        let minimum = (RAMP_MINIMUM_TOLERANCES * self.tolerance).min(radius);
+        let minimum = shortest_ramp(self.tolerance, radius);
         // Nothing to descend into: no part of the tool is over stock at the
         // first point, or only its edge is and the pass stays clear of stock
         // over its first tool radius, as beside a skin on a shoulder. Stock
@@ -1335,6 +1422,11 @@ impl<'a> Entry<'a> {
             plan.steepened = Some(tan.atan().to_degrees());
         }
         plan
+    }
+
+    /// The height above all the stock the entries are looked for from.
+    pub(super) fn probe_height(&self) -> f64 {
+        self.probe_height
     }
 
     /// The radius of the nubs plunged, or 0 when that is off.
