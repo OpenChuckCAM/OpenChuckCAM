@@ -91,7 +91,7 @@ Face-flow finishing cuts the faces in **Cut on** with passes that run along a gu
 
 A check set keeps the tool the operation's stock to leave away from its faces. Here the tool stays 0.2 mm clear of the blade wall, and leaves 0.2 mm on the floor too, since the stock to leave is the operation's.
 
-6. Click **Generate stale** at the bottom right. It took one to two minutes on the test computer.
+6. Click **Generate stale** at the bottom right. It took a little over two minutes on the test computer.
 
 <figure>
 <a href="images/blisk_selection_sets/06-faceflow-result.png"><img src="images/blisk_selection_sets/06-faceflow-result.png" width="1920" height="1080" alt="The face-flow passes in orange along the hub floor, with white-cased black diagonal hatching marking the unreachable area along the blade walls, labelled Unreachable (Floor finish) in the legend, a numbered black-and-white marker 1 on the floor, and the check set Blade wall hatched. The Inspector says Warning and has a Result summary: 2116 moves, cut length 547.9 mm, programmed time 1:28. Results: 1 operation, 2116 moves, 130.1 s to generate, Errors 0, Warnings 2, Information 12, with the Unreached areas warning (209.2 mm2) and a Tool load warning in orange, and the lines quoted in the text."></a>
