@@ -10,8 +10,8 @@ Work through this list before and after every run on a Makera Z1. Stop at the fi
 - [ ] I know which program I am about to run, which version of OpenChuckCAM made it, and which post (Makera Z1, not the LinuxCNC post).
 - [ ] I have read the program, at least every line up to the first cut and the end, and nothing in it surprises me.
 - [ ] The header comment, the units (mm), the tool numbers and the safe Z match what I expect.
-- [ ] The machine profile in the project matches the machine: travel, height of the rotary axis, direction of A. The axis height is the value I measured on this machine. It holds for the tool fitted when I measured it (the reference tool): a longer tool raises the spindle at the same work Z.
-- [ ] I have noted the firmware version.
+- [ ] The machine profile in the project matches the machine: travel, height of the rotary axis, direction of A. The axis height is the value I measured on this machine with Makera's 4th-axis Z probing routine. It holds for the tool fitted when I measured it (the reference tool): a longer tool raises the spindle at the same work Z.
+- [ ] I have noted the firmware version. If it is not 1.1.2 or 1.1.3, I have checked how the machine turns, unwinds and times A before anything else (see [Air cut on the Makera Z1](air-cut.md)).
 - [ ] I will stay beside the machine for the whole run.
 - [ ] The emergency stop is within reach of my hand while the program runs.
 - [ ] The enclosure is closed, and nothing is on the bed or in the machine that should not be.
@@ -22,7 +22,7 @@ Work through this list before and after every run on a Makera Z1. Stop at the fi
 - [ ] No tool is fitted and no material is held.
 - [ ] The feed override is at or below 10 % for the first run of each program.
 - [ ] G54 is set with Y0 and Z0 on the rotary axis, and X0 where the program expects it, clear of the jaws.
-- [ ] I have checked by hand, at reduced feed or by jogging, that the safe Z clears the chuck, the jaws and the rotary axis assembly over the whole length the program uses, and that, with the longest tool the program uses, the spindle stays within the top of its Z travel at the safe Z.
+- [ ] I have checked by hand, at reduced feed or by jogging, that the safe Z clears the chuck, the jaws and the rotary axis assembly over the whole length the program uses, and that, with the longest tool the program uses fitted, the spindle stays below the top of its Z travel at the safe Z. The setup checks warn about a tool that would not fit, but they use the stick-out set for the tool, or assume the flute length + 5 mm; neither measures the tool as I fitted it. (I take the tool out again before the air cut.)
 - [ ] I watch the first 20 lines with my hand near the stop.
 - [ ] A turns the way the post expects: positive A turns the top of the chuck towards the front.
 - [ ] At the unwind at the end of the program (`G92.4 A0 S0`), A does not move.
@@ -36,7 +36,7 @@ Work through this list before and after every run on a Makera Z1. Stop at the fi
 - [ ] The stock is no larger than the stock in the project, and its position along X and on the axis is checked by hand.
 - [ ] The tool is the tool in the project, fitted with the right stick-out and tightened. The tool number in the program is the tool in the spindle.
 - [ ] I have tested the tool change separately while watching, or I change tools by hand and have checked the program's tool change lines.
-- [ ] Spindle speed, plunge and cutting feeds are what I expect and within the machine's limits.
+- [ ] Spindle speed, plunge and cutting feeds are what I expect and within the machine's limits (in the built-in Makera Z1 profile, 1200 mm/min in X and Y, 600 mm/min in Z and 1800 degrees/min in A).
 - [ ] The feed override starts low and goes up only while the cut sounds and looks right.
 - [ ] Eye and ear protection are on; loose clothing, long hair and jewellery are kept away from the chuck; dust and chips are dealt with as the material needs.
 - [ ] I stay at the machine for the whole cut, and stop at any unexpected sound, vibration, move or smell.
@@ -46,4 +46,4 @@ Work through this list before and after every run on a Makera Z1. Stop at the fi
 - [ ] The spindle has stopped and nothing moves before I open the enclosure or touch anything.
 - [ ] I have written down the program, the software version, the override, what happened, any alarm, and how the part measures against the model.
 - [ ] Anything that surprised me is written down with the program attached, even if the run was otherwise fine.
-- [ ] If I change the machine profile or the post, I treat every affected program as new and start again from the air cut.
+- [ ] If I change the machine profile or the post, I treat every affected program as new: generate it, read it, simulate it and air cut it again.

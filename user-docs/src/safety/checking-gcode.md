@@ -19,9 +19,9 @@ Open the program in a text editor, or in the preview of the export dialog, and r
 
 | Check | What to look for |
 | --- | --- |
-| Header comment | The project, setup, post and software version you expect. |
+| Header comment | The project, setup and software version you expect. It does not name the post: check that you chose the one for your controller. |
 | Units | Millimetres (`G21`). |
-| Work offset | The work offset your machine is set up with (normally `G54`), with its zero where the program expects it: on the rotary axis, at the part's X origin. |
+| Work offset | The work offset your machine is set up with (normally `G54`), with its zero where the program expects it: on the rotary axis, at the setup's **Zero at X**. |
 | Tools | Each tool number is the tool you will fit, in the order you expect. |
 | Safe height | The safe Z clears the chuck, the jaws and the rotary axis assembly along the whole length the program uses. |
 | Speeds and feeds | Spindle speeds and feeds suit your tool and material, and stay within your machine's limits. |
