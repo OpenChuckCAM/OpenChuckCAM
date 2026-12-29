@@ -37,11 +37,12 @@ Evidence: [comparison with the last run](run/compare-with-last-run.txt), the [rc
 
 In a checkout with the tags fetched. `CANDIDATE` is the candidate's tag, for example `app-v<version>-rc1`.
 
-1. Compare the candidate with the last runs, using [run/compare.py](run/compare.py):
+1. Compare the candidate with the last runs, using [run/compare.py](run/compare.py). Run this step on the `owner-checks/packs` branch, starting from the repository's root folder:
    ```sh
+   cd owner-checks/1329-z1-air-cut-2026.2/run
    python3 compare.py v0.55.0-rc3 CANDIDATE sphere groove cone_axial cone_held_tabs
    python3 compare.py v0.55.0-rc2 CANDIDATE cone cone_axial_lead cone_indexed drilling swarf lobed
-   git diff --stat b9ab133dd CANDIDATE -- testdata/golden/reference testdata/golden/first_cut
+   git diff --stat b9ab133dd CANDIDATE -- :/testdata/golden/reference :/testdata/golden/first_cut
    ```
    - **Run, do not carry over,** every program marked `MOTION CHANGED` or `RAISED` (a feed is higher than in its last run), and every one whose position changes are not in [this pack's comparison](run/compare-with-last-run.txt).
    - If you add any, or choose C, correct the release-notes text at the end to match this output.
@@ -54,7 +55,7 @@ In a checkout with the tags fetched. `CANDIDATE` is the candidate's tag, for exa
    sed '/G53/d; s/([^)]*)//g' program.nc | grep -oE 'Z-?[0-9.]+' | cut -c2- | sort -n | head -n 1        # lowest Z
    grep -n 'G92\.4' program.nc   # the line of each unwind
    ```
-2. Check out the candidate and write the projects, then the programs, with the **candidate's own** `openchuck-cli`:
+2. Go back to the repository's root folder (`cd ../../..`), check out the candidate there (it does not hold this pack's folder), and write the projects, then the programs, with the **candidate's own** `openchuck-cli`:
    ```sh
    cargo run -p openchuck-cli --example sample_projects -- projects
    openchuck-cli regenerate projects/first_cut --post makera-z1 --tool-numbers keep --setup-sheet --acknowledge-collision-warnings --out out/first_cut
