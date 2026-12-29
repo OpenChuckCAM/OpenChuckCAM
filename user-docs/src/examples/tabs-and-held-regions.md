@@ -34,7 +34,7 @@ The tutorial's project grips 8 mm of stock, and the grip reaches 7 mm into the p
 The grip is still 8 mm long, so it now holds X −13 to −5, and the bar from X −5 to the part at X 0 is free. (**Start X** is measured from the work zero, which is at the start of the part, so −13 is 13 mm before the part and 5.99 mm from the headstock face.) The section shows the zones: "Held span X −13.000 to −5.000 mm", "Head zone X −5.000 to 0.000 mm (5.000 mm)" and "Tail zone X 61.000 to 65.000 mm (4.000 mm)".
 
 <figure>
-<a href="images/tabs_held/01-zones.png"><img src="images/tabs_held/01-zones.png" width="1920" height="1080" alt="The Setup step with the stock 78 mm long: the side view shows the hatched held region at the left, a gap, and the baluster; the Inspector shows Zero at X 17.990, Grip length 8.000, Held span X −13.000 to −5.000 mm, Kept clear to X −2.912 mm with the note No tool comes within 0.500 mm of the grip. Corners beside the grip may keep more material., Head zone X −5.000 to 0.000 mm (5.000 mm), Tail zone X 61.000 to 65.000 mm (4.000 mm), and Retaining tabs (0) with an amber line that starts No tabs are stored, a grey line about a default tab that is not added, and the buttons Add tab, Add default tabs, Head tab and Tail tab."></a>
+<a href="images/tabs_held/01-zones.png"><img src="images/tabs_held/01-zones.png" width="1920" height="1080" alt="The Setup step with the stock 78 mm long: the side view shows the hatched held region at the left, a gap, and the baluster; the Inspector shows Zero at X 18.990, Grip length 8.000, Held span X −13.000 to −5.000 mm, Kept clear to X −2.913 mm with the note No tool comes within 0.500 mm of the grip. Corners beside the grip may keep more material., Head zone X −5.000 to 0.000 mm (5.000 mm), Tail zone X 61.000 to 65.000 mm (4.000 mm), and Retaining tabs (0) with an amber line that starts No tabs are stored, a grey line about a default tab that is not added, and the buttons Add tab, Add default tabs, Head tab and Tail tab."></a>
 <figcaption><b>Figure 1.</b> A 5 mm head zone and a 4 mm tail zone. The amber line under <b>Retaining tabs (0)</b> says the part stays joined to the stock at the held end.</figcaption>
 </figure>
 
@@ -58,11 +58,11 @@ Nothing the view shows is used until you apply it: the toolpaths, the simulation
 
 4. Click **Continue to operations**, then **Generate**.
 
-With two 5 mm and 4 mm tabs, the Messages list has no warning about tabs, and both operations show a green dot (Figure 3 shows it). **2 Finish** has a note in its Results about the held region, which is information, not a warning:
+With two 5 mm and 4 mm tabs, the Messages list has no warning about tabs. Both operations show a warning triangle, because the longer bar gives each a **Tool load** warning (Figure 3 shows them): the tabs are not the cause. **2 Finish** has a note in its Results about the held region, which is information, not a warning:
 
 > Held region (operation 'Finish'): no part of the tool comes within 0.500 mm of the held region at the start of the stock, so the surface beside it is not cut there, and corners beside it may keep more. The setup's Workholding section shows where the tools keep clear.
 
-The held region's **Kept clear** row in the Workholding section says where that is: "to X −2.912 mm", the tool's radius and 0.500 mm past the end of the grip at X −5.000.
+The held region's **Kept clear** row in the Workholding section says where that is: "to X −2.913 mm", the tool's radius and 0.500 mm past the end of the grip at X −5.000.
 
 ## 3. A tab shorter than the tool is wide
 
@@ -73,7 +73,7 @@ Make the tail tab shorter than the tool:
 The tab is no longer automatic (you typed its length), and **Length vs tools** turns amber: "2.000 mm, shorter than the tool T204 Z1 ball 3.175x22 (3.175 mm) of 2 Finish".
 
 <figure>
-<a href="images/tabs_held/03-length-vs-tools.png"><img src="images/tabs_held/03-length-vs-tools.png" width="1920" height="1080" alt="The Operations step with the paths generated, both operations with a green dot and the Messages list showing Warnings 2: the Tool length warning for tool 104 and the line about workholding changes that are not applied; the view has the chip Showing unapplied workholding; the Inspector shows Tab 2, Cylinder, X 61.000 to 63.000, Tail, no longer Automatic, Place automatically unticked, Start X 61.000, Length 2.000, and Length vs tools in amber: 2.000 mm, shorter than the tool T204 Z1 ball 3.175x22 (3.175 mm) of 2 Finish."></a>
+<a href="images/tabs_held/03-length-vs-tools.png"><img src="images/tabs_held/03-length-vs-tools.png" width="1920" height="1080" alt="The Operations step with the paths generated, both operations with a warning triangle and the Messages list showing Warnings 4: the Tool length warning for tool 104, a Tool load warning for 1 Rough and one for 2 Finish, and below the edge of the list the line about workholding changes that are not applied; the view has the chip Showing unapplied workholding; the Inspector shows Tab 2, Cylinder, X 61.000 to 63.000, Tail, no longer Automatic, Place automatically unticked, Start X 61.000, Length 2.000, and Length vs tools in amber: 2.000 mm, shorter than the tool T204 Z1 ball 3.175x22 (3.175 mm) of 2 Finish."></a>
 <figcaption><b>Figure 3.</b> The tab is 2 mm long and the tools are 3.175 mm across. <b>Length vs tools</b> warns before you apply.</figcaption>
 </figure>
 
@@ -108,7 +108,7 @@ The held region now runs from X −13 to 1, 1 mm into the part, so the grip warn
 > No room at the head: the held region reaches the part. It keeps its last position: move the part or shorten the held region, or untick "Place automatically" and place it by hand.
 
 <figure>
-<a href="images/tabs_held/05-no-room.png"><img src="images/tabs_held/05-no-room.png" width="1920" height="1080" alt="The Operations step with the Workholding and tabs section at the top of the Inspector: Grip length 14.000, the amber warning The chuck grips 1.000 mm of the part here (X 0.000 to 1.000 mm), Held span X −13.000 to 1.000 mm, Kept clear to X 3.087 mm and Head zone: no room for a tab; the row of Tab 1, X −5.000 to 0.000, Automatic, carries an amber triangle and the text No room at the head: the held region reaches the part. It keeps its last position: move the part or shorten the held region, or untick Place automatically and place it by hand. The Messages list shows Warnings 4, with two Workholding lines about the short tab 2."></a>
+<a href="images/tabs_held/05-no-room.png"><img src="images/tabs_held/05-no-room.png" width="1920" height="1080" alt="The Operations step with the Workholding and tabs section at the top of the Inspector: Grip length 14.000, the amber warning The chuck grips 1.000 mm of the part here (X 0.000 to 1.000 mm), Held span X −13.000 to 1.000 mm, Kept clear to X 3.087 mm and Head zone: no room for a tab; the row of Tab 1, X −5.000 to 0.000, Automatic, carries an amber triangle and the text No room at the head: the held region reaches the part. It keeps its last position: move the part or shorten the held region, or untick Place automatically and place it by hand. The Messages list shows Warnings 7, starting with the Tool length line and two Tool load lines of 1 Rough."></a>
 <figcaption><b>Figure 4.</b> The automatic head tab has no room once the grip reaches the part.</figcaption>
 </figure>
 

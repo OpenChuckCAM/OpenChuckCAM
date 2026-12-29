@@ -4,7 +4,7 @@
 
 <figure>
   <img src="images/16-export-dialog.png" width="1920" height="1080"
-       alt="The Post and export dialog: the Makera Z1 post, One file per setup, the output folder and the file name templates on the left. On the right, the file 01-setup-1.nc with 47547 lines and 80 min 57 s of programmed time, the short-block reports for Rough and Finish, and the top of the Preview: 47547 lines, 1379648 bytes and the SHA-256 hash.">
+       alt="The Post and export dialog: the Makera Z1 post, One file per setup, the output folder and the file name templates on the left. On the right, the file 01-setup-1.nc with 41541 lines and 71 min 49 s of programmed time, the short-block reports for Rough and Finish, and the top of the Preview: 41541 lines, 1201042 bytes and the SHA-256 hash.">
   <figcaption><b>Figure 1.</b> The Post and export dialog. The <b>Preview</b> starts at the lower right.</figcaption>
 </figure>
 
@@ -23,7 +23,7 @@ File names
 : The names are made from templates (`{n}-{contents}` gives `01-setup-1.nc`). The defaults are fine.
 
 Files to write
-: The list shows the file's lines (here 47,547) and programmed time. Below it, a read-only **Preview** shows the program as it will be written, with its size, its SHA-256 hash, and **Go to line** and **Find** to read it.
+: The list shows the file's lines (here 41,541) and programmed time. Below it, a read-only **Preview** shows the program as it will be written, with its size, its SHA-256 hash, and **Go to line** and **Find** to read it.
 
 2. Scroll down to **Checks before writing**.
 
@@ -46,7 +46,7 @@ Files to write
 
 Three files are written to the output folder:
 
-- `01-setup-1.nc`: the G-code (about 1.4 MB for this job).
+- `01-setup-1.nc`: the G-code (about 1.2 MB for this job).
 - `baluster-setup-sheet.html` and `baluster-setup-sheet.pdf`: the [setup sheet](../glossary.md#setup-sheet). It lists the project, machine, stock, held length, tools, operations with their speeds and times, each program file with its **SHA-256 hash**, and the notice to verify. Compare the hash of a file on the machine with the sheet to be sure it is the file the sheet describes.
 
 Dismiss the result and save the project with **File > Save**.
