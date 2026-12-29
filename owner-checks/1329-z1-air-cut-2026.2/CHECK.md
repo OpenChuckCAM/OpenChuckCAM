@@ -44,13 +44,22 @@ In a checkout with the tags fetched. `CANDIDATE` is the candidate's tag, for exa
    git diff --stat b9ab133dd CANDIDATE -- testdata/golden/reference testdata/golden/first_cut
    ```
    - **Run, do not carry over,** every program marked `MOTION CHANGED` or `RAISED` (a feed is higher than in its last run), and every one whose position changes are not in [this pack's comparison](run/compare-with-last-run.txt).
-   - If the last command lists a `makera-z1.nc` file, the figures in section 2 may be out of date for that program. Read its X range, lowest Z and time again.
+   - If you add any, or choose C, correct the release-notes text at the end to match this output.
+
+   **If `git diff` lists `first_cut`, `lobed`, `face_flow`, `cone` or `sphere`, their figures in section 2 are out of date**, even though they were already to be run. Before you run one, take its X range, lowest Z and unwind lines from the candidate's own program, and its programmed time from the `summary:` lines that step 2 prints. Use them in place of the table, the notes under it and the report form. The same commands serve a program added above:
+   ```sh
+   f=testdata/golden/first_cut/first_cut_makera-z1.nc   # or testdata/golden/reference/<name>_makera-z1.nc
+   git show CANDIDATE:$f > program.nc
+   sed '/G53/d; s/([^)]*)//g' program.nc | grep -oE 'X-?[0-9.]+' | cut -c2- | sort -n | sed -n '1p;$p'   # X range
+   sed '/G53/d; s/([^)]*)//g' program.nc | grep -oE 'Z-?[0-9.]+' | cut -c2- | sort -n | head -n 1        # lowest Z
+   grep -n 'G92\.4' program.nc   # the line of each unwind
+   ```
 2. Check out the candidate and write the projects, then the programs, with the **candidate's own** `openchuck-cli`:
    ```sh
    cargo run -p openchuck-cli --example sample_projects -- projects
    openchuck-cli regenerate projects/first_cut --post makera-z1 --tool-numbers keep --setup-sheet --acknowledge-collision-warnings --out out/first_cut
    ```
-   Repeat the second command for each program you will run. `first_cut` and `face_flow` each show a possible collision that must be acknowledged (tool length; stock above the flute). Both concern a fitted tool or stock, and this air cut has neither. The one on `first_cut` matters again in section 3.
+   Repeat the second command for each program you will run, including any step 1 added. `first_cut` and `face_flow` each show a possible collision that must be acknowledged (tool length; stock above the flute). Both concern a fitted tool or stock, and this air cut has neither. The one on `first_cut` matters again in section 3.
 3. Compare each file with its committed program **in the candidate's checkout** (this branch's `testdata` is older). Only the version line and the `(operation ...)` lines may differ.
 
 ## 2. Air cut (gate 4)
@@ -79,9 +88,11 @@ The table is from the programs at `b9ab133dd`, rounded outward. The `testdata` f
 
 Use the [first-cut pack](../oi-2152-repeat-first-cut/CHECK.md) with the file you just air-cut. Its program figures and hashes are older and no longer apply: the program is now 12,858 moves. Do these parts of it, in this order:
 
-1. **Part A, steps 4 and 5,** on the candidate's `projects/first_cut`: simulate, and write down the **simulated radius** at the nine stations. Part E measures the part against them.
-2. **Part B, step 8,** the safe-Z check with the real tool fitted and measured, before any stock is loaded. **The tool must stick out less than 27 mm from the collet face.** The project assumes 29.3 mm for tool 104, which would need machine Z +1.3 at the first rapid, past the -1.0 limit: -73.0 + 29.3 + 45. A stick-out of 26 mm gives -2.0. Check that the holder still clears the stock, as the cut is 19.7 mm deep. Setting 26 mm in the project removed the **Tool length** warning and wrote the same program, byte for byte.
-3. **Parts C, D and E.**
+1. **Part A, steps 4 and 5: the simulated radii.** Open `projects/first_cut` from step 1.2 above in the candidate's application, not the pack's own `project/` folder. **Generate**, then **Simulate** at a 0.1 mm cell. Write the simulated radius at each of the nine stations on the first-cut form, and save the screenshot. Part E passes or fails the cut against these values, so do not use values from an older program.
+2. **Part B, step 8: the safe-Z margin, with the real tool fitted and measured.** **Work it out before you run anything:** the expected machine Z is -73.000 + L + 45, where L is the tool's length out of the collet face in mm. It must stay below the -1.0 soft limit, so **L must be under 27 mm. If it is not, do not start the program, mount stock or cut.** The tool library gives 29.3 mm for this tool, which comes to **+1.3, above the limit**. The tool length warning from step 1.2 says the same: at 29.3 mm the tip can rise only 42.7 mm above the axis, not the 45 mm clearance radius ([output](run/first_cut.regen.txt)). The cut is 19.7 mm deep, so L must also be more than that plus a margin. L = 26 mm comes to -2.0; setting it in the project removed the warning and wrote the same program, byte for byte. Check that the holder still clears the stock. If no safe L fits both, the project needs another tool, which is a new program with its own air cut.
+
+   If L fits: no material, the lowest override the controller allows, hand on the stop, X0 still clear of the jaws as in section 2. Run the air-cut file only to its first safe-Z rapid (`G0 ... Z45.000`), read machine Z, and stop the program there. It should match the figure you worked out. The air cut had no tool, so it shows nothing about this. **If it does not pass, do not cut.**
+3. **Parts C to E**: stock and work zero, the cut, the measurements.
 
 **Settle this before cutting.** The simulation now warns about tool load in **Finish**: 26 stretches are above the 6.35 mm² limit. The heaviest is 13.09 mm² at X 70.309, near the start of Finish, with 19.7 mm of the 3.175 mm tool's flute in the material ([output](run/first_cut.sim.txt)). Look at that place in **Simulate**, then either accept it for tooling board or ask for the project to be changed. A changed project is a new program and needs its own air cut. The air cut itself is not affected.
 
@@ -90,7 +101,7 @@ Use the [first-cut pack](../oi-2152-repeat-first-cut/CHECK.md) with the file you
 ```text
 Choice: A / B / C
 Candidate (version, commit):            Firmware (controller / ESP32):
-Step 1: programs marked MOTION CHANGED or RAISED (which):
+Added by step 1 (motion changed, positions changed or feeds raised): none / which
 G54 X / Y / Z from $#:                  X0 taken from:
 
 Program   | highest override | programmed s | measured s | alarms, refused lines, odd motion | pass/fail
@@ -101,9 +112,10 @@ face_flow |                  | 69           |            |                      
 first_cut |                  | 3782 + 227   |            |                                   |
 
 A still at every unwind: yes / no
-Carried over from the rc3 run (choice A): groove, cone_axial, cone_held_tabs: agreed / not agreed
-Carried over a second time, last run on rc2: cone_axial_lead, cone_indexed, drilling, swarf: agreed / not agreed
-Real tool: stick-out L (mm) / machine Z at the first safe-Z rapid (below -1.0):
+Carried over (choice A; strike out any added by step 1):
+  last run on rc3: groove, cone_axial, cone_held_tabs: agreed / not agreed
+  last run on rc2, carried over a second time: cone_axial_lead, cone_indexed, drilling, swarf: agreed / not agreed
+Before the cut, real tool fitted: L = ___ mm, machine Z at the first safe-Z rapid = ___ (below -1.0: yes / no)
 Finish tool load: accepted / change the project
 Gate 5: done (attach the first-cut form) / not done for 2026.2
 ```
