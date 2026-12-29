@@ -36,13 +36,13 @@ In a checkout with the tags fetched. `CANDIDATE` is the candidate's tag, for exa
    ```sh
    git diff --stat b9ab133dd CANDIDATE -- testdata/golden/reference testdata/golden/first_cut
    ```
-   **No output:** everything here still holds. **Any `makera-z1.nc` listed:** run `python3 compare.py app-v0.55.0 CANDIDATE` with [run/compare.py](run/compare.py), and add every program marked `MOTION CHANGED` to the ones you run.
+   **No output:** everything here still holds. **Any `makera-z1.nc` listed:** run `python3 compare.py app-v0.55.0 CANDIDATE` with [run/compare.py](run/compare.py), and add to the ones you run every program marked `MOTION CHANGED` **and every program with one or more feeds raised** (`FEEDS ONLY, ... N raised` with N above 0). Carry over only programs that are `IDENTICAL`, or `FEEDS ONLY` with `0 raised`.
 2. Check out the candidate and write the projects, then the programs, with the **candidate's own** `openchuck-cli`:
    ```sh
    cargo run -p openchuck-cli --example sample_projects -- projects
    openchuck-cli regenerate projects/first_cut --post makera-z1 --tool-numbers keep --setup-sheet --acknowledge-collision-warnings --out out/first_cut
    ```
-   Repeat the second command for `lobed`, `face_flow` and `sphere`. `first_cut` and `face_flow` each show a possible collision that must be acknowledged (tool length; stock above the flute). Both concern a fitted tool or stock, and this air cut has neither.
+   Repeat the second command for `lobed`, `face_flow`, `sphere` and any program step 1 added (take its X range, lowest Z and times from its own program and setup sheet). `first_cut` and `face_flow` each show a possible collision that must be acknowledged (tool length; stock above the flute). Both concern a fitted tool or stock, and this air cut has neither.
 3. Compare each file with its committed program. Only the version line and the `(operation ...)` lines may differ.
 
 ## 2. Air cut (gate 4)
@@ -66,7 +66,11 @@ Follow the [air-cut procedure](../../docs/z1-air-cut-procedure.md) and sections 
 
 ## 3. First cut (gate 5), only after `first_cut` passes above
 
-Use the [first-cut pack](../oi-2152-repeat-first-cut/CHECK.md) from its part C on, with the file you just air-cut. Its program figures and hashes are older and no longer apply: the program is now 12,858 moves.
+Use the [first-cut pack](../oi-2152-repeat-first-cut/CHECK.md) with the file you just air-cut. Its program figures and hashes are older and no longer apply: the program is now 12,858 moves. Do these parts of it, in this order:
+
+1. **Part A, steps 4 and 5: the simulated radii.** Open `projects/first_cut` from step 1.2 above in the candidate's application, not the pack's own `project/` folder. **Generate**, then **Simulate** at a 0.1 mm cell. Write the simulated radius at each of the nine stations on the first-cut form, and save the screenshot. Part E passes or fails the cut against these values, so do not use values from an older program.
+2. **Part B, step 8: the safe-Z margin, with the real tool fitted and measured.** No material, 10 % override, hand on the stop, X0 still clear of the jaws as in section 2. Run the air-cut file only to its first safe-Z rapid (`G0 ... Z45.000`), read machine Z, and stop the program there. Expect -73.000 + L + 45, where L is the tool's length out of the collet face in mm. It must stay below -1.0, so **L can be at most 27 mm**. The tool library gives 29.3 mm for this tool, which would not pass, and the cut is 19.7 mm deep, so L must also be more than that plus a margin. The air cut had no tool, so it shows nothing about this. **If it does not pass, do not cut.**
+3. **Parts C to E**: stock and work zero, the cut, the measurements.
 
 **Settle this before cutting.** The simulation now warns about tool load in **Finish**: 26 stretches are above the 6.35 mm² limit. The heaviest is 13.09 mm² at X 70.309, near the start of Finish, with 19.7 mm of the 3.175 mm tool's flute in the material ([output](run/first_cut.sim.txt)). Look at that place in **Simulate**, then either accept it for tooling board or ask for the project to be changed. A changed project is a new program and needs its own air cut. The air cut itself is not affected.
 
@@ -85,8 +89,10 @@ face_flow |                  | 69           |            |                      
 first_cut |                  | 3782 + 227   |            |                                   |
 
 A still at every unwind: yes / no
-Carried over by comparison (choice A): cone, groove, cone_axial, cone_axial_lead, cone_indexed, cone_held_tabs, drilling, swarf: agreed / not agreed
+Added by step 1 (motion changed or feeds raised): none / which
+Carried over by comparison (choice A; strike out any added by step 1): cone, groove, cone_axial, cone_axial_lead, cone_indexed, cone_held_tabs, drilling, swarf: agreed / not agreed
 Finish tool load: accepted / change the project
+Before the cut, real tool fitted: L = ___ mm, machine Z at the first safe-Z rapid = ___ (below -1.0: yes / no)
 Gate 5: done (attach the first-cut form) / not done for 2026.2
 ```
 
