@@ -18,12 +18,15 @@ Use the archives of the **2026.2 release candidate** (its page under Releases) o
 - Windows: `...-x86_64-pc-windows-msvc.zip`
 - Mac: `...-aarch64-apple-darwin.tar.gz`
 
-On 29 Dec 2026 neither exists yet for 2026.2. The latest nightly has the same first-run text in its READMEs, so you can rehearse with it, but the result that counts is the candidate's or the dry run's.
+On 29 Dec 2026 neither exists yet for 2026.2. The latest nightly has the same first-run text in its READMEs, so you can rehearse with it on Windows, but the result that counts is the candidate's or the dry run's. On a Mac, read the next section first.
 
-**Two things spoil the check:** the warning depends on a "downloaded" mark that the browser puts on the file.
+## What spoils the check
+
+The warning depends on a "downloaded" mark that the browser puts on the file, and on the program not having been approved before.
 
 - Download with a browser (Edge, Chrome, Safari), not `curl` or `gh`.
 - Unpack with **Extract All** in Explorer, or by double-clicking in Finder. `tar` in Terminal and some other unpackers drop the mark.
+- **Mac: use one that has never approved OpenChuckCAM**, in any version. macOS keys the **Open Anyway** approval to the bundle identifier ([`docs/releasing.md`](../../docs/releasing.md)), and every build has the same one, nightlies included. So do not rehearse with a nightly on the Mac you will use for the real check. Another user account on the same Mac may not be enough: that has not been checked.
 
 ## Windows
 
@@ -46,21 +49,25 @@ Skip this part if you waive it for 2026.2; say so on the issue.
    ```sh
    xattr -p com.apple.quarantine OpenChuckCAM.app
    ```
-3. Double-click `OpenChuckCAM.app`. **Write down the title and the buttons.** The README expects "Not Opened", with **Done**. If it says the app **is damaged**, stop: that is a fail.
+   Also run `spctl --status`. It should print `assessments enabled`; if not, Gatekeeper is off and this Mac cannot show the dialog.
+3. Double-click `OpenChuckCAM.app`. **Write down the title and the buttons.** The README expects "Not Opened", with **Done**. If it says the app **is damaged**, stop: that is a fail. If it opens with no dialog, stop too: this was not a first run (see *Pass or fail*).
 4. Click **Done**. Open **System Settings > Privacy & Security**, find the line about OpenChuckCAM under **Security**, click **Open Anyway** and confirm. The app should open.
 5. Quit it and open it again. It should open with no dialog.
-6. The README's other way: delete the unpacked folder, unpack the archive again, and in Terminal in the new folder run the README's command, then the command-line program. It should print its version with no dialog.
+6. The README's other way: delete the unpacked folder, unpack the archive again, and in Terminal in the new folder run the README's command. The second command should now say "No such xattr" (you approved the app in step 4, so a start with no dialog does not prove this by itself). The third should print the version with no dialog.
    ```sh
    xattr -dr com.apple.quarantine OpenChuckCAM.app openchuck-cli openchuck-step-worker
+   xattr -p com.apple.quarantine OpenChuckCAM.app
    ./openchuck-cli --version
    ```
+   Then double-click this copy of `OpenChuckCAM.app`. It should open with no dialog. Quit it.
 
 ## Pass or fail
 
 | Result | Verdict |
 | --- | --- |
-| The README's steps, as written, open the program both ways | **Pass** |
-| No warning at all, and the mark was there (step 2) | **Pass**: the README says Windows "may" warn. Record it |
+| The README's steps, as written, open the desktop program both ways, and on the Mac `openchuck-cli` runs too | **Pass** |
+| Windows: no warning at all, and the mark was there (step 2) | **Pass**: the README says Windows "may" warn. Record it |
+| Mac: the first start shows no dialog, even with the mark there | **Not a pass**: the README says macOS blocks it, and **Open Anyway** was not tried. Record it, find the cause (an earlier approval, or Gatekeeper off) and repeat on a Mac that has not approved OpenChuckCAM |
 | It opens, but a title, button or menu has another name than in the README | **Pass, with a text fix**: give the real words |
 | No way on from the warning (for example no **Run anyway**), "is damaged", or the program does not start | **Fail** |
 
@@ -79,11 +86,14 @@ Windows version (winver) and browser:
   Second start:               no warning / ...
   Unblock, then unpack:       no warning / ...
 macOS version and browser (or: waived for 2026.2):
-  Mark present (step 2):      yes / no
+  Approved here before:       no / yes, which version
+  Mark present (step 2):      yes / no; spctl --status
   First start showed:         title, buttons
   Open Anyway:                opened / did not
   Second start:               no dialog / ...
-  xattr command, then CLI:    version printed / ...
+  xattr command, mark gone:   yes / no
+    then OpenChuckCAM.app:    opened, no dialog / ...
+    then openchuck-cli:       version printed / ...
 README wording that differs from the screen:
 ```
 
