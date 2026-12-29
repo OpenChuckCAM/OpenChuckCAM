@@ -29,9 +29,9 @@ There is no 2026.2 release candidate yet. The figures here are from `main` at `b
 | `cone_indexed` | rc2 | Rapid height Z40 to Z45; four X words by 0.001 mm; feeds at most 2 % lower | Carry over **a second time** |
 | `swarf` | rc2 | Rapid height Z40 to Z45; feeds the same | Carry over **a second time** |
 
-No feed is higher than in the last run. The four programs marked **a second time** were already carried from rc2 to 0.55.0 without a run. The Z45 rapid height itself did run on rc3, in the other programs.
+No feed is higher than in the last run. The four programs marked **a second time** were already carried from rc2 to 0.55.0 without a run. The Z45 rapid height itself did run on rc3, in the other programs. For `cone`, the first feed of the helical pass was F709.4 on rc2 and is F464.0 now, about 35 % lower; the largest drop on any cutting move is 50 %.
 
-Evidence: [comparison with the last run](run/compare-with-last-run.txt), and the [rc3 test record](../../docs/archive/0653-release-0-55-verification/rc3-test-record-part-1.md) (steps B-01 to B-05) for what ran. The nightly also wrote all 12 programs [the same as the committed ones](run/regenerated-against-committed.txt). The LinuxCNC replay (gate 3) passed on this commit, in all five of its jobs ([CI run](https://github.com/OpenChuckCAM/OpenChuckCAM/actions/runs/52523753486); that run is red overall, with macOS jobs cancelled).
+Evidence: [comparison with the last run](run/compare-with-last-run.txt), the [rc3 test record](../../docs/archive/0653-release-0-55-verification/rc3-test-record-part-1.md) (steps B-01 to B-04 ran; B-05, `cone` or `lobed`, was not run), and the [rc2 test record](https://github.com/OpenChuckCAM/OpenChuckCAM/issues/586#issuecomment-6805176778) (all ten reference programs) for what ran. The nightly also wrote all 12 programs [the same as the committed ones](run/regenerated-against-committed.txt). The LinuxCNC replay (gate 3) passed on this commit, in all five of its jobs ([CI run](https://github.com/OpenChuckCAM/OpenChuckCAM/actions/runs/52523753486); that run is red overall, with macOS jobs cancelled).
 
 ## 1. At the computer
 
