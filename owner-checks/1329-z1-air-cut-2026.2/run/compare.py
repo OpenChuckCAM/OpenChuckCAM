@@ -7,7 +7,8 @@ where old and new are commits or tags. Without jobs, all twelve are compared.
 
 IDENTICAL: the same commands. FEEDS ONLY: the same apart from F words. SMALL POSITION CHANGES:
 the same number of lines, with every changed axis word listed (old -> new, how many times, on a
-rapid or a fed move) when there are few different ones. MOTION CHANGED: anything else.
+rapid or a fed move) when there are few different ones. MOTION CHANGED: anything else, so also
+any other word added, dropped, changed or moved within its line (G53, G90, G21, M and S words).
 Feeds are compared by the feed in force on each fed move; "RAISED" marks a program with any
 higher feed. Comments are left out. It compares text; it does not show that a program is safe.
 """
@@ -19,6 +20,9 @@ import sys
 REFERENCE = ("sphere cone groove lobed cone_axial cone_axial_lead cone_indexed "
              "cone_held_tabs drilling swarf face_flow").split()
 WORD = re.compile(r"([A-Z])(-?[\d.]+)")
+FEED = re.compile(r"\s*F[\d.]+")
+AXIS = re.compile(r"([XYZA])-?[\d.]+")
+MOTION = {"G0", "G1", "G2", "G3"}
 FEW = 8  # more different axis-word changes than this is a changed motion
 
 
@@ -31,13 +35,17 @@ def commands(commit, job):
     return [l for l in lines if l]
 
 
+def skeleton(line):
+    """The whole line in order, without its F word and without the values of X, Y, Z and A."""
+    return " ".join(AXIS.sub(r"\1", FEED.sub("", line)).split())
+
+
 def state(lines):
-    """Each line's words, whether it is a fed move, and the feed in force on it."""
+    """Each line's X, Y, Z, A and F words, the motion mode and the feed in force on it."""
     mode, feed, out = None, None, []
     for l in lines:
-        w = l.split()
-        mode = "G0" if "G0" in w else "G1" if "G1" in w else mode
-        d = dict(WORD.findall(l))
+        mode = next((g for g in l.split() if g in MOTION), mode)
+        d = {k: v for k, v in WORD.findall(l) if k in "XYZAF"}
         feed = float(d["F"]) if "F" in d else feed
         out.append((d, mode, feed))
     return out
@@ -50,15 +58,15 @@ def compare(old, new, job):
     if len(a) != len(b):
         return f"MOTION CHANGED, {len(a)} -> {len(b)} command lines"
     moves, pct = collections.Counter(), []
-    for (da, ma, fa), (db, mb, fb) in zip(state(a), state(b)):
-        rest = lambda d: {k: v for k, v in d.items() if k not in "XYZAF"}
-        if ma != mb or rest(da) != rest(db) or (da.keys() ^ db.keys()) - {"F"}:
-            return "MOTION CHANGED, the lines do not match one to one"
+    if any(skeleton(x) != skeleton(y) for x, y in zip(a, b)):
+        return "MOTION CHANGED, the lines do not match one to one"
+    for line, (da, ma, fa), (db, _, fb) in zip(a, state(a), state(b)):
         for k in "XYZA":
             if da.get(k) != db.get(k):
                 kind = "rapid" if ma == "G0" else "fed"
-                moves[f"{k}{da[k]} -> {k}{db[k]} on a {kind} move"] += 1
-        if ma == "G1" and fa and fb and da.keys() & set("XYZA"):
+                where = " in machine coordinates (G53)" if "G53" in line.split() else ""
+                moves[f"{k}{da[k]} -> {k}{db[k]} on a {kind} move{where}"] += 1
+        if ma != "G0" and fa and fb and da.keys() & set("XYZA"):
             pct.append((fb / fa - 1) * 100)
     raised = sum(p > 0 for p in pct)
     feeds = (f"feeds {min(pct):.3f} % to {max(pct):.3f} %, {raised} of {len(pct)} fed moves higher"
