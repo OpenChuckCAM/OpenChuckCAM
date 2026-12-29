@@ -11,39 +11,47 @@ There is no 2026.2 release candidate yet. The figures here are from `main` at `b
 
 | Choice | What you do | What the release can say |
 | --- | --- | --- |
-| **A. Short air cut (suggested)** | Run `first_cut`, `lobed` and `face_flow`, with `sphere` as a control. Carry the other eight over | Gate 4 done, with eight programs carried over by comparison |
+| **A. Short air cut (suggested)** | Run `sphere` (control), `cone`, `lobed`, `face_flow` and `first_cut`. Carry the other seven over | Gate 4 done, with seven programs carried over by comparison, four of them from rc2 |
 | B. Full air cut | Run all 12 programs | Gate 4 done on every program |
 | C. No air cut | Use the release-notes text at the end | The air cut was not repeated, and what is unconfirmed |
 
-**The whole 0.55.0 air cut cannot be carried over this time.** Three programs move differently now:
+**The whole 0.55.0 air cut cannot be carried over this time.** Each program is compared here with the version that last ran on the machine. That was 0.55.0-rc3 for four programs and 0.55.0-rc2 for six: the rc3 test did not run those six again, and carried rc2's result over.
 
-| Program | Since the last air cut (0.55.0-rc3) | Air cut before? |
-| --- | --- | --- |
-| `first_cut` | A new part (stepped cylinder), one tool | **Never**: rc3 ran the older cone |
-| `face_flow` | Motion changed, 1547 to 1535 command lines | **Never** |
-| `lobed` | Same length, almost every line moved (up to 0.34 mm in X, 2.9 degrees in A) | An older version, on rc2 |
-| `sphere`, `cone`, `groove`, `cone_axial`, `cone_axial_lead`, `cone_held_tabs`, `drilling` | Only F words changed: lower by at most 0.1 %, none higher | Yes |
-| `cone_indexed` | Only F words changed: lower by at most 2 %, none higher | Yes |
-| `swarf` | Identical commands | Yes |
+| Program | Last run | What changed since that run | In choice A |
+| --- | --- | --- | --- |
+| `first_cut` | **Never** (rc3 ran the older cone part) | A new part (stepped cylinder), one tool | Run |
+| `face_flow` | **Never** | Motion changed since rc3, 1547 to 1535 command lines | Run |
+| `lobed` | rc2 | Motion changed: almost every line moved | Run |
+| `cone` | rc2 | Rapid height Z40 to Z45; feeds up to 50 % lower (the A speed limit) | Run |
+| `sphere` | rc3 | Feeds at most 0.1 % lower | Run, as the control |
+| `groove`, `cone_axial`, `cone_held_tabs` | rc3 | Feeds at most 0.1 % lower | Carry over |
+| `cone_axial_lead`, `drilling` | rc2 | Rapid height Z40 to Z45; feeds at most 0.1 % lower | Carry over **a second time** |
+| `cone_indexed` | rc2 | Rapid height Z40 to Z45; four X words by 0.001 mm; feeds at most 2 % lower | Carry over **a second time** |
+| `swarf` | rc2 | Rapid height Z40 to Z45; feeds the same | Carry over **a second time** |
 
-Evidence: [comparison](run/compare-0.55.0-to-b9ab133dd.txt). The nightly also wrote all 12 programs [the same as the committed ones](run/regenerated-against-committed.txt). The LinuxCNC replay (gate 3) passed on this commit, in all five of its jobs ([CI run](https://github.com/OpenChuckCAM/OpenChuckCAM/actions/runs/52523753486); that run is red overall, with macOS jobs cancelled).
+No feed is higher than in the last run. The four programs marked **a second time** were already carried from rc2 to 0.55.0 without a run. The Z45 rapid height itself did run on rc3, in the other programs.
+
+Evidence: [comparison with the last run](run/compare-with-last-run.txt), and the [rc3 test record](../../docs/archive/0653-release-0-55-verification/rc3-test-record-part-1.md) (steps B-01 to B-05) for what ran. The nightly also wrote all 12 programs [the same as the committed ones](run/regenerated-against-committed.txt). The LinuxCNC replay (gate 3) passed on this commit, in all five of its jobs ([CI run](https://github.com/OpenChuckCAM/OpenChuckCAM/actions/runs/52523753486); that run is red overall, with macOS jobs cancelled).
 
 ## 1. At the computer
 
 In a checkout with the tags fetched. `CANDIDATE` is the candidate's tag, for example `app-v<version>-rc1`.
 
-1. Check that the programs have not changed since this pack:
+1. Compare the candidate with the last runs, using [run/compare.py](run/compare.py):
    ```sh
+   python3 compare.py v0.55.0-rc3 CANDIDATE sphere groove cone_axial cone_held_tabs
+   python3 compare.py v0.55.0-rc2 CANDIDATE cone cone_axial_lead cone_indexed drilling swarf lobed
    git diff --stat b9ab133dd CANDIDATE -- testdata/golden/reference testdata/golden/first_cut
    ```
-   **No output:** everything here still holds. **Any `makera-z1.nc` listed:** run `python3 compare.py app-v0.55.0 CANDIDATE` with [run/compare.py](run/compare.py), and add every program marked `MOTION CHANGED` to the ones you run.
+   - **Run, do not carry over,** every program marked `MOTION CHANGED` or `RAISED` (a feed is higher than in its last run), and every one whose position changes are not in [this pack's comparison](run/compare-with-last-run.txt).
+   - If the last command lists a `makera-z1.nc` file, the figures in section 2 may be out of date for that program. Read its X range, lowest Z and time again.
 2. Check out the candidate and write the projects, then the programs, with the **candidate's own** `openchuck-cli`:
    ```sh
    cargo run -p openchuck-cli --example sample_projects -- projects
    openchuck-cli regenerate projects/first_cut --post makera-z1 --tool-numbers keep --setup-sheet --acknowledge-collision-warnings --out out/first_cut
    ```
-   Repeat the second command for `lobed`, `face_flow` and `sphere`. `first_cut` and `face_flow` each show a possible collision that must be acknowledged (tool length; stock above the flute). Both concern a fitted tool or stock, and this air cut has neither.
-3. Compare each file with its committed program. Only the version line and the `(operation ...)` lines may differ.
+   Repeat the second command for each program you will run. `first_cut` and `face_flow` each show a possible collision that must be acknowledged (tool length; stock above the flute). Both concern a fitted tool or stock, and this air cut has neither. The one on `first_cut` matters again in section 3.
+3. Compare each file with its committed program **in the candidate's checkout** (this branch's `testdata` is older). Only the version line and the `(operation ...)` lines may differ.
 
 ## 2. Air cut (gate 4)
 
@@ -51,22 +59,29 @@ Follow the [air-cut procedure](../../docs/z1-air-cut-procedure.md) and sections 
 
 **Set X0 clear of the jaws, not from the setup sheet.** The sheets put X0 17.99 mm from the headstock face. With no tool, the spindle nose itself may come down to the program's lowest Z, so the nose, not just its centre, must clear the jaws over the whole X range. Check that by jogging before the first run.
 
-| Order | Program | X range (mm) | Lowest Z above the axis (mm) | Programmed time | Run it at |
-| --- | --- | --- | --- | --- | --- |
-| 1 | `sphere` (control) | -10 to 10 | 4.2 | 133 s | 10 %, then 100 % |
-| 2 | `lobed` (Y moves too, ±2.9 mm) | 0 to 20 | 9.1 | 145 s | 10 %, then 100 % |
-| 3 | `face_flow` | 21.5 to 60.2 | 9.0 | 69 s | 10 %, then 100 % |
-| 4 | `first_cut` | 70.1 to 95.9 | 5.0 | 3782 s + 227 s | 10 % to the first unwind (line 203), then 25, 50 and 100 % |
+The table is from the programs at `b9ab133dd`, rounded outward. The `testdata` folder on this branch is older and gives other figures.
 
-- `first_cut` takes about 67 minutes at 100 %, and over 8 hours at 10 %, which is why the override goes up once its start looks right.
-- Time one whole operation at a steady 100 %: `lobed`, `face_flow`, and Finish in `first_cut`. The times above include rapids.
-- **A must not move at an unwind** (`G92.4 A0 S0`). `first_cut` has 21 of them, the first at line 203; `lobed` has one at the end; `face_flow` has none.
+| Order | Program | X range (mm) | Lowest Z above the axis (mm) | Programmed time |
+| --- | --- | --- | --- | --- |
+| 1 | `sphere` (control) | -10 to 10 | 4.1 | 133 s |
+| 2 | `cone` | 0 to 30 | 5.0 | 190 s |
+| 3 | `lobed` (Y moves too, ±2.9 mm) | 0 to 20 | 9.0 | 145 s |
+| 4 | `face_flow` (Y 0 to 1.3 mm) | 21.5 to 60.3 | 8.9 | 69 s |
+| 5 | `first_cut` | 70.0 to 96.0 | 5.0 | 3782 s + 227 s |
+
+- **Override:** the procedure starts at 10 %, but your rc2 record says the controller's lowest is 50 %. Start each program at the lowest it allows, with a hand on the stop, then run it at 100 %. For `first_cut`, raise it after the first unwind (line 203) if all looks right: it takes about 67 minutes at 100 %.
+- Time one whole operation at a steady 100 %: the four short programs, and Finish in `first_cut`. The times above include rapids.
+- **A must not move at an unwind** (`G92.4 A0 S0`). `first_cut` has 21 of them, the first at line 203; `sphere`, `cone` and `lobed` have one at the end; `face_flow` has none.
 
 **Pass:** no alarm, no refused line, motion as simulated, no A movement at an unwind, and each measured time within 10 % of the programmed time. **Fail:** anything else. Stop, note the line number, keep the program, and do not go on to gate 5.
 
 ## 3. First cut (gate 5), only after `first_cut` passes above
 
-Use the [first-cut pack](../oi-2152-repeat-first-cut/CHECK.md) from its part C on, with the file you just air-cut. Its program figures and hashes are older and no longer apply: the program is now 12,858 moves.
+Use the [first-cut pack](../oi-2152-repeat-first-cut/CHECK.md) with the file you just air-cut. Its program figures and hashes are older and no longer apply: the program is now 12,858 moves. Do these parts of it, in this order:
+
+1. **Part A, steps 4 and 5,** on the candidate's `projects/first_cut`: simulate, and write down the **simulated radius** at the nine stations. Part E measures the part against them.
+2. **Part B, step 8,** the safe-Z check with the real tool fitted and measured, before any stock is loaded. **The tool must stick out less than 27 mm from the collet face.** The project assumes 29.3 mm for tool 104, which would need machine Z +1.3 at the first rapid, past the -1.0 limit: -73.0 + 29.3 + 45. A stick-out of 26 mm gives -2.0. Check that the holder still clears the stock, as the cut is 19.7 mm deep. Setting 26 mm in the project removed the **Tool length** warning and wrote the same program, byte for byte.
+3. **Parts C, D and E.**
 
 **Settle this before cutting.** The simulation now warns about tool load in **Finish**: 26 stretches are above the 6.35 mm² limit. The heaviest is 13.09 mm² at X 70.309, near the start of Finish, with 19.7 mm of the 3.175 mm tool's flute in the material ([output](run/first_cut.sim.txt)). Look at that place in **Simulate**, then either accept it for tooling board or ask for the project to be changed. A changed project is a new program and needs its own air cut. The air cut itself is not affected.
 
@@ -75,17 +90,20 @@ Use the [first-cut pack](../oi-2152-repeat-first-cut/CHECK.md) from its part C o
 ```text
 Choice: A / B / C
 Candidate (version, commit):            Firmware (controller / ESP32):
-Step 1: programs unchanged since b9ab133dd: yes / no (which)
+Step 1: programs marked MOTION CHANGED or RAISED (which):
 G54 X / Y / Z from $#:                  X0 taken from:
 
 Program   | highest override | programmed s | measured s | alarms, refused lines, odd motion | pass/fail
 sphere    |                  | 133          |            |                                   |
+cone      |                  | 190          |            |                                   |
 lobed     |                  | 145          |            |                                   |
 face_flow |                  | 69           |            |                                   |
 first_cut |                  | 3782 + 227   |            |                                   |
 
 A still at every unwind: yes / no
-Carried over by comparison (choice A): cone, groove, cone_axial, cone_axial_lead, cone_indexed, cone_held_tabs, drilling, swarf: agreed / not agreed
+Carried over from the rc3 run (choice A): groove, cone_axial, cone_held_tabs: agreed / not agreed
+Carried over a second time, last run on rc2: cone_axial_lead, cone_indexed, drilling, swarf: agreed / not agreed
+Real tool: stick-out L (mm) / machine Z at the first safe-Z rapid (below -1.0):
 Finish tool load: accepted / change the project
 Gate 5: done (attach the first-cut form) / not done for 2026.2
 ```
@@ -94,7 +112,13 @@ Gate 5: done (attach the first-cut form) / not done for 2026.2
 
 A draft for the version's *Known limitations*. Check it against the candidate.
 
-> **The Makera Z1 air cut was not repeated for this release.** Of the ten reference programs air-cut for 0.55.0, nine have the same moves in this release, with feeds the same or up to 2 % lower. The tenth (simultaneous finishing) has changed and has not been run on a machine. Neither the face flow reference program nor the new first-cut test part has ever been run on a machine.
+> **The Makera Z1 air cut was not repeated for this release.** The project's ten reference programs were air-cut on one Makera Z1 with test versions of 0.55.0, not with this release:
+>
+> - Four (`sphere`, `groove`, `cone_axial`, `cone_held_tabs`) last ran on release candidate 3. Their moves are the same in this release, with feeds at most 0.1 % lower.
+> - Five (`cone`, `cone_axial_lead`, `cone_indexed`, `drilling`, `swarf`) last ran on release candidate 2. Since then their rapid moves are 5 mm higher above the axis (45 mm, not 40 mm), a few positions in `cone_indexed` have moved by 0.001 mm, and no feed is higher. Feeds are up to 50 % lower in `cone` and at most 2 % lower in the others.
+> - One (`lobed`, simultaneous finishing) last ran on release candidate 2. Its moves have changed, and the new ones have not been run on a machine.
+>
+> The face flow reference program and the new first-cut test part have never been run on a machine.
 >
 > The values in the built-in Makera Z1 profile have not changed since 0.55.0, and its list of confirmed and unconfirmed values still applies. Also not confirmed: that the controller reads feeds written with two or three decimals (used below 100 mm/min) exactly as written.
 >

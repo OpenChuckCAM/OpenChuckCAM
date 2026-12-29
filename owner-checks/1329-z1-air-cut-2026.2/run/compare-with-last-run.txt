@@ -1,0 +1,17 @@
+Last run on the machine: 0.55.0-rc3 (aa735400), against b9ab133dd
+sphere: FEEDS ONLY, feeds -0.036 % to 0.000 %, 0 of 722 fed moves higher
+groove: FEEDS ONLY, feeds -0.021 % to 0.000 %, 0 of 1100 fed moves higher
+cone_axial: FEEDS ONLY, feeds -0.092 % to 0.000 %, 0 of 512 fed moves higher
+cone_held_tabs: FEEDS ONLY, feeds -0.032 % to 0.000 %, 0 of 1587 fed moves higher
+
+Last run on the machine: 0.55.0-rc2 (bc1df28b), against b9ab133dd
+cone: SMALL POSITION CHANGES, Z40.000 -> Z45.000 on a rapid move (2 times); feeds -50.026 % to 0.000 %, 0 of 1082 fed moves higher
+cone_axial_lead: SMALL POSITION CHANGES, Z40.000 -> Z45.000 on a rapid move (33 times); feeds -0.092 % to 0.000 %, 0 of 1216 fed moves higher
+cone_indexed: SMALL POSITION CHANGES, Z40.000 -> Z45.000 on a rapid move (5 times); X-0.750 -> X-0.749 on a fed move (4 times); feeds -1.817 % to 0.000 %, 0 of 188 fed moves higher
+drilling: SMALL POSITION CHANGES, Z40.000 -> Z45.000 on a rapid move (2 times); feeds -0.028 % to 0.000 %, 0 of 6 fed moves higher
+swarf: SMALL POSITION CHANGES, Z40.000 -> Z45.000 on a rapid move (7 times); feeds 0.000 % to 0.000 %, 0 of 36 fed moves higher
+lobed: MOTION CHANGED, the lines do not match one to one
+
+Never run on the machine as reference programs; shown against 0.55.0-rc3 (aa735400)
+face_flow: MOTION CHANGED, 1547 -> 1535 command lines
+first_cut: MOTION CHANGED, 15960 -> 12888 command lines
