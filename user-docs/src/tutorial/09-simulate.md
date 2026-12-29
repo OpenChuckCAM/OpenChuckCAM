@@ -8,7 +8,7 @@ The Simulate step plays the whole program back as a cut and compares the result 
 
 <figure>
   <img src="images/15-after-roughing.png" width="1920" height="1080"
-       alt="The Simulate step in the front view, part way through the program at the start of the Finish operation: the roughed stock, a stepped shape in layers, with the held region hatched at the left. Below the view, the Playback tab with the bar split into 1 Rough and 2 Finish, the playhead where 2 Finish begins and the time 0:54:12 of 1:20:57. The Inspector lists the simulation results.">
+       alt="The Simulate step in the front view, part way through the program at the start of the Finish operation: the roughed stock, a stepped shape in layers, with the held region hatched at the left. Below the view, the Playback tab with the bar split into 1 Rough and 2 Finish, the playhead where 2 Finish begins and the time 0:45:26 of 1:11:49. The Inspector lists the simulation results.">
   <figcaption><b>Figure 1.</b> The stock after roughing, at the start of the Finish operation, with 0.3 mm left for the finishing tool.</figcaption>
 </figure>
 
@@ -16,7 +16,7 @@ The Simulate step plays the whole program back as a cut and compares the result 
 
 <figure>
   <img src="images/14-simulate-final.png" width="1920" height="1080"
-       alt="The cut part at the end of the program in the front view: the finished baluster shape, with the held bar hatched at the left. Playback reads 1:20:57 of 1:20:57 at speed 10 000×. The results in the Inspector list Largest overcut 0.049 mm, Largest material left 0.924 mm and Within ±0.100 mm 92.7 %, the deviation distribution, and By operation: Rough 29235 moves and 54:12, Finish 20112 moves and 26:44, both Clean, with a total of 1:20:57, then the removal rate of each operation.">
+       alt="The cut part at the end of the program in the front view: the finished baluster shape, with the held bar hatched at the left. Playback reads 1:11:49 of 1:11:49 at speed 10 000×. The results in the Inspector list Largest overcut 0.049 mm, Largest material left 0.924 mm and Within ±0.100 mm 92.7 %, the deviation distribution, and By operation: Rough 23393 moves and 45:26, Finish 19955 moves and 26:23, both Clean, with a total of 1:11:49, then the removal rate of each operation.">
   <figcaption><b>Figure 2.</b> The cut part at the end of the program, and the results in the Inspector.</figcaption>
 </figure>
 
@@ -40,6 +40,6 @@ The most material left in this run, 0.924 mm, is at the inside corner where the 
 > [!WARNING]
 > Treat the simulation as a check on the toolpaths, not a guarantee. It does not model the chuck, the holder or the machine, and it cannot show whether your tool, speed and feed will cut well.
 
-The **Playback** panel also shows the programmed time: about 1 hour 12 minutes here, of which the Rough operation is about 45 minutes and the Finish operation about 27 minutes. The Rough's ramps into each layer make it longer than plunging would. The pictures were taken with an earlier version, whose ramps into the roughing passes were longer, so they show 54 minutes for the Rough and 1:20:57 in all. This is the sum of the moves at their programmed feeds. Beside each operation in the operations list, and under **By operation**, the program also shows its [estimated time](../concepts/simulation.md#estimated-machining-time), which adds the rotary acceleration and the tool-change time when the machine profile gives them; the built-in Makera Z1 profile gives neither, so here the two are the same. Neither is a promise of how long the machine takes.
+The **Playback** panel also shows the programmed time: about 1 hour 12 minutes here, of which the Rough operation is about 45 minutes and the Finish operation about 26 minutes. The Rough's ramps into each layer make it longer than plunging would. This is the sum of the moves at their programmed feeds. Beside each operation in the operations list, and under **By operation**, the program also shows its [estimated time](../concepts/simulation.md#estimated-machining-time), which adds the rotary acceleration and the tool-change time when the machine profile gives them; the built-in Makera Z1 profile gives neither, so here the two are the same. Neither is a promise of how long the machine takes.
 
 When you are satisfied, press **Post and export...** at the bottom right.
