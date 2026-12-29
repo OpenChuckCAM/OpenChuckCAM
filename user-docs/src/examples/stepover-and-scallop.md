@@ -32,8 +32,8 @@ The tutorial's finishing tool, **Z1 ball 3.175x22**, has *R* = 1.5875 mm. The pr
 4. Under **Files**, choose **One file per operation**, so that the table lists each operation's programmed time.
 
 <figure>
-<a href="images/scallop/02-time-stepover-0.9.png"><img src="images/scallop/02-time-stepover-0.9.png" width="1920" height="1080" alt="The Post and export dialog with One file per operation chosen; Files to write lists 01-setup-1-rough.nc, Setup 1, 27856 lines, 54 min 12 s, and 02-setup-1-finish.nc, Setup 1, 11168 lines, 17 min 07 s; the text says Programmed time is the sum of the moves at their programmed feeds. It is not an estimate of the machine's time."></a>
-<figcaption><b>Figure 2.</b> With a 0.9 mm stepover the finish is 17 min 07 s of programmed time, against 26 min 44 s at the tutorial's stepover.</figcaption>
+<a href="images/scallop/02-time-stepover-0.9.png"><img src="images/scallop/02-time-stepover-0.9.png" width="1920" height="1080" alt="The Post and export dialog with One file per operation chosen; Files to write lists 01-setup-1-rough.nc, Setup 1, 22007 lines, 45 min 26 s, and 02-setup-1-finish.nc, Setup 1, 10877 lines, 16 min 16 s; the text says Programmed time is the sum of the moves at their programmed feeds. It is not an estimate of the machine's time."></a>
+<figcaption><b>Figure 2.</b> With a 0.9 mm stepover the finish is 16 min 16 s of programmed time, against 26 min 21 s at the tutorial's stepover.</figcaption>
 </figure>
 
 Close the dialog with the **×** at its top right: nothing is written until you choose a folder and click **Write G-code**.
@@ -53,20 +53,20 @@ Close the dialog with the **×** at its top right: nothing is written until you 
 3. Generate, and open **Post and export...** again.
 
 <figure>
-<a href="images/scallop/04-time-scallop-0.01.png"><img src="images/scallop/04-time-scallop-0.01.png" width="1920" height="1080" alt="The Post and export dialog: 01-setup-1-rough.nc, 27856 lines, 54 min 12 s, and 02-setup-1-finish.nc, 26633 lines, 33 min 06 s; behind it the Simulate step's Inspector shows Within ±0.100 mm 93.8 %."></a>
-<figcaption><b>Figure 4.</b> With a 0.01 mm scallop height the finish is 33 min 06 s. The roughing does not change.</figcaption>
+<a href="images/scallop/04-time-scallop-0.01.png"><img src="images/scallop/04-time-scallop-0.01.png" width="1920" height="1080" alt="The Post and export dialog: 01-setup-1-rough.nc, 22007 lines, 45 min 26 s, and 02-setup-1-finish.nc, 26521 lines, 32 min 44 s; behind it the Simulate step's Inspector shows Within ±0.100 mm 93.8 %."></a>
+<figcaption><b>Figure 4.</b> With a 0.01 mm scallop height the finish is 32 min 44 s. The roughing does not change.</figcaption>
 </figure>
 
 ## Read the result: stepover
 
 | Finish set to | Spacing between passes | Scallop height (worked out) | Finish programmed time |
 | --- | --- | --- | --- |
-| **Stepover** 0.9 mm | 0.9 mm | 0.065 mm | 17 min 07 s |
-| **Stepover** 0.453571 mm (the tutorial's) | 0.4536 mm | 0.016 mm | 26 min 44 s |
-| **Scallop height** 0.01 mm | about 0.356 mm | 0.010 mm | 33 min 06 s |
-| **Stepover** 0.2 mm | 0.2 mm | 0.003 mm | 55 min 48 s |
+| **Stepover** 0.9 mm | 0.9 mm | 0.065 mm | 16 min 16 s |
+| **Stepover** 0.453571 mm (the tutorial's) | 0.4536 mm | 0.016 mm | 26 min 21 s |
+| **Scallop height** 0.01 mm | about 0.356 mm | 0.010 mm | 32 min 44 s |
+| **Stepover** 0.2 mm | 0.2 mm | 0.003 mm | 55 min 37 s |
 
-The roughing is 54 min 12 s in every row.
+The roughing is 45 min 26 s in every row. The times are those of the files in **Post and export...**; the time beside the operation in the project panel is a few seconds more.
 
 - Halving the stepover roughly doubles the time, and divides the scallop height by about four: the height grows with the square of the stepover.
 - A scallop of 0.065 mm is easy to feel and to see on a finished surface; one of 0.003 mm is hard to see. Choose the largest stepover that leaves a surface you can accept, then sand or polish the rest if the part needs it.
@@ -81,7 +81,7 @@ The roughing leaves **Stock to leave** on the part so that the finishing tool ha
 | Roughing stock to leave | Roughing removes | Finish removes | Most material left |
 | --- | --- | --- | --- |
 | 0.3 mm (the tutorial's) | 12,099.6 mm³ | 2,124.0 mm³ | 0.924 mm |
-| 1.0 mm | 9,445.4 mm³ | 4,717.5 mm³ | 0.924 mm |
+| 1.0 mm | 9,445.4 mm³ | 4,717.4 mm³ | 0.924 mm |
 
 With 1 mm left, the finish removes more than twice as much, with the same ball and the same stepover: a heavier cut for a small tool, and more load where the ball cuts with its tip. The part ends the same: the most material left, 0.924 mm, is at the collar next to the chuck's grip in both, where neither tool reaches.
 
