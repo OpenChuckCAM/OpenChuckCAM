@@ -1,0 +1,16 @@
+The program will use these tool numbers, in order of first use:
+  T1   3 mm ball
+note: Feed limit (operation 'Finish'): 1212 moves were limited by the machine's feed limits. In the worst case the target was 480.0 mm/min, but the move was reduced to 173.8 mm/min to stay within the machine's capabilities.
+note: Tool tilt (operation 'Finish'): the surface slopes along the rotary axis, which A cannot follow: the tool axis is up to 13.2 degrees from the surface normal for that reason (at X 19.501).
+note: Tool tilt (operation 'Finish'): A is smoothed within 10 degrees of the normal; the largest tilt used is 0.0 degrees from that.
+note: Tessellation (operation 'Finish'): the tolerance is measured against the mesh, not the design surface it came from.
+summary: operation 'Finish': 1804 moves, cut length 708.2 mm, A travel 3600.0 deg, 0 A unwinds, programmed time 2:25, estimated time 2:25
+estimate: 2:25 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 1 tool change taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
+short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
+  01-setup-1.nc: 1806 moves; replay matches the toolpath (tip 0.0008 mm, A 0.0005 deg; cut 138.4 s, toolpath 138.4 s)
+checks before writing the G-code:
+warning: Operation 'Finish' has not been simulated. Run the simulation to see what it removes.
+wrote out/lobed/lobed-setup-sheet.html
+wrote out/lobed/lobed-setup-sheet.pdf
+projects/lobed: 1 toolpath groups, 1 G-code files
+Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.

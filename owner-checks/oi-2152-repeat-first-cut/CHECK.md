@@ -5,6 +5,9 @@
 > [!WARNING]
 > Nothing in this check shows that a program is safe to run. Generated G-code is yours to verify before it runs on a machine: read the program, simulate it, and air-cut it attended before any cut. The probe commands below come from the Z1 firmware source and the rc3 notes. They are not verified on a Z1. Run them attended and stop at anything unexpected.
 
+> [!NOTE]
+> **29 Dec 2026:** the committed program has changed since this pack was written, so its hashes, sizes and move count below no longer apply, and neither does the program from [`project/`](project/). For 2026.2, take the program and its air cut from the [#1329 pack](../1329-z1-air-cut-2026.2/CHECK.md), then use parts C to E here. The tool question (OI-2197) was answered on 26 Nov 2026: tool 104, with its Plastic preset for roughing and finishing.
+
 ## Where this stands (24 Nov 2026, `main` at `6b039e5`)
 
 **Already done:**

@@ -1,0 +1,21 @@
+The program will use these tool numbers, in order of first use:
+  T1   3 mm ball
+warning: Unreached areas (operation 'Floor'): face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 138 (187.5 mm2), a neighbouring face is in the way of the tool; check them in the simulation before running the program.
+warning: Flute length (operation 'Floor', tool '3 mm ball'): the stock stands up to 12.017 mm above the tool's tip along its axis (at X 60.223, A 184.5), more than the tool's 8.000 mm of flute, so the shank may meet the stock; the stock is a 42.000 mm diameter cylinder on the rotary axis. The path was made: check it before running it. Use a tool with longer flutes, or rough the part first in this setup.
+note: Cutting data (operation 'Floor'): stepover 1.5 set on the operation overrides 1 from the cutting data of '3 mm ball' for 'oak'.
+note: Face-flow finishing (operation 'Floor'): cuts 8 passes on 1 face.
+note: Face-flow finishing (operation 'Floor'): face 8 is cut from its guide, edge 39 (49.1 mm long), towards the opposite side in 12 passes up to 1.386 mm apart along the face; 8 of them cut and the rest are left out: along them the tool reaches no part of the face it may cut.
+note: Links (operation 'Floor'): 6 links between adjacent passes stayed down: one move at the cutting feed, checked against the part and the stock, with no lift.
+summary: operation 'Floor': 1525 moves, cut length 396.6 mm, A travel 956.1 deg, 0 A unwinds, programmed time 1:09, estimated time 1:09
+estimate: 1:09 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 1 tool change taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
+short-block settings: Report (machine profile), 7.000 ms (machine profile), 32 blocks (machine profile)
+  01-setup-1.nc: 1527 moves; replay matches the toolpath (tip 0.0008 mm, A 0.0005 deg; cut 64.3 s, toolpath 64.3 s)
+checks before writing the G-code:
+warning: Unreached areas (operation 'Floor'): face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 138 (187.5 mm2), a neighbouring face is in the way of the tool; check them in the simulation before running the program.
+warning: Flute length (operation 'Floor', tool '3 mm ball'): the stock stands up to 12.017 mm above the tool's tip along its axis (at X 60.223, A 184.5), more than the tool's 8.000 mm of flute, so the shank may meet the stock; the stock is a 42.000 mm diameter cylinder on the rotary axis. The path was made: check it before running it. Use a tool with longer flutes, or rough the part first in this setup. A possible collision: acknowledge it before the files are written
+warning: Operation 'Floor' has not been simulated. Run the simulation to see what it removes.
+warning: writing with 1 possible collision acknowledged for this run: check each before running the program
+wrote out/face_flow/face-flow-setup-sheet.html
+wrote out/face_flow/face-flow-setup-sheet.pdf
+projects/face_flow: 1 toolpath groups, 1 G-code files
+Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.

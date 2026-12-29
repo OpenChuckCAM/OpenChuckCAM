@@ -1,0 +1,19 @@
+simp/face_flow: simulation cell 0.1 mm (default 0.1 mm; about 1.0 x the default's time and 1.0 x its memory)
+warning: Unreached areas (operation 'Floor'): face-flow finishing cannot reach 1 area of the selected faces, which stay uncut: X 20.000 to 60.000 near A 138 (187.5 mm2), a neighbouring face is in the way of the tool; check them in the simulation before running the program.
+warning: Flute length (operation 'Floor', tool '3 mm ball'): the stock stands up to 12.017 mm above the tool's tip along its axis (at X 60.223, A 184.5), more than the tool's 8.000 mm of flute, so the shank may meet the stock; the stock is a 42.000 mm diameter cylinder on the rotary axis. The path was made: check it before running it. Use a tool with longer flutes, or rough the part first in this setup.
+warning: Tool load (operation 'Floor', tool '3 mm ball'): 1507 stretches of the path have a cut section (the material removed per millimetre the cutting edge in the material travels) above 6.00 mm², the limit from twice a full-width slot at this tool's 1.00 mm stepdown in oak. The heaviest has a cut section of 23.56 mm² with the tool tip at X 35.802, A 152.7 (move 81), with 8.00 mm of the 8.00 mm flute in the material. A cut like this can be far heavier than the tool and the machine are meant to take. Rough the setup first, turn on Limit tool load where the operation has it, take a smaller Stepdown or Stepover, or set this operation's Largest cut section if you judge the load acceptable, and check the cut in the simulation. Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
+note: Cutting data (operation 'Floor'): stepover 1.5 set on the operation overrides 1 from the cutting data of '3 mm ball' for 'oak'.
+note: Face-flow finishing (operation 'Floor'): cuts 8 passes on 1 face.
+note: Face-flow finishing (operation 'Floor'): face 8 is cut from its guide, edge 39 (49.1 mm long), towards the opposite side in 12 passes up to 1.386 mm apart along the face; 8 of them cut and the rest are left out: along them the tool reaches no part of the face it may cut.
+note: Links (operation 'Floor'): 6 links between adjacent passes stayed down: one move at the cutting feed, checked against the part and the stock, with no lift.
+note: Tool load (operation 'Floor', tool '3 mm ball'): the heaviest cut section is 23.56 mm² (limit 6.00), with up to 8.00 mm of flute in the material; removal rate 4394 mm³/min on average over the cutting time, 12652 mm³/min at most.
+note: Tool load: the removal rate over the job is 4394 mm³/min on average over the cutting time, 12652 mm³/min at most (operation 'Floor').
+summary: operation 'Floor': 1525 moves, cut length 396.6 mm, A travel 956.1 deg, 0 A unwinds, programmed time 1:09, estimated time 1:09
+estimate: 1:09 in all. Estimated time: the moves at their feeds within the machine's feed limits, with no limit on the A axis's acceleration, as the machine profile gives none, and 1 tool change taking no time, as the machine profile gives no tool-change time. It leaves out the linear axes' acceleration and fixturing. It is an estimate, not the machine's real time.
+  setup 'Setup 1': 520 x 420 columns, 9.5 MB; material 72045.6 -> 67546.9 mm3
+    operation 'Floor': 1525 moves, 5537 poses, removed 4498.7 mm3
+      tool load: heaviest cut section 23.56 mm2 (limit 6.00, 1507 stretches past it); removal rate 4394 mm3/min on average over the cutting time, 12652 at most
+    against the part: 4044878 surface samples, 4044878 counted
+      most material left: 3.0000 mm at X 20.000, Y 13.079, Z 10.747, at least
+      deepest overcut: 0.0431 mm at X 22.343, Y 14.644, Z -0.240
+simulated in 95.0 s
