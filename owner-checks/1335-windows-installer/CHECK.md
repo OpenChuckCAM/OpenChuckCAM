@@ -38,16 +38,20 @@ $data    = "$env:APPDATA\$channel"      # settings, machine profiles and tool li
 
 function Get-Snap {                     # the SHA-256 of every file in the data and project folders
   foreach ($root in $data, $project) {
-    if (Test-Path -LiteralPath $root) {
-      Get-ChildItem -LiteralPath $root -Recurse -File -Force | Sort-Object FullName |
-        ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName).Hash)  $($_.FullName)" }
-    } else { "missing  $root" }
+    $files = @(if (Test-Path -LiteralPath $root) { Get-ChildItem -LiteralPath $root -Recurse -File -Force })
+    if ($files.Count -eq 0) { "MISSING, or no files in it: $root" }
+    $files | Sort-Object FullName |
+      ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName).Hash)  $($_.FullName)" }
   }
 }
 function Compare-Snap($before) {        # says what changed since $before
-  $d = Compare-Object @($before) @(Get-Snap)
-  if (-not $d) { return "UNCHANGED: $(@($before).Count) files" }
-  $d | ForEach-Object { $(if ($_.SideIndicator -eq '<=') { 'BEFORE ' } else { 'NOW    ' }) + $_.InputObject }
+  $old = @($before | Where-Object { $_ }); $now = @(Get-Snap)
+  if ($old.Count -eq 0) { return 'FAIL: $before is empty. Run  $before = Get-Snap  first' }
+  $gone = @(@($old) + @($now) | Where-Object { $_ -like 'MISSING*' } | Select-Object -Unique)
+  $diff = @(Compare-Object $old $now)
+  if ($gone.Count -eq 0 -and $diff.Count -eq 0) { return "UNCHANGED: $($old.Count) files in $data and $project" }
+  $gone | ForEach-Object { "FAIL: $_" }
+  $diff | ForEach-Object { $(if ($_.SideIndicator -eq '<=') { 'BEFORE ' } else { 'NOW    ' }) + $_.InputObject }
 }
 function Show-Install {                 # the Settings, Apps entries and the Start menu entries
   Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
@@ -72,17 +76,17 @@ The backup matters on route A: a dry run uses the **same settings and tool libra
 4. Install with the offered folder, and let the last page start the program.
 5. In the program, look at **Help > About**: write down the version and the `Commit` line.
 6. Leave some marks: change one setting in **File > Settings**, add one tool to the tool library (**New tool** or **Duplicate**), then open the `baluster` project, change something small and save. Close the program.
-7. Run `$before = Get-Snap`, then `Show-Install`.
+7. Run `$before = Get-Snap; $before`, then `Show-Install`. The list must name `settings.toml` in your route's data folder (route A: `...\Roaming\OpenChuckCAM\`, route B: `...\Roaming\OpenChuckCAM-Prerelease\`) and the files of the `baluster` project. **Stop if a line says `MISSING`, or if the data folder is the other route's:** the check would watch the wrong place. Correct `$channel` or `$project` in the block of part 1, paste the whole block again and repeat this step.
 
 ## Part 3: the next version over it (7 min)
 
 1. Run the second installer. On its last page **untick "Start ..."**, so that nothing but the installer has run.
-2. Run `Compare-Snap $before`, then `Show-Install`. A changed file shows as two lines, `BEFORE` and `NOW`; a new or missing file shows as one.
+2. Run `Compare-Snap $before`, then `Show-Install`. A changed file shows as two lines, `BEFORE` and `NOW`; a new or missing file shows as one. A line with `FAIL` means that a whole folder is missing or empty: that is never a pass.
 3. Start the program from the Start menu. Look at **Help > About**, the setting you changed, the tool you added and the `baluster` project. Close it.
 
 ## Part 4: remove it (5 min)
 
-1. Run `$before = Get-Snap` again (the program may have written its own files in part 3).
+1. Run `$before = Get-Snap; $before` again (the program may have written its own files in part 3). As before, no line may say `MISSING`.
 2. In **Settings, Apps**, find the entry and choose **Uninstall**.
 3. Run `Compare-Snap $before`, then `Show-Install`, and look in the install folder.
 
@@ -92,12 +96,12 @@ The backup matters on route A: a dry run uses the **same settings and tool libra
 | --- | --- |
 | 2.3 | As the guide says: "Windows protected your PC", then **More info**, then **Run anyway**. Anything else is a finding for the guide, not a fault in the installer |
 | 2.4 | No administrator prompt. The folder offered is `%LOCALAPPDATA%\Programs\OpenChuckCAM` (route B: `...\OpenChuckCAM Pre-release`). The program starts |
-| 2.7 | One entry for the channel, and one Start menu entry |
+| 2.7 | No `MISSING` line, and the data folder is your route's. One entry for the channel, and one Start menu entry |
 | 3.1 | No folder page: it goes where the first one is |
-| 3.2 | `UNCHANGED`. Still **one** entry for the channel, the same `InstallLocation`, and `DisplayVersion` names the second build: "dry run (0.94.0)", "release candidate 1" or "nightly 20261229 (b9ab133dd)" |
+| 3.2 | `UNCHANGED`, naming your route's data folder and the project. Still **one** entry for the channel, the same `InstallLocation`, and `DisplayVersion` names the second build: "dry run (0.94.0)", "release candidate 1" or "nightly 20261229 (b9ab133dd)" |
 | 3.3 | `Commit` is the second build's. Your setting, tool and project are as you left them |
 | 4.2 | A message says that your projects, settings, machine profiles, tool library and log were left |
-| 4.3 | `UNCHANGED`. The channel's entry and Start menu entry are gone |
+| 4.3 | `UNCHANGED`, naming the same two folders. The channel's entry and Start menu entry are gone |
 | 4.3, the install folder | The programs are gone, but the folder **stays with the log in it**: `openchuckcam.log` (route B: in a folder `openchuckcam-prerelease`). An installed copy writes its log beside the program, and removal deletes only what the installer put there |
 
 - Two dry runs of the same version have the **same** `DisplayVersion`. Tell them apart by the `Commit` line in **Help > About**.
@@ -125,4 +129,4 @@ The item passes when every line passes and the SmartScreen line is filled in. Th
 
 ## Where this comes from
 
-The steps follow the checklist of [docs/releasing.md on `main`](https://github.com/OpenChuckCAM/OpenChuckCAM/blob/main/docs/releasing.md#each-application-release) and [decision 0718](https://github.com/OpenChuckCAM/OpenChuckCAM/blob/main/docs/decisions/0718-windows-installer.md). The expected results were read from the installer script, the release workflow and the program's log code on `main` at `b9ab133dd` (0.94.0), 29 Dec 2026. `Get-Snap` and `Compare-Snap` were tried in PowerShell 7.4 on Linux with made-up folders. `Show-Install`, the installers and everything about SmartScreen were not run on Windows for this pack.
+The steps follow the checklist of [docs/releasing.md on `main`](https://github.com/OpenChuckCAM/OpenChuckCAM/blob/main/docs/releasing.md#each-application-release) and [decision 0718](https://github.com/OpenChuckCAM/OpenChuckCAM/blob/main/docs/decisions/0718-windows-installer.md). The expected results were read from the installer script, the release workflow and the program's log code on `main` at `b9ab133dd` (0.94.0), 29 Dec 2026. `Get-Snap` and `Compare-Snap` were tried in PowerShell 7.4 on Linux with made-up folders: unchanged, changed, new, deleted, missing and empty. `Show-Install`, the installers and everything about SmartScreen were not run on Windows for this pack.
