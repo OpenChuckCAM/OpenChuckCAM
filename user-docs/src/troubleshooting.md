@@ -66,6 +66,9 @@ See [Simulation and deviation colours](concepts/simulation.md).
 
 ## Messages about recovery copies
 
+"Recover project changes"
+: This window opens when a project you open has unsaved changes kept from a time the program closed unexpectedly. It lists the kept copies by time. Choose one and click **Recover selected** to open the project with those changes; the project's files change only when you save. **Keep saved project** opens the project as it was last saved. **Discard recovery data…** deletes the kept copies, after asking; this cannot be undone.
+
 "Recovered checkpoint: the project holds changes recovered from a checkpoint, ..."
 : A warning, after you recovered a project. The changes are kept only in memory until you save. Click **Save** in the message, or use **File > Save**.
 
