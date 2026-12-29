@@ -143,7 +143,7 @@ T104 M6
 S10000 M3
 G0 X9.087 Y0.000 Z45.000 A0.000
 G0 X9.087 Y0.000 Z13.000 A0.000
-G1 X9.087 Y0.000 Z12.950 A5.000 F409.5
+G1 X9.087 Y0.000 Z12.950 A5.000 F13.23
 ```
 
 and ends with the footer, `M5` and `M30`. The version in the second line is the version of your program.
@@ -151,7 +151,7 @@ and ends with the footer, `M5` and `M30`. The version in the second line is the 
 Before it writes anything, the program reads the program back and replays it, and compares the replay with the toolpath; a program that does not match is not written. The command line prints, for example:
 
 ```text
-01-setup-1.ngc: 43485 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 4065.7 s, toolpath 4064.3 s)
+01-setup-1.ngc: 43349 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 4054.9 s, toolpath 4053.5 s)
 ```
 
 This says the file holds the same moves as the toolpath, within the numbers shown, and takes the same time. It does not say that your controller reads the file as the program does. Read the start, a tool change and the end of the file yourself, and compare one with a program from the built-in post you started from.

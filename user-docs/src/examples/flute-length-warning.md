@@ -45,13 +45,16 @@ Because the shank may meet the stock, the program treats this warning as a possi
 
 The first warning is about the passes over the part:
 
-> Flute length (operation 'Finish', tool 'Short-flute ball 3.175x3'): the stock stands up to 5.627 mm above the tool's tip along its axis (at X 21.535, A 246.3), more than the tool's 3.000 mm of flute, so the shank may meet the stock; the stock is what the earlier operations in this setup left. The path was made: check it before running it. Use a tool with longer flutes, or rough the part first in this setup, or turn on Finishing layers.
+> Flute length (operation 'Finish', tool 'Short-flute ball 3.175x3'): the stock stands up to 6.111 mm above the tool's tip along its axis (at X 62.587, A 142.5), more than the tool's 3.000 mm of flute, so the shank may meet the stock; the stock is what the earlier operations in this setup left. The path was made: check it before running it. Use a tool with longer flutes, or rough the part first in this setup, or turn on Limit tip depth to keep the tip higher. With this tool's stick-out of 25.300 mm, a Lowest tip Z of -11.300 mm or higher keeps the end of the stick-out 2 mm above the stock's 12.000 mm radius from the rotary axis; the holder and collet are not checked, so check them in the simulation.
+
+The pictures were taken with an earlier version, which gave 5.627 mm at another place and did not suggest **Limit tip depth**.
 
 Read it in parts:
 
-- "stands up to 5.627 mm": the deepest the stock stands over the tool, measured across the tool from the simulated stock. Where the program cannot measure it, the warning says "may stand" and gives the depth as a bound.
-- "(at X 21.535, A 246.3)": the place along the part, from the work zero, and the angle where it is deepest. Here it is on the vase.
+- "stands up to 6.111 mm": the deepest the stock stands over the tool, measured across the tool from the simulated stock. Where the program cannot measure it, the warning says "may stand" and gives the depth as a bound.
+- "(at X 62.587, A 142.5)": the place along the part, from the work zero, and the angle where it is deepest. Here it is just past the point of the finial, where the finish follows the part down to the rotary axis.
 - "the stock is what the earlier operations in this setup left": the check reads the simulated stock after the roughing, not the bare bar.
+- "turn on Limit tip depth": the tip goes more than 1 mm below the rotary axis here, so the warning offers the setting that keeps it higher, with a value worked out from the tool's **Stick-out**. It leaves material where the tip itself was cutting; see [Limiting how low the tool tip goes](../reference/operations.md#limiting-how-low-the-tool-tip-goes).
 
 The second warning is about the end of the part:
 
