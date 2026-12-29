@@ -30,7 +30,7 @@ The edge set is optional: without it, each face starts from its longest side. It
 4. Click **Generate stale** at the bottom right. It took under two minutes on the test computer.
 
 <figure>
-<a href="images/blisk_faceflow/02-stepover.png"><img src="images/blisk_faceflow/02-stepover.png" width="1920" height="1080" alt="The face-flow passes drawn in orange along the twisted hub floor, with a strip of white-cased black diagonal hatching along both blade walls marking the unreachable area, labelled Unreachable (Floor finish) in the legend, and a numbered black-and-white marker 1 on the floor. The Inspector says Warning and has a Result summary: 2295 moves, cut length 575.3 mm, A travel 1419 degrees, programmed time 1:22. Results: 1 operation, 2295 moves, 106.5 s to generate, Errors 0, Warnings 2, Information 11, with the Unreached areas warning and the Tool load warning in orange, and the lines quoted in the text."></a>
+<a href="images/blisk_faceflow/02-stepover.png"><img src="images/blisk_faceflow/02-stepover.png" width="1920" height="1080" alt="The face-flow passes drawn in orange along the twisted hub floor, with a strip of white-cased black diagonal hatching along both blade walls marking the unreachable area, labelled Unreachable (Floor finish) in the legend, and a numbered black-and-white marker 1 on the floor. The Inspector says Warning and has a Result summary: 2295 moves, cut length 575.3 mm, A travel 1419 degrees, programmed time 1:22. Results: 1 operation, 2295 moves, 64.8 s to generate, Errors 0, Warnings 2, Information 11, with the Unreached areas warning and the Tool load warning in orange, and the lines quoted in the text."></a>
 <figcaption><b>Figure 2.</b> With the stepover of the tool's cutting data, 1 mm: the passes follow the floor, and the hatched area along the walls is where the ball does not fit.</figcaption>
 </figure>
 
@@ -67,7 +67,7 @@ A [scallop](../glossary.md#scallop) height sets the spacing by the ridge a ball 
 </figure>
 
 <figure>
-<a href="images/blisk_faceflow/04-scallop.png"><img src="images/blisk_faceflow/04-scallop.png" width="1920" height="1080" alt="The floor with about twice as many orange passes. Results: 1 operation, 4768 moves, 97.1 s to generate, Errors 0, Warnings 2, Information 12; 170.3 mm2 unreached, in X 20.000 to 60.000 near A 282; a Tool load warning; face-flow finishing cuts 25 passes on 1 face; face 20 is cut from its guide, edge 65 (49.1 mm long), towards the opposite side in 34 passes up to 0.462 mm apart along the face, 25 of them cut. In the Inspector, Largest cut section is outlined, with the note The last path was made with a warning about this setting. The operation's time in the project panel is 3:09."></a>
+<a href="images/blisk_faceflow/04-scallop.png"><img src="images/blisk_faceflow/04-scallop.png" width="1920" height="1080" alt="The floor with about twice as many orange passes. Results: 1 operation, 4764 moves, 74.0 s to generate, Errors 0, Warnings 2, Information 12; 170.3 mm2 unreached, in X 20.000 to 60.000 near A 282; a Tool load warning; face-flow finishing cuts 25 passes on 1 face; face 20 is cut from its guide, edge 65 (49.1 mm long), towards the opposite side in 34 passes up to 0.462 mm apart along the face, 25 of them cut. In the Inspector, Largest cut section is outlined, with the note The last path was made with a warning about this setting. The operation's time in the project panel is 3:03."></a>
 <figcaption><b>Figure 4.</b> A 0.02 mm scallop height with a 3 mm ball puts the passes up to 0.462 mm apart.</figcaption>
 </figure>
 
@@ -76,7 +76,7 @@ A [scallop](../glossary.md#scallop) height sets the spacing by the ridge a ball 
 | Passes laid out | 17, up to 0.953 mm apart | 34, up to 0.462 mm apart |
 | Passes cut | 12 | 25 |
 | Unreached area | 173.8 mm2 | 170.3 mm2 |
-| Moves | 2295 | 4768 |
+| Moves | 2295 | 4764 |
 
 Closer passes take longer to cut and leave smaller ridges. They do not get the ball into the corners: the unreached area hardly changes.
 
@@ -87,7 +87,7 @@ Closer passes take longer to cut and leave smaller ridges. They do not get the b
 3. Click **Generate stale**.
 
 <figure>
-<a href="images/blisk_faceflow/05-guide-result.png"><img src="images/blisk_faceflow/05-guide-result.png" width="1920" height="1080" alt="Floor finish with a line for Hub floor under Cut on and a line for Floor guide under Guide edge. The Result summary above Geometry gives 4768 moves, cut length 1219.7 mm and programmed time 3:09. The passes and the Results are the same as in Figure 4, but for the time to generate, 98.2 s: 4768 moves, Warnings 2, 34 passes up to 0.462 mm apart from guide edge 65."></a>
+<a href="images/blisk_faceflow/05-guide-result.png"><img src="images/blisk_faceflow/05-guide-result.png" width="1920" height="1080" alt="Floor finish with a line for Hub floor under Cut on and a line for Floor guide under Guide edge. The Result summary above Geometry gives 4764 moves, cut length 1212.5 mm and programmed time 3:03. The passes and the Results are the same as in Figure 4, but for the time to generate, 76.4 s: 4764 moves, Warnings 2, 34 passes up to 0.462 mm apart from guide edge 65."></a>
 <figcaption><b>Figure 5.</b> With <b>Floor guide</b> as the guide, the passes are the same: edge 65 is the floor's longest side, the edge the operation chose by itself.</figcaption>
 </figure>
 

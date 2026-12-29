@@ -91,10 +91,10 @@ Face-flow finishing cuts the faces in **Cut on** with passes that run along a gu
 
 A check set keeps the tool the operation's stock to leave away from its faces. Here the tool stays 0.2 mm clear of the blade wall, and leaves 0.2 mm on the floor too, since the stock to leave is the operation's.
 
-6. Click **Generate stale** at the bottom right. It took about a minute on the test computer.
+6. Click **Generate stale** at the bottom right. It took one to two minutes on the test computer.
 
 <figure>
-<a href="images/blisk_selection_sets/06-faceflow-result.png"><img src="images/blisk_selection_sets/06-faceflow-result.png" width="1920" height="1080" alt="The face-flow passes in orange along the hub floor, with white-cased black diagonal hatching marking the unreachable area along the blade walls, labelled Unreachable (Floor finish) in the legend, a numbered black-and-white marker 1 on the floor, and the check set Blade wall hatched. The Inspector says Warning and has a Result summary: 2116 moves, cut length 547.9 mm, programmed time 1:28. Results: 1 operation, 2116 moves, 50.4 s to generate, Errors 0, Warnings 2, Information 12, with the Unreached areas warning (209.2 mm2) and a Tool load warning in orange, and the lines quoted in the text."></a>
+<a href="images/blisk_selection_sets/06-faceflow-result.png"><img src="images/blisk_selection_sets/06-faceflow-result.png" width="1920" height="1080" alt="The face-flow passes in orange along the hub floor, with white-cased black diagonal hatching marking the unreachable area along the blade walls, labelled Unreachable (Floor finish) in the legend, a numbered black-and-white marker 1 on the floor, and the check set Blade wall hatched. The Inspector says Warning and has a Result summary: 2116 moves, cut length 547.9 mm, programmed time 1:28. Results: 1 operation, 2116 moves, 130.1 s to generate, Errors 0, Warnings 2, Information 12, with the Unreached areas warning (209.2 mm2) and a Tool load warning in orange, and the lines quoted in the text."></a>
 <figcaption><b>Figure 6.</b> The passes follow the floor along the guide. The hatched area beside the walls is the part of the floor the 3 mm ball cannot reach.</figcaption>
 </figure>
 
@@ -115,7 +115,7 @@ Without the check set and with no stock to leave, the same floor reported 173.8 
 3. Click **Generate stale**.
 
 <figure>
-<a href="images/blisk_selection_sets/08-swarf-before.png"><img src="images/blisk_selection_sets/08-swarf-before.png" width="1920" height="1080" alt="Blade wall swarf generated with only Cut on Blade wall: the Inspector shows Warning and a Result summary of 48 moves. The Results, 2 operations, 2164 moves, 63.2 s to generate, Errors 0, Warnings 6, Information 16, scrolled to the swarf's warnings: the swarf on face 19 cuts into the finished surface by 0.0158 mm, 0.012 mm into face 1 and 0.023 mm into face 20."></a>
+<a href="images/blisk_selection_sets/08-swarf-before.png"><img src="images/blisk_selection_sets/08-swarf-before.png" width="1920" height="1080" alt="Blade wall swarf generated with only Cut on Blade wall: the Inspector shows Warning and a Result summary of 48 moves. The Results, 2 operations, 2164 moves, 96.0 s to generate, Errors 0, Warnings 6, Information 16, scrolled to the swarf's warnings: the swarf on face 19 cuts into the finished surface by 0.0158 mm, 0.012 mm into face 1 and 0.023 mm into face 20."></a>
 <figcaption><b>Figure 7.</b> Before: no avoid set. The swarf cuts a little into the rim and the floor, and says so.</figcaption>
 </figure>
 
@@ -139,7 +139,7 @@ Now add the avoid sets:
 6. Click **Generate stale**.
 
 <figure>
-<a href="images/blisk_selection_sets/10-swarf-after.png"><img src="images/blisk_selection_sets/10-swarf-after.png" width="1920" height="1080" alt="Both operations generated, the avoid sets Hub floor and Rim hatched on the part, and a Result summary of 51 moves for Blade wall swarf. The Results, 2 operations, 2167 moves, 52.4 s to generate, Errors 0, Warnings 5, Information 16, scrolled to the swarf's warnings: the twisted wall cut 0.0156 mm into the finished surface, the tool cutting into the avoid set Rim along about 16.934 mm of face 19, and a Tool load warning."></a>
+<a href="images/blisk_selection_sets/10-swarf-after.png"><img src="images/blisk_selection_sets/10-swarf-after.png" width="1920" height="1080" alt="Both operations generated, the avoid sets Hub floor and Rim hatched on the part, and a Result summary of 51 moves for Blade wall swarf. The Results, 2 operations, 2167 moves, 99.5 s to generate, Errors 0, Warnings 5, Information 16, scrolled to the swarf's warnings: the twisted wall cut 0.0156 mm into the finished surface, the tool cutting into the avoid set Rim along about 16.934 mm of face 19, and a Tool load warning."></a>
 <figcaption><b>Figure 9.</b> After: the warning about the floor is gone, and the rim is reported as a cut into a set that only warns.</figcaption>
 </figure>
 
