@@ -37,6 +37,15 @@ In a checkout with the tags fetched. `CANDIDATE` is the candidate's tag, for exa
    git diff --stat b9ab133dd CANDIDATE -- testdata/golden/reference testdata/golden/first_cut
    ```
    **No output:** everything here still holds. **Any `makera-z1.nc` listed:** run `python3 compare.py app-v0.55.0 CANDIDATE` with [run/compare.py](run/compare.py), and add to the ones you run every program marked `MOTION CHANGED` **and every program with one or more feeds raised** (`FEEDS ONLY, ... N raised` with N above 0). Carry over only programs that are `IDENTICAL`, or `FEEDS ONLY` with `0 raised`.
+
+   **If `git diff` lists `first_cut`, `lobed`, `face_flow` or `sphere`, their figures in section 2 are out of date**, even though they were already to be run. Before you run one, take its X range, lowest Z and unwind lines from the candidate's own program, and its programmed time from the `summary:` lines that step 2 prints. Use them in place of the table, the notes under it and the report form. The same commands serve a program added above:
+   ```sh
+   f=testdata/golden/first_cut/first_cut_makera-z1.nc   # or testdata/golden/reference/<name>_makera-z1.nc
+   git show CANDIDATE:$f > program.nc
+   sed '/G53/d; s/([^)]*)//g' program.nc | grep -oE 'X-?[0-9.]+' | cut -c2- | sort -n | sed -n '1p;$p'   # X range
+   sed '/G53/d; s/([^)]*)//g' program.nc | grep -oE 'Z-?[0-9.]+' | cut -c2- | sort -n | head -n 1        # lowest Z
+   grep -n 'G92\.4' program.nc   # the line of each unwind
+   ```
 2. Check out the candidate and write the projects, then the programs, with the **candidate's own** `openchuck-cli`:
    ```sh
    cargo run -p openchuck-cli --example sample_projects -- projects
