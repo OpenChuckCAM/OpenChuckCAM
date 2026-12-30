@@ -122,6 +122,28 @@ Function Say
   FileClose $9
 FunctionEnd
 
+; The loops below read a list of files line by line and stop at the error flag FileRead sets at the
+; end of the list. The flag is sticky: a Delete, a Rename or an RMDir that fails sets it too, so
+; each loop clears it before FileRead, or one such failure would end the loop with files left.
+
+; Removes the folders above "$INSTDIR\$Line" that are empty, innermost first, and never $INSTDIR
+; itself. RMDir without /r leaves a folder that holds anything, so a user's file keeps its folder.
+!macro RemoveEmptyFoldersFunction UN
+Function ${UN}RemoveEmptyFolders
+  StrCpy $7 "$INSTDIR\$Line"
+  up:
+    ${${UN}GetParent} "$7" $7
+    ${If} $7 == ""
+    ${OrIf} $7 == "$INSTDIR"
+      Return
+    ${EndIf}
+    RMDir "$7"
+    Goto up
+FunctionEnd
+!macroend
+!insertmacro RemoveEmptyFoldersFunction ""
+!insertmacro RemoveEmptyFoldersFunction "un."
+
 ; Reads the installed copy of this channel, if any.
 Function ReadExisting
   ReadRegStr $Existing HKCU "${SETTINGS_KEY}" "InstallDir"
@@ -183,6 +205,7 @@ Function MoveOldAway
   StrCpy $Failed "1"
   FileOpen $8 "$INSTDIR\${MANIFEST_NAME}" r
   loop:
+    ClearErrors
     FileRead $8 $Line
     IfErrors closed
     ${TrimNewLines} "$Line" $Line
@@ -219,12 +242,16 @@ Function RestoreOld
   FileOpen $8 "$INSTDIR\${BACKUP_DIR}\${MANIFEST_NAME}" r
   IfErrors gone
   loop:
+    ClearErrors
     FileRead $8 $Line
     IfErrors closed
     ${TrimNewLines} "$Line" $Line
     ${If} $Line != ""
     ${AndIf} ${FileExists} "$INSTDIR\${BACKUP_DIR}\$Line"
       Delete "$INSTDIR\$Line"
+      ; Its folder may be gone: RemoveNewFiles removes the folders it empties.
+      ${GetParent} "$INSTDIR\$Line" $7
+      CreateDirectory "$7"
       Rename "$INSTDIR\${BACKUP_DIR}\$Line" "$INSTDIR\$Line"
     ${EndIf}
     Goto loop
@@ -238,17 +265,40 @@ Function RestoreOld
   StrCpy $Failed ""
 FunctionEnd
 
-; Deletes the files the new version's list names: what a failed update may have written, so only
-; the old install is left. The list is the installer's own copy, in the plug-ins folder.
+; Deletes the files the new version's list names, and the folders that leaves empty: what a failed
+; update may have written, so only the old install is left. The list is the installer's own copy, in the plug-ins folder.
 Function RemoveNewFiles
   FileOpen $8 "$PLUGINSDIR\new-files.txt" r
   IfErrors done
   loop:
+    ClearErrors
     FileRead $8 $Line
     IfErrors closed
     ${TrimNewLines} "$Line" $Line
     ${If} $Line != ""
       Delete "$INSTDIR\$Line"
+      Call RemoveEmptyFolders
+    ${EndIf}
+    Goto loop
+  closed:
+  FileClose $8
+  done:
+FunctionEnd
+
+; Removes the folders of the replaced version that the new one no longer uses: the update moved their
+; files away. The new version's list does not name them, so its removal would leave them, and the
+; install folder with them.
+Function RemoveOldFolders
+  ClearErrors
+  FileOpen $8 "$INSTDIR\${BACKUP_DIR}\${MANIFEST_NAME}" r
+  IfErrors done
+  loop:
+    ClearErrors
+    FileRead $8 $Line
+    IfErrors closed
+    ${TrimNewLines} "$Line" $Line
+    ${If} $Line != ""
+      Call RemoveEmptyFolders
     ${EndIf}
     Goto loop
   closed:
@@ -304,7 +354,10 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   CreateShortCut "$SMPROGRAMS\${DISPLAY_NAME}.lnk" "$INSTDIR\${PROGRAM_1}"
 
-  ; Done: the backup is not needed.
+  ; Done: the old version's empty folders and the backup are not needed.
+  ${If} $Existing != ""
+    Call RemoveOldFolders
+  ${EndIf}
   RMDir /r "$INSTDIR\${BACKUP_DIR}"
   StrCpy $Failed ""
 SectionEnd
@@ -336,13 +389,13 @@ Section "Uninstall"
   FileOpen $8 "$INSTDIR\${MANIFEST_NAME}" r
   IfErrors unlisted
   loop:
+    ClearErrors
     FileRead $8 $Line
     IfErrors closed
     ${un.TrimNewLines} "$Line" $Line
     ${If} $Line != ""
       Delete "$INSTDIR\$Line"
-      ${un.GetParent} "$INSTDIR\$Line" $7
-      RMDir "$7"
+      Call un.RemoveEmptyFolders
     ${EndIf}
     Goto loop
   closed:

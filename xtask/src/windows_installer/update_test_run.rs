@@ -122,7 +122,8 @@ fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
 }
 
-/// Every file under `dir` (relative, `/`) with its text, sorted.
+/// Every file under `dir` (relative, `/`) with its text, and every folder (its name ends in `/`, no
+/// text), sorted: a folder left empty shows too.
 fn tree(dir: &Path) -> Vec<(String, String)> {
     fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
         let Ok(entries) = fs::read_dir(dir) else {
@@ -130,14 +131,15 @@ fn tree(dir: &Path) -> Vec<(String, String)> {
         };
         for entry in entries.flatten() {
             let path = entry.path();
+            let rel = path
+                .strip_prefix(base)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
             if path.is_dir() {
+                out.push((format!("{rel}/"), String::new()));
                 walk(base, &path, out);
             } else {
-                let rel = path
-                    .strip_prefix(base)
-                    .unwrap_or(&path)
-                    .to_string_lossy()
-                    .replace('\\', "/");
                 out.push((rel, fs::read_to_string(&path).unwrap_or_default()));
             }
         }
@@ -152,24 +154,35 @@ fn names(files: &[(String, String)]) -> Vec<&str> {
     files.iter().map(|(n, _)| n.as_str()).collect()
 }
 
-/// Waits until `dir` is gone: the uninstaller copies itself to a temporary place and returns at once.
-fn wait_gone(dir: &Path) -> Result<()> {
+/// Waits until `done` holds for `dir`: the uninstaller copies itself to a temporary place and returns
+/// at once. When it never does, the error names what is still in the folder.
+fn wait_removed(dir: &Path, what: &str, done: impl Fn() -> bool) -> Result<()> {
     let end = Instant::now() + Duration::from_secs(90);
-    while dir.exists() {
+    while !done() {
         ensure!(
             Instant::now() < end,
-            "{} was not removed within 90 seconds",
-            dir.display()
+            "{} {what} within 90 seconds; it holds {:?}",
+            dir.display(),
+            names(&tree(dir))
         );
         std::thread::sleep(Duration::from_millis(500));
     }
     Ok(())
 }
 
-fn uninstall(dir: &Path) -> Result<()> {
+fn wait_gone(dir: &Path) -> Result<()> {
+    wait_removed(dir, "was not removed", || !dir.exists())
+}
+
+fn start_uninstall(dir: &Path) -> Result<()> {
     let program = dir.join("uninstall.exe");
     ensure!(program.is_file(), "{} is missing", program.display());
     Command::new(&program).arg("/S").status()?;
+    Ok(())
+}
+
+fn uninstall(dir: &Path) -> Result<()> {
+    start_uninstall(dir)?;
     wait_gone(dir)
 }
 
@@ -263,8 +276,9 @@ fn story(
     let release_key = r"HKCU\Software\OpenChuckCAM";
     let guid_key = |guid: &str| format!(r"{UNINSTALL}\{guid}");
 
-    // The fixture installers. Version 1.0.0 ships old-only.txt and a file in a folder; 1.1.0 ships
-    // new-only.txt and neither of those; 0.9.0 is older; 1.2.0 ships blocked.txt and c-only.txt.
+    // The fixture installers. Version 1.0.0 ships old-only.txt and files in folders; 1.1.0 ships
+    // new-only.txt, one of those folders and none of the other files; 0.9.0 is older; 1.2.0 ships
+    // blocked.txt, c-only.txt and a file in a new folder.
     let v10 = inst.make(&fixture(
         "v10",
         Channel::Release,
@@ -272,7 +286,12 @@ fn story(
         1000,
         "1.0.0",
         "A",
-        &["old-only.txt", r"sub\old-sub.txt"],
+        &[
+            "old-only.txt",
+            r"sub\old-sub.txt",
+            r"sub\deep\er\old.txt",
+            r"both\in\kept.txt",
+        ],
     ))?;
     let v11 = inst.make(&fixture(
         "v11",
@@ -281,7 +300,7 @@ fn story(
         2000,
         "1.1.0",
         "B",
-        &["new-only.txt"],
+        &["new-only.txt", r"both\in\kept.txt"],
     ))?;
     let v09 = inst.make(&Fixture {
         name: "v09",
@@ -299,7 +318,7 @@ fn story(
         3000,
         "1.2.0",
         "C",
-        &["blocked.txt", "c-only.txt"],
+        &["blocked.txt", "c-only.txt", r"c-dir\deep\c.txt"],
     ))?;
 
     // 1. Install 1.0.0.
@@ -376,8 +395,10 @@ fn story(
         "the new file was not installed"
     );
     ensure!(
-        !names(&files).contains(&"old-only.txt") && !names(&files).contains(&"sub/old-sub.txt"),
-        "a file the new version no longer ships is still there: {:?}",
+        !names(&files)
+            .iter()
+            .any(|n| *n == "old-only.txt" || n.starts_with("sub/")),
+        "a file or folder the new version no longer ships is still there: {:?}",
         names(&files)
     );
     ensure!(
@@ -518,10 +539,20 @@ fn story(
         "expected one entry per channel: {all}"
     );
 
-    // 9. Removal: the folder and the entries go, the user's data and files stay.
+    // 9. Removal: the folder and the entries go, the user's data and files stay. A file of the
+    // user's in the install folder keeps the folder, and is all that is left in it.
     fs::remove_file(release_dir.join("my-notes.txt"))?;
     uninstall(&release_dir)?;
-    uninstall(&pre_dir)?;
+    fs::write(pre_dir.join("my-notes.txt"), "mine\n")?;
+    start_uninstall(&pre_dir)?;
+    wait_removed(&pre_dir, "was not emptied of the installed files", || {
+        names(&tree(&pre_dir)) == ["my-notes.txt"]
+    })?;
+    ensure!(
+        read(&pre_dir.join("my-notes.txt"))? == "mine\n",
+        "the removal changed the user's file"
+    );
+    fs::remove_dir_all(&pre_dir)?;
     ensure!(
         reg(release_key).is_none() && reg(r"HKCU\Software\OpenChuckCAM-Prerelease").is_none(),
         "a settings key was left"
