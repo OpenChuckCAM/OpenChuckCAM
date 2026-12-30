@@ -154,7 +154,7 @@ flowchart TD
 **What was run.**
 
 - On Linux, under Wine 9.0 with NSIS 3.09 (the script built with the 64-bit stub, for this check only): install, update, failed update and removal. With the script of `14fa914` a removal left every file but the first, and the empty folders of causes 2 and 3; with the corrected one the folder was gone each time. Wine crashes at start in the container's own environment and runs when it is started with a clean one (`env -i`), which corrects the note above that it cannot run there.
-- On `windows-latest`: a dry run of the Release workflow on the corrected branch (run 52839217146, commit `f62975c`), in progress when this was written.
+- On `windows-latest` (image `windows-2025-vs2026`, NSIS 3.10): a dry run of the Release workflow on the corrected branch (run 52839217146, commit `f62975c`, 30 Dec 2026) passed whole. The step "Test installing, updating and removing" ended with "the update test passed" in 3 seconds, so the 90 seconds the test waits did not need to grow. The commits after `f62975c` change documents only.
 
 **Known and left as it is:** after a failed update the old install has the new version's `uninstall.exe`, because the script writes it before it looks for errors. It reads the old list, which is put back, so it removes the old install correctly.
 
