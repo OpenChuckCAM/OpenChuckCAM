@@ -278,7 +278,8 @@ fn story(
 
     // The fixture installers. Version 1.0.0 ships old-only.txt and files in folders; 1.1.0 ships
     // new-only.txt, one of those folders and none of the other files; 0.9.0 is older; 1.2.0 ships
-    // blocked.txt, c-only.txt and a file in a new folder.
+    // blocked.txt, c-only.txt, a file in a new folder and the file in the folder 1.1.0 has too: when
+    // 1.2.0 fails, that folder is emptied and removed, and must be made again for the old file.
     let v10 = inst.make(&fixture(
         "v10",
         Channel::Release,
@@ -318,7 +319,12 @@ fn story(
         3000,
         "1.2.0",
         "C",
-        &["blocked.txt", "c-only.txt", r"c-dir\deep\c.txt"],
+        &[
+            "blocked.txt",
+            "c-only.txt",
+            r"c-dir\deep\c.txt",
+            r"both\in\kept.txt",
+        ],
     ))?;
 
     // 1. Install 1.0.0.
@@ -449,6 +455,10 @@ fn story(
         "the failed update did not leave the old install as it was:\nbefore {:?}\nafter  {:?}",
         names(&healthy),
         names(&tree(&release_dir))
+    );
+    ensure!(
+        read(&release_dir.join("both").join("in").join("kept.txt"))?.contains(" B"),
+        "the old file in a folder both versions ship was not put back"
     );
     let q = reg(release_key).context("settings key gone")?;
     ensure!(

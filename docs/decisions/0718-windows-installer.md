@@ -149,12 +149,13 @@ flowchart TD
 **The tests.**
 
 - `req_nfr_02_every_loop_over_a_list_of_files_clears_the_error_flag_before_it_reads` holds the script to the rule. It fails on the script of `14fa914`.
-- The update test compares folders as well as files, its fixtures ship nested folders (one that an update drops, one that both versions have, one that only the failed update has), it removes an install that holds a file of the user's and asserts that this file is all that is left, and a removal that does not finish names what is still there.
+- The update test compares folders as well as files, its fixtures ship nested folders (one that an update drops, one that every version of the story has, so a failed update empties it and must make it again, and one that only the failed update has), it removes an install that holds a file of the user's and asserts that this file is all that is left, and a removal that does not finish names what is still there.
 
 **What was run.**
 
 - On Linux, under Wine 9.0 with NSIS 3.09 (the script built with the 64-bit stub, for this check only): install, update, failed update and removal. With the script of `14fa914` a removal left every file but the first, and the empty folders of causes 2 and 3; with the corrected one the folder was gone each time. Wine crashes at start in the container's own environment and runs when it is started with a clean one (`env -i`), which corrects the note above that it cannot run there.
-- On `windows-latest` (image `windows-2025-vs2026`, NSIS 3.10): a dry run of the Release workflow on the corrected branch (run 52839217146, commit `f62975c`, 30 Dec 2026) passed whole. The step "Test installing, updating and removing" ended with "the update test passed" in 3 seconds, so the 90 seconds the test waits did not need to grow. The commits after `f62975c` change documents only.
+- On Linux, the whole update test under Wine (`xtask` built for `x86_64-pc-windows-gnu`, `makensis` run on the Linux side): it passes with the corrected script; it fails at the failed update when the line of `RestoreOld` that makes a folder again is taken out (the old file is lost), and it fails with the script of `14fa914`.
+- On `windows-latest` (image `windows-2025-vs2026`, NSIS 3.10): a dry run of the Release workflow on the corrected branch (run 52839217146, commit `f62975c`, 30 Dec 2026) passed whole. The step "Test installing, updating and removing" ended with "the update test passed" in 3 seconds, so the 90 seconds the test waits did not need to grow. The installer script has not changed since `f62975c`; the file that the failed update shares with the old version was added to the test's fixtures after that run, and had run under Wine but not on Windows when this was written.
 
 **Known and left as it is:** after a failed update the old install has the new version's `uninstall.exe`, because the script writes it before it looks for errors. It reads the old list, which is put back, so it removes the old install correctly.
 
