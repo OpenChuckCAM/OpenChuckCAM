@@ -379,6 +379,10 @@ The *latest* version of this guide describes the nightly build, the [development
 
 <!-- The sections, in this order (one bullet, in one section: the section where users meet the change; add its heading in this order if it has none): UI and workflow; Models, setups and workholding; Tools and tool libraries; Operations and strategies; Simulation; G-code generation and posts; Command line; User guide and examples. A bug fix's bold lead starts "Fixed:". Plain Markdown only: the counts, the folding and the fixes listed last are made when the guide and the nightly notes are built. -->
 
+### User guide and examples
+
+- **Fixed: removing OpenChuckCAM on Windows left most of the program behind.** Removing a copy put there by the Windows installer deleted its entry in Settings, Apps but left most of its files in the install folder. It now removes everything the installer put there, and an update no longer leaves empty folders of the older version. Files of your own in that folder stay. If you removed a nightly build before this fix, you can delete the folder `%LOCALAPPDATA%\Programs\OpenChuckCAM Pre-release` yourself, once you have moved out any file of your own (#1348).
+
 <!-- Add a bullet at the end of its section above, not here. -->
 
 Generated G-code must be verified by you before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
