@@ -125,7 +125,7 @@ What has run since the installer merged (#1093, `main` `698b73f`, 4 Dec 2026), a
 
 ### The first run of the update test (30 Dec 2026, issue #1348)
 
-**Status of this follow-up:** proposed on 30 Dec 2026, waiting for the project owner's acceptance. It changes no decision above: it corrects the script to do what items 9, 14 and 20 say.
+**Status of this follow-up:** Accepted by the project owner on 30 Dec 2026, relayed by the coordinator (decision 0049). It changes no decision above: it corrects the script to do what items 9, 14 and 20 say.
 
 **What happened.** The update test ran for the first time in the Release run for `app-v0.94.0-rc1` (52789180600, commit `14fa914`) and failed on both attempts at its last step: the install folder was still there 90 seconds after the silent removal. The removal was not slow; it had ended with files left. Every earlier step (install, a program in use, the older version refused, update, repair, failed update, the two channels side by side) passed.
 
