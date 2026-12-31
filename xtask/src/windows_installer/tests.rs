@@ -391,6 +391,27 @@ fn req_nfr_02_a_failed_update_puts_the_old_list_of_files_back() {
     );
 }
 
+/// Decision 0718 items 9 and 20 (issue #1348): NSIS's error flag is sticky, so a loop that reads a
+/// list of files to the error at its end clears the flag before each read. Without that, the first
+/// folder that could not be removed ended the uninstaller's loop and left the program installed.
+#[test]
+fn req_nfr_02_every_loop_over_a_list_of_files_clears_the_error_flag_before_it_reads() {
+    let script = script();
+    let lines: Vec<&str> = script.lines().map(str::trim).collect();
+    let reads: Vec<usize> = (0..lines.len())
+        .filter(|&i| lines[i].starts_with("FileRead "))
+        .collect();
+    assert!(reads.len() >= 4, "the script's loops were not found");
+    for i in reads {
+        assert_eq!(lines[i - 1], "ClearErrors", "before line {}", i + 1);
+        assert!(
+            lines[i + 1].starts_with("IfErrors "),
+            "after line {}",
+            i + 1
+        );
+    }
+}
+
 /// The installer writes its log to `%TEMP%\<registry name>-setup.log`; the update test reads the
 /// log of the channel it installed (CodeRabbit on #1093: the Pre-release step read the Release's).
 #[test]
