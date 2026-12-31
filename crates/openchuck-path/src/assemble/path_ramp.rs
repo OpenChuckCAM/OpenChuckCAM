@@ -95,7 +95,9 @@ pub(super) enum Refusal {
 /// tool radius, and a pass that starts as a spiral also within one turn of
 /// a spiral ramp at its start radius, taking more legs instead (decision
 /// 0695, Q3, the owner's tool-load requirement, and Q8;
-/// `f64::INFINITY` for no bound).
+/// `f64::INFINITY` for no bound), nor than `reach`, the stretch the ramp's
+/// start was measured over (decision record 0770), which does not change the
+/// depth per traverse the legs are held to.
 /// Where the two bounds meet, the longest wins: the depth per traverse is
 /// the owner's requirement, and a leg shorter than the tool radius is
 /// listed for the host's check of a tool that cannot cut straight down.
@@ -118,6 +120,7 @@ pub(super) fn back_and_forth(
     minimum: f64,
     shortest_leg: f64,
     longest_leg: f64,
+    reach: f64,
 ) -> Result<Ramp, Refusal> {
     // Distance along the path at each point.
     let mut along = Vec::with_capacity(path.len());
@@ -133,19 +136,25 @@ pub(super) fn back_and_forth(
     if total < minimum || path.len() < 2 {
         return Err(Refusal::TooShort { length: total });
     }
-    let (Some(&(head, a0)), Some(low)) = (
-        path.first(),
-        path.iter().map(|(p, _)| p.height).reduce(f64::min),
-    ) else {
+    let Some(&(head, a0)) = path.first() else {
         return Err(Refusal::TooShort { length: total });
     };
+    let mut cap = longest_leg.min(reach).min(total);
+    // The lowest the legs can come: over the stretch they use, not the whole
+    // pass, whose far end can be much lower (a cone) and would only add legs
+    // that run over the pass again once the ramp is down (issue #786).
+    let low = path
+        .iter()
+        .zip(&along)
+        .take_while(|&(_, &s)| s < cap)
+        .map(|((p, _), _)| p.height)
+        .fold(at(path, &along, cap).height, f64::min);
     let rise = (top - low).max(top - head.height).max(0.0);
     // Two legs over a length of rise / (2 tan) are enough when the path is
     // that long; otherwise legs over the whole path, an even number. Where
     // the pass rises near its first point the ramp needs more: two legs
     // more until it starts at `top`.
     let need = rise / tan;
-    let mut cap = longest_leg.min(total);
     // The depth per traverse the legs are bounded to keep.
     let bound = 2.0 * longest_leg * tan;
     let bounded = bound.is_finite() && bound > 0.0;
@@ -437,7 +446,7 @@ mod tests {
     fn req_op_11_two_legs_when_the_line_is_long_enough() {
         let path = line(100, 0.5, |_| 10.0);
         let Ramp { moves, steep, .. } =
-            back_and_forth(&path, 12.0, TAN, 3.0, 0.0, f64::INFINITY).unwrap();
+            back_and_forth(&path, 12.0, TAN, 3.0, 0.0, f64::INFINITY, f64::INFINITY).unwrap();
         assert!(!steep);
         check(&moves, &path, 12.0);
         // 2 mm of rise at 0.1 is 20 mm of travel: two legs of 10 mm.
@@ -450,7 +459,8 @@ mod tests {
     #[test]
     fn req_op_11_more_legs_over_a_short_line() {
         let path = line(4, 0.5, |_| 10.0);
-        let Ramp { moves, .. } = back_and_forth(&path, 12.0, TAN, 1.0, 0.0, f64::INFINITY).unwrap();
+        let Ramp { moves, .. } =
+            back_and_forth(&path, 12.0, TAN, 1.0, 0.0, f64::INFINITY, f64::INFINITY).unwrap();
         check(&moves, &path, 12.0);
         assert!(
             moves
@@ -463,7 +473,7 @@ mod tests {
     fn req_op_11_req_nfr_07_a_line_shorter_than_the_minimum_is_refused() {
         let path = line(2, 0.5, |_| 10.0);
         assert_eq!(
-            back_and_forth(&path, 12.0, TAN, 3.0, 0.0, f64::INFINITY),
+            back_and_forth(&path, 12.0, TAN, 3.0, 0.0, f64::INFINITY, f64::INFINITY),
             Err(Refusal::TooShort { length: 1.0 })
         );
     }
@@ -472,7 +482,7 @@ mod tests {
     fn req_op_11_req_nfr_07_too_many_legs_are_refused() {
         let path = line(1, 0.01, |_| 10.0);
         assert!(matches!(
-            back_and_forth(&path, 1000.0, TAN, 0.001, 0.0, f64::INFINITY),
+            back_and_forth(&path, 1000.0, TAN, 0.001, 0.0, f64::INFINITY, f64::INFINITY),
             Err(Refusal::TooManyLegs { .. })
         ));
     }
@@ -480,7 +490,8 @@ mod tests {
     #[test]
     fn req_op_11_the_ramp_stays_above_a_pass_that_rises_and_falls() {
         let path = line(100, 0.5, |x| 10.0 + (x * 0.5).sin());
-        let Ramp { moves, .. } = back_and_forth(&path, 13.0, TAN, 3.0, 0.0, f64::INFINITY).unwrap();
+        let Ramp { moves, .. } =
+            back_and_forth(&path, 13.0, TAN, 3.0, 0.0, f64::INFINITY, f64::INFINITY).unwrap();
         for (p, _) in &moves {
             let base = 10.0 + (p.along * 0.5).sin();
             assert!(p.height >= base - 1e-6, "{p:?} under {base}");
@@ -503,7 +514,7 @@ mod tests {
         // comes back over the higher pass and follows it down.
         let path = line(100, 0.5, |x| if x < 0.25 { 10.0 } else { 11.0 });
         let Ramp { moves, steep, .. } =
-            back_and_forth(&path, 12.0, TAN, 3.0, 0.0, f64::INFINITY).unwrap();
+            back_and_forth(&path, 12.0, TAN, 3.0, 0.0, f64::INFINITY, f64::INFINITY).unwrap();
         assert!(steep);
         assert_eq!(moves.last().unwrap().0, path[0].0);
     }
@@ -522,7 +533,8 @@ mod tests {
                 )
             })
             .collect();
-        let Ramp { moves, .. } = back_and_forth(&path, 14.0, TAN, 3.0, 0.0, f64::INFINITY).unwrap();
+        let Ramp { moves, .. } =
+            back_and_forth(&path, 14.0, TAN, 3.0, 0.0, f64::INFINITY, f64::INFINITY).unwrap();
         assert!(
             moves
                 .iter()
@@ -539,7 +551,8 @@ mod tests {
     fn req_op_11_each_move_stands_on_the_pass_s_own_height_beneath_it() {
         // A pass that rises and falls under the ramp.
         let path = line(40, 0.5, |x| 10.0 + 0.3 * (x * 0.7).sin());
-        let ramp = back_and_forth(&path, 13.0, TAN, 3.0, 0.0, f64::INFINITY).unwrap();
+        let ramp =
+            back_and_forth(&path, 13.0, TAN, 3.0, 0.0, f64::INFINITY, f64::INFINITY).unwrap();
         assert_eq!(ramp.moves.len(), ramp.floors.len());
         for ((p, _), floor) in ramp.moves.iter().zip(&ramp.floors) {
             assert!(p.height >= floor - 1e-9, "{} below {floor}", p.height);
@@ -564,9 +577,11 @@ mod tests {
         let path = line(100, 0.5, |_| 10.0);
         // 0.2 mm of rise at 0.1 needs 2 mm of travel: 1 mm legs without the
         // radius, 3 mm with it.
-        let short = back_and_forth(&path, 10.2, TAN, 0.1, 0.0, f64::INFINITY).unwrap();
+        let short =
+            back_and_forth(&path, 10.2, TAN, 0.1, 0.0, f64::INFINITY, f64::INFINITY).unwrap();
         assert!((short.leg - 1.0).abs() < 1e-9, "{}", short.leg);
-        let ramp = back_and_forth(&path, 10.2, TAN, 0.1, 3.0, f64::INFINITY).unwrap();
+        let ramp =
+            back_and_forth(&path, 10.2, TAN, 0.1, 3.0, f64::INFINITY, f64::INFINITY).unwrap();
         assert!((ramp.leg - 3.0).abs() < 1e-9, "{}", ramp.leg);
         check(&ramp.moves, &path, 10.2);
         let far = ramp.moves.iter().map(|(p, _)| p.along).fold(0.0, f64::max);
@@ -576,7 +591,8 @@ mod tests {
         }
         // A path shorter than the radius: legs over the whole of it.
         let path = line(4, 0.5, |_| 10.0);
-        let ramp = back_and_forth(&path, 10.05, TAN, 0.1, 3.0, f64::INFINITY).unwrap();
+        let ramp =
+            back_and_forth(&path, 10.05, TAN, 0.1, 3.0, f64::INFINITY, f64::INFINITY).unwrap();
         assert!((ramp.leg - 2.0).abs() < 1e-9, "{}", ramp.leg);
     }
 
@@ -591,9 +607,10 @@ mod tests {
         // 5 mm of rise at 0.1 needs 50 mm of travel: two legs of 25 mm,
         // a depth per traverse of 5 mm; bounded to 5 mm legs, ten legs and
         // 1 mm.
-        let free = back_and_forth(&path, 15.0, TAN, 0.1, 0.0, f64::INFINITY).unwrap();
+        let free =
+            back_and_forth(&path, 15.0, TAN, 0.1, 0.0, f64::INFINITY, f64::INFINITY).unwrap();
         assert_eq!((free.legs, free.leg), (2, 25.0));
-        let ramp = back_and_forth(&path, 15.0, TAN, 0.1, 0.0, 5.0).unwrap();
+        let ramp = back_and_forth(&path, 15.0, TAN, 0.1, 0.0, 5.0, f64::INFINITY).unwrap();
         assert_eq!(ramp.legs, 10);
         assert!((ramp.leg - 5.0).abs() < 1e-9, "{}", ramp.leg);
         check(&ramp.moves, &path, 15.0);
@@ -645,7 +662,7 @@ mod tests {
     fn req_op_11_a_pass_rising_from_its_first_point_keeps_the_depth_per_traverse() {
         // 1 mm rising from 10 to 11; a bound of 0.2 mm is 1 mm legs at 0.1.
         let path = line(10, 0.1, |x| 10.0 + x);
-        let ramp = back_and_forth(&path, 11.0, TAN, 0.01, 0.0, 1.0).unwrap();
+        let ramp = back_and_forth(&path, 11.0, TAN, 0.01, 0.0, 1.0, f64::INFINITY).unwrap();
         let measured = measured_depth(&ramp.moves);
         assert!(
             measured <= 0.2 + 1e-9,
@@ -665,7 +682,7 @@ mod tests {
         }
         // A flat pass keeps its legs, and its depth is `2 · leg · tan`.
         let flat = line(100, 0.5, |_| 10.0);
-        let ramp = back_and_forth(&flat, 15.0, TAN, 0.1, 0.0, 5.0).unwrap();
+        let ramp = back_and_forth(&flat, 15.0, TAN, 0.1, 0.0, 5.0, f64::INFINITY).unwrap();
         assert_eq!((ramp.legs, ramp.leg), (10, 5.0));
         assert!((ramp.depth - 1.0).abs() < 1e-9, "{}", ramp.depth);
         assert!((measured_depth(&ramp.moves) - ramp.depth).abs() < 1e-9);
@@ -680,7 +697,7 @@ mod tests {
         let mut path = line(100, 0.5, |_| 11.0);
         path[0].0.height = 10.0;
         path[1].0.along = 1e-6;
-        let ramp = back_and_forth(&path, 11.5, TAN, 0.1, 0.0, 1.0).unwrap();
+        let ramp = back_and_forth(&path, 11.5, TAN, 0.1, 0.0, 1.0, f64::INFINITY).unwrap();
         assert!(ramp.steep);
         assert!((ramp.leg - 1.0).abs() < 1e-9, "{}", ramp.leg);
         let measured = measured_depth(&ramp.moves);
@@ -712,7 +729,7 @@ mod tests {
         // Flat for 0.8 mm, then up 1 mm in 0.2 mm; legs bounded to 1 mm at
         // 0.1, so a depth per traverse of at most 0.2 mm; at least 0.3 mm.
         let path = vec![p(0.0, 10.0), p(0.8, 10.0), p(1.0, 11.0)];
-        let ramp = back_and_forth(&path, 11.0, TAN, 0.3, 0.0, 1.0).unwrap();
+        let ramp = back_and_forth(&path, 11.0, TAN, 0.3, 0.0, 1.0, f64::INFINITY).unwrap();
         let measured = measured_depth(&ramp.moves);
         assert!(!ramp.steep, "{} mm legs follow the rise", ramp.leg);
         assert!(
@@ -737,9 +754,50 @@ mod tests {
         // 30 mm in 30,001 points; 100 mm of rise at 0.1 needs 1,000 mm of
         // travel, so 34 legs over the whole line: over a million moves.
         let path = line(30_000, 0.001, |_| 10.0);
-        match back_and_forth(&path, 110.0, TAN, 0.1, 0.0, f64::INFINITY) {
+        match back_and_forth(&path, 110.0, TAN, 0.1, 0.0, f64::INFINITY, f64::INFINITY) {
             Err(Refusal::MoveLimit { moves }) => assert!(moves > MAX_MOVES, "{moves}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn req_op_11_legs_are_counted_over_the_stretch_they_use_not_the_whole_pass() {
+        // A pass that falls 9 mm over 60 mm, as down the hub of a blisk,
+        // entered 1.5 mm above its first point with legs of at most 14 mm:
+        // the ramp takes as many legs as over the pass's first 14 mm alone.
+        let at = |x: f64| {
+            (
+                AxisPosition {
+                    along: x,
+                    across: 0.0,
+                    height: 15.0 - 0.15 * x,
+                },
+                Degrees(0.0),
+            )
+        };
+        let tan = 3.0_f64.to_radians().tan();
+        let ramp = |points: i32| {
+            let path: Vec<_> = (0..=points).map(|k| at(0.5 * f64::from(k))).collect();
+            back_and_forth(&path, 16.5, tan, 0.1, 1.5, 14.0, f64::INFINITY).unwrap()
+        };
+        let (long, short) = (ramp(120), ramp(28));
+        assert_eq!(long.legs, short.legs);
+        assert!((long.moves[0].0.height - 16.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn req_op_11_legs_stay_within_the_stretch_the_start_was_measured_over() {
+        // A flat line of 40 mm, a rise of 2 mm at 0.1: two legs of 10 mm.
+        // Held to a stretch of 4 mm the legs are no longer, there are more
+        // of them, and the ramp is as long and as steep as before; the depth
+        // per traverse they keep is their own, `2 * 4 * 0.1`.
+        let path = line(41, 1.0, |_| 10.0);
+        let free = back_and_forth(&path, 12.0, TAN, 0.1, 3.0, 15.0, f64::INFINITY).unwrap();
+        assert!((free.leg - 10.0).abs() < 1e-9 && free.legs == 2);
+        let held = back_and_forth(&path, 12.0, TAN, 0.1, 3.0, 15.0, 4.0).unwrap();
+        check(&held.moves, &path, 12.0);
+        assert!((held.leg - 4.0).abs() < 1e-9, "{}", held.leg);
+        assert_eq!(held.legs, 6);
+        assert!(held.depth <= 0.8 + 1e-9, "{}", held.depth);
     }
 }

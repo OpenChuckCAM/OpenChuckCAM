@@ -554,6 +554,16 @@ impl openchuck_path::Strategy for UnmarkedRoughing {
     ) -> openchuck_path::Result<Vec<openchuck_path::Pass>> {
         let mut passes = openchuck_path::Strategy::passes(&RotaryRoughing, input, params, ctx)?;
         for pass in &mut passes {
+            // Where the A counter is reset, a marked pass is reached by a
+            // lift, where the reset is made, and never by a link that stays
+            // down (decision record 0749). A height of 0 to turn above asks
+            // for the lift and no higher one, so the marks are compared
+            // alone.
+            if pass.helical_pass_start
+                && input.rotary.range == openchuck_types::machine::ARange::Continuous
+            {
+                pass.turn_above = Some(0.0);
+            }
             pass.helical_pass_start = false;
         }
         Ok(passes)

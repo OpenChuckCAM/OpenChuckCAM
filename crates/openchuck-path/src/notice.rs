@@ -88,6 +88,9 @@ pub mod topic {
     /// The tool's load: Limit tool load's layers, and the heavy stretches
     /// it leaves (OP-29).
     pub const TOOL_LOAD: &str = "Tool load";
+    /// The operation's Lowest tip Z, and the material holding the tip at it
+    /// leaves (OP-30).
+    pub const LOWEST_TIP: &str = "Lowest tip";
     /// Passes that run on past the ends of the part.
     pub const PAST_THE_ENDS: &str = "Past the ends";
     /// How the tool axis leans from the surface normal.

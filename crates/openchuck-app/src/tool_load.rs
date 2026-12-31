@@ -152,7 +152,7 @@ fn place(
 ) -> String {
     group.segments.get(index).map_or_else(String::new, |s| {
         format!(
-            " at {}, A {:.1} (move {})",
+            " with the tool tip at {}, A {:.1} (move {})",
             frame.x(s.end.tip.x),
             s.end.a.0,
             index + 1
@@ -436,7 +436,7 @@ mod tests {
             "4757 stretches",
             "6.35 mm²",
             "twice a full-width slot at this tool's 1.00 mm stepdown in Hardwood",
-            "a cut section of 185.70 mm² at X 20.000, A 132.0 (move 1)",
+            "a cut section of 185.70 mm² with the tool tip at X 20.000, A 132.0 (move 1)",
             "21.50 mm of the 22.00 mm flute",
             "Rough the setup first",
             "Largest cut section",

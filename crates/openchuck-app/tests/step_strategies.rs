@@ -468,6 +468,64 @@ fn req_op_20_req_op_05_a_shank_wider_than_the_ball_breaks_no_pass_with_exact_con
 }
 
 #[test]
+fn req_op_30_req_imp_02_the_tip_stays_at_the_lowest_tip_z_on_the_step_hub_with_a_fin() {
+    // Issue #1309 on its STEP part (`hub_fin.step`, the exact form of the
+    // mesh in `lowest_tip.rs`), finished with a tapered ball of 4 degrees
+    // half angle: without a limit its tapered side rests on the fin's outer
+    // edge with the tip 35 mm below the axis; with Limit tip depth on, no
+    // move takes the tip below the Lowest tip Z (OP-30; decision record
+    // 0772).
+    let mut tool = ball();
+    tool.name = "4 degree tapered ball".into();
+    tool.tool.shape = ToolShape::TaperedBall {
+        tip_radius: Millimetres(0.5),
+        taper_half_angle: openchuck_types::units::Degrees(4.0),
+    };
+    tool.tool.diameter = Millimetres(6.0);
+    tool.tool.shank_diameter = Millimetres(6.0);
+    tool.tool.flute_length = Millimetres(40.0);
+    tool.tool.overall_length = Millimetres(50.0);
+    // Made along Z with the hub on the axis: turned onto X, not centred,
+    // so the hub stays on the axis.
+    let transform = vec![TransformStep::Rotate {
+        axis: Axis::Y,
+        angle: Degrees(90.0),
+    }];
+    let lowest = |app: &Application, run: &openchuck_app::Regeneration| {
+        let rotary = openchuck_path::RotaryMapping::of_profile(app.project().machine().unwrap());
+        run.toolpath
+            .groups
+            .iter()
+            .flat_map(|g| &g.segments)
+            .map(|s| rotary.to_axis(s.end.tip, s.end.a).height)
+            .fold(f64::INFINITY, f64::min)
+    };
+    for (limit, tag) in [(None, "free"), (Some(-5.0), "limited")] {
+        let mut parameters = vec![("stepover", n(2.0))];
+        if let Some(z) = limit {
+            parameters.push(("limit_tip_z", ParameterValue::Flag(true)));
+            parameters.push(("lowest_tip_z", n(z)));
+        }
+        let job = Job {
+            part: "hub_fin",
+            transform: transform.clone(),
+            operations: vec![("simultaneous_finishing", parameters)],
+        };
+        let (dir, app, _) = build_with(&job, tag, tool.clone());
+        let run = app.regenerate().unwrap_or_else(|e| panic!("{tag}: {e}"));
+        let low = lowest(&app, &run);
+        match limit {
+            None => assert!(
+                low < -20.0,
+                "without the limit the tip reaches only {low:.3}"
+            ),
+            Some(z) => assert!(low >= z - 1e-6, "the tip reaches {low:.6}"),
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn req_imp_02_req_op_03_req_op_09_roughing_then_rest_and_pencil_on_a_step_part_do_not_gouge() {
     for part in ["cylinder", "filleted_box"] {
         check(&Job {
@@ -2171,4 +2229,137 @@ fn req_op_28_req_nfr_07_a_note_names_the_tool_centre_beyond_the_face_edge() {
             "{name}: {notes:#?}"
         );
     }
+}
+
+#[test]
+fn req_op_05_req_op_06_simultaneous_finishing_follows_the_notches_of_the_crankshaft() {
+    // Issue #1311: where a pin meets a face across the axis, the ball rests
+    // in a notch, and the exact face nearest its centre changes with the
+    // least move; the plan then followed a normal that jumped by up to 90
+    // degrees and the note on the tilt used read 88.3 degrees, with
+    // 0.2143 mm of material left. The normal is now the direction from the
+    // contact to the ball's centre, a face along the axis is no guide to
+    // the axis, and the plan is steep where the target jumps.
+    let job = Job {
+        part: "crankshaft",
+        transform: vec![TransformStep::CentreOnRotaryAxis],
+        operations: vec![("simultaneous_finishing", vec![])],
+    };
+    let (dir, app, _) = build(&job, "notch");
+    let result = app
+        .regenerate()
+        .unwrap_or_else(|e| panic!("crankshaft: {e}"));
+    let note = result
+        .notes
+        .iter()
+        .find(|m| m.contains("largest tilt used"))
+        .expect("the note on the tilt used");
+    let tilt: f64 = note
+        .split("largest tilt used is ")
+        .nth(1)
+        .and_then(|t| t.split(' ').next())
+        .and_then(|t| t.parse().ok())
+        .expect("the tilt in the note");
+    assert!(tilt < 40.0, "{note}");
+    let warning = result
+        .groups
+        .iter()
+        .flat_map(|g| &g.warnings)
+        .find(|w| w.text.contains("leave up to"));
+    let left: f64 = match warning {
+        None => 0.0,
+        Some(w) => w
+            .text
+            .split("leave up to ")
+            .nth(1)
+            .and_then(|t| t.split(' ').next())
+            .and_then(|t| t.parse().ok())
+            .unwrap_or_else(|| panic!("the amount in the warning: {}", w.text)),
+    };
+    assert!(left < 0.15, "{left}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Copies the folder `from` to `to`, with everything in it.
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let copy = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_folder(&path, &copy);
+        } else {
+            std::fs::copy(&path, &copy).unwrap();
+        }
+    }
+}
+
+#[test]
+fn req_op_12_req_sim_05_the_crankshaft_example_generates_and_simulates_without_errors() {
+    // Issue #1338: the user guide's simultaneous finishing example, set up as
+    // its page says: a new roughing with Stepdown 1, then a new simultaneous
+    // finish, both with the defaults the Add dialog gives. Its roughing cut
+    // the part 3 mm deep at the end of a pin (issue #1306), which the results
+    // counted as an error; the tests of that fix use synthetic round pins.
+    // An error of a simulation is material cut from the part, or removed by a
+    // rapid, deeper than one cell: the example's own, the default 0.1 mm.
+    let dir = std::env::temp_dir().join(format!("openchuck-crank-example-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_folder(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/examples/crankshaft-simultaneous/crankshaft-project"),
+        &dir,
+    );
+    let mut app = Application::open(&dir, Threads::All).unwrap();
+    let setup = app.project().setups().first().unwrap().id;
+    let tool = |app: &Application, name: &str| {
+        let found = app.project().tools().iter().find(|t| t.name == name);
+        found.unwrap_or_else(|| panic!("no tool {name}")).id
+    };
+    let (flat, ball) = (
+        tool(&app, "Z1 O-flute 3.175x25"),
+        tool(&app, "Z1 ball 3.175x22"),
+    );
+    let rough = app
+        .add_operation("Rough", "rotary_roughing", setup, Some(flat))
+        .unwrap();
+    app.set_parameter(rough, "stepdown", Some(n(1.0))).unwrap();
+    app.add_operation("Finish", "simultaneous_finishing", setup, Some(ball))
+        .unwrap();
+
+    let run = app.simulate().unwrap_or_else(|e| panic!("{e}"));
+    let simulation = run.simulation.as_ref().expect("the run was simulated");
+    assert_eq!(simulation.setups.len(), 1);
+    let setup = &simulation.setups[0];
+    let names: Vec<&str> = setup
+        .operations
+        .iter()
+        .map(|o| o.operation.as_str())
+        .collect();
+    assert_eq!(names, ["Rough", "Finish"]);
+    for operation in &setup.operations {
+        assert!(
+            operation.removed_volume > 0.0,
+            "{} cut nothing",
+            operation.operation
+        );
+        let deep: Vec<_> = operation
+            .rapid_cuts
+            .iter()
+            .filter(|c| c.deeper_than_cell())
+            .collect();
+        assert!(deep.is_empty(), "{}: {deep:?}", operation.operation);
+    }
+    let deviation = setup.deviation.as_ref().expect("compared with the part");
+    assert!(
+        (deviation.overcut_limit - 0.1).abs() < 1e-9,
+        "the example's cell is {} mm",
+        deviation.overcut_limit
+    );
+    assert_eq!(
+        deviation.overcut_count, 0,
+        "overcut beyond {} mm, the worst {:?}",
+        deviation.overcut_limit, deviation.worst_overcut
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }

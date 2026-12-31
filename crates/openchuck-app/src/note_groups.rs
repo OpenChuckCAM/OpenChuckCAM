@@ -325,17 +325,30 @@ pub fn is_feed_limit_note(note: &str) -> bool {
     read_feed_note(note).is_some()
 }
 
+/// A feed in mm/min for the line under the feed field. A feed under 1 mm/min
+/// keeps its decimals, so a move that still moves is never read as stopped
+/// ("0 mm/min", issue #1312).
+fn low_feed_text(feed: f64) -> String {
+    if feed >= 1.0 || feed <= 0.0 {
+        format!("{feed:.0}")
+    } else if feed < 0.01 {
+        "less than 0.01".to_owned()
+    } else {
+        format!("{feed:.2}")
+    }
+}
+
 impl FeedLimit {
     /// The line for under the feed field, in plain words. It says what
     /// happened and that the feed set is unchanged (NFR-12).
     pub fn describe(&self) -> String {
         format!(
-            "Last run: the machine's feed limits slowed {} to as low as {:.0} mm/min, \
-             below the {:.0} mm/min set here. The feed set here is unchanged; the \
+            "Last run: the machine's feed limits slowed {} to as low as {} mm/min, \
+             below the {} mm/min set here. The feed set here is unchanged; the \
              machine's limits lower it only where it cannot keep up.",
             openchuck_path::counted(self.moves, "move", "moves"),
-            self.lowest,
-            self.programmed
+            low_feed_text(self.lowest),
+            low_feed_text(self.programmed)
         )
     }
 
@@ -577,6 +590,22 @@ mod tests {
             "{line}"
         );
         assert!(line.contains("1000 mm/min set here"), "{line}");
+    }
+
+    #[test]
+    fn req_nfr_12_a_feed_under_one_is_not_written_as_zero() {
+        assert_eq!(low_feed_text(0.4), "0.40");
+        assert_eq!(low_feed_text(0.001), "less than 0.01");
+        assert_eq!(low_feed_text(673.4), "673");
+        assert_eq!(low_feed_text(0.0), "0");
+        let slow = FeedLimit {
+            moves: 2,
+            lowest: 0.2,
+            programmed: 0.4,
+            worst_target: 0.4,
+            worst_feed: 0.2,
+        };
+        assert!(slow.describe().contains("below the 0.40 mm/min"));
     }
 
     #[test]

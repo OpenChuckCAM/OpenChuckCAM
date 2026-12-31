@@ -340,14 +340,14 @@ def tutorial(args):
     shot("04-machine")
     click(96, 343, 2)                                # Stock in the tree
     # Model X 0 is the Z1's headstock face (decision 0649): move the part and the work zero past
-    # the chuck, about 18 mm, before the stock is filled in around the part (owner, 15 Nov 2026).
-    fill(1835, 338, "18")                            # Part position: Offset along X
-    # With the offset in, Position reads "X 18.000 to 79.000 mm" on two lines, so Zero at X is 20 px
+    # the chuck, about 19 mm, before the stock is filled in around the part (owner, 15 Nov 2026).
+    fill(1835, 338, "19")                            # Part position: Offset along X
+    # With the offset in, Position reads "X 19.000 to 80.000 mm" on two lines, so Zero at X is 20 px
     # lower than on the empty form; once the zero is in, Position is one line again.
-    fill(1835, 574, "18")                            # Work offset: Zero at X
+    fill(1835, 574, "19")                            # Work offset: Zero at X
     click(1814, 210, 1.5)                            # Shape list
     click(1810, 244, 2.5)                            # Cylinder
-    fill(1835, 567, "18")                            # Work offset: Zero at X (its row moved down once the position text wrapped)
+    fill(1835, 567, "19")                            # Work offset: Zero at X (its row moved down once the position text wrapped)
     shot("05-stock")
     click(1820, 266, 1.5)                            # Material: Pick...
     click(1815, 427, 1.5)                            # Hardwood

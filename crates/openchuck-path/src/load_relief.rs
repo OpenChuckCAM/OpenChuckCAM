@@ -11,7 +11,7 @@
 //!
 //! The thresholds are fixed, not settings (the record's text).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use openchuck_types::geometry::{Point3, UnitVec3, Vec3};
 use openchuck_types::job::JobContext;
@@ -20,8 +20,8 @@ use openchuck_types::units::Degrees;
 use crate::error::{PathError, Result};
 use crate::notice::{Notice, topic};
 use crate::params::{
-    DEFAULT_RAMP_ANGLE, ParameterKind, ParameterSchema, ParameterSpec, ParameterValue, Parameters,
-    Unit, names,
+    DEFAULT_RAMP_ANGLE, DEFAULT_RAMP_ANGLE_MAX, ParameterKind, ParameterSchema, ParameterSpec,
+    ParameterValue, Parameters, Unit, names,
 };
 use crate::rotary::{AxisPosition, RotaryMapping};
 use crate::stock::StockModel;
@@ -370,9 +370,6 @@ pub fn layer_count(deepest: f64, allowed: f64) -> usize {
 /// more is refused with the setting to change (NFR-07).
 pub const MOST_LAYERS: usize = 10_000;
 
-/// The most traverses [`layered`] makes over one stretch.
-const MOST_TRAVERSES: usize = 100_000;
-
 /// The names of the Limit tool load settings.
 pub mod parameter {
     /// Relieve heavy stretches in layers: on or off.
@@ -587,6 +584,16 @@ fn relieve_with(
         .clamp(0.1, 89.0)
         .to_radians()
         .tan();
+    // The steepest a layer may go down into uncut material where the stock
+    // falls: the Maximum ramp angle, never less than the Ramp angle (the
+    // owner's answer, decision record 0774).
+    let steepest = parameters
+        .number(names::RAMP_ANGLE_MAX)
+        .unwrap_or(DEFAULT_RAMP_ANGLE_MAX)
+        .clamp(0.1, 89.0)
+        .to_radians()
+        .tan()
+        .max(slope);
     // The depth one pass may take (rule 1): the limit over the width it
     // cuts, the distance to the operation's earlier cut beside it (its
     // stepover) and the whole diameter where nothing of the operation has
@@ -743,18 +750,12 @@ fn relieve_with(
                     .map(|(st, a)| (st.point.tip.x, st.point.a.value(), st.depth / 2.0, *a));
                 beyond.extend(worst);
             }
-            let span: Vec<&Station> = stations
+            let (span, span_allowed): (Vec<&Station>, Vec<f64>) = stations
                 .iter()
-                .filter(|s| s.s >= zone.start - diameter && s.s <= zone.end + diameter)
-                .collect();
-            // Before making them: the traverses the layers and the ramps
-            // between them take, at the span's stations each.
-            let length = span
-                .first()
-                .zip(span.last())
-                .map_or(0.0, |(a, b)| (b.s - a.s).abs());
-            let passes_over = traverses(n, deepest, slope, length);
-            if n > MOST_LAYERS || !passes_over.is_finite() || passes_over > MOST_TRAVERSES as f64 {
+                .zip(&allowed)
+                .filter(|(s, _)| s.s >= zone.start - diameter && s.s <= zone.end + diameter)
+                .unzip();
+            if n > MOST_LAYERS {
                 return Err(PathError::parameter(
                     parameter::TOOL_LOAD_LIMIT,
                     format!(
@@ -766,8 +767,35 @@ fn relieve_with(
                     ),
                 ));
             }
-            let estimate = span.len() as f64 * passes_over;
-            if !estimate.is_finite() || points_made as f64 + estimate > most_points as f64 {
+            context.check_cancelled()?;
+            let axis = |a: Degrees| input.rotary.tool_axis(a).get();
+            let room = most_points.saturating_sub(points_made);
+            // Finishing's layers follow the stock; roughing's half stands
+            // level, at most half a Stepdown up (decision record 0774).
+            let tops = if roughing.is_some() {
+                vec![deepest; span.len()]
+            } else {
+                stock_heights(&span, diameter)
+            };
+            // Refused before making any where one traverse a layer is
+            // already too many; the layers count the rest as they go.
+            let layers = if span.len().saturating_mul(n - 1) > room {
+                Some(Layers::TooMany)
+            } else {
+                layered(
+                    &axis,
+                    &span,
+                    &tops,
+                    &span_allowed,
+                    n,
+                    slope,
+                    steepest,
+                    diameter,
+                    room,
+                    context,
+                )?
+            };
+            if matches!(layers, Some(Layers::TooMany)) {
                 return Err(PathError::parameter(
                     parameter::RELIEF_POINTS,
                     format!(
@@ -780,9 +808,7 @@ fn relieve_with(
                     ),
                 ));
             }
-            context.check_cancelled()?;
-            let axis = |a: Degrees| input.rotary.tool_axis(a).get();
-            if let Some(mut layered) = layered(&axis, &span, deepest, n, slope, context)? {
+            if let Some(Layers::Made(mut layered)) = layers {
                 points_made += layered.points.len();
                 // It cuts first: it starts what the pass started, from the
                 // same stock, linked the same way.
@@ -833,7 +859,7 @@ fn relieve_with(
             .map(|&(x, a, depth, allowed)| {
                 Notice::warning(format!(
                     "Limit tool load left {} shorter than three tool diameters as {}, the deepest \
-                 at {}, A {a:.1}°, with {depth:.3} mm of stock over the pass where \
+                 with the tool tip at {}, A {a:.1}°, with {depth:.3} mm of stock over the pass where \
                  the largest cut section allows {allowed:.3} mm. Relieving so short a stretch \
                  would only peck at it; rough it first or lower the stepover there",
                     crate::counted(spikes.len(), "heavy stretch", "heavy stretches"),
@@ -852,7 +878,7 @@ fn relieve_with(
         .map(|&(x, a, half, allowed)| {
             Notice::warning(format!(
                 "Limit tool load could not keep {} within the largest cut section of {limit} \
-                 mm²: cut in two layers of half the Stepdown, the worst at {}, A \
+                 mm²: cut in two layers of half the Stepdown, the worst with the tool tip at {}, A \
                  {a:.1}° still takes {half:.3} mm where {allowed:.3} mm is allowed. Take a \
                  smaller Stepdown or Stepover there",
                 crate::counted(beyond.len(), "heavy stretch", "heavy stretches"),
@@ -1034,88 +1060,216 @@ impl Checks {
     }
 }
 
-/// How many traverses of a span `length` long [`layered`] makes for `n`
-/// layers over `deepest` at the ramp's `slope`, at most: the first layer,
-/// then for each later one the traverses its ramp down takes and one at
-/// its height (CodeRabbit's follow-up on #1136).
-pub(crate) fn traverses(n: usize, deepest: f64, slope: f64, length: f64) -> f64 {
-    if n < 2 {
-        return 0.0;
+/// The height of the stock over each station of `span` that the layers are
+/// shares of, mm above the pass (decision record 0774): the highest reading
+/// within [`STATION_FRACTION`] of the tool's `diameter` along the pass, so a
+/// layer is up beside taller stock before the tool reaches it and comes
+/// down only once clear of it. Where there is no stock over the pass (past
+/// the end of the bar, or a gap), it runs on level from the nearest stock,
+/// or straight between the stock either side: nothing is cut there.
+fn stock_heights(span: &[&Station], diameter: f64) -> Vec<f64> {
+    // A hair over, so the stations either side always count.
+    let reach = STATION_FRACTION * diameter * (1.0 + 1e-6);
+    let depth = |k: usize| span.get(k).map_or(0.0, |st| st.depth.max(0.0));
+    // The highest within `reach` of each station: `window` holds the
+    // stations that may yet be it, their depths falling.
+    let mut window: VecDeque<usize> = VecDeque::new();
+    let mut next = 0;
+    let mut out: Vec<f64> = Vec::with_capacity(span.len());
+    for st in span {
+        while span.get(next).is_some_and(|n| n.s - st.s <= reach) {
+            while window.back().is_some_and(|&b| depth(b) <= depth(next)) {
+                window.pop_back();
+            }
+            window.push_back(next);
+            next += 1;
+        }
+        while window
+            .front()
+            .and_then(|&f| span.get(f))
+            .is_some_and(|f| st.s - f.s > reach)
+        {
+            window.pop_front();
+        }
+        out.push(window.front().map_or(0.0, |&f| depth(f)));
     }
-    let share = deepest / n as f64;
-    // A hair over, so a ramp that ends just past a traverse is counted.
-    let ramp = (share / (slope * length) + 1e-9).ceil();
-    1.0 + (n - 2) as f64 * (ramp + 1.0)
+    // The stations with no stock over them, from the stock either side.
+    let mut before: Option<(f64, f64)> = None;
+    let mut k = 0;
+    while k < out.len() {
+        let at = |k: usize| span.get(k).map_or(0.0, |st| st.s);
+        if let Some(h) = out.get(k).copied().filter(|h| *h > 0.0) {
+            before = Some((at(k), h));
+            k += 1;
+            continue;
+        }
+        let end = out
+            .iter()
+            .skip(k)
+            .position(|h| *h > 0.0)
+            .map_or(out.len(), |n| k + n);
+        let after = out.get(end).map(|h| (at(end), *h));
+        for j in k..end {
+            let height = match (before, after) {
+                (Some((s0, h0)), Some((s1, h1))) if s1 > s0 => {
+                    h0 + (h1 - h0) * (at(j) - s0) / (s1 - s0)
+                }
+                (Some((_, h)), _) | (None, Some((_, h))) => h,
+                (None, None) => 0.0,
+            };
+            if let Some(o) = out.get_mut(j) {
+                *o = height;
+            }
+        }
+        k = end;
+    }
+    out
 }
 
-/// The layers over one heavy stretch `span` as one pass: `n - 1` layers in
-/// equal shares of `deepest` above the pass (the pass itself is the last),
-/// cut back and forth, each going down to the next by a ramp no steeper
-/// than `slope` (rise over run) and never retracting (rules 5 to 7).
-/// `axis` gives the tool axis at a rotary angle.
+/// What the layers over one heavy stretch came to.
+enum Layers {
+    /// The layers as one pass.
+    Made(Pass),
+    /// More points than there is room for.
+    TooMany,
+}
+
+/// The layers over one heavy stretch `span` as one pass: `n - 1` layers above
+/// the pass (the pass itself is the last), cut back and forth and never
+/// retracting (rules 5 to 7). Each layer stands the same share of the way
+/// from the pass to `tops` at every point: layer `k` is `(n - k) / n` of it.
+/// With the height of the stock there ([`stock_heights`]) it stays within
+/// the stock (decision record 0774). On level stock it goes
+/// down into material by `slope` (rise over run). Where the stock falls,
+/// gradually or by a step, it goes down into it no steeper than `steepest`,
+/// except as far as an earlier traverse already cut, where it cuts nothing. `allowed` is the depth each station
+/// may take, `axis` the tool axis at a rotary angle and `room` the most
+/// points to make.
+#[allow(clippy::too_many_arguments)]
 fn layered(
     axis: &dyn Fn(Degrees) -> Vec3,
     span: &[&Station],
-    deepest: f64,
+    tops: &[f64],
+    allowed: &[f64],
     n: usize,
     slope: f64,
+    steepest: f64,
+    diameter: f64,
+    room: usize,
     context: &JobContext,
-) -> Result<Option<Pass>> {
-    if span.len() < 2 {
+) -> Result<Option<Layers>> {
+    if span.len() < 2 || n < 2 {
         return Ok(None);
     }
-    let share = deepest / n as f64;
-    let target = |k: usize| share * (n - k) as f64;
+    /// One station's stock as the layers cut it.
+    struct Column<'a> {
+        st: &'a Station,
+        /// The height of the stock before the layers, mm above the pass.
+        top: f64,
+        /// The height it is cut to so far.
+        left: f64,
+        allowed: f64,
+    }
+    let mut columns: Vec<Column<'_>> = span
+        .iter()
+        .zip(tops)
+        .zip(allowed)
+        .map(|((st, top), allowed)| Column {
+            st,
+            top: *top,
+            left: *top,
+            allowed: *allowed,
+        })
+        .collect();
     let mut points: Vec<CutPoint> = Vec::new();
     let mut checks = Checks::default();
-    let mut height = target(1);
-    let mut k = 1;
-    let mut forward = true;
-    // Each traverse goes down at the ramp's slope until it stands at the
-    // layer's height; a traverse that started at that height cuts the
-    // layer, and the next goes down to the next layer.
-    for _ in 0..MOST_TRAVERSES {
-        context.check_cancelled()?;
-        let at_height = (height - target(k)).abs() <= 1e-9;
-        let order: Vec<&Station> = if forward {
-            span.to_vec()
-        } else {
-            span.iter().rev().copied().collect()
-        };
-        let mut last: Option<f64> = None;
-        for st in order {
-            checks.tick(context)?;
-            if let Some(prev) = last {
-                height = (height - (st.s - prev).abs() * slope).max(target(k));
+    let mut height: Option<f64> = None;
+    for k in 1..n {
+        let share = (n - k) as f64 / n as f64;
+        let next = (n - k - 1) as f64 / n as f64;
+        // Every traverse goes at least the ramp's fall over a diameter down
+        // into a dip a diameter long, so one that long is cut down in this
+        // many. A shorter one is not pecked at (rule 3): each layer after
+        // passes level over it from the stock beside it, so it is cut down
+        // with that stock.
+        let deepest = columns.iter().map(|c| c.top).fold(0.0_f64, f64::max);
+        let most = (deepest / n as f64 / (slope * diameter)).ceil() + 2.0;
+        let mut traverse = 0.0;
+        while traverse < most {
+            traverse += 1.0;
+            context.check_cancelled()?;
+            // The station before: its place, its point and axis, and the
+            // layer's height there.
+            let mut last: Option<(f64, Point3, Vec3, f64)> = None;
+            // How much of the stock's fall on this traverse the tool has
+            // still to come down by.
+            let mut behind = 0.0_f64;
+            for c in &mut columns {
+                checks.tick(context)?;
+                let axis = axis(c.st.point.a);
+                let tip = c.st.point.tip;
+                let target = c.top * share;
+                let h = match (height, last) {
+                    // The first layer starts at its height, as the pass does.
+                    (None, _) => target,
+                    (Some(h), None) => h.max(target),
+                    (Some(h), Some((s, from, from_axis, before))) => {
+                        let run = (c.st.s - s).abs();
+                        let fall = (before - target).max(0.0);
+                        // How far the tool travels up there: more than along
+                        // the pass, where it turns about the axis.
+                        let travel = ((tip + axis * target) - (from + from_axis * target)).length();
+                        // Down by what the stock has fallen and by the
+                        // ramp, together no steeper than `steepest`; past
+                        // that, only to what is cut already. The rest of
+                        // the fall is made up further on.
+                        behind += fall;
+                        let ramp = run * slope;
+                        let down = (behind + ramp).min(travel * steepest).max(ramp);
+                        let to = (h - down).min(c.left).max(target);
+                        behind = (behind - (h - to).max(0.0)).clamp(0.0, to - target);
+                        to
+                    }
+                };
+                last = Some((c.st.s, tip, axis, target));
+                height = Some(h);
+                c.left = c.left.min(h);
+                let raised = CutPoint {
+                    tip: tip + axis * h,
+                    a: c.st.point.a,
+                    contact: c.st.point.contact + axis * h,
+                };
+                if points.last().is_none_or(|p| p.tip != raised.tip) {
+                    if points.len() >= room {
+                        return Ok(Some(Layers::TooMany));
+                    }
+                    points.push(raised);
+                }
             }
-            last = Some(st.s);
-            let axis = axis(st.point.a);
-            let raised = CutPoint {
-                tip: st.point.tip + axis * height,
-                a: st.point.a,
-                contact: st.point.contact + axis * height,
-            };
-            if points.last().is_none_or(|p| p.tip != raised.tip) {
-                points.push(raised);
-            }
-        }
-        forward = !forward;
-        if at_height {
-            if k + 1 >= n {
+            columns.reverse();
+            // What is left is not gone over again where the next cut can
+            // take it within what is allowed. Stock no deeper than allowed
+            // never needs it.
+            if columns.iter().all(|c| {
+                c.left <= c.top * share + 1e-9
+                    || c.left - c.top * next <= c.allowed
+                    || c.st.depth <= c.allowed
+            }) {
                 break;
             }
-            k += 1;
         }
     }
-    Ok((points.len() >= 2).then(|| Pass {
-        turn_above: None,
-        proven: false,
-        helical_pass_start: false,
-        low_link: false,
-        points,
-        stock: None,
-        rapids: Vec::new(),
-        plunge_fed: Vec::new(),
+    Ok((points.len() >= 2).then(|| {
+        Layers::Made(Pass {
+            turn_above: None,
+            proven: false,
+            helical_pass_start: false,
+            low_link: false,
+            points,
+            stock: None,
+            rapids: Vec::new(),
+            plunge_fed: Vec::new(),
+        })
     }))
 }
 
@@ -1298,16 +1452,10 @@ mod tests {
         assert_eq!(stopped, Some(CANCEL_EVERY));
     }
 
-    #[test]
-    fn req_op_29_req_nfr_07_the_point_estimate_counts_every_ramp() {
-        // CodeRabbit's follow-up on #1136: after the first layer, every
-        // layer takes a traverse ramping down to it and one at its height,
-        // so the estimate the point budget is checked against must count
-        // both, or the budget lets through about twice its points.
-        use openchuck_types::job::{CancelToken, NoProgress};
-        let cancel = CancelToken::new();
-        let context = JobContext::new(&cancel, &NoProgress);
-        let stations: Vec<Station> = (0..=100)
+    /// Stations every 0.1 mm along X over 10 mm at Z 10, with the stock
+    /// `depth(x)` deep over each.
+    fn stretch(depth: impl Fn(f64) -> f64) -> Vec<Station> {
+        (0..=100)
             .map(|k| {
                 let x = f64::from(k) * 0.1;
                 let tip = Point3::new(x, 0.0, 10.0);
@@ -1318,36 +1466,227 @@ mod tests {
                         a: Degrees(0.0),
                         contact: tip,
                     },
-                    depth: 10.0,
-                    width: 4.0,
-                    fresh: true,
+                    depth: depth(x),
+                    width: 1.0,
+                    fresh: false,
                 }
             })
-            .collect();
+            .collect()
+    }
+
+    /// The layers over `stations` with a 1 mm tool, `allowed` everywhere, at
+    /// a 3 degree Ramp angle and a 15 degree Maximum ramp angle, as (X,
+    /// height over the pass); `None` past `room`
+    /// points.
+    fn layers_over(
+        stations: &[Station],
+        allowed: f64,
+        n: usize,
+        room: usize,
+    ) -> Option<Vec<(f64, f64)>> {
+        use openchuck_types::job::{CancelToken, NoProgress};
+        let cancel = CancelToken::new();
+        let context = JobContext::new(&cancel, &NoProgress);
         let span: Vec<&Station> = stations.iter().collect();
         let axis = |_: Degrees| Vec3::new(0.0, 0.0, 1.0);
-        let slope = 5.0_f64.to_radians().tan();
-        for n in [2, 3, 20, 60] {
-            let pass = layered(&axis, &span, 10.0, n, slope, &context)
-                .unwrap()
-                .unwrap();
-            let estimate = span.len() as f64 * traverses(n, 10.0, slope, 10.0);
-            assert!(
-                pass.points.len() as f64 <= estimate,
-                "{n}: {} points, estimated {estimate}",
-                pass.points.len()
-            );
-            // And not far over: the estimate is the count, give or take
-            // the points shared where a traverse turns back.
-            assert!(
-                pass.points.len() as f64 >= 0.95 * estimate,
-                "{n}: {} points, estimated {estimate}",
-                pass.points.len()
-            );
+        let allowed = vec![allowed; span.len()];
+        let slope = 3.0_f64.to_radians().tan();
+        let steepest = 15.0_f64.to_radians().tan();
+        let tops = stock_heights(&span, 1.0);
+        match layered(
+            &axis, &span, &tops, &allowed, n, slope, steepest, 1.0, room, &context,
+        )
+        .unwrap()
+        .unwrap()
+        {
+            Layers::Made(pass) => Some(
+                pass.points
+                    .iter()
+                    .map(|p| (p.tip.x, p.tip.z - 10.0))
+                    .collect(),
+            ),
+            Layers::TooMany => None,
         }
-        // Cancelled, it stops.
+    }
+
+    /// The deepest `points`, then the pass itself, cut at any station of the
+    /// stock over `stations` ([`stretch`]).
+    fn deepest_cut(stations: &[Station], points: &[(f64, f64)]) -> f64 {
+        let mut left: Vec<f64> = stations.iter().map(|st| st.depth).collect();
+        let mut deepest = 0.0_f64;
+        for (x, h) in points {
+            let l = &mut left[(x * 10.0).round() as usize];
+            deepest = deepest.max(*l - h);
+            *l = l.min(*h);
+        }
+        left.into_iter().fold(deepest, f64::max)
+    }
+
+    #[test]
+    fn req_op_29_each_layer_is_its_share_of_the_stock_at_every_point() {
+        // Decision record 0774: 12 mm deep at one end and 2 mm at the
+        // other, falling steadily, 3 mm allowed: four layers, the pass the
+        // last. No layer is above the stock, no cut takes more than is
+        // allowed, and each layer reaches its share, or as near it as
+        // leaves the next cut no more than is allowed.
+        let depth = |x: f64| 12.0 - x;
+        let stations = stretch(depth);
+        let points = layers_over(&stations, 3.0, 4, 1_000_000).unwrap();
+        assert!(deepest_cut(&stations, &points) <= 3.0 + 1e-9);
+        for (x, h) in &points {
+            // The reading is the highest within a tenth of the tool's
+            // diameter, 0.1 mm here.
+            assert!(*h <= depth(*x) + 0.1 + 1e-9, "{h} at {x}");
+            assert!(*h >= 0.25 * depth(*x) - 1e-9, "{h} at {x}");
+        }
+        for k in 1..4 {
+            let share = f64::from(4 - k) / 4.0;
+            for x in [0.0, 4.0, 8.0] {
+                let near = points
+                    .iter()
+                    .filter(|p| (p.0 - x).abs() < 1e-6)
+                    .map(|p| (p.1 - share * depth(x)).abs())
+                    .fold(f64::INFINITY, f64::min);
+                let spare = 3.0 - 0.25 * depth(x);
+                assert!(near <= 0.1 + spare, "layer {k} at {x}: {near} off");
+            }
+        }
+    }
+
+    #[test]
+    fn req_op_29_gradual_dips_in_the_stock_take_no_more_traverses_than_level_stock() {
+        // The stock rises and falls by up to 15 degrees: each layer follows
+        // it at its own depth, so it takes the traverses level stock takes,
+        // and does not go over the stretch again for the foot of every dip.
+        let wavy = stretch(|x| 6.8 + 0.2 * (std::f64::consts::TAU * x / 6.0).cos());
+        let level = stretch(|_| 7.0);
+        let points = layers_over(&wavy, 2.0, 4, 1_000_000).unwrap();
+        let on_level = layers_over(&level, 2.0, 4, 1_000_000).unwrap();
+        assert!(
+            points.len() <= on_level.len(),
+            "{} points, {} on level stock",
+            points.len(),
+            on_level.len()
+        );
+        assert!(deepest_cut(&wavy, &points) <= 2.0);
+    }
+
+    #[test]
+    fn req_op_29_a_layer_enters_falling_stock_no_steeper_than_the_maximum_ramp_angle() {
+        // The owner's answer on decision record 0774: where the stock falls,
+        // by a long steep slope or by small steps, a layer goes down into
+        // uncut material no more steeply than the Maximum ramp angle, 15
+        // degrees here. Below that it may only come down to what is cut.
+        let steepest = 15.0_f64.to_radians().tan();
+        let steep = |x: f64| 5.5 + 1.5 * (std::f64::consts::TAU * x / 6.0).cos();
+        let steps = |x: f64| 7.0 - 0.2 * x.floor();
+        for (name, stations) in [("steep", stretch(steep)), ("steps", stretch(steps))] {
+            let points = layers_over(&stations, 2.0, 4, 1_000_000).unwrap();
+            let mut left: Vec<f64> = stations.iter().map(|st| st.depth).collect();
+            for pair in points.windows(2) {
+                let [(x0, h0), (x, h)] = pair else { continue };
+                let l = &mut left[(x * 10.0).round() as usize];
+                if *h < *l - 1e-9 {
+                    assert!(
+                        h0 - h <= (x - x0).abs() * steepest + 1e-9,
+                        "{name}: down {} into material at {x}",
+                        h0 - h
+                    );
+                }
+                *l = l.min(*h);
+            }
+            // The load is still held, and in a handful of traverses.
+            assert!(deepest_cut(&stations, &points) <= 2.0 + 1e-9, "{name}");
+            let traverses = points.len() as f64 / 101.0;
+            assert!(traverses <= 18.0, "{name}: {traverses} traverses");
+        }
+    }
+
+    #[test]
+    fn req_op_29_a_layer_goes_into_material_no_steeper_than_the_maximum_ramp_angle_beside_a_step() {
+        // 9 mm of stock that drops to 4 mm half way: the layers drop with
+        // it, only to what is cut already, and go into the material below
+        // at the Maximum ramp angle.
+        let depth = |x: f64| if x < 5.0 { 9.0 } else { 4.0 };
+        let stations = stretch(depth);
+        let points = layers_over(&stations, 3.0, 3, 1_000_000).unwrap();
+        assert!(deepest_cut(&stations, &points) <= 3.0 + 1e-9);
+        let slope = 15.0_f64.to_radians().tan();
+        let mut left: Vec<f64> = (0..=100).map(|k| if k <= 50 { 9.0 } else { 4.0 }).collect();
+        let mut last: Option<(f64, f64)> = None;
+        for (x, h) in points {
+            let k = (x * 10.0).round() as usize;
+            if let Some((x0, h0)) = last {
+                let into = left[k].min(h0) - h;
+                assert!(into <= (x - x0).abs() * slope + 1e-9, "{into} at {x}");
+            }
+            // Never above the stock, but for a tenth of a diameter beside
+            // the step.
+            assert!(h <= if x < 5.15 { 9.0 } else { 4.0 }, "{h} at {x}");
+            left[k] = left[k].min(h);
+            last = Some((x, h));
+        }
+    }
+
+    #[test]
+    fn req_op_29_a_dip_too_short_to_ramp_into_is_not_pecked_at() {
+        // A dip 0.5 mm long, half the tool's diameter, between taller
+        // stock: at the ramp its floor would take over a hundred traverses
+        // a layer. The layers go on after a bounded number, each passing
+        // level over the dip from the stock beside it, so no cut there is
+        // deeper than allowed (but for the ramp's fall over the dip).
+        for (dip, beside, n) in [(6.0, 60.0, 20), (6.0, 9.0, 3), (8.0, 9.0, 3)] {
+            let stations = stretch(|x| if (5.0..5.5).contains(&x) { dip } else { beside });
+            let points = layers_over(&stations, 3.0, n, 1_000_000).unwrap();
+            let traverses = points.len() as f64 / 101.0;
+            assert!(traverses < 60.0 * (n - 1) as f64, "{dip}: {traverses}");
+            let deepest = deepest_cut(&stations, &points);
+            assert!(deepest <= 3.0 + 0.5 * 0.0525, "{dip}: {deepest}");
+        }
+    }
+
+    #[test]
+    fn req_op_29_over_a_gap_in_the_stock_a_layer_runs_on_level() {
+        // No stock before X 2, between X 5 and X 6, or after X 8: the
+        // layers neither dive to the pass there nor climb out of it.
+        let stations = stretch(|x| {
+            if (2.0..5.0).contains(&x) || (6.0..8.0).contains(&x) {
+                6.0
+            } else {
+                f64::NEG_INFINITY
+            }
+        });
+        let points = layers_over(&stations, 3.0, 2, 1_000_000).unwrap();
+        assert!(points.iter().all(|p| (p.1 - 3.0).abs() < 1e-9));
+        // And with none at all there is nothing to stand on.
+        let none = stretch(|_| 0.0);
+        let span: Vec<&Station> = none.iter().collect();
+        assert!(stock_heights(&span, 1.0).iter().all(|h| *h == 0.0));
+    }
+
+    #[test]
+    fn req_op_29_req_nfr_07_the_layers_stop_at_the_points_they_may_make() {
+        // CodeRabbit's follow-up on #1136: every ramp counts against Most
+        // points for layers, and a cancelled job stops.
+        use openchuck_types::job::{CancelToken, NoProgress};
+        let stations = stretch(|_| 10.0);
+        let points = layers_over(&stations, 1.0, 10, 1_000_000).unwrap();
+        // Ramps and all: more than a traverse a layer.
+        assert!(points.len() > 9 * 101, "{}", points.len());
+        assert!(layers_over(&stations, 1.0, 10, points.len()).is_some());
+        assert!(layers_over(&stations, 1.0, 10, points.len() - 1).is_none());
+        let cancel = CancelToken::new();
         cancel.cancel();
-        assert!(layered(&axis, &span, 10.0, 20, slope, &context).is_err());
+        let context = JobContext::new(&cancel, &NoProgress);
+        let span: Vec<&Station> = stations.iter().collect();
+        let axis = |_: Degrees| Vec3::new(0.0, 0.0, 1.0);
+        let allowed = vec![1.0; span.len()];
+        assert!(
+            layered(
+                &axis, &span, &allowed, &allowed, 10, 0.05, 0.05, 1.0, 1_000_000, &context
+            )
+            .is_err()
+        );
     }
 
     /// Stations every tenth of a 4 mm tool along 200 mm, with the depth

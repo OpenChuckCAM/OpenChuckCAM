@@ -12,8 +12,10 @@
 //! is its tool's number, with the tool's name and what it is in a tooltip on
 //! hover and while the row has the keyboard (issue #790). Once generated, an
 //! operation shows its estimated machining time beside the chip, and the
-//! Operations header the total (SIM-08). A right click (or the menu key)
-//! opens the row's menu.
+//! Operations header the total (SIM-08). A name too long for its row is cut
+//! with an ellipsis, so the texts of a row never cover each other however
+//! narrow the panel is (issue #1318). A right click (or the menu key) opens
+//! the row's menu.
 
 use crate::focus::KeepFocus as _;
 use crate::focus::Tip as _;
@@ -29,6 +31,13 @@ use crate::theme::DARK;
 const ROW: f32 = 28.0;
 /// The indent of a child row.
 const INDENT: f32 = 14.0;
+/// The gap between the parts of a row.
+const GAP: f32 = 6.0;
+/// The least of an operation's name kept beside its estimated time: with
+/// less room the time is left out (issue #1318).
+const NAME_MIN: f32 = 32.0;
+/// The size of a linked model's link mark.
+const LINK_MARK: egui::Vec2 = egui::vec2(16.0, 12.0);
 
 /// A group of the tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,11 +167,36 @@ impl EstimateCache {
 /// estimate values have changed since the run (SIM-08, UI-11). It is not a Tab
 /// stop: the inspector's Result summary gives the figure with its tooltip.
 fn draw_time(ui: &mut egui::Ui, text: &str, stale: bool) {
-    let mut label = RichText::new(text).small().color(DARK.muted);
-    if stale {
-        label = label.italics();
-    }
-    ui.add(egui::Label::new(label).selectable(false));
+    ui.add(egui::Label::new(time_label(text, stale)).selectable(false));
+}
+
+/// An estimated time as [`draw_time`] draws it.
+fn time_label(text: &str, stale: bool) -> RichText {
+    let label = RichText::new(text).small().color(DARK.muted);
+    if stale { label.italics() } else { label }
+}
+
+/// How wide `text` is on one line, uncut.
+fn text_width(ui: &egui::Ui, text: RichText) -> f32 {
+    egui::WidgetText::from(text)
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+        .size()
+        .x
+}
+
+/// What an operation's row cut short or left out for want of room, for its
+/// tooltip (issue #1318).
+#[derive(Default)]
+struct LeftOut<'a> {
+    /// The whole name, when it is cut.
+    name: Option<&'a str>,
+    /// The estimated time and whether it no longer holds, when not drawn.
+    time: Option<(&'a str, bool)>,
 }
 
 /// What an operation row's tool chip shows (issue #790; decision record
@@ -219,8 +253,14 @@ pub(super) fn tool_chip(tools: &[ToolSnapshot], tool: Option<ToolId>) -> ToolChi
 
 /// Draws an operation's tool chip in `ui` and gives it its tooltip, which
 /// opens on hover over the chip and while `row` has the keyboard (the chip
-/// is not a Tab stop of its own: the owner's answer T2).
-fn draw_tool_chip(ui: &mut egui::Ui, chip: &ToolChip, row: &egui::Response) -> egui::Response {
+/// is not a Tab stop of its own: the owner's answer T2). The tooltip also
+/// gives what the row has no room for (`left_out`).
+fn draw_tool_chip(
+    ui: &mut egui::Ui,
+    chip: &ToolChip,
+    row: &egui::Response,
+    left_out: &LeftOut<'_>,
+) -> egui::Response {
     let colour = if chip.problem {
         DARK.error
     } else {
@@ -237,6 +277,13 @@ fn draw_tool_chip(ui: &mut egui::Ui, chip: &ToolChip, row: &egui::Response) -> e
     }
     crate::focus::tip_through(&response, row, |ui| {
         ui.set_max_width(ui.spacing().tooltip_width);
+        if let Some(name) = left_out.name {
+            ui.label(name);
+        }
+        if let Some((time, stale)) = left_out.time {
+            let note = if stale { " (out of date)" } else { "" };
+            ui.label(format!("Estimated time {time}{note}"));
+        }
         if let Some(title) = &chip.title {
             ui.label(RichText::new(title).strong());
         }
@@ -257,7 +304,7 @@ pub(super) const LINKED_CHIP: &str = "linked";
 /// Two chain links, the mark of a model linked from outside the project
 /// folder.
 fn link_mark(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 12.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(LINK_MARK, egui::Sense::hover());
     let stroke = Stroke::new(1.4, DARK.warning);
     let c = rect.center();
     for dx in [-3.0, 3.0] {
@@ -290,7 +337,7 @@ fn row(ui: &mut egui::Ui, r: Row<'_>, before: impl FnOnce(&mut egui::Ui)) -> egu
             .max_rect(inner)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    child.spacing_mut().item_spacing.x = 6.0;
+    child.spacing_mut().item_spacing.x = GAP;
     before(&mut child);
     if let Some((state, cause, _)) = r.status {
         marks::mark(&mut child, state, cause);
@@ -301,16 +348,44 @@ fn row(ui: &mut egui::Ui, r: Row<'_>, before: impl FnOnce(&mut egui::Ui)) -> egu
         let (sw, _) = child.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
         child.painter().rect_filled(sw, 2.0, colour);
     }
-    child.add(egui::Label::new(r.name).truncate().selectable(false));
+    // The name gets what the marks and the chip after it leave (issue #1318):
+    // a label takes all the room there is, and what follows would be drawn
+    // over it.
+    let mut room = child.available_width();
+    if r.linked {
+        room -= LINK_MARK.x + GAP;
+    }
+    if let Some(chip) = r.tool.as_ref().map(|t| &t.text).or(r.chip.as_ref()) {
+        room -= crate::field_row::chip_width(&child, chip) + GAP;
+    }
+    let name_width = text_width(&child, r.name.clone());
+    let name = r.name.text().to_owned();
+    let mut left_out = LeftOut::default();
+    let mut time = r.time.as_ref().map(|(text, stale)| (text.as_str(), *stale));
+    if let Some((text, stale)) = time {
+        let beside = room - text_width(&child, time_label(text, stale)) - GAP;
+        if beside >= name_width.min(NAME_MIN) {
+            room = beside;
+        } else {
+            left_out.time = time.take();
+        }
+    }
+    if name_width > room {
+        left_out.name = Some(&name);
+    }
+    child.scope(|ui| {
+        ui.set_max_width(room.max(0.0));
+        ui.add(egui::Label::new(r.name).truncate().selectable(false));
+    });
     if r.linked {
         link_mark(&mut child);
     }
     if let Some(tool) = &r.tool {
         let chip = child
             .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let chip = draw_tool_chip(ui, tool, &response);
-                if let Some((text, stale)) = &r.time {
-                    draw_time(ui, text, *stale);
+                let chip = draw_tool_chip(ui, tool, &response, &left_out);
+                if let Some((text, stale)) = time {
+                    draw_time(ui, text, stale);
                 }
                 chip
             })
@@ -715,12 +790,17 @@ impl Shell {
                         && !t.by_operation.is_empty()
                     {
                         // In italics, as an operation's, once the total no
-                        // longer holds for the operations as they are.
-                        draw_time(
-                            ui,
-                            &openchuck_app::machining_time::time_text(t.total),
-                            app.estimated_total_is_outdated(run),
-                        );
+                        // longer holds for the operations as they are. Left
+                        // out where it would run into the group's title
+                        // (issue #1318); the Results tab has it too.
+                        let text = openchuck_app::machining_time::time_text(t.total);
+                        let stale = app.estimated_total_is_outdated(run);
+                        let needed = text_width(ui, time_label(&text, stale))
+                            + text_width(ui, RichText::new(count.to_string()))
+                            + ui.spacing().item_spacing.x;
+                        if needed <= ui.available_width() {
+                            draw_time(ui, &text, stale);
+                        }
                     }
                 }) {
                     actions.push(TreeAction::Add(Group::Operations));

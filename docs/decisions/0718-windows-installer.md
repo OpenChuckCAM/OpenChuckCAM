@@ -122,3 +122,41 @@ What has run since the installer merged (#1093, `main` `698b73f`, 4 Dec 2026), a
 - **The owner's hand check passed** (8 Dec 2026, on #697): the pre-release Windows installer, run by hand on a real Windows machine, installed and updated an existing install, and the program worked. This is the checklist item of `docs/releasing.md` for this release cycle; it is not to be repeated. What SmartScreen showed was not reported, so the guide's screen names stay as written.
 - **The update test has not run.** "Test installing, updating and removing" runs only when the build is not a nightly, that is in the Release workflow (a release or a dry run), and no Release run has happened since the merge (the last was 26 Nov 2026). Its first run is the runner proof of item 19. **The owner's ruling (Q-063, 10 Dec 2026, relayed):** the hand check of install and update is enough to close #697 and OI-2289 now; the update test stays in the release workflow and runs at the next release or dry run, and a failure there is a new issue.
 - **A test holds the workflow to this record** (written first, and seen to fail with the update test's condition changed): `req_nfr_02_every_windows_build_checks_its_installer_and_a_release_runs_the_update_test` reads `build-archives.yml` and `release.yml` and fails if the installer is not built and checked on every Windows build, if the update test does not run on every build that is not a nightly, if either step may fail quietly (`continue-on-error`), or if the release workflow passes a literal nightly kind; `req_nfr_02_a_workflow_step_is_read_from_its_name_to_the_next_step` tests its step reader. Run with `cargo test -p xtask workflow` on Linux, at the commit of this change.
+
+### The first run of the update test (30 Dec 2026, issue #1348)
+
+**Status of this follow-up:** Accepted by the project owner on 30 Dec 2026, relayed by the coordinator (decision 0049). It changes no decision above: it corrects the script to do what items 9, 14 and 20 say.
+
+**What happened.** The update test ran for the first time in the Release run for `app-v0.94.0-rc1` (52789180600, commit `14fa914`) and failed on both attempts at its last step: the install folder was still there 90 seconds after the silent removal. The removal was not slow; it had ended with files left. Every earlier step (install, a program in use, the older version refused, update, repair, failed update, the two channels side by side) passed.
+
+**The causes, all in `packaging/windows/openchuckcam.nsi`:**
+
+1. **The removal stopped after the first file of the list.** NSIS has one error flag, and it stays set until something clears it. `FileRead` sets it at the end of the list, and the loop took a set flag for the end. After each file the loop also tried to remove the file's folder; for a file at the top that is the install folder, which is not empty, so `RMDir` failed and set the flag. The next read then looked like the end of the list. The programs stayed on the disk while the shortcut, the Settings entry and the uninstaller went. This happened on every removal, with or without an update before it.
+2. **An update left the old version's empty folders.** It moved the old files away, but a folder that only the old version used stayed, the new list does not name it, and so the removal could not remove the install folder either.
+3. **A failed update left the new version's empty folders,** with the same result.
+
+**The correction.** Each loop over a list clears the flag before it reads. `RemoveEmptyFolders` removes the empty folders above a file, innermost first, and stops at the install folder; it never removes a folder that holds anything. The removal, the end of an update (for the old list) and the undoing of a failed update (for the new list) use it, and putting the old files back makes their folders again first.
+
+```mermaid
+flowchart TD
+    A[Clear the error flag] --> B[Read the next line of the list]
+    B -->|error flag set: end of the list| E[Remove the list, the uninstaller and the install folder if it is empty]
+    B -->|a file| C[Delete the file]
+    C --> D[Remove the empty folders above it, up to the install folder]
+    D -->|a folder that is not empty stays, and sets the flag| A
+```
+
+**The tests.**
+
+- `req_nfr_02_every_loop_over_a_list_of_files_clears_the_error_flag_before_it_reads` holds the script to the rule. It fails on the script of `14fa914`.
+- The update test compares folders as well as files, its fixtures ship nested folders (one that an update drops, one that every version of the story has, so a failed update empties it and must make it again, and one that only the failed update has), it removes an install that holds a file of the user's and asserts that this file is all that is left, and a removal that does not finish names what is still there.
+
+**What was run.**
+
+- On Linux, under Wine 9.0 with NSIS 3.09 (the script built with the 64-bit stub, for this check only): install, update, failed update and removal. With the script of `14fa914` a removal left every file but the first, and the empty folders of causes 2 and 3; with the corrected one the folder was gone each time. Wine crashes at start in the container's own environment and runs when it is started with a clean one (`env -i`), which corrects the note above that it cannot run there.
+- On Linux, the whole update test under Wine (`xtask` built for `x86_64-pc-windows-gnu`, `makensis` run on the Linux side): it passes with the corrected script; it fails at the failed update when the line of `RestoreOld` that makes a folder again is taken out (the old file is lost), and it fails with the script of `14fa914`.
+- On `windows-latest` (image `windows-2025-vs2026`, NSIS 3.10): a dry run of the Release workflow on the corrected branch (run 52839217146, commit `f62975c`, 30 Dec 2026) passed whole. The step "Test installing, updating and removing" ended with "the update test passed" in 3 seconds, so the 90 seconds the test waits did not need to grow. The installer script has not changed since `f62975c`; the file that the failed update shares with the old version was added to the test's fixtures after that run, and had run under Wine but not on Windows when this was written.
+
+**Known and left as it is:** after a failed update the old install has the new version's `uninstall.exe`, because the script writes it before it looks for errors. It reads the old list, which is put back, so it removes the old install correctly.
+
+**Not covered:** an install removed with an earlier nightly build's uninstaller keeps its files in the install folder; nothing cleans them up, and the release notes say how to.

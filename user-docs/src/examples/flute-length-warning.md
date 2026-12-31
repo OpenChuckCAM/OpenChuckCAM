@@ -8,11 +8,11 @@ This example gives the tutorial's finishing tool flutes only 3 mm long, so that 
 You need the tutorial's finished project, [`testdata/examples/baluster/baluster-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/baluster/baluster-project). Copy it to a folder of your own and open the copy with **File > Open project**. The numbers on this page come from that project on the build named in the figures' record; your own part gives other numbers.
 
 > [!NOTE]
-> The example project places the part 17.99 mm from the headstock face (**Offset along X** and **Zero at X** in the setup), the length of the project owner's supplied chuck. It is not a value for your machine: for your own parts, measure the distance from the face of the headstock body to the face of your chuck where the stock starts, with your jaws fitted and gripping as you will grip, and use that number. See [Set up the stock](../tutorial/04-stock.md).
+> The example project places the part 18.99 mm from the headstock face (**Offset along X** and **Zero at X** in the setup): the project owner's supplied chuck is 17.99 mm long, and the stock starts there, 1 mm before the part. It is not a value for your machine: for your own parts, measure the distance from the face of the headstock body to the face of your chuck where the stock starts, with your jaws fitted and gripping as you will grip, and add the stock you leave before the part (1 mm in the example) to get **Offset along X** and **Zero at X**. See [Set up the stock](../tutorial/04-stock.md).
 
 
 > [!NOTE]
-> The tutorial's finished project now also saves **Limit tool load** and **Finish to a point** on its Finish, its Rough gives two **Tool load** warnings of its own, and its Finish gives a **Part cut free** warning whenever the end is not faced (with **Face free ends** unticked, or flutes too short to face it). The Results tab of your run lists them besides the flute-length warnings counted here; the screenshots on this page were taken before those settings were saved, so they show **Limit tool load** unticked and none of these warnings.
+> The tutorial's finished project now also saves **Limit tool load** and **Finish to a point** on its Finish, its Rough gives two **Tool load** warnings of its own, and its Finish gives a **Part cut free** warning whenever the end is not faced (with **Face free ends** unticked, or flutes too short to face it). The Results tab lists them besides the flute-length warnings counted here.
 
 ## What the warning means
 
@@ -39,19 +39,20 @@ Because the shank may meet the stock, the program treats this warning as a possi
 ## 2. Read the two warnings
 
 <figure>
-<a href="images/flutes/02-flute-warnings.png"><img src="images/flutes/02-flute-warnings.png" width="1920" height="1080" alt="The Operations step after generating: 2 Finish has a warning triangle; the Messages list shows Warnings 4, two of them starting Flute length (operation 'Finish', tool 'Short-flute ball 3.175x3'), each with the links 2 Finish and Show setting."></a>
-<figcaption><b>Figure 2.</b> Two flute-length warnings for the finish. The path was made: the operation shows a warning, not an error.</figcaption>
+<a href="images/flutes/02-flute-warnings.png"><img src="images/flutes/02-flute-warnings.png" width="1920" height="1080" alt="The Operations step after generating: 2 Finish has a warning triangle; the Messages list shows Warnings 7, the first starting Flute length (operation 'Finish', tool 'Short-flute ball 3.175x3') with the links 2 Finish and Show setting, the second about the length of tool 104; the others are below the edge of the list."></a>
+<figcaption><b>Figure 2.</b> The first of the finish's two flute-length warnings, at the top of the list; scroll down for the other. The path was made: the operation shows a warning, not an error.</figcaption>
 </figure>
 
 The first warning is about the passes over the part:
 
-> Flute length (operation 'Finish', tool 'Short-flute ball 3.175x3'): the stock stands up to 5.627 mm above the tool's tip along its axis (at X 21.535, A 246.3), more than the tool's 3.000 mm of flute, so the shank may meet the stock; the stock is what the earlier operations in this setup left. The path was made: check it before running it. Use a tool with longer flutes, or rough the part first in this setup, or turn on Finishing layers.
+> Flute length (operation 'Finish', tool 'Short-flute ball 3.175x3'): the stock stands up to 6.111 mm above the tool's tip along its axis (at X 62.587, A 142.5), more than the tool's 3.000 mm of flute, so the shank may meet the stock; the stock is what the earlier operations in this setup left. The path was made: check it before running it. Use a tool with longer flutes, or rough the part first in this setup, or turn on Limit tip depth to keep the tip higher. With this tool's stick-out of 25.300 mm, a Lowest tip Z of -11.300 mm or higher keeps the end of the stick-out 2 mm above the stock's 12.000 mm radius from the rotary axis; the holder and collet are not checked, so check them in the simulation.
 
 Read it in parts:
 
-- "stands up to 5.627 mm": the deepest the stock stands over the tool, measured across the tool from the simulated stock. Where the program cannot measure it, the warning says "may stand" and gives the depth as a bound.
-- "(at X 21.535, A 246.3)": the place along the part, from the work zero, and the angle where it is deepest. Here it is on the vase.
+- "stands up to 6.111 mm": the deepest the stock stands over the tool, measured across the tool from the simulated stock. Where the program cannot measure it, the warning says "may stand" and gives the depth as a bound.
+- "(at X 62.587, A 142.5)": the place along the part, from the work zero, and the angle where it is deepest. Here it is just past the point of the finial, where the finish follows the part down to the rotary axis.
 - "the stock is what the earlier operations in this setup left": the check reads the simulated stock after the roughing, not the bare bar.
+- "turn on Limit tip depth": the tip goes more than 1 mm below the rotary axis here, so the warning offers the setting that keeps it higher, with a value worked out from the tool's **Stick-out**. It leaves material where the tip itself was cutting; see [Limiting how low the tool tip goes](../reference/operations.md#limiting-how-low-the-tool-tip-goes).
 
 The second warning is about the end of the part:
 
@@ -64,7 +65,7 @@ A finishing operation with **Face free ends** ticked steps down beside each end 
 Hold the mouse over the warning mark beside **2 Finish** in the project panel:
 
 <figure>
-<a href="images/flutes/03-needs-acknowledging.png"><img src="images/flutes/03-needs-acknowledging.png" width="1920" height="1080" alt="The project panel with the mouse on the amber warning mark of 2 Finish; its tooltip reads Needs acknowledging: Flute length (operation 'Finish', tool 'Short-flute ball 3.175x3'): the stock stands up to 5.627 mm above the tool's tip along its axis ..."></a>
+<a href="images/flutes/03-needs-acknowledging.png"><img src="images/flutes/03-needs-acknowledging.png" width="1920" height="1080" alt="The project panel with the mouse on the amber warning mark of 2 Finish; its tooltip reads Needs acknowledging: Flute length (operation 'Finish', tool 'Short-flute ball 3.175x3'): the stock stands up to 6.111 mm above the tool's tip along its axis ..."></a>
 <figcaption><b>Figure 3.</b> The mark of an operation with a possible collision starts "Needs acknowledging".</figcaption>
 </figure>
 
@@ -81,7 +82,7 @@ Close the dialog with the **×** at its top right: here, you fix the cause inste
 
 ## 4. What to change
 
-The warnings name three changes. Try them in this order.
+Three changes help here. Try them in this order. The first warning also names **Limit tip depth**: it keeps the tool higher, and leaves material where it does (see [Limiting how low the tool tip goes](../reference/operations.md#limiting-how-low-the-tool-tip-goes)).
 
 ### A tool with longer flutes
 
@@ -89,15 +90,16 @@ This is the first thing to try. Set **Flute length** back to `22`, or choose the
 
 ### Finishing layers
 
-**Finishing layers** cuts the finish in layers along the tool's axis, so no one pass is deeper than the **Stepdown**.
+**Finishing layers** cuts the finish in layers along the tool's axis, so no one pass is deeper than the **Stepdown**. **Limit tool load** cuts deep places in layers too, but it goes by the load and not by the flutes, and while it is on **Finishing layers** is hidden, so turn it off first.
 
-1. Click **Operations** at the top and **2 Finish** in the project panel, and scroll the Inspector down to **Face free ends** and **Finishing layers**. **Show setting** beside a warning in the Messages list also takes you to the operation.
-2. Tick **Finishing layers**. **Stepdown** now says "required".
-3. Set **Stepdown** to `2`, less than the 3 mm of flute, and click **Generate**.
+1. Click **Operations** at the top and **2 Finish** in the project panel, and scroll the Inspector down to **Face free ends** and **Limit tool load**. **Show setting** beside a warning in the Messages list also takes you to the operation.
+2. Untick **Limit tool load**. **Finishing layers** appears above **Stepdown**.
+3. Tick **Finishing layers**.
+4. Set **Stepdown** to `2`, less than the 3 mm of flute, and click **Generate**.
 
 <figure>
-<a href="images/flutes/05-finishing-layers.png"><img src="images/flutes/05-finishing-layers.png" width="1920" height="1080" alt="The finish generated in layers: more rapid moves round the part in the view; the Inspector shows Cutting feed 500 and Plunge feed 200 set on the operation, Face free ends ticked with the note The last path was made with a warning about this setting (see Messages): change it to accept or remove the warning, Cutting direction Climb, Finish allowance 0.100 default, Finishing layers ticked, Stepdown 2.000 and Limit tool load unticked; the Messages list shows Warnings 3, and the only flute-length warning is the one about the end face at X 61.000."></a>
-<figcaption><b>Figure 5.</b> With finishing layers of 2 mm, the warning about the passes is gone. The warning about the end face remains.</figcaption>
+<a href="images/flutes/05-finishing-layers.png"><img src="images/flutes/05-finishing-layers.png" width="1920" height="1080" alt="The finish generated in layers: more rapid moves round the part in the view; the Inspector shows Cutting feed 500 and Plunge feed 200 set on the operation, Face free ends ticked with the note The last path was made with a warning about this setting (see Messages): change it to accept or remove the warning, Cutting direction Climb, Finish allowance 0.100 default, Finishing layers ticked, Stepdown 2.000 and Limit tool load unticked; Finish to a point ticked with the same note; the Messages list shows Warnings 6, starting with the one about the length of tool 104 and two about the roughing's tool load."></a>
+<figcaption><b>Figure 5.</b> With finishing layers of 2 mm, the warning about the passes is gone. The warning about the end face remains, lower down the list.</figcaption>
 </figure>
 
 The Results tab now says: "Finishing layers (operation 'Finish'): up to 3 layers of 2 mm above a finish allowance of 0.1 mm, then the final pass on the surface; the layers start from the stock the earlier operations left, known to a simulation cell, so the depth of each cut is not uniform and no engagement is promised".
@@ -111,8 +113,8 @@ The end-face warning remains, because the stock beside the end is still deeper t
 1. Untick **Face free ends** and click **Generate**.
 
 <figure>
-<a href="images/flutes/06-face-free-ends-off.png"><img src="images/flutes/06-face-free-ends-off.png" width="1920" height="1080" alt="The Operations step with the Results tab open and Information turned off: 2 operations, 46948 moves, 9.9 s to generate, Errors 0, Warnings 0, Information 16, and No lines at this level; the Inspector shows Face free ends unticked, Finishing layers ticked and Stepdown 2.000; 2 Finish has a green dot in the project panel."></a>
-<figcaption><b>Figure 6.</b> With <b>Face free ends</b> unticked, the flute-length warning about the end face is gone, and the flute-length warnings are gone. With <b>Finish to a point</b> saved on the example's Finish, the operation still has a <b>Part cut free</b> warning, because the tool now cuts the end down to the axis. The note about the held region is information, so it is not shown at this level.</figcaption>
+<a href="images/flutes/06-face-free-ends-off.png"><img src="images/flutes/06-face-free-ends-off.png" width="1920" height="1080" alt="The Operations step with the Results tab open and Information turned off: 2 operations, 60793 moves, 20.4 s to generate, Errors 0, Warnings 3, Information 23: two Tool load warnings of 1 Rough and Part cut free for 2 Finish; the Inspector shows Face free ends unticked, Finishing layers ticked, Stepdown 2.000 and Limit tool load unticked."></a>
+<figcaption><b>Figure 6.</b> With <b>Face free ends</b> unticked, no flute-length warning is left. With <b>Finish to a point</b> saved on the example's Finish, the operation still has a <b>Part cut free</b> warning, because the tool cuts the end down to the axis. The other two warnings are about the roughing's tool load.</figcaption>
 </figure>
 
 ## Read the result
@@ -124,7 +126,7 @@ The end-face warning remains, because the stock beside the end is still deeper t
 | 3 mm flutes, layers of 2 mm | 1 (the end face) |
 | 3 mm flutes, layers of 2 mm, **Face free ends** off | 0 |
 
-The finish in layers takes more moves than the tutorial's finish, which has 20,112.
+The finish in layers takes 37,400 moves, against 19,955 for the tutorial's finish.
 
 With every flute-length warning gone, no warning says the end is unfinished. With **Finish to a point** on, as the example's Finish has it, the tool cuts the end down to the rotary axis and the program warns instead (**Part cut free**: the stock past the point is not held by anything in this setup and can be cut free there). With it off, the end keeps what the roughing left. No flute-length warning means the program found nothing to warn about along the path; it does not mean that the end is finished, or that nothing touches the stock.
 
@@ -141,7 +143,7 @@ Ticking the acknowledgement to make the warning go away
 Changing the library's tool to make the warning go
 : Edit the project's copy only when your tool really is different. Do not raise the flute length above what your cutter has.
 
-"Use a tool with longer flutes, or rough the part first in this setup, or turn on Finishing layers"
+"Use a tool with longer flutes, or rough the part first in this setup, or turn on Limit tip depth to keep the tip higher"
 : The roughing operation must be in the same setup, before the finish, for the check to read what it left.
 
 "... and is not faced ... so no turn is cut there and the end keeps what earlier operations left"

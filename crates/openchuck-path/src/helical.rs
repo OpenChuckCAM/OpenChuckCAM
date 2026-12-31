@@ -690,7 +690,7 @@ fn passes(
         // the helix is as before (decision record 0297), cut after the helix
         // or beside its region (decision record 0520). Rings already have
         // them in order.
-        let mut order_note = None;
+        let mut order_notes = Vec::new();
         if !rings {
             let mut groups = Vec::with_capacity(turns.len());
             for &x in &turns {
@@ -710,12 +710,26 @@ fn passes(
             let arranged = crate::order::arrange(
                 parameters.text(crate::order::PARAMETER)?,
                 passes,
-                groups,
-                crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
-                parameters.number(names::FEED)?,
+                groups
+                    .into_iter()
+                    .map(|passes| crate::order::Group {
+                        passes,
+                        either_way: false,
+                    })
+                    .collect(),
+                (
+                    crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
+                    parameters.number(names::FEED)?,
+                ),
+                crate::order::Joining::asked(
+                    parameters,
+                    input,
+                    most_leave,
+                    region.and_then(|r| r.outside),
+                )?,
             );
             passes = arranged.passes;
-            order_note = arranged.note;
+            order_notes = arranged.notes;
         }
         // Finishing layers above the passes made so far, when on (decision
         // record 0345).
@@ -788,7 +802,7 @@ fn passes(
             .into_iter()
             .chain(extend_note)
             .chain(faces::note(&turns))
-            .chain(order_note)
+            .chain(order_notes)
             .chain(spaced_note)
             .chain(layered)
             .chain(relief.note)

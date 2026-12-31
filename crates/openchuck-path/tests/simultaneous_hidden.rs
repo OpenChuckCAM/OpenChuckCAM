@@ -24,6 +24,7 @@ mod support;
 use std::collections::BTreeMap;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
+use openchuck_path::lowest_tip::parameter::{LIMIT_TIP_Z, LOWEST_TIP_Z};
 use openchuck_path::params::names;
 use openchuck_path::rotary::AxisPosition;
 use openchuck_path::simultaneous::parameter;
@@ -637,6 +638,81 @@ fn req_op_20_blades_without_a_hub_are_finished_on_both_sides() {
         let (_, deepest) = extremes(&left_on(&outline, &poses, &on_polygon(b, x, 0.25), 1.0));
         assert!(deepest >= -TOLERANCE, "blade {k}: {deepest}");
     }
+}
+
+#[test]
+fn req_op_20_req_op_14_hidden_passes_do_not_cut_again_what_the_main_passes_finished() {
+    // Issue #1167, decision record 0773: the semi-finishing of the issue's
+    // project (0.8 mm stepover, 0.2 mm left, a 3.175 mm ball) on blades. The
+    // main passes finish part of their sides, so the passes of their own
+    // there leave that out, say so, and still leave no more than the stock
+    // to leave and the ridge of the stepover anywhere on the sides.
+    const LEAVE: f64 = 0.2;
+    const STEP: f64 = 0.8;
+    let blades: Vec<Vec<(f64, f64)>> = [90.0, 210.0, 330.0]
+        .iter()
+        .map(|a| blade(*a, 3.0, 12.0, 2.0))
+        .collect();
+    let mesh = join(
+        &blades
+            .iter()
+            .map(|b| prism(b, 0.0, 15.0, 30))
+            .collect::<Vec<_>>(),
+    );
+    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 16.0, &ball(DIAMETER));
+    let path = generate_on(
+        &f,
+        &f.input(),
+        &[(names::STEPOVER, STEP), (names::STOCK_TO_LEAVE, LEAVE)],
+    );
+    let note = path
+        .notices
+        .iter()
+        .find(|n| n.text.contains("already finish"))
+        .unwrap_or_else(|| panic!("no note: {:?}", path.notices));
+    assert!(!note.is_warning());
+    assert!(note.text.contains("are not cut again"), "{}", note.text);
+    let outline = Outline::new(&f.tool);
+    let poses = poses_along(&path, &f.rotary, 4);
+    let ridge = TOLERANCE + STEP * STEP / (4.0 * DIAMETER);
+    for (k, b) in blades.iter().enumerate() {
+        let side = |p: (f64, f64), q: (f64, f64)| {
+            let lerp = |t: f64| (p.0 + t * (q.0 - p.0), p.1 + t * (q.1 - p.1));
+            on_segment(lerp(2.0 / 9.0), lerp(8.0 / 9.0), (3.0, 12.0), 0.25)
+        };
+        let mut points = side(b[0], b[1]);
+        points.extend(side(b[3], b[2]));
+        let (most, deepest) = extremes(&left_on(&outline, &poses, &points, 1.0));
+        eprintln!("blade {k}: {deepest:.4} to {most:.4} mm left, ridge {ridge:.4}");
+        assert!(most <= LEAVE + ridge + TOLERANCE, "blade {k}: {most}");
+        assert!(deepest >= LEAVE - TOLERANCE, "blade {k}: {deepest}");
+    }
+}
+
+#[test]
+fn req_op_20_req_op_30_main_passes_lifted_by_the_tip_limit_leave_no_hidden_pass_out() {
+    // Decision records 0773 and 0772: Limit tip depth lifts the passes after
+    // they are made. Here it lifts every one of them, clear of the blades, so
+    // the main passes finish nothing and no hidden pass may be left out on
+    // their account.
+    let blades: Vec<TriangleMesh> = [90.0, 210.0, 330.0]
+        .iter()
+        .map(|a| prism(&blade(*a, 3.0, 12.0, 2.0), 0.0, 4.0, 8))
+        .collect();
+    let mesh = join(&blades);
+    let f = Fixture::new(MeshSurface::new(&mesh).unwrap(), 16.0, &ball(DIAMETER));
+    let said = |limit: f64| {
+        let mut v = values(&[(names::STEPOVER, 0.8), (names::STOCK_TO_LEAVE, 0.2)]);
+        v.insert(LIMIT_TIP_Z.to_owned(), ParameterValue::Flag(true));
+        v.insert(LOWEST_TIP_Z.to_owned(), ParameterValue::Number(limit));
+        run(|ctx| generate(&SimultaneousFinishing, &f.input(), &v, ctx))
+            .unwrap()
+            .notices
+            .iter()
+            .any(|n| n.text.contains("already finish"))
+    };
+    assert!(said(-30.0), "a limit below every tip changes nothing");
+    assert!(!said(14.0), "a pass was left out for one that was lifted");
 }
 
 #[test]

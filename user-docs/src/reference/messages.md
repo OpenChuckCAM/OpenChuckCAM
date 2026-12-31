@@ -67,7 +67,7 @@ Each message has up to two links:
 | --- | --- |
 | **Show** | Selects the item. |
 | **Show setting** | Opens the item at the setting the message names, brings it into view and marks it, whether it is a number, a tick box or a list: an operation's setting in its inspector, a setup's (its clearance radius, safe Z or machine) in the Setup step, a tool's in the tool library. The mark stays until you enter a value there. |
-| **Show in view 1** (2, 3 ...) | Turns the view to an area simultaneous finishing could not reach. |
+| **Show in view 1** (2, 3 ...) | On the warning of simultaneous finishing or rest machining that lists the areas the tool cannot reach: turns the view to that area, up to the five largest. |
 | **Review setup** | Opens the Setup step on that setup. |
 | **Edit workholding** | Opens the setup's Workholding section. |
 | **Reselect** | Starts picking the selection set again. |

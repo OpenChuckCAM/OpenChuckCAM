@@ -165,7 +165,54 @@ pub struct ParameterSchema {
 
 /// Values checked against a schema, with defaults filled in.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Parameters(BTreeMap<String, ParameterValue>);
+pub struct Parameters {
+    values: BTreeMap<String, ParameterValue>,
+    /// How freely a main pass may be interrupted for an extra one: not a
+    /// value, but set by [`crate::strategy::generate`] when it makes an
+    /// operation again.
+    joins: Joins,
+    /// Set by the strategy once it has interrupted one.
+    interrupted: Interrupted,
+}
+
+/// A mark that a strategy has interrupted a main pass for an extra one. It
+/// is shared by the copies of the [`Parameters`] a run is made with, so the
+/// mark is there also where the strategy then refuses the operation
+/// (decision record 0775; NFR-07). It says nothing about the values.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Interrupted(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Interrupted {
+    /// Marks it.
+    pub(crate) fn mark(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether it is marked.
+    pub(crate) fn is_marked(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl PartialEq for Interrupted {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// Where a main pass may be interrupted for an extra one, for an operation
+/// that asks for it (decision record 0775).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Joins {
+    /// Wherever the links there and back seem clear.
+    #[default]
+    Anywhere,
+    /// Only where the operation's own entry can also be made into every
+    /// piece, should a link lift.
+    WhereEntered,
+    /// Nowhere.
+    Nowhere,
+}
 
 impl ParameterSchema {
     /// The schema with the common parameters first, then `own`.
@@ -195,7 +242,11 @@ impl ParameterSchema {
             let value = resolve_one(spec, values.get(&spec.name))?;
             out.insert(spec.name.clone(), value);
         }
-        Ok(Parameters(out))
+        Ok(Parameters {
+            values: out,
+            joins: Joins::default(),
+            interrupted: Interrupted::default(),
+        })
     }
 }
 
@@ -376,6 +427,26 @@ pub fn parse_angles(text: &str) -> std::result::Result<Vec<f64>, String> {
 }
 
 impl Parameters {
+    /// The same values for a new run, with main passes interrupted only as
+    /// `joins` says and none interrupted yet.
+    pub(crate) fn with_joins(&self, joins: Joins) -> Self {
+        Self {
+            joins,
+            interrupted: Interrupted::default(),
+            ..self.clone()
+        }
+    }
+
+    /// Where a main pass may be interrupted.
+    pub(crate) fn joins(&self) -> Joins {
+        self.joins
+    }
+
+    /// The mark that a main pass has been interrupted.
+    pub(crate) fn interrupted(&self) -> &Interrupted {
+        &self.interrupted
+    }
+
     /// The list of angles called `name`, in degrees.
     pub fn angles(&self, name: &str) -> Result<Vec<f64>> {
         parse_angles(self.text(name)?).map_err(|reason| PathError::parameter(name, reason))
@@ -383,12 +454,12 @@ impl Parameters {
 
     /// The value called `name`.
     pub fn get(&self, name: &str) -> Option<&ParameterValue> {
-        self.0.get(name)
+        self.values.get(name)
     }
 
     /// The number called `name`.
     pub fn number(&self, name: &str) -> Result<f64> {
-        match self.0.get(name) {
+        match self.values.get(name) {
             Some(ParameterValue::Number(v)) => Ok(*v),
             _ => Err(PathError::parameter(name, "expected a number")),
         }
@@ -399,7 +470,7 @@ impl Parameters {
     /// ([`ParameterKind::LengthOrTool`]). A diameter that is not a finite
     /// number at least zero is refused by name.
     pub fn length_or_tool(&self, name: &str, tool_diameter: f64) -> Result<f64> {
-        match self.0.get(name) {
+        match self.values.get(name) {
             Some(ParameterValue::Number(v)) => Ok(*v),
             Some(ParameterValue::Text(t)) if t == TOOL_DIAMETER => {
                 if tool_diameter.is_finite() && tool_diameter >= 0.0 {
@@ -420,7 +491,7 @@ impl Parameters {
 
     /// The whole number called `name`.
     pub fn integer(&self, name: &str) -> Result<i64> {
-        match self.0.get(name) {
+        match self.values.get(name) {
             Some(ParameterValue::Integer(v)) => Ok(*v),
             _ => Err(PathError::parameter(name, "expected a whole number")),
         }
@@ -428,7 +499,7 @@ impl Parameters {
 
     /// The flag called `name`.
     pub fn flag(&self, name: &str) -> Result<bool> {
-        match self.0.get(name) {
+        match self.values.get(name) {
             Some(ParameterValue::Flag(v)) => Ok(*v),
             _ => Err(PathError::parameter(name, "expected true or false")),
         }
@@ -436,7 +507,7 @@ impl Parameters {
 
     /// The text called `name`.
     pub fn text(&self, name: &str) -> Result<&str> {
-        match self.0.get(name) {
+        match self.values.get(name) {
             Some(ParameterValue::Text(v)) => Ok(v),
             _ => Err(PathError::parameter(name, "expected text")),
         }
@@ -444,7 +515,7 @@ impl Parameters {
 
     /// Every value, in name order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &ParameterValue)> {
-        self.0.iter().map(|(k, v)| (k.as_str(), v))
+        self.values.iter().map(|(k, v)| (k.as_str(), v))
     }
 }
 
@@ -475,7 +546,8 @@ pub mod names {
     /// A ring or spiral ramp that would need more than 10 turns at the ramp
     /// angle uses a steeper angle (decision 0543 section 4, point 3).
     pub const RAMP_STEEPER_NEAR_AXIS: &str = "ramp_steeper_near_axis";
-    /// The steepest angle the steeper ramp near the axis may use.
+    /// The steepest angle the steeper ramp near the axis may use, and a
+    /// Limit tool load layer where the stock falls (decision record 0774).
     pub const RAMP_ANGLE_MAX: &str = "ramp_angle_max";
     /// Roughing rings round the rotary axis no wider than the face nub
     /// diameter are replaced by a plunge (decision 0543 section 4, point 3).
@@ -624,7 +696,7 @@ pub fn common_parameters() -> Vec<ParameterSpec> {
         ParameterSpec {
             name: RAMP_ANGLE_MAX.to_owned(),
             label: "Maximum ramp angle".to_owned(),
-            description: "The steepest angle the steeper ramp near the axis may use, and so the most depth per millimetre of travel it may take there. A value below the Ramp angle uses the Ramp angle.".to_owned(),
+            description: "The steepest angle the steeper ramp near the axis may use, and so the most depth per millimetre of travel it may take there. Also the steepest a Limit tool load layer of a finishing operation may go down into uncut material where the stock falls, whatever the Entry. A value below the Ramp angle uses the Ramp angle.".to_owned(),
             kind: ParameterKind::Number {
                 unit: Unit::Degrees,
                 min: Some(0.0),
@@ -641,7 +713,9 @@ pub fn common_parameters() -> Vec<ParameterSpec> {
              Ramp angle, and takes more of them instead. A whole ring whose one turn round \
              itself would go deeper is ramped back and forth over itself in the same way. 0 \
              uses the tool's cutting radius, and a larger value is held to it. A descent on the \
-             rotary axis is not held to it.",
+             rotary axis is not held to it. Above 0 it also holds the straight feed down to the \
+             ramp's start, where the tool's edge may cut stock standing beside it: the ramp then \
+             starts higher. At 0 that feed is not limited.",
             Unit::Millimetres,
             0.0,
             false,
@@ -695,6 +769,11 @@ pub fn common_parameters() -> Vec<ParameterSpec> {
             Some(0.0),
         ),
     ]
+    .into_iter()
+    // The lowest the tool tip may go, for every strategy (OP-30; decision
+    // record 0772).
+    .chain(crate::lowest_tip::specs())
+    .collect()
 }
 
 /// The default ramp and helix descent angle, in degrees (decision record

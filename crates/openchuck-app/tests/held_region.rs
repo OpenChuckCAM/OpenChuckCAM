@@ -841,9 +841,9 @@ fn finish_in_rings_starts_on_a_whole_ring_beside_the_chuck(step: &str) {
         assert!(!along, "{step}: the pass starts with a blend at X {x:.3}");
         // At the edge of the keep-out: the held 8 mm from the stock's start
         // (X -1 in the owner's layout) widened by the tool's reach, beyond X
-        // 7. The example is laid out from the Z1's headstock face, 17.990234375
+        // 7. The example is laid out from the Z1's headstock face, 18.990234375
         // mm further along X (decision record 0649).
-        let x = x - 17.990_234_375;
+        let x = x - 18.990_234_375;
         assert!(x > 7.0 && x < 12.0, "{step}: the first ring at X {x:.3}");
     }
 }

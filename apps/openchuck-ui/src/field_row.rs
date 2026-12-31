@@ -288,12 +288,8 @@ pub fn tip(response: egui::Response, text: &str) -> egui::Response {
 /// allocated rectangle, so its place does not depend on the layout it is in
 /// (a frame in a right-to-left row lay outside the pane and widened it).
 pub fn chip(ui: &mut egui::Ui, text: &str, colour: egui::Color32) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(
-        text.to_owned(),
-        egui::TextStyle::Small.resolve(ui.style()),
-        colour,
-    );
-    let size = galley.size() + egui::vec2(10.0, 2.0);
+    let galley = chip_galley(ui, text, colour);
+    let size = galley.size() + CHIP_PADDING;
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     ui.painter().rect_stroke(
         rect,
@@ -304,6 +300,24 @@ pub fn chip(ui: &mut egui::Ui, text: &str, colour: egui::Color32) -> egui::Respo
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, colour);
     response
+}
+
+/// What a [`chip`] adds round its text.
+const CHIP_PADDING: egui::Vec2 = egui::vec2(10.0, 2.0);
+
+/// A [`chip`]'s text, on one line.
+fn chip_galley(ui: &egui::Ui, text: &str, colour: egui::Color32) -> std::sync::Arc<egui::Galley> {
+    ui.painter().layout_no_wrap(
+        text.to_owned(),
+        egui::TextStyle::Small.resolve(ui.style()),
+        colour,
+    )
+}
+
+/// How wide a [`chip`] of `text` is, for a row that shares its width out
+/// before it draws.
+pub fn chip_width(ui: &egui::Ui, text: &str) -> f32 {
+    chip_galley(ui, text, ui.visuals().text_color()).size().x + CHIP_PADDING.x
 }
 
 /// What the labels of the pane drawn in one frame needed: the widest of this

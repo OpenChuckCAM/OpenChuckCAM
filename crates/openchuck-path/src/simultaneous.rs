@@ -87,7 +87,8 @@ use crate::strategy::{CutPoint, Pass, Strategy, StrategyInput, StrategyOutput};
 
 pub use crate::helical::{CHORD_FACTOR, CONSTRAINED_SPACING};
 
-mod hidden;
+pub(crate) mod hidden;
+mod left_over;
 
 /// The registry name of [`SimultaneousFinishing`].
 pub const NAME: &str = "simultaneous_finishing";
@@ -159,6 +160,9 @@ const MIN_ALONG: f64 = 0.5;
 /// How many times a move that still cuts in after [`MAX_DEPTH`] halvings
 /// may be kept as two moves through the raised tool at its middle.
 const RAISES: u32 = 12;
+
+/// The least length of hidden passes not cut again that is worth a note, mm.
+const MIN_NOTED_SAVING: f64 = 1.0;
 
 /// How many times the limit of an allowed region is bisected.
 const EDGE_STEPS: u32 = 12;
@@ -731,8 +735,8 @@ impl Strategy for SimultaneousFinishing {
                 parameter::MAX_HIDDEN_LEAN,
                 "Largest lean on hidden surfaces",
                 "Surfaces a straight approach from outside cannot see, such as the walls of a \
-                 slot or the side of a part facing another, are finished with their own passes \
-                 after the main one. Where the tool is placed to reach such a surface, every \
+                 slot or the side of a part facing another, are finished with passes of their \
+                 own. Where the tool is placed to reach such a surface, every \
                  0.2 mm along each pass, it aims at the surface normal plus the lead and leans \
                  from that as little as the part lets it reach, never more than this angle from \
                  the normal itself: 90 lets it cut a wall with its side, 0 keeps it on the normal \
@@ -878,6 +882,10 @@ struct Drive {
     phi: f64,
     /// Whether the answer came from an exact face.
     exact: bool,
+    /// Whether the ball touches the part at two surfaces (the notch where a
+    /// pin meets a face across the axis): which of them is nearest changes
+    /// with the least move, so the normal's angle is no guide (issue #1311).
+    ambiguous: bool,
     /// The continuous seed's first drop, along the drive's ray, where it
     /// has been made (a round tip): `Some(None)` where it found nothing, so
     /// the seed does not drop on the same line again (OI-2286).
@@ -930,6 +938,10 @@ struct Node {
     /// The normal's in-plane angle and the tool axis angle, degrees.
     phi_n: f64,
     phi: f64,
+    /// Whether the surface slopes so far along the axis that the normal's
+    /// angle across it is no guide to the tool's (`steep`); the tilt note
+    /// leaves such a pose out, the note on the slope reports it.
+    free: bool,
     /// A tool raised at the middle of a straight move (decision record 0363
     /// item 2), whose axis is the move's, not one chosen for a normal.
     raised: bool,
@@ -1000,9 +1012,17 @@ struct Findings {
     lean: f64,
     lean_at: Option<(f64, f64)>,
     /// Where a pass broke because the shank would meet the part.
-    shank_breaks: Vec<crate::assemble::ShankBreak>,
+    shank_breaks: Vec<Clash>,
     /// Where a move was left out because it would gouge the surface.
     gouges: Vec<Gouge>,
+}
+
+/// A place where the pass broke because the shank would meet the part: as
+/// it is told, and the surface point the pass was to cut there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Clash {
+    at: crate::assemble::ShankBreak,
+    point: Point3,
 }
 
 /// A move left out because following the surface there would gouge it
@@ -1055,7 +1075,7 @@ struct Refined {
     points: Vec<Option<Node>>,
     under: f64,
     /// Where the pass broke because the shank would meet the part.
-    breaks: Vec<crate::assemble::ShankBreak>,
+    breaks: Vec<Clash>,
     /// Where a move was left out because it would gouge the surface.
     gouges: Vec<Gouge>,
     /// How many more times the move being refined may be split because its
@@ -1462,16 +1482,45 @@ fn run(
     // where the tool reaches them, and the rest are reported (OP-20;
     // decision record 0368). A part with none gets nothing more.
     context.check_cancelled()?;
+    // What the main passes left there, measured once something is hidden:
+    // much of what no ray meets is finished by the round of the tool on them
+    // (issue #1167, decision record 0773).
+    let tip_limit = crate::lowest_tip::limit(parameters)?;
+    let measured = std::sync::OnceLock::new();
+    let left = || {
+        measured.get_or_init(|| {
+            let main = || passes.iter().chain(groups.iter().flatten());
+            let measure = |main: &mut dyn Iterator<Item = &Pass>| {
+                left_over::LeftOver::new(
+                    input.rotary,
+                    input.tool,
+                    main,
+                    input.surface,
+                    (stepover, leave, tolerance),
+                )
+            };
+            match tip_limit {
+                // Limit tip depth lifts passes after they are made (OP-30).
+                Some(limit) => measure(
+                    &mut left_over::not_lifted(&input.rotary, main(), (limit, tolerance)).iter(),
+                ),
+                None => measure(&mut main()),
+            }
+        })
+    };
     let found = {
         let _timing = context.time_stage("hidden surfaces");
-        plan.hidden(hidden::Settings {
-            stepover,
-            lead,
-            max_tilt,
-            max_lean,
-            x0,
-            x1,
-        })
+        plan.hidden(
+            hidden::Settings {
+                stepover,
+                lead,
+                max_tilt,
+                max_lean,
+                x0,
+                x1,
+            },
+            &|c, points| left().finished_at((c.x, c.outward()), points),
+        )
     };
     plan.contours = found.contours;
     let reach = hidden_reach(&plan);
@@ -1519,9 +1568,39 @@ fn run(
         );
         Ok(Some((cut, found)))
     });
+    // Each is cut back to what the passes before it left, and what it found
+    // is kept only where they left something: a place they finished is not
+    // left uncut, whether or not a pass of its own reaches it.
+    let mut cuts = cuts.into_iter().collect::<Result<Vec<_>>>()?;
+    let (mut made, mut cut_back, mut ridge) = (0.0, 0.0, 0.0);
+    if !cuts.is_empty() {
+        let _timing = context.time_stage("left over");
+        let left = left();
+        ridge = left.ridge;
+        let kept: Vec<ContourCut> = parallel::map_each_in_order(&indices, |&k| {
+            context.check_cancelled()?;
+            let (Some(Some((cut, found))), Some(c)) = (cuts.get(k), plan.contours.get(k)) else {
+                return Ok(None);
+            };
+            let on = (c.x, c.outward());
+            let kept: Vec<Pass> = cut.iter().flat_map(|p| left.cut_back(on, p)).collect();
+            let found = found.where_left(kept.is_empty() && !cut.is_empty(), |p, q| {
+                left.finished_along(on, p, q)
+            });
+            Ok(Some((kept, found)))
+        });
+        for (cut, kept) in cuts.iter_mut().zip(kept) {
+            if let (Some(cut), Some(kept)) = (cut, kept?) {
+                made += cut.0.iter().map(left_over::length).sum::<f64>();
+                *cut = kept;
+                cut_back += cut.0.iter().map(left_over::length).sum::<f64>();
+            }
+        }
+    }
+    let turns = groups.len();
     let mut area = None;
     for (k, cut) in cuts.into_iter().enumerate() {
-        let Some((cut, found)) = cut? else {
+        let Some((cut, found)) = cut else {
             continue;
         };
         let Some(c) = plan.contours.get(k) else {
@@ -1537,14 +1616,26 @@ fn run(
     let arranged = crate::order::arrange(
         parameters.text(crate::order::PARAMETER)?,
         passes,
-        groups,
-        crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
-        parameters.number(names::FEED)?,
+        groups
+            .into_iter()
+            .enumerate()
+            .map(|(k, passes)| crate::order::Group {
+                passes,
+                // A lead leans the tool towards its travel (OP-20), so a
+                // contour that has one keeps its direction.
+                either_way: k >= turns && lead == 0.0,
+            })
+            .collect(),
+        (
+            crate::order::Rates::of(&input.max_feeds, input.clearance.radius.0),
+            parameters.number(names::FEED)?,
+        ),
+        crate::order::Joining::asked(parameters, input, leave, region.and_then(|r| r.outside))?,
     );
     let passes = arranged.passes;
 
     let mut notes = Vec::new();
-    notes.extend(arranged.note);
+    notes.extend(arranged.notes);
     if let Some(at) = findings.slope_at
         && findings.slope > 0.05
     {
@@ -1606,7 +1697,7 @@ fn run(
     notes.extend(ring_note);
     notes.extend(faces::note(&turned));
     let mut hidden_warning = None;
-    if findings.lean_at.is_some() {
+    if findings.lean_at.is_some() && (cut_back > 0.0 || made <= 0.0) {
         let shank = if plan.body.is_some() {
             "the shank, wider than the cutting part, is kept clear of the part, as on every pass"
         } else {
@@ -1620,7 +1711,7 @@ fn run(
             Notice::information(format!(
                 "surfaces hidden from the drive (such as the walls of a slot, an undercut, or \
                  sides of the section facing each other) between {xp1} and {xp2} are finished \
-                 with passes of their own after the main ones; {}; {shank}",
+                 with passes of their own; {}; {shank}",
                 hidden_lean_text(&reach, lead, max_lean, findings.lean),
                 xp1 = crate::words::x(hidden_x.0),
                 xp2 = crate::words::n(hidden_x.1)
@@ -1638,7 +1729,30 @@ fn run(
             .about(topic::TOOL_HOLDER),
         );
     }
-    let shank_breaks = places(std::mem::take(&mut findings.shank_breaks));
+    if made - cut_back > MIN_NOTED_SAVING {
+        // Said after the passes' own note, or in place of it where the main
+        // passes left nothing for them.
+        let to = format!("to within {ridge:.3} mm of the stock to leave");
+        notes.push(
+            Notice::information(if cut_back > 0.0 {
+                format!(
+                    "the main passes already finish part of the surfaces hidden from the drive, \
+                     {to}: {:.0} of the {made:.0} mm of the passes of their own there are not \
+                     cut again",
+                    made - cut_back
+                )
+            } else {
+                format!(
+                    "the main passes already finish the surfaces hidden from the drive between \
+                     {xp1} and {xp2}, {to}, so these get no passes of their own",
+                    xp1 = crate::words::x(hidden_x.0),
+                    xp2 = crate::words::n(hidden_x.1)
+                )
+            })
+            .about(topic::HIDDEN_SURFACES),
+        );
+    }
+    let shank_breaks = places(findings.shank_breaks.iter().map(|b| b.at).collect());
     let gouged = gouge_areas(std::mem::take(&mut findings.gouges), tolerance);
     // With the check on, a part where no move can be proven (a wall thinner
     // than the layer all round) gets no pass at all: the operation is
@@ -2304,6 +2418,10 @@ pub(crate) fn unreached_list(
                      cutting about {depth:.3} mm into it, more than the tolerance of \
                      {tolerance} mm"
                 ),
+                // Shared generation's (OP-30), listed in its own warning.
+                UnreachedReason::BelowLowestTip { lift } => format!(
+                    "left uncut by up to {lift:.3} mm: the tip was held at the Lowest tip Z"
+                ),
             };
             format!(
                 "{} {place} ({:.1} mm2), {why}",
@@ -2431,6 +2549,30 @@ fn contour_axis_plan(c: &hidden::Contour) -> AxisPlan {
 
 impl Findings {
     /// Takes in what another run of the plan found.
+    /// What a hidden contour found, less the places where the main passes
+    /// finished the surface from one point to another (`finished`); with none
+    /// of its passes kept (`none_kept`), nothing said of them either.
+    fn where_left(&self, none_kept: bool, finished: impl Fn(Point3, Point3) -> bool) -> Self {
+        let mut out = if none_kept {
+            Self {
+                mesh: self.mesh,
+                ..Self::default()
+            }
+        } else {
+            Self {
+                shank_breaks: Vec::new(),
+                gouges: Vec::new(),
+                ..self.clone()
+            }
+        };
+        out.shank_breaks = self.shank_breaks.clone();
+        out.shank_breaks.retain(|b| !finished(b.point, b.point));
+        out.gouges = self.gouges.clone();
+        // The third point is where the tool would cut in, not what is left.
+        out.gouges.retain(|g| !finished(g.points[0], g.points[1]));
+        out
+    }
+
     fn merge(&mut self, other: &Self) {
         if other.slope > self.slope {
             self.slope = other.slope;
@@ -3043,6 +3185,114 @@ fn polar(v: Vec3) -> Option<f64> {
     (v.y.abs() > 1e-15 || v.z.abs() > 1e-15).then(|| v.z.atan2(v.y).to_degrees())
 }
 
+/// Whether the drive's surface faces so nearly along the rotary axis that the
+/// polar angle of its normal across the axis says nothing about where the
+/// tool should point: a face across the axis (a web beside a pin) has a
+/// normal along X, whose part across the axis is noise and jumps as the ball
+/// rolls onto or off the face (issue #1311).
+fn faces_along(d: &Drive) -> bool {
+    d.ambiguous || steep(d)
+}
+
+/// Whether the drive's surface slopes more than 60 degrees along the axis.
+fn steep(d: &Drive) -> bool {
+    d.normal.get().y.hypot(d.normal.get().z) < FACES_ALONG
+}
+
+/// The part of a normal across the rotary axis, below which the surface
+/// faces along it (about 10 degrees from the axis).
+const FACES_ALONG: f64 = 0.5;
+
+/// How far the drive may turn across a stretch of free samples for them to
+/// be left to their neighbours, degrees.
+const FREE_SPAN: f64 = 30.0;
+
+/// How far along the part such a stretch may run, mm: on an axial pass the
+/// drive angle does not change, so the length is the only measure.
+const FREE_LENGTH: f64 = 2.0;
+
+/// How far the angle of the drive must change between two neighbouring
+/// samples, beyond twice the largest tilt, to be searched for a jump, degrees.
+const JUMP_MARGIN: f64 = 5.0;
+
+/// How far the ball's centre is moved to test whether its contact is
+/// ambiguous, mm, and the change of the normal's angle that says it is,
+/// degrees.
+const AMBIGUITY_STEP: f64 = 0.05;
+const AMBIGUITY_ANGLE: f64 = 15.0;
+
+/// Halvings of the interval between two samples when locating a jump.
+const JUMP_HALVINGS: usize = 30;
+
+/// The samples of a run with the short stretches `free` marks left to their
+/// neighbours. A stretch of free samples that the drive crosses in no more
+/// than [`FREE_SPAN`] degrees and [`FREE_LENGTH`] mm (`drive` gives each
+/// sample's X and drive angle) is
+/// noise or a notch: between two other samples it is left out, so the plan
+/// runs straight across it; at an end it takes the angle of the nearest other
+/// sample. A longer stretch (a dome's nose, a steep shoulder the drive winds
+/// round several times) keeps its own angles, which turn with the drive, and
+/// the winding the samples already have; the angles stay continuous where
+/// samples were left out.
+fn settle_free(samples: Vec<(f64, f64)>, free: &[bool], drive: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let n = samples.len();
+    let at = |k: usize| drive.get(k).copied().unwrap_or((0.0, 0.0));
+    let is_free = |k: usize| free.get(k) == Some(&true);
+    // For each sample: `Some(replacement)` for what a short free stretch
+    // becomes (`None` inside means left out), absent for kept samples.
+    let mut action: Vec<Option<Option<f64>>> = vec![None; n];
+    let mut k = 0;
+    while k < n {
+        if !is_free(k) {
+            k += 1;
+            continue;
+        }
+        let start = k;
+        while k < n && is_free(k) {
+            k += 1;
+        }
+        // The free stretch is start..k; its neighbours are start - 1 and k.
+        let before = start.checked_sub(1);
+        let after = (k < n).then_some(k);
+        let (first, last) = match (before, after) {
+            (Some(f), Some(t)) => (f, t),
+            (None, Some(t)) => (start, t),
+            (Some(f), None) => (f, n.saturating_sub(1)),
+            (None, None) => continue,
+        };
+        let ((x0, th0), (x1, th1)) = (at(first), at(last));
+        if (th1 - th0).abs() > FREE_SPAN || (x1 - x0).abs() > FREE_LENGTH {
+            continue;
+        }
+        let fill = match (before, after) {
+            (Some(b), _) => samples.get(b).map(|s| s.1),
+            (None, Some(a)) => samples.get(a).map(|s| s.1),
+            (None, None) => None,
+        };
+        let value = match (before, after) {
+            (Some(_), Some(_)) => None,
+            _ => fill,
+        };
+        for slot in action.iter_mut().take(k).skip(start) {
+            *slot = Some(value);
+        }
+    }
+    let mut out: Vec<(f64, f64)> = Vec::with_capacity(n);
+    for (j, &(t, target)) in samples.iter().enumerate() {
+        let target = match action.get(j).copied().flatten() {
+            Some(None) => continue,
+            Some(Some(fill)) => fill,
+            None => target,
+        };
+        let target = match out.last() {
+            Some(&(_, previous)) => near(target, previous),
+            None => target,
+        };
+        out.push((t, target));
+    }
+    out
+}
+
 /// The equivalent of `angle` (degrees) nearest `previous`.
 fn near(angle: f64, previous: f64) -> f64 {
     angle + TURN * ((previous - angle) / TURN).round()
@@ -3089,6 +3339,7 @@ impl<'a> Plan<'a> {
             normal,
             phi,
             exact,
+            ambiguous: false,
             first,
         })
     }
@@ -3109,12 +3360,33 @@ impl<'a> Plan<'a> {
         if let Some(q) = self.input.surface.project(centre)
             && q.position.is_some()
         {
-            let phi = polar(q.normal.get())?;
+            // At an edge of the part the face normal there is one of
+            // several (or their mean) and jumps with the contact; the
+            // direction from the contact to the ball's centre is the normal
+            // the ball touches with, and turns continuously as the ball rolls
+            // round the edge (issue #1311).
+            let normal = match UnitVec3::new(centre - q.point) {
+                Ok(to_centre) if to_centre.get().dot(q.normal.get()) > 0.0 => to_centre,
+                _ => q.normal,
+            };
+            let phi = polar(normal.get())?;
+            // The same, with the centre moved a little either way across the
+            // ray: a different surface nearest says the ball is in a notch.
+            let across = Vec3::new(0.0, -line.axis.get().z, line.axis.get().y) * AMBIGUITY_STEP;
+            let ambiguous = [across, -across].into_iter().any(|d| {
+                self.input
+                    .surface
+                    .project(centre + d)
+                    .and_then(|r| UnitVec3::new(centre + d - r.point).ok())
+                    .and_then(|n| polar(n.get()))
+                    .is_some_and(|other| (near(other, phi) - phi).abs() > AMBIGUITY_ANGLE)
+            });
             return Some(Drive {
                 point: q.point,
-                normal: q.normal,
+                normal,
                 phi,
                 exact: true,
+                ambiguous,
                 first: Some(Some(first)),
             });
         }
@@ -3137,6 +3409,7 @@ impl<'a> Plan<'a> {
             normal,
             phi,
             exact: false,
+            ambiguous: false,
             first: Some(Some(first)),
         })
     }
@@ -3154,6 +3427,7 @@ impl<'a> Plan<'a> {
             normal,
             phi: polar(normal.get()).unwrap_or(0.0),
             exact,
+            ambiguous: false,
             first: None,
         })
     }
@@ -3229,6 +3503,39 @@ impl<'a> Plan<'a> {
         self.axis_plan_from(track, lead, max_tilt, None, findings)
     }
 
+    /// Where the drive's angle jumps between samples `a` and `b` of `track`
+    /// (each a `t` and its drive): the last `t` before the jump and the first
+    /// after it, found by halving towards the larger change, with their drives
+    /// (issue #1311). `None` where a halving finds no surface or a face along
+    /// the axis, whose angle says nothing.
+    fn locate_jump(
+        &self,
+        track: &Track,
+        a: (f64, Drive),
+        b: (f64, Drive),
+    ) -> Option<[(f64, Drive); 2]> {
+        let (mut lo, mut hi) = (a, b);
+        for _ in 0..JUMP_HALVINGS {
+            let t = 0.5 * (lo.0 + hi.0);
+            let (x, th) = track.at(t);
+            let d = self.drive(track, x, th)?;
+            if faces_along(&d) {
+                return None;
+            }
+            let reference = lo.1.phi;
+            let (before, after) = (
+                (near(d.phi, reference) - reference).abs(),
+                (near(hi.1.phi, d.phi) - d.phi).abs(),
+            );
+            if before >= after {
+                hi = (t, d);
+            } else {
+                lo = (t, d);
+            }
+        }
+        Some([lo, hi])
+    }
+
     /// As [`Self::axis_plan`], with the tool's angle at the start of the
     /// track held at `pin` where that is within `max_tilt` of the target
     /// there: a ring starts with the angle the step before it held, so the
@@ -3247,16 +3554,66 @@ impl<'a> Plan<'a> {
             let (x, th) = track.at(*t);
             self.drive(track, x, th)
         });
+        // Where the target jumps between two samples on an exact part (the
+        // ball passing from one face to another), the plan is steep at the jump and level
+        // either side, so the tool is on each surface's normal up to it
+        // (issue #1311).
+        let gaps: Vec<usize> = drives
+            .windows(2)
+            .enumerate()
+            .filter(|(_, pair)| match pair {
+                [Some(a), Some(b)] => {
+                    a.exact
+                        && b.exact
+                        && !faces_along(a)
+                        && !faces_along(b)
+                        && (near(b.phi, a.phi) - a.phi).abs() > 2.0 * max_tilt + JUMP_MARGIN
+                }
+                _ => false,
+            })
+            .map(|(k, _)| k)
+            .collect();
+        let located: Vec<Option<[(f64, Drive); 2]>> = parallel::map_in_order(&gaps, |&k| {
+            let (Some((ta, Some(a))), Some((tb, Some(b)))) = (
+                ts.get(k).zip(drives.get(k)).map(|(t, d)| (*t, *d)),
+                ts.get(k + 1).zip(drives.get(k + 1)).map(|(t, d)| (*t, *d)),
+            ) else {
+                return None;
+            };
+            self.locate_jump(track, (ta, a), (tb, b))
+        });
+        let mut at_gap = gaps.iter().zip(&located).peekable();
+        let mut samples: Vec<(f64, Option<Drive>)> = Vec::with_capacity(ts.len() + 2 * gaps.len());
+        for (k, (t, d)) in ts.iter().zip(&drives).enumerate() {
+            samples.push((*t, *d));
+            if let Some((_, Some([lo, hi]))) = at_gap.next_if(|(g, _)| **g == k) {
+                samples.push((lo.0, Some(lo.1)));
+                samples.push((hi.0, Some(hi.1)));
+            }
+        }
+        let (ts, drives): (Vec<f64>, Vec<Option<Drive>>) = samples.into_iter().unzip();
         let offset = lead * track.travel();
         let mut plan = AxisPlan::default();
         let mut run: Vec<(f64, f64)> = Vec::new();
+        // Which samples of `run` rest on a face that faces along the axis
+        // (`faces_along`): their angle is no guide to the tool's.
+        let mut free: Vec<bool> = Vec::new();
+        let mut drive_angles: Vec<(f64, f64)> = Vec::new();
         // Whether the first run starts at `t = 0` held at the pin.
         let mut pinned = false;
-        let flush = |run: &mut Vec<(f64, f64)>, plan: &mut AxisPlan, pinned: &mut bool| {
+        let flush = |run: &mut Vec<(f64, f64)>,
+                     free: &mut Vec<bool>,
+                     drive_angles: &mut Vec<(f64, f64)>,
+                     plan: &mut AxisPlan,
+                     pinned: &mut bool| {
             if run.is_empty() {
                 return;
             }
-            let samples = std::mem::take(run);
+            let samples = settle_free(
+                std::mem::take(run),
+                &std::mem::take(free),
+                &std::mem::take(drive_angles),
+            );
             if std::mem::take(pinned) {
                 let lo: Vec<f64> = samples
                     .iter()
@@ -3282,7 +3639,7 @@ impl<'a> Plan<'a> {
                         (Some(&(_, previous)), _) => near(target, previous),
                         (None, Some(held)) if *t == 0.0 => {
                             let target = near(target, held);
-                            if (held - target).abs() <= max_tilt {
+                            if (held - target).abs() <= max_tilt || faces_along(d) {
                                 pinned = true;
                                 held
                             } else {
@@ -3291,12 +3648,26 @@ impl<'a> Plan<'a> {
                         }
                         (None, _) => target,
                     };
+                    free.push(faces_along(d) && !(pinned && run.is_empty()));
+                    drive_angles.push(track.at(*t));
                     run.push((*t, target));
                 }
-                None => flush(&mut run, &mut plan, &mut pinned),
+                None => flush(
+                    &mut run,
+                    &mut free,
+                    &mut drive_angles,
+                    &mut plan,
+                    &mut pinned,
+                ),
             }
         }
-        flush(&mut run, &mut plan, &mut pinned);
+        flush(
+            &mut run,
+            &mut free,
+            &mut drive_angles,
+            &mut plan,
+            &mut pinned,
+        );
         plan
     }
 
@@ -3348,7 +3719,7 @@ impl<'a> Plan<'a> {
         track: &Track,
         axis: &AxisPlan,
         t: f64,
-    ) -> (Option<Node>, Option<crate::assemble::ShankBreak>) {
+    ) -> (Option<Node>, Option<Clash>) {
         let Some(drive) = self.drive_at(track, t) else {
             return (None, None);
         };
@@ -3406,9 +3777,12 @@ impl<'a> Plan<'a> {
             })
         };
         let lost = || {
-            clashes().then_some(crate::assemble::ShankBreak {
-                x: drive.point.x,
-                a: a.0,
+            clashes().then_some(Clash {
+                at: crate::assemble::ShankBreak {
+                    x: drive.point.x,
+                    a: a.0,
+                },
+                point: drive.point,
             })
         };
         if let Some(region) = self.region
@@ -3442,6 +3816,7 @@ impl<'a> Plan<'a> {
                 normal: drive.normal,
                 phi_n: near(drive.phi, phi),
                 phi,
+                free: steep(&drive),
                 raised: false,
             }),
             None,
@@ -3887,7 +4262,7 @@ impl<'a> Plan<'a> {
         a: &Node,
         b: &Node,
         depth: u32,
-        middle: Option<(Option<Node>, Option<crate::assemble::ShankBreak>)>,
+        middle: Option<(Option<Node>, Option<Clash>)>,
         out: &mut Refined,
     ) -> Result<()> {
         let t = 0.5 * (a.t + b.t);
@@ -3949,9 +4324,12 @@ impl<'a> Plan<'a> {
                 } else if clash_mid() {
                     // The shank still meets the part after every halving:
                     // the pass breaks here, and the move is a link.
-                    out.breaks.push(crate::assemble::ShankBreak {
-                        x: mid.contact.contact.x,
-                        a: mid.a.0,
+                    out.breaks.push(Clash {
+                        at: crate::assemble::ShankBreak {
+                            x: mid.contact.contact.x,
+                            a: mid.a.0,
+                        },
+                        point: mid.contact.contact,
                     });
                     out.points.push(None);
                     broken = true;
@@ -4528,7 +4906,7 @@ impl<'a> Plan<'a> {
         let ts: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64).collect();
         // Where a seed is lost because the shank would meet the part, the
         // pass breaks there and the break is said (decision record 0368).
-        let (nodes, lost): (Vec<Option<Node>>, Vec<Option<crate::assemble::ShankBreak>>) =
+        let (nodes, lost): (Vec<Option<Node>>, Vec<Option<Clash>>) =
             parallel::map_in_order(&ts, |t| self.node_or_lost(track, axis, *t))
                 .into_iter()
                 .unzip();
@@ -4670,7 +5048,9 @@ impl<'a> Plan<'a> {
             findings.slope = slope;
             findings.slope_at = Some(n.contact.contact);
         }
-        if !n.raised {
+        // On a face that faces along the axis the normal's angle across it
+        // is no target (issue #1311); the slope above reports it.
+        if !n.raised && !n.free {
             findings.tilt = findings.tilt.max((n.phi - n.phi_n - offset).abs());
         }
     }
@@ -5526,6 +5906,88 @@ mod tests {
             depth_inside(&surface, &gap(Point3::new(5.0, 5.0, 10.0), 0.02)),
             None
         );
+    }
+
+    /// The samples of a run that rest on a face along the axis take no part
+    /// in the plan (issue #1311, OP-06): leading and trailing ones take the
+    /// angle of the nearest other sample, ones between are left out, the
+    /// angles stay continuous, and a run of nothing else keeps its own.
+    #[test]
+    fn req_op_06_samples_on_a_face_along_the_axis_are_left_to_their_neighbours() {
+        let run = vec![
+            (0.0, 50.0),
+            (0.1, 10.0),
+            (0.2, 11.0),
+            (0.3, 80.0),
+            (0.4, 12.0),
+            (0.5, 90.0),
+        ];
+        // Each sample a degree of drive angle on: every stretch is short.
+        let drive: Vec<(f64, f64)> = (0..6).map(|k| (0.0, f64::from(k))).collect();
+        let free = [true, false, false, true, false, true];
+        let settled = settle_free(run.clone(), &free, &drive);
+        let angles: Vec<f64> = settled.iter().map(|s| s.1).collect();
+        assert_eq!(angles, vec![10.0, 10.0, 11.0, 12.0, 12.0]);
+        let ts: Vec<f64> = settled.iter().map(|s| s.0).collect();
+        assert_eq!(ts, vec![0.0, 0.1, 0.2, 0.4, 0.5]);
+        // Angles stay continuous across a turn.
+        let wrapped = settle_free(
+            vec![(0.0, 350.0), (0.1, 99.0), (0.2, 370.0)],
+            &[false, true, false],
+            &[(0.0, 0.0), (0.0, 1.0), (0.0, 2.0)],
+        );
+        assert_eq!(wrapped, vec![(0.0, 350.0), (0.2, 370.0)]);
+        // Nothing but such samples: their own angles.
+        assert_eq!(settle_free(run.clone(), &[true; 6], &drive), run);
+    }
+
+    /// A steep stretch the drive winds round (a dome's nose, a shoulder over
+    /// several turns) keeps its own angles and their winding, at the end of
+    /// a run, in its middle, and after a pinned first sample alone (issue
+    /// #1311, review; OP-06).
+    #[test]
+    fn req_op_06_a_steep_stretch_the_drive_winds_round_keeps_its_angles() {
+        // Four samples a turn: 0, 90, 180, 270 degrees of drive angle on.
+        let drive: Vec<(f64, f64)> = (0..16).map(|k| (0.0, 90.0 * f64::from(k))).collect();
+        let turning: Vec<(f64, f64)> = (0..16)
+            .map(|k| (f64::from(k), 90.0 * f64::from(k)))
+            .collect();
+        // The last twelve are free: a nose.
+        let mut free = vec![false; 4];
+        free.extend([true; 12]);
+        assert_eq!(settle_free(turning.clone(), &free, &drive), turning);
+        // The first twelve: the start of a track.
+        let mut free = vec![true; 12];
+        free.extend([false; 4]);
+        assert_eq!(settle_free(turning.clone(), &free, &drive), turning);
+        // Eight in the middle (two turns): the winding survives.
+        let mut free = vec![false; 4];
+        free.extend([true; 8]);
+        free.extend([false; 4]);
+        assert_eq!(settle_free(turning.clone(), &free, &drive), turning);
+        // A ring pinned at its first sample, the rest steep.
+        let mut free = vec![false];
+        free.extend([true; 15]);
+        assert_eq!(settle_free(turning.clone(), &free, &drive), turning);
+    }
+
+    /// On an axial pass the drive angle is constant, so a steep stretch is
+    /// short only if it is short along the part (issue #1311, review).
+    #[test]
+    fn req_op_06_a_long_steep_stretch_of_an_axial_pass_keeps_its_angles() {
+        let samples: Vec<(f64, f64)> = (0..10)
+            .map(|k| (f64::from(k), if k < 3 { 30.0 } else { 90.0 }))
+            .collect();
+        // One sample a millimetre: the last seven are steep, 6 mm long.
+        let drive: Vec<(f64, f64)> = (0..10).map(|k| (f64::from(k), 0.0)).collect();
+        let mut free = vec![false; 3];
+        free.extend([true; 7]);
+        assert_eq!(settle_free(samples.clone(), &free, &drive), samples);
+        // A stretch of one millimetre is still left to its neighbours.
+        let free = [
+            false, false, false, true, false, false, false, false, false, false,
+        ];
+        assert_eq!(settle_free(samples, &free, &drive).len(), 9);
     }
 
     /// Issue #1206. A cut found over the top face of the cube at its edge
@@ -7030,14 +7492,14 @@ mod tests {
 
     /// What a plan's input borrows besides its surface and tool: a box of
     /// stock round the part, the example machine and the path's tags.
-    struct Fixture {
+    pub(super) struct Fixture {
         stock: crate::AnalyticStock,
         machine: openchuck_types::machine::MachineProfile,
         tags: openchuck_types::ir::PathTags,
     }
 
     impl Fixture {
-        fn new(half: f64, x0: f64, x1: f64) -> Self {
+        pub(super) fn new(half: f64, x0: f64, x1: f64) -> Self {
             Self {
                 stock: crate::AnalyticStock::Box(openchuck_types::geometry::Aabb {
                     min: Point3::new(x0, -half, -half),
@@ -7052,7 +7514,7 @@ mod tests {
             }
         }
 
-        fn input<'a>(
+        pub(super) fn input<'a>(
             &'a self,
             surface: &'a dyn crate::surface::SurfaceSource,
             tool: &'a RevolvedProfile,
@@ -7076,7 +7538,7 @@ mod tests {
     /// A plan for a ball of radius `reach` with the Thorough gouge check off
     /// and a tolerance of 0.01 mm, its drive rays starting `outside` from
     /// the centres of `zones`, limited by `region` where given.
-    fn plan_of<'a>(
+    pub(super) fn plan_of<'a>(
         input: &'a StrategyInput<'a>,
         zones: &'a [section::Zone],
         region: Option<&'a RegionConstraint<'a>>,
@@ -7106,6 +7568,57 @@ mod tests {
             body: None,
             contours: Vec::new(),
         }
+    }
+
+    /// The walls of a slot narrower than the tool are an area it cannot
+    /// reach; the points of them the main passes finished all the same are
+    /// not reported as left uncut (decision record 0773).
+    #[test]
+    fn req_op_20_req_op_12_an_unreached_place_the_main_passes_finished_is_not_reported() {
+        // A bar 20 mm square with a slot 2 mm wide and 4 mm deep in its top.
+        let section = [
+            (-10.0, -10.0),
+            (10.0, -10.0),
+            (10.0, 10.0),
+            (1.0, 10.0),
+            (1.0, 6.0),
+            (-1.0, 6.0),
+            (-1.0, 10.0),
+            (-10.0, 10.0),
+        ];
+        let mesh = openchuck_testkit::parts::prism(&section, 0.0, 20.0, 10);
+        let surface = crate::MeshSurface::new(&mesh).unwrap();
+        let ball = ball_of(1.5);
+        let fixture = Fixture::new(12.0, 0.0, 20.0);
+        let input = fixture.input(&surface, &ball);
+        let cancel = CancelToken::new();
+        let zones = [section::Zone {
+            x0: 0.0,
+            x1: 20.0,
+            centres: None,
+        }];
+        let plan = plan_of(&input, &zones, None, &cancel, 30.0);
+        let settings = hidden::Settings {
+            stepover: 1.0,
+            lead: 0.0,
+            max_tilt: 0.0,
+            max_lean: 90.0,
+            x0: 0.0,
+            x1: 20.0,
+        };
+        let areas = |finished: fn(Point3) -> bool| {
+            plan.hidden(settings, &|_, points| {
+                points.iter().map(|p| finished(*p)).collect()
+            })
+            .unreached
+        };
+        let all = areas(|_| false);
+        assert!(all.iter().any(|u| u.x.1 > 19.0), "{all:?}");
+        assert_eq!(areas(|_| true), Vec::new());
+        // Finished past X 10: the areas end there.
+        let half = areas(|p| p.x > 10.0);
+        assert!(!half.is_empty());
+        assert!(half.iter().all(|u| u.x.1 <= 10.5), "{half:?}");
     }
 
     /// A ball (an analytic sphere's mesh) of radius 8 about X 10, as fine

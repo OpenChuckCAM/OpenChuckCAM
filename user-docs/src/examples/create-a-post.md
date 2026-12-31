@@ -3,7 +3,7 @@
 This example makes a small post-processor of your own, loads it, writes a program with it and checks the result. It uses the example post in the repository, [`testdata/examples/minimal-post`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/minimal-post), and the tutorial's finished project, [`testdata/examples/baluster/baluster-project`](https://github.com/OpenChuckCAM/OpenChuckCAM/tree/main/testdata/examples/baluster/baluster-project). [Writing a post-processor](../reference/writing-a-post.md) is the reference for every option, variable and filter used here.
 
 > [!NOTE]
-> The example project places the part 17.99 mm from the headstock face (**Offset along X** and **Zero at X** in the setup), the length of the project owner's supplied chuck. It is not a value for your machine: for your own parts, measure the distance from the face of the headstock body to the face of your chuck where the stock starts, with your jaws fitted and gripping as you will grip, and use that number. See [Set up the stock](../tutorial/04-stock.md).
+> The example project places the part 18.99 mm from the headstock face (**Offset along X** and **Zero at X** in the setup): the project owner's supplied chuck is 17.99 mm long, and the stock starts there, 1 mm before the part. It is not a value for your machine: for your own parts, measure the distance from the face of the headstock body to the face of your chuck where the stock starts, with your jaws fitted and gripping as you will grip, and add the stock you leave before the part (1 mm in the example) to get **Offset along X** and **Zero at X**. See [Set up the stock](../tutorial/04-stock.md).
 
 > [!WARNING]
 > A post you write is yours to check. The program cannot know your controller: its checks read the program back in the LinuxCNC or Makera Z1 dialect only, and nothing they report makes a post right for your machine. Keep the safety notice on, check every program, and run an [air cut](../glossary.md#air-cut) before anything else; the [Makera Z1 air cut](../safety/air-cut.md) and [safe-practice checklist](../safety/checklist.md) show the kind of steps to follow on any machine. Generated G-code must be verified by you before it is run on a machine.
@@ -137,13 +137,13 @@ The program starts like this:
 (Simulate it and air cut it first. You are responsible for what the machine does.)
 G90 G21 G17
 G54
-(operation Rough, tool T104 Z1 O-flute 3.175x25, about 3252 s)
+(operation Rough, tool T104 Z1 O-flute 3.175x25, about 2726 s)
 M5
 T104 M6
 S10000 M3
 G0 X9.087 Y0.000 Z45.000 A0.000
 G0 X9.087 Y0.000 Z13.000 A0.000
-G1 X9.087 Y0.000 Z12.950 A5.000 F409.5
+G1 X9.087 Y0.000 Z12.950 A5.000 F13.23
 ```
 
 and ends with the footer, `M5` and `M30`. The version in the second line is the version of your program.
@@ -151,7 +151,7 @@ and ends with the footer, `M5` and `M30`. The version in the second line is the 
 Before it writes anything, the program reads the program back and replays it, and compares the replay with the toolpath; a program that does not match is not written. The command line prints, for example:
 
 ```text
-01-setup-1.ngc: 47517 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 4563.5 s, toolpath 4561.9 s)
+01-setup-1.ngc: 43349 moves; replay matches the toolpath (tip 0.0007 mm, A 0.0005 deg; cut 4054.9 s, toolpath 4053.5 s)
 ```
 
 This says the file holds the same moves as the toolpath, within the numbers shown, and takes the same time. It does not say that your controller reads the file as the program does. Read the start, a tool change and the end of the file yourself, and compare one with a program from the built-in post you started from.

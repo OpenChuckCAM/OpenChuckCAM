@@ -25,14 +25,14 @@ const APPROACH: f64 = 1.;
 /// The tool's radius (Z1 O-flute 3.175).
 const RADIUS: f64 = 3.175 / 2.;
 /// The far end of the stock and the top of the box, model frame. The
-/// example is laid out from the Z1's headstock face, 17.990234375 mm behind
+/// example is laid out from the Z1's headstock face, 18.990234375 mm behind
 /// the owner's model X 0 (decision record 0649): the stock runs from X -1 to
-/// 71.4 in the owner's layout, 16.990234375 to 89.390234375 here.
-const STOCK_END: f64 = 89.390_234_375;
+/// 71.4 in the owner's layout, 17.990234375 to 90.390234375 here.
+const STOCK_END: f64 = 90.390_234_375;
 const STOCK_TOP: f64 = 17.5;
 /// The example's work zero (Zero at X), in the setup frame: the notes write every position from
 /// it (decision record 0699), the owner's layout of the part.
-const ZERO: f64 = 17.990_234_375;
+const ZERO: f64 = 18.990_234_375;
 
 /// `x`, a setup-frame position, as a note writes it: from the work zero, to three decimals.
 fn w(x: f64) -> String {
@@ -66,14 +66,14 @@ fn project(name: &str, extra: &str) -> PathBuf {
     .unwrap();
     let setup = dir.join(format!("setups/{SETUP}.toml"));
     let text = std::fs::read_to_string(&setup).unwrap();
-    let stock = "[stock]\ntype = \"cylinder\"\ndiameter = 24.000000238343276\nlength = 63.0\nx_start = 16.990234375\n";
+    let stock = "[stock]\ntype = \"cylinder\"\ndiameter = 24.000000238343276\nlength = 63.0\nx_start = 17.990234375\n";
     assert!(text.contains(stock), "the example's stock has changed");
     std::fs::write(
         &setup,
         text.replace(
             stock,
-            "[stock]\ntype = \"box\"\n\n[stock.bounds.min]\nx = 16.990234375\ny = -17.5\nz = -17.5\n\n\
-             [stock.bounds.max]\nx = 89.390234375\ny = 17.5\nz = 17.5\n",
+            "[stock]\ntype = \"box\"\n\n[stock.bounds.min]\nx = 17.990234375\ny = -17.5\nz = -17.5\n\n\
+             [stock.bounds.max]\nx = 90.390234375\ny = 17.5\nz = 17.5\n",
         ),
     )
     .unwrap();
@@ -314,7 +314,7 @@ fn round_bar(name: &str, length: f64, stepdown: f64, stepover: f64) -> PathBuf {
         &setup,
         format!(
             "{}[stock]\ntype = \"cylinder\"\ndiameter = 24.000000238343276\nlength = {length:?}\n\
-             x_start = 16.990234375\n{rest}",
+             x_start = 17.990234375\n{rest}",
             &text[..start]
         ),
     )
@@ -384,8 +384,8 @@ fn posts_on_round_bar(cases: &[(f64, f64)]) {
 }
 
 /// Where the Baluster's grip ends: the held start runs 8 mm from the stock's
-/// start (X 16.990234375 to 24.990234375).
-const HELD_END: f64 = 24.990_234_375;
+/// start (X 17.990234375 to 25.990234375).
+const HELD_END: f64 = 25.990_234_375;
 /// How far the whole tool keeps from the grip (decision 0161).
 const HELD_CLEAR: f64 = 0.5;
 
@@ -455,14 +455,14 @@ fn grip_note(run: &Regeneration) -> String {
 /// inside the grip) was refused. It now faces up to the grip, the whole
 /// tool 0.5 mm clear of it, and its notes say where it stops, why and how
 /// much of the requested extent is left. The numbers are worked by hand:
-/// the grip ends at X 24.990, so the tool's edge stops at X 25.490; Whole
-/// stock asks from the stock's start (X 16.990), Part from the part's
-/// (X 17.990). Without the grip the same faces are faced whole.
+/// the grip ends at X 25.990, so the tool's edge stops at X 26.490; Whole
+/// stock asks from the stock's start (X 17.990), Part from the part's
+/// (X 18.990). Without the grip the same faces are faced whole.
 #[test]
 fn req_op_24_req_set_09_baluster_box_facing_stops_short_of_the_held_start() {
     for (extent, left, length) in [
-        ("whole_stock", 16.990_234_375, "8.500"),
-        ("part", 17.990_234_375, "7.500"),
+        ("whole_stock", 17.990_234_375, "8.500"),
+        ("part", 18.990_234_375, "7.500"),
     ] {
         let runs = facing_beside_the_grip(
             "box",
@@ -614,9 +614,9 @@ fn req_op_24_req_set_09_baluster_flat_part_extent_stops_short_of_the_held_start(
             format!("finished from X {}", w(first)),
             format!(
                 "X {} to {} ({:.3} mm along X)",
-                w(17.990_234_375),
+                w(18.990_234_375),
                 w(first),
-                first - 17.990_234_375
+                first - 18.990_234_375
             ),
             "its passes along X end there".into(),
         ] {
@@ -739,7 +739,7 @@ fn req_ui_03_req_op_24_baluster_box_labels_are_short_and_say_what_they_measure()
         );
         assert_eq!(
             of(FacingLabel::Stop),
-            [format!("Faced from X {} (held start)", w(25.49))],
+            [format!("Faced from X {} (held start)", w(26.49))],
             "{what}"
         );
         assert!(of(FacingLabel::Margin).is_empty(), "{what}");
@@ -943,7 +943,7 @@ fn req_op_24_req_set_09_round_facing_beside_a_grip_keeps_its_ring_with_a_stock_t
 }
 
 /// The Baluster's furthest distance from the rotary axis at each X of its
-/// own STL, placed as the example places it (its X 0 at X 17.990234375, the
+/// own STL, placed as the example places it (its X 0 at X 18.990234375, the
 /// model centred on the axis), worked out here from the file's triangles
 /// alone: the ends of each triangle's cross-section at `x`.
 struct Envelope {
@@ -964,7 +964,7 @@ impl Envelope {
                 let o = 84 + 50 * i + 12;
                 [0, 1, 2].map(|k| {
                     let v = o + 12 * k;
-                    [f(v) + 17.990_234_375, f(v + 4), f(v + 8)]
+                    [f(v) + 18.990_234_375, f(v + 4), f(v + 8)]
                 })
             })
             .collect();
@@ -1107,7 +1107,7 @@ fn round_on_the_bar_generates(size: f64, leave: f64) {
                 // Where the part with its stock to leave stands above the
                 // finished radius, by the STL, between the part's ends.
                 let above: Vec<f64> = (0..=6100)
-                    .map(|i| 17.990_234_375 + f64::from(i) * 0.01)
+                    .map(|i| 18.990_234_375 + f64::from(i) * 0.01)
                     .filter(|&x| envelope.at(x) + leave > target + 1e-6)
                     .collect();
                 if above.is_empty() {

@@ -23,21 +23,23 @@ def run(cap, work):
     cap.generate()                             # Generate stale
     cap.shot("02-flute-warnings")
     hover_shot(cap, 114, 578, "03-needs-acknowledging")   # the warning mark on 2 Finish
-    cap.click(1847, 1057, 6)                   # Continue to simulate
-    cap.click(1855, 1057, 5)                   # Post and export...
-    cap.scroll(700, 650, 15)                   # the dialog down to its checks and ticks
+    # Wait for the simulation: its last job holds the step for a while after the dialog closes.
+    cap.wait_done((1847, 1057), cap.STATUS, 900, "simulation", 5)   # Continue to simulate
+    cap.click(1855, 1057, 8)                   # Post and export...
+    cap.scroll(700, 650, 40)                   # the dialog down to its checks and ticks
     cap.shot("04-export-acknowledge")
     cap.click(1433, 207, 3)                    # close the dialog: nothing is written
     cap.click(300, 54, 3)                      # 3 Operations
-    cap.click(300, 54, 3)
     cap.click(148, 578, 2)                     # 2 Finish
-    cap.scroll(1740, 600, 25)                  # the Inspector down to Face free ends
+    cap.click(315, 789, 1)                     # Messages
+    cap.scroll(1740, 600, 40)                  # the Inspector down to Face free ends
     # Each setting the last path warned about carries a note under it, so the rows sit lower.
+    cap.click(1763, 644, 2)                    # untick Limit tool load: Finishing layers is hidden while it is on
     cap.fill(1820, 697, "2")                   # Stepdown, required with layers
-    cap.click(1763, 612, 1.5)                  # Finishing layers
+    cap.click(1763, 664, 2)                    # Finishing layers
     cap.generate()
     cap.shot("05-finishing-layers")
-    cap.click(1763, 614, 1.5)                  # untick Face free ends (the Inspector has moved after generating)
+    cap.click(1763, 650, 2)                    # untick Face free ends (the Inspector has moved after generating)
     cap.generate()
     cap.click(452, 789, 2)                     # Results
     cap.click(813, 831, 1)                     # Information off: warnings only (the feed-limit lines, #600)

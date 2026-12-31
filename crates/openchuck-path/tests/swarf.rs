@@ -3394,3 +3394,310 @@ fn req_op_11_req_op_12_swarf_keeps_its_own_allowance_beside_the_faces_outside_it
         assert_eq!(alone.group, both.group, "{style}");
     }
 }
+
+// ---- Lowest tip Z (OP-30; decision record 0772) -------------------------------
+
+/// The 6 degree draft cone of radius 10 at X 30 from Z -16 to -10, below the
+/// rotary axis, with the matching taper: the flank goes down to a tip 16.8
+/// mm below the axis.
+fn deep_cone() -> (BrepModel, RevolvedProfile) {
+    (
+        draft_cone(BOSS_X, 10.0, 6f64.to_radians(), -16.0, -10.0),
+        tapered(6.0),
+    )
+}
+
+fn tip_limit(z: f64) -> Vec<(&'static str, ParameterValue)> {
+    use openchuck_path::lowest_tip::parameter::{LIMIT_TIP_Z, LOWEST_TIP_Z};
+    vec![
+        (LIMIT_TIP_Z, ParameterValue::Flag(true)),
+        (LOWEST_TIP_Z, num(z)),
+    ]
+}
+
+fn lowest_tip(f: &Fixture, group: &ToolpathGroup) -> f64 {
+    cutting_poses(group)
+        .iter()
+        .map(|p| f.rotary.to_axis(p.tip, p.a).height)
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn req_op_30_req_op_07_swarf_keeps_the_part_of_each_ruling_that_stays_on_the_flank_and_reports_the_rest()
+ {
+    // The reproduction first: the tip goes 16.8 mm below the axis.
+    let (model, tool) = deep_cone();
+    let f = Fixture::brep(&model, tool.clone());
+    let free = generated(&f, &[]);
+    assert!(lowest_tip(&f, &free.group) < -16.0);
+    let flank = Flank::of(&tool).unwrap();
+    let outline = Outline::new(&tool);
+    // Limits that lift by 3.8 and 5.8 mm. The flank's lower end then stands
+    // at the limit plus `z_start`: wall below that cannot be cut by it.
+    for limit in [-13.0, -11.0] {
+        let path = generated(&f, &tip_limit(limit));
+        let poses = cutting_poses(&path.group);
+        let tip = lowest_tip(&f, &path.group);
+        assert!((tip - limit).abs() < 1e-6, "the tip is held at {tip}");
+        assert_eq!(poses.len(), cutting_poses(&free.group).len());
+        // The tool slides along its flank, not straight up: the axis of
+        // the tool is further from the wall by the lift times the taper's
+        // slope than the tool of the same pass without the limit.
+        let reach = |p: &ToolPose| (p.tip.x - BOSS_X).hypot(p.tip.y);
+        let lift = limit - lowest_tip(&f, &free.group);
+        let slid = reach(&cutting_poses(&free.group)[0]) - reach(&poses[0]);
+        assert!(
+            (slid - (lift * 6f64.to_radians().tan())).abs() < 0.05,
+            "the pose moved {slid} mm across for a lift of {lift}"
+        );
+        // Independent checker, on the exact cone: nothing is cut into the
+        // wall, the rulings' upper part is cut as before, and the lower
+        // part, below where the flank now ends, is left and reported.
+        let swept = motion(&poses, 8);
+        let z_end = limit + flank.z_start;
+        let mut cut_above = 0.0f64;
+        let mut gouge = 0.0f64;
+        let mut left_below = f64::INFINITY;
+        for q in samples(&model, 120, 24, 0.0) {
+            let c = best_clearance(&outline, &swept, q);
+            if c < 0.0 {
+                gouge = gouge.max(-c);
+            }
+            if q.z >= z_end + 0.3 {
+                cut_above = cut_above.max(c.max(0.0));
+            }
+            if q.z <= limit - 1.0 {
+                left_below = left_below.min(c);
+            }
+        }
+        assert!(gouge <= TOL, "gouge {gouge} at the limit {limit}");
+        assert!(
+            cut_above <= TOL,
+            "the ruling above the flank's end is left by {cut_above} at the limit {limit}"
+        );
+        assert!(
+            left_below > 0.5,
+            "the ruling below the flank's end was cut ({left_below}) at the limit {limit}"
+        );
+        // What stays is reported: one area, the points of it on the lower
+        // part of the wall only.
+        assert_eq!(path.unreached.len(), 1, "{:?}", path.unreached);
+        let area = &path.unreached[0];
+        assert!(area.points.iter().all(|q| q.z <= z_end + 1e-6), "{area:?}");
+        assert!(path.warnings().iter().any(|w| {
+            w.topic.as_deref() == Some(openchuck_path::topic::LOWEST_TIP)
+                && w.text.contains("Lowest tip Z")
+        }));
+    }
+}
+
+#[test]
+fn req_op_30_req_gc_07_swarf_with_a_limit_below_every_tip_is_the_path_without_one() {
+    let (model, tool) = deep_cone();
+    let f = Fixture::brep(&model, tool);
+    let free = generated(&f, &[]);
+    let wide = generated(&f, &tip_limit(-30.0));
+    assert_eq!(cutting_poses(&free.group), cutting_poses(&wide.group));
+    assert!(wide.unreached.is_empty());
+}
+
+#[test]
+fn req_op_30_req_op_11_swarf_with_stock_to_leave_keeps_the_flank_cut_and_leaves_the_allowance() {
+    // The tool stands 0.5 mm off the wall (stock to leave) while the contact
+    // is on the bare wall: the slide must still see the contact on the flank.
+    let (model, tool) = deep_cone();
+    let f = Fixture::brep(&model, tool.clone());
+    let leave = [(names::STOCK_TO_LEAVE, num(0.5))];
+    let free = generated(&f, &leave);
+    let mut extra = tip_limit(-13.0);
+    extra.extend(leave.iter().cloned());
+    let path = generated(&f, &extra);
+    let poses = cutting_poses(&path.group);
+    assert!((lowest_tip(&f, &path.group) + 13.0).abs() < 1e-6);
+    let reach = |p: &ToolPose| (p.tip.x - BOSS_X).hypot(p.tip.y);
+    let lift = -13.0 - lowest_tip(&f, &free.group);
+    let slid = reach(&cutting_poses(&free.group)[0]) - reach(&poses[0]);
+    assert!(
+        (slid - lift * 6f64.to_radians().tan()).abs() < 0.05,
+        "the pose moved {slid} mm across for a lift of {lift}: lifted only"
+    );
+    // Every pose is slid, none lifted only.
+    let free_poses = cutting_poses(&free.group);
+    assert!(
+        free_poses
+            .iter()
+            .zip(&poses)
+            .all(|(a, b)| reach(a) - reach(b) > 0.9 * lift * 6f64.to_radians().tan()),
+        "a pose was lifted only"
+    );
+    // Along the part of the wall the flank still reaches the allowance is
+    // left, within the tolerance, and nowhere is it cut into.
+    let outline = Outline::new(&tool);
+    let swept = motion(&poses, 8);
+    let z_end = -13.0 + Flank::of(&tool).unwrap().z_start;
+    let (mut least, mut upper) = (f64::INFINITY, 0.0f64);
+    for q in samples(&model, 120, 24, 0.0) {
+        let c = best_clearance(&outline, &swept, q);
+        least = least.min(c);
+        if q.z >= z_end + 0.5 {
+            upper = upper.max((c - 0.5).abs());
+        }
+    }
+    assert!(least >= 0.5 - 0.02, "the allowance is cut into: {least}");
+    assert!(
+        upper <= 0.02,
+        "the upper wall is {upper} mm from the allowance"
+    );
+}
+
+/// A box as a mesh surface: X, Y and Z ranges.
+fn block(x: (f64, f64), y: (f64, f64), z: (f64, f64)) -> MeshSurface {
+    MeshSurface::new(&openchuck_testkit::parts::prism(
+        &[(y.0, z.0), (y.1, z.0), (y.1, z.1), (y.0, z.1)],
+        x.0,
+        x.1,
+        2,
+    ))
+    .unwrap()
+}
+
+/// Points on the faces of a box, about 0.25 mm apart.
+fn box_samples(x: (f64, f64), y: (f64, f64), z: (f64, f64)) -> Vec<Point3> {
+    let grid = |r: (f64, f64)| -> Vec<f64> {
+        let n = (((r.1 - r.0) / 0.25).ceil() as usize).max(1);
+        (0..=n)
+            .map(|i| r.0 + (r.1 - r.0) * i as f64 / n as f64)
+            .collect()
+    };
+    let mut out = Vec::new();
+    for &a in &grid(x) {
+        for &b in &grid(y) {
+            for &c in &grid(z) {
+                let edge = |v: f64, r: (f64, f64)| (v - r.0).abs() < 1e-9 || (v - r.1).abs() < 1e-9;
+                if edge(a, x) || edge(b, y) || edge(c, z) {
+                    out.push(Point3::new(a, b, c));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn req_op_30_req_op_07_swarf_with_a_step_and_a_clamp_beside_the_tool_cuts_into_neither() {
+    // The tool's cylindrical part above its taper stands 0.17 mm from an
+    // unselected step (a neighbour face) on the wall side of the pose at +X
+    // and from a check-set clamp on the wall side of the pose at -X. Slid
+    // 0.4 mm towards the wall by a lift of 3.8 mm, it would reach both.
+    let (model, tool) = deep_cone();
+    let f = Fixture::brep(&model, tool.clone());
+    let step = ((36.0, 39.5), (-1.5, 1.5), (3.0, 6.0));
+    let clamp = ((20.5, 26.0), (-1.5, 1.5), (3.0, 6.0));
+    let step_surface = block(step.0, step.1, step.2);
+    let clamp_surface = block(clamp.0, clamp.1, clamp.2);
+    let selected = BrepSurface::new(&model).unwrap();
+    let _ = &selected;
+    let region = RegionConstraint {
+        neighbours: Some(&step_surface),
+        check: Some(&clamp_surface),
+        ..RegionConstraint::default()
+    };
+    let make = |extra: &[(&str, ParameterValue)]| {
+        run(|ctx| generate_in_region(&Swarf, &f.input(), &region, &values(extra), ctx)).unwrap()
+    };
+    let outline = Outline::new(&tool);
+    let part = samples(&model, 120, 24, 0.0);
+    let step_points = box_samples(step.0, step.1, step.2);
+    let clamp_points = box_samples(clamp.0, clamp.1, clamp.2);
+    let worst = |path: &openchuck_path::GeneratedPath| {
+        let swept = motion(&cutting_poses(&path.group), FINE);
+        let least = |points: &[Point3]| {
+            points
+                .iter()
+                .map(|q| best_clearance(&outline, &swept, *q))
+                .fold(f64::INFINITY, f64::min)
+        };
+        (least(&part), least(&step_points), least(&clamp_points))
+    };
+    let free = make(&[]);
+    let (_, free_step, free_clamp) = worst(&free);
+    let held = make(&tip_limit(-13.0));
+    let (wall, step_clear, clamp_clear) = worst(&held);
+    let poses = cutting_poses(&held.group);
+    let reach = |p: &ToolPose| (p.tip.x - BOSS_X).hypot(p.tip.y);
+    let slid = cutting_poses(&free.group)
+        .iter()
+        .zip(&poses)
+        .filter(|(a, b)| reach(a) - reach(b) > 0.2)
+        .count();
+    // Without the step and the clamp known to the operation the same slide
+    // does reach them: the check is what keeps the tool out.
+    let blind = run(|ctx| generate(&Swarf, &f.input(), &values(&tip_limit(-13.0)), ctx)).unwrap();
+    let (_, blind_step, blind_clamp) = worst(&blind);
+    assert!(
+        blind_step < -0.1 && blind_clamp < -0.1,
+        "{blind_step} {blind_clamp}"
+    );
+    // The path with the step and the clamp known: the tip is held at the
+    // limit, the poses beside them are lifted only and the rest slid, and
+    // the independent checker finds no pose cutting the whole part, the
+    // step or the clamp.
+    assert!((lowest_tip(&f, &held.group) + 13.0).abs() < 1e-6);
+    assert!(
+        slid > 0 && slid < poses.len(),
+        "{slid} of {} slid",
+        poses.len()
+    );
+    assert!(wall >= -TOL, "the wall is cut {wall}");
+    assert!(step_clear > 0.0, "the step is cut: {step_clear}");
+    assert!(clamp_clear > 0.0, "the clamp is cut: {clamp_clear}");
+    assert!(free_step > 0.0 && free_clamp > 0.0);
+    assert!(!held.unreached.is_empty(), "the lifted poses are listed");
+}
+
+/// The motion checked between the poses 64 times finer than the poses are
+/// apart (about 0.01 mm of travel on these parts), against the slide check's
+/// poses at most a quarter of the tool's radius apart.
+const FINE: usize = 64;
+
+#[test]
+fn req_op_30_req_op_07_swarf_where_the_rulings_do_not_run_along_the_flank_cuts_no_more_than_without_the_limit()
+ {
+    // A tapered tool of 8 degrees on a 6 degree cone, and one of 6 degrees on
+    // a 4 degree cone: the rulings lean 2 degrees from the flank, so swarf's
+    // own path overcuts by 0.11 mm along the axis. With the limit on, a pose
+    // is slid only where the slid tool cuts no more than swarf's own does;
+    // the rest are lifted only and listed. Checked finely on the exact cone.
+    let cases: [(f64, RevolvedProfile); 2] = [(6.0, tapered(8.0)), (4.0, tapered(6.0))];
+    for (draft, tool) in cases {
+        let model = draft_cone(BOSS_X, 10.0, draft.to_radians(), -16.0, -10.0);
+        let f = Fixture::brep(&model, tool.clone());
+        let outline = Outline::new(&tool);
+        let finely = |path: &openchuck_path::GeneratedPath| {
+            let swept = motion(&cutting_poses(&path.group), FINE);
+            samples(&model, 120, 24, 0.0)
+                .into_iter()
+                .map(|q| best_clearance(&outline, &swept, q))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let free = generated(&f, &[]);
+        let held = generated(&f, &tip_limit(-13.0));
+        assert!(lowest_tip(&f, &free.group) < -16.0);
+        assert!((lowest_tip(&f, &held.group) + 13.0).abs() < 1e-6);
+        // Swarf's own overcut, and the limited path's: no deeper.
+        let (own, now) = (-finely(&free), -finely(&held));
+        assert!(own > TOL, "swarf's own overcut {own}");
+        assert!(
+            now <= own + 1e-6,
+            "the limited path cuts {now}, swarf's own {own}"
+        );
+        let reach = |p: &ToolPose| (p.tip.x - BOSS_X).hypot(p.tip.y);
+        let slid = cutting_poses(&free.group)
+            .iter()
+            .zip(cutting_poses(&held.group))
+            .filter(|(a, b)| reach(a) - reach(b) > 0.05)
+            .count();
+        assert!(slid > 0 && slid < 129, "{slid} of 129 poses slid");
+        assert_eq!(held.unreached.len(), 1, "{:?}", held.unreached);
+    }
+}

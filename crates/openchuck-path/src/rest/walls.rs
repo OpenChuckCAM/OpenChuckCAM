@@ -518,6 +518,8 @@ fn group(
         // Simultaneous finishing's only.
         UnreachedReason::WouldGouge { .. } => 5,
         UnreachedReason::ThinWall { .. } => 6,
+        // Shared generation's only (OP-30).
+        UnreachedReason::BelowLowestTip { .. } => 7,
     };
     found.sort_by(|a, b| {
         rank(&a.1)

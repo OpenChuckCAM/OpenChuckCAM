@@ -555,7 +555,7 @@ pub fn check(
     parameter: Option<&str>,
 ) -> Option<Notice> {
     let flutes = input.tool.top();
-    warn_past_flutes(input, deepest(input, passes, flutes), parameter)
+    warn_past_flutes(input, deepest(input, passes, flutes), parameter, false)
 }
 
 /// [`check`] on the path as assembly wrote it: every fed move (cuts, plunges,
@@ -573,6 +573,33 @@ pub fn check_path(
     input: &StrategyInput<'_>,
     path: &crate::assemble::GeneratedPath,
     parameter: Option<&str>,
+    context: &JobContext<'_>,
+) -> Result<Option<Notice>> {
+    check_path_offering(input, path, parameter, false, context)
+}
+
+/// How far below the rotary axis's height a fed move's tip must go for the
+/// flute warning to name Limit tip depth, in millimetres (OP-30; decision
+/// record 0772): a tool facing an end cuts to the axis, never meaningfully
+/// below it, so only a tip reaching down beside the part passes this.
+pub const DEEP_TIP: f64 = 1.0;
+
+/// The words the flute warning carries when it names Limit tip depth, that
+/// is when the limit is off and the tip goes more than [`DEEP_TIP`] below
+/// the rotary axis. An application adding its own advice on the limit to
+/// the warning looks for these, so it gives that advice in the same cases
+/// (OP-30; decision record 0772).
+pub const OFFER_TIP_LIMIT: &str = ", or turn on Limit tip depth to keep the tip higher";
+
+/// [`check_path`], with the warning naming Limit tip depth as a way out when
+/// `offer_tip_limit` is set and a fed move takes the tip more than
+/// [`DEEP_TIP`] below the rotary axis: the shared services set it while the
+/// operation's limit is off (OP-30; decision record 0772).
+pub(crate) fn check_path_offering(
+    input: &StrategyInput<'_>,
+    path: &crate::assemble::GeneratedPath,
+    parameter: Option<&str>,
+    offer_tip_limit: bool,
     context: &JobContext<'_>,
 ) -> Result<Option<Notice>> {
     let flutes = input.tool.top();
@@ -604,7 +631,14 @@ pub fn check_path(
         });
     }
     let worst = deepest_of(input, &runs, flutes, true, Some(context.cancel))?;
-    Ok(warn_past_flutes(input, worst, parameter))
+    let deep = offer_tip_limit
+        && path
+            .group
+            .segments
+            .iter()
+            .filter(|s| s.kind.is_fed())
+            .any(|s| input.rotary.to_axis(s.end.tip, s.end.a).height < -DEEP_TIP);
+    Ok(warn_past_flutes(input, worst, parameter, deep))
 }
 
 /// The warning of [`check`] and [`check_path`] when `worst` is past the
@@ -614,12 +648,16 @@ fn warn_past_flutes(
     input: &StrategyInput<'_>,
     worst: Option<Deepest>,
     parameter: Option<&str>,
+    offer_tip_limit: bool,
 ) -> Option<Notice> {
     let flutes = input.tool.top();
     let worst = worst?;
     if worst.depth <= flutes + SLACK {
         return None;
     }
+    // Holding the tip higher (OP-30; decision record 0772) comes before
+    // Finishing layers, which ends the list.
+    let tip = if offer_tip_limit { OFFER_TIP_LIMIT } else { "" };
     let layers = if parameter.is_some() {
         ", or turn on Finishing layers"
     } else {
@@ -655,7 +693,7 @@ fn warn_past_flutes(
             "the stock {how} {:.3} mm above the tool's tip along its axis{bound} (at {xp1}, \
              A {:.1}), more than the tool's {flutes:.3} mm of flute, so the shank may meet \
              the stock; {}. The path was made: check it before running it. Use a tool with \
-             longer flutes, or rough the part first in this setup{layers}",
+             longer flutes, or rough the part first in this setup{tip}{layers}",
             worst.depth,
             worst.a,
             stock_words(input.stock),

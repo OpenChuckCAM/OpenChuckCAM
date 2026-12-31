@@ -150,6 +150,23 @@ int main(int argc, char** argv) {
                 dir + "shouldered_shaft.step", "MM");
   }
 
+  // A hub with one radial fin along Z from 0 to 30, the exact form of the mesh in the simultaneous
+  // finishing depth test (issue #1309): a hub of radius 10 and a fin 2 mm thick (X from -1 to 1) standing
+  // out along +Y to Y 35. The section is the long arc of the hub between the fin's two sides and the fin's
+  // outline, extruded along Z.
+  {
+    const double base = std::sqrt(10.0 * 10.0 - 1.0);
+    const gp_Pnt right(1, base, 0), left(-1, base, 0);
+    Handle(Geom_TrimmedCurve) arc = GC_MakeArcOfCircle(left, gp_Pnt(0, -10, 0), right).Value();
+    BRepBuilderAPI_MakeWire mw;
+    mw.Add(BRepBuilderAPI_MakeEdge(arc).Edge());
+    mw.Add(BRepBuilderAPI_MakeEdge(right, gp_Pnt(1, 35, 0)).Edge());
+    mw.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(1, 35, 0), gp_Pnt(-1, 35, 0)).Edge());
+    mw.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(-1, 35, 0), left).Edge());
+    TopoDS_Face section = BRepBuilderAPI_MakeFace(mw.Wire(), Standard_True).Face();
+    ok &= write(BRepPrimAPI_MakePrism(section, gp_Vec(0, 0, 30)).Shape(), dir + "hub_fin.step", "MM");
+  }
+
   std::cerr << (ok ? "wrote the fixtures\n" : "FAILED\n");
   return ok ? 0 : 1;
 }

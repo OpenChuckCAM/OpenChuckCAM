@@ -23,7 +23,7 @@ Each entry has a one-paragraph description. Face flow finishing is greyed becaus
   <figcaption><b>Figure 2.</b> The Add operation dialog for the Rough operation.</figcaption>
 </figure>
 
-3. In the Inspector, set **Stepdown** to **1** mm. This field starts empty: the program does not guess how deep a layer should be.
+3. In the Inspector, set **Stepdown** to **1** mm. This field starts empty: the program does not guess how deep a layer should be. Setting a cutting value on the operation changes its **Material preset** from the setup's Hardwood to "No preset", because the operation now has a value of its own instead of the tool's cutting data for Hardwood; that is expected here, and the other cutting values stay as the preset gave them.
 
 <figure>
   <img src="images/10-roughing-settings.png" width="1920" height="1080"
@@ -57,7 +57,7 @@ Helical finishing follows the surface in a spiral around the part as the tool mo
 
 ### Turn off adaptive spacing
 
-New finishing operations have **Adaptive spacing** ticked. The program then measures the material left between neighbouring passes and adds passes where more than the **Allowed excess** (0.01 mm by default) would be left. On this piece, with this tool, it adds 80 passes, which makes the finish about three times as long: about 52,000 moves and 76 minutes of programmed time, against about 20,000 moves and 27 minutes without it. On some parts it cannot confirm the excess everywhere before it reaches its limits; it then keeps the path made so far, marks it as partial, and asks you to accept that before it writes any G-code. This tutorial keeps the program short and its figures the same as the pictures:
+New finishing operations have **Adaptive spacing** ticked. The program then measures the material left between neighbouring passes and adds passes where more than the **Allowed excess** (0.01 mm by default) would be left. On this piece, with this tool, it adds 80 passes, which makes the finish about three times as long: about 52,000 moves and 76 minutes of programmed time, against about 20,000 moves and 26 minutes without it. On some parts it cannot confirm the excess everywhere before it reaches its limits; it then keeps the path made so far, marks it as partial, and asks you to accept that before it writes any G-code. This tutorial keeps the program short and its figures the same as the pictures:
 
 1. Scroll down the Inspector to **Adaptive spacing**, near the end of **Pattern and tolerance**.
 2. Untick **Adaptive spacing**.
