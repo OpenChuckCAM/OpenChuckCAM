@@ -1,0 +1,90 @@
+Review of the release candidate 0.94.0-rc2 against the nightly analysed in decision 0776
+Made on 31 Dec 2026 (UTC). Tag app-v0.94.0-rc2 = 68917235db7f6478d39716724b4c8b33bf0df3bc. Nightly analysed = 11814e879b996dce20e831335e071faa247ad6a4.
+
+== git diff --stat <nightly> <rc2> -- testdata/golden/reference testdata/golden/first_cut testdata/projects crates/openchuck-post/posts/makera-z1 crates/openchuck-project/machines/makera-z1.toml crates/openchuck-project/defaults/z1
+(end; nothing printed means no difference)
+
+== git diff --stat <nightly> <rc2> -- crates/openchuck-post/posts crates/openchuck-project/machines crates/openchuck-project/defaults
+(end)
+
+== git diff --numstat <rc2> <this branch with main merged> -- . ':!docs'
+53	16	apps/openchuck-cli/tests/e2e.rs
+57	57	testdata/golden/first_cut/first_cut_linuxcnc.ngc
+57	57	testdata/golden/first_cut/first_cut_makera-z1.nc
+7	0	testdata/projects/first_cut/setups/99cdebaf-7021-42c1-82f4-1d7339902e4c.toml
+
+== git diff --stat <nightly> <rc2> -- the documents the protocol leans on
+ docs/verification-plan.md | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+== the build used: nightly Linux archive of 31 Dec 2026
+openchuckcam-nightly-20261231-68917235d-x86_64-unknown-linux-gnu.tar.gz sha256 e24654ccdf752624d1011f26108dea7f52062680954460530689e2c1cddbfa2a
+openchuck-cli OpenChuckCAM 0.94.0
+Channel: Pre-release
+Commit: 68917235db7f6478d39716724b4c8b33bf0df3bc
+Uncommitted changes: no
+Built: 2026-12-31T08:39:50Z
+Rust: rustc 1.97.0 (2d8144b78 2026-07-07)
+Target: x86_64-unknown-linux-gnu
+
+== each reference project posted by that build (regenerate --post makera-z1 --tool-numbers keep --setup-sheet)
+columns: project; exit code without acknowledgement; exit code with --acknowledge-collision-warnings (- = not needed); lines differing from the committed program, the version and operation comment lines left out; lines differing in all; 'replay matches the toolpath' in the log of the run that wrote the files; sha256 of the program
+sphere; 0; -; 0; 4; yes; 01ab54686361a1fed51bc63bbc12cfdf64dc2233c8fdd0376f76198b3c5e3740
+cone; 0; -; 0; 4; yes; a85f76fdac9ad8326ab091be9e7e81749ffe4a0fc6849ad341777b2cb10fdf03
+groove; 0; -; 0; 4; yes; fb02646fb82dd10a99e8acfe22e7046d167765e32c7b508fbab551f2aaed4dfc
+lobed; 0; -; 0; 4; yes; 64cc730a1af5b663fdd47794795718d1abe03f8f39269289eecd392fcb9b63bd
+cone_axial; 0; -; 0; 4; yes; 57ac153c0c3612fb0fc13d4702ccd68b3532c37d7bb7fe12168fbfd0d51244f9
+cone_indexed; 0; -; 0; 4; yes; a26dba251bee54b581f3a90cf61f2146b8f49855531e8a6563603279daa51669
+cone_axial_lead; 0; -; 0; 4; yes; 06d9ccf9236c82b278525bd61ccedc2bb1bcacb4873cb8ec0687c7a4e4191370
+cone_held_tabs; 0; -; 0; 4; yes; e9a066ab0ecdb8c43702c2f11374b845af67e3270cfb88af997f7355bb99abdc
+drilling; 1; 0; 0; 4; yes; c1305cc151ca9ae65ec6a5622cd67bc6aecf226136b2534ec951bebf14cf4fb4
+swarf; 0; -; 0; 4; yes; bf474e913499ac4766c47db3c41130c07f50021165e0615747ebc4faf101b4f8
+face_flow; 1; 0; 0; 4; yes; 983996a021f605de710d3b29ba5fd1009b84482b3fa59542c584a16a30c4d119
+first_cut; 0; -; 0; 2; yes; b89db6c9266eab33bf5842ad93e150a1d0dca0ed61e3038a1d86dbace7ea1a60
+first_cut_rc2tag; 1; 0; 0; 2; yes; 4b800963ed9c9d827837282ad2e10f788b78ba4fb838dabec55924c99b840e4f
+first_cut is this record's project (safe Z 35, OD-1) against this branch's golden program.
+first_cut_rc2tag is the same project with the setup file of the tag (safe Z 45) against the tag's golden program.
+
+== the blocking warnings
+error: This result has 1 possible collision that must be acknowledged before the files are written: Tool length (tool '6 mm drill', setup 'Setup 1'): tool 1 may be too long to clear the workholding within the Z travel: assuming it sticks out 5 mm beyond its flutes (45.000 mm in all; set the tool's stick-out in the tool library f
+error: This result has 1 possible collision that must be acknowledged before the files are written: Flute length (operation 'Floor', tool '3 mm ball'): the stock stands up to 12.017 mm above the tool's tip along its axis (at X 60.223, A 184.5), more than the tool's 8.000 mm of flute, so the shank may meet the stock; the stock is
+error: This result has 1 possible collision that must be acknowledged before the files are written: Tool length (tool 'Z1 O-flute 3.175x25', setup 'Setup 1'): tool 1 may be too long to clear the workholding within the Z travel: with the stick-out of 29.300 mm the tool library gives, its tip can rise at most 42.700 mm above the a
+
+== openchuck-cli setup first_cut "Setup 1" (this record's project)
+clearance:  safe cylinder radius 35 mm, safe Z 35 mm above the axis
+minimum:    clearance radius 35 mm (set for this setup)
+checks:     no problems found
+== openchuck-cli machine first_cut (first ten lines)
+machine:    Makera Z1
+rotary:     about machine X; positive A turns the part about +X so that the side facing up (+Z) at A 0 faces -Y at A 90
+reference:  rotary reference point at machine X -198.39 Y -124.39 Z -48.6
+A range:    continuous
+travel:     machine X -207.000 to -1.000, Y -160 to -1, Z -102 to -1 mm
+feeds:      X and Y 1200 mm/min, Z 600 mm/min, A 1800 deg/min; rapid X and Y 1200, Z 600 mm/min, A 1800 deg/min
+clearance:  safe cylinder radius 45 mm, safe Z 45 mm above the axis (default)
+spindle:    4000 to 13000 rpm
+spindle height: tool lengths measured automatically; spindle to axis 72 mm; recommended minimum safe Z 45 mm
+short blocks: 7 ms averaged over 32 blocks; Report
+
+== setup sheets against those of 18 and 19 Dec, as text: lines that differ
+lobed, face_flow, first_cut: the program sha256, the two dates and the version (0.92.0 -> 0.94.0); nothing else. Fingerprints:
+lobed blake3:68a066b10b235172c752cc6ad3e97136a7bd2edd6331dbe9dbd30acf360fd498
+face_flow blake3:ec642d41f4b67cbb39ba5e0b4c9daac122a019175c12486281a7bbc27d95464a
+first_cut blake3:8fc1bf60e7b87e1412655b3694b4699755b2616da89d44b20bad30a3f55d8218
+
+== GitHub Actions on commit 68917235db7f6478d39716724b4c8b33bf0df3bc (read 31 Dec 2026)
+CI, merge_group, run 52878799608: CI required checks success; Gate 3 (LinuxCNC simulator) shares 1 to 5 of 5 success; Ubuntu / Tests 6 of 6 success; Windows / Tests 8 of 8 success; macOS / Build cancelled (run marked failure)
+CI, push, run 52884161055: success; Gate 3 skipped (it does not run on a push)
+End to end, push, run 52884161007: success
+Nightly, schedule, run 52939383239: long-running tests success; 13 one-hour fuzz targets success; Beta toolchain (windows-latest) still running
+Release, push of tag app-v0.94.0-rc2, run 52960197364: Release gate failure at 'cargo xtask changelog check-release 0.94.0':
+changelog: 1 problem(s)
+  - the Development version section still has 1 entry: move them into the section for 0.94.0 (cargo xtask changelog start-release 0.94.0 --into-existing does it)
+all later jobs skipped: no archive, no installer, nothing published
+Pull request #1310 (this record), head e49b5905 before this review: draft; Gate 3 skipped
+
+== firmware: git ls-remote --tags https://github.com/MakeraInc/MakeraZ1Firmware
+3426fa8fc0d89599d139e39a5300276cffd4e344	refs/tags/v1.1.2
+8ae81f3b1b092ca55842cf4f875c8169631de9e2	refs/tags/v1.1.3
+a9918d95db6f6023cbf5dd87e32480cd0eba8c11	refs/tags/v1.1.4
+a9918d95db6f6023cbf5dd87e32480cd0eba8c11	HEAD

@@ -1,0 +1,132 @@
+== sphere lines 742 longest 59
+ rapids 3 fed 722 Fmax 464.0 (367, 'X-0.222 Z9.998 A1760.000 F464.0')
+  G0 {'X': (-10.0, 10.0), 'Y': (0.0, 0.0), 'Z': (12.0, 45.0), 'A': (0.0, 3600.0)}
+  G1 {'X': (-10.0, 10.0), 'Y': (0.0, 0.0), 'Z': (4.177, 12.0), 'A': (0.0, 3600.0)}
+  unwinds 1 [738] [738]
+  tool lines [(10, 'M5'), (11, 'T1 M6'), (12, 'S12000 M3'), (739, 'M5')] 
+  ops [(9, '(operation Finish, tool T1 3 mm ball, about 133 s)')]
+  G0 Z values (count) 2 [12.0, 45.0] [12.0, 45.0]
+  HEAD
+    (sphere - Setup 1)
+    (OpenChuckCAM 0.92.0)
+    (This program has not been run on your machine. Check it)
+    (before you run it.)
+    (Simulate it and air cut it first. You are responsible for)
+    (what the machine does.)
+    G90 G21 G17
+    G54
+    (operation Finish, tool T1 3 mm ball, about 133 s)
+    M5
+    T1 M6
+    S12000 M3
+    G0 X-10.000 Y0.000 Z45.000 A0.000
+    Z12.000
+    G1 Z4.177 F150.0
+    X-9.972 Z4.227 A5.000 F282.7
+  TAIL
+    Z12.000 F150.0
+    G0 Z45.000
+    G92.4 A0 S0
+    M5
+    G53 G0 Z-3
+    G28
+    M2
+== lobed lines 1822 longest 59
+ rapids 3 fed 1802 Fmax 542.5 (900, 'X9.833 Y0.000 Z12.499 A1770.000 F542.5')
+  G0 {'X': (0.0, 20.0), 'Y': (-2.816, -2.816), 'Z': (14.23, 45.0), 'A': (14.057, 3614.057)}
+  G1 {'X': (0.0, 20.0), 'Y': (-2.893, 2.893), 'Z': (9.076, 14.23), 'A': (14.057, 3614.057)}
+  unwinds 1 [1818] [1818]
+  tool lines [(10, 'M5'), (11, 'T1 M6'), (12, 'S12000 M3'), (1819, 'M5')] 
+  ops [(9, '(operation Finish, tool T1 3 mm ball, about 145 s)')]
+  G0 Z values (count) 2 [14.23, 45.0] [14.23, 45.0]
+  HEAD
+    (lobed - Setup 1)
+    (OpenChuckCAM 0.92.0)
+    (This program has not been run on your machine. Check it)
+    (before you run it.)
+    (Simulate it and air cut it first. You are responsible for)
+    (what the machine does.)
+    G90 G21 G17
+    G54
+    (operation Finish, tool T1 3 mm ball, about 145 s)
+    M5
+    T1 M6
+    S12000 M3
+    G0 X0.000 Y-2.816 Z45.000 A14.057
+    Z14.230
+    G1 Z9.748 F150.0
+    X0.011 Y-2.835 Z9.639 A16.280 F465.5
+  TAIL
+    Z14.230 F150.0
+    G0 Z45.000
+    G92.4 A0 S0
+    M5
+    G53 G0 Z-3
+    G28
+    M2
+== face_flow lines 1542 longest 59
+ rapids 4 fed 1522 Fmax 599.8 (397, 'A91.102 F599.8')
+  G0 {'X': (21.518, 60.223), 'Y': (0.0, 0.173), 'Z': (21.999, 45.0), 'A': (64.628, 211.464)}
+  G1 {'X': (21.518, 60.223), 'Y': (0.0, 1.212), 'Z': (8.983, 22.0), 'A': (64.628, 216.849)}
+  unwinds 0 [] []
+  tool lines [(10, 'M5'), (11, 'T1 M6'), (12, 'S12000 M3'), (1539, 'M5')] 
+  ops [(9, '(operation Floor, tool T1 3 mm ball, about 69 s)')]
+  G0 Z values (count) 2 [21.999, 45.0] [21.999, 45.0]
+  HEAD
+    (face_flow - Setup 1)
+    (OpenChuckCAM 0.92.0)
+    (This program has not been run on your machine. Check it)
+    (before you run it.)
+    (Simulate it and air cut it first. You are responsible for)
+    (what the machine does.)
+    G90 G21 G17
+    G54
+    (operation Floor, tool T1 3 mm ball, about 69 s)
+    M5
+    T1 M6
+    S12000 M3
+    G0 X21.518 Y0.172 Z45.000 A101.692
+    Z21.999
+    G1 Z14.788 F149.9
+    X21.682 Y0.193 Z14.763 A102.338 F424.5
+  TAIL
+    X21.518 Y0.173 Z14.788 A64.628 F424.2
+    Z21.999 F149.9
+    G0 Z45.000
+    M5
+    G53 G0 Z-3
+    G28
+    M2
+== first_cut lines 12896 longest 60
+ rapids 1274 fed 11583 Fmax 865.2 (207, 'X70.469 A495.000 F865.2')
+  G0 {'X': (70.093, 95.912), 'Y': (0.0, 0.0), 'Z': (6.037, 35.0), 'A': (-166.419, 6120.0)}
+  G1 {'X': (70.093, 95.912), 'Y': (0.0, 0.0), 'Z': (5.0, 25.618), 'A': (-166.419, 6120.0)}
+  unwinds 21 [203, 628, 1148] [12024, 12892]
+  tool lines [(10, 'M5'), (11, 'T1 M6'), (12, 'S10000 M3'), (12026, 'S10000 M3'), (12893, 'M5')] 
+  ops [(9, '(operation Rough, tool T1 Z1 O-flute 3.175x25, about 3780 s)'), (12025, '(operation Finish, tool T1 Z1 O-flute 3.175x25, about 219 s)')]
+  G0 Z values (count) 66 [6.037, 6.047, 9.51, 9.548, 13.01, 13.019] [25.346, 25.618, 35.0]
+  HEAD
+    (first_cut - Setup 1)
+    (OpenChuckCAM 0.92.0)
+    (This program has not been run on your machine. Check it)
+    (before you run it.)
+    (Simulate it and air cut it first. You are responsible for)
+    (what the machine does.)
+    G90 G21 G17
+    G54
+    (operation Rough, tool T1 Z1 O-flute 3.175x25, about 3780 s)
+    M5
+    T1 M6
+    S10000 M3
+    G0 X70.469 Y0.000 Z35.000 A135.000
+    Z25.618
+    G1 Z23.761 F300.1
+    Z25.618
+  TAIL
+    Z6.047 F300.0
+    G0 Z35.000
+    G92.4 A0 S0
+    M5
+    G53 G0 Z-3
+    G28
+    M2
