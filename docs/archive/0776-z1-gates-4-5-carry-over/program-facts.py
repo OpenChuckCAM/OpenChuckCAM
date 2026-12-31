@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Print the facts of a Z1 program that the protocol of decision 0768 quotes.
+"""Print the facts of a Z1 program that the protocol of decision 0776 quotes.
 
 Usage: program-facts.py FILE.nc... Read-only; counts moves, ranges, tool lines, unwinds.
 """

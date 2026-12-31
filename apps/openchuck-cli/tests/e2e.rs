@@ -703,7 +703,7 @@ fn build_first_cut(root: &Path) -> PathBuf {
         "cylinder=68,5,10".as_ref(),
         "--held-end".as_ref(),
         "2,10".as_ref(),
-        // The owner's clearance for this setup (decision record 0768, OD-1):
+        // The owner's clearance for this setup (decision record 0776, OD-1):
         // a safe cylinder and safe Z of 35 mm, and 35 mm as the setup's own
         // minimum. The profile's 45 mm is for the chuck fully open; at 45
         // tool 104 at its library stick-out does not fit under the Z travel.
@@ -865,7 +865,7 @@ mod first_cut {
         for (post, ext) in POSTS {
             let out = root.join(format!("{post}-{threads}"));
             // No possible collision: with the setup's safe Z of 35 mm
-            // (decision record 0768, OD-1) tool 104 at its library stick-out
+            // (decision record 0776, OD-1) tool 104 at its library stick-out
             // of 29.3 mm fits under the Z1's Z travel, so the program is
             // written with nothing acknowledged (GC-16).
             let (program, printed) = regenerate_with(project, post, threads, &out, &[]);
@@ -1096,7 +1096,7 @@ mod first_cut {
         }
     }
 
-    /// The setup's clearance is the owner's 35 mm (decision record 0768, OD-1;
+    /// The setup's clearance is the owner's 35 mm (decision record 0776, OD-1;
     /// SET-06), not the Z1 profile's 45: the Z1 program's first rapid and
     /// every full retract are at Z 35, and no move goes higher (OP-14).
     #[test]

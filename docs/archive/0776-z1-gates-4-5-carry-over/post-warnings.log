@@ -53,7 +53,7 @@ warning: Operation 'Floor' has not been simulated. Run the simulation to see wha
 Generated G-code must be verified by the user before it is run on a machine. OpenChuckCAM does not guarantee that a program is safe or correct for any machine, tool or setup.
 error: This result has 1 possible collision that must be acknowledged before the files are written: Flute length (operation 'Floor', tool '3 mm ball'): the stock stands up to 12.017 mm above the tool's tip along its axis (at X 60.223, A 184.5), more than the tool's 8.000 mm of flute, so the shank may meet the stock; the stock is a 42.000 mm diameter cylinder on the rotary axis. The path was made: check it before running it. Use a tool with longer flutes, or rough the part first in this setup. Read them, then acknowledge them to write the files. Pass --acknowledge-collision-warnings to write them.
 
-=== first_cut (safe Z 35, decision 0768 OD-1): regenerate --post makera-z1 --tool-numbers keep --setup-sheet, nothing acknowledged
+=== first_cut (safe Z 35, decision 0776 OD-1): regenerate --post makera-z1 --tool-numbers keep --setup-sheet, nothing acknowledged
 The program will use these tool numbers, in order of first use:
   T1   Z1 O-flute 3.175x25
 note: Feed limit (operation 'Rough'): 13980 moves were limited by the machine's feed limits. In the worst case the target was 1000.0 mm/min, but the move was reduced to 157.0 mm/min to stay within the machine's capabilities.
