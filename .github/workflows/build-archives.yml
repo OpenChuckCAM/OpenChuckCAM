@@ -300,8 +300,9 @@ jobs:
           cp LICENSES/OFL-1.1.txt "$dir/"
           # The credit for the Makera Z1 tool data (owner's decision of 7 Nov 2026, OI-269).
           cp LICENSES/TOOL-DATA-CREDITS.txt "$dir/"
-          # The NFR-12 notice, read from its one definition in the code.
-          notice=$(perl -0777 -ne 'if (/VERIFY_GCODE_NOTICE: &str = "(.*?)";/s) { $s = $1; $s =~ s/\\\n\s*//g; print $s }' crates/openchuck-types/src/notice.rs)
+          # The NFR-12 notice, read from its one definition in the code. A Windows checkout has CRLF
+          # line ends, so the `\` that joins the notice's lines can stand before either.
+          notice=$(perl -0777 -ne 'if (/VERIFY_GCODE_NOTICE: &str = "(.*?)";/s) { $s = $1; $s =~ s/\\\r?\n\s*//g; print $s }' crates/openchuck-types/src/notice.rs)
           [ -n "$notice" ] || { echo "could not read the G-code notice"; exit 1; }
           # A release candidate (decision 0717) is a release build of a tag app-v<version>-rc<N>.
           candidate=""

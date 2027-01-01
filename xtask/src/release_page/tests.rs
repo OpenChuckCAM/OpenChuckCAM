@@ -197,3 +197,54 @@ fn issue_1250_indented_backticks_do_not_hide_a_later_relative_link() {
     let n = notes("    ```\n\nSee [it](start/limits.md).");
     assert!(render(&template(), &inputs(&n, None)).is_err());
 }
+
+fn workflow(name: &str) -> String {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
+    std::fs::read_to_string(dir.join(name)).unwrap()
+}
+
+/// The published page links to the guide of its own version, which the release adds to the site.
+#[test]
+fn issue_1333_the_published_page_gives_the_address_of_its_own_guide() {
+    let yml = workflow("release.yml");
+    let start = yml
+        .find("- name: Note the guide's manifest in the release notes")
+        .unwrap();
+    let step = &yml[start..];
+    let step = &step[..step.find("gh release edit").unwrap()];
+    assert!(step.contains("https://openchuck.cam/v$VERSION/"), "{step}");
+}
+
+/// The command that reads the notice for an archive's README gives the notice word for word
+/// (NFR-12), whichever line ends the checkout has: on Windows they are CRLF.
+#[cfg(unix)]
+#[test]
+fn issue_1333_req_nfr_12_the_readme_notice_is_whole_with_either_line_end() {
+    let yml = workflow("build-archives.yml");
+    let command = yml
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("notice=$(perl "))
+        .unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let expected = crate::changelog::read_notice(&root).unwrap();
+    let file = "crates/openchuck-types/src/notice.rs";
+    let lf = std::fs::read_to_string(root.join(file))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for (ends, source) in [("lf", lf.clone()), ("crlf", lf.replace('\n', "\r\n"))] {
+        let dir = std::env::temp_dir().join(format!("xtask-notice-{ends}-{}", std::process::id()));
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, source).unwrap();
+        let out = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(format!("{command}\nprintf %s \"$notice\""))
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(out.status.success(), "{ends}: {out:?}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{ends}");
+    }
+}
