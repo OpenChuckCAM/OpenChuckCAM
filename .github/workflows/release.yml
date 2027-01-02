@@ -559,7 +559,9 @@ jobs:
             echo
             echo "## The user guide"
             echo
-            echo "The user guide for this release is the folder \`v$VERSION/\` of the \`docs-releases\` branch. The SHA-256 of its \`MANIFEST.sha256\` is \`$DIGEST\`."
+            echo "Read the user guide for this release at https://openchuck.cam/v$VERSION/."
+            echo
+            echo "Its files are the folder \`v$VERSION/\` of the \`docs-releases\` branch. The SHA-256 of its \`MANIFEST.sha256\` is \`$DIGEST\`."
           } >> notes.md
           gh release edit "$TAG" -R "$REPO" --notes-file notes.md
 

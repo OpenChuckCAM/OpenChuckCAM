@@ -1146,6 +1146,18 @@ fn changelog_flow_nightly_notes_command_writes_the_file() {
     assert!(text.contains(NOTICE));
 }
 
+/// A Windows checkout has CRLF line ends: the notice, which the Windows installer's licence page
+/// shows, is still whole, with no backslash where its lines are joined (NFR-12).
+#[test]
+fn issue_1333_req_nfr_12_the_notice_is_whole_in_a_crlf_checkout() {
+    let repo = Repo::new("notice-crlf");
+    let file = "crates/openchuck-types/src/notice.rs";
+    let lf = std::fs::read_to_string(repo.root().join(file)).expect("notice.rs");
+    assert!(lf.contains("\\\n"), "the fixture continues a line");
+    repo.write(file, &lf.replace('\n', "\r\n"));
+    assert_eq!(read_notice(repo.root()).expect("notice"), NOTICE);
+}
+
 #[test]
 fn changelog_flow_the_notice_is_read_from_the_program() {
     let repo = Repo::new("notice");
