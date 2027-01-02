@@ -771,8 +771,10 @@ pub fn nightly_notes_preparing(
 /// The program's own G-code notice (`crates/openchuck-types/src/notice.rs`), as the guide reads it.
 pub fn read_notice(root: &Path) -> Result<String> {
     let path = root.join("crates/openchuck-types/src/notice.rs");
-    let rust =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    // A Windows checkout has CRLF line ends, which would hide the `\` that continues a line.
+    let rust = std::fs::read_to_string(&path)
+        .with_context(|| format!("reading {}", path.display()))?
+        .replace("\r\n", "\n");
     let start = "VERIFY_GCODE_NOTICE: &str = \"";
     let Some(from) = rust.find(start).map(|i| i + start.len()) else {
         bail!("could not read VERIFY_GCODE_NOTICE from notice.rs");
